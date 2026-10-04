@@ -50,10 +50,10 @@ const load = (name: string) => JSON.parse(readFileSync(new URL(`../../docs/${nam
 /**
  * v1.1 (additive) keeps the original 1.0.0 snapshot (docs/openapi-v1.0.0.json) as a permanent baseline: the live API
  * must still satisfy it, whatever later minor versions add. Each released 1.x snapshot is kept the same way
- * (v1.1.1 added docs/openapi-v1.1.0.json; v1.1.2 added docs/openapi-v1.1.1.json; v1.1.3 added docs/openapi-v1.1.2.json; v1.1.4 added docs/openapi-v1.1.3.json). docs/openapi-v1.json is the latest frozen 1.x.
+ * (v1.1.1 added docs/openapi-v1.1.0.json; v1.1.2 added docs/openapi-v1.1.1.json; v1.1.3 added docs/openapi-v1.1.2.json; v1.1.4 added docs/openapi-v1.1.3.json; v1.1.5 added docs/openapi-v1.1.4.json). docs/openapi-v1.json is the latest frozen 1.x.
  * A fix that changes a status code keeps the old code documented (e.g. upload: 413 added, 422 kept for wrong types).
  */
-for (const [version, file] of [['1.0.0', 'openapi-v1.0.0.json'], ['1.1.0', 'openapi-v1.1.0.json'], ['1.1.1', 'openapi-v1.1.1.json'], ['1.1.2', 'openapi-v1.1.2.json'], ['1.1.3', 'openapi-v1.1.3.json']] as const) describe(`API v${version} baseline stays intact`, () => {
+for (const [version, file] of [['1.0.0', 'openapi-v1.0.0.json'], ['1.1.0', 'openapi-v1.1.0.json'], ['1.1.1', 'openapi-v1.1.1.json'], ['1.1.2', 'openapi-v1.1.2.json'], ['1.1.3', 'openapi-v1.1.3.json'], ['1.1.4', 'openapi-v1.1.4.json']] as const) describe(`API v${version} baseline stays intact`, () => {
   let app: FastifyInstance;
   let live: Doc;
   const base = load(file);

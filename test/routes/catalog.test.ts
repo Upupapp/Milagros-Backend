@@ -31,17 +31,17 @@ describe('service catalogue (Sprint 12)', () => {
   });
   after(() => app.close());
 
-  it('seeds the app catalogue: every definition is schema-valid; 20 Dokyu + 10 Tulong are published', async () => {
+  it('seeds the app catalogue: every definition is schema-valid; 20 Dokyu + 11 Tulong are published', async () => {
     const seeds = seedDefinitions();
     assert.equal(seeds.length, 31);
     for (const s of seeds) assert.deepEqual(schemaIssues(s.def), [], s.def.key);
-    assert.equal(Object.keys(PORTAL_ITEM).length, 30);
+    assert.equal(Object.keys(PORTAL_ITEM).length, 31); // v1.1.5: + ERPAT
     const res = await call('GET', '/catalog');
     assert.equal(res.statusCode, 200);
     const body = res.json();
     assert.equal(body.dokyu.length, 20);
-    assert.equal(body.tulong.length, 10);
-    assert.ok(!body.tulong.some((i: { key: string }) => i.key === 'tulong_erpat_registration'), 'ERPAT has no portal item: seeded as a draft');
+    assert.equal(body.tulong.length, 11);
+    assert.ok(body.tulong.some((i: { key: string }) => i.key === 'tulong_erpat_registration'), 'v1.1.5: ERPAT is published (it was a draft)');
     assert.deepEqual(parseFee('₱50.00'), { required: true, amount: 50 });
     assert.deepEqual(parseFee('Free'), { required: false, amount: null });
     assert.deepEqual(parseFee('₱500.00 and up (based on capital)'), { required: true, amount: null });
@@ -81,7 +81,7 @@ describe('service catalogue (Sprint 12)', () => {
     assert.equal((await call('GET', '/catalog', { 'if-none-match': etag })).statusCode, 304);
     const tulong = (await call('GET', '/catalog?kind=tulong')).json();
     assert.equal(tulong.dokyu.length, 0);
-    assert.equal(tulong.tulong.length, 10);
+    assert.equal(tulong.tulong.length, 11);
   });
 
   it('a portal-downloaded definition validates and imports unchanged', async () => {

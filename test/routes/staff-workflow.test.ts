@@ -134,7 +134,7 @@ describe('staff workflow and walk-ins (Sprint 14)', () => {
   it('rejecting needs a reason and sets guidance; stale versions are refused', async () => {
     const r = await fileAsBen({ service_key: 'dokyu_indigency', form_fields: { purpose: 'Financial Assistance' } });
     assert.equal((await move(sa, r.id, { to: 'Rejected', reason: 'short' })).json().error.code, 'REASON_REQUIRED');
-    assert.equal((await move(sa, r.id, { to: 'Under Verification', version: r.version + 5 })).json().error.code, 'STALE');
+    assert.equal((await move(sa, r.id, { to: 'Under Verification', version: r.version + 5 })).json().error.code, 'VERSION_CONFLICT'); // v1.1.5: was STALE (details.legacy_code)
     const rej = await move(sa, r.id, { to: 'Rejected', reason: 'You are not a resident of this barangay.' });
     assert.equal(rej.statusCode, 200, rej.body);
     assert.equal(rej.json().request.rejectionGuidance, `Submit a new ${rej.json().type_name as string} application.`, 'default guidance (portal)');
