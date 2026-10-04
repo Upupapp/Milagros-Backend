@@ -14,7 +14,7 @@ npm run reset                  # wipe ./data and reseed
 ## Sign in (mock auth)
 - `POST /dev/auth/sign-in {identifier, password}` returns `{token}`.
   - Residents: `perlita.quiambao@example.com` (verified, Matanglad) and `nicanor.sarmiento@example.com` (unverified, Jamorawon), password `demo`. v1.1.1 adds eight portal E2E residents in Tawad and Bacolod (`GET /dev/users`).
-  - Staff: `<id>@milagros-admin.test`, password `demo`. Ids are `sa`, `mswdo2`, `tawad1`, `editor1`, `viewer` and the rest of the portal's PEOPLE.
+  - Staff: `<id>@milagros-admin.test`, password `demo`. Ids are `sa`, `mswdo2`, `tawad1`, `editor1`, `viewer` and the rest of the portal's PEOPLE, plus (v1.1.6) the synthetic cashiers `treasurer1` (Municipal Treasurer) and `tawadtreas` (Barangay Treasurer, Tawad).
 - Phone OTP: `POST /dev/auth/otp/start`, then `/verify`. The code is `AUTH_MOCK_OTP_CODE` (123456).
 - **Production sign-in (v1.1):** `POST /auth/sign-in` with `{method:"password", identifier, password}`, or `POST /auth/otp/start {phone}` then `POST /auth/sign-in {method:"otp", challenge_id, code}`. It returns `{token, expires_at, refresh_token, refresh_expires_at, session_id, user:{id, kind, display_name, person_id}}`, where `kind` is `staff` or `citizen`. Use these in the apps; `/dev/auth/*` stays for local tooling. `GET /auth/methods` says which methods the server runs.
 - Send `Authorization: Bearer <token>`. Access tokens last 12 h (`AUTH_TOKEN_TTL_S`).
@@ -90,6 +90,12 @@ npm run reset                  # wipe ./data and reseed
   - **Conflicts on settings-type writes:** send the `version` you read as `expected_version` on directory offices / officials / halls (PATCH, DELETE as `?expected_version=`), office hours (PUT; `versions.standard` / `five_day` from `GET /staff/directory/hours`), FAQ (PATCH, DELETE), notification templates (PATCH) and retention rules (PUT; `0` for a rule never set). A mismatch is `409 VERSION_CONFLICT` with `details.expected` / `actual`: reload and retry.
   - **Single records:** `GET /staff/directory/offices/:id` (id or key), `/officials/:id`, `/halls/:id` (id or barangay name), `/hours/:schedule`.
   - **Broadcast progress:** poll `GET /staff/broadcasts/:id` while `progress.status` is `queued` or `sending`; show `percent`, `sent` / `total`, and `failed`. When `done`, sent + skipped + failed = total.
+- **v1.1.6:**
+  - **Cashier only:** show "Record payment" / "Mark paid" / "Refund" and the walk-in "Pay now" option only to the Super Admin and people whose `roleKey` (on `GET /staff/me` `person`) is `treasurer`, `treasurer-staff` or `barangay-treasurer` (refund also needs the Refund action; a Barangay Treasurer only barangay-handled fees in their barangays). Everyone else gets `403 CASHIER_ROLE_REQUIRED`. Encoders file walk-ins without `pay_now`; the Treasurer records the payment from the request or from Payments › Transactions.
+  - **Branding:** send `expected_version` (the `version` from `GET /staff/settings/branding`) on PUT; `409 VERSION_CONFLICT` means reload.
+  - **Role detail:** `GET /staff/roles/:key`.
+  - **Delivery log:** page with `limit` and `cursor` (= the previous `next_cursor`) until `next_cursor` is null.
+  - **Broadcasts:** the create reply already has `progress`; start polling `GET /staff/broadcasts/:id` from it.
 - `GET /staff/me` returns the grants tree and scope that the portal's `core/access.ts` uses. Every list is already filtered to the person's barangays and items, so do not filter again client-side.
 - Each portal page has a staff route under `/staff/...`, and the operation summary names the action it needs (for example "(Publish)"). A missing action returns `403 NO_ACCESS` / `MISSING_ACTION`, and an out-of-scope barangay `403 OUT_OF_SCOPE`.
 - Every staff write is audited (`GET /staff/audit-log`). View-as (`POST /staff/view-as/:id`) applies the viewed person's access, but audit rows name the real actor.

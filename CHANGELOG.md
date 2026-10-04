@@ -3,6 +3,18 @@
 API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); app-facing gaps in
 [`docs/mobile-contract-gaps.md`](docs/mobile-contract-gaps.md). This file records repository-level changes.
 
+## 1.1.6 — cashier roles and portal follow-ups (4 Oct 2026, branch `fix/v1.1.6`)
+
+**Contract:** patch (see `docs/api-changelog.md` 1.1.6). 303 operations (+ `GET /staff/roles/:key`). `docs/openapi-v1.1.5.json` is kept as a permanent baseline (the freeze test checks 1.0.0 through 1.1.5). Every commit on the branch typechecks.
+
+- **Portal (affected):**
+  - **Fix:** recording counter payments, marking them paid, refunds and walk-in `pay_now` are for the Treasurer roles (`treasurer`, `treasurer-staff`, `barangay-treasurer`) and the Super Admin; everyone else gets `403 CASHIER_ROLE_REQUIRED`. Reconciliation and Tulong payouts are unchanged.
+  - `expected_version` / `version` on branding; `GET /staff/roles/:key`; delivery log `cursor` / `next_cursor`; `progress` on the broadcast create reply documented.
+- **Mobile:** not affected.
+- **Demo:** synthetic `treasurer1` (Municipal Treasurer) and `tawadtreas` (Barangay Treasurer, Tawad) in `src/seed/demo-staff.ts` (people.ts stays vendored verbatim).
+- **Lib:** `src/modules/payments/cashier.ts` (`CASHIER_ROLE_KEYS`, `isCashier`, `assertCashierFor`).
+- **Tests:** 641 → 653.
+
 ## 1.1.5 — M3 mobile asks and portal A5 (4 Oct 2026, branch `fix/v1.1.5`)
 
 **Contract:** patch (see `docs/api-changelog.md` 1.1.5). 302 operations (297 + five single-record GETs). `docs/openapi-v1.1.4.json` is kept as a permanent baseline (the freeze test checks 1.0.0 through 1.1.4).
