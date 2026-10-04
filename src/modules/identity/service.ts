@@ -151,7 +151,8 @@ export class IdentityService {
           terms_accepted_at: this.deps.clock.now().toISOString(),
           demo_scenario: null,
         };
-        await tx.repo(C.residentAccounts).insert({ ...draft, profile_completeness: profileCompleteness(draft) });
+        const account = await tx.repo(C.residentAccounts).insert({ ...draft, profile_completeness: profileCompleteness(draft) });
+        await this.deps.events.emit(tx, { type: 'account.registered', entity: 'resident_account', entity_id: account.id, payload: { user_id: user.id, resident_no: account.resident_no } }, { actor_user_id: user.id });
         return { identity, user };
       });
       const issued = auth ? null : await provider.issueToken(result.identity, result.user.token_version);

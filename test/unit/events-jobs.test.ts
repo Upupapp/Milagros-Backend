@@ -1,0 +1,184 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { InProcessJobQueue } from '../../src/adapters/jobs/in-process.ts';
+import { MockChannel } from '../../src/adapters/notify/mock.ts';
+import { MemoryEngine } from '../../src/adapters/data/memory/engine.ts';
+import { C } from '../../src/data/collections.ts';
+import { Background } from '../../src/modules/events/background.ts';
+import { EventBus } from '../../src/modules/events/bus.ts';
+import { Notifier } from '../../src/modules/notifications/notifier.ts';
+import { ManualClock, OffsetClock } from '../../src/ports/clock.ts';
+import { SequentialIdGen } from '../../src/ports/idgen.ts';
+
+function setup() {
+  const clock = new ManualClock();
+  const store = new MemoryEngine(clock, new SequentialIdGen());
+  const jobs = new InProcessJobQueue(store, clock);
+  const events = new EventBus(store, jobs);
+  const channel = new MockChannel();
+  const notifier = new Notifier(store, jobs, channel, clock);
+  const bg = new Background(events, jobs, clock);
+  return { clock, store, jobs, events, channel, notifier, bg };
+}
+
+describe('job queue (in-process)', () => {
+  it('runs due jobs, holds future ones until the clock reaches them', async () => {
+    const { jobs, clock } = setup();
+    const ran: string[] = [];
+    jobs.register('a', async (p) => void ran.push(String(p['n'])));
+    await jobs.enqueue('a', { n: 1 });
+    await jobs.enqueue('a', { n: 2 }, { runAt: new Date(clock.now().getTime() + 60_000) });
+    assert.equal(await jobs.runDue(), 1);
+    assert.deepEqual(ran, ['1']);
+    clock.advance(60_000);
+    assert.equal(await jobs.runDue(), 1);
+    assert.deepEqual(ran, ['1', '2']);
+  });
+
+  it('is idempotent by key', async () => {
+    const { jobs } = setup();
+    assert.ok(await jobs.enqueue('a', {}, { key: 'k' }));
+    assert.equal(await jobs.enqueue('a', {}, { key: 'k' }), null);
+  });
+
+  it('retries with backoff, then marks the job dead', async () => {
+    const { jobs, clock, store } = setup();
+    let calls = 0;
+    jobs.register('flaky', async () => {
+      calls++;
+      throw new Error('boom');
+    });
+    const job = (await jobs.enqueue('flaky', {}, { maxAttempts: 3 }))!;
+    await jobs.runDue();
+    assert.equal(await jobs.runDue(), 0, 'waits for the backoff');
+    clock.advance(1000);
+    await jobs.runDue();
+    clock.advance(2000);
+    await jobs.runDue();
+    const row = (await store.repo(C.jobs).get(job.id))!;
+    assert.equal(calls, 3);
+    assert.equal(row.status, 'dead');
+    assert.equal(row.last_error, 'boom');
+  });
+
+  it('runs recurring jobs by the injected clock, once per slot', async () => {
+    const { jobs, clock } = setup();
+    let n = 0;
+    jobs.register('tick', async () => void n++);
+    jobs.every('tick', 3600_000);
+    await jobs.runDue();
+    assert.equal(n, 0);
+    clock.advance(3600_000);
+    await jobs.runDue();
+    await jobs.runDue();
+    assert.equal(n, 1);
+    clock.advance(5 * 3600_000);
+    await jobs.runDue();
+    assert.equal(n, 2, 'missed slots collapse into one run');
+  });
+});
+
+describe('transactional outbox', () => {
+  it('an event emitted inside a failed unit of work sends nothing', async () => {
+    const { store, events, notifier, bg, channel } = setup();
+    let handled = 0;
+    events.on('thing.happened', 'h', async (e) => {
+      handled++;
+      await store.run((tx) => notifier.notify(tx, { user_id: 'u1', category: 'account', kind: 'k', level: 'info', title: 't', body: 'b', event_id: e.id }));
+    });
+    await store.repo(C.devices).insert({ user_id: 'u1', push_token: 'tok-1', platform: 'android', app_version: null, last_seen_at: 'x' });
+    await assert.rejects(store.run(async (tx) => {
+      await events.emit(tx, { type: 'thing.happened', entity: 'x', entity_id: '1' });
+      throw new Error('rollback');
+    }));
+    await bg.drain();
+    assert.equal(handled, 0);
+    assert.equal(channel.sent.length, 0);
+    assert.equal(await store.repo(C.outboxEvents).count(), 0);
+    // The same emit in a committed unit of work is delivered exactly once.
+    await store.run((tx) => events.emit(tx, { type: 'thing.happened', entity: 'x', entity_id: '1' }));
+    await bg.drain();
+    await bg.drain();
+    assert.equal(handled, 1);
+    assert.equal(channel.sent.length, 1);
+  });
+
+  it('each handler retries on its own; a retried handler never notifies twice', async () => {
+    const { store, events, notifier, bg, channel, clock } = setup();
+    let failOnce = true;
+    let other = 0;
+    events.on('e', 'flaky', async (e) => {
+      await store.run((tx) => notifier.notify(tx, { user_id: 'u1', category: 'requests', kind: 'k', level: 'success', title: 't', body: 'b', event_id: e.id }));
+      if (failOnce) {
+        failOnce = false;
+        throw new Error('after notify');
+      }
+    });
+    events.on('e', 'other', async () => void other++);
+    await store.repo(C.devices).insert({ user_id: 'u1', push_token: 'tok-1', platform: 'ios', app_version: null, last_seen_at: 'x' });
+    await store.run((tx) => events.emit(tx, { type: 'e', entity: 'x', entity_id: null }));
+    await bg.drain();
+    clock.advance(5000);
+    await bg.drain();
+    assert.equal(other, 1);
+    assert.equal(await store.repo(C.notifications).count(), 1);
+    assert.equal(channel.sent.length, 1);
+  });
+
+  it('a push that fails is retried without re-sending to devices that already got it', async () => {
+    const { store, notifier, bg, channel, clock } = setup();
+    await store.repo(C.devices).insert({ user_id: 'u1', push_token: 'a', platform: 'android', app_version: null, last_seen_at: 'x' });
+    await store.repo(C.devices).insert({ user_id: 'u1', push_token: 'b', platform: 'android', app_version: null, last_seen_at: 'x' });
+    channel.failNext(1);
+    await store.run((tx) => notifier.notify(tx, { user_id: 'u1', category: 'balita', kind: 'k', level: 'info', title: 't', body: 'b' }));
+    await bg.drain();
+    assert.equal(channel.sent.length, 1);
+    clock.advance(1000);
+    await bg.drain();
+    assert.deepEqual(channel.sent.map((m) => m.to).sort(), ['a', 'b']);
+    const log = await store.repo(C.deliveryLog).all();
+    assert.deepEqual(log.map((l) => l.status).sort(), ['failed', 'sent', 'sent']);
+  });
+
+  it('the mock channel records the FCM v1 message a real push would carry', async () => {
+    const { store, notifier, bg, channel } = setup();
+    await store.repo(C.devices).insert({ user_id: 'u1', push_token: 'fcm-token-1', platform: 'android', app_version: null, last_seen_at: 'x' });
+    const n = await store.run((tx) => notifier.notify(tx, { user_id: 'u1', category: 'requests', kind: 'request.approved', level: 'success', title: 'Approved', body: 'Your Cedula is approved', deep_link: 'milagros://requests/1', data: { request_id: 'r1' } }));
+    await bg.drain();
+    assert.deepEqual(channel.sent[0], {
+      transport: 'push',
+      to: 'fcm-token-1',
+      message: {
+        token: 'fcm-token-1',
+        notification: { title: 'Approved', body: 'Your Cedula is approved' },
+        data: { notification_id: n.id, kind: 'request.approved', level: 'success', category: 'requests', deep_link: 'milagros://requests/1', request_id: 'r1' },
+        android: { priority: 'high', notification: { channel_id: 'requests' } },
+        apns: { payload: { aps: { sound: 'default', 'thread-id': 'requests' } } },
+      },
+    });
+    for (const v of Object.values((channel.sent[0] as { message: { data: Record<string, unknown> } }).message.data)) assert.equal(typeof v, 'string', 'FCM data values are strings');
+  });
+
+  it('no device → logged as no_device, nothing sent', async () => {
+    const { store, notifier, bg, channel } = setup();
+    await store.run((tx) => notifier.notify(tx, { user_id: 'nobody', category: 'account', kind: 'k', level: 'info', title: 't', body: 'b' }));
+    await bg.drain();
+    assert.equal(channel.sent.length, 0);
+    assert.equal((await store.repo(C.deliveryLog).all())[0]!.status, 'no_device');
+  });
+});
+
+describe('offset clock', () => {
+  it('follows real time plus an offset', () => {
+    const base = new ManualClock('2026-01-01T00:00:00Z');
+    const c = new OffsetClock(base);
+    c.advance(86_400_000);
+    assert.equal(c.now().toISOString(), '2026-01-02T00:00:00.000Z');
+    base.advance(1000);
+    assert.equal(c.now().toISOString(), '2026-01-02T00:00:01.000Z');
+    c.set('2027-01-01T00:00:00Z');
+    assert.equal(c.now().toISOString(), '2027-01-01T00:00:00.000Z');
+    c.reset();
+    assert.equal(c.offset(), 0);
+  });
+});

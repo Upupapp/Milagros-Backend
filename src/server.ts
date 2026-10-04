@@ -17,6 +17,8 @@ process.once('SIGTERM', () => void shutdown('SIGTERM'));
 
 try {
   await app.listen({ host: config.HOST, port: config.PORT });
+  // Outbox dispatch + background jobs (in-process; Cloud Tasks / a worker later).
+  app.deps.background.start(1000);
   const local = `http://localhost:${config.PORT}`;
   app.log.info(`API ${local}/api/v1 · docs ${local}/docs · spec ${local}/openapi.json`);
   if (config.HOST === '0.0.0.0') {

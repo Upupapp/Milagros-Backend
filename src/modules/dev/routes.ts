@@ -9,6 +9,7 @@ import { TABS } from '../access/portal/nav.ts';
 import { accessLevelOf } from '../identity/access-level.ts';
 import { fullName } from '../identity/service.ts';
 import { cleanupOrphans } from '../files/service.ts';
+import { isAdjustable } from '../../ports/clock.ts';
 
 const SignInBody = z
   .object({
@@ -204,4 +205,87 @@ export const devRoutes: FastifyPluginAsyncZod = async (app) => {
     },
     async () => cleanupOrphans(app.deps, app.config.FILES_ORPHAN_HOURS),
   );
+
+  const Sent = z.object({
+    id: z.string(), at: z.string(), notification_id: z.string().nullable(), user_id: z.string().nullable(), device_id: z.string().nullable(),
+    transport: z.enum(['push', 'sms', 'email']), to: z.string().nullable(), status: z.enum(['sent', 'failed', 'no_device']), error: z.string().nullable(),
+    provider: z.string(), payload: z.unknown().meta({ description: 'The FCM v1 `message` a real push would have carried' }),
+  });
+
+  app.get(
+    '/dev/notifications/sent',
+    {
+      schema: {
+        tags: ['dev'],
+        operationId: 'devNotificationsSent',
+        summary: 'What the mock channel would have sent (newest first)',
+        description: 'Runs pending events/jobs first. Filter by `identifier` (email or mobile) or `user_id`.',
+        querystring: z.object({ identifier: z.string().optional(), user_id: z.string().optional(), limit: z.coerce.number().int().min(1).max(500).default(50) }),
+        response: { 200: z.object({ items: z.array(Sent) }), ...errorResponses(400) },
+      },
+    },
+    async (req) => {
+      await app.deps.background.drain();
+      let userId = req.query.user_id;
+      if (req.query.identifier) {
+        const id = req.query.identifier.trim().toLowerCase();
+        const u = (await store.repo(C.users).all()).find((x) => x.email === id || x.mobile === id);
+        userId = u?.id ?? '__none__';
+      }
+      const rows = (await store.repo(C.deliveryLog).all(userId ? { user_id: userId } : {})).sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id));
+      return {
+        items: rows.slice(0, req.query.limit).map((r) => ({
+          id: r.id, at: r.created_at, notification_id: r.notification_id, user_id: r.user_id, device_id: r.device_id, transport: r.transport,
+          to: r.to, status: r.status, error: r.error, provider: r.provider, payload: r.payload,
+        })),
+      };
+    },
+  );
+
+  const ClockState = z.object({ now: z.string(), offset_ms: z.number(), adjustable: z.boolean() });
+  const clockState = () => ({ now: app.deps.clock.now().toISOString(), offset_ms: isAdjustable(app.deps.clock) ? app.deps.clock.offset() : 0, adjustable: isAdjustable(app.deps.clock) });
+
+  app.get('/dev/clock', { schema: { tags: ['dev'], operationId: 'devGetClock', summary: 'Server time (with any time-travel offset)', response: { 200: ClockState } } }, async () => clockState());
+
+  app.post(
+    '/dev/clock',
+    {
+      schema: {
+        tags: ['dev'],
+        operationId: 'devSetClock',
+        summary: 'Time travel: set, advance or reset the server clock',
+        description:
+          'Moves the injected clock (expiry, appeal windows, orphan cleanup, token expiry all follow it), then runs due jobs. ' +
+          '`advance` takes a duration like `30d`, `2h`, `15m`, `90s`. Note: advancing past the token TTL expires existing tokens.',
+        body: z.object({
+          set: z.iso.datetime({ offset: true }).optional(),
+          advance: z.string().regex(/^\d+(ms|s|m|h|d)$/).optional().meta({ example: '30d' }),
+          reset: z.boolean().optional(),
+        }).refine((b) => [b.set, b.advance, b.reset].filter((x) => x !== undefined).length === 1, { message: 'send exactly one of set, advance, reset' }),
+        response: { 200: ClockState.extend({ drained: z.object({ events: z.number(), jobs: z.number() }) }), ...errorResponses(400, 409) },
+      },
+    },
+    async (req) => {
+      const clock = app.deps.clock;
+      if (!isAdjustable(clock)) throw new AppError(409, 'CLOCK_FIXED', 'This server clock cannot be moved');
+      if (req.body.reset) clock.reset();
+      else if (req.body.set) clock.set(req.body.set);
+      else if (req.body.advance) clock.advance(parseDuration(req.body.advance));
+      const drained = await app.deps.background.drain();
+      return { ...clockState(), drained };
+    },
+  );
+
+  app.post(
+    '/dev/jobs/run',
+    { schema: { tags: ['dev'], operationId: 'devRunJobs', summary: 'Dispatch pending events and run due jobs now', response: { 200: z.object({ events: z.number(), jobs: z.number() }) } } },
+    async () => app.deps.background.drain(),
+  );
 };
+
+const UNIT: Record<string, number> = { ms: 1, s: 1000, m: 60_000, h: 3600_000, d: 86_400_000 };
+export function parseDuration(s: string): number {
+  const m = /^(\d+)(ms|s|m|h|d)$/.exec(s);
+  if (!m) throw new AppError(400, 'VALIDATION_FAILED', 'bad duration');
+  return Number(m[1]) * UNIT[m[2]!]!;
+}

@@ -6,7 +6,14 @@ import type { StorageProvider } from './ports/storage.ts';
 import type { Config } from './config/env.ts';
 import { ReferenceSequences } from './modules/reference/sequences.ts';
 import type { AuthProvider } from './ports/auth.ts';
-import { systemClock, type Clock } from './ports/clock.ts';
+import { OffsetClock, type Clock } from './ports/clock.ts';
+import { InProcessJobQueue } from './adapters/jobs/in-process.ts';
+import { MockChannel } from './adapters/notify/mock.ts';
+import { Background } from './modules/events/background.ts';
+import { EventBus } from './modules/events/bus.ts';
+import { Notifier } from './modules/notifications/notifier.ts';
+import type { JobQueue } from './ports/jobs.ts';
+import type { NotificationChannel } from './ports/notify.ts';
 import { randomIdGen, type IdGen } from './ports/idgen.ts';
 import type { DataStore } from './ports/repository.ts';
 
@@ -20,23 +27,35 @@ export interface Deps {
   storage: StorageProvider;
   /** Signing keys held by the server (never sent to clients). */
   secrets: { filesUrl: string };
+  jobs: JobQueue;
+  events: EventBus;
+  channel: NotificationChannel;
+  notifier: Notifier;
+  background: Background;
 }
 
-export type DepOverrides = Partial<Pick<Deps, 'clock' | 'ids' | 'store' | 'auth' | 'storage'>>;
+export type DepOverrides = Partial<Pick<Deps, 'clock' | 'ids' | 'store' | 'auth' | 'storage' | 'channel'>>;
 
 export interface DepHooks {
   onOtp?: (phone: string, code: string) => void;
+  log?: { error: (o: object, m: string) => void };
 }
 
 export function createDeps(config: Config, overrides: DepOverrides = {}, hooks: DepHooks = {}): { deps: Deps; owned: { store: boolean } } {
-  const clock = overrides.clock ?? systemClock;
+  // Real time plus an offset, so POST /dev/clock can time-travel (tests pass a ManualClock).
+  const clock = overrides.clock ?? new OffsetClock();
   const ids = overrides.ids ?? randomIdGen;
   const store = overrides.store ?? createDataStore(config, clock, ids);
   const auth = overrides.auth ?? createAuthProvider(config, store, clock, ids, hooks.onOtp);
   const storage = overrides.storage ?? createStorage(config, () => clock.now());
   const secrets = { filesUrl: localSecret(config, config.FILES_URL_SECRET, '.files-secret') };
+  const jobs = new InProcessJobQueue(store, clock, hooks.log);
+  const events = new EventBus(store, jobs);
+  const channel = overrides.channel ?? new MockChannel();
+  const notifier = new Notifier(store, jobs, channel, clock);
+  const background = new Background(events, jobs, clock, hooks.log);
   return {
-    deps: { clock, ids, store, refs: new ReferenceSequences(store, clock, referenceFormats(config)), auth, storage, secrets },
+    deps: { clock, ids, store, refs: new ReferenceSequences(store, clock, referenceFormats(config)), auth, storage, secrets, jobs, events, channel, notifier, background },
     owned: { store: !overrides.store },
   };
 }

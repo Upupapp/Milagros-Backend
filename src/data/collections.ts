@@ -218,6 +218,73 @@ export const FileCollections = {
   files: defineCollection<FileRow>('files', [['key']]),
 } as const;
 
+// ---- Events, jobs, notifications (Sprint 7)
+
+/** Domain events written in the same unit of work as the change (transactional outbox); dispatched after commit. */
+export interface OutboxEventRow extends Row {
+  type: string;
+  entity: string;
+  entity_id: string | null;
+  payload: Record<string, unknown>;
+  actor_user_id: string | null;
+  request_id: string | null;
+  dispatched_at: string | null;
+}
+
+export type JobStatus = 'pending' | 'running' | 'done' | 'dead';
+export interface JobRow extends Row {
+  name: string;
+  payload: Record<string, unknown>;
+  run_at: string;
+  status: JobStatus;
+  attempts: number;
+  max_attempts: number;
+  last_error: string | null;
+  /** Idempotency key: enqueueing the same key twice is a no-op. */
+  key: string | null;
+  finished_at: string | null;
+}
+
+export type NotificationCategory = 'requests' | 'balita' | 'events' | 'advisories' | 'account';
+/** The in-app inbox row (citizen notifications screen, later sprint), and the source of push deliveries. */
+/** The mobile NotificationKind tier (lib/models/notification_kind.dart). */
+export type NotificationLevel = 'info' | 'actionRequired' | 'success' | 'warning' | 'urgent';
+export interface NotificationRow extends Row {
+  user_id: string;
+  /** Mobile InboxChannel (requests | balita | events | advisories); 'account' rows show on "All" only. */
+  category: NotificationCategory;
+  /** Event-specific kind, e.g. account.welcome, verification.approved. */
+  kind: string;
+  level: NotificationLevel;
+  title: string;
+  body: string;
+  deep_link: string | null;
+  data: Record<string, string>;
+  event_id: string | null;
+  read_at: string | null;
+}
+
+export interface DeliveryLogRow extends Row {
+  notification_id: string | null;
+  user_id: string | null;
+  device_id: string | null;
+  transport: 'push' | 'sms' | 'email';
+  /** Where it would have gone (push token, mobile, email). */
+  to: string | null;
+  status: 'sent' | 'failed' | 'no_device';
+  error: string | null;
+  /** Exactly what a real provider call would carry (FCM v1 message for push). */
+  payload: unknown;
+  provider: string;
+}
+
+export const EventCollections = {
+  outboxEvents: defineCollection<OutboxEventRow>('outbox_events'),
+  jobs: defineCollection<JobRow>('jobs', [['key']]),
+  notifications: defineCollection<NotificationRow>('notifications', [['event_id', 'user_id', 'kind']]),
+  deliveryLog: defineCollection<DeliveryLogRow>('delivery_log'),
+} as const;
+
 export const C = {
   barangays: defineCollection<BarangayRow>('barangays', [['code'], ['name']]),
   offices: defineCollection<OfficeRow>('offices', [['key']]),
@@ -228,4 +295,5 @@ export const C = {
   ...AccessCollections,
   ...AuditCollections,
   ...FileCollections,
+  ...EventCollections,
 } as const;

@@ -17,6 +17,7 @@ import { fileRoutes } from './modules/files/routes.ts';
 import { MAX_UPLOAD_BYTES } from './modules/files/purposes.ts';
 import { registerAuth } from './plugins/auth.ts';
 import { seedDemoUsers } from './seed/demo.ts';
+import { registerDomainHandlers } from './modules/notifications/handlers.ts';
 import { registerErrorHandling } from './plugins/errors.ts';
 import { API_PREFIX, registerOpenApi } from './plugins/openapi.ts';
 
@@ -55,9 +56,14 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
   const { deps, owned } = createDeps(config, opts.deps, {
     // The mock "SMS": the code goes to the server log (dev only; a real provider never exposes it).
     onOtp: (phone, code) => app.log.info({ phone: phone.slice(0, 4) + '***' + phone.slice(-2) }, `mock OTP code ${code}`),
+    log: { error: (o, m) => app.log.error(o, m) },
   });
+  registerDomainHandlers(deps, config);
   app.decorate('deps', deps);
+  app.addHook('onClose', async () => deps.background.stop());
   if (owned.store) app.addHook('onClose', async () => deps.store.close());
+  // After a response the change has committed: nudge the outbox (only when the dev server started the background loop).
+  app.addHook('onResponse', async () => deps.background.nudge());
   // Reference data is idempotent and needed everywhere (barangays, statuses, offices, settings).
   await seedReference(deps.store);
   const devEnabled = config.AUTH_PROVIDER === 'mock' && config.NODE_ENV !== 'production';
