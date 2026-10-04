@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Milagros Backend API",
-    "version": "1.1.2",
+    "version": "1.1.3",
     "description": "Local-first API for the Milagros, Masbate citizen app and admin portal. Core sprints run on local adapters only (in-memory / JSON-file data, mock auth, local disk storage, mock notifications and payments). Synthetic data only.",
     "license": {
       "name": "Proprietary",
@@ -2642,6 +2642,7 @@
               "post_media",
               "banner",
               "poster",
+              "welcome_screen",
               "portrait",
               "service_source",
               "output_document",
@@ -5648,6 +5649,12 @@
           },
           "updated_at": {
             "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "v1.1.3"
           }
         },
         "required": [
@@ -5659,7 +5666,8 @@
           "source",
           "shown",
           "sort",
-          "updated_at"
+          "updated_at",
+          "version"
         ],
         "additionalProperties": false
       },
@@ -5770,6 +5778,12 @@
           },
           "updated_at": {
             "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "v1.1.3: send it back as `expected_version` on staff edits"
           }
         },
         "required": [
@@ -5786,7 +5800,8 @@
           "lat",
           "lng",
           "is_sample",
-          "updated_at"
+          "updated_at",
+          "version"
         ],
         "additionalProperties": false
       },
@@ -6608,6 +6623,29 @@
         ],
         "additionalProperties": false
       },
+      "AppContentPhotoLink": {
+        "type": "object",
+        "properties": {
+          "file_id": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "expires_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "file_id",
+          "url",
+          "expires_at"
+        ],
+        "additionalProperties": false
+      },
       "AppContentItem": {
         "type": "object",
         "properties": {
@@ -6696,6 +6734,44 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
+          },
+          "photo": {
+            "description": "v1.1.3: picture links (null for app texts). Live picture of a live item: token-free public path (expires_at null). Hidden item or draft picture: short-lived signed URL.",
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "live": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/AppContentPhotoLink"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "draft": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/AppContentPhotoLink"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "live",
+                  "draft"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -10599,6 +10675,34 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "id_check": {
+                    "description": "v1.1.3: the ID checked at release (type and last 4 digits only); null for a claim code or a legacy free-text check",
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "id_type": {
+                            "type": "string"
+                          },
+                          "last4": {
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id_type",
+                          "last4",
+                          "label"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [
@@ -13308,7 +13412,7 @@
         "tags": [
           "files"
         ],
-        "description": "Per-purpose allowlist: `id_scan` ≤8 MB, `selfie` ≤8 MB, `profile_photo` ≤5 MB, `requirement` ≤10 MB, `wallet_front` ≤8 MB, `wallet_back` ≤8 MB, `signature` ≤1 MB, `incident_photo` ≤10 MB, `post_media` ≤50 MB, `banner` ≤10 MB, `poster` ≤10 MB, `portrait` ≤10 MB, `service_source` ≤10 MB, `output_document` ≤10 MB, `privacy_export` ≤50 MB, `staff_export` ≤50 MB. The type is sniffed from the bytes; a type not allowed for the purpose → 422 FILE_TYPE_NOT_ALLOWED; a file over the purpose limit (or over the multipart limit) → 413 FILE_TOO_LARGE with `details.max_bytes` (v1.1.1; was 422). Images are downscaled to fit 1200 px and stripped of EXIF. The file stays an orphan until a record uses it and is removed after FILES_ORPHAN_HOURS.",
+        "description": "Per-purpose allowlist: `id_scan` ≤8 MB, `selfie` ≤8 MB, `profile_photo` ≤5 MB, `requirement` ≤10 MB, `wallet_front` ≤8 MB, `wallet_back` ≤8 MB, `signature` ≤1 MB, `incident_photo` ≤10 MB, `post_media` ≤50 MB, `banner` ≤10 MB, `poster` ≤10 MB, `welcome_screen` ≤10 MB, `portrait` ≤10 MB, `service_source` ≤10 MB, `output_document` ≤10 MB, `privacy_export` ≤50 MB, `staff_export` ≤50 MB. The type is sniffed from the bytes; a type not allowed for the purpose → 422 FILE_TYPE_NOT_ALLOWED; a file over the purpose limit (or over the multipart limit) → 413 FILE_TOO_LARGE with `details.max_bytes` (v1.1.1; was 422). Images are downscaled to fit 1200 px and stripped of EXIF. The file stays an orphan until a record uses it and is removed after FILES_ORPHAN_HOURS.",
         "parameters": [
           {
             "schema": {
@@ -13325,6 +13429,7 @@
                 "post_media",
                 "banner",
                 "poster",
+                "welcome_screen",
                 "portrait",
                 "service_source",
                 "output_document",
@@ -13428,6 +13533,7 @@
                       "post_media",
                       "banner",
                       "poster",
+                      "welcome_screen",
                       "portrait",
                       "service_source",
                       "output_document",
@@ -21112,7 +21218,7 @@
         "tags": [
           "requests"
         ],
-        "description": "Follows the portal workflow (nextSteps): Submitted/Pending Review/Resubmitted → Under Verification (Process); Under Verification → Approved (Approve) or Under Review (Process, flag a requirement); Under Review → Resubmitted (Process) or Under Review (flag another); Approved → Mark to Release (Process); Mark to Release → Released (Release); any of these → Rejected (Approve). 409 ILLEGAL_TRANSITION for any other move; 403 MISSING_ACTION \"Needs the X action on <item>\"; 403 WRONG_LEVEL for barangay staff on a municipal service; 409 STEP_BLOCKED when the portal would block it (every requirement received before Approved; paid before Mark to Release). Rejected needs `reason` (≥10 chars) and takes `guidance`; Under Review needs `requirement` and `reason` (≥5). Mark to Release issues the claim code (sent to the resident, never shown to staff). Released needs `released_to` and the `claim_code` (422 CLAIM_CODE_MISMATCH), or `id_checked: true` with remarks. Appeals: a rejection within 30 days can be recorded (to Under Review, `grounds`); an open appeal is granted (to Under Verification) or denied (to Rejected, final) with `reason`, by someone other than the person who rejected it.",
+        "description": "Follows the portal workflow (nextSteps): Submitted/Pending Review/Resubmitted → Under Verification (Process); Under Verification → Approved (Approve) or Under Review (Process, flag a requirement); Under Review → Resubmitted (Process) or Under Review (flag another); Approved → Mark to Release (Process); Mark to Release → Released (Release); any of these → Rejected (Approve). 409 ILLEGAL_TRANSITION for any other move; 403 MISSING_ACTION \"Needs the X action on <item>\"; 403 WRONG_LEVEL for barangay staff on a municipal service; 409 STEP_BLOCKED when the portal would block it (every requirement received before Approved; paid before Mark to Release). Rejected needs `reason` (≥10 chars) and takes `guidance`; Under Review needs `requirement` and `reason` (≥5). Mark to Release issues the claim code (sent to the resident, never shown to staff). Released needs `released_to` and pickup verification: the `claim_code` (422 CLAIM_CODE_MISMATCH / CLAIM_CODE_EXPIRED), or an ID check with `id_type` and `last4` (v1.1.3; exactly the last 4 digits). A full ID number anywhere (last4, remarks, released_to) is 400 FULL_ID_NOT_ALLOWED. Deprecated: `id_checked: true` with remarks (≥10 chars, no ID number) is still accepted. Appeals: a rejection within 30 days can be recorded (to Under Review, `grounds`); an open appeal is granted (to Under Verification) or denied (to Rejected, final) with `reason`, by someone other than the person who rejected it.",
         "requestBody": {
           "required": true,
           "content": {
@@ -21148,7 +21254,36 @@
                     "maxLength": 40
                   },
                   "id_checked": {
+                    "deprecated": true,
+                    "description": "Deprecated (v1.1.3): send id_type + last4 instead",
                     "type": "boolean"
+                  },
+                  "id_type": {
+                    "description": "v1.1.3: the ID the claimant showed (no claim code)",
+                    "type": "string",
+                    "enum": [
+                      "philsys",
+                      "drivers_license",
+                      "passport",
+                      "umid",
+                      "sss",
+                      "gsis",
+                      "prc",
+                      "postal",
+                      "voters",
+                      "philhealth",
+                      "tin",
+                      "pagibig",
+                      "senior",
+                      "pwd",
+                      "nbi",
+                      "resident_id"
+                    ]
+                  },
+                  "last4": {
+                    "description": "v1.1.3: the last 4 digits of that ID only; a full number is 400 FULL_ID_NOT_ALLOWED",
+                    "type": "string",
+                    "maxLength": 40
                   },
                   "grounds": {
                     "type": "string",
@@ -24085,11 +24220,40 @@
                     "maxLength": 20
                   },
                   "id_checked": {
+                    "deprecated": true,
+                    "description": "Deprecated (v1.1.3): send id_type + last4 instead",
                     "type": "boolean"
                   },
                   "remarks": {
                     "type": "string",
                     "maxLength": 500
+                  },
+                  "id_type": {
+                    "description": "v1.1.3: the ID the claimant showed (no claim code)",
+                    "type": "string",
+                    "enum": [
+                      "philsys",
+                      "drivers_license",
+                      "passport",
+                      "umid",
+                      "sss",
+                      "gsis",
+                      "prc",
+                      "postal",
+                      "voters",
+                      "philhealth",
+                      "tin",
+                      "pagibig",
+                      "senior",
+                      "pwd",
+                      "nbi",
+                      "resident_id"
+                    ]
+                  },
+                  "last4": {
+                    "description": "v1.1.3: the last 4 digits only; a full number is 400 FULL_ID_NOT_ALLOWED",
+                    "type": "string",
+                    "maxLength": 40
                   },
                   "form": {
                     "type": "string",
@@ -24347,6 +24511,26 @@
             "in": "query",
             "name": "q",
             "required": false
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "description": "v1.1.3: `next_cursor` from the previous page"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            },
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "description": "v1.1.3: opt-in paging; without `limit` or `cursor` the whole list comes back as before"
           }
         ],
         "security": [
@@ -24393,13 +24577,31 @@
                         "Expired"
                       ],
                       "additionalProperties": false
+                    },
+                    "next_cursor": {
+                      "description": "v1.1.3: null on the last page (always null without paging)",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
                     "items",
-                    "counts"
+                    "counts",
+                    "next_cursor"
                   ],
                   "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             }
@@ -24630,6 +24832,12 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200
+                  },
+                  "expected_version": {
+                    "description": "v1.1.3: the `version` you last read; 409 VERSION_CONFLICT if the record moved on (0 is checked too)",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
                   }
                 },
                 "required": [
@@ -24737,6 +24945,12 @@
                   "reason": {
                     "type": "string",
                     "maxLength": 500
+                  },
+                  "expected_version": {
+                    "description": "v1.1.3: the `version` you last read; 409 VERSION_CONFLICT if the record moved on (0 is checked too)",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
                   }
                 },
                 "required": [
@@ -24834,6 +25048,17 @@
           "digital-id"
         ],
         "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "in": "query",
+            "name": "expected_version",
+            "required": false,
+            "description": "v1.1.3: the `version` you last read; 409 VERSION_CONFLICT if the record moved on (0 is checked too)"
+          },
           {
             "schema": {
               "type": "string",
@@ -26238,7 +26463,7 @@
         "tags": [
           "sakuna"
         ],
-        "description": "Idempotent on `client_uuid` (a replay returns the same report with 200). `type` is a key or label: flood (Flooding), fire (Fire), landslide (Landslide), medical (Medical emergency), road (Road accident), other (Other concern). `barangay` defaults to the reporter's; `landmark` is an alias of `sitio`. `photo_file_id` is an `incident_photo` upload. Send `lat` and `lng` together. Residents see `status_label` (New → \"Submitted\").",
+        "description": "Idempotent on `client_uuid` (a replay returns the same report with 200). `type` is a key or label: flood (Flooding), fire (Fire), landslide (Landslide), medical (Medical emergency), road (Road accident), other (Other concern). `barangay` defaults to the reporter's; `landmark` is an alias of `sitio`. `photo_file_id` is an `incident_photo` upload. Send `lat` and `lng` together. Residents see `status_label` (New → \"Submitted\"). `severity` is lowercase; any casing is accepted (v1.1.3).",
         "requestBody": {
           "required": true,
           "content": {
@@ -26917,6 +27142,28 @@
         "tags": [
           "sakuna"
         ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "description": "v1.1.3: `next_cursor` from the previous page"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            },
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "description": "v1.1.3: opt-in paging; without `limit` or `cursor` the whole list comes back as before"
+          }
+        ],
         "security": [
           {
             "bearerAuth": []
@@ -26935,12 +27182,30 @@
                       "items": {
                         "$ref": "#/components/schemas/StaffHotline"
                       }
+                    },
+                    "next_cursor": {
+                      "description": "v1.1.3: null on the last page (always null without paging)",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
-                    "items"
+                    "items",
+                    "next_cursor"
                   ],
                   "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             }
@@ -27080,6 +27345,71 @@
       }
     },
     "/api/v1/staff/hotlines/{id}": {
+      "get": {
+        "operationId": "staffGetHotline",
+        "summary": "One hotline (v1.1.3)",
+        "tags": [
+          "sakuna"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffHotline"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
       "patch": {
         "operationId": "updateHotline",
         "summary": "Edit a hotline (Publish)",
@@ -27132,6 +27462,12 @@
                     "type": "integer",
                     "minimum": 0,
                     "maximum": 1000
+                  },
+                  "expected_version": {
+                    "description": "v1.1.3: the `version` you last read; 409 VERSION_CONFLICT if the record moved on (0 is checked too)",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
                   }
                 }
               }
@@ -27226,6 +27562,17 @@
         "parameters": [
           {
             "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "in": "query",
+            "name": "expected_version",
+            "required": false,
+            "description": "v1.1.3: the `version` you last read; 409 VERSION_CONFLICT if the record moved on (0 is checked too)"
+          },
+          {
+            "schema": {
               "type": "string",
               "minLength": 1
             },
@@ -27312,6 +27659,28 @@
         "tags": [
           "sakuna"
         ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "description": "v1.1.3: `next_cursor` from the previous page"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            },
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "description": "v1.1.3: opt-in paging; without `limit` or `cursor` the whole list comes back as before"
+          }
+        ],
         "security": [
           {
             "bearerAuth": []
@@ -27330,12 +27699,30 @@
                       "items": {
                         "$ref": "#/components/schemas/EvacuationCentre"
                       }
+                    },
+                    "next_cursor": {
+                      "description": "v1.1.3: null on the last page (always null without paging)",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
-                    "items"
+                    "items",
+                    "next_cursor"
                   ],
                   "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             }
@@ -27526,6 +27913,71 @@
       }
     },
     "/api/v1/staff/evacuation-centres/{id}": {
+      "get": {
+        "operationId": "staffGetEvacuationCentre",
+        "summary": "One evacuation centre in my barangays (v1.1.3)",
+        "tags": [
+          "sakuna"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvacuationCentre"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
       "patch": {
         "operationId": "updateEvacuationCentre",
         "summary": "Edit a centre (occupancy/status: Respond; anything else: Publish)",
@@ -27619,6 +28071,12 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "expected_version": {
+                    "description": "v1.1.3: the `version` you last read; 409 VERSION_CONFLICT if the record moved on (0 is checked too)",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
                   }
                 }
               }
@@ -27711,6 +28169,17 @@
           "sakuna"
         ],
         "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "in": "query",
+            "name": "expected_version",
+            "required": false,
+            "description": "v1.1.3: the `version` you last read; 409 VERSION_CONFLICT if the record moved on (0 is checked too)"
+          },
           {
             "schema": {
               "type": "string",
@@ -27812,6 +28281,26 @@
             "in": "query",
             "name": "status",
             "required": false
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "description": "v1.1.3: `next_cursor` from the previous page"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            },
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "description": "v1.1.3: opt-in paging; without `limit` or `cursor` the whole list comes back as before"
           }
         ],
         "security": [
@@ -27832,12 +28321,30 @@
                       "items": {
                         "$ref": "#/components/schemas/StaffAdvisory"
                       }
+                    },
+                    "next_cursor": {
+                      "description": "v1.1.3: null on the last page (always null without paging)",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
-                    "items"
+                    "items",
+                    "next_cursor"
                   ],
                   "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             }
@@ -27870,7 +28377,7 @@
         "tags": [
           "sakuna"
         ],
-        "description": "Empty `audience_barangays` = all barangays (LGU-wide staff only).",
+        "description": "Empty `audience_barangays` = all barangays (LGU-wide staff only). `level` is lowercase; any casing is accepted (v1.1.3).",
         "requestBody": {
           "required": true,
           "content": {
@@ -27975,6 +28482,71 @@
       }
     },
     "/api/v1/staff/advisories/{id}": {
+      "get": {
+        "operationId": "staffGetAdvisory",
+        "summary": "One advisory (v1.1.3; addressed to all or to one of my barangays)",
+        "tags": [
+          "sakuna"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffAdvisory"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
       "patch": {
         "operationId": "updateAdvisory",
         "summary": "Edit a draft advisory (Publish)",
@@ -28025,6 +28597,12 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "expected_version": {
+                    "description": "v1.1.3: the `version` you last read; 409 VERSION_CONFLICT if the record moved on (0 is checked too)",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
                   }
                 }
               }
@@ -28121,6 +28699,17 @@
         "parameters": [
           {
             "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "in": "query",
+            "name": "expected_version",
+            "required": false,
+            "description": "v1.1.3: the `version` you last read; 409 VERSION_CONFLICT if the record moved on (0 is checked too)"
+          },
+          {
+            "schema": {
               "type": "string",
               "minLength": 1
             },
@@ -28206,6 +28795,17 @@
           "sakuna"
         ],
         "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "in": "query",
+            "name": "expected_version",
+            "required": false,
+            "description": "v1.1.3: the `version` you last read; 409 VERSION_CONFLICT if the record moved on (0 is checked too)"
+          },
           {
             "schema": {
               "type": "string",
@@ -29614,6 +30214,26 @@
             "in": "query",
             "name": "q",
             "required": false
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "description": "v1.1.3: `next_cursor` from the previous page"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            },
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "description": "v1.1.3: opt-in paging; without `limit` or `cursor` the whole list comes back as before"
           }
         ],
         "security": [
@@ -29660,13 +30280,31 @@
                         "Archived"
                       ],
                       "additionalProperties": false
+                    },
+                    "next_cursor": {
+                      "description": "v1.1.3: null on the last page (always null without paging)",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
                     "items",
-                    "counts"
+                    "counts",
+                    "next_cursor"
                   ],
                   "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             }
@@ -29836,6 +30474,71 @@
       }
     },
     "/api/v1/staff/posts/{id}": {
+      "get": {
+        "operationId": "staffGetPost",
+        "summary": "One post, drafts and archive included (v1.1.3)",
+        "tags": [
+          "balita"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffPost"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
       "patch": {
         "operationId": "updatePost",
         "summary": "Edit a post (Write; a live post also needs Publish)",
@@ -29909,6 +30612,12 @@
                         "file_id"
                       ]
                     }
+                  },
+                  "expected_version": {
+                    "description": "v1.1.3: the `version` you last read; 409 VERSION_CONFLICT if the record moved on (0 is checked too)",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
                   }
                 }
               }
@@ -30003,6 +30712,17 @@
         "parameters": [
           {
             "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "in": "query",
+            "name": "expected_version",
+            "required": false,
+            "description": "v1.1.3: the `version` you last read; 409 VERSION_CONFLICT if the record moved on (0 is checked too)"
+          },
+          {
+            "schema": {
               "type": "string",
               "minLength": 1
             },
@@ -30092,6 +30812,17 @@
         "parameters": [
           {
             "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "in": "query",
+            "name": "expected_version",
+            "required": false,
+            "description": "v1.1.3: the `version` you last read; 409 VERSION_CONFLICT if the record moved on (0 is checked too)"
+          },
+          {
+            "schema": {
               "type": "string",
               "minLength": 1
             },
@@ -30167,6 +30898,17 @@
           "balita"
         ],
         "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "in": "query",
+            "name": "expected_version",
+            "required": false,
+            "description": "v1.1.3: the `version` you last read; 409 VERSION_CONFLICT if the record moved on (0 is checked too)"
+          },
           {
             "schema": {
               "type": "string",
@@ -30449,6 +31191,26 @@
             "in": "query",
             "name": "status",
             "required": false
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "description": "v1.1.3: `next_cursor` from the previous page"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            },
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "description": "v1.1.3: opt-in paging; without `limit` or `cursor` the whole list comes back as before"
           }
         ],
         "security": [
@@ -30609,12 +31371,30 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "next_cursor": {
+                      "description": "v1.1.3: null on the last page (always null without paging)",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
-                    "items"
+                    "items",
+                    "next_cursor"
                   ],
                   "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             }
@@ -30822,6 +31602,211 @@
       }
     },
     "/api/v1/staff/events/{id}": {
+      "get": {
+        "operationId": "staffGetEvent",
+        "summary": "One event, drafts and archive included (v1.1.3)",
+        "tags": [
+          "balita"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "starts_on": {
+                      "type": "string"
+                    },
+                    "ends_on": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "date_label": {
+                      "type": "string"
+                    },
+                    "time_label": {
+                      "type": "string"
+                    },
+                    "venue": {
+                      "type": "string"
+                    },
+                    "where_note": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "category": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "summary": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "agenda": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "image_file_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "barangay": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "is_free": {
+                      "type": "boolean"
+                    },
+                    "ended_detail": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "Draft",
+                        "Published",
+                        "Archived"
+                      ]
+                    },
+                    "published_at": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "published_by": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "created_by": {
+                      "type": "string"
+                    },
+                    "is_sample": {
+                      "type": "boolean"
+                    },
+                    "created_at": {
+                      "type": "string"
+                    },
+                    "updated_at": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "interested": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "title",
+                    "starts_on",
+                    "ends_on",
+                    "date_label",
+                    "time_label",
+                    "venue",
+                    "where_note",
+                    "category",
+                    "summary",
+                    "agenda",
+                    "image_file_id",
+                    "barangay",
+                    "is_free",
+                    "ended_detail",
+                    "status",
+                    "published_at",
+                    "published_by",
+                    "created_by",
+                    "is_sample",
+                    "created_at",
+                    "updated_at",
+                    "version",
+                    "interested"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
       "patch": {
         "operationId": "updateEvent",
         "summary": "Edit an event (Write; a live event also needs Publish)",
@@ -30932,6 +31917,12 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "expected_version": {
+                    "description": "v1.1.3: the `version` you last read; 409 VERSION_CONFLICT if the record moved on (0 is checked too)",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
                   }
                 }
               }
@@ -31026,6 +32017,17 @@
         "parameters": [
           {
             "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "in": "query",
+            "name": "expected_version",
+            "required": false,
+            "description": "v1.1.3: the `version` you last read; 409 VERSION_CONFLICT if the record moved on (0 is checked too)"
+          },
+          {
+            "schema": {
               "type": "string",
               "minLength": 1
             },
@@ -31115,6 +32117,17 @@
         "parameters": [
           {
             "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "in": "query",
+            "name": "expected_version",
+            "required": false,
+            "description": "v1.1.3: the `version` you last read; 409 VERSION_CONFLICT if the record moved on (0 is checked too)"
+          },
+          {
+            "schema": {
               "type": "string",
               "minLength": 1
             },
@@ -31190,6 +32203,17 @@
           "balita"
         ],
         "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "in": "query",
+            "name": "expected_version",
+            "required": false,
+            "description": "v1.1.3: the `version` you last read; 409 VERSION_CONFLICT if the record moved on (0 is checked too)"
+          },
           {
             "schema": {
               "type": "string",
@@ -31659,6 +32683,28 @@
         "tags": [
           "app-content"
         ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "description": "v1.1.3: `next_cursor` from the previous page"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            },
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "description": "v1.1.3: opt-in paging; without `limit` or `cursor` the whole list comes back as before"
+          }
+        ],
         "security": [
           {
             "bearerAuth": []
@@ -31677,12 +32723,30 @@
                       "items": {
                         "$ref": "#/components/schemas/AppContentItem"
                       }
+                    },
+                    "next_cursor": {
+                      "description": "v1.1.3: null on the last page (always null without paging)",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
-                    "items"
+                    "items",
+                    "next_cursor"
                   ],
                   "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             }
@@ -31826,6 +32890,71 @@
       }
     },
     "/api/v1/staff/banners/{id}": {
+      "get": {
+        "operationId": "staffGetBanner",
+        "summary": "One Banner with live and draft copies (id or key; v1.1.3)",
+        "tags": [
+          "app-content"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppContentItem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
       "delete": {
         "operationId": "deleteBanner",
         "summary": "Remove a Banner (Publish)",
@@ -31833,6 +32962,17 @@
           "app-content"
         ],
         "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "in": "query",
+            "name": "expected_version",
+            "required": false,
+            "description": "v1.1.3: the `version` you last read; 409 VERSION_CONFLICT if the record moved on (0 is checked too)"
+          },
           {
             "schema": {
               "type": "string",
@@ -31961,6 +33101,12 @@
                     "type": "integer",
                     "minimum": 0,
                     "maximum": 100
+                  },
+                  "expected_version": {
+                    "description": "v1.1.3: the `version` you last read; 409 VERSION_CONFLICT if the record moved on (0 is checked too)",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
                   }
                 }
               }
@@ -32057,6 +33203,17 @@
         "parameters": [
           {
             "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "in": "query",
+            "name": "expected_version",
+            "required": false,
+            "description": "v1.1.3: the `version` you last read; 409 VERSION_CONFLICT if the record moved on (0 is checked too)"
+          },
+          {
+            "schema": {
               "type": "string",
               "minLength": 1
             },
@@ -32132,6 +33289,17 @@
           "app-content"
         ],
         "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "in": "query",
+            "name": "expected_version",
+            "required": false,
+            "description": "v1.1.3: the `version` you last read; 409 VERSION_CONFLICT if the record moved on (0 is checked too)"
+          },
           {
             "schema": {
               "type": "string",
@@ -32211,6 +33379,17 @@
         "parameters": [
           {
             "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "in": "query",
+            "name": "expected_version",
+            "required": false,
+            "description": "v1.1.3: the `version` you last read; 409 VERSION_CONFLICT if the record moved on (0 is checked too)"
+          },
+          {
+            "schema": {
               "type": "string",
               "minLength": 1
             },
@@ -32285,6 +33464,28 @@
         "tags": [
           "app-content"
         ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "description": "v1.1.3: `next_cursor` from the previous page"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            },
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "description": "v1.1.3: opt-in paging; without `limit` or `cursor` the whole list comes back as before"
+          }
+        ],
         "security": [
           {
             "bearerAuth": []
@@ -32303,12 +33504,30 @@
                       "items": {
                         "$ref": "#/components/schemas/AppContentItem"
                       }
+                    },
+                    "next_cursor": {
+                      "description": "v1.1.3: null on the last page (always null without paging)",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
-                    "items"
+                    "items",
+                    "next_cursor"
                   ],
                   "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             }
@@ -32473,6 +33692,71 @@
       }
     },
     "/api/v1/staff/posters/{id}": {
+      "get": {
+        "operationId": "staffGetPoster",
+        "summary": "One Poster with live and draft copies (id or key; v1.1.3)",
+        "tags": [
+          "app-content"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppContentItem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
       "delete": {
         "operationId": "deletePoster",
         "summary": "Remove a Poster (Publish)",
@@ -32480,6 +33764,17 @@
           "app-content"
         ],
         "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "in": "query",
+            "name": "expected_version",
+            "required": false,
+            "description": "v1.1.3: the `version` you last read; 409 VERSION_CONFLICT if the record moved on (0 is checked too)"
+          },
           {
             "schema": {
               "type": "string",
@@ -32628,6 +33923,12 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "expected_version": {
+                    "description": "v1.1.3: the `version` you last read; 409 VERSION_CONFLICT if the record moved on (0 is checked too)",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
                   }
                 }
               }
@@ -32724,6 +34025,17 @@
         "parameters": [
           {
             "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "in": "query",
+            "name": "expected_version",
+            "required": false,
+            "description": "v1.1.3: the `version` you last read; 409 VERSION_CONFLICT if the record moved on (0 is checked too)"
+          },
+          {
+            "schema": {
               "type": "string",
               "minLength": 1
             },
@@ -32799,6 +34111,17 @@
           "app-content"
         ],
         "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "in": "query",
+            "name": "expected_version",
+            "required": false,
+            "description": "v1.1.3: the `version` you last read; 409 VERSION_CONFLICT if the record moved on (0 is checked too)"
+          },
           {
             "schema": {
               "type": "string",
@@ -32878,6 +34201,17 @@
         "parameters": [
           {
             "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "in": "query",
+            "name": "expected_version",
+            "required": false,
+            "description": "v1.1.3: the `version` you last read; 409 VERSION_CONFLICT if the record moved on (0 is checked too)"
+          },
+          {
+            "schema": {
               "type": "string",
               "minLength": 1
             },
@@ -32952,6 +34286,28 @@
         "tags": [
           "app-content"
         ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "description": "v1.1.3: `next_cursor` from the previous page"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            },
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "description": "v1.1.3: opt-in paging; without `limit` or `cursor` the whole list comes back as before"
+          }
+        ],
         "security": [
           {
             "bearerAuth": []
@@ -32970,12 +34326,30 @@
                       "items": {
                         "$ref": "#/components/schemas/AppContentItem"
                       }
+                    },
+                    "next_cursor": {
+                      "description": "v1.1.3: null on the last page (always null without paging)",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
-                    "items"
+                    "items",
+                    "next_cursor"
                   ],
                   "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             }
@@ -33004,6 +34378,71 @@
       }
     },
     "/api/v1/staff/welcome-screens/{id}": {
+      "get": {
+        "operationId": "staffGetWelcomeScreen",
+        "summary": "One WelcomeScreen with live and draft copies (id or key; v1.1.3)",
+        "tags": [
+          "app-content"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppContentItem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
       "patch": {
         "operationId": "editWelcomeScreen",
         "summary": "Edit the draft of a WelcomeScreen (Edit; id or key)",
@@ -33059,6 +34498,12 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "expected_version": {
+                    "description": "v1.1.3: the `version` you last read; 409 VERSION_CONFLICT if the record moved on (0 is checked too)",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
                   }
                 }
               }
@@ -33155,6 +34600,17 @@
         "parameters": [
           {
             "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "in": "query",
+            "name": "expected_version",
+            "required": false,
+            "description": "v1.1.3: the `version` you last read; 409 VERSION_CONFLICT if the record moved on (0 is checked too)"
+          },
+          {
+            "schema": {
               "type": "string",
               "minLength": 1
             },
@@ -33232,6 +34688,17 @@
         "parameters": [
           {
             "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "in": "query",
+            "name": "expected_version",
+            "required": false,
+            "description": "v1.1.3: the `version` you last read; 409 VERSION_CONFLICT if the record moved on (0 is checked too)"
+          },
+          {
+            "schema": {
               "type": "string",
               "minLength": 1
             },
@@ -33306,6 +34773,28 @@
         "tags": [
           "app-content"
         ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "description": "v1.1.3: `next_cursor` from the previous page"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            },
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "description": "v1.1.3: opt-in paging; without `limit` or `cursor` the whole list comes back as before"
+          }
+        ],
         "security": [
           {
             "bearerAuth": []
@@ -33324,12 +34813,30 @@
                       "items": {
                         "$ref": "#/components/schemas/AppContentItem"
                       }
+                    },
+                    "next_cursor": {
+                      "description": "v1.1.3: null on the last page (always null without paging)",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
-                    "items"
+                    "items",
+                    "next_cursor"
                   ],
                   "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             }
@@ -33456,6 +34963,71 @@
       }
     },
     "/api/v1/staff/app-texts/{id}": {
+      "get": {
+        "operationId": "staffGetAppText",
+        "summary": "One AppText with live and draft copies (id or key; v1.1.3)",
+        "tags": [
+          "app-content"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppContentItem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
       "delete": {
         "operationId": "deleteAppText",
         "summary": "Remove a AppText (Publish)",
@@ -33463,6 +35035,17 @@
           "app-content"
         ],
         "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "in": "query",
+            "name": "expected_version",
+            "required": false,
+            "description": "v1.1.3: the `version` you last read; 409 VERSION_CONFLICT if the record moved on (0 is checked too)"
+          },
           {
             "schema": {
               "type": "string",
@@ -33572,6 +35155,12 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 500
+                  },
+                  "expected_version": {
+                    "description": "v1.1.3: the `version` you last read; 409 VERSION_CONFLICT if the record moved on (0 is checked too)",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
                   }
                 }
               }
@@ -33668,6 +35257,17 @@
         "parameters": [
           {
             "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "in": "query",
+            "name": "expected_version",
+            "required": false,
+            "description": "v1.1.3: the `version` you last read; 409 VERSION_CONFLICT if the record moved on (0 is checked too)"
+          },
+          {
+            "schema": {
               "type": "string",
               "minLength": 1
             },
@@ -33745,6 +35345,17 @@
         "parameters": [
           {
             "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "in": "query",
+            "name": "expected_version",
+            "required": false,
+            "description": "v1.1.3: the `version` you last read; 409 VERSION_CONFLICT if the record moved on (0 is checked too)"
+          },
+          {
+            "schema": {
               "type": "string",
               "minLength": 1
             },
@@ -33820,6 +35431,17 @@
           "app-content"
         ],
         "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "in": "query",
+            "name": "expected_version",
+            "required": false,
+            "description": "v1.1.3: the `version` you last read; 409 VERSION_CONFLICT if the record moved on (0 is checked too)"
+          },
           {
             "schema": {
               "type": "string",
