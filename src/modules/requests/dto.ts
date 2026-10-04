@@ -1,5 +1,6 @@
 import type { FileRow, RequestAttachment, RequestRow } from '../../data/collections.ts';
 import { MIME } from '../files/purposes.ts';
+import { parseFee } from '../catalog/seed.ts';
 import { STATUS_LABELS } from '../reference/data.ts';
 
 /** Days a resident has to appeal a rejection, counted from the day it was rejected (owner ruling, 3 October 2026). */
@@ -31,6 +32,30 @@ export function attachmentFrom(file: FileRow, label: string, at: string, reused:
   return {
     file_id: file.id, requirement_label: label, file_name: file.original_name ?? `${label}.${file.key.split('.').pop() ?? 'bin'}`,
     category: attachmentCategory(file.mime), size_bytes: file.size, added_at: at, reused, replaces_file_id: replaces,
+  };
+}
+
+/**
+ * v1.1.5: what the resident owes. `fee_centavos` is the fee as it stands (the office's assessed amount once set; null
+ * while a fee "Assessed by the office" is not set yet, and for free requests). `amount_due_centavos` is what is still
+ * to pay: null while the fee is not set, 0 when nothing is due (free, or already receipted).
+ */
+export function feeView(r: RequestRow) {
+  const amount = r.requires_payment ? parseFee(r.fee).amount : null;
+  const feeCentavos = amount === null ? null : Math.round(amount * 100);
+  const due = !r.requires_payment || r.receipt ? 0 : feeCentavos;
+  const peso = (c: number) => `₱${(c / 100).toLocaleString('en-PH', { minimumFractionDigits: c % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
+  return {
+    fee_assessed: r.fee_assessed,
+    fee_centavos: feeCentavos,
+    amount_due_centavos: due,
+    amount_due: due === null ? null : peso(due),
+    payment_instructions: r.requires_payment && !r.receipt && r.payment_method === 'Onsite'
+      ? feeCentavos === null
+        ? `The ${r.office} will set the fee. You will be notified; then pay it at the office counter and show reference ${r.reference_no}. Your receipt is issued when staff record the payment.`
+        : `Pay ${peso(feeCentavos)} at the ${r.office} counter and show reference ${r.reference_no}. Your receipt is issued when staff record the payment.`
+      : null,
+    fee_status: !r.requires_payment ? 'free' as const : r.receipt ? 'paid' as const : feeCentavos === null ? 'awaiting_assessment' as const : 'due' as const,
   };
 }
 
@@ -76,6 +101,7 @@ export function toMobileRequest(r: RequestRow) {
     pickup: r.release?.pickup ?? null,
     claim_code_expires_at: r.release && !r.release.released_at ? r.release.expires_at : null,
     appeal_until: r.status === 'Rejected' && !r.appeal ? appealDeadline(r) : null,
+    ...feeView(r),
     version: r.version,
   };
 }

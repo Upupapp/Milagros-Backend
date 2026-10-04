@@ -24,7 +24,14 @@ export const MobileServiceRequest = z.object({
   appeal: z.object({ grounds: z.string(), filedAt: z.string(), state: z.enum(['open', 'granted', 'denied']), decision: z.string().nullable(), decidedAt: z.string().nullable() }).nullable(),
   service_key: z.string(), service_version: z.number().int(), item: z.string(), barangay: z.string(), barangay_id: z.string(),
   source: z.enum(['Mobile App', 'Barangay Encoder']), claim_code: z.string().nullable(), claim_code_expires_at: z.string().nullable(), pickup: z.string().nullable(),
-  appeal_until: z.string().nullable().meta({ description: 'Last day (YYYY-MM-DD, Manila) to appeal a rejection; null when it cannot be appealed' }), version: z.number().int(),
+  appeal_until: z.string().nullable().meta({ description: 'Last day (YYYY-MM-DD, Manila) to appeal a rejection; null when it cannot be appealed' }),
+  fee_assessed: z.boolean().meta({ description: 'v1.1.5: true once the office set the fee for this request (POST /staff/requests/{id}/fee); `fee` then holds the assessed amount, not the catalogue fee' }),
+  fee_centavos: z.number().int().nullable().meta({ description: 'v1.1.5: the fee as it stands, in centavos; null while a fee "Assessed by the office" is not set yet, and for free requests' }),
+  amount_due_centavos: z.number().int().nullable().meta({ description: 'v1.1.5: still to pay, in centavos: null while the fee is not set, 0 when free or already receipted' }),
+  amount_due: z.string().nullable().meta({ description: 'v1.1.5: `amount_due_centavos` formatted (e.g. "₱250", "₱0"); null while the fee is not set' }),
+  payment_instructions: z.string().nullable().meta({ description: 'v1.1.5: for an unpaid Onsite fee, what to do at the counter (amount, office, reference). Null otherwise.' }),
+  fee_status: z.enum(['free', 'awaiting_assessment', 'due', 'paid']).meta({ description: 'v1.1.5: free; awaiting_assessment (the office has not set the fee yet: do not show the catalogue fee); due; paid (receipt issued)' }),
+  version: z.number().int(),
 }).meta({ id: 'ServiceRequest', description: 'The mobile ServiceRequest JSON (ServiceRequest.fromJson keys); snake_case keys are server extras. Attachment files open via GET /files/{id}/url.' });
 
 const IdParams = z.object({ id: z.string().min(1).meta({ description: 'Request id or reference number' }) });
