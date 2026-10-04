@@ -3,6 +3,22 @@
 API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); app-facing gaps in
 [`docs/mobile-contract-gaps.md`](docs/mobile-contract-gaps.md). This file records repository-level changes.
 
+## 1.1.5 — M3 mobile asks (4 Oct 2026, branch `fix/v1.1.5`)
+
+**Contract:** patch (see `docs/api-changelog.md` 1.1.5). No new operations (297). `docs/openapi-v1.1.4.json` is kept as a permanent baseline (the freeze test checks 1.0.0 through 1.1.4).
+
+- **Mobile (affected, rows 24 and 61):**
+  - Citizen requests: `fee_assessed`, `fee_centavos`, `amount_due(_centavos)`, `fee_status`, `payment_instructions`.
+  - Absolute `checkout_url` (`PUBLIC_BASE_URL` or the request origin).
+  - **Fix:** Onsite is receipted only when staff record the counter payment.
+  - ERPAT is published (free).
+  - Verification respond: message optional with a photo (`MESSAGE_REQUIRED` otherwise).
+  - `GET /auth/methods` `dev_accounts` (mock auth, not production).
+- **Portal (affected):** **Fix:** request transition conflicts are `409 VERSION_CONFLICT` (`details.legacy_code: "STALE"` until 1.2.0). ERPAT is published under grant item `ERPAT`, which `nav.ts` lacks: until the portal adds it to `TAB_ITEMS`, only the Super Admin (or service-builder grants) can work it. Onsite requests now reach the counter unpaid.
+- **Config:** `PUBLIC_BASE_URL` (optional). `.env.example` also lists `IMAGE_ASPECT_TOLERANCE`.
+- **Lib:** `src/lib/public-url.ts` (`publicOrigin`, `absoluteUrl`); `feeView` in `src/modules/requests/dto.ts`.
+- **Tests:** 621 → 633.
+
 ## 1.1.4 — portal follow-ups (4 Oct 2026, branch `fix/v1.1.4`)
 
 **Contract:** patch (see `docs/api-changelog.md` 1.1.4). One new operation, `GET /staff/advisories/audience-count` (297 operations). `docs/openapi-v1.1.3.json` is kept as a permanent baseline (the freeze test checks 1.0.0, 1.1.0, 1.1.1, 1.1.2, 1.1.3). Nothing from 1.1.3 is removed or renamed (`photo {live, draft}` and `welcome_screen` stay).

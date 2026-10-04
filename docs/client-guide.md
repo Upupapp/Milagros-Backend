@@ -34,7 +34,7 @@ npm run reset                  # wipe ./data and reseed
 - **Time:** timestamps are ISO UTC (`…Z`). Dates such as `starts_on` are Manila calendar days (`YYYY-MM-DD`). Show times in Asia/Manila.
 
 ## Mobile (Rhowel)
-- `docs/mobile-contract-gaps.md` maps each local mock to its endpoint (rows 1–58), including any key or type differences from the Dart models.
+- `docs/mobile-contract-gaps.md` maps each local mock to its endpoint (rows 1–61), including any key or type differences from the Dart models.
 - **Order that unblocks the most:**
   1. `/auth/me` (access level and capabilities).
   2. Registration and verification.
@@ -43,6 +43,13 @@ npm run reset                  # wipe ./data and reseed
   5. Balita/Events, Sakuna, `/app-content` and `/directory`.
   6. Support and privacy.
 - **v1.1.1 (M2):** profile PATCH in snake_case (camelCase accepted, snake wins); `Prefer not` on the profile; `413 FILE_TOO_LARGE`; `GET /citizen/verification/files` (your own ID photo/selfie with signed URLs); an emergency-contact edit bumps `version`; when `GET /citizen/verification` has `can_respond: true`, show `info_request.message` and reply with `POST /citizen/verification/respond`. See row 58.
+- **v1.1.5 (M3):** see row 61.
+  - **Fees:** show `amount_due` and `fee_status` from the request, not the catalogue fee. `awaiting_assessment` means the office has not set the fee yet (do not show a price). `due` comes with `amount_due` (the assessed amount once `fee_assessed`). `paid` means a receipt exists.
+  - **Onsite:** the request comes back with `receipt: null` and `payment_instructions` (amount, office, reference). Show that, plus your "DUE ONSITE" slip if you keep it, built from the request, not from `receipt`. The receipt appears once staff record the cash.
+  - **Checkout:** `checkout_url` is absolute: open it as is. Under `npm run dev:lan` it carries the LAN address the phone used. Set `PUBLIC_BASE_URL` to force another origin.
+  - **ERPAT** is served (free). Keep it in the app.
+  - **Verification respond:** `message` may be empty when you send a new photo. With no photo it is required (`400 MESSAGE_REQUIRED`).
+  - **Dev sign-in picker:** `GET /auth/methods` has `dev_accounts.items` (identifier, kind, role, barangay) with mock auth outside production. The password is `demo`. It is never present in production.
 - **Push:** register the FCM token with `POST /devices`. Today the backend's mock channel only records the exact FCM v1 message it would send (see `GET /dev/notifications/sent`). Map level `urgent` to an `emergency` Android channel, and honour `data.quiet`.
 
 ## Admin Portal (Gaston)
@@ -75,6 +82,10 @@ npm run reset                  # wipe ./data and reseed
   - **Program windows:** a stale `version`/`expected_version` is now `409 VERSION_CONFLICT` (was `STALE`), with `details.expected`, `actual` (and `version`). Handle it like every other conflict.
   - **`id_checked` is deprecated** (OpenAPI `deprecated: true`) and **will be removed in 1.2.0**: send `id_type` + `last4` for an ID-checked release.
   - **Advisory audience:** before publishing, `GET /staff/advisories/audience-count?level=&barangays=` (comma-separated names or ids; empty = all, LGU-wide staff only) returns `residents`, `inbox`, `push_recipients`, `devices`, `muted`, `emergency`, `template_paused` for the confirm dialog. `danger` is Emergency: pushed to everyone regardless of preferences.
+- **v1.1.5:**
+  - **Transition conflicts:** `POST /staff/requests/:id/transition` with a stale `version` is `409 VERSION_CONFLICT` (was `STALE`), `details.expected` / `actual`. `details.legacy_code: "STALE"` stays until 1.2.0: match on `VERSION_CONFLICT`.
+  - **Onsite payments** now arrive unpaid (no receipt) until you record them with `POST /staff/requests/:id/payment` or `POST /staff/payments/:id/mark-paid`.
+  - **ERPAT** (`tulong_erpat_registration`) is published under the grant item `ERPAT` (Tulong › Social welfare). It is not in `TAB_ITEMS` yet, so office roles do not cover it and only the Super Admin (or staff granted through the service builder) can work it. Add `ERPAT` to `TAB_ITEMS` under Tulong › Social welfare so roles can grant it; the server re-syncs its vendored copy after that.
 - `GET /staff/me` returns the grants tree and scope that the portal's `core/access.ts` uses. Every list is already filtered to the person's barangays and items, so do not filter again client-side.
 - Each portal page has a staff route under `/staff/...`, and the operation summary names the action it needs (for example "(Publish)"). A missing action returns `403 NO_ACCESS` / `MISSING_ACTION`, and an out-of-scope barangay `403 OUT_OF_SCOPE`.
 - Every staff write is audited (`GET /staff/audit-log`). View-as (`POST /staff/view-as/:id`) applies the viewed person's access, but audit rows name the real actor.
