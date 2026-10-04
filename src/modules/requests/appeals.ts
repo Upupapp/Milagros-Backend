@@ -1,0 +1,158 @@
+import { randomInt } from 'node:crypto';
+import type { FastifyRequest } from 'fastify';
+import { C, type RequestAppealRow, type RequestRow } from '../../data/collections.ts';
+import { AppError } from '../../lib/errors.ts';
+import { requireCitizen } from '../../plugins/auth.ts';
+import { can } from '../access/engine.ts';
+import { assertSub, requireStaff, scopeList } from '../access/service.ts';
+import { definitionAt, manilaDate } from '../catalog/service.ts';
+import { APPEAL_DAYS, appealDeadline, toMobileRequest } from './dto.ts';
+import { myRequest } from './service.ts';
+import { PICKUP_SUBS, addStepSource, addTransitionHook, statusPayload, wrongLevel, type Kind, type StepView } from './staff.ts';
+
+/** At least this many characters of grounds or decision (portal fileAppeal / decideAppeal). */
+const MIN_TEXT = 10;
+const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+/** Eight characters without look-alikes (0/O, 1/I), shown as XXXX-XXXX. */
+export function newClaimCode(): string {
+  const c = Array.from({ length: 8 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('');
+  return `${c.slice(0, 4)}-${c.slice(4)}`;
+}
+const normCode = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+/** Why a rejected request cannot be appealed now ('' when it can). */
+export function appealBlock(r: RequestRow, now: Date): string {
+  if (r.status !== 'Rejected') return 'Only a rejected request can be appealed.';
+  if (r.appeal) return r.appeal.state === 'denied' ? 'The appeal was denied, so this decision is final.' : 'This request was already appealed once.';
+  const last = appealDeadline(r);
+  if (last && manilaDate(now) > last) return `The ${APPEAL_DAYS} days to appeal ended on ${last}. You may file a new request.`;
+  return '';
+}
+
+function lastRejection(r: RequestRow) {
+  const h = [...r.status_history].reverse().find((x) => x.status === 'Rejected');
+  return { name: h?.actor ?? '', userId: h?.by_user_id ?? null };
+}
+
+function openAppeal(r: RequestRow, grounds: string, filedBy: string, at: string): Partial<RequestRow> {
+  const rej = lastRejection(r);
+  const appeal: RequestAppealRow = { grounds, filed_at: at, state: 'open', decision: null, decided_at: null, decided_by: null, filed_by: filedBy, rejected_by: rej.name, rejected_by_user_id: rej.userId };
+  // While open the request reads Under Review, as in the app; it is no longer closed.
+  return { appeal, closed_at: null };
+}
+
+// An open appeal has its own two steps, decided by someone other than the person who rejected it; a rejection
+// still in its appeal period offers "Record an appeal" (portal request-page steps).
+addStepSource((p, r, ctx) => {
+  const level = wrongLevel(p, r);
+  if (r.appeal?.state === 'open') {
+    const same = r.appeal.rejected_by_user_id === ctx.actorUserId ? 'The person who rejected it cannot decide its appeal.' : '';
+    const allowed = !level && can(p, r.kind, r.item, 'Approve');
+    return [
+      { label: 'Grant the appeal', action: 'Approve', to: 'Under Verification', danger: false, allowed, blocked: same },
+      { label: 'Deny the appeal', action: 'Approve', to: 'Rejected', danger: true, allowed, blocked: same },
+    ];
+  }
+  if (r.status === 'Rejected' && !r.appeal) {
+    return [{ label: 'Record an appeal', action: 'Process', to: 'Under Review', danger: false, allowed: !level && can(p, r.kind, r.item, 'Process'), blocked: appealBlock(r, ctx.now) }] satisfies StepView[];
+  }
+  return null;
+});
+
+addTransitionHook(async (tx, r, body, at, ctx) => {
+  const actor = ctx.actor.name;
+  // Staff record an appeal the resident brought to the counter.
+  if (r.status === 'Rejected' && body.to === 'Under Review') {
+    const grounds = (body.grounds ?? body.reason ?? '').trim();
+    if (grounds.length < MIN_TEXT) throw new AppError(400, 'GROUNDS_REQUIRED', `Write the resident's grounds (at least ${MIN_TEXT} characters)`, { field: 'grounds' });
+    return { patch: openAppeal(r, grounds, actor, at), remarks: `Appeal filed: ${grounds}` };
+  }
+  if (r.appeal?.state === 'open' && (body.to === 'Under Verification' || body.to === 'Rejected')) {
+    const decision = (body.reason ?? body.remarks ?? '').trim();
+    if (decision.length < MIN_TEXT) throw new AppError(400, 'REASON_REQUIRED', `Give the reason for the decision (at least ${MIN_TEXT} characters)`, { field: 'reason' });
+    const grant = body.to === 'Under Verification';
+    const appeal: RequestAppealRow = { ...r.appeal, state: grant ? 'granted' : 'denied', decision, decided_at: at, decided_by: actor };
+    return grant
+      ? { patch: { appeal, admin_remarks: null, rejection_guidance: null }, remarks: `Appeal granted: ${decision}` }
+      : {
+        patch: { appeal, admin_remarks: `Appeal denied: ${decision}`, rejection_guidance: `This decision is final. You may submit a new ${r.type_name} application.`, closed_at: at, rejected_at: r.rejected_at ?? at },
+        remarks: `Appeal denied: ${decision}`,
+      };
+  }
+  if (body.to === 'Mark to Release') {
+    const def = await definitionAt(tx, r.service_key, r.service_version);
+    const pickup = r.handled_by === 'barangay' ? `Barangay ${r.barangay} Hall` : def.office;
+    return { patch: { release: { claim_code: newClaimCode(), marked_at: at, released_at: null, released_by: null, released_to: null, pickup, method: null } } };
+  }
+  if (body.to === 'Released') {
+    const to = (body.released_to ?? '').trim();
+    if (to.length < 3) throw new AppError(400, 'RELEASED_TO_REQUIRED', 'Name the person who received it (at least 3 characters)', { field: 'released_to' });
+    const release = r.release;
+    if (!release) throw new AppError(409, 'NOT_MARKED', 'Mark it for release first');
+    let method: 'claim_code' | 'id_checked';
+    if (body.claim_code) {
+      if (normCode(body.claim_code) !== normCode(release.claim_code)) throw new AppError(422, 'CLAIM_CODE_MISMATCH', 'That claim code does not match this request');
+      method = 'claim_code';
+    } else if (body.id_checked && (body.remarks ?? '').trim().length >= MIN_TEXT) {
+      // No code: the officer checked a valid ID and says so (audited).
+      method = 'id_checked';
+    } else {
+      throw new AppError(400, 'CLAIM_CODE_REQUIRED', `Enter the resident's claim code, or confirm you checked a valid ID (id_checked) and say which in remarks (at least ${MIN_TEXT} characters)`, { field: 'claim_code' });
+    }
+    return {
+      patch: { release: { ...release, released_at: at, released_by: actor, released_to: to, method }, closed_at: at },
+      remarks: `Released to ${to}${method === 'id_checked' ? ` (no claim code; ${(body.remarks ?? '').trim()})` : ''}.`,
+    };
+  }
+  return null;
+});
+
+/** The resident appeals a rejection from the app: once, within 30 days, with grounds of at least 10 characters. */
+export async function fileMyAppeal(req: FastifyRequest, id: string, grounds: string) {
+  const { user } = await requireCitizen(req);
+  const { store, clock, events } = req.server.deps;
+  return store.run(async (tx) => {
+    const r = await myRequest(tx, user.id, id);
+    const now = clock.now();
+    const block = appealBlock(r, now);
+    if (block) throw new AppError(409, r.status !== 'Rejected' ? 'NOT_REJECTED' : r.appeal ? 'APPEAL_USED' : 'APPEAL_CLOSED', block, { appeal_until: appealDeadline(r) });
+    const text = grounds.trim();
+    if (text.length < MIN_TEXT) throw new AppError(400, 'GROUNDS_REQUIRED', 'Please say why the decision should be looked at again.', { field: 'grounds' });
+    const at = now.toISOString();
+    const updated = await tx.repo(C.requests).update(r.id, {
+      ...openAppeal(r, text, 'Citizen', at), status: 'Under Review',
+      status_history: [...r.status_history, { status: 'Under Review', at, remarks: 'Appeal filed. A different officer will review the rejection.', actor: 'Citizen', by_user_id: user.id }],
+    }, r.version);
+    await events.emit(tx, { type: 'request.status_changed', entity: 'request', entity_id: r.id, payload: statusPayload(updated, 'Appeal filed.') }, { actor_user_id: user.id, request_id: req.id });
+    return toMobileRequest(updated);
+  });
+}
+
+export interface PickupQuery { kind: Kind; status?: 'waiting' | 'released' | 'all' | undefined; q?: string | undefined }
+
+/** Release & pickup (Dokyu: marked for release) and Payouts (Tulong: approved or marked); newest marked first. */
+export async function pickupList(req: FastifyRequest, q: PickupQuery, brgy: string | undefined) {
+  const { person } = await requireStaff(req);
+  assertSub(person, q.kind, PICKUP_SUBS[q.kind]);
+  const waiting = q.kind === 'dokyu' ? ['Mark to Release'] : ['Approved', 'Mark to Release'];
+  const want = q.status ?? 'waiting';
+  const statuses = want === 'waiting' ? waiting : want === 'released' ? ['Released'] : [...waiting, 'Released'];
+  let rows = scopeList(person, q.kind, await req.server.deps.store.repo(C.requests).all({ kind: q.kind }), (r) => r.barangay, (r) => r.item)
+    .filter((r) => statuses.includes(r.status));
+  if (brgy) rows = rows.filter((r) => r.barangay === brgy);
+  if (q.q) {
+    const n = q.q.toLowerCase();
+    rows = rows.filter((r) => [r.reference_no, r.applicant_name, r.type_name].some((v) => v.toLowerCase().includes(n)));
+  }
+  const since = (r: RequestRow) => r.release?.released_at ?? r.release?.marked_at ?? r.status_history.at(-1)?.at ?? r.submitted_at;
+  rows.sort((a, b) => since(b).localeCompare(since(a)));
+  return {
+    items: rows.map((r) => ({
+      id: r.id, reference_no: r.reference_no, kind: r.kind, item: r.item, type_name: r.type_name, applicant_name: r.applicant_name, barangay: r.barangay,
+      barangay_id: r.barangay_id, status: r.status, pickup: r.release?.pickup ?? null, since: since(r), released_to: r.release?.released_to ?? null,
+      released_by: r.release?.released_by ?? null, can_release: r.status === 'Mark to Release' && !wrongLevel(person, r) && can(person, r.kind, r.item, 'Release'),
+    })),
+    total: rows.length,
+  };
+}

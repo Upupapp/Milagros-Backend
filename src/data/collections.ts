@@ -458,8 +458,31 @@ export interface RequestReceipt {
   service_name: string;
   request_reference_number: string;
 }
-export interface RequestAppealRow { grounds: string; filed_at: string; state: 'open' | 'granted' | 'denied'; decision: string | null; decided_at: string | null; decided_by: string | null }
-export interface RequestRelease { claim_code: string; marked_at: string; released_at: string | null; released_by: string | null; released_to: string | null; pickup: string }
+export interface RequestAppealRow {
+  grounds: string;
+  filed_at: string;
+  state: 'open' | 'granted' | 'denied';
+  decision: string | null;
+  decided_at: string | null;
+  decided_by: string | null;
+  /** Who filed it: 'Citizen' in the app, or the staff member who recorded it at the counter. */
+  filed_by: string;
+  /** The officer who rejected the request; they may not decide the appeal. */
+  rejected_by: string;
+  rejected_by_user_id: string | null;
+}
+export interface RequestRelease {
+  /** Shown to the resident (notification and request JSON); staff never see it. */
+  claim_code: string;
+  marked_at: string;
+  released_at: string | null;
+  released_by: string | null;
+  released_to: string | null;
+  /** Where to collect it: the barangay hall or the office. */
+  pickup: string;
+  /** How the claimant was checked at release. */
+  method: 'claim_code' | 'id_checked' | null;
+}
 
 export interface RequestRow extends Row {
   /** Client idempotency key (unique per applicant): a replay returns the same request. */

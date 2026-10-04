@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { errorResponses } from '../../lib/errors.ts';
 import { requireStaff } from '../access/service.ts';
 import { barangayFilter } from '../reference/barangay-ref.ts';
+import { fileMyAppeal, pickupList } from './appeals.ts';
 import { MobileServiceRequest } from './routes.ts';
 import { replaceFlagged, resubmitMine } from './service.ts';
 import { assessFee, claimRequest, fileWalkIn, recordPayment, staffQueue, staffRequestDetail, tickRequirement, transitionRequest } from './staff.ts';
@@ -34,8 +35,14 @@ export const StaffRequestDetail = StaffQueueRow.extend({
   steps: z.array(Step).meta({ description: 'What can happen next (portal nextSteps), with whether this person may take it and why not yet' }),
   missing_actions: z.array(z.string()),
   wrong_level: z.boolean(),
-  appeal: z.object({ grounds: z.string(), filed_at: z.string(), state: z.enum(['open', 'granted', 'denied']), decision: z.string().nullable(), decided_at: z.string().nullable(), decided_by: z.string().nullable() }).nullable(),
-  release: z.object({ claim_code: z.string(), marked_at: z.string(), released_at: z.string().nullable(), released_by: z.string().nullable(), released_to: z.string().nullable(), pickup: z.string() }).nullable(),
+  appeal: z.object({
+    grounds: z.string(), filed_at: z.string(), state: z.enum(['open', 'granted', 'denied']), decision: z.string().nullable(), decided_at: z.string().nullable(),
+    decided_by: z.string().nullable(), filed_by: z.string(), rejected_by: z.string(), rejected_by_user_id: z.string().nullable(),
+  }).nullable(),
+  release: z.object({
+    marked_at: z.string(), released_at: z.string().nullable(), released_by: z.string().nullable(), released_to: z.string().nullable(), pickup: z.string(),
+    method: z.enum(['claim_code', 'id_checked']).nullable(),
+  }).nullable().meta({ description: 'The claim code is not shown to staff: the resident presents it at pickup' }),
   rejection: z.object({ reason: z.string().nullable(), guidance: z.string().nullable(), rejected_at: z.string().nullable() }).nullable(),
 }).meta({ id: 'StaffRequestDetail' });
 
@@ -79,11 +86,14 @@ export const staffRequestRoutes: FastifyPluginAsyncZod = async (app) => {
         'Under Review → Resubmitted (Process) or Under Review (flag another); Approved → Mark to Release (Process); Mark to Release → Released (Release); any of these → Rejected (Approve).',
         '409 ILLEGAL_TRANSITION for any other move; 403 MISSING_ACTION "Needs the X action on <item>"; 403 WRONG_LEVEL for barangay staff on a municipal service;',
         '409 STEP_BLOCKED when the portal would block it (every requirement received before Approved; paid before Mark to Release). Rejected needs `reason` (≥10 chars) and takes `guidance`; Under Review needs `requirement` and `reason` (≥5).',
+        'Mark to Release issues the claim code (sent to the resident, never shown to staff). Released needs `released_to` and the `claim_code` (422 CLAIM_CODE_MISMATCH), or `id_checked: true` with remarks.',
+        'Appeals: a rejection within 30 days can be recorded (to Under Review, `grounds`); an open appeal is granted (to Under Verification) or denied (to Rejected, final) with `reason`, by someone other than the person who rejected it.',
       ].join(' '),
       security: bearer, params: IdParams,
       body: z.object({
         to: z.string().min(1), remarks: z.string().max(1000).optional(), reason: z.string().max(1000).optional(), guidance: z.string().max(1000).optional(),
-        requirement: z.string().optional(), released_to: z.string().max(200).optional(), claim_code: z.string().max(40).optional(), version: z.number().int().optional(),
+        requirement: z.string().optional(), released_to: z.string().max(200).optional(), claim_code: z.string().max(40).optional(), id_checked: z.boolean().optional(),
+        grounds: z.string().max(2000).optional(), version: z.number().int().optional(),
       }),
       response: { 200: StaffRequestDetail, ...errorResponses(400, 401, 403, 404, 409) },
     },
@@ -150,6 +160,42 @@ export const staffRequestRoutes: FastifyPluginAsyncZod = async (app) => {
       response: { 201: StaffRequestDetail, ...errorResponses(400, 401, 403, 404, 409) },
     },
   }, async (req, reply) => reply.code(201).send(await fileWalkIn(req, req.body)));
+
+  app.get('/staff/pickup', {
+    preHandler: staffOnly,
+    schema: {
+      tags: ['requests'], operationId: 'listPickup', summary: 'Release & pickup (Dokyu) or Payouts (Tulong)',
+      description: 'Needs the "Release & pickup" sub (dokyu) or "Payouts" (tulong). `status`: waiting (default: Mark to Release; Tulong also Approved), released, all. Release with POST /staff/requests/{id}/transition {to: "Released", released_to, claim_code}.',
+      security: bearer,
+      querystring: z.object({
+        kind: z.enum(['dokyu', 'tulong']), status: z.enum(['waiting', 'released', 'all']).optional(), barangay: z.string().optional(), barangay_id: z.uuid().optional(),
+        q: z.string().trim().max(100).optional(),
+      }),
+      response: {
+        200: z.object({
+          items: z.array(z.object({
+            id: z.string(), reference_no: z.string(), kind: z.enum(['dokyu', 'tulong']), item: z.string(), type_name: z.string(), applicant_name: z.string(),
+            barangay: z.string(), barangay_id: z.string(), status: z.string(), pickup: z.string().nullable(), since: z.string(),
+            released_to: z.string().nullable(), released_by: z.string().nullable(), can_release: z.boolean(),
+          })),
+          total: z.number().int(),
+        }),
+        ...errorResponses(400, 401, 403),
+      },
+    },
+  }, async (req) => {
+    const { barangay, barangay_id, ...q } = req.query;
+    return pickupList(req, q, await barangayFilter(store, { barangay, barangay_id }));
+  });
+
+  app.post('/citizen/requests/:id/appeal', {
+    schema: {
+      tags: ['requests'], operationId: 'appealMyRequest', summary: 'Appeal a rejection (once, within 30 days)',
+      description: 'The request reads Under Review while the appeal is open; an officer other than the one who rejected it decides. 409 NOT_REJECTED / APPEAL_USED / APPEAL_CLOSED (after `appeal_until`); 400 GROUNDS_REQUIRED (under 10 characters).',
+      security: bearer, params: IdParams, body: z.object({ grounds: z.string().max(2000) }),
+      response: { 200: MobileServiceRequest, ...errorResponses(400, 401, 403, 404, 409) },
+    },
+  }, async (req) => fileMyAppeal(req, req.params.id, req.body.grounds));
 
   app.post('/citizen/requests/:id/requirements/:flagId/replace', {
     schema: {

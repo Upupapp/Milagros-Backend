@@ -4,7 +4,8 @@ import { C, type RequestRow } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { appendAudit } from '../audit/audit.ts';
-import { can, type Person } from '../access/engine.ts';
+import { can, canOpenSub, type Person } from '../access/engine.ts';
+import { subSlug } from '../access/portal/nav.ts';
 import { roleByKey } from '../access/portal/roles.ts';
 import { assertCan, assertInScope, assertSub, denyMissingAction, requireStaff, scopeList, type StaffContext } from '../access/service.ts';
 import type { ServiceDefinition } from '../catalog/portal/service-def.ts';
@@ -16,6 +17,8 @@ import { nextSteps, stageOf, type Step } from './portal/workflow.ts';
 import { checkFiling, createRequest, isAssessedFee, liveServiceFor, receiptFor, type AttachmentInput } from './service.ts';
 
 export type Kind = 'dokyu' | 'tulong';
+/** Where documents wait for pickup (Dokyu) and approved aid waits for payout (Tulong). */
+export const PICKUP_SUBS: Record<Kind, string> = { dokyu: 'Release & pickup', tulong: 'Payouts' };
 /** Statuses in which staff tick requirements as received (portal request-page canTick). */
 const TICKABLE = new Set(['Submitted', 'Pending Review', 'Resubmitted', 'Under Verification', 'Under Review']);
 
@@ -47,11 +50,12 @@ function blockedReason(r: RequestRow, def: ServiceDefinition, s: Step): string {
 }
 
 /** Extra steps owned by later modules (appeals, Sprint 15) are plugged in here. */
-export type StepSource = (p: Person, r: RequestRow, ctx: { actor: string; now: Date }) => StepView[] | null;
+export interface StepCtx { actor: string; actorUserId: string; now: Date }
+export type StepSource = (p: Person, r: RequestRow, ctx: StepCtx) => StepView[] | null;
 const stepSources: StepSource[] = [];
 export function addStepSource(s: StepSource) { stepSources.push(s); }
 
-export function stepsFor(p: Person, r: RequestRow, def: ServiceDefinition, ctx: { actor: string; now: Date }): StepView[] {
+export function stepsFor(p: Person, r: RequestRow, def: ServiceDefinition, ctx: StepCtx): StepView[] {
   for (const src of stepSources) {
     const out = src(p, r, ctx);
     if (out) return out;
@@ -70,7 +74,8 @@ export async function findRequest(tx: RepositoryFactory, id: string): Promise<Re
 /** Loads a request the person may open: queue sub, View on its item, its barangay in scope. */
 export async function requestForStaff(tx: RepositoryFactory, p: Person, id: string): Promise<RequestRow> {
   const r = await findRequest(tx, id);
-  assertSub(p, r.kind, KIND_SUBS[r.kind].queue);
+  // The queue, or the pickup/payout list, opens it.
+  if (!canOpenSub(p, r.kind, subSlug(PICKUP_SUBS[r.kind]))) assertSub(p, r.kind, KIND_SUBS[r.kind].queue);
   assertCan(p, r.kind, r.item, 'View');
   assertInScope(p, r.kind, r.barangay);
   return r;
@@ -129,10 +134,11 @@ function labelledAnswers(def: ServiceDefinition, answers: Record<string, unknown
 
 export async function staffDetailDto(tx: RepositoryFactory, ctx: StaffContext, r: RequestRow, now: Date) {
   const def = await definitionAt(tx, r.service_key, r.service_version);
-  const steps = stepsFor(ctx.person, r, def, { actor: actorName(ctx), now });
+  const steps = stepsFor(ctx.person, r, def, { actor: actorName(ctx), actorUserId: ctx.user.id, now });
   return {
     ...queueRow(ctx.person, r),
-    request: toMobileRequest(r),
+    // Staff never see the claim code: the resident shows it at pickup.
+    request: { ...toMobileRequest(r), claim_code: null },
     answers: labelledAnswers(def, r.form_fields),
     requirements: def.requirements.map((label) => {
       const flag = openFlags(r).find((f) => f.requirement_label === label) ?? null;
@@ -144,7 +150,7 @@ export async function staffDetailDto(tx: RepositoryFactory, ctx: StaffContext, r
     missing_actions: [...new Set(steps.filter((s) => !s.allowed).map((s) => s.action))],
     wrong_level: wrongLevel(ctx.person, r),
     appeal: r.appeal,
-    release: r.release,
+    release: r.release ? { marked_at: r.release.marked_at, released_at: r.release.released_at, released_by: r.release.released_by, released_to: r.release.released_to, pickup: r.release.pickup, method: r.release.method } : null,
     rejection: r.status === 'Rejected' ? { reason: r.admin_remarks, guidance: r.rejection_guidance, rejected_at: r.rejected_at } : null,
   };
 }
@@ -156,7 +162,7 @@ export async function staffRequestDetail(req: FastifyRequest, id: string) {
   return staffDetailDto(store, ctx, r, clock.now());
 }
 
-export interface TransitionInput { to: string; remarks?: string | undefined; reason?: string | undefined; guidance?: string | undefined; requirement?: string | undefined; released_to?: string | undefined; claim_code?: string | undefined; version?: number | undefined }
+export interface TransitionInput { to: string; remarks?: string | undefined; reason?: string | undefined; guidance?: string | undefined; requirement?: string | undefined; released_to?: string | undefined; claim_code?: string | undefined; id_checked?: boolean | undefined; grounds?: string | undefined; version?: number | undefined }
 
 /** Extra handling for a target status, owned by later modules (release, Sprint 15). Returns the patch and remarks. */
 export type TransitionHook = (tx: RepositoryFactory, r: RequestRow, body: TransitionInput, at: string, ctx: StaffContext) => Promise<{ patch: Partial<RequestRow>; remarks?: string } | null>;
@@ -176,7 +182,7 @@ export async function transitionRequest(req: FastifyRequest, id: string, body: T
     const now = clock.now();
     const at = now.toISOString();
     const actor = actorName(ctx);
-    const steps = stepsFor(ctx.person, r, def, { actor, now });
+    const steps = stepsFor(ctx.person, r, def, { actor, actorUserId: ctx.user.id, now });
     const step = steps.find((s) => s.to === body.to);
     if (!step) throw new AppError(409, 'ILLEGAL_TRANSITION', `A request that is ${r.status} cannot move to ${body.to}`, { status: r.status, allowed: steps.map((s) => s.to) });
     assertWork(ctx.person, r, step.action);
@@ -232,7 +238,7 @@ export function statusPayload(r: RequestRow, remarks: string) {
   const flag = r.status === 'Under Review' ? openFlags(r).at(-1) : undefined;
   return {
     user_id: r.applicant_user_id, reference: r.reference_no, type_name: r.type_name, kind: r.kind, status: r.status, remarks,
-    guidance: r.rejection_guidance, flag: flag ? `${flag.requirement_label}: ${flag.reason}` : null, claim_code: r.release?.claim_code ?? null,
+    guidance: r.rejection_guidance, appeal_state: r.appeal?.state ?? null, flag: flag ? `${flag.requirement_label}: ${flag.reason}` : null, claim_code: r.release?.claim_code ?? null,
   };
 }
 

@@ -1,6 +1,18 @@
 import type { FileRow, RequestAttachment, RequestRow } from '../../data/collections.ts';
 import { MIME } from '../files/purposes.ts';
 
+/** Days a resident has to appeal a rejection, counted from the day it was rejected (owner ruling, 3 October 2026). */
+export const APPEAL_DAYS = 30;
+
+/** The last day to appeal (Manila date, inclusive), from the rejection date (portal appealDeadline, mobile appealDeadline). */
+export function appealDeadline(r: Pick<RequestRow, 'rejected_at' | 'status_history'>): string | null {
+  const at = r.rejected_at ?? [...r.status_history].reverse().find((h) => h.status === 'Rejected')?.at ?? null;
+  if (!at) return null;
+  const day = new Date(new Date(at).getTime() + 8 * 3600_000);
+  day.setUTCDate(day.getUTCDate() + APPEAL_DAYS);
+  return day.toISOString().slice(0, 10);
+}
+
 export const DONE_STATUSES = new Set(['Rejected', 'Released', 'Completed', 'Cancelled', 'Archived']);
 export const isOpenRequest = (r: Pick<RequestRow, 'status'>) => !DONE_STATUSES.has(r.status);
 
@@ -58,6 +70,8 @@ export function toMobileRequest(r: RequestRow) {
     barangay_id: r.barangay_id,
     source: r.source,
     claim_code: r.release?.claim_code ?? null,
+    pickup: r.release?.pickup ?? null,
+    appeal_until: r.status === 'Rejected' && !r.appeal ? appealDeadline(r) : null,
     version: r.version,
   };
 }

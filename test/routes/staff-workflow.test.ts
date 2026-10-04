@@ -117,7 +117,8 @@ describe('staff workflow and walk-ins (Sprint 14)', () => {
     const mr = await move(tawad1, id, { to: 'Mark to Release' });
     assert.equal(mr.statusCode, 200, mr.body);
     assert.equal(mr.json().stage, 3);
-    const rel = await move(tawad1, id, { to: 'Released', released_to: 'Bena Tawadeno', claim_code: mr.json().release?.claim_code ?? undefined });
+    const code = (await call('GET', `/citizen/requests/${id}`, ben.h)).json().claim_code as string;
+    const rel = await move(tawad1, id, { to: 'Released', released_to: 'Bena Tawadeno', claim_code: code });
     assert.equal(rel.statusCode, 200, rel.body);
     d = rel.json();
     assert.equal(d.status, 'Released');

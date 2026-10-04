@@ -81,6 +81,10 @@ export function registerDomainHandlers(deps: Deps, config: Config): void {
 
   requestNote('request.status_changed', 'notify-request-status', (p) => {
     const ref = `${String(p['type_name'])} · ${String(p['reference'])}`;
+    const remarks = String(p['remarks'] ?? '');
+    if (remarks.startsWith('Appeal filed')) return { kind: 'request.appeal_filed', level: 'info', title: 'Appeal received', body: `${ref}: a different officer will review the rejection.` };
+    if (remarks.startsWith('Appeal granted')) return { kind: 'request.appeal_granted', level: 'success', title: 'Appeal granted', body: `${ref} goes back to verification. ${remarks.slice('Appeal granted: '.length)}` };
+    if (remarks.startsWith('Appeal denied')) return { kind: 'request.appeal_denied', level: 'warning', title: 'Appeal denied', body: `${ref}: ${remarks.slice('Appeal denied: '.length)} This decision is final.` };
     switch (p['status']) {
       case 'Under Verification': return { kind: 'request.under_verification', level: 'info', title: 'Being verified', body: `${ref} is now being checked by the office.` };
       case 'Under Review': return { kind: 'request.flagged', level: 'actionRequired', title: 'A requirement needs attention', body: `${ref}: ${String(p['flag'] ?? p['remarks'] ?? '')}. Replace it, then resubmit.` };
