@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Milagros Backend API",
-    "version": "1.1.1",
+    "version": "1.1.2",
     "description": "Local-first API for the Milagros, Masbate citizen app and admin portal. Core sprints run on local adapters only (in-memory / JSON-file data, mock auth, local disk storage, mock notifications and payments). Synthetic data only.",
     "license": {
       "name": "Proprietary",
@@ -2845,6 +2845,30 @@
         "additionalProperties": false,
         "description": "The portal's ResidentRecord (core/resident-store.ts), from live data"
       },
+      "VerificationInfoRequest": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "requested_at": {
+            "type": "string"
+          },
+          "requested_by": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "message",
+          "requested_at",
+          "requested_by"
+        ],
+        "additionalProperties": false
+      },
       "MobileIndividual": {
         "type": "object",
         "properties": {
@@ -3312,6 +3336,139 @@
         "additionalProperties": false,
         "description": "One profile change, newest first"
       },
+      "ResidentListItem": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "residentNo": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "barangay": {
+            "type": "string"
+          },
+          "barangayId": {
+            "type": "string"
+          },
+          "purok": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string"
+          },
+          "birthdate": {
+            "type": "string"
+          },
+          "age": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sex": {
+            "type": "string"
+          },
+          "civilStatus": {
+            "type": "string"
+          },
+          "mobile": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "occupation": {
+            "type": "string"
+          },
+          "education": {
+            "type": "string"
+          },
+          "classes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "joined": {
+            "type": "string"
+          },
+          "completeness": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "Verified",
+              "Unverified",
+              "Rejected"
+            ]
+          },
+          "queue": {
+            "type": "string",
+            "description": "Stored canonical status label"
+          },
+          "blocked": {
+            "type": "boolean"
+          },
+          "source": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "info_requested": {
+            "type": "boolean",
+            "description": "v1.1.2: staff asked this resident for more information and the resident has not answered yet (the detail has the full `info_request`)"
+          },
+          "has_open_duplicate": {
+            "type": "boolean",
+            "description": "v1.1.2: the account is in an open duplicate-accounts pair (GET /staff/duplicates)"
+          }
+        },
+        "required": [
+          "id",
+          "residentNo",
+          "name",
+          "barangay",
+          "barangayId",
+          "purok",
+          "address",
+          "birthdate",
+          "age",
+          "sex",
+          "civilStatus",
+          "mobile",
+          "email",
+          "occupation",
+          "education",
+          "classes",
+          "joined",
+          "completeness",
+          "status",
+          "queue",
+          "blocked",
+          "source",
+          "version",
+          "info_requested",
+          "has_open_duplicate"
+        ],
+        "additionalProperties": false,
+        "description": "A registry row: ResidentRecord plus the v1.1.2 flags"
+      },
       "ResidentDetail": {
         "type": "object",
         "properties": {
@@ -3405,6 +3562,47 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
+          },
+          "info_requested": {
+            "type": "boolean",
+            "description": "v1.1.2: staff asked this resident for more information and the resident has not answered yet (the detail has the full `info_request`)"
+          },
+          "has_open_duplicate": {
+            "type": "boolean",
+            "description": "v1.1.2: the account is in an open duplicate-accounts pair (GET /staff/duplicates)"
+          },
+          "info_request": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VerificationInfoRequest"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "v1.1.2: the open request for more information (null when none is waiting; same shape as the citizen side)"
+          },
+          "duplicate_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "open",
+                  "settled"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "v1.1.2: `open` if the account is in an open duplicate pair, `settled` if its pairs were all decided, null if it was never flagged"
+          },
+          "duplicate_id": {
+            "description": "v1.1.2: the open pair (else the latest settled one); open it with GET /staff/duplicates/{id}",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "completenessSections": {
             "$ref": "#/components/schemas/ProfileCompleteness"
@@ -3558,6 +3756,11 @@
           "blocked",
           "source",
           "version",
+          "info_requested",
+          "has_open_duplicate",
+          "info_request",
+          "duplicate_status",
+          "duplicate_id",
           "completenessSections",
           "emergency",
           "household",
@@ -8294,6 +8497,34 @@
                       "type": "null"
                     }
                   ]
+                },
+                "note": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "text": {
+                          "type": "string"
+                        },
+                        "by": {
+                          "type": "string"
+                        },
+                        "at": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "text",
+                        "by",
+                        "at"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "v1.1.2: what staff recorded the unmatched payment to be (POST /staff/reconciliation/notes)"
                 }
               },
               "required": [
@@ -8301,7 +8532,8 @@
                 "payment_ref",
                 "kind",
                 "ours",
-                "theirs"
+                "theirs",
+                "note"
               ],
               "additionalProperties": false
             }
@@ -8387,30 +8619,6 @@
         ],
         "additionalProperties": false,
         "description": "The six review checks (portal verify-review.ts): details, ID photo, ID matches, face, residency, no duplicate"
-      },
-      "VerificationInfoRequest": {
-        "type": "object",
-        "properties": {
-          "reason": {
-            "type": "string"
-          },
-          "message": {
-            "type": "string"
-          },
-          "requested_at": {
-            "type": "string"
-          },
-          "requested_by": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "reason",
-          "message",
-          "requested_at",
-          "requested_by"
-        ],
-        "additionalProperties": false
       },
       "VerificationSubmission": {
         "type": "object",
@@ -9399,6 +9607,20 @@
           },
           "can_manage": {
             "type": "boolean"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "v1.1.2: the service record version; send it back as `expected_version` on catalogue writes (409 VERSION_CONFLICT if it moved)"
+          },
+          "access": {
+            "type": "string",
+            "enum": [
+              "catalogue",
+              "walk_in"
+            ],
+            "description": "v1.1.2: `walk_in` when you see this service only to file walk-ins (no catalogue page; Process on the item): live form only, no draft, no management"
           }
         },
         "required": [
@@ -9413,7 +9635,9 @@
           "draft",
           "versions",
           "optional_requirements",
-          "can_manage"
+          "can_manage",
+          "version",
+          "access"
         ],
         "additionalProperties": false
       },
@@ -14088,7 +14312,7 @@
                     "items": {
                       "type": "array",
                       "items": {
-                        "$ref": "#/components/schemas/ResidentRecord"
+                        "$ref": "#/components/schemas/ResidentListItem"
                       }
                     },
                     "total": {
@@ -18766,6 +18990,12 @@
                           },
                           "can_manage": {
                             "type": "boolean"
+                          },
+                          "version": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991,
+                            "description": "v1.1.2: the service record version (expected_version on writes)"
                           }
                         },
                         "required": [
@@ -18780,7 +19010,8 @@
                           "status",
                           "published_version",
                           "has_draft",
-                          "can_manage"
+                          "can_manage",
+                          "version"
                         ],
                         "additionalProperties": false
                       }
@@ -18936,6 +19167,7 @@
         "tags": [
           "catalog"
         ],
+        "description": "Needs the catalogue page (Services catalogue / Programs) and View on the item. v1.1.2: staff without the catalogue page who can file walk-ins for the service (queue page + Process on the item, at their level) get its live form with `access: \"walk_in\"` (no draft, `can_manage` false).",
         "parameters": [
           {
             "schema": {
@@ -19002,6 +19234,17 @@
           "catalog"
         ],
         "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "in": "query",
+            "name": "expected_version",
+            "required": false,
+            "description": "v1.1.2: the service `version` you last read; 409 VERSION_CONFLICT if it moved on"
+          },
           {
             "schema": {
               "type": "string",
@@ -19088,6 +19331,12 @@
                     "items": {
                       "type": "string"
                     }
+                  },
+                  "expected_version": {
+                    "description": "v1.1.2: the service `version` you last read; 409 VERSION_CONFLICT if it moved on",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
                   }
                 },
                 "required": [
@@ -19188,6 +19437,17 @@
         "parameters": [
           {
             "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "in": "query",
+            "name": "expected_version",
+            "required": false,
+            "description": "v1.1.2: the service `version` you last read; 409 VERSION_CONFLICT if it moved on"
+          },
+          {
+            "schema": {
               "type": "string",
               "minLength": 1
             },
@@ -19275,6 +19535,17 @@
         "parameters": [
           {
             "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "in": "query",
+            "name": "expected_version",
+            "required": false,
+            "description": "v1.1.2: the service `version` you last read; 409 VERSION_CONFLICT if it moved on"
+          },
+          {
+            "schema": {
               "type": "string",
               "minLength": 1
             },
@@ -19350,6 +19621,17 @@
           "catalog"
         ],
         "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "in": "query",
+            "name": "expected_version",
+            "required": false,
+            "description": "v1.1.2: the service `version` you last read; 409 VERSION_CONFLICT if it moved on"
+          },
           {
             "schema": {
               "type": "string",
@@ -19429,6 +19711,17 @@
         "parameters": [
           {
             "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "in": "query",
+            "name": "expected_version",
+            "required": false,
+            "description": "v1.1.2: the service `version` you last read; 409 VERSION_CONFLICT if it moved on"
+          },
+          {
+            "schema": {
               "type": "string",
               "minLength": 1
             },
@@ -19504,6 +19797,17 @@
           "catalog"
         ],
         "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "in": "query",
+            "name": "expected_version",
+            "required": false,
+            "description": "v1.1.2: the service `version` you last read; 409 VERSION_CONFLICT if it moved on"
+          },
           {
             "schema": {
               "type": "string",
@@ -20614,6 +20918,21 @@
             "in": "query",
             "name": "mine",
             "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "open",
+                "decided",
+                "any",
+                "none"
+              ]
+            },
+            "in": "query",
+            "name": "appeal",
+            "required": false,
+            "description": "v1.1.2: `open` (an appeal waiting for a decision), `decided` (granted or denied), `any` (ever appealed), `none` (never appealed). Without `status`, all statuses are searched"
           },
           {
             "schema": {
@@ -21759,6 +22078,26 @@
             "in": "query",
             "name": "q",
             "required": false
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "description": "v1.1.2: opt-in paging (pass the reply's `next_cursor`)"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            },
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "description": "v1.1.2: opt-in paging; without `limit` or `cursor` the whole list comes back as before"
           }
         ],
         "security": [
@@ -21774,6 +22113,13 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "next_cursor": {
+                      "description": "v1.1.2: null on the last page (always null without paging)",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
                     "items": {
                       "type": "array",
                       "items": {
@@ -21861,6 +22207,7 @@
                     }
                   },
                   "required": [
+                    "next_cursor",
                     "items",
                     "total"
                   ],
@@ -22540,6 +22887,45 @@
             "in": "query",
             "name": "request",
             "required": false
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "query",
+            "name": "barangay",
+            "required": false,
+            "description": "v1.1.2: one barangay by name; 403 OUT_OF_SCOPE outside your barangays"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "query",
+            "name": "barangay_id",
+            "required": false,
+            "description": "v1.1.2: one barangay by id (same rules as `barangay`)"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "query",
+            "name": "cursor",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            },
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "description": "v1.1.2: opt-in paging; without `limit` or `cursor` the whole list comes back as before"
           }
         ],
         "security": [
@@ -22560,12 +22946,37 @@
                       "items": {
                         "$ref": "#/components/schemas/StaffPayment"
                       }
+                    },
+                    "total": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "v1.1.2: the full filtered count"
+                    },
+                    "next_cursor": {
+                      "description": "v1.1.2: null on the last page (always null without paging)",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
-                    "items"
+                    "items",
+                    "total",
+                    "next_cursor"
                   ],
                   "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             }
@@ -22991,6 +23402,116 @@
         }
       }
     },
+    "/api/v1/staff/reconciliation/notes": {
+      "post": {
+        "operationId": "noteReconciliationDiscrepancy",
+        "summary": "Record what an unmatched payment was (v1.1.2; Reconcile on payments)",
+        "tags": [
+          "payments"
+        ],
+        "description": "For a reconciled day. Name the discrepancy by `provider_ref` (or `payment_ref` when it has none). One note per discrepancy: writing again replaces it (the same text is a no-op). 409 NOT_RECONCILED, 404 for an unknown discrepancy. Audited.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "date": {
+                    "type": "string",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                  },
+                  "provider_ref": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "payment_ref": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "note": {
+                    "type": "string",
+                    "minLength": 5,
+                    "maxLength": 500
+                  }
+                },
+                "required": [
+                  "date",
+                  "note"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reconciliation"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/staff/programs": {
       "get": {
         "operationId": "listPrograms",
@@ -23249,8 +23770,15 @@
                     "type": "boolean"
                   },
                   "version": {
+                    "description": "The window `version` you last read (0 for a program never edited); 409 STALE if it moved on. v1.1.2: 0 is checked too",
                     "type": "integer",
                     "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "expected_version": {
+                    "description": "v1.1.2: alias of `version` (repo-wide name); wins if both are sent",
+                    "type": "integer",
+                    "minimum": 0,
                     "maximum": 9007199254740991
                   }
                 }
@@ -23345,6 +23873,7 @@
         "tags": [
           "tulong"
         ],
+        "description": "v1.1.2: `barangay`/`barangay_id` (403 OUT_OF_SCOPE outside your barangays), `q` (reference, applicant or program) and opt-in paging (`limit`/`cursor` → `next_cursor`); without `limit` or `cursor` the whole list comes back as before.",
         "parameters": [
           {
             "schema": {
@@ -23365,6 +23894,51 @@
             },
             "in": "query",
             "name": "item",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "query",
+            "name": "barangay",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "query",
+            "name": "barangay_id",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "in": "query",
+            "name": "q",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "query",
+            "name": "cursor",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            },
+            "in": "query",
+            "name": "limit",
             "required": false
           }
         ],
@@ -23426,12 +24000,37 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "total": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "v1.1.2: the full filtered count"
+                    },
+                    "next_cursor": {
+                      "description": "v1.1.2: null on the last page (always null without paging)",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
-                    "items"
+                    "items",
+                    "total",
+                    "next_cursor"
                   ],
                   "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             }
@@ -34056,14 +34655,12 @@
                     ]
                   },
                   "photo_file_id": {
-                    "default": null,
                     "type": [
                       "string",
                       "null"
                     ]
                   },
                   "term": {
-                    "default": null,
                     "anyOf": [
                       {
                         "type": "string",
@@ -34080,11 +34677,9 @@
                     "maxLength": 300
                   },
                   "shown": {
-                    "default": true,
                     "type": "boolean"
                   },
                   "sort": {
-                    "default": 100,
                     "type": "integer",
                     "minimum": 0,
                     "maximum": 1000
