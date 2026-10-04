@@ -16,20 +16,24 @@ npm run reset                  # wipe ./data and reseed
   - Residents: `perlita.quiambao@example.com` (verified, Matanglad) and `nicanor.sarmiento@example.com` (unverified, Jamorawon), password `demo`.
   - Staff: `<id>@milagros-admin.test`, password `demo`. Ids are `sa`, `mswdo2`, `tawad1`, `editor1`, `viewer` and the rest of the portal's PEOPLE.
 - Phone OTP: `POST /dev/auth/otp/start`, then `/verify`. The code is `AUTH_MOCK_OTP_CODE` (123456).
-- Send `Authorization: Bearer <token>`. Tokens expire (`AUTH_TOKEN_TTL_S`, 12 h) and are revoked on sign-out-everywhere or account closure. On `401`, sign in again.
+- **Production sign-in (v1.1):** `POST /auth/sign-in` with `{method:"password", identifier, password}`, or `POST /auth/otp/start {phone}` then `POST /auth/sign-in {method:"otp", challenge_id, code}`. It returns `{token, expires_at, refresh_token, refresh_expires_at, session_id, user:{id, kind, display_name, person_id}}`, where `kind` is `staff` or `citizen`. Use these in the apps; `/dev/auth/*` stays for local tooling. `GET /auth/methods` says which methods the server runs.
+- Send `Authorization: Bearer <token>`. Access tokens last 12 h (`AUTH_TOKEN_TTL_S`).
+- **Refresh:** `POST /auth/refresh {refresh_token}` returns a new access token **and a new refresh token**. Keep only the newest, and send one refresh at a time per session. Reusing an old refresh token ends the session. Refresh tokens last 30 days, sliding.
+- **Sign-out:** `POST /auth/sign-out` with the Bearer, or with `{refresh_token}` when the access token has expired. It ends only this session (other phones and browsers stay signed in) and unregisters the devices registered with it. `{all:true}` signs out everywhere. Before signing out, a phone should call `DELETE /devices {push_token}`, which needs no valid token.
+- **401 codes:** `TOKEN_EXPIRED` means refresh. `SESSION_REVOKED`, `TOKEN_REVOKED`, `ACCOUNT_DISABLED`, `REFRESH_INVALID`, `REFRESH_EXPIRED`, `REFRESH_REVOKED` and `REFRESH_REUSED` all mean sign in again. Sign-in, refresh, sign-out and `DELETE /devices` ignore a stale Bearer.
 - The real provider (Firebase or similar) replaces only the token issuer. `/auth/me` and every route stay the same.
 
 ## Rules every client should follow
 - **Errors:** read `error.code`, never the message. Field problems come as `details[]` with a JSON-pointer `path`.
 - **Idempotency:** send a fresh `client_uuid` (UUID v4) per user action on creates (requests, incidents, problem reports), and resend the same one on retry.
 - **Versions:** staff edits send the `version` you loaded. On `409 VERSION_CONFLICT`, reload and let the person retry.
-- **Rate limits:** on `429`, wait `Retry-After` seconds. Do not retry in a tight loop.
+- **Rate limits:** on `429`, wait `Retry-After` seconds. Do not retry in a tight loop. Auth calls are budgeted per email or mobile (10/min) with a per-IP ceiling (120/min), so many residents on one Wi-Fi can register at once.
 - **Files:** upload with `POST /files` (multipart, `purpose` first), then attach the returned id in the record body. To show a private file, call `GET /files/:id/url`, which returns a short-lived signed URL. Public pictures (banners, Balita media, directory portraits) are plain `/api/v1/public-files/:id` paths.
 - **Caching:** `GET /app-content` and `GET /directory` send ETags, so send `If-None-Match` and handle `304`.
 - **Time:** timestamps are ISO UTC (`…Z`). Dates such as `starts_on` are Manila calendar days (`YYYY-MM-DD`). Show times in Asia/Manila.
 
 ## Mobile (Rhowel)
-- `docs/mobile-contract-gaps.md` maps each local mock to its endpoint (rows 1–56), including any key or type differences from the Dart models.
+- `docs/mobile-contract-gaps.md` maps each local mock to its endpoint (rows 1–57), including any key or type differences from the Dart models.
 - **Order that unblocks the most:**
   1. `/auth/me` (access level and capabilities).
   2. Registration and verification.
@@ -40,6 +44,7 @@ npm run reset                  # wipe ./data and reseed
 - **Push:** register the FCM token with `POST /devices`. Today the backend's mock channel only records the exact FCM v1 message it would send (see `GET /dev/notifications/sent`). Map level `urgent` to an `emergency` Android channel, and honour `data.quiet`.
 
 ## Admin Portal (Gaston)
+- **v1.1:** `GET /staff/users?include=access` embeds each person's access tree (the `GET /staff/users/:id` `person`) in one call. Roles can be saved with `POST /staff/roles`, `PATCH /staff/roles/:key` and `DELETE /staff/roles/:key`, each taking `expected_version`. `apply-role` and `DELETE /staff/users/:id` accept `expected_version`. CORS allows `X-View-As` and exposes `Retry-After`, `ratelimit-*` and `X-Request-Id`.
 - `GET /staff/me` returns the grants tree and scope that the portal's `core/access.ts` uses. Every list is already filtered to the person's barangays and items, so do not filter again client-side.
 - Each portal page has a staff route under `/staff/...`, and the operation summary names the action it needs (for example "(Publish)"). A missing action returns `403 NO_ACCESS` / `MISSING_ACTION`, and an out-of-scope barangay `403 OUT_OF_SCOPE`.
 - Every staff write is audited (`GET /staff/audit-log`). View-as (`POST /staff/view-as/:id`) applies the viewed person's access, but audit rows name the real actor.

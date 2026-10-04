@@ -42,6 +42,9 @@ Reference numbers (`DR-/AR-/IR-/PAY-/MM-RES-YYYY-####`) come from gapless per-ye
   `DataStore.revision(collection)`. Collections declare their secondary indexes in `src/data/collections.ts`; the
   memory/file engine keeps hash and sorted indexes in step with each unit of work. These map to plain `WHERE … IN …
   ORDER BY … LIMIT` and `CREATE INDEX` in Postgres. Declare an index whenever you add a query on a new field.
+- **Auth sessions (v1.1):** `POST /auth/sign-in` / `/auth/otp/start` / `/auth/refresh` / `/auth/sign-out` go through the
+  `AuthProvider` port (`refresh`, `revokeSession`). Tokens carry a session id; `auth_revocations` denylists signed-out
+  sessions, and devices are tied to the session that registered them. `/dev/auth/*` stays for local tooling.
 - **Fan-out:** broadcasts and opt-in/advisory notices are written by `broadcast.chunk` / `notify.fanout` jobs in units
   of at most 200 recipients (`FANOUT_CHUNK`), so no single transaction grows with the audience.
 - **Duplicates:** the nightly scan compares only accounts sharing a blocking key (normalised first + last name with

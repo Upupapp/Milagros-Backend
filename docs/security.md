@@ -21,3 +21,11 @@
 - **Search cache:** `/staff/search` keeps an in-process index per staff scope, keyed by the revision counters of the collections it reads. Any write bumps the revision, so results are never stale and never cross scopes (the person's scope is part of the key). Nothing is persisted.
 - **Errors:** no handler swallows an error any more (architecture test). Unexpected errors are logged once at error level with the request id and answered as `500 INTERNAL` without details. Failed CSV exports are marked `Failed` for their owner and logged by the job runner.
 - **Fan-out:** broadcast chunks are idempotent per (broadcast, user), so a retried job does not double-notify. Cancelling a broadcast while it is sending stops the chunks that have not run yet.
+
+## v1.1 auth sessions (4 Oct 2026)
+
+- **Refresh tokens (mock):** 32 random bytes, stored only as SHA-256, single-use with rotation. Reuse of a spent token is treated as theft: the whole session is revoked (refresh tokens plus a denylist entry for its access tokens). Sliding lifetime `AUTH_REFRESH_TTL_S` (30 days). A `token_version` bump (sign out everywhere, disable, account closure) invalidates outstanding refresh tokens too.
+- **Session revocation:** `auth_revocations` lists revoked session ids (or `jti:` ids for tokens minted before 1.1). The auth guard checks it on every request with one keyed read. Rows carry `expires_at` and can be pruned after it (pruning is not scheduled yet).
+- **Devices:** a device row remembers the session that registered it and goes when that session (or every session) is revoked. `DELETE /devices` by push token needs no session (only the phone knows its FCM token), answers 204 whether or not the token existed, and is rate-limited per token and per IP.
+- **Rate limits:** auth budgets are keyed by a normalised identifier (email or mobile), or a hash of the challenge, refresh or push token (raw tokens never become map keys), plus a per-IP ceiling. Limits are still in-process; a shared store is needed with several instances.
+- **CORS:** explicit allowed headers (`authorization`, `content-type`, `if-none-match`, `x-view-as`, `x-request-id`) instead of reflecting whatever the browser asks for. Credentials stay off.
