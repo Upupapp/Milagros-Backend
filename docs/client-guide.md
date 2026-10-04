@@ -29,7 +29,7 @@ npm run reset                  # wipe ./data and reseed
 - **Time:** timestamps are ISO UTC (`…Z`). Dates such as `starts_on` are Manila calendar days (`YYYY-MM-DD`). Show times in Asia/Manila.
 
 ## Mobile (Rhowel)
-- `docs/mobile-contract-gaps.md` maps each local mock to its endpoint (rows 1–54), including any key or type differences from the Dart models.
+- `docs/mobile-contract-gaps.md` maps each local mock to its endpoint (rows 1–56), including any key or type differences from the Dart models.
 - **Order that unblocks the most:**
   1. `/auth/me` (access level and capabilities).
   2. Registration and verification.
@@ -45,6 +45,7 @@ npm run reset                  # wipe ./data and reseed
 - Every staff write is audited (`GET /staff/audit-log`). View-as (`POST /staff/view-as/:id`) applies the viewed person's access, but audit rows name the real actor.
 - **Dashboard:** `/staff/dashboard` returns live counts (`figures:"live"`). Whether the portal shows them or keeps illustrative figures is still open.
 - **Search:** `/staff/search` uses the portal's own matching code, so results line up with the client index.
+- **Broadcasts:** sending is chunked (200 recipients per job). Show `Sending` with the growing `recipients` / `delivery` counts until the status is `Sent`; `Cancel` during `Sending` stops the rest. Advisory and opt-in pushes are also written by jobs a moment after publish.
 - **Exports:** `POST /staff/exports` returns `202`. Poll `GET /staff/exports/:id` until `Ready`, then open `file_id` via `/files/:id/url`.
 
 ## Dev helpers (mock mode only)

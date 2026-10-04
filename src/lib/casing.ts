@@ -1,7 +1,8 @@
 /**
- * Wire casing (decision 4): snake_case is canonical in every request and response. Some routes still accept the
- * mobile app's camelCase keys on input for compatibility (listed in docs/mobile-contract-gaps.md); these helpers are
- * the one place that conversion happens.
+ * Wire casing (decision 4): snake_case is canonical. Some routes still accept the mobile app's camelCase keys on
+ * input for compatibility, and a few frozen v1 responses keep the app's camelCase shapes (citizen request detail,
+ * profile, interest/view counters; see docs/mobile-contract-gaps.md row 1). These helpers are the one place the
+ * input conversion happens.
  */
 
 /** `dateOfBirth` → `date_of_birth`, `party1FullName` → `party1_full_name`; snake_case passes through. */

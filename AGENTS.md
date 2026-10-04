@@ -13,3 +13,13 @@
 6. **Every route** has zod request/response schemas (they become `/openapi.json`), an `operationId`, a summary, a
    documented 4xx using the error envelope, and tests (happy path, validation, auth/scope).
 7. Pushing, merging and deploying need Paul's approval through the Engineering Lead (Aryhan Milagros).
+8. **Boundaries.** Modules reach infrastructure only through `src/ports/`; only `src/container.ts`, `src/app.ts` and
+   `src/wiring/` import concrete adapters or wire modules together. A module may use another module's services and
+   schemas, never its routes. `test/unit/architecture.test.ts` checks this.
+9. **Errors.** Throw `AppError(status, CODE, message, details?)` (or let a data-layer error reach the handler); every
+   error leaves as `{error:{code,message,details}}`. Never swallow an error: catch only the specific error you
+   handle (`UniqueViolationError`, a 404 `AppError`, an `AuthError` via `rethrowAuthError`) and rethrow the rest.
+10. **Queries.** Do not scan a whole collection on a request path. Use `find` / `countBy` / `project` and declare
+    the index in `src/data/collections.ts`. Anything that writes per resident (fan-out) goes through a job in chunks
+    of at most `FANOUT_CHUNK`. Re-run `npm run bench` when you touch a hot path.
+11. **Dead code.** Run `npx -y knip@5` before a cleanup PR; do not export what only one file uses.
