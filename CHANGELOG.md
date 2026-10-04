@@ -7,7 +7,7 @@ API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); 
 
 **Contract:** none. `docs/openapi-v1.json` regenerates identical and the v1 freeze test passes. Mobile app: not
 affected. Admin Portal: no shape change; staff-visible behaviour notes are listed in `docs/api-changelog.md` 1.0.1
-(chunked broadcast `Sending` phase and cancel-while-sending, advisory/opt-in notices written by jobs, delivery-log
+(chunked broadcast send that can be cancelled part-way, advisory/opt-in notices written by jobs, delivery-log
 barangay recorded at push time and newest-id tie order, register-time duplicate check on indexed candidates).
 
 **Data layer and hot paths**
@@ -17,7 +17,7 @@ barangay recorded at push time and newest-id tie order, register-time duplicate 
 - Dashboard, work queue, CSV export, delivery log and broadcast stats read through indexes with the staff scope
   pushed down (`scopeIn`) instead of scanning whole collections; `/staff/search` caches its index per scope by revision.
 - Broadcast fan-out and opt-in/advisory notices run as `broadcast.chunk` / `notify.fanout` jobs of ≤ 200 recipients.
-- Duplicate scan uses blocking keys (birthdate, surname + birth year, mobile, email) instead of all pairs.
+- Duplicate scan uses blocking keys (normalised name + birthdate, mobile, email) instead of all pairs.
 - `bench/hot-paths.ts` (`npm run bench`) with before/after results in `bench/results/`.
 
 **Cleanup**

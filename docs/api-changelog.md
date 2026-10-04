@@ -5,10 +5,10 @@ The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod rout
 ## 1.0.1 (4 Oct 2026): v1 review sweep (internal)
 
 No contract change: `docs/openapi-v1.json` is regenerated identical (same operations, schemas and status codes) and the freeze test passes. Mobile: nothing to do. The changes are internal (indexes, chunked fan-out, blocking-key duplicate scan, shared helpers, error-handling cleanup). Staff-visible behaviour notes for the portal:
-- **Broadcasts send in chunks.** After `POST /staff/broadcasts/:id/send` (or a scheduled send) the broadcast stays `Sending` while chunks of 200 recipients are written by jobs, then becomes `Sent`. `recipients` and `delivery` counts grow while it sends. Cancelling while `Sending` now stops the remaining chunks.
+- **Broadcasts send in chunks.** When a broadcast is due, jobs write it to residents in chunks of 200. Until the last chunk runs it stays `Scheduled` (no new status), and `recipients` and the `delivery` counts grow as chunks finish. It then becomes `Sent`. `POST /staff/broadcasts/:id/cancel` during that window now stops the remaining chunks; residents in chunks that already ran keep their notification. Before, the whole send was a single transaction and could not be interrupted.
 - **Advisory and opt-in notices** (Sakuna advisories, Balita/Events opt-in pushes) are created by background jobs right after publish, not inside the publish request. In dev, `POST /dev/jobs/run` or moving `/dev/clock` drains them at once.
 - **Delivery log:** `barangay` filtering uses the barangay recorded at push time. Rows with equal `created_at` are ordered newest id first (previously insertion order).
-- **Register-time duplicate check** looks only at indexed candidates (same birthdate, any spelling of the mobile number, the email). The nightly scan still compares every plausible pair (blocking keys) and flags the same pairs as before.
+- **Register-time duplicate check** looks only at indexed candidates (same birthdate, any spelling of the mobile number, the email). The nightly scan compares only accounts that share a blocking key (normalised first + last name with birthdate, mobile, email). Every duplicate rule needs one of those to match, so it flags the same pairs as the all-pairs scan did.
 - `/staff/search` results are identical (same algorithm), served from a cache that is rebuilt after any write.
 
 

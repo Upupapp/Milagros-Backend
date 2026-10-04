@@ -44,8 +44,8 @@ Reference numbers (`DR-/AR-/IR-/PAY-/MM-RES-YYYY-####`) come from gapless per-ye
   ORDER BY … LIMIT` and `CREATE INDEX` in Postgres. Declare an index whenever you add a query on a new field.
 - **Fan-out:** broadcasts and opt-in/advisory notices are written by `broadcast.chunk` / `notify.fanout` jobs in units
   of at most 200 recipients (`FANOUT_CHUNK`), so no single transaction grows with the audience.
-- **Duplicates:** the nightly scan compares only accounts sharing a blocking key (birthdate, surname + birth year,
-  mobile, email), not every pair.
+- **Duplicates:** the nightly scan compares only accounts sharing a blocking key (normalised first + last name with
+  birthdate, mobile, email), not every pair.
 - **Benchmark:** `npm run bench -- 5000 3000` seeds 5,000 residents (10k requests, 20k notifications/delivery
   rows/audit rows) and 3,000 accounts for the duplicate scan, then prints timings as JSON. Baselines are in
   `bench/results/`. `npx -y knip@5` lists unused files, exports and dependencies (`knip.json`); it is a manual check.
