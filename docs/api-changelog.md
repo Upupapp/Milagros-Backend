@@ -4,7 +4,7 @@ The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod rout
 
 ## 1.1.0 (4 Oct 2026): auth sessions and portal access (additive)
 
-Additive only. `docs/openapi-v1.0.0.json` is kept as a permanent baseline: `api-freeze.test.ts` checks that the live API still has every 1.0.0 operation, operationId, status code and 2xx response field, and that no input became required. `docs/openapi-v1.json` is now the 1.1.0 snapshot (275 operations, up from 269).
+Additive only. `docs/openapi-v1.0.0.json` is kept as a permanent baseline: `api-freeze.test.ts` checks that the live API still has every 1.0.0 operation, operationId, status code and 2xx response field, and that no input became required. `docs/openapi-v1.json` is now the 1.1.0 snapshot (278 operations, up from 269).
 
 **New operations (mobile M1: Rhowel)**
 
