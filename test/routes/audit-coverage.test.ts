@@ -1,0 +1,77 @@
+// Every staff write route leaves exactly one audit row. Each staff write in /openapi.json must have a case here;
+// the onSend invariant (500 AUDIT_INVARIANT outside production) also guards every other test.
+import assert from 'node:assert/strict';
+import { after, before, describe, it } from 'node:test';
+import type { FastifyInstance } from 'fastify';
+import { C } from '../../src/data/collections.ts';
+import { bearer, buildDemoApp, signIn } from '../helpers.ts';
+
+type Ctx = { app: FastifyInstance; sa: Record<string, string> };
+type Case = (c: Ctx) => Promise<{ method: string; url: string; payload?: unknown; headers?: Record<string, string> }>;
+
+const CASES: Record<string, Case> = {
+  'POST /staff/users': async () => ({ method: 'POST', url: '/staff/users', payload: { name: 'Audit admin', email: 'audit@milagros-admin.test' } }),
+  'PATCH /staff/users/{id}': async () => ({ method: 'PATCH', url: '/staff/users/tawad1', payload: { role_title: 'Secretary' } }),
+  'DELETE /staff/users/{id}': async () => ({ method: 'DELETE', url: '/staff/users/editor1' }),
+  'POST /staff/users/{id}/apply-role': async () => ({ method: 'POST', url: '/staff/users/mswdo2/apply-role', payload: { role_key: 'auditor' } }),
+  'PUT /staff/users/{id}/grants': async () => ({ method: 'PUT', url: '/staff/users/viewer/grants', payload: { tabs: {} } }),
+  'POST /staff/access/reset': async () => ({ method: 'POST', url: '/staff/access/reset' }),
+  'POST /staff/view-as/{id}': async () => ({ method: 'POST', url: '/staff/view-as/tawad1' }),
+};
+export { CASES as AUDIT_CASES };
+
+describe('audit coverage', () => {
+  let app: FastifyInstance;
+  let sa: Record<string, string>;
+  before(async () => {
+    app = await buildDemoApp();
+    sa = bearer(await signIn(app, 'sa@milagros-admin.test'));
+  });
+  after(() => app.close());
+
+  it('every staff write route in the OpenAPI document has an audit case', async () => {
+    const doc = (await app.inject({ method: 'GET', url: '/openapi.json' })).json();
+    const writes: string[] = [];
+    for (const [path, ops] of Object.entries(doc.paths as Record<string, Record<string, unknown>>)) {
+      if (!path.startsWith('/api/v1/staff/')) continue;
+      for (const m of Object.keys(ops)) if (['post', 'put', 'patch', 'delete'].includes(m)) writes.push(`${m.toUpperCase()} ${path.slice('/api/v1'.length)}`);
+    }
+    assert.deepEqual(writes.sort(), Object.keys(CASES).sort());
+  });
+
+  for (const [key, make] of Object.entries(CASES)) {
+    it(`${key} leaves exactly one audit row`, async () => {
+      const req = await make({ app, sa });
+      const rid = `cov-${Math.random().toString(36).slice(2)}`;
+      const res = await app.inject({ method: req.method as 'POST', url: `/api/v1${req.url}`, headers: { ...sa, ...req.headers, 'x-request-id': rid }, ...(req.payload ? { payload: req.payload as object } : {}) });
+      assert.ok(res.statusCode < 300, `${key} → ${res.statusCode} ${res.body}`);
+      assert.equal((await app.deps.store.repo(C.auditLog).all({ request_id: rid })).length, 1);
+    });
+  }
+});
+
+describe('audit invariant hook', () => {
+  it('a staff write that forgets its audit row (or writes two) fails with 500 AUDIT_INVARIANT outside production', async () => {
+    const { appendAudit } = await import('../../src/modules/audit/audit.ts');
+    const app = await buildDemoApp({}, {}, (a) => {
+      a.post('/api/v1/staff/test-none', { schema: { hide: true } }, async () => ({ ok: true }));
+      a.post('/api/v1/staff/test-two', { schema: { hide: true } }, async (req) =>
+        a.deps.store.run(async (tx) => {
+          await appendAudit(tx, req, { action: 't', entity: 't', entity_id: null });
+          await appendAudit(tx, req, { action: 't', entity: 't', entity_id: null });
+          return { ok: true };
+        }));
+      a.post('/api/v1/staff/test-fail', { schema: { hide: true } }, async (_req, reply) => reply.code(400).send({ error: { code: 'X', message: 'x', details: null } }));
+    });
+    try {
+      for (const url of ['/api/v1/staff/test-none', '/api/v1/staff/test-two']) {
+        const res = await app.inject({ method: 'POST', url });
+        assert.equal(res.statusCode, 500, url);
+        assert.equal(res.json().error.code, 'AUDIT_INVARIANT');
+      }
+      assert.equal((await app.inject({ method: 'POST', url: '/api/v1/staff/test-fail' })).statusCode, 400, 'failed writes are not audited');
+    } finally {
+      await app.close();
+    }
+  });
+});

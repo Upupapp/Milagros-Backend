@@ -1,7 +1,7 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { errorResponses } from '../../lib/errors.ts';
-import { sidebar } from './engine.ts';
+import { sidebar, type Person } from './engine.ts';
 import { requireStaff } from './service.ts';
 
 export const TabGrantSchema = z.object({ subs: z.array(z.string()), items: z.record(z.string(), z.array(z.string())) }).meta({ id: 'TabGrant' });
@@ -28,7 +28,7 @@ const SidebarTab = z.object({
   visible_barangays: z.array(z.string()).nullable().meta({ description: 'null = all 27' }),
 });
 
-const StaffMe = z
+export const StaffMe = z
   .object({
     person: PersonSchema,
     sidebar: z.array(SidebarTab),
@@ -36,6 +36,10 @@ const StaffMe = z
     actor: z.object({ person_id: z.string(), name: z.string() }),
   })
   .meta({ id: 'StaffMe', description: 'Access of the person that applies (the viewed-as person during view-as).' });
+
+export function staffMeDto(person: Person, viewingAs: { person_id: string; name: string } | null, actor: Person) {
+  return { person, sidebar: sidebar(person), viewing_as: viewingAs, actor: { person_id: actor.id, name: actor.name } };
+}
 
 export const accessRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get(
@@ -45,7 +49,7 @@ export const accessRoutes: FastifyPluginAsyncZod = async (app) => {
         tags: ['access'],
         operationId: 'getStaffMe',
         summary: 'My staff access: Person (grants tree, scope) and sidebar',
-        description: 'Super Admins may send `X-View-As: <person id>` to see the portal as someone else (logged, Sprint 5).',
+        description: 'Super Admins may send `X-View-As: <person id>` to see the portal as someone else (start it with `POST /staff/view-as/{id}`; every write while viewing as is audited under the real actor).',
         security: [{ bearerAuth: [] }],
         headers: z.object({ 'x-view-as': z.string().optional() }),
         response: { 200: StaffMe, ...errorResponses(401, 403, 404) },
@@ -53,12 +57,7 @@ export const accessRoutes: FastifyPluginAsyncZod = async (app) => {
     },
     async (req) => {
       const ctx = await requireStaff(req);
-      return {
-        person: ctx.person,
-        sidebar: sidebar(ctx.person),
-        viewing_as: ctx.viewingAs ? { person_id: ctx.viewingAs.person_id, name: ctx.viewingAs.display_name } : null,
-        actor: { person_id: ctx.actor.id, name: ctx.actor.name },
-      };
+      return staffMeDto(ctx.person, ctx.viewingAs ? { person_id: ctx.viewingAs.person_id, name: ctx.viewingAs.display_name } : null, ctx.actor);
     },
   );
 };

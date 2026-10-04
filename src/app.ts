@@ -7,6 +7,8 @@ import { createDeps, type DepOverrides, type Deps } from './container.ts';
 import { referenceRoutes } from './modules/reference/routes.ts';
 import { seedReference } from './seed/reference.ts';
 import { accessRoutes } from './modules/access/routes.ts';
+import { accessAdminRoutes } from './modules/access/admin-routes.ts';
+import { registerAuditInvariant } from './modules/audit/audit.ts';
 import { devRoutes } from './modules/dev/routes.ts';
 import { healthRoutes } from './modules/health/routes.ts';
 import { identityRoutes } from './modules/identity/routes.ts';
@@ -66,6 +68,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
   await app.register(cors, { origin: config.CORS_ORIGINS, credentials: false });
   await registerOpenApi(app);
   registerAuth(app);
+  registerAuditInvariant(app, API_PREFIX);
 
   await app.register(
     async (api) => {
@@ -73,6 +76,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
       await api.register(referenceRoutes);
       await api.register(identityRoutes);
       await api.register(accessRoutes);
+      await api.register(accessAdminRoutes);
       if (devEnabled) await api.register(devRoutes);
     },
     { prefix: API_PREFIX },

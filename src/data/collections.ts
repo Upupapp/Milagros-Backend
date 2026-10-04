@@ -159,6 +159,30 @@ export const AccessCollections = {
   roles: defineCollection<RoleRow>('roles', [['key']]),
 } as const;
 
+// ---- Audit (Sprint 5). Append-only: only appendAudit() writes here; nothing updates or deletes a row.
+
+export interface AuditLogRow extends Row {
+  /** Real signed-in user (also while viewing as someone else). */
+  actor_user_id: string | null;
+  actor_person_id: string | null;
+  actor_name: string;
+  /** Person the Super Admin was viewing the portal as, or null. */
+  viewing_as_person_id: string | null;
+  viewing_as_name: string | null;
+  /** Dotted verb, e.g. staff_user.create, staff_user.grants.update, view_as.start. */
+  action: string;
+  entity: string;
+  entity_id: string | null;
+  before: unknown;
+  after: unknown;
+  request_id: string | null;
+  ip: string | null;
+}
+
+export const AuditCollections = {
+  auditLog: defineCollection<AuditLogRow>('audit_log'),
+} as const;
+
 export const C = {
   barangays: defineCollection<BarangayRow>('barangays', [['code'], ['name']]),
   offices: defineCollection<OfficeRow>('offices', [['key']]),
@@ -167,4 +191,5 @@ export const C = {
   referenceSequences: defineCollection<ReferenceSequenceRow>('reference_sequences', [['prefix', 'year']]),
   ...IdentityCollections,
   ...AccessCollections,
+  ...AuditCollections,
 } as const;
