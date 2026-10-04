@@ -35,6 +35,23 @@ export function pruneUnusedComponents<T extends OpenApiDoc>(doc: T): T {
   return doc;
 }
 
+/** multipart/form-data request bodies by operationId (zod cannot describe a multipart stream). */
+const MULTIPART_BODIES = new Map<string, Record<string, unknown>>();
+export function registerMultipartBody(operationId: string, schema: Record<string, unknown>) {
+  MULTIPART_BODIES.set(operationId, schema);
+}
+
+function addMultipartBodies<T extends OpenApiDoc>(doc: T): T {
+  const paths = (doc.paths ?? {}) as Record<string, Record<string, { operationId?: string; requestBody?: unknown }>>;
+  for (const ops of Object.values(paths)) {
+    for (const op of Object.values(ops)) {
+      const schema = op.operationId ? MULTIPART_BODIES.get(op.operationId) : undefined;
+      if (schema) op.requestBody = { required: true, content: { 'multipart/form-data': { schema } } };
+    }
+  }
+  return doc;
+}
+
 /** OpenAPI 3.1 generated from the zod route schemas. UI at /docs, raw document at /openapi.json. */
 export async function registerOpenApi(app: FastifyInstance): Promise<void> {
   await app.register(fastifySwagger, {
@@ -55,6 +72,7 @@ export async function registerOpenApi(app: FastifyInstance): Promise<void> {
         { name: 'reference', description: 'Barangays, status labels and other reference data' },
         { name: 'identity', description: 'Registration, /auth/me and devices' },
         { name: 'access', description: 'Staff access (Admin Portal model): /staff/me, users, roles, grants, audit log' },
+        { name: 'files', description: 'Uploads (local disk now), signed short-lived URLs' },
         { name: 'dev', description: 'Local-only helpers (mock auth). Absent outside AUTH_PROVIDER=mock / production.' },
       ],
       components: {
@@ -65,7 +83,7 @@ export async function registerOpenApi(app: FastifyInstance): Promise<void> {
     },
     transform: jsonSchemaTransform,
     transformObject: (doc) =>
-      pruneUnusedComponents(jsonSchemaTransformObject(doc) as unknown as OpenApiDoc) as unknown as ReturnType<typeof jsonSchemaTransformObject>,
+      addMultipartBodies(pruneUnusedComponents(jsonSchemaTransformObject(doc) as unknown as OpenApiDoc)) as unknown as ReturnType<typeof jsonSchemaTransformObject>,
   });
 
   await app.register(fastifySwaggerUi, { routePrefix: '/docs', uiConfig: { docExpansion: 'list', deepLinking: true } });

@@ -23,7 +23,7 @@ describe('health and platform', () => {
     assert.equal(res.statusCode, 200);
     const body = res.json();
     assert.equal(body.status, 'ok');
-    assert.deepEqual(body.adapters, { data: 'memory', auth: 'mock', storage: 'local', notify: 'mock', payments: 'mock' });
+    assert.deepEqual(body.adapters, { data: 'memory', auth: 'mock', storage: 'memory', notify: 'mock', payments: 'mock' });
   });
 
   it('unknown routes use the error envelope', async () => {

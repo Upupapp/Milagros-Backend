@@ -8,6 +8,7 @@ import { PEOPLE } from '../access/portal/people.ts';
 import { TABS } from '../access/portal/nav.ts';
 import { accessLevelOf } from '../identity/access-level.ts';
 import { fullName } from '../identity/service.ts';
+import { cleanupOrphans } from '../files/service.ts';
 
 const SignInBody = z
   .object({
@@ -188,5 +189,19 @@ export const devRoutes: FastifyPluginAsyncZod = async (app) => {
         .sort((a, b) => PEOPLE.findIndex((p) => p.id === a.person_id) - PEOPLE.findIndex((p) => p.id === b.person_id));
       return { password: DEMO_PASSWORD, citizens, staff };
     },
+  );
+
+  app.post(
+    '/dev/files/cleanup',
+    {
+      schema: {
+        tags: ['dev'],
+        operationId: 'devCleanupFiles',
+        summary: 'Run the orphan-file cleanup now',
+        description: 'Deletes uploads never attached to a record after FILES_ORPHAN_HOURS, and stray stored objects. (Scheduled by the job queue from Sprint 7.)',
+        response: { 200: z.object({ orphans: z.number().int(), strays: z.number().int() }) },
+      },
+    },
+    async () => cleanupOrphans(app.deps, app.config.FILES_ORPHAN_HOURS),
   );
 };

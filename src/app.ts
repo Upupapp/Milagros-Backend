@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import cors from '@fastify/cors';
+import multipart from '@fastify/multipart';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import { serializerCompiler, validatorCompiler, type ZodTypeProvider } from 'fastify-type-provider-zod';
 import type { Config } from './config/env.ts';
@@ -12,6 +13,8 @@ import { registerAuditInvariant } from './modules/audit/audit.ts';
 import { devRoutes } from './modules/dev/routes.ts';
 import { healthRoutes } from './modules/health/routes.ts';
 import { identityRoutes } from './modules/identity/routes.ts';
+import { fileRoutes } from './modules/files/routes.ts';
+import { MAX_UPLOAD_BYTES } from './modules/files/purposes.ts';
 import { registerAuth } from './plugins/auth.ts';
 import { seedDemoUsers } from './seed/demo.ts';
 import { registerErrorHandling } from './plugins/errors.ts';
@@ -67,6 +70,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
   registerErrorHandling(app);
   await app.register(cors, { origin: config.CORS_ORIGINS, credentials: false });
   await registerOpenApi(app);
+  await app.register(multipart, { limits: { fileSize: MAX_UPLOAD_BYTES, files: 1, fields: 5, parts: 6, fieldSize: 1024 } });
   registerAuth(app);
   registerAuditInvariant(app, API_PREFIX);
 
@@ -77,6 +81,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
       await api.register(identityRoutes);
       await api.register(accessRoutes);
       await api.register(accessAdminRoutes);
+      await api.register(fileRoutes);
       if (devEnabled) await api.register(devRoutes);
     },
     { prefix: API_PREFIX },

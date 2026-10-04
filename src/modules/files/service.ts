@@ -1,0 +1,134 @@
+import { createHash } from 'node:crypto';
+import type { FastifyRequest } from 'fastify';
+import { C, type FilePurpose, type FileRow, type ResidentAccountRow, type UserRow } from '../../data/collections.ts';
+import type { Deps } from '../../container.ts';
+import { AppError } from '../../lib/errors.ts';
+import type { RepositoryFactory } from '../../ports/repository.ts';
+import { canOpenTab, inScope } from '../access/engine.ts';
+import { requireStaff } from '../access/service.ts';
+import { processImage } from './image.ts';
+import { EXT, MIME, PURPOSES, sniffMime } from './purposes.ts';
+
+export interface Uploader {
+  user: UserRow;
+  account: ResidentAccountRow | null;
+}
+
+/** Validates (purpose, sniffed type, size), normalises images, hashes and stores an upload. Wrong type / too big → 422. */
+export async function storeUpload(deps: Deps, who: Uploader, purpose: FilePurpose, input: Buffer, originalName: string | null): Promise<FileRow> {
+  const rule = PURPOSES[purpose];
+  if (!rule.uploaders.includes(who.user.kind)) throw new AppError(403, 'PURPOSE_NOT_ALLOWED', `${who.user.kind === 'staff' ? 'Staff' : 'Citizens'} cannot upload ${purpose} files`);
+  if (input.length === 0) throw new AppError(400, 'FILE_MISSING', 'The file is empty');
+  if (input.length > rule.maxBytes) throw tooLarge(purpose, rule.maxBytes);
+  const mime = sniffMime(input);
+  if (!mime || !rule.mimes.includes(mime)) {
+    throw new AppError(422, 'FILE_TYPE_NOT_ALLOWED', `A ${purpose} file must be ${rule.mimes.map((m) => EXT[m]).join(', ')}`, { purpose, detected: mime, allowed: rule.mimes });
+  }
+  let data = input;
+  let width: number | null = null;
+  let height: number | null = null;
+  if (mime === MIME.jpeg || mime === MIME.png || mime === MIME.webp) ({ data, width, height } = await processImage(input, mime));
+  const id = deps.ids.uuid();
+  const now = deps.clock.now();
+  const key = `${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, '0')}/${id}.${EXT[mime]}`;
+  return deps.store.run(async (tx) => {
+    const row = await tx.repo(C.files).insert({
+      id,
+      owner_user_id: who.user.id,
+      subject_user_id: who.user.kind === 'citizen' ? who.user.id : null,
+      barangay: who.account?.barangay ?? null,
+      barangay_id: who.account?.barangay_id ?? null,
+      purpose,
+      key,
+      mime,
+      size: data.length,
+      sha256: createHash('sha256').update(data).digest('hex'),
+      width,
+      height,
+      original_name: originalName ? originalName.slice(0, 200) : null,
+      scan_status: 'skipped',
+      attached_to: null,
+      retention_until: null,
+      deleted_at: null,
+    });
+    // Written inside the unit of work: if the row insert fails the object is never written; if this write fails the row rolls back.
+    await deps.storage.put(key, data);
+    return row;
+  });
+}
+
+export function tooLarge(purpose: string, max: number) {
+  return new AppError(422, 'FILE_TOO_LARGE', `A ${purpose} file can be at most ${Math.round(max / 1024 / 1024)} MB`, { purpose, max_bytes: max });
+}
+
+/**
+ * Read access: the owner or the resident it is about; staff who can open one of the purpose's tabs and whose
+ * barangay scope covers the file's barangay; any signed-in user for public app content. Others → 403.
+ */
+export async function assertCanRead(req: FastifyRequest, file: FileRow): Promise<void> {
+  if (file.deleted_at) throw new AppError(404, 'NOT_FOUND', 'File not found');
+  const user = req.auth?.user;
+  if (!user) throw new AppError(401, 'UNAUTHORIZED', 'Sign in required');
+  if (file.owner_user_id === user.id || file.subject_user_id === user.id) return;
+  const rule = PURPOSES[file.purpose];
+  if (rule.public) return;
+  if (user.kind === 'staff') {
+    const { person } = await requireStaff(req);
+    const ok = rule.staffTabs.some((tab) => canOpenTab(person, tab) && (file.barangay === null || inScope(person, tab, file.barangay)));
+    if (ok) return;
+  }
+  throw new AppError(403, 'FILE_FORBIDDEN', 'You cannot open this file');
+}
+
+/**
+ * Links an upload to the record that uses it (later sprints: verification, requests, posts…). The file must be
+ * live, unattached (or already on this record), of an allowed purpose and, when given, owned by `ownerUserId`.
+ */
+export async function attachFile(
+  tx: RepositoryFactory,
+  fileId: string,
+  to: { entity: string; entity_id: string },
+  opts: { purposes: FilePurpose[]; ownerUserId?: string; field?: string },
+): Promise<FileRow> {
+  const field = opts.field ?? 'file_id';
+  const file = await tx.repo(C.files).get(fileId);
+  if (!file || file.deleted_at) throw new AppError(400, 'FILE_INVALID', `Unknown file ${fileId}`, { field });
+  if (opts.ownerUserId && file.owner_user_id !== opts.ownerUserId) throw new AppError(400, 'FILE_INVALID', 'That file is not yours', { field });
+  if (!opts.purposes.includes(file.purpose)) throw new AppError(400, 'FILE_INVALID', `Expected a ${opts.purposes.join(' or ')} file, got ${file.purpose}`, { field });
+  if (file.attached_to && (file.attached_to.entity !== to.entity || file.attached_to.entity_id !== to.entity_id)) {
+    throw new AppError(409, 'FILE_IN_USE', 'That file is already attached to another record', { field });
+  }
+  if (file.attached_to) return file;
+  return tx.repo(C.files).update(file.id, { attached_to: to });
+}
+
+/**
+ * Orphan cleanup: uploads never attached within FILES_ORPHAN_HOURS are deleted (row marked, object removed), and
+ * stored objects no live row points to are removed once they are an hour old (so an in-flight upload is not raced).
+ */
+export async function cleanupOrphans(deps: Deps, orphanHours: number): Promise<{ orphans: number; strays: number }> {
+  const now = deps.clock.now();
+  const cutoff = new Date(now.getTime() - orphanHours * 3600_000).toISOString();
+  let orphans = 0;
+  for (const f of await deps.store.repo(C.files).all({ attached_to: null, deleted_at: null })) {
+    if (f.created_at >= cutoff) continue;
+    await deps.store.repo(C.files).update(f.id, { deleted_at: now.toISOString() });
+    await deps.storage.delete(f.key);
+    orphans++;
+  }
+  const live = new Set((await deps.store.repo(C.files).all({ deleted_at: null })).map((f) => f.key));
+  let strays = 0;
+  for (const o of await deps.storage.list()) {
+    if (live.has(o.key) || now.getTime() - o.modifiedAt.getTime() < 3600_000) continue;
+    await deps.storage.delete(o.key);
+    strays++;
+  }
+  return { orphans, strays };
+}
+
+export function fileDto(f: FileRow) {
+  return {
+    id: f.id, purpose: f.purpose, mime: f.mime, size: f.size, sha256: f.sha256, width: f.width, height: f.height,
+    original_name: f.original_name, scan_status: f.scan_status, attached: f.attached_to !== null, created_at: f.created_at,
+  };
+}

@@ -30,7 +30,15 @@ export const ConfigSchema = z.object({
   /** Load the demo citizens and staff on boot (mock auth only). Default: on in development, off otherwise. */
   SEED_DEMO_ON_BOOT: z.enum(['true', 'false']).optional().transform((v) => (v === undefined ? undefined : v === 'true')),
   AUTH_TOKEN_TTL_S: z.coerce.number().int().min(60).max(30 * 86400).default(12 * 3600),
-  STORAGE: z.enum(['local']).default('local'),
+  /** `local` = files on disk under UPLOADS_DIR. `memory` = in-process (tests). Object storage comes later (infra phase). */
+  STORAGE: z.enum(['local', 'memory']).default('local'),
+  UPLOADS_DIR: z.string().min(1).default('./uploads'),
+  /** HMAC key for signed file URLs (≥32 chars). Unset: generated once into DATA_DIR/.files-secret (file) or per process. */
+  FILES_URL_SECRET: z.string().min(32).optional(),
+  /** Lifetime of a signed file URL. */
+  FILES_URL_TTL_S: z.coerce.number().int().min(10).max(86400).default(300),
+  /** Uploads never attached to a record are removed after this many hours (orphan cleanup). */
+  FILES_ORPHAN_HOURS: z.coerce.number().int().min(1).max(24 * 90).default(24),
   NOTIFY: z.enum(['mock']).default('mock'),
   PAYMENTS: z.enum(['mock']).default('mock'),
   /** Reference number formats (Aryhan, 4 Oct 2026: config-driven; PAY-YYYY-#### for now). */

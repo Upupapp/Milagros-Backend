@@ -1,0 +1,133 @@
+import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
+import { z } from 'zod';
+import { C, type FilePurpose } from '../../data/collections.ts';
+import { AppError, errorResponses } from '../../lib/errors.ts';
+import { requireUser } from '../../plugins/auth.ts';
+import { registerMultipartBody } from '../../plugins/openapi.ts';
+import { FILE_PURPOSES, MAX_UPLOAD_BYTES, PURPOSES } from './purposes.ts';
+import { assertCanRead, fileDto, storeUpload, tooLarge } from './service.ts';
+import { checkFileSignature, signFileUrl } from './signing.ts';
+
+const bearer = [{ bearerAuth: [] }];
+const tags = ['files'];
+const Purpose = z.enum(FILE_PURPOSES as [FilePurpose, ...FilePurpose[]]);
+export const FileDto = z
+  .object({
+    id: z.string(), purpose: Purpose, mime: z.string().meta({ example: 'image/jpeg' }), size: z.number().int(), sha256: z.string(),
+    width: z.number().int().nullable(), height: z.number().int().nullable(), original_name: z.string().nullable(),
+    scan_status: z.enum(['skipped', 'clean', 'infected', 'pending']), attached: z.boolean(), created_at: z.string(),
+  })
+  .meta({ id: 'File' });
+const IdParams = z.object({ id: z.uuid() });
+
+registerMultipartBody('uploadFile', {
+  type: 'object',
+  required: ['file'],
+  properties: {
+    purpose: { type: 'string', enum: FILE_PURPOSES, description: 'Required here or as ?purpose= (send it before the file part)' },
+    file: { type: 'string', format: 'binary', description: 'One file; type is sniffed from the bytes' },
+  },
+});
+
+export const fileRoutes: FastifyPluginAsyncZod = async (app) => {
+  const { store, storage, secrets, clock } = app.deps;
+  const ttl = app.config.FILES_URL_TTL_S;
+
+  app.post('/files', {
+    schema: {
+      tags, operationId: 'uploadFile', summary: 'Upload one file (multipart) → file id',
+      description:
+        'Per-purpose allowlist: ' + FILE_PURPOSES.map((p) => `\`${p}\` ≤${PURPOSES[p].maxBytes / 1048576} MB`).join(', ') + '. ' +
+        'The type is sniffed from the bytes; a type not allowed for the purpose or an oversize file → 422. Images are ' +
+        'downscaled to fit 1200 px and stripped of EXIF. The file stays an orphan until a record uses it and is removed after FILES_ORPHAN_HOURS.',
+      security: bearer,
+      querystring: z.object({ purpose: Purpose.optional() }),
+      response: { 201: FileDto, ...errorResponses(400, 401, 403, 422) },
+    },
+  }, async (req, reply) => {
+    const user = requireUser(req);
+    const account = user.kind === 'citizen' ? await store.repo(C.residentAccounts).findOne({ user_id: user.id }) : null;
+    if (!req.isMultipart()) throw new AppError(400, 'NOT_MULTIPART', 'Send multipart/form-data with a "file" part');
+    const queryPurpose = req.query.purpose;
+    const limit = queryPurpose ? PURPOSES[queryPurpose].maxBytes : MAX_UPLOAD_BYTES;
+    const part = await req.file({ limits: { fileSize: limit } });
+    if (!part) throw new AppError(400, 'FILE_MISSING', 'No "file" part');
+    const fieldPurpose = (part.fields['purpose'] as { value?: unknown } | undefined)?.value;
+    const parsed = Purpose.safeParse(queryPurpose ?? fieldPurpose);
+    if (!parsed.success) {
+      part.file.resume();
+      throw new AppError(400, 'UNKNOWN_PURPOSE', `purpose must be one of ${FILE_PURPOSES.join(', ')}`);
+    }
+    let buf: Buffer;
+    try {
+      buf = await part.toBuffer();
+    } catch (err) {
+      if ((err as { code?: string }).code === 'FST_REQ_FILE_TOO_LARGE') throw tooLarge(parsed.data, PURPOSES[parsed.data].maxBytes);
+      throw err;
+    }
+    const row = await storeUpload(app.deps, { user, account }, parsed.data, buf, part.filename || null);
+    return reply.code(201).send(fileDto(row));
+  });
+
+  app.get('/files/:id', {
+    schema: { tags, operationId: 'getFile', summary: 'File metadata', security: bearer, params: IdParams, response: { 200: FileDto, ...errorResponses(401, 403, 404) } },
+  }, async (req) => {
+    const file = await store.repo(C.files).get(req.params.id);
+    if (!file) throw new AppError(404, 'NOT_FOUND', 'File not found');
+    await assertCanRead(req, file);
+    return fileDto(file);
+  });
+
+  app.get('/files/:id/url', {
+    schema: {
+      tags, operationId: 'getFileUrl', summary: 'Short-lived signed URL for the file bytes',
+      description: `The URL works without a token until \`expires_at\` (FILES_URL_TTL_S, default 300 s). Expired or tampered → 403.`,
+      security: bearer, params: IdParams,
+      response: { 200: z.object({ url: z.string(), path: z.string(), expires_at: z.string() }), ...errorResponses(401, 403, 404) },
+    },
+  }, async (req) => {
+    const file = await store.repo(C.files).get(req.params.id);
+    if (!file) throw new AppError(404, 'NOT_FOUND', 'File not found');
+    await assertCanRead(req, file);
+    const exp = Math.floor(clock.now().getTime() / 1000) + ttl;
+    const path = `/api/v1/files/${file.id}/raw?exp=${exp}&sig=${signFileUrl(secrets.filesUrl, file.id, exp)}`;
+    return { url: `${req.protocol}://${req.host}${path}`, path, expires_at: new Date(exp * 1000).toISOString() };
+  });
+
+  app.get('/files/:id/raw', {
+    schema: {
+      tags, operationId: 'getFileRaw', summary: 'File bytes via a signed URL (no token)',
+      params: IdParams,
+      querystring: z.object({ exp: z.coerce.number().int(), sig: z.string().min(1).max(100) }),
+      response: { 200: z.any().meta({ description: 'The file bytes' }), ...errorResponses(400, 403, 404) },
+    },
+  }, async (req, reply) => {
+    const check = checkFileSignature(secrets.filesUrl, req.params.id, req.query.exp, req.query.sig, Math.floor(clock.now().getTime() / 1000));
+    if (check === 'bad_signature') throw new AppError(403, 'BAD_SIGNATURE', 'The link is not valid');
+    if (check === 'expired') throw new AppError(403, 'URL_EXPIRED', 'The link has expired; ask for a new one');
+    const file = await store.repo(C.files).get(req.params.id);
+    if (!file || file.deleted_at) throw new AppError(404, 'NOT_FOUND', 'File not found');
+    const data = await storage.get(file.key);
+    if (!data) throw new AppError(404, 'NOT_FOUND', 'File content missing');
+    return reply
+      .header('content-type', file.mime)
+      .header('content-length', data.length)
+      .header('cache-control', 'private, max-age=60')
+      .header('x-content-type-options', 'nosniff')
+      .header('content-disposition', `inline; filename="${file.id}.${file.key.split('.').pop()}"`)
+      .send(data);
+  });
+
+  app.delete('/files/:id', {
+    schema: { tags, operationId: 'deleteFile', summary: 'Delete my unattached upload', security: bearer, params: IdParams, response: { 204: z.null(), ...errorResponses(401, 403, 404, 409) } },
+  }, async (req, reply) => {
+    const user = requireUser(req);
+    const file = await store.repo(C.files).get(req.params.id);
+    if (!file || file.deleted_at) throw new AppError(404, 'NOT_FOUND', 'File not found');
+    if (file.owner_user_id !== user.id) throw new AppError(403, 'FILE_FORBIDDEN', 'Only the uploader can delete this file');
+    if (file.attached_to) throw new AppError(409, 'FILE_IN_USE', 'The file is part of a record and cannot be deleted');
+    await store.repo(C.files).update(file.id, { deleted_at: clock.now().toISOString() });
+    await storage.delete(file.key);
+    return reply.code(204).send(null);
+  });
+};
