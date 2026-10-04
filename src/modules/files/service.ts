@@ -7,6 +7,7 @@ import type { RepositoryFactory } from '../../ports/repository.ts';
 import { canOpenTab, inScope } from '../access/engine.ts';
 import { requireStaff } from '../access/service.ts';
 import { processImage } from './image.ts';
+import { publicOrigin } from '../../lib/public-url.ts';
 import { signFileUrl } from './signing.ts';
 import { checkAspect, EXT, MIME, PURPOSES, sniffMime } from './purposes.ts';
 import { isPubliclyVisible } from './visibility.ts';
@@ -73,7 +74,7 @@ export async function storeUpload(deps: Deps, who: Uploader, purpose: FilePurpos
 export function signedFileUrl(req: FastifyRequest, fileId: string): { url: string; path: string; expires_at: string } {
   const exp = Math.floor(req.server.deps.clock.now().getTime() / 1000) + req.server.config.FILES_URL_TTL_S;
   const path = `/api/v1/files/${fileId}/raw?exp=${exp}&sig=${signFileUrl(req.server.deps.secrets.filesUrl, fileId, exp)}`;
-  return { url: `${req.protocol}://${req.host}${path}`, path, expires_at: new Date(exp * 1000).toISOString() };
+  return { url: `${publicOrigin(req)}${path}`, path, expires_at: new Date(exp * 1000).toISOString() };
 }
 
 export function tooLarge(purpose: string | null, max: number) {

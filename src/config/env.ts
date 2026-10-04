@@ -17,6 +17,12 @@ export const ConfigSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   HOST: z.string().min(1).default('127.0.0.1'),
   PORT: z.coerce.number().int().min(0).max(65535).default(3000),
+  /**
+   * v1.1.5: public origin of this API for absolute links (mock checkout_url, signed file URLs), e.g.
+   * `http://192.168.1.20:3000`. Unset: taken from the request (protocol + Host header), which is the LAN address when a
+   * phone calls `npm run dev:lan`. No path, no trailing slash needed.
+   */
+  PUBLIC_BASE_URL: z.url({ protocol: /^https?$/ }).optional().transform((u) => (u ? u.replace(/\/+$/, '') : undefined)),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   CORS_ORIGINS: z
     .string()
@@ -33,7 +39,7 @@ export const ConfigSchema = z.object({
   /** With the demo users: also seed the mobile app's demo requests for Perlita (decision 8). */
   /** Output PDFs carry a SAMPLE watermark until the LGU approves its seal and signatory (Paul / LGU decision). */
   OUTPUT_SEAL_APPROVED: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
-  /** Payments (Sprint 17): true settles GCash/Maya/Onsite at filing, as the app does today; false = checkout + webhook, counter payment by staff. */
+  /** Payments (Sprint 17): true settles GCash/Maya at filing, as the app does today; false = checkout + webhook. Onsite always waits for staff to record it at the counter (v1.1.5 fix; it was settled at filing too). */
   PAYMENT_CONFIRM_ON_SUBMIT: z.enum(['true', 'false']).default('true').transform((v) => v === 'true'),
   /** Minutes a GCash/Maya checkout stays open. */
   PAYMENT_CHECKOUT_MINUTES: z.coerce.number().int().min(5).max(1440).default(30),

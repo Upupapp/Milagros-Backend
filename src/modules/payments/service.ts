@@ -3,6 +3,7 @@ import { optionalPageAfterId } from '../../lib/pagination.ts';
 import type { Deps } from '../../container.ts';
 import { C, type PaymentRow, type ReconciliationRow, type RequestRow } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
+import { absoluteUrl } from '../../lib/public-url.ts';
 import { WebhookSignatureError, type OnlineMethod, type ProviderEvent } from '../../ports/payments.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { requireCitizen } from '../../plugins/auth.ts';
@@ -21,18 +22,20 @@ const ONLINE: readonly OnlineMethod[] = ['GCash', 'Maya'];
 const isOnline = (m: string): m is OnlineMethod => (ONLINE as readonly string[]).includes(m);
 const assessed = (r: RequestRow) => r.fee === 'Assessed by the office' || !/\d/.test(r.fee);
 
-function paymentDto(p: PaymentRow) {
+/** v1.1.5: `checkout_url` is absolute (PUBLIC_BASE_URL, else the request's origin); the mock stores a relative path. */
+function paymentDto(p: PaymentRow, req?: FastifyRequest) {
+  const url = p.status === 'pending' ? p.checkout_url : null;
   return {
     id: p.id, ref: p.ref, request_id: p.request_id, request_reference: p.request_ref, method: p.method, provider: p.provider,
     amount_centavos: p.amount_centavos, amount: pesos(p.amount_centavos), currency: p.currency, status: p.status,
-    checkout_url: p.status === 'pending' ? p.checkout_url : null, expires_at: p.expires_at, paid_at: p.paid_at,
+    checkout_url: req ? absoluteUrl(req, url) : url, expires_at: p.expires_at, paid_at: p.paid_at,
     refunded_centavos: p.refunded_centavos, created_at: p.created_at,
   };
 }
 
-function staffPaymentDto(p: PaymentRow) {
+function staffPaymentDto(p: PaymentRow, req?: FastifyRequest) {
   return {
-    ...paymentDto(p), barangay: p.barangay, item: p.item, provider_ref: p.provider_ref, recorded_by_user_id: p.recorded_by_user_id,
+    ...paymentDto(p, req), barangay: p.barangay, item: p.item, provider_ref: p.provider_ref, recorded_by_user_id: p.recorded_by_user_id,
     refunds: p.refunds, reconciliation_id: p.reconciliation_id, events: p.events, version: p.version,
   };
 }
@@ -79,7 +82,7 @@ export async function createIntent(req: FastifyRequest, requestId: string, metho
     const now = clock.now();
     const open = (await tx.repo(C.payments).all({ request_id: r.id })).filter((p) => p.status === 'pending');
     const reusable = open.find((p) => p.method === method && p.provider !== 'counter' && p.expires_at && p.expires_at > now.toISOString());
-    if (reusable) return { replay: true, payment: paymentDto(reusable) };
+    if (reusable) return { replay: true, payment: paymentDto(reusable, req) };
     // Only one live checkout per request: a new method supersedes the old one.
     for (const p of open.filter((x) => x.provider !== 'counter')) {
       await tx.repo(C.payments).update(p.id, { status: 'expired', events: [...p.events, { type: 'superseded', at: now.toISOString(), provider_event_id: null }] }, p.version);
@@ -90,7 +93,7 @@ export async function createIntent(req: FastifyRequest, requestId: string, metho
     const checkout = await payments.createCheckout({ payment_ref: ref, amount_centavos: amount, method, description: `${r.type_name} ${r.reference_no}`, expires_at });
     const row = await insertPayment(tx, r, { ref, method, provider: payments.name, status: 'pending', provider_ref: checkout.provider_ref, checkout_url: checkout.checkout_url, expires_at: checkout.expires_at }, now.toISOString());
     if (r.payment_method !== method) await tx.repo(C.requests).update(r.id, { payment_method: method }, r.version);
-    return { replay: false, payment: paymentDto(row) };
+    return { replay: false, payment: paymentDto(row, req) };
   });
 }
 
@@ -98,7 +101,7 @@ export async function myPayments(req: FastifyRequest) {
   const { user } = await requireCitizen(req);
   const rows = await req.server.deps.store.repo(C.payments).all({ user_id: user.id });
   rows.sort((a, b) => b.created_at.localeCompare(a.created_at));
-  return { items: rows.map(paymentDto) };
+  return { items: rows.map((p) => paymentDto(p, req)) };
 }
 
 /** The mobile Receipt JSON for a paid payment of mine (by id or PAY reference). */
@@ -187,13 +190,13 @@ export async function staffPayments(req: FastifyRequest, q: { status?: string | 
   if (q.request) rows = rows.filter((p) => p.request_id === q.request || p.request_ref === q.request);
   rows.sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id));
   const page = optionalPageAfterId(rows, q.cursor, q.limit);
-  return { items: page.items.map(staffPaymentDto), total: rows.length, next_cursor: page.next_cursor };
+  return { items: page.items.map((p) => staffPaymentDto(p, req)), total: rows.length, next_cursor: page.next_cursor };
 }
 
 export async function staffPayment(req: FastifyRequest, id: string) {
   const ctx = await requireStaff(req);
   assertSub(ctx.person, 'payments', 'Transactions');
-  return staffPaymentDto(await paymentForStaff(req.server.deps.store, ctx, id));
+  return staffPaymentDto(await paymentForStaff(req.server.deps.store, ctx, id), req);
 }
 
 /**
@@ -227,7 +230,7 @@ export async function markPaid(req: FastifyRequest, id: string) {
     if (r.receipt) throw new AppError(409, 'ALREADY_PAID', 'This request is already paid');
     const paid = await settle(tx, deps, p, deps.clock.now().toISOString(), { actor: actor(ctx), user_id: ctx.user.id }, null);
     await appendAudit(tx, req, { action: 'payment.mark_paid', entity: 'payment', entity_id: p.id, before: { status: p.status }, after: { status: 'paid', ref: p.ref, request: r.reference_no } });
-    return staffPaymentDto(paid);
+    return staffPaymentDto(paid, req);
   });
 }
 
@@ -263,7 +266,7 @@ export async function refund(req: FastifyRequest, id: string, body: { reason: st
     }, r.version);
     await appendAudit(tx, req, { action: 'payment.refund', entity: 'payment', entity_id: p.id, before: { status: p.status, refunded_centavos: p.refunded_centavos }, after: { status: updated.status, refunded_centavos: refunded, refund_ref, reason: body.reason } });
     await deps.events.emit(tx, { type: 'payment.refunded', entity: 'payment', entity_id: p.id, payload: { user_id: p.user_id, ref: p.ref, amount: pesos(amount), request_ref: p.request_ref } }, { actor_user_id: ctx.user.id, request_id: req.id });
-    return staffPaymentDto(updated);
+    return staffPaymentDto(updated, req);
   });
 }
 

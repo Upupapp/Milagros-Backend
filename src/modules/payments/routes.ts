@@ -11,7 +11,7 @@ const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const Payment = z.object({
   id: z.string(), ref: z.string(), request_id: z.string(), request_reference: z.string(), method: z.enum(['GCash', 'Maya', 'Onsite']), provider: z.string(),
   amount_centavos: z.number().int(), amount: z.string(), currency: z.literal('PHP'), status: z.enum(['pending', 'paid', 'failed', 'expired', 'refunded']),
-  checkout_url: z.string().nullable(), expires_at: z.string().nullable(), paid_at: z.string().nullable(), refunded_centavos: z.number().int(), created_at: z.string(),
+  checkout_url: z.string().nullable().meta({ description: 'Pending online payments only. v1.1.5: an absolute URL (PUBLIC_BASE_URL, else the origin the request came in on, e.g. the LAN address under dev:lan); it was a server-relative path for the mock gateway.' }), expires_at: z.string().nullable(), paid_at: z.string().nullable(), refunded_centavos: z.number().int(), created_at: z.string(),
 }).meta({ id: 'Payment', description: 'A payment for a request. Amounts are integer centavos; `amount` is the display label.' });
 const StaffPayment = Payment.extend({
   barangay: z.string(), item: z.string(), provider_ref: z.string().nullable(), recorded_by_user_id: z.string().nullable(),
