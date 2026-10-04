@@ -35,6 +35,11 @@ const OfficialBody = z.object({
   name: z.string().trim().min(2).max(120), position: z.string().trim().min(2).max(120), kind: z.enum(['executive', 'sb_member', 'ex_officio']), photo_file_id: z.string().nullable().default(null),
   term: z.string().max(40).nullable().default(null), source: z.string().trim().min(5).max(300), shown: z.boolean().default(true), sort: z.number().int().min(0).max(1000).default(100),
 });
+/** v1.1.2 fix: the edit body has no defaults (OfficialBody.partial() kept them, so an edit reset photo, term, shown and sort). */
+const OfficialPatch = z.object({
+  name: z.string().trim().min(2).max(120), position: z.string().trim().min(2).max(120), kind: z.enum(['executive', 'sb_member', 'ex_officio']), photo_file_id: z.string().nullable(),
+  term: z.string().max(40).nullable(), source: z.string().trim().min(5).max(300), shown: z.boolean(), sort: z.number().int().min(0).max(1000),
+}).partial();
 const Hours = z.object({ day: z.string(), open: z.string().nullable(), close: z.string().nullable(), closed: z.boolean(), label: z.string() });
 const Hall = z.object({ id: z.string(), barangay: z.string(), hall_name: z.string(), address: z.string().nullable(), captain: z.string().nullable(), contact: z.string().nullable(), hours_note: z.string().nullable(), shown: z.boolean(), version: z.number().int() }).meta({ id: 'StaffBarangayHall' });
 const Branding = z.object({ app_name: z.string(), brand_line: z.string(), primary_color: z.string(), seal_file_id: z.string().nullable(), seal_approved: z.boolean() }).meta({ id: 'Branding' });
@@ -61,7 +66,7 @@ export const directoryRoutes: FastifyPluginAsyncZod = async (app) => {
   app.delete('/staff/directory/offices/:id', { schema: { tags, operationId: 'deleteOffice', summary: 'Remove an office (Edit)', security: bearer, params: Params, response: { 200: Deleted, ...errorResponses(401, 403, 404) } } }, async (req) => deleteRow(req, OFFICES, req.params.id));
   app.get('/staff/directory/officials', { schema: { tags, operationId: 'staffListOfficials', summary: 'Elected officials', security: bearer, response: { 200: z.object({ items: z.array(Official) }), ...errorResponses(401, 403) } } }, async (req) => listRows(req, OFFICIALS) as never);
   app.post('/staff/directory/officials', { schema: { tags, operationId: 'createOfficial', summary: 'Add an official (Edit; `source` required)', security: bearer, body: OfficialBody, response: { 201: Official, ...errorResponses(400, 401, 403, 409) } } }, async (req, reply) => reply.code(201).send(await createRow(req, OFFICIALS, req.body) as never));
-  app.patch('/staff/directory/officials/:id', { schema: { tags, operationId: 'updateOfficial', summary: 'Edit an official (Edit)', security: bearer, params: Params, body: OfficialBody.partial(), response: { 200: Official, ...errorResponses(400, 401, 403, 404, 409) } } }, async (req) => updateRow(req, OFFICIALS, req.params.id, req.body) as never);
+  app.patch('/staff/directory/officials/:id', { schema: { tags, operationId: 'updateOfficial', summary: 'Edit an official (Edit)', security: bearer, params: Params, body: OfficialPatch, response: { 200: Official, ...errorResponses(400, 401, 403, 404, 409) } } }, async (req) => updateRow(req, OFFICIALS, req.params.id, req.body) as never);
   app.delete('/staff/directory/officials/:id', { schema: { tags, operationId: 'deleteOfficial', summary: 'Remove an official (Edit)', security: bearer, params: Params, response: { 200: Deleted, ...errorResponses(401, 403, 404) } } }, async (req) => deleteRow(req, OFFICIALS, req.params.id));
   app.get('/staff/directory/hours', { schema: { tags, operationId: 'staffGetOfficeHours', summary: 'Office hours (standard 4-day week and 5-day offices)', security: bearer, response: { 200: z.object({ standard: z.array(Hours), five_day: z.array(Hours) }), ...errorResponses(401, 403) } } }, async (req) => getHours(req));
   app.put('/staff/directory/hours/:schedule', {

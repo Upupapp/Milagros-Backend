@@ -10,6 +10,7 @@ import { requireCitizen } from '../../plugins/auth.ts';
 import { inScope } from '../access/engine.ts';
 import { assertCan, assertInScope, assertSub, requireStaff, type StaffContext } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
+import { saveChange } from '../audit/no-change.ts';
 import { retentionRules, RETENTION_RECORDS, type RetentionRule } from '../directory/service.ts';
 import { fullName } from '../identity/service.ts';
 import { FAQ_SEED } from './faq-seed.ts';
@@ -155,8 +156,10 @@ export async function updateFaq(req: FastifyRequest, id: string, patch: Partial<
     const f = await tx.repo(C.faq).get(id);
     if (!f) throw new AppError(404, 'NOT_FOUND', `No FAQ entry "${id}"`);
     const clean = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined).map(([k, v]) => [k, typeof v === 'string' ? v.trim() : v])) as Partial<FaqRow>;
-    const saved = await tx.repo(C.faq).update(f.id, { ...clean, edited_by: ctx.actor.name }, f.version);
-    await appendAudit(tx, req, { action: 'faq.update', entity: 'faq', entity_id: f.id, before: faqDto(f), after: faqDto(saved) });
+    const { saved } = await saveChange(tx, req, tx.repo(C.faq), f, clean, {
+      meta: { edited_by: ctx.actor.name },
+      audit: (saved) => ({ action: 'faq.update', entity: 'faq', entity_id: f.id, before: faqDto(f), after: faqDto(saved) }),
+    });
     return faqDto(saved);
   });
 }

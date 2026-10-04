@@ -9,6 +9,7 @@ import { requireCitizen } from '../../plugins/auth.ts';
 import { normalizeAnswerKeys } from '../../lib/casing.ts';
 import { assertCan, assertInScope, requireStaff, scopeList, staffGuard } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
+import { markNoChange } from '../audit/no-change.ts';
 import { fullName } from '../identity/service.ts';
 import {
   assertMemberRoom, assertNotDuplicate, ensureHousehold, householdBundle, membersOf, myMember, nextPosition, toMobileMember,
@@ -413,7 +414,8 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
       const patch: Parameters<typeof applyIndividualPatch>[3] = {};
       if (b.family_name !== undefined) patch.family_name = b.family_name;
       if (b.household) patch.household = Object.fromEntries(Object.entries(b.household).filter(([, v]) => v !== undefined).map(([k, v]) => [k, v === '' ? null : v]));
-      await applyIndividualPatch(tx, account, ind, patch, by);
+      const { changed } = await applyIndividualPatch(tx, account, ind, patch, by);
+      let othersChanged = false;
       if (b.other_families !== undefined) {
         const fresh = await tx.repo(C.households).require(household.id);
         const known = new Set(fresh.other_families.map((o) => o.family_id));
@@ -422,9 +424,12 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
         }));
         if (!isDeepStrictEqual(next, fresh.other_families)) {
           await tx.repo(C.households).update(fresh.id, { other_families: next });
+          othersChanged = true;
           await staffLog(tx, account.id, 'household.other_families', fresh.other_families, next, { id: ctx.user.id, label: ctx.actor.name });
         }
       }
+      // v1.1.2: nothing changed → no-op (no version bump, no audit row).
+      if (!changed.length && !othersChanged) { markNoChange(req); return; }
       const after = await tx.repo(C.households).require(h.id);
       await appendAudit(tx, req, { action: 'household.update', entity: 'household', entity_id: h.id, before, after: { info: after.info, other_families: after.other_families, family_name: b.family_name ?? null } });
     });
@@ -493,7 +498,8 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
         assertNotDuplicate(await membersOf(tx, m.family_id), patch.full_name ?? m.full_name, patch.birthdate !== undefined ? patch.birthdate : m.birthdate, m.id);
       }
       const changed = Object.keys(patch).filter((k) => !isDeepStrictEqual((m as unknown as Record<string, unknown>)[k], (patch as Record<string, unknown>)[k]));
-      if (!changed.length) return;
+      // v1.1.2: nothing changed → 200 no-op (no version bump, no audit row); was a 500 from the audit invariant.
+      if (!changed.length) { markNoChange(req); return; }
       await tx.repo(C.familyMembers).update(m.id, patch, m.version);
       await tx.repo(C.households).update(h.id, {});
       const before = Object.fromEntries(changed.map((k) => [k, (m as unknown as Record<string, unknown>)[k]]));

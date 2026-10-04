@@ -9,6 +9,7 @@ import { requireUser } from '../../plugins/auth.ts';
 import { inScope } from '../access/engine.ts';
 import { assertAudienceInScope, assertCan, assertSub, requireStaff, scopeIn, type StaffContext } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
+import { saveChange } from '../audit/no-change.ts';
 import { manilaDate } from '../../lib/time.ts';
 import { resolveBarangayRef } from '../reference/barangay-ref.ts';
 import { DEFAULT_CHANNELS, DEFAULT_QUIET, type NewNotification } from './notifier.ts';
@@ -87,8 +88,10 @@ export async function updateTemplate(req: FastifyRequest, key: string, patch: { 
     const t = await tx.repo(C.notificationTemplates).findOne({ key });
     if (!t) throw new AppError(404, 'NOT_FOUND', `No template "${key}"`);
     const clean = definedOnly(patch) as Partial<NotificationTemplateRow>;
-    const saved = await tx.repo(C.notificationTemplates).update(t.id, { ...clean, edited_by: ctx.actor.name }, t.version);
-    await appendAudit(tx, req, { action: 'notification_template.update', entity: 'notification_template', entity_id: t.id, before: tplDto(t), after: tplDto(saved) });
+    const { saved } = await saveChange(tx, req, tx.repo(C.notificationTemplates), t, clean, {
+      meta: { edited_by: ctx.actor.name },
+      audit: (saved) => ({ action: 'notification_template.update', entity: 'notification_template', entity_id: t.id, before: tplDto(t), after: tplDto(saved) }),
+    });
     return tplDto(saved);
   });
 }

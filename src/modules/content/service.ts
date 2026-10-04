@@ -9,6 +9,7 @@ import type { DataStore, NewRow, RepositoryFactory } from '../../ports/repositor
 import { requireCitizen } from '../../plugins/auth.ts';
 import { assertCan, assertSub, requireStaff } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
+import { saveChange } from '../audit/no-change.ts';
 import { manilaDate } from '../../lib/time.ts';
 import { attachFile } from '../files/service.ts';
 import { publicFilePath } from '../appcontent/service.ts';
@@ -84,8 +85,9 @@ export async function updateCategory(req: FastifyRequest, id: string, input: { n
     const c = (await tx.repo(C.postCategories).get(id)) ?? (await tx.repo(C.postCategories).findOne({ key: id }));
     if (!c) throw new AppError(404, 'NOT_FOUND', `No category "${id}"`);
     const patch = definedOnly(input) as Partial<PostCategoryRow>;
-    const saved = await tx.repo(C.postCategories).update(c.id, patch, c.version);
-    await appendAudit(tx, req, { action: 'category.update', entity: 'post_category', entity_id: c.id, before: categoryDto(c), after: categoryDto(saved) });
+    const { saved } = await saveChange(tx, req, tx.repo(C.postCategories), c, patch, {
+      audit: (saved) => ({ action: 'category.update', entity: 'post_category', entity_id: c.id, before: categoryDto(c), after: categoryDto(saved) }),
+    });
     return categoryDto(saved);
   });
 }
@@ -282,9 +284,10 @@ export async function updatePost(req: FastifyRequest, id: string, input: PostInp
     if (input.barangay !== undefined) patch.barangay = (await barangayName(tx, input.barangay)) ?? null;
     if (input.category !== undefined) patch.category_key = (await categoryKey(tx, input.category)) ?? null;
     if (input.media !== undefined) patch.media = await attachMedia(tx, p.id, input.media);
-    if (p.is_sample) patch.is_sample = false;
-    const saved = await tx.repo(C.posts).update(p.id, patch, p.version);
-    await appendAudit(tx, req, { action: 'post.update', entity: 'post', entity_id: p.id, before: staffPostDto(p), after: staffPostDto(saved) });
+    const { saved } = await saveChange(tx, req, tx.repo(C.posts), p, patch, {
+      meta: p.is_sample ? { is_sample: false } : undefined,
+      audit: (saved) => ({ action: 'post.update', entity: 'post', entity_id: p.id, before: staffPostDto(p), after: staffPostDto(saved) }),
+    });
     return staffPostDto(saved);
   });
 }
@@ -479,10 +482,11 @@ export async function updateEvent(req: FastifyRequest, id: string, input: EventI
       if (input.image_file_id) await attachFile(tx, input.image_file_id, { entity: 'event', entity_id: e.id }, { purposes: ['post_media'], field: 'image_file_id' });
       patch.image_file_id = input.image_file_id;
     }
-    if (e.is_sample) patch.is_sample = false;
     checkDates({ ...e, ...patch });
-    const saved = await tx.repo(C.calendarEvents).update(e.id, patch, e.version);
-    await appendAudit(tx, req, { action: 'event.update', entity: 'event', entity_id: e.id, before: staffEventDto(e), after: staffEventDto(saved) });
+    const { saved } = await saveChange(tx, req, tx.repo(C.calendarEvents), e, patch, {
+      meta: e.is_sample ? { is_sample: false } : undefined,
+      audit: (saved) => ({ action: 'event.update', entity: 'event', entity_id: e.id, before: staffEventDto(e), after: staffEventDto(saved) }),
+    });
     return staffEventDto(saved);
   });
 }

@@ -8,6 +8,7 @@ import { VersionConflictError, type RepositoryFactory } from '../../ports/reposi
 import { DEMO_PASSWORD } from '../../ports/auth.ts';
 import { PEOPLE } from './portal/people.ts';
 import { appendAudit } from '../audit/audit.ts';
+import { assertVersion, markNoChange, saveChange } from '../audit/no-change.ts';
 import { resolveBarangayRef } from '../reference/barangay-ref.ts';
 import { can, type Person, type TabGrant } from './engine.ts';
 import { accessDiff, applyRoleTo, normaliseGrantTree } from './grants.ts';
@@ -94,6 +95,12 @@ export async function setGrants(req: FastifyRequest, id: string, body: { scope?:
     assertEditable(ctx, t);
     const next: Person = { ...t.person, scope: await normaliseScope(tx, body.scope, t.person.scope), tabs: normaliseGrantTree(body.tabs) };
     const diff = assertMayChange(ctx, t.person, next);
+    // v1.1.2: the same scope and grants again → no-op (no version bump, no audit row).
+    if (isDeepStrictEqual(next.scope, t.person.scope) && isDeepStrictEqual(next.tabs, normaliseGrantTree(t.person.tabs))) {
+      assertVersion(C.staffProfiles.name, t.profile, body.expected_version);
+      markNoChange(req);
+      return { profile: t.profile, person: t.person };
+    }
     const profile = await writePerson(tx, t, next, body.expected_version);
     await appendAudit(tx, req, { action: 'staff_user.grants.update', entity: 'staff_user', entity_id: t.profile.person_id, before: t.person, after: { ...next, diff } });
     return { profile, person: next };
@@ -165,6 +172,15 @@ export async function patchStaffUser(req: FastifyRequest, id: string, body: { na
     if (body.disabled === true && !t.user.disabled_at) needRevoke(ctx);
     if (body.disabled === false && t.user.disabled_at) needGrant(ctx);
     const before = { name: t.profile.display_name, role: t.profile.role_title, disabled_at: t.user.disabled_at };
+    // v1.1.2: nothing differs from what is stored → no-op (no version bump, no audit row).
+    const renames = body.name !== undefined && body.name.trim() !== t.profile.display_name;
+    const retitles = body.role_title !== undefined && (body.role_title.trim() || t.profile.role_title) !== t.profile.role_title;
+    const toggles = body.disabled !== undefined && body.disabled !== !!t.user.disabled_at;
+    if (!renames && !retitles && !toggles) {
+      assertVersion(C.staffProfiles.name, t.profile, body.expected_version);
+      markNoChange(req);
+      return { profile: t.profile, user: t.user, person: await loadPerson(tx, t.profile) };
+    }
     let profile = t.profile;
     let user = t.user;
     if (body.name !== undefined || body.role_title !== undefined) {
@@ -274,11 +290,13 @@ export async function updateRole(req: FastifyRequest, key: string, body: RoleInp
     if (body.grant) assertMayChange(ctx, { scope: 'lgu', tabs: role.grant }, { scope: 'lgu', tabs: grant });
     const metaChanged = (['title', 'office', 'group', 'level', 'basis', 'listed', 'scope', 'note'] as const).some((k) => body[k] !== undefined && body[k] !== role[k]);
     if (metaChanged) needGrant(ctx);
-    const patch: Partial<RoleRow> = { grant, customized_at: req.server.deps.clock.now().toISOString() };
+    const patch: Partial<RoleRow> = { grant };
     for (const k of ['office', 'group', 'level', 'basis', 'listed', 'scope', 'note'] as const) if (body[k] !== undefined) (patch as Record<string, unknown>)[k] = body[k];
     if (body.title !== undefined) patch.title = body.title.trim();
-    const saved = await tx.repo(C.roles).update(role.id, patch, body.expected_version);
-    await appendAudit(tx, req, { action: 'role.update', entity: 'role', entity_id: key, before: role, after: saved });
+    const { saved } = await saveChange(tx, req, tx.repo(C.roles), role, patch, {
+      expectedVersion: body.expected_version, meta: { customized_at: req.server.deps.clock.now().toISOString() },
+      audit: (saved) => ({ action: 'role.update', entity: 'role', entity_id: key, before: role, after: saved }),
+    });
     return saved;
   });
 }

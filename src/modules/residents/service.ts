@@ -5,6 +5,7 @@ import { AppError } from '../../lib/errors.ts';
 import type { Patch, RepositoryFactory } from '../../ports/repository.ts';
 import { requireCitizen } from '../../plugins/auth.ts';
 import { appendAudit } from '../audit/audit.ts';
+import { markNoChange } from '../audit/no-change.ts';
 import { assertCan, assertInScope, requireStaff } from '../access/service.ts';
 import { visibleBarangays, tabByKey } from '../access/engine.ts';
 import { attachFile } from '../files/service.ts';
@@ -257,7 +258,9 @@ export async function staffPatchResident(req: FastifyRequest, id: string, body: 
     const { ind: updated, changed } = await applyIndividualPatch(tx, account, ind, patch, { source: 'staff', user_id: ctx.user.id, label: ctx.actor.name }, body.expected_version);
     const fresh = await tx.repo(C.residentAccounts).require(account.id);
     const after = residentRecord(fresh, updated, clock.now());
-    await appendAudit(tx, req, { action: 'resident.update', entity: 'resident', entity_id: account.id, before, after: { ...after, changed } });
+    // v1.1.2: nothing changed → no-op (applyIndividualPatch kept the version; no audit row).
+    if (changed.length) await appendAudit(tx, req, { action: 'resident.update', entity: 'resident', entity_id: account.id, before, after: { ...after, changed } });
+    else markNoChange(req);
     return after;
   });
 }

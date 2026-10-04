@@ -8,6 +8,7 @@ import { requireCitizen } from '../../plugins/auth.ts';
 import { can } from '../access/engine.ts';
 import { assertCan, assertInScope, assertSub, requireStaff, scopeList, type StaffContext } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
+import { markNoChange } from '../audit/no-change.ts';
 import { manilaDate } from '../../lib/time.ts';
 import { accessLevelOf } from '../identity/access-level.ts';
 import { fullName } from '../identity/service.ts';
@@ -284,6 +285,9 @@ export async function putTemplate(req: FastifyRequest, fields: Record<string, bo
     const locked = TEMPLATE_FIELDS.filter((f) => f.locked && fields[f.key] === false).map((f) => f.key);
     if (locked.length) throw new AppError(400, 'FIELD_LOCKED', `Always shown: ${locked.join(', ')}`, { locked });
     const repo = tx.repo(C.idTemplates);
+    const current = await template(tx);
+    // v1.1.2: every field already set like this → no-op (no audit row).
+    if (Object.entries(fields).every(([k, v]) => current.find((f) => f.key === k)?.on === v)) { markNoChange(req); return { key: 'resident-id', fields: current }; }
     const row = await repo.findOne({ key: 'resident-id' });
     const before = row?.fields ?? {};
     const next = { ...before, ...fields };

@@ -56,7 +56,7 @@ function isAuditedStaffWrite(method: string, url: string, prefix: string): boole
 }
 
 /**
- * Invariant: every successful staff write leaves exactly one audit row. Outside production a violation turns the
+ * Invariant: every successful staff write leaves exactly one audit row (none for a no-change edit, see no-change.ts). Outside production a violation turns the
  * response into 500 AUDIT_INVARIANT so a route that forgets (or double-writes) fails its own tests; in production it
  * is logged. Read-only staff routes and citizen routes are not audited.
  */
@@ -67,6 +67,8 @@ export function registerAuditInvariant(app: FastifyInstance, prefix: string): vo
     if (reply.statusCode >= 300) return payload;
     const n = req.auditCount ?? 0;
     if (n === 1) return payload;
+    // v1.1.2: an edit that changed nothing (markNoChange in no-change.ts) leaves no row.
+    if (n === 0 && req.auditNoChange) return payload;
     req.log.error({ route: path, auditRows: n }, 'staff write did not leave exactly one audit row');
     if (app.config.NODE_ENV === 'production') return payload;
     reply.code(500).header('content-type', 'application/json; charset=utf-8');

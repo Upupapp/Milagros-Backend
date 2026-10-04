@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { definedOnly } from '../../lib/objects.ts';
 import { createHash } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
@@ -6,6 +7,7 @@ import { AppError } from '../../lib/errors.ts';
 import type { DataStore, NewRow, RepositoryFactory } from '../../ports/repository.ts';
 import { assertCan, assertSub, requireStaff } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
+import { markNoChange } from '../audit/no-change.ts';
 import { attachFile } from '../files/service.ts';
 
 const TAB = 'app-content';
@@ -104,6 +106,8 @@ export async function editContent(req: FastifyRequest, kind: AppContentKind, id:
     const base = r.draft ?? r.live ?? {};
     const draft = { ...base, ...definedOnly(patch) };
     if (KINDS[kind].keyOf(draft, 0) !== r.key && kind !== 'banner') throw new AppError(400, 'VALIDATION_FAILED', 'The key fields (tab, screen number, where/language) cannot change; create a new item', { field: kind === 'poster' ? 'tab' : 'key' });
+    // v1.1.2: nothing to change (the draft, or the live copy when there is no draft, already reads like this) → no-op.
+    if (isDeepStrictEqual(draft, base)) { markNoChange(req); return staffDto(r); }
     await attachPhoto(tx, kind, r.id, patch);
     const saved = await tx.repo(C.appContent).update(r.id, { draft, edited_by: ctx.actor.name, edited_at: clock.now().toISOString() }, r.version);
     await appendAudit(tx, req, { action: `app_content.${kind}.edit`, entity: 'app_content', entity_id: r.id, before: { draft: r.draft }, after: { draft } });

@@ -7,6 +7,7 @@ import { requireCapability } from '../../plugins/auth.ts';
 import { can } from '../access/engine.ts';
 import { assertAudienceInScope, assertCan, assertInScope, assertSub, requireStaff, scopeList, type StaffContext } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
+import { saveChange } from '../audit/no-change.ts';
 import { attachFile } from '../files/service.ts';
 import { fullName } from '../identity/service.ts';
 import { resolveBarangayRef } from '../reference/barangay-ref.ts';
@@ -187,8 +188,9 @@ export async function updateHotline(req: FastifyRequest, id: string, input: Hotl
     if (!h) throw new AppError(404, 'NOT_FOUND', `No hotline "${id}"`);
     const patch = definedOnly(input) as Partial<HotlineRow>;
     checkHotline({ ...h, ...patch });
-    const saved = await tx.repo(C.hotlines).update(h.id, patch, h.version);
-    await appendAudit(tx, req, { action: 'hotline.update', entity: 'hotline', entity_id: h.id, before: hotlineDto(h), after: hotlineDto(saved) });
+    const { saved } = await saveChange(tx, req, tx.repo(C.hotlines), h, patch, {
+      audit: (saved) => ({ action: 'hotline.update', entity: 'hotline', entity_id: h.id, before: hotlineDto(h), after: hotlineDto(saved) }),
+    });
     return hotlineDto(saved);
   });
 }
@@ -266,10 +268,11 @@ export async function updateCentre(req: FastifyRequest, id: string, input: Centr
     const patch = definedOnly(input) as Partial<EvacuationCentreRow>;
     if (input.barangay) { const b = await resolveBarangayRef(tx, { barangay: input.barangay }); assertInScope(ctx.person, TAB, b.name); patch.barangay = b.name; }
     if (patch.name && patch.name !== e.name && (await tx.repo(C.evacuationCentres).findOne({ name: patch.name }))) throw new AppError(409, 'DUPLICATE', `An evacuation centre named "${patch.name}" exists`);
-    if (action === 'Publish') patch.is_sample = false;
     checkCentre({ ...e, ...patch });
-    const saved = await tx.repo(C.evacuationCentres).update(e.id, patch, e.version);
-    await appendAudit(tx, req, { action: 'evacuation_centre.update', entity: 'evacuation_centre', entity_id: e.id, before: centreDto(e), after: centreDto(saved) });
+    const { saved } = await saveChange(tx, req, tx.repo(C.evacuationCentres), e, patch, {
+      meta: action === 'Publish' && e.is_sample ? { is_sample: false } : undefined,
+      audit: (saved) => ({ action: 'evacuation_centre.update', entity: 'evacuation_centre', entity_id: e.id, before: centreDto(e), after: centreDto(saved) }),
+    });
     return centreDto(saved);
   });
 }
@@ -352,8 +355,9 @@ export async function updateAdvisory(req: FastifyRequest, id: string, input: Adv
     if (input.level !== undefined) patch.level = input.level;
     if (input.expires_at !== undefined) patch.expires_at = input.expires_at;
     if (input.audience_barangays !== undefined) patch.audience_barangays = await audienceFor(tx, ctx, input.audience_barangays);
-    const saved = await tx.repo(C.advisories).update(a.id, patch, a.version);
-    await appendAudit(tx, req, { action: 'advisory.update', entity: 'advisory', entity_id: a.id, before: advisoryDto(a), after: advisoryDto(saved) });
+    const { saved } = await saveChange(tx, req, tx.repo(C.advisories), a, patch, {
+      audit: (saved) => ({ action: 'advisory.update', entity: 'advisory', entity_id: a.id, before: advisoryDto(a), after: advisoryDto(saved) }),
+    });
     return staffAdvisoryDto(saved);
   });
 }

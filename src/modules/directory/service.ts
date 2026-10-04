@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { definedOnly } from '../../lib/objects.ts';
 import { createHash } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
@@ -6,6 +7,7 @@ import { AppError } from '../../lib/errors.ts';
 import type { CollectionSpec, DataStore, NewRow, Row } from '../../ports/repository.ts';
 import { assertCan, assertSub, requireStaff } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
+import { changedOnly, markNoChange, saveChange } from '../audit/no-change.ts';
 import { publicFilePath } from '../appcontent/service.ts';
 import { attachFile } from '../files/service.ts';
 import { BARANGAYS } from '../reference/data.ts';
@@ -47,9 +49,9 @@ export async function updateRow<T extends Row>(req: FastifyRequest, c: CrudSpec<
     const repo = tx.repo(c.spec);
     const r = (await repo.get(id)) ?? (c.unique ? await repo.findOne({ [c.unique]: id } as Partial<T>) : null);
     if (!r) throw new AppError(404, 'NOT_FOUND', `No ${c.label} "${id}"`);
-    if (c.photoField && typeof patch[c.photoField] === 'string') await attachFile(tx, patch[c.photoField] as string, { entity: c.entity, entity_id: r.id }, { purposes: ['portrait'], field: c.photoField });
-    const saved = await repo.update(r.id, definedOnly(patch) as Partial<T>, r.version);
-    await appendAudit(tx, req, { action: `${c.entity}.update`, entity: c.entity, entity_id: r.id, before: r, after: saved });
+    const diff = changedOnly(r, definedOnly(patch) as Partial<T>);
+    if (c.photoField && typeof diff[c.photoField as keyof T] === 'string') await attachFile(tx, patch[c.photoField] as string, { entity: c.entity, entity_id: r.id }, { purposes: ['portrait'], field: c.photoField });
+    const { saved } = await saveChange(tx, req, repo, r, diff, { audit: (saved) => ({ action: `${c.entity}.update`, entity: c.entity, entity_id: r.id, before: r, after: saved }) });
     return saved;
   });
 }
@@ -92,7 +94,13 @@ export async function putHours(req: FastifyRequest, schedule: OfficeHoursRow['sc
   }
   return req.server.deps.store.run(async (tx) => {
     const repo = tx.repo(C.officeHours);
-    const before = (await repo.all({ schedule })).map(hoursDto);
+    const rows = await repo.all({ schedule });
+    const before = rows.map(hoursDto);
+    // v1.1.2: the same seven days again → no-op (no audit row).
+    if (rows.length === 7 && days.every((d) => rows.some((r) => r.day === d.day && r.open === d.open && r.close === d.close))) {
+      markNoChange(req);
+      return { schedule, days: [...rows].sort((a, b) => a.sort - b.sort).map(hoursDto) };
+    }
     for (const d of days) {
       const r = await repo.findOne({ schedule, day: d.day });
       if (r) await repo.update(r.id, { open: d.open, close: d.close });
@@ -113,8 +121,9 @@ export async function updateHall(req: FastifyRequest, barangay: string, patch: P
     const all = await tx.repo(C.barangayHalls).all();
     const r = all.find((h) => h.id === barangay || h.barangay.toLowerCase() === barangay.toLowerCase());
     if (!r) throw new AppError(404, 'NOT_FOUND', `No barangay hall for "${barangay}"`);
-    const saved = await tx.repo(C.barangayHalls).update(r.id, definedOnly(patch) as Partial<BarangayHallRow>, r.version);
-    await appendAudit(tx, req, { action: 'barangay_hall.update', entity: 'barangay_hall', entity_id: r.id, before: r, after: saved });
+    const { saved } = await saveChange(tx, req, tx.repo(C.barangayHalls), r, definedOnly(patch) as Partial<BarangayHallRow>, {
+      audit: (saved) => ({ action: 'barangay_hall.update', entity: 'barangay_hall', entity_id: r.id, before: r, after: saved }),
+    });
     return saved;
   });
 }
@@ -196,6 +205,7 @@ export async function putBranding(req: FastifyRequest, patch: Partial<Omit<Brand
     await store.run((tx) => attachFile(tx, patch.seal_file_id!, { entity: 'branding', entity_id: 'seal' }, { purposes: ['portrait', 'banner'], field: 'seal_file_id' }));
   }
   next.seal_approved = req.server.config.OUTPUT_SEAL_APPROVED;
+  if (isDeepStrictEqual(next, cur)) { markNoChange(req); return cur; }
   return putSetting(req, 'branding', next, cur) as Promise<Branding>;
 }
 export async function getRetention(req: FastifyRequest) {
@@ -212,6 +222,10 @@ export async function putRetention(req: FastifyRequest, record: string, body: { 
   if (record === 'audit_log' && body.action === 'delete') throw new AppError(400, 'VALIDATION_FAILED', 'Audit entries are never deleted; archive them instead', { field: 'action' });
   const { store, clock } = req.server.deps;
   const rules = await retentionRules(store);
+  const had = rules[record];
+  const keep = body.action === 'keep' ? null : body.keep_days;
+  // v1.1.2: the rule already reads like this → no-op (set_by/set_at stay as they were).
+  if (had && had.status === 'Set' && had.keep_days === keep && had.action === body.action && had.basis === body.basis.trim()) { markNoChange(req); return had; }
   const rule: RetentionRule = { record, label: RETENTION_RECORDS[record]!, keep_days: body.action === 'keep' ? null : body.keep_days, action: body.action, basis: body.basis.trim(), status: 'Set', set_by: ctx.actor.name, set_at: clock.now().toISOString() };
   await putSetting(req, 'retention', { ...rules, [record]: rule }, rules[record] ?? null);
   return rule;
