@@ -182,7 +182,7 @@ describe('v1.1.2 (A3 portal)', () => {
       // Version 0 again is now stale (it used to be skipped).
       const zero = await call('PUT', '/staff/programs/tulong_burial/window', sa, { open: true, version: 0 });
       assert.equal(zero.statusCode, 409);
-      assert.equal(zero.json().error.code, 'STALE');
+      assert.equal(zero.json().error.code, 'VERSION_CONFLICT'); // v1.1.4: was STALE
       // expected_version is an alias.
       assert.equal((await call('PUT', '/staff/programs/tulong_burial/window', sa, { open: true, expected_version: 0 })).statusCode, 409);
       assert.equal((await call('PUT', '/staff/programs/tulong_burial/window', sa, { open: true, expected_version: first.json().version })).statusCode, 200);

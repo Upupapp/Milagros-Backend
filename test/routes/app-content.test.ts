@@ -44,7 +44,8 @@ describe('app content CMS (Sprint 23)', () => {
 
   it('keeps edits in a draft until someone with Publish publishes them', async () => {
     const etag = (await call('GET', '/app-content')).headers.etag as string;
-    const photo = await uploadAs(app, editor, 'banner');
+    // v1.1.4: a welcome screen picture must be 9:19.5 (a 16:9 banner upload is refused at attach time).
+    const photo = await uploadAs(app, editor, 'welcome_screen');
     const e = await call('PATCH', '/staff/welcome-screens/2', drafter, { line_a: 'Serbisyo, isang tap lang.', photo_file_id: photo });
     assert.equal(e.statusCode, 200, e.body);
     assert.equal(e.json().has_unpublished, true);

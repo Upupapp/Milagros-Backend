@@ -265,7 +265,9 @@ describe('v1.1.3 (A4 portal)', () => {
       const p = await call('PATCH', '/staff/posters/home', sa, { photo_file_id: pf });
       assert.equal(p.statusCode, 200, p.body);
       // Welcome screens accept the old banner purpose too.
+      // v1.1.4: only in the welcome shape (attach-time aspect check, see v114.test.ts); this one predates the upload check.
       const old = await uploadAs(app, sa, 'banner');
+      await app.deps.store.repo(C.files).update(old, { width: 554, height: 1200 });
       assert.equal((await call('PATCH', '/staff/welcome-screens/1', sa, { photo_file_id: old })).statusCode, 200);
       assert.equal((await call('GET', '/staff/app-texts', sa)).json().items[0].photo, null);
       // Residents cannot upload app content pictures.

@@ -12,8 +12,11 @@ const ALL_CHECKS = { details: true, id_photo: true, id_matches: true, face: true
 export const caller = (app: FastifyInstance) => (method: string, url: string, headers: H = {}, payload?: unknown) =>
   app.inject({ method: method as 'GET', url: `/api/v1${url}`, headers, ...(payload === undefined ? {} : { payload: payload as object }) });
 
-export async function uploadAs(app: FastifyInstance, h: H, purpose = 'requirement') {
-  const png = await sharp({ create: { width: 32, height: 32, channels: 3, background: '#4a7' } }).png().toBuffer();
+/** v1.1.4: app content purposes need their aspect ratio (banner 16:9, poster 3:4, welcome_screen / welcome 9:19.5). */
+const SIZES: Record<string, [number, number]> = { banner: [32, 18], poster: [30, 40], welcome_screen: [18, 39], welcome: [18, 39] };
+export async function uploadAs(app: FastifyInstance, h: H, purpose = 'requirement', size?: [number, number]) {
+  const [width, height] = size ?? SIZES[purpose] ?? [32, 32];
+  const png = await sharp({ create: { width, height, channels: 3, background: '#4a7' } }).png().toBuffer();
   const mp = multipart({ purpose }, { data: png, contentType: 'image/png', filename: `${purpose}.png` });
   const res = await app.inject({ method: 'POST', url: '/api/v1/files', headers: { ...h, ...mp.headers }, payload: mp.payload });
   assert.equal(res.statusCode, 201, res.body);

@@ -150,9 +150,9 @@ describe('files (Sprint 6)', () => {
 
   it('public app content (banner) is readable by residents once live; before that only staff and the uploader (v1.1.3)', async () => {
     const ed = bearer(await signIn(app, staff('editor1')));
-    const b = await upload(ed, 'banner', await jpeg(2400, 800));
+    const b = await upload(ed, 'banner', await jpeg(2400, 1350));
     assert.equal(b.statusCode, 201, b.body);
-    assert.deepEqual([b.json().width, b.json().height], [1200, 400]);
+    assert.deepEqual([b.json().width, b.json().height], [1200, 675]);
     assert.equal((await app.inject({ method: 'GET', url: `/api/v1/files/${b.json().id}/url`, headers: nicanor })).statusCode, 403, 'not live yet');
     assert.equal((await app.inject({ method: 'GET', url: `/api/v1/files/${b.json().id}/url`, headers: ed })).statusCode, 200, 'the uploader');
     // Live pictures stay public: see test/routes/v113-a4.test.ts (item 7).
