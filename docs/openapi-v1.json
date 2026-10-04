@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Milagros Backend API",
-    "version": "1.1.3",
+    "version": "1.1.4",
     "description": "Local-first API for the Milagros, Masbate citizen app and admin portal. Core sprints run on local adapters only (in-memory / JSON-file data, mock auth, local disk storage, mock notifications and payments). Synthetic data only.",
     "license": {
       "name": "Proprietary",
@@ -11131,6 +11131,72 @@
         ],
         "additionalProperties": false
       },
+      "AdvisoryAudienceCount": {
+        "type": "object",
+        "properties": {
+          "level": {
+            "type": "string",
+            "enum": [
+              "info",
+              "warning",
+              "danger"
+            ]
+          },
+          "emergency": {
+            "type": "boolean"
+          },
+          "audience_barangays": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "audience": {
+            "type": "string"
+          },
+          "residents": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "inbox": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "push_recipients": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "devices": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "muted": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "template_paused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "level",
+          "emergency",
+          "audience_barangays",
+          "audience",
+          "residents",
+          "inbox",
+          "push_recipients",
+          "devices",
+          "muted",
+          "template_paused"
+        ],
+        "additionalProperties": false
+      },
       "AppContent": {
         "type": "object",
         "properties": {
@@ -13412,7 +13478,7 @@
         "tags": [
           "files"
         ],
-        "description": "Per-purpose allowlist: `id_scan` ≤8 MB, `selfie` ≤8 MB, `profile_photo` ≤5 MB, `requirement` ≤10 MB, `wallet_front` ≤8 MB, `wallet_back` ≤8 MB, `signature` ≤1 MB, `incident_photo` ≤10 MB, `post_media` ≤50 MB, `banner` ≤10 MB, `poster` ≤10 MB, `welcome_screen` ≤10 MB, `portrait` ≤10 MB, `service_source` ≤10 MB, `output_document` ≤10 MB, `privacy_export` ≤50 MB, `staff_export` ≤50 MB. The type is sniffed from the bytes; a type not allowed for the purpose → 422 FILE_TYPE_NOT_ALLOWED; a file over the purpose limit (or over the multipart limit) → 413 FILE_TOO_LARGE with `details.max_bytes` (v1.1.1; was 422). Images are downscaled to fit 1200 px and stripped of EXIF. The file stays an orphan until a record uses it and is removed after FILES_ORPHAN_HOURS.",
+        "description": "Per-purpose allowlist: `id_scan` ≤8 MB, `selfie` ≤8 MB, `profile_photo` ≤5 MB, `requirement` ≤10 MB, `wallet_front` ≤8 MB, `wallet_back` ≤8 MB, `signature` ≤1 MB, `incident_photo` ≤10 MB, `post_media` ≤50 MB, `banner` ≤10 MB, `poster` ≤10 MB, `welcome_screen` ≤10 MB, `portrait` ≤10 MB, `service_source` ≤10 MB, `output_document` ≤10 MB, `privacy_export` ≤50 MB, `staff_export` ≤50 MB. The type is sniffed from the bytes; a type not allowed for the purpose → 422 FILE_TYPE_NOT_ALLOWED; a file over the purpose limit (or over the multipart limit) → 413 FILE_TOO_LARGE with `details.max_bytes` (v1.1.1; was 422). Images are downscaled to fit 1200 px and stripped of EXIF. v1.1.4: `banner` must be 16:9, `poster` 3:4 and `welcome_screen` (alias `welcome`) 9:19.5 (width:height, measured after normalisation, within ±IMAGE_ASPECT_TOLERANCE, default 3%) → otherwise 422 IMAGE_ASPECT_RATIO with `details.expected`, `expected_ratio`, `actual_ratio`, `width`, `height`, `tolerance`. The file stays an orphan until a record uses it and is removed after FILES_ORPHAN_HOURS.",
         "parameters": [
           {
             "schema": {
@@ -13434,7 +13500,8 @@
                 "service_source",
                 "output_document",
                 "privacy_export",
-                "staff_export"
+                "staff_export",
+                "welcome"
               ]
             },
             "in": "query",
@@ -13538,9 +13605,10 @@
                       "service_source",
                       "output_document",
                       "privacy_export",
-                      "staff_export"
+                      "staff_export",
+                      "welcome"
                     ],
-                    "description": "Required here or as ?purpose= (send it before the file part)"
+                    "description": "Required here or as ?purpose= (send it before the file part). v1.1.4: `welcome` is an alias of `welcome_screen` (stored and returned as `welcome_screen`)."
                   },
                   "file": {
                     "type": "string",
@@ -21218,7 +21286,7 @@
         "tags": [
           "requests"
         ],
-        "description": "Follows the portal workflow (nextSteps): Submitted/Pending Review/Resubmitted → Under Verification (Process); Under Verification → Approved (Approve) or Under Review (Process, flag a requirement); Under Review → Resubmitted (Process) or Under Review (flag another); Approved → Mark to Release (Process); Mark to Release → Released (Release); any of these → Rejected (Approve). 409 ILLEGAL_TRANSITION for any other move; 403 MISSING_ACTION \"Needs the X action on <item>\"; 403 WRONG_LEVEL for barangay staff on a municipal service; 409 STEP_BLOCKED when the portal would block it (every requirement received before Approved; paid before Mark to Release). Rejected needs `reason` (≥10 chars) and takes `guidance`; Under Review needs `requirement` and `reason` (≥5). Mark to Release issues the claim code (sent to the resident, never shown to staff). Released needs `released_to` and pickup verification: the `claim_code` (422 CLAIM_CODE_MISMATCH / CLAIM_CODE_EXPIRED), or an ID check with `id_type` and `last4` (v1.1.3; exactly the last 4 digits). A full ID number anywhere (last4, remarks, released_to) is 400 FULL_ID_NOT_ALLOWED. Deprecated: `id_checked: true` with remarks (≥10 chars, no ID number) is still accepted. Appeals: a rejection within 30 days can be recorded (to Under Review, `grounds`); an open appeal is granted (to Under Verification) or denied (to Rejected, final) with `reason`, by someone other than the person who rejected it.",
+        "description": "Follows the portal workflow (nextSteps): Submitted/Pending Review/Resubmitted → Under Verification (Process); Under Verification → Approved (Approve) or Under Review (Process, flag a requirement); Under Review → Resubmitted (Process) or Under Review (flag another); Approved → Mark to Release (Process); Mark to Release → Released (Release); any of these → Rejected (Approve). 409 ILLEGAL_TRANSITION for any other move; 403 MISSING_ACTION \"Needs the X action on <item>\"; 403 WRONG_LEVEL for barangay staff on a municipal service; 409 STEP_BLOCKED when the portal would block it (every requirement received before Approved; paid before Mark to Release). Rejected needs `reason` (≥10 chars) and takes `guidance`; Under Review needs `requirement` and `reason` (≥5). Mark to Release issues the claim code (sent to the resident, never shown to staff). Released needs `released_to` and pickup verification: the `claim_code` (422 CLAIM_CODE_MISMATCH / CLAIM_CODE_EXPIRED), or an ID check with `id_type` and `last4` (v1.1.3; exactly the last 4 digits). A full ID number anywhere (last4, remarks, released_to) is 400 FULL_ID_NOT_ALLOWED. Deprecated: `id_checked: true` with remarks (≥10 chars, no ID number) is still accepted until v1.2.0, which removes it. Appeals: a rejection within 30 days can be recorded (to Under Review, `grounds`); an open appeal is granted (to Under Verification) or denied (to Rejected, final) with `reason`, by someone other than the person who rejected it.",
         "requestBody": {
           "required": true,
           "content": {
@@ -21255,7 +21323,7 @@
                   },
                   "id_checked": {
                     "deprecated": true,
-                    "description": "Deprecated (v1.1.3): send id_type + last4 instead",
+                    "description": "Deprecated since v1.1.3; will be removed in v1.2.0. Send `id_type` + `last4` instead (a full ID number is 400 FULL_ID_NOT_ALLOWED).",
                     "type": "boolean"
                   },
                   "id_type": {
@@ -22160,7 +22228,7 @@
         "tags": [
           "requests"
         ],
-        "description": "Needs the \"Release & pickup\" sub (dokyu) or \"Payouts\" (tulong). `status`: waiting (default: Mark to Release; Tulong also Approved), released, all. Release with POST /staff/requests/{id}/transition {to: \"Released\", released_to, claim_code}.",
+        "description": "Needs the \"Release & pickup\" sub (dokyu) or \"Payouts\" (tulong). `status`: waiting (default: Mark to Release; Tulong also Approved), released, all. v1.1.4: `barangay`/`barangay_id` outside your scope → 403 OUT_OF_SCOPE (was an empty list), as on payments and payouts. Release with POST /staff/requests/{id}/transition {to: \"Released\", released_to, claim_code}.",
         "parameters": [
           {
             "schema": {
@@ -23905,7 +23973,7 @@
                     "type": "boolean"
                   },
                   "version": {
-                    "description": "The window `version` you last read (0 for a program never edited); 409 STALE if it moved on. v1.1.2: 0 is checked too",
+                    "description": "The window `version` you last read (0 for a program never edited); 409 VERSION_CONFLICT if it moved on (v1.1.4; was STALE), details `expected`, `actual`. v1.1.2: 0 is checked too",
                     "type": "integer",
                     "minimum": -9007199254740991,
                     "maximum": 9007199254740991
@@ -24221,7 +24289,7 @@
                   },
                   "id_checked": {
                     "deprecated": true,
-                    "description": "Deprecated (v1.1.3): send id_type + last4 instead",
+                    "description": "Deprecated since v1.1.3; will be removed in v1.2.0. Send `id_type` + `last4` instead (a full ID number is 400 FULL_ID_NOT_ALLOWED).",
                     "type": "boolean"
                   },
                   "remarks": {
@@ -28444,6 +28512,87 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/StaffAdvisory"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff/advisories/audience-count": {
+      "get": {
+        "operationId": "staffAdvisoryAudienceCount",
+        "summary": "How many residents an advisory would reach (v1.1.4; preview for the publish confirm)",
+        "tags": [
+          "sakuna"
+        ],
+        "description": "`barangays`: comma-separated names or ids; empty = all barangays (LGU-wide staff only; others 403 OUT_OF_SCOPE). `level` defaults to `info` (any casing). Everyone gets the inbox notice; `push_recipients` excludes residents who turned General advisories off, unless `level` is `danger` (Emergency, always on). `devices` counts registered push devices of those recipients. A Paused template holds non-emergency pushes.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "info",
+                "warning",
+                "danger"
+              ]
+            },
+            "in": "query",
+            "name": "level",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 2000
+            },
+            "in": "query",
+            "name": "barangays",
+            "required": false
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdvisoryAudienceCount"
                 }
               }
             }
