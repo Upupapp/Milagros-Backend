@@ -1,10 +1,22 @@
 import type { FastifyError, FastifyInstance } from 'fastify';
 import { hasZodFastifySchemaValidationErrors, isResponseSerializationError } from 'fastify-type-provider-zod';
+import { InvalidCursorError } from '../adapters/data/memory/engine.ts';
 import { AppError, type ErrorBody } from '../lib/errors.ts';
+import { NotFoundError, UniqueViolationError, VersionConflictError } from '../ports/repository.ts';
+
+/** Data-layer errors → HTTP. Services may also catch and rethrow as AppError with a domain code. */
+function fromDataError(err: Error): AppError | null {
+  if (err instanceof NotFoundError) return new AppError(404, 'NOT_FOUND', err.message);
+  if (err instanceof VersionConflictError) return new AppError(409, 'VERSION_CONFLICT', 'The record changed; reload and retry', { expected: err.expected, actual: err.actual });
+  if (err instanceof UniqueViolationError) return new AppError(409, 'DUPLICATE', err.message, { fields: err.fields });
+  if (err instanceof InvalidCursorError) return new AppError(400, 'INVALID_CURSOR', 'Invalid cursor');
+  return null;
+}
 
 /** Maps every thrown error to the envelope. Never leaks stack traces. */
 export function registerErrorHandling(app: FastifyInstance): void {
-  app.setErrorHandler((err: FastifyError | AppError | Error, req, reply) => {
+  app.setErrorHandler((caught: FastifyError | AppError | Error, req, reply) => {
+    const err = fromDataError(caught) ?? caught;
     let status = 500;
     let body: ErrorBody;
 

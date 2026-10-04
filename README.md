@@ -20,6 +20,14 @@ sprints, open questions) is in [`docs/backend-sprint-plan.md`](docs/backend-spri
 - **Status labels come from the mobile app** (`lib/theme/app_status.dart`); never invent one.
 - Pushing, merging and any deploy need the owner's approval via the Engineering Lead.
 
+## Data layer (Sprint 2)
+
+Code only sees the ports in `src/ports/` (`Repository<T>`, `UnitOfWork`, `Clock`, `IdGen`). Two adapters implement them:
+`memory` (tests) and `file` (dev: one `data/<collection>.json` per collection, temp-file + rename writes, a `.lock`
+single-writer lock). Both pass the contract suite in `test/contract/repository.contract.ts`, which a future Postgres
+adapter must also pass. Rows carry `version` for optimistic concurrency; `store.run(fn)` is all-or-nothing.
+Reference numbers (`DR-/AR-/IR-/PAY-/MM-RES-YYYY-####`) come from gapless per-year counters in Manila time.
+
 ## Roadmap: 28 core sprints (local, no infrastructure)
 
 Each sprint ships its routes in OpenAPI, with tests, runnable via `npm run dev`.
@@ -78,6 +86,7 @@ Node 20.19+ (24 recommended, see `.nvmrc`). No network access is needed at runti
 ```sh
 npm install                 # also installs the pre-push hook (.githooks/pre-push → npm run check)
 cp .env.example .env.local  # optional; defaults are the local adapters
+npm run seed                # reference + demo data into ./data (JSON files; reference data also auto-loads on boot)
 npm run dev                 # http://localhost:3000/api/v1 · /docs (Swagger UI) · /openapi.json
 npm run dev:lan             # same, bound to 0.0.0.0 so a phone on the same Wi-Fi can reach it; prints the LAN URL
 npm run check               # typecheck + ESLint + node:test (fastify.inject) + Redocly OpenAPI lint
@@ -87,6 +96,7 @@ npm run check               # typecheck + ESLint + node:test (fastify.inject) + 
 |---|---|
 | `dev` / `dev:lan` | `tsx watch src/server.ts` (`--lan` binds 0.0.0.0) |
 | `start` | run once without watch |
+| `seed` / `reset` | load seed data into `DATA_DIR` (idempotent) / wipe it first. Stop the dev server before `reset` (the data dir is locked) |
 | `typecheck` | `tsc --noEmit` |
 | `lint` | ESLint (typescript-eslint) |
 | `test [filter]` | node's built-in test runner over `test/**/*.test.ts` |

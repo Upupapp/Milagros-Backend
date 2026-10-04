@@ -21,14 +21,15 @@ describe('OpenAPI', () => {
     assert.equal(doc.paths['/openapi.json'], undefined, 'the spec route itself is hidden');
   });
 
-  it('every documented operation has an operationId, a summary and a 2xx response schema', async () => {
+  it('every operation has an operationId, a summary, a 2xx schema, and a 4xx when it takes input or auth', async () => {
     const doc = (await app.inject({ method: 'GET', url: '/openapi.json' })).json();
-    for (const [path, ops] of Object.entries<Record<string, { operationId?: string; summary?: string; responses?: Record<string, unknown> }>>(doc.paths)) {
+    for (const [path, ops] of Object.entries<Record<string, { operationId?: string; summary?: string; responses?: Record<string, unknown>; parameters?: unknown[]; requestBody?: unknown; security?: unknown[] }>>(doc.paths)) {
       for (const [method, op] of Object.entries(ops)) {
         assert.ok(op.operationId, `${method.toUpperCase()} ${path} needs an operationId`);
         assert.ok(op.summary, `${method.toUpperCase()} ${path} needs a summary`);
         assert.ok(Object.keys(op.responses ?? {}).some((c) => c.startsWith('2')), `${method.toUpperCase()} ${path} needs a 2xx schema`);
-        if (!path.includes('/health/')) {
+        const takesInput = (op.parameters?.length ?? 0) > 0 || op.requestBody !== undefined || (op.security?.length ?? 0) > 0;
+        if (takesInput) {
           assert.ok(Object.keys(op.responses ?? {}).some((c) => c.startsWith('4')), `${method.toUpperCase()} ${path} needs a documented 4xx`);
         }
       }

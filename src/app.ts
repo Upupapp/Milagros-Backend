@@ -3,6 +3,9 @@ import cors from '@fastify/cors';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import { serializerCompiler, validatorCompiler, type ZodTypeProvider } from 'fastify-type-provider-zod';
 import type { Config } from './config/env.ts';
+import { createDeps, type DepOverrides, type Deps } from './container.ts';
+import { referenceRoutes } from './modules/reference/routes.ts';
+import { seedReference } from './seed/reference.ts';
 import { healthRoutes } from './modules/health/routes.ts';
 import { registerErrorHandling } from './plugins/errors.ts';
 import { API_PREFIX, registerOpenApi } from './plugins/openapi.ts';
@@ -10,12 +13,15 @@ import { API_PREFIX, registerOpenApi } from './plugins/openapi.ts';
 declare module 'fastify' {
   interface FastifyInstance {
     config: Config;
+    deps: Deps;
   }
 }
 
 export interface BuildAppOptions {
   config: Config;
   logger?: FastifyServerOptions['logger'];
+  /** Swap ports (tests pass a ManualClock, SequentialIdGen or a pre-built store). */
+  deps?: DepOverrides;
 }
 
 const SAFE_REQUEST_ID = /^[A-Za-z0-9._:-]{1,64}$/;
@@ -36,6 +42,11 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
   app.decorate('config', config);
+  const { deps, owned } = createDeps(config, opts.deps);
+  app.decorate('deps', deps);
+  if (owned.store) app.addHook('onClose', async () => deps.store.close());
+  // Reference data is idempotent and needed everywhere (barangays, statuses, offices, settings).
+  await seedReference(deps.store);
 
   app.addHook('onSend', async (req, reply) => {
     reply.header('x-request-id', req.id);
@@ -47,7 +58,8 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
 
   await app.register(
     async (api) => {
-      await api.register(healthRoutes, { checks: { config: () => true } });
+      await api.register(healthRoutes, { checks: { config: () => true, data: () => deps.store.ready() } });
+      await api.register(referenceRoutes);
     },
     { prefix: API_PREFIX },
   );

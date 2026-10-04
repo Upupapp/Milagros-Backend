@@ -1,0 +1,23 @@
+{
+  "source": "Upupapp/Milagros-Mobile Milagros-Mobile-App/lib/theme/app_status.dart @ 6de154a; canonical set from test/status_parity_test.dart (_canonical)",
+  "canonical": [
+    { "key": "draft", "label": "Draft" },
+    { "key": "submitted", "label": "Submitted" },
+    { "key": "pendingReview", "label": "Pending Review" },
+    { "key": "underVerification", "label": "Under Verification" },
+    { "key": "assigned", "label": "Assigned" },
+    { "key": "processing", "label": "Processing" },
+    { "key": "approved", "label": "Approved" },
+    { "key": "rejected", "label": "Rejected" },
+    { "key": "readyForRelease", "label": "Mark to Release" },
+    { "key": "released", "label": "Released" },
+    { "key": "completed", "label": "Completed" },
+    { "key": "cancelled", "label": "Cancelled" },
+    { "key": "archived", "label": "Archived" },
+    { "key": "underReview", "label": "Under Review" },
+    { "key": "resubmitted", "label": "Resubmitted" },
+    { "key": "verified", "label": "Verified" },
+    { "key": "unverified", "label": "Unverified" }
+  ],
+  "mobile_only_pending_decision": [{ "key": "waitingRequirements", "label": "Waiting Requirements" }]
+}

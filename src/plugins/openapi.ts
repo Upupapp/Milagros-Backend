@@ -50,7 +50,10 @@ export async function registerOpenApi(app: FastifyInstance): Promise<void> {
         contact: { name: 'Milagros Engineering' },
       },
       servers: [{ url: 'http://localhost:3000', description: 'Local dev runner' }],
-      tags: [{ name: 'health', description: 'Liveness and readiness' }],
+      tags: [
+        { name: 'health', description: 'Liveness and readiness' },
+        { name: 'reference', description: 'Barangays, status labels and other reference data' },
+      ],
       components: {
         securitySchemes: {
           bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT', description: 'Mock-provider token now, Firebase ID token later' },

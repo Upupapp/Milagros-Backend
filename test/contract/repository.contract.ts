@@ -1,0 +1,258 @@
+/**
+ * Repository contract suite. EVERY data adapter must pass it (memory and file now, Postgres later), which is what keeps
+ * an adapter swap honest. Call `repositoryContract(name, open)` from an adapter's test file.
+ */
+import assert from 'node:assert/strict';
+import { afterEach, beforeEach, describe, it } from 'node:test';
+import { ManualClock } from '../../src/ports/clock.ts';
+import { SequentialIdGen } from '../../src/ports/idgen.ts';
+import {
+  NotFoundError,
+  UniqueViolationError,
+  VersionConflictError,
+  defineCollection,
+  type DataStore,
+  type Row,
+} from '../../src/ports/repository.ts';
+import { ReferenceSequences } from '../../src/modules/reference/sequences.ts';
+
+export interface Widget extends Row {
+  sku: string;
+  name: string;
+  owner: string | null;
+  tags: string[];
+}
+export const Widgets = defineCollection<Widget>('contract_widgets', [['sku'], ['name', 'owner']]);
+export const Notes = defineCollection<Row & { widget_id: string; text: string }>('contract_notes');
+
+export type OpenStore = (clock: ManualClock, ids: SequentialIdGen) => Promise<DataStore> | DataStore;
+
+export function repositoryContract(adapter: string, open: OpenStore) {
+  describe(`repository contract: ${adapter}`, () => {
+    let store: DataStore;
+    let clock: ManualClock;
+
+    beforeEach(async () => {
+      clock = new ManualClock('2026-10-04T01:00:00.000Z');
+      store = await open(clock, new SequentialIdGen());
+    });
+    afterEach(() => store.close());
+
+    const w = (sku: string, extra: Partial<Widget> = {}) => ({ sku, name: `Widget ${sku}`, owner: null, tags: [], ...extra });
+
+    it('insert assigns id, version 1 and timestamps from the clock; get returns it', async () => {
+      const row = await store.repo(Widgets).insert(w('A'));
+      assert.match(row.id, /^[0-9a-f-]{36}$/);
+      assert.equal(row.version, 1);
+      assert.equal(row.created_at, '2026-10-04T01:00:00.000Z');
+      assert.equal(row.updated_at, row.created_at);
+      assert.deepEqual(await store.repo(Widgets).get(row.id), row);
+      assert.deepEqual(await store.repo(Widgets).require(row.id), row);
+    });
+
+    it('insert honours a caller-supplied id and rejects a duplicate id', async () => {
+      await store.repo(Widgets).insert({ ...w('A'), id: 'fixed-id' });
+      assert.ok(await store.repo(Widgets).get('fixed-id'));
+      await assert.rejects(store.repo(Widgets).insert({ ...w('B'), id: 'fixed-id' }), UniqueViolationError);
+    });
+
+    it('get of a missing id is null; require throws NotFoundError', async () => {
+      assert.equal(await store.repo(Widgets).get('nope'), null);
+      await assert.rejects(store.repo(Widgets).require('nope'), NotFoundError);
+    });
+
+    it('update merges the patch, bumps version and updated_at, and ignores attempts to change system columns', async () => {
+      const a = await store.repo(Widgets).insert(w('A'));
+      clock.advance(60_000);
+      const b = await store.repo(Widgets).update(a.id, { name: 'Renamed', ...({ id: 'hack', version: 99, created_at: 'x' } as object) });
+      assert.equal(b.id, a.id);
+      assert.equal(b.name, 'Renamed');
+      assert.equal(b.sku, 'A');
+      assert.equal(b.version, 2);
+      assert.equal(b.created_at, a.created_at);
+      assert.equal(b.updated_at, '2026-10-04T01:01:00.000Z');
+    });
+
+    it('update with a stale expectedVersion throws VersionConflictError and changes nothing', async () => {
+      const a = await store.repo(Widgets).insert(w('A'));
+      await store.repo(Widgets).update(a.id, { name: 'v2' }, 1);
+      await assert.rejects(store.repo(Widgets).update(a.id, { name: 'lost update' }, 1), VersionConflictError);
+      assert.equal((await store.repo(Widgets).get(a.id))?.name, 'v2');
+    });
+
+    it('update/delete of a missing row throws NotFoundError', async () => {
+      await assert.rejects(store.repo(Widgets).update('nope', { name: 'x' }), NotFoundError);
+      await assert.rejects(store.repo(Widgets).delete('nope'), NotFoundError);
+    });
+
+    it('enforces single and composite unique keys on insert and update; null never collides', async () => {
+      const repo = store.repo(Widgets);
+      await repo.insert(w('A', { name: 'Same', owner: 'u1' }));
+      await assert.rejects(repo.insert(w('A')), UniqueViolationError);
+      await assert.rejects(repo.insert(w('B', { name: 'Same', owner: 'u1' })), UniqueViolationError);
+      await repo.insert(w('C', { name: 'Same', owner: 'u2' }));
+      await repo.insert(w('D', { name: 'Nulls' }));
+      await repo.insert(w('E', { name: 'Nulls' })); // owner null twice: allowed
+      const e = await repo.findOne({ sku: 'E' });
+      await assert.rejects(repo.update(e!.id, { sku: 'A' }), UniqueViolationError);
+      assert.equal(await repo.count(), 4);
+    });
+
+    it('delete removes the row and respects expectedVersion', async () => {
+      const a = await store.repo(Widgets).insert(w('A'));
+      await assert.rejects(store.repo(Widgets).delete(a.id, 7), VersionConflictError);
+      await store.repo(Widgets).delete(a.id, 1);
+      assert.equal(await store.repo(Widgets).get(a.id), null);
+    });
+
+    it('findOne / all / count filter by equality, including arrays', async () => {
+      const repo = store.repo(Widgets);
+      await repo.insert(w('A', { owner: 'u1', tags: ['x'] }));
+      await repo.insert(w('B', { owner: 'u1' }));
+      await repo.insert(w('C', { owner: 'u2' }));
+      assert.equal((await repo.findOne({ sku: 'B' }))?.sku, 'B');
+      assert.equal(await repo.findOne({ sku: 'Z' }), null);
+      assert.deepEqual((await repo.all({ owner: 'u1' })).map((r) => r.sku), ['A', 'B']);
+      assert.equal(await repo.count({ owner: 'u2' }), 1);
+      assert.equal((await repo.findOne({ tags: ['x'] }))?.sku, 'A');
+    });
+
+    it('list is ordered by (created_at, id) and cursor-paginated without gaps or repeats', async () => {
+      const repo = store.repo(Widgets);
+      for (let i = 0; i < 7; i++) {
+        await repo.insert(w(`S${i}`));
+        clock.advance(1000);
+      }
+      const seen: string[] = [];
+      let cursor: string | null = null;
+      let pages = 0;
+      do {
+        const page = await repo.list({ limit: 3, cursor });
+        seen.push(...page.items.map((r) => r.sku));
+        cursor = page.next_cursor;
+        pages++;
+      } while (cursor);
+      assert.deepEqual(seen, ['S0', 'S1', 'S2', 'S3', 'S4', 'S5', 'S6']);
+      assert.equal(pages, 3);
+      const filtered = await repo.list({ where: { sku: 'S3' } });
+      assert.deepEqual(filtered.items.map((r) => r.sku), ['S3']);
+      assert.equal(filtered.next_cursor, null);
+    });
+
+    it('list rejects a garbage cursor', async () => {
+      await assert.rejects(store.repo(Widgets).list({ cursor: 'not-a-cursor' }), /cursor/);
+    });
+
+    it('returned rows are copies: mutating them never changes stored data', async () => {
+      const a = await store.repo(Widgets).insert(w('A', { tags: ['x'] }));
+      a.tags.push('mutated');
+      a.name = 'mutated';
+      const again = await store.repo(Widgets).get(a.id);
+      assert.deepEqual(again?.tags, ['x']);
+      assert.equal(again?.name, 'Widget A');
+    });
+
+    it('unit of work commits all writes together', async () => {
+      await store.run(async (tx) => {
+        const a = await tx.repo(Widgets).insert(w('A'));
+        await tx.repo(Notes).insert({ widget_id: a.id, text: 'hello' });
+        assert.equal(await tx.repo(Notes).count(), 1, 'reads inside see own writes');
+      });
+      assert.equal(await store.repo(Widgets).count(), 1);
+      assert.equal(await store.repo(Notes).count(), 1);
+    });
+
+    it('unit of work is all-or-nothing: a throw keeps nothing (a status never outlives its record)', async () => {
+      const kept = await store.repo(Widgets).insert(w('KEEP'));
+      await assert.rejects(
+        store.run(async (tx) => {
+          await tx.repo(Widgets).insert(w('A'));
+          await tx.repo(Widgets).update(kept.id, { name: 'changed' });
+          await tx.repo(Notes).insert({ widget_id: kept.id, text: 'orphan' });
+          throw new Error('boom');
+        }),
+        /boom/,
+      );
+      assert.equal(await store.repo(Widgets).count(), 1);
+      assert.equal((await store.repo(Widgets).get(kept.id))?.name, 'Widget KEEP');
+      assert.equal(await store.repo(Notes).count(), 0);
+    });
+
+    it('a constraint violation mid-unit rolls back earlier writes in that unit', async () => {
+      await store.repo(Widgets).insert(w('A'));
+      await assert.rejects(
+        store.run(async (tx) => {
+          await tx.repo(Widgets).insert(w('B'));
+          await tx.repo(Widgets).insert(w('A'));
+        }),
+        UniqueViolationError,
+      );
+      assert.deepEqual((await store.repo(Widgets).all()).map((r) => r.sku), ['A']);
+    });
+
+    it('nested run and repositories obtained outside the unit join the outer unit of work', async () => {
+      const outside = store.repo(Widgets);
+      await assert.rejects(
+        store.run(async () => {
+          await outside.insert(w('A'));
+          await store.run(async (inner) => {
+            await inner.repo(Widgets).insert(w('B'));
+          });
+          assert.equal(await outside.count(), 2);
+          throw new Error('rollback both');
+        }),
+        /rollback both/,
+      );
+      assert.equal(await outside.count(), 0);
+    });
+
+    it('writers are serialised: concurrent read-modify-write units never lose an update', async () => {
+      const a = await store.repo(Widgets).insert(w('A', { tags: [] }));
+      await Promise.all(
+        Array.from({ length: 25 }, (_, i) =>
+          store.run(async (tx) => {
+            const cur = await tx.repo(Widgets).require(a.id);
+            await tx.repo(Widgets).update(a.id, { tags: [...cur.tags, String(i)] }, cur.version);
+          }),
+        ),
+      );
+      const final = await store.repo(Widgets).require(a.id);
+      assert.equal(final.tags.length, 25);
+      assert.equal(final.version, 26);
+    });
+
+    it('100 concurrent next("DR") give unique, sequential, gapless references', async () => {
+      const refs = new ReferenceSequences(store, clock);
+      const got = await Promise.all(Array.from({ length: 100 }, () => refs.next('DR')));
+      assert.equal(new Set(got).size, 100);
+      const expected = Array.from({ length: 100 }, (_, i) => `DR-2026-${String(i + 1).padStart(4, '0')}`);
+      assert.deepEqual([...got].sort(), expected);
+      assert.equal(await refs.next('DR'), 'DR-2026-0101');
+      assert.equal(await refs.next('AR'), 'AR-2026-0001', 'each prefix has its own counter');
+    });
+
+    it('a failed unit of work does not burn a reference number', async () => {
+      const refs = new ReferenceSequences(store, clock);
+      await refs.next('IR');
+      await assert.rejects(
+        store.run(async () => {
+          await refs.next('IR');
+          throw new Error('submission failed');
+        }),
+      );
+      assert.equal(await refs.next('IR'), 'IR-2026-0002');
+    });
+
+    it('clear drops every collection', async () => {
+      await store.repo(Widgets).insert(w('A'));
+      await store.repo(Notes).insert({ widget_id: 'x', text: 'y' });
+      await store.clear();
+      assert.equal(await store.repo(Widgets).count(), 0);
+      assert.equal(await store.repo(Notes).count(), 0);
+    });
+
+    it('ready() is true while open', async () => {
+      assert.equal(await store.ready(), true);
+    });
+  });
+}

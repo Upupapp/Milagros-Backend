@@ -1,0 +1,170 @@
+// VENDORED from Upupapp/Milagros-Admin-Portal src/app/core/roles.ts @ b1d66a5 (read-only copy; OFFICES/OfficeSpec exported for the offices seed). Minimal edits for strict TS (non-null assertions, .ts import paths).
+import type { TabGrant } from './types.ts';
+import { TABS, TAB_ITEMS, tabByKey } from './nav.ts';
+
+/**
+ * Roles, by office and position, as a Philippine municipality is organised.
+ *
+ * What is from a source:
+ * - Municipal positions: Local Government Code (RA 7160), Sec. 443(a) mandatory and 443(b) optional.
+ *   https://chanrobles.com/localgov3.htm
+ * - Barangay positions: RA 7160, Sec. 387.
+ * - Offices: the 24 the Municipality of Milagros lists at https://milagrosmasbate.gov.ph/department-offices/
+ *   (the page names offices, not their heads).
+ * - Positions created by special laws, with their titles: Civil Service Commission, "QS for Department Head and
+ *   Assistant Department Head positions created under Special laws: Municipalities" (2023): Local Disaster Risk
+ *   Reduction and Management Officer (RA 10121), PESO Manager (RA 10691), Disability Affairs Officer (RA 10070),
+ *   Tourism Officer (RA 9593), Agricultural and Biosystems Engineer (RA 10915).
+ *
+ * What is NOT from a source: which tabs each position opens in this portal. That mapping is a starting point
+ * proposed here, for the LGU to confirm. A role only pre-fills a person's access; it can be adjusted after.
+ */
+export type RoleGroup = 'Executive and legislative' | 'Finance' | 'Frontline offices' | 'Communication and records' | 'Barangay' | 'Oversight';
+export const ROLE_GROUPS: RoleGroup[] = ['Executive and legislative', 'Finance', 'Frontline offices', 'Communication and records', 'Barangay', 'Oversight'];
+
+export interface RoleDef {
+  key: string;
+  group: RoleGroup;
+  /** The office, as the LGU names it where it lists one. */
+  office: string;
+  /** The position's title. */
+  title: string;
+  level: 'Head' | 'Staff' | 'Elected';
+  /** The law or list the position or office comes from. */
+  basis: string;
+  /** False when the office is not on the LGU's own list of offices. */
+  listed: boolean;
+  scope: 'lgu' | 'barangay';
+  note?: string;
+  grant: Record<string, TabGrant>;
+}
+
+/** [tab, sub function labels, items ('*' for all the tab's items), actions for the head of the office]. */
+export type Line = [string, string[], string[] | '*', string[]];
+export interface OfficeSpec { key: string; group: RoleGroup; office: string; head: string; level?: 'Head' | 'Elected'; basis: string; listed?: boolean; scope?: 'lgu' | 'barangay'; staff?: string; note?: string; lines: Line[] }
+
+/** Actions that decide something. The head of an office holds them; its staff do the work up to that point. */
+const DECIDING = ['Approve', 'Refund', 'Publish', 'Grant', 'Revoke', 'Suspend', 'Issue', 'Close'];
+const CIVIL = TAB_ITEMS['dokyu']![1]!.items;
+const BARANGAY_DOCS = TAB_ITEMS['dokyu']![0]!.items;
+const LGC_A = 'RA 7160, Sec. 443(a): mandatory';
+const LGC_B = 'RA 7160, Sec. 443(b): optional';
+const BRGY = 'RA 7160, Sec. 387';
+const everyTab = (actions: string[], except: string[] = []): Line[] => TABS.filter((t) => !except.includes(t.key)).map((t): Line => [t.key, t.subs.map((s) => s.label), '*', actions]);
+
+export const OFFICES: OfficeSpec[] = [
+  // ---- Executive and legislative
+  { key: 'mayor', group: 'Executive and legislative', office: 'Office of the Mayor', head: 'Municipal Mayor', level: 'Elected', basis: LGC_A + '; elected',
+    lines: [...everyTab(['View'], ['access', 'dashboard']), ['dashboard', ['Overview', 'Reports & exports'], '*', ['View', 'Export']], ['access', ['Admin users', 'Roles', 'Audit log'], '*', ['View']]] },
+  { key: 'administrator', group: 'Executive and legislative', office: 'Office of the Municipal Administrator', head: 'Municipal Administrator', basis: LGC_B,
+    note: 'Runs the portal day to day: sees every tab and manages who has access.',
+    lines: [...everyTab(['View'], ['access', 'dashboard']), ['dashboard', ['Overview', 'My work queue', 'Reports & exports'], '*', ['View', 'Export']], ['access', ['Admin users', 'Roles', 'Permissions', 'Scopes', 'Audit log'], '*', ['View', 'Grant', 'Revoke']]] },
+  { key: 'vice-mayor', group: 'Executive and legislative', office: 'Office of the Vice-Mayor', head: 'Municipal Vice Mayor', level: 'Elected', basis: LGC_A + '; elected',
+    lines: [['dashboard', ['Overview', 'Reports & exports'], '*', ['View']], ['balita', ['Balita posts', 'Events'], '*', ['View']], ['directory', ['Offices & heads', 'Elected officials'], '*', ['View']]] },
+  { key: 'sb-member', group: 'Executive and legislative', office: 'Office of the Sangguniang Bayan', head: 'Sangguniang Bayan Member', level: 'Elected', basis: LGC_A + '; elected',
+    lines: [['dashboard', ['Overview', 'Reports & exports'], '*', ['View']], ['balita', ['Balita posts', 'Events'], '*', ['View']], ['directory', ['Offices & heads', 'Elected officials'], '*', ['View']]] },
+  { key: 'sb-secretary', group: 'Executive and legislative', office: 'Office of the Sangguniang Bayan Staff', head: 'Secretary to the Sangguniang Bayan', basis: LGC_A, staff: 'Sangguniang Bayan staff',
+    lines: [['directory', ['Elected officials'], '*', ['View', 'Edit']], ['balita', ['Balita posts'], '*', ['View', 'Write']]] },
+  { key: 'mpdc', group: 'Executive and legislative', office: "Municipal Planning & Development Coordinator's Office", head: 'Municipal Planning and Development Coordinator', basis: LGC_A, staff: 'Planning office staff',
+    lines: [['dashboard', ['Overview', 'Reports & exports'], '*', ['View', 'Export']], ['residents', ['Resident registry', 'Households'], '*', ['View', 'Export']], ['settings', ['Barangays'], '*', ['View']]] },
+
+  // ---- Finance
+  { key: 'treasurer', group: 'Finance', office: "Municipal Treasurer's Office", head: 'Municipal Treasurer', basis: LGC_A, staff: "Treasurer's Office staff",
+    lines: [['payments', ['Transactions', 'Payment methods', 'Reconciliation'], '*', ['View', 'Reconcile', 'Refund']], ['dokyu', ['Request queue', 'Fees', 'Release & pickup'], ['Cedula', 'Business Permit (New)', 'RPT Clearance'], ['View', 'Process', 'Approve', 'Release']], ['dashboard', ['My work queue'], '*', ['View']]] },
+  { key: 'enterprise', group: 'Finance', office: 'Office of the Economic Enterprise', head: 'Head, Office of the Economic Enterprise', basis: 'Listed by the LGU',
+    lines: [['payments', ['Transactions'], '*', ['View']]] },
+  { key: 'assessor', group: 'Finance', office: "Municipal Assessor's Office", head: 'Municipal Assessor', basis: LGC_A, staff: "Assessor's Office staff",
+    lines: [['dokyu', ['Request queue'], ['RPT Clearance'], ['View', 'Process', 'Approve']], ['dashboard', ['My work queue'], '*', ['View']]] },
+  { key: 'budget', group: 'Finance', office: 'Municipal Budget Office', head: 'Municipal Budget Officer', basis: LGC_A,
+    lines: [['dashboard', ['Overview', 'Reports & exports'], '*', ['View', 'Export']], ['payments', ['Transactions'], '*', ['View']]] },
+  { key: 'accountant', group: 'Finance', office: "Municipal Accountant's Office", head: 'Municipal Accountant', basis: LGC_A, staff: "Accountant's Office staff",
+    lines: [['payments', ['Transactions', 'Reconciliation'], '*', ['View', 'Reconcile']]] },
+
+  // ---- Frontline offices
+  { key: 'civil-registrar', group: 'Frontline offices', office: "Municipal Civil Registrar's Office", head: 'Municipal Civil Registrar', basis: LGC_A, staff: 'Civil Registrar staff',
+    lines: [['dokyu', ['Request queue', 'Requirements & forms', 'Release & pickup'], CIVIL, ['View', 'Process', 'Approve', 'Release']], ['residents', ['Resident registry'], '*', ['View']], ['dashboard', ['My work queue'], '*', ['View']]] },
+  { key: 'engineer', group: 'Frontline offices', office: "Municipal Engineer's Office", head: 'Municipal Engineer / Building Official', basis: LGC_A, staff: "Engineer's Office staff",
+    lines: [['dokyu', ['Request queue'], ['Locational Clearance'], ['View', 'Process', 'Approve']], ['sakuna', ['Evacuation centres'], '*', ['View']], ['dashboard', ['My work queue'], '*', ['View']]] },
+  { key: 'gso', group: 'Frontline offices', office: 'Municipal General Services Office', head: 'Head, Municipal General Services Office', basis: 'Listed by the LGU',
+    lines: [['directory', ['Offices & heads', 'Office hours', 'Barangay halls'], '*', ['View', 'Edit']]] },
+  { key: 'agriculturist', group: 'Frontline offices', office: "Municipal Agriculture's Office", head: 'Municipal Agriculturist', basis: LGC_B,
+    lines: [['balita', ['Balita posts', 'Events'], '*', ['View', 'Write']]] },
+  { key: 'mswdo', group: 'Frontline offices', office: 'Municipal Social Welfare and Development Office', head: 'Municipal Social Welfare and Development Officer', basis: LGC_B, staff: 'MSWDO staff',
+    lines: [['tulong', ['Applications', 'Programs', 'Windows & eligibility', 'Payouts'], '*', ['View', 'Process', 'Approve', 'Release']], ['dokyu', ['Request queue', 'Release & pickup'], ['Senior Citizen ID'], ['View', 'Process', 'Approve', 'Release']], ['residents', ['Resident registry', 'Households'], '*', ['View']], ['dashboard', ['My work queue'], '*', ['View']]] },
+  { key: 'health', group: 'Frontline offices', office: 'Municipal Health Office', head: 'Municipal Health Officer', basis: LGC_A, staff: 'Health Office staff',
+    lines: [['sakuna', ['Incident reports'], '*', ['View', 'Respond']], ['balita', ['Balita posts'], '*', ['View', 'Write']], ['dashboard', ['My work queue'], '*', ['View']]] },
+  { key: 'menro', group: 'Frontline offices', office: 'Municipal Environment and Natural Resources Office', head: 'Municipal Environment and Natural Resources Officer', basis: LGC_B,
+    lines: [['balita', ['Balita posts', 'Events'], '*', ['View', 'Write']], ['sakuna', ['Advisories & alerts'], '*', ['View']]] },
+  { key: 'veterinary', group: 'Frontline offices', office: 'Municipal Veterinary Office', head: 'Head, Municipal Veterinary Office', basis: 'Listed by the LGU', staff: 'Veterinary Office staff',
+    lines: [['dokyu', ['Request queue', 'Release & pickup'], ['Pet Registration'], ['View', 'Process', 'Approve', 'Release']], ['dashboard', ['My work queue'], '*', ['View']]] },
+  { key: 'hrmo', group: 'Frontline offices', office: 'Municipal Human Resource Management Office', head: 'Head, Municipal Human Resource Management Office', basis: 'Listed by the LGU',
+    lines: [['access', ['Admin users', 'Roles', 'Audit log'], '*', ['View']]] },
+  { key: 'mdrrmo', group: 'Frontline offices', office: 'Municipal Disaster Risk Reduction Management Office', head: 'Local Disaster Risk Reduction and Management Officer', basis: 'RA 10121', staff: 'MDRRMO staff',
+    lines: [['sakuna', ['Incident reports', 'Hotlines', 'Evacuation centres', 'Advisories & alerts'], '*', ['View', 'Respond', 'Publish']], ['notifications', ['Broadcasts', 'Delivery log'], '*', ['View', 'Send']], ['dashboard', ['My work queue'], '*', ['View']]] },
+  { key: 'peso', group: 'Frontline offices', office: 'Public Employment Service Office', head: 'PESO Manager', basis: 'RA 10691', staff: 'PESO staff',
+    lines: [['tulong', ['Applications', 'Programs', 'Windows & eligibility'], ['TUPAD', 'TESDA'], ['View', 'Process', 'Approve']], ['dokyu', ['Request queue'], ['First Time Job Seeker'], ['View']], ['dashboard', ['My work queue'], '*', ['View']]] },
+  { key: 'pdao', group: 'Frontline offices', office: 'Persons with Disability Affairs Office', head: 'Disability Affairs Officer', basis: 'RA 10070', staff: 'PDAO staff',
+    lines: [['tulong', ['Applications', 'Payouts'], ['PWD Registration'], ['View', 'Process', 'Approve', 'Release']], ['digital-id', ['Government ID wallet'], ['PWD'], ['View']], ['dashboard', ['My work queue'], '*', ['View']]] },
+  { key: 'abe', group: 'Frontline offices', office: "Municipal Agricultural and Biosystems Engineer's Office", head: 'Agricultural and Biosystems Engineer', basis: 'RA 10915',
+    note: 'Nothing in the app belongs to this office yet, so it can only read Balita.',
+    lines: [['balita', ['Balita posts'], '*', ['View']]] },
+
+  // ---- Communication and records
+  { key: 'information', group: 'Communication and records', office: 'Information office', head: 'Municipal Information Officer', basis: LGC_B, listed: false, staff: 'Content editor',
+    note: 'The LGU lists no information office; the Code lets the mayor appoint this officer.',
+    lines: [['balita', ['Balita posts', 'Events', 'Categories & tags'], '*', ['View', 'Write', 'Publish']], ['app-content', ['Home banners', 'Tab pop-up posters', 'Welcome screens', 'App text & labels'], '*', ['View', 'Edit', 'Publish']], ['notifications', ['Broadcasts', 'Templates', 'Delivery log'], '*', ['View', 'Send']], ['directory', ['Offices & heads', 'Elected officials', 'Office hours', 'Barangay halls'], '*', ['View', 'Edit']], ['support', ['Problem reports', 'Help & FAQ'], '*', ['View', 'Reply']]] },
+  { key: 'tourism', group: 'Communication and records', office: 'Tourism office', head: 'Tourism Officer', basis: 'RA 9593', listed: false,
+    note: 'The LGU lists no tourism office; the position exists under the Tourism Act.',
+    lines: [['balita', ['Balita posts', 'Events'], '*', ['View', 'Write', 'Publish']]] },
+  { key: 'dpo', group: 'Communication and records', office: 'Data protection', head: 'Data Protection Officer', basis: 'RA 10173 (Data Privacy Act of 2012)', listed: false,
+    note: 'The LGU has not named one yet. Privacy requests have no owner until it does.',
+    lines: [['support', ['Privacy requests'], '*', ['View', 'Reply', 'Close']], ['settings', ['Data retention'], '*', ['View', 'Edit']], ['access', ['Audit log'], '*', ['View']]] },
+
+  // ---- Barangay
+  { key: 'punong-barangay', group: 'Barangay', office: 'Barangay hall', head: 'Punong Barangay', level: 'Elected', basis: BRGY + '; elected', scope: 'barangay',
+    lines: [['residents', ['Resident registry', 'Verification queue', 'Households', 'Rejected & appeals'], '*', ['View', 'Verify']], ['dokyu', ['Request queue', 'Release & pickup'], BARANGAY_DOCS, ['View', 'Process', 'Approve', 'Release']], ['sakuna', ['Incident reports'], '*', ['View', 'Respond']], ['dashboard', ['My work queue'], '*', ['View']]] },
+  { key: 'barangay-secretary', group: 'Barangay', office: 'Barangay hall', head: 'Barangay Secretary', basis: BRGY, scope: 'barangay',
+    lines: [['residents', ['Resident registry', 'Verification queue', 'Households'], '*', ['View', 'Verify']], ['dokyu', ['Request queue', 'Release & pickup'], BARANGAY_DOCS, ['View', 'Process', 'Release']], ['dashboard', ['My work queue'], '*', ['View']]] },
+  { key: 'barangay-treasurer', group: 'Barangay', office: 'Barangay hall', head: 'Barangay Treasurer', basis: BRGY, scope: 'barangay',
+    lines: [['payments', ['Transactions'], '*', ['View']], ['dokyu', ['Request queue'], BARANGAY_DOCS, ['View']]] },
+  { key: 'kagawad', group: 'Barangay', office: 'Barangay hall', head: 'Sangguniang Barangay Member', level: 'Elected', basis: BRGY + '; elected', scope: 'barangay',
+    lines: [['residents', ['Resident registry', 'Households'], '*', ['View']], ['sakuna', ['Incident reports'], '*', ['View', 'Respond']]] },
+  { key: 'sk-chair', group: 'Barangay', office: 'Barangay hall', head: 'Sangguniang Kabataan Chairperson', level: 'Elected', basis: BRGY + '; elected', scope: 'barangay',
+    lines: [['balita', ['Events'], '*', ['View']]] },
+
+  // ---- Oversight
+  { key: 'auditor', group: 'Oversight', office: 'Audit', head: 'View-only auditor', basis: 'Portal role', listed: false,
+    lines: everyTab(['View'], ['access']) },
+];
+
+function grantOf(lines: Line[], drop: string[]): Record<string, TabGrant> {
+  const out: Record<string, TabGrant> = {};
+  for (const [tabKey, subs, items, actions] of lines) {
+    const tab = tabByKey(tabKey)!;
+    const allowed = actions.filter((a) => !drop.includes(a));
+    const names = TAB_ITEMS[tabKey] ? (items === '*' ? TAB_ITEMS[tabKey].flatMap((g) => g.items) : items) : subs;
+    out[tabKey] = { subs: tab.subs.filter((s) => subs.includes(s.label)).map((s) => s.slug), items: Object.fromEntries(names.map((n) => [n, [...allowed]])) };
+  }
+  return out;
+}
+
+/** Every role: the head of each office, and its staff where the office has frontline work. */
+export const ROLES: RoleDef[] = OFFICES.flatMap((o): RoleDef[] => {
+  const base = { group: o.group, office: o.office, basis: o.basis, listed: o.listed ?? true, scope: o.scope ?? ('lgu' as const), note: o.note };
+  const head: RoleDef = { ...base, key: o.key, title: o.head, level: o.level ?? 'Head', grant: grantOf(o.lines, []) };
+  return o.staff ? [head, { ...base, key: o.key + '-staff', title: o.staff, level: 'Staff', grant: grantOf(o.lines, DECIDING), note: 'Does the work up to the decision; the head of the office approves, publishes or refunds.' }] : [head];
+});
+
+export const roleByKey = (key: string) => ROLES.find((r) => r.key === key);
+
+/** A role's access in plain words, tab by tab. */
+export function describeRole(r: RoleDef): { tab: string; text: string }[] {
+  return Object.entries(r.grant).map(([key, g]) => {
+    const tab = tabByKey(key)!;
+    const subs = tab.subs.filter((s) => g.subs.includes(s.slug)).map((s) => s.label);
+    const actions = Array.from(new Set(Object.values(g.items).flat()));
+    const all = TAB_ITEMS[key]?.flatMap((x) => x.items) ?? [];
+    const items = TAB_ITEMS[key] ? (Object.keys(g.items).length === all.length ? 'all ' + all.length + ' items' : Object.keys(g.items).join(', ')) : '';
+    return { tab: tab.label, text: subs.join(', ') + (items ? ' · ' + items : '') + ' · ' + actions.join(', ') };
+  });
+}
