@@ -257,10 +257,11 @@ export async function remindEvents(deps: Deps) {
 
 // ---------------------------------------------------------------- seed
 const tpl = (key: string, name: string, when: string): NewRow<NotificationTemplateRow> => ({ key, name, when, title: '{title}', body: '{body}', status: 'Active', edited_by: null });
-/** The portal's 12 templates, mapped to the kinds the server sends. Wording defaults to the built-in text. */
+/** The portal's 12 templates (+ verification.info_requested, v1.1.1), mapped to the kinds the server sends. Wording defaults to the built-in text. */
 const TEMPLATE_SEED: NewRow<NotificationTemplateRow>[] = [
   tpl('verification.approved', 'Verification approved', 'A resident is verified'),
   tpl('verification.rejected', 'Verification rejected', 'A verification is rejected'),
+  tpl('verification.info_requested', 'More information needed', 'Staff ask a resident for more information (v1.1.1)'),
   tpl('request.submitted', 'Request received', 'A request is submitted'),
   tpl('request.flagged', 'Requirements needed', 'Status is Under Review'),
   tpl('request.ready', 'Mark to Release', 'Status is Mark to Release'),

@@ -13,7 +13,7 @@ function fromDataError(err: Error): AppError | null {
 }
 
 /** Maps every thrown error to the envelope. Never leaks stack traces. */
-export function registerErrorHandling(app: FastifyInstance): void {
+export function registerErrorHandling(app: FastifyInstance, opts: { maxUploadBytes?: number } = {}): void {
   app.setErrorHandler((caught: FastifyError | AppError | Error, req, reply) => {
     const err = fromDataError(caught) ?? caught;
     let status = 500;
@@ -46,6 +46,8 @@ export function registerErrorHandling(app: FastifyInstance): void {
         };
         const [code, message] = (fe.code && friendly[fe.code]) || [fe.code ?? 'BAD_REQUEST', fe.message];
         body = { error: { code, message } };
+        // v1.1.1: a multipart file over the server-wide limit (outside a route's own handling) is still FILE_TOO_LARGE.
+        if (fe.code === 'FST_REQ_FILE_TOO_LARGE') body = { error: { code: 'FILE_TOO_LARGE', message: 'The file is too large', details: { purpose: null, max_bytes: opts.maxUploadBytes ?? null } } };
       } else {
         body = { error: { code: 'INTERNAL', message: 'Internal server error' } };
       }

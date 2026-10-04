@@ -1,4 +1,5 @@
 import { definedOnly } from '../../lib/objects.ts';
+import { pageAfterId } from '../../lib/pagination.ts';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
@@ -6,7 +7,8 @@ import { C, type FamilyMemberRow, type HouseholdRow, type OtherFamilyRef } from 
 import { AppError, errorResponses } from '../../lib/errors.ts';
 import { requireCitizen } from '../../plugins/auth.ts';
 import { normalizeAnswerKeys } from '../../lib/casing.ts';
-import { assertInScope, requireStaff, scopeList, staffGuard } from '../access/service.ts';
+import { assertCan, assertInScope, requireStaff, scopeList, staffGuard } from '../access/service.ts';
+import { appendAudit } from '../audit/audit.ts';
 import { fullName } from '../identity/service.ts';
 import {
   assertMemberRoom, assertNotDuplicate, ensureHousehold, householdBundle, membersOf, myMember, nextPosition, toMobileMember,
@@ -75,6 +77,7 @@ const HouseholdBundle = z.object({
 const STAFF_MEMBER = z.object({
   id: z.string(), full_name: z.string(), relationship_to_head: z.string(), sex: z.string().nullable(), birthdate: z.string().nullable(), age: z.number().int().nullable(),
   civil_status: z.string().nullable(), occupation: z.string().nullable(), educational_attainment: z.string().nullable(), classes: z.array(z.string()), linked_account_id: z.string().nullable(),
+  version: z.number().int(),
 });
 const StaffHousehold = z.object({
   id: z.string(), barangay: z.string(), barangay_id: z.string(), address: z.string(), purok: z.string(),
@@ -87,7 +90,30 @@ const StaffHousehold = z.object({
   other_families: z.array(z.object({ family_id: z.string(), family_name: z.string(), head_name: z.string(), members: z.array(z.object({ name: z.string(), relationship: z.string() })) })),
   counts: z.object({ families: z.number().int(), residents: z.number().int() }),
   updated_at: z.string(),
-}).meta({ id: 'StaffHousehold', description: 'Read-only household page (portal Residents → Households)' });
+  version: z.number().int().meta({ description: 'v1.1.1: send back as `expected_version` on the staff household writes' }),
+}).meta({ id: 'StaffHousehold', description: 'Household page (portal Residents → Households); staff with Edit on Households can change it (v1.1.1)' });
+
+// v1.1.1 staff writes (portal A2): the same relationship list, member limit and duplicate rule as the citizen side.
+const StaffHouseholdCreate = z.object({
+  head: z.string().min(1).meta({ description: 'Account id or resident number of the resident who heads the household (as a citizen heads their own)' }),
+  family_name: z.string().trim().min(1).max(80).optional(),
+  household: snakeObject(HouseholdFields).optional(),
+});
+const StaffHouseholdPatch = HouseholdPut.extend({
+  expected_version: z.number().int().min(1).optional().meta({ description: 'The household `version` you last read (409 VERSION_CONFLICT if it moved)' }),
+});
+const linkedRef = z.string().min(1).meta({ description: 'Account id or resident number of a resident to link to this member (same scope; not the head; one household per resident)' });
+const StaffMemberCreate = z.object({
+  ...memberFields,
+  full_name: memberFields.full_name.optional().meta({ description: 'Required unless `linked_account_id` is given (then it defaults to that resident\'s name)' }),
+  linked_account_id: linkedRef.optional(),
+  expected_version: z.number().int().min(1).optional().meta({ description: 'The household `version` you last read' }),
+});
+const StaffMemberPatch = MemberPatch.extend({
+  linked_account_id: linkedRef.nullable().optional().meta({ description: 'Link a resident account; null unlinks it (the member stays listed)' }),
+  expected_version: z.number().int().min(1).optional().meta({ description: 'The member `version` you last read (StaffHousehold.families[].members[].version)' }),
+});
+const HouseholdMemberParams = z.object({ id: z.string().min(1), memberId: z.string().min(1) });
 
 const CLASS_OF: [keyof FamilyMemberRow, string][] = [['is_senior_citizen', 'Senior Citizen'], ['is_pwd', 'Person with Disability (PWD)'], ['is_solo_parent', 'Solo Parent'], ['is_voter', 'Registered Voter'], ['is_four_ps_beneficiary', '4Ps Beneficiary']];
 const OPTION_LISTS = {
@@ -242,7 +268,7 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
           members: members.map((m) => ({
             id: m.id, full_name: m.full_name, relationship_to_head: m.relationship_to_head, sex: m.sex, birthdate: m.birthdate, age: ageOn(m.birthdate, now),
             civil_status: m.civil_status, occupation: m.occupation, educational_attainment: m.educational_attainment,
-            classes: CLASS_OF.filter(([k]) => m[k] === true).map(([, l]) => l), linked_account_id: m.linked_account_id,
+            classes: CLASS_OF.filter(([k]) => m[k] === true).map(([, l]) => l), linked_account_id: m.linked_account_id, version: m.version,
           })),
         });
       }
@@ -251,7 +277,7 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
       return {
         id: h.id, barangay: h.barangay, barangay_id: h.barangay_id, address: complete_address ?? ind.complete_address ?? '', purok: sitio_purok ?? ind.sitio_purok ?? '',
         head: { account_id: account.id, resident_no: account.resident_no, name: fullName(account) }, info, families: out, other_families: h.other_families,
-        counts: { families: families.length + h.other_families.length, residents }, updated_at: h.updated_at,
+        counts: { families: families.length + h.other_families.length, residents }, updated_at: h.updated_at, version: h.version,
       };
     });
   }
@@ -260,8 +286,9 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
     preHandler: staffGuard({ tab: 'residents', sub: 'Households' }),
     schema: {
       tags: ['residents'], operationId: 'listHouseholds', summary: 'Households (limited to your barangays)', security: bearer,
-      querystring: z.object({ barangay: z.string().optional(), q: z.string().trim().max(100).optional(), limit: z.coerce.number().int().min(1).max(200).default(50) }),
-      response: { 200: z.object({ items: z.array(z.object({ id: z.string(), barangay: z.string(), family_name: z.string(), head_name: z.string(), resident_no: z.string(), members: z.number().int(), updated_at: z.string() })), total: z.number().int() }), ...errorResponses(400, 401, 403) },
+      description: 'Sorted by family name. v1.1.1: `cursor` paging (pass the reply\'s `next_cursor` back; the first page is unchanged).',
+      querystring: z.object({ barangay: z.string().optional(), q: z.string().trim().max(100).optional(), cursor: z.string().optional(), limit: z.coerce.number().int().min(1).max(200).default(50) }),
+      response: { 200: z.object({ items: z.array(z.object({ id: z.string(), barangay: z.string(), family_name: z.string(), head_name: z.string(), resident_no: z.string(), members: z.number().int(), updated_at: z.string() })), total: z.number().int(), next_cursor: z.string().nullable() }), ...errorResponses(400, 401, 403) },
     },
   }, async (req) => {
     const ctx = await requireStaff(req);
@@ -277,7 +304,7 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
     const needle = req.query.q?.toLowerCase();
     const filtered = needle ? items.filter((i) => i.family_name.toLowerCase().includes(needle) || i.head_name.toLowerCase().includes(needle) || i.resident_no.toLowerCase().includes(needle)) : items;
     filtered.sort((x, y) => x.family_name.localeCompare(y.family_name) || x.id.localeCompare(y.id));
-    return { items: filtered.slice(0, req.query.limit), total: filtered.length };
+    return { ...pageAfterId(filtered, req.query.cursor, req.query.limit), total: filtered.length };
   });
 
   app.get('/staff/households/:id', {
@@ -300,5 +327,205 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
     if (!h) throw new AppError(404, 'NOT_FOUND', `No household "${req.params.id}"`);
     assertInScope(ctx.person, 'residents', h.barangay);
     return staffView(h);
+  });
+
+  // ---------------------------------------------------------------- staff writes (v1.1.1, portal A2)
+
+  type Tx = Parameters<Parameters<typeof store.run>[0]>[0];
+  const HH = { tab: 'residents', sub: 'Households' } as const;
+  const staffLog = (tx: Tx, accountId: string, field: string, oldV: unknown, newV: unknown, by: { id: string; label: string }) =>
+    tx.repo(C.profileChanges).insert({ account_id: accountId, field, old_value: oldV, new_value: newV, source: 'staff', by_user_id: by.id, by_label: by.label });
+
+  /** Scope + the Edit action on Households (a View-only grant cannot write). */
+  async function editor(req: Parameters<typeof requireStaff>[0], barangay: string) {
+    const ctx = await requireStaff(req);
+    assertInScope(ctx.person, 'residents', barangay);
+    assertCan(ctx.person, 'residents', 'Households', 'Edit');
+    return ctx;
+  }
+  async function householdOf(tx: Tx, id: string): Promise<HouseholdRow> {
+    const h = await tx.repo(C.households).get(id);
+    if (!h) throw new AppError(404, 'NOT_FOUND', `No household "${id}"`);
+    return h;
+  }
+  const assertVersion = (expected: number | undefined, actual: number, what: string) => {
+    if (expected !== undefined && expected !== actual) throw new AppError(409, 'VERSION_CONFLICT', `The ${what} changed since you opened it. Reload and try again.`, { expected, actual });
+  };
+  /** A resident linked as a member: in scope, not the head, and not already in a household (theirs or as a member). */
+  async function linkable(tx: Tx, ctx: Awaited<ReturnType<typeof requireStaff>>, ref: string, h: HouseholdRow, exceptMemberId?: string) {
+    const acc = await findResident(tx, ref);
+    assertInScope(ctx.person, 'residents', acc.barangay);
+    if (acc.id === h.owner_account_id) throw new AppError(409, 'HEAD_CANNOT_BE_MEMBER', 'The head of the household is not listed as a member of it');
+    const linked = (await tx.repo(C.familyMembers).all({ linked_account_id: acc.id })).filter((m) => m.id !== exceptMemberId);
+    if (linked.length) throw new AppError(409, 'ALREADY_LINKED', `${fullName(acc)} is already a member of a household`, { member_id: linked[0]!.id, household_id: linked[0]!.household_id });
+    const own = await tx.repo(C.households).findOne({ owner_account_id: acc.id });
+    if (own && (await tx.repo(C.familyMembers).count({ household_id: own.id })) > 0) throw new AppError(409, 'HEADS_HOUSEHOLD', `${fullName(acc)} heads a household with members`, { household_id: own.id });
+    return acc;
+  }
+
+  app.post('/staff/households', {
+    preHandler: staffGuard(HH),
+    schema: {
+      tags: ['residents'], operationId: 'createHousehold', summary: 'Create a household headed by a resident (v1.1.1)',
+      description: 'Needs Edit on Households and the head\'s barangay in scope. The head\'s profile household facts and family name are set from the body (kept in the profile history). ' +
+        '409 HOUSEHOLD_EXISTS if the resident already heads one, ALREADY_LINKED if they are a member of another. Audited.',
+      security: bearer, body: StaffHouseholdCreate, response: { 201: StaffHousehold, ...errorResponses(400, 401, 403, 404, 409) },
+    },
+  }, async (req, reply) => {
+    const b = req.body;
+    const account = await findResident(store, b.head);
+    const ctx = await editor(req, account.barangay);
+    const h = await store.run(async (tx) => {
+      const existing = await tx.repo(C.households).findOne({ owner_account_id: account.id });
+      if (existing) throw new AppError(409, 'HOUSEHOLD_EXISTS', `${fullName(account)} already heads a household`, { id: existing.id });
+      const asMember = await tx.repo(C.familyMembers).findOne({ linked_account_id: account.id });
+      if (asMember) throw new AppError(409, 'ALREADY_LINKED', `${fullName(account)} is already a member of a household`, { member_id: asMember.id, household_id: asMember.household_id });
+      const { ind } = await ensureHousehold(tx, account);
+      const patch: Parameters<typeof applyIndividualPatch>[3] = {};
+      if (b.family_name !== undefined) patch.family_name = b.family_name;
+      if (b.household) patch.household = Object.fromEntries(Object.entries(b.household).filter(([, v]) => v !== undefined).map(([k, v]) => [k, v === '' ? null : v]));
+      await applyIndividualPatch(tx, account, ind, patch, { source: 'staff', user_id: ctx.user.id, label: ctx.actor.name });
+      const created = (await tx.repo(C.households).findOne({ owner_account_id: account.id }))!;
+      await appendAudit(tx, req, { action: 'household.create', entity: 'household', entity_id: created.id, before: null, after: { head: account.id, family_name: b.family_name ?? null, household: b.household ?? null } });
+      return created;
+    });
+    return reply.code(201).send(await staffView(await store.repo(C.households).require(h.id)));
+  });
+
+  app.patch('/staff/households/:id', {
+    preHandler: staffGuard(HH),
+    schema: {
+      tags: ['residents'], operationId: 'updateHousehold', summary: 'Edit a household: facts, family name, other families (v1.1.1)',
+      description: 'Same fields and rules as PUT /citizen/household, partial. Needs Edit on Households; scoped by the household\'s barangay. Kept in the head\'s profile history and audited.',
+      security: bearer, params: z.object({ id: z.string().min(1) }), body: StaffHouseholdPatch, response: { 200: StaffHousehold, ...errorResponses(400, 401, 403, 404, 409) },
+    },
+  }, async (req) => {
+    const b = req.body;
+    const h0 = await householdOf(store, req.params.id);
+    const ctx = await editor(req, h0.barangay);
+    await store.run(async (tx) => {
+      const h = await householdOf(tx, req.params.id);
+      assertVersion(b.expected_version, h.version, 'household');
+      const account = await tx.repo(C.residentAccounts).require(h.owner_account_id);
+      const before = { info: h.info, other_families: h.other_families };
+      const { household, ind } = await ensureHousehold(tx, account);
+      const by = { source: 'staff' as const, user_id: ctx.user.id, label: ctx.actor.name };
+      const patch: Parameters<typeof applyIndividualPatch>[3] = {};
+      if (b.family_name !== undefined) patch.family_name = b.family_name;
+      if (b.household) patch.household = Object.fromEntries(Object.entries(b.household).filter(([, v]) => v !== undefined).map(([k, v]) => [k, v === '' ? null : v]));
+      await applyIndividualPatch(tx, account, ind, patch, by);
+      if (b.other_families !== undefined) {
+        const fresh = await tx.repo(C.households).require(household.id);
+        const known = new Set(fresh.other_families.map((o) => o.family_id));
+        const next: OtherFamilyRef[] = b.other_families.map((o) => ({
+          family_id: o.family_id && known.has(o.family_id) ? o.family_id : ids.uuid(), family_name: o.family_name, head_name: o.head_name, members: o.members,
+        }));
+        if (!isDeepStrictEqual(next, fresh.other_families)) {
+          await tx.repo(C.households).update(fresh.id, { other_families: next });
+          await staffLog(tx, account.id, 'household.other_families', fresh.other_families, next, { id: ctx.user.id, label: ctx.actor.name });
+        }
+      }
+      const after = await tx.repo(C.households).require(h.id);
+      await appendAudit(tx, req, { action: 'household.update', entity: 'household', entity_id: h.id, before, after: { info: after.info, other_families: after.other_families, family_name: b.family_name ?? null } });
+    });
+    return staffView(await store.repo(C.households).require(req.params.id));
+  });
+
+  app.post('/staff/households/:id/members', {
+    preHandler: staffGuard(HH),
+    schema: {
+      tags: ['residents'], operationId: 'addHouseholdMember', summary: 'Add a member, optionally linked to a resident account (v1.1.1)',
+      description: 'Same rules as POST /citizen/family-members (relationship list, 30 members → 409 MEMBER_LIMIT, same name and birthdate → 409 MEMBER_EXISTS, no future birthdate). ' +
+        '`linked_account_id` links a resident (in scope; 409 HEAD_CANNOT_BE_MEMBER, ALREADY_LINKED, HEADS_HOUSEHOLD); name, sex and birthdate default from them. Needs Edit on Households. Audited.',
+      security: bearer, params: z.object({ id: z.string().min(1) }), body: StaffMemberCreate, response: { 201: StaffHousehold, ...errorResponses(400, 401, 403, 404, 409) },
+    },
+  }, async (req, reply) => {
+    const { expected_version, linked_account_id, ...b } = req.body;
+    const h0 = await householdOf(store, req.params.id);
+    const ctx = await editor(req, h0.barangay);
+    assertBirthdate(b.birthdate);
+    await store.run(async (tx) => {
+      const h = await householdOf(tx, req.params.id);
+      assertVersion(expected_version, h.version, 'household');
+      const family = await tx.repo(C.families).findOne({ household_id: h.id, owner_account_id: h.owner_account_id });
+      if (!family) throw new AppError(404, 'NOT_FOUND', 'The household has no family yet');
+      const linked = linked_account_id ? await linkable(tx, ctx, linked_account_id, h) : null;
+      const full_name = b.full_name ?? (linked ? fullName(linked) : undefined);
+      if (!full_name) throw new AppError(400, 'VALIDATION_FAILED', 'full_name is required unless linked_account_id is given', { field: 'full_name' });
+      const birthdate = b.birthdate !== undefined ? b.birthdate : (linked?.birthdate ?? null);
+      const members = await membersOf(tx, family.id);
+      assertMemberRoom(members.length);
+      assertNotDuplicate(members, full_name, birthdate ?? null);
+      const m = await tx.repo(C.familyMembers).insert({
+        owner_account_id: h.owner_account_id, family_id: family.id, household_id: h.id, position: nextPosition(members), full_name, relationship_to_head: b.relationship_to_head,
+        sex: b.sex !== undefined ? b.sex : (linked?.sex ?? null), birthdate: birthdate ?? null, civil_status: b.civil_status ?? null, occupation: b.occupation ?? null,
+        educational_attainment: b.educational_attainment ?? null, is_senior_citizen: b.is_senior_citizen ?? false, is_pwd: b.is_pwd ?? false, is_solo_parent: b.is_solo_parent ?? false,
+        is_voter: b.is_voter ?? false, is_four_ps_beneficiary: b.is_four_ps_beneficiary ?? false, linked_account_id: linked?.id ?? null, source: 'Admin Portal',
+      });
+      await tx.repo(C.households).update(h.id, {});
+      const summary = { id: m.id, full_name: m.full_name, relationship_to_head: m.relationship_to_head, linked_account_id: m.linked_account_id };
+      await staffLog(tx, h.owner_account_id, 'family_member.added', null, summary, { id: ctx.user.id, label: ctx.actor.name });
+      await appendAudit(tx, req, { action: 'household.member_add', entity: 'household', entity_id: h.id, before: null, after: summary });
+    });
+    return reply.code(201).send(await staffView(await store.repo(C.households).require(req.params.id)));
+  });
+
+  app.patch('/staff/households/:id/members/:memberId', {
+    preHandler: staffGuard(HH),
+    schema: {
+      tags: ['residents'], operationId: 'updateHouseholdMember', summary: 'Edit a member; link or unlink a resident account (v1.1.1)',
+      description: 'Same fields and rules as PATCH /citizen/family-members/{id}, plus `linked_account_id` (null unlinks). `expected_version` is the member\'s version. Needs Edit on Households. Audited.',
+      security: bearer, params: HouseholdMemberParams, body: StaffMemberPatch, response: { 200: StaffHousehold, ...errorResponses(400, 401, 403, 404, 409) },
+    },
+  }, async (req) => {
+    const { expected_version, linked_account_id, ...b } = req.body;
+    const h0 = await householdOf(store, req.params.id);
+    const ctx = await editor(req, h0.barangay);
+    assertBirthdate(b.birthdate);
+    await store.run(async (tx) => {
+      const h = await householdOf(tx, req.params.id);
+      const m = await tx.repo(C.familyMembers).get(req.params.memberId);
+      if (!m || m.household_id !== h.id) throw new AppError(404, 'NOT_FOUND', 'No such member in this household');
+      assertVersion(expected_version, m.version, 'member');
+      const patch = definedOnly(b) as Partial<FamilyMemberRow>;
+      if (linked_account_id !== undefined) patch.linked_account_id = linked_account_id === null ? null : (await linkable(tx, ctx, linked_account_id, h, m.id)).id;
+      if (patch.full_name !== undefined || patch.birthdate !== undefined) {
+        assertNotDuplicate(await membersOf(tx, m.family_id), patch.full_name ?? m.full_name, patch.birthdate !== undefined ? patch.birthdate : m.birthdate, m.id);
+      }
+      const changed = Object.keys(patch).filter((k) => !isDeepStrictEqual((m as unknown as Record<string, unknown>)[k], (patch as Record<string, unknown>)[k]));
+      if (!changed.length) return;
+      await tx.repo(C.familyMembers).update(m.id, patch, m.version);
+      await tx.repo(C.households).update(h.id, {});
+      const before = Object.fromEntries(changed.map((k) => [k, (m as unknown as Record<string, unknown>)[k]]));
+      const after = { id: m.id, ...Object.fromEntries(changed.map((k) => [k, (patch as Record<string, unknown>)[k]])) };
+      await staffLog(tx, h.owner_account_id, 'family_member.updated', before, after, { id: ctx.user.id, label: ctx.actor.name });
+      await appendAudit(tx, req, { action: 'household.member_update', entity: 'household', entity_id: h.id, before: { id: m.id, ...before }, after });
+    });
+    return staffView(await store.repo(C.households).require(req.params.id));
+  });
+
+  app.delete('/staff/households/:id/members/:memberId', {
+    preHandler: staffGuard(HH),
+    schema: {
+      tags: ['residents'], operationId: 'removeHouseholdMember', summary: 'Remove (unlink) a member from a household (v1.1.1)',
+      description: 'The member leaves the household; a linked resident account is not touched. `expected_version` is the member\'s version. Needs Edit on Households. Audited.',
+      security: bearer, params: HouseholdMemberParams, querystring: z.object({ expected_version: z.coerce.number().int().min(1).optional() }),
+      response: { 200: StaffHousehold, ...errorResponses(400, 401, 403, 404, 409) },
+    },
+  }, async (req) => {
+    const h0 = await householdOf(store, req.params.id);
+    const ctx = await editor(req, h0.barangay);
+    await store.run(async (tx) => {
+      const h = await householdOf(tx, req.params.id);
+      const m = await tx.repo(C.familyMembers).get(req.params.memberId);
+      if (!m || m.household_id !== h.id) throw new AppError(404, 'NOT_FOUND', 'No such member in this household');
+      assertVersion(req.query.expected_version, m.version, 'member');
+      await tx.repo(C.familyMembers).delete(m.id, m.version);
+      await tx.repo(C.households).update(h.id, {});
+      const summary = { id: m.id, full_name: m.full_name, relationship_to_head: m.relationship_to_head, linked_account_id: m.linked_account_id };
+      await staffLog(tx, h.owner_account_id, 'family_member.removed', summary, null, { id: ctx.user.id, label: ctx.actor.name });
+      await appendAudit(tx, req, { action: 'household.member_remove', entity: 'household', entity_id: h.id, before: summary, after: null });
+    });
+    return staffView(await store.repo(C.households).require(req.params.id));
   });
 };

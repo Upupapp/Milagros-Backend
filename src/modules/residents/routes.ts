@@ -1,4 +1,5 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
+import type { FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { C, type ResidentAccountRow } from '../../data/collections.ts';
 import { AppError, errorResponses } from '../../lib/errors.ts';
@@ -61,30 +62,37 @@ const CitizenProfile = z.object({
   version: z.number().int(),
 }).meta({ id: 'CitizenProfile' });
 
+/*
+ * v1.1.1: the profile PATCH body is snake_case (the documented standard); the mobile camelCase keys are still accepted
+ * at every level and renamed by plugins/input-keys.ts. When both forms of one field are sent (`first_name` and
+ * `firstName`), **snake_case wins** and the camelCase value is ignored, the same rule as every other route.
+ */
 const PersonalPatch = z.object({
-  firstName: z.string().trim().min(1).max(80).optional(), middleName: text(80), lastName: z.string().trim().min(1).max(80).optional(), suffix: text(10),
-  sex: opt(OPTIONS.sex), birthdate: isoDate, civilStatus: opt(OPTIONS.civilStatus),
+  first_name: z.string().trim().min(1).max(80).optional(), middle_name: text(80), last_name: z.string().trim().min(1).max(80).optional(), suffix: text(10),
+  sex: opt(OPTIONS.sex), birthdate: isoDate, civil_status: opt(OPTIONS.civilStatus),
   barangay: z.string().optional(), barangay_id: z.uuid().optional(),
-  sitioPurok: text(100), completeAddress: text(300), occupation: text(100), educationalAttainment: opt(OPTIONS.educationalAttainment),
-  maidenName: text(80), placeOfBirth: text(120), schoolName: text(160), yearOrGradeLevel: text(60), degreeProgramOrCourse: text(120),
-  lastSchoolAverageGrade: text(20), communityInvolvement: text(500), postGraduationPlans: text(500),
-  isSeniorCitizen: z.boolean().optional(), isPWD: z.boolean().optional(), isSoloParent: z.boolean().optional(), isVoter: z.boolean().optional(), isFourPsBeneficiary: z.boolean().optional(),
-}).meta({ description: 'Editable Individual fields (mobile names). mobile/email are account identifiers and are not edited here.' });
+  sitio_purok: text(100), complete_address: text(300), occupation: text(100), educational_attainment: opt(OPTIONS.educationalAttainment),
+  maiden_name: text(80), place_of_birth: text(120), school_name: text(160), year_or_grade_level: text(60), degree_program_or_course: text(120),
+  last_school_average_grade: text(20), community_involvement: text(500), post_graduation_plans: text(500),
+  is_senior_citizen: z.boolean().optional(), is_pwd: z.boolean().optional(), is_solo_parent: z.boolean().optional(), is_voter: z.boolean().optional(), is_four_ps_beneficiary: z.boolean().optional(),
+}).meta({ id: 'ProfilePersonalPatch', description: 'Editable Individual fields, snake_case (camelCase such as `firstName`, `isPWD` is accepted; snake_case wins if both are sent). mobile/email are account identifiers and are not edited here.' });
 
 const HouseholdPatch = z.object({
-  sitioPurok: text(100), completeAddress: text(300), housingOwnership: opt(OPTIONS.housingOwnership), housingType: opt(OPTIONS.housingType),
-  numberOfRooms: z.number().int().min(0).max(100).nullable().optional(), waterSource: opt(OPTIONS.waterSource), toiletFacility: opt(OPTIONS.toiletFacility),
-  electricitySource: opt(OPTIONS.electricitySource), hasInternetAccess: z.boolean().nullable().optional(), monthlyIncome: text(40),
-});
+  sitio_purok: text(100), complete_address: text(300), housing_ownership: opt(OPTIONS.housingOwnership), housing_type: opt(OPTIONS.housingType),
+  number_of_rooms: z.number().int().min(0).max(100).nullable().optional(), water_source: opt(OPTIONS.waterSource), toilet_facility: opt(OPTIONS.toiletFacility),
+  electricity_source: opt(OPTIONS.electricitySource), has_internet_access: z.boolean().nullable().optional(), monthly_income: text(40),
+}).meta({ id: 'ProfileHouseholdPatch' });
 
 const ProfilePatchBody = z.object({
   personal: PersonalPatch.optional(),
-  familyName: z.string().trim().max(80).optional(),
+  family_name: z.string().trim().max(80).optional(),
   household: HouseholdPatch.optional().meta({ description: 'Kept on the profile until the households entity (Sprint 10)' }),
-  emergencyContact: z.object({ name: z.string().trim().min(1).max(120), relationship: z.string().trim().min(1).max(60), number: phone }).nullable().optional(),
+  emergency_contact: z.object({ name: z.string().trim().min(1).max(120), relationship: z.string().trim().min(1).max(60), number: phone }).nullable().optional(),
   expected_version: z.number().int().min(1).optional(),
-});
+}).meta({ id: 'ProfilePatchRequest', description: 'snake_case; camelCase keys (`familyName`, `emergencyContact`, `personal.firstName`, …) are accepted and renamed. If both forms of a field are sent, the snake_case value wins.' });
 
+
+const HistoryEntry = z.object({ what: z.string(), by: z.string(), at: z.string(), field: z.string(), old: z.unknown(), new: z.unknown() }).meta({ id: 'ResidentHistoryEntry', description: 'One profile change, newest first' });
 
 const ResidentDetail = ResidentRecord.extend({
   completenessSections: Completeness,
@@ -92,7 +100,8 @@ const ResidentDetail = ResidentRecord.extend({
   household: MobileHousehold.extend({ familyName: z.string() }),
   householdId: z.string().nullable().meta({ description: 'Open with GET /staff/households/{id} (null until the resident has encoded a household)' }),
   photo: PhotoState,
-  history: z.array(z.object({ what: z.string(), by: z.string(), at: z.string(), field: z.string(), old: z.unknown(), new: z.unknown() })),
+  history: z.array(HistoryEntry),
+  latest_verification_id: z.string().nullable().meta({ description: 'v1.1.1: the newest verification submission (open it with GET /staff/verification/{id}); null if none' }),
 }).meta({ id: 'ResidentDetail' });
 
 const LABELS: Record<string, string> = {
@@ -102,27 +111,21 @@ const LABELS: Record<string, string> = {
   emergency_contact: 'Emergency contact', last_photo_change_at: 'Photo change date',
 };
 
-function mobileToRow(p: z.output<typeof PersonalPatch>) {
-  const map: Record<string, string> = {
-    firstName: 'first_name', middleName: 'middle_name', lastName: 'last_name', suffix: 'suffix', sex: 'sex', birthdate: 'birthdate',
-    civilStatus: 'civil_status', barangay: 'barangay', barangay_id: 'barangay_id', sitioPurok: 'sitio_purok', completeAddress: 'complete_address',
-    occupation: 'occupation', educationalAttainment: 'educational_attainment', maidenName: 'maiden_name', placeOfBirth: 'place_of_birth',
-    schoolName: 'school_name', yearOrGradeLevel: 'year_or_grade_level', degreeProgramOrCourse: 'degree_program_or_course',
-    lastSchoolAverageGrade: 'last_school_average_grade', communityInvolvement: 'community_involvement', postGraduationPlans: 'post_graduation_plans',
-    isSeniorCitizen: 'is_senior_citizen', isPWD: 'is_pwd', isSoloParent: 'is_solo_parent', isVoter: 'is_voter', isFourPsBeneficiary: 'is_four_ps_beneficiary',
-  };
+/** v1.1.1: the profile version is mirrored in an ETag so HTTP caches and clients agree with `expected_version`. */
+function withProfileEtag<T extends { version: number }>(reply: FastifyReply, body: T): T {
+  reply.header('etag', `"v${body.version}"`);
+  return body;
+}
+
+/** Body keys are already the row's snake_case names; an empty string clears a field (except barangay). */
+function personalToRow(p: z.output<typeof PersonalPatch>) {
   const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(p)) if (v !== undefined) out[map[k]!] = typeof v === 'string' && v === '' && k !== 'barangay' ? null : v;
+  for (const [k, v] of Object.entries(p)) if (v !== undefined) out[k] = typeof v === 'string' && v === '' && k !== 'barangay' ? null : v;
   return out;
 }
 function householdToRow(h: z.output<typeof HouseholdPatch>) {
-  const map: Record<string, string> = {
-    sitioPurok: 'sitio_purok', completeAddress: 'complete_address', housingOwnership: 'housing_ownership', housingType: 'housing_type',
-    numberOfRooms: 'number_of_rooms', waterSource: 'water_source', toiletFacility: 'toilet_facility', electricitySource: 'electricity_source',
-    hasInternetAccess: 'has_internet_access', monthlyIncome: 'monthly_income',
-  };
   const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(h)) if (v !== undefined) out[map[k]!] = v === '' ? null : v;
+  for (const [k, v] of Object.entries(h)) if (v !== undefined) out[k] = v === '' ? null : v;
   return out;
 }
 
@@ -131,29 +134,35 @@ export const residentRoutes: FastifyPluginAsyncZod = async (app) => {
 
   // ---------------------------------------------------------------- citizen
 
+  /** The profile history staff see (detail and save reply), newest first. */
+  async function historyOf(accountId: string) {
+    const changes = (await store.repo(C.profileChanges).all({ account_id: accountId })).sort((x, y) => y.created_at.localeCompare(x.created_at) || y.id.localeCompare(x.id));
+    return changes.map((c) => ({ what: `${LABELS[c.field] ?? c.field} changed`, by: c.by_label, at: c.created_at, field: c.field, old: c.old_value, new: c.new_value }));
+  }
+
   app.get('/citizen/profile', {
     schema: {
       tags: ['residents'], operationId: 'getCitizenProfile', summary: 'My resident profile (mobile ResidentProfile fields)',
       description: 'The personal record uses the mobile Individual JSON keys. Completeness is computed by the server.',
       security: bearer, response: { 200: CitizenProfile, ...errorResponses(401, 403) },
     },
-  }, async (req) => citizenProfile(req));
+  }, async (req, reply) => withProfileEtag(reply, await citizenProfile(req)));
 
   app.patch('/citizen/profile', {
     schema: {
       tags: ['residents'], operationId: 'updateCitizenProfile', summary: 'Update my profile (partial)',
-      description: 'Name fields are locked after verification (409 NAME_LOCKED); a verified resident cannot change barangay (409 BARANGAY_LOCKED; the LGU transfers). Every change is kept in the profile history.',
+      description: 'Name fields are locked after verification (409 NAME_LOCKED); a verified resident cannot change barangay (409 BARANGAY_LOCKED; the LGU transfers). Every change is kept in the profile history. `version` (also sent as the `ETag` header, `"v<version>"`) moves on any change, including the emergency contact; send it back as `expected_version` (409 VERSION_CONFLICT if stale). Body keys are snake_case; camelCase is accepted, and snake_case wins if both forms of a field are sent.',
       security: bearer, body: ProfilePatchBody, response: { 200: CitizenProfile.extend({ changed: z.array(z.string()) }), ...errorResponses(400, 401, 403, 409) },
     },
-  }, async (req) => {
+  }, async (req, reply) => {
     const b = req.body;
-    return patchCitizenProfile(req, {
-      ...(b.personal ? { personal: mobileToRow(b.personal) } : {}),
-      ...(b.familyName !== undefined ? { familyName: b.familyName } : {}),
+    return withProfileEtag(reply, await patchCitizenProfile(req, {
+      ...(b.personal ? { personal: personalToRow(b.personal) } : {}),
+      ...(b.family_name !== undefined ? { familyName: b.family_name } : {}),
       ...(b.household ? { household: householdToRow(b.household) } : {}),
-      ...(b.emergencyContact !== undefined ? { emergencyContact: b.emergencyContact } : {}),
+      ...(b.emergency_contact !== undefined ? { emergencyContact: b.emergency_contact } : {}),
       ...(b.expected_version !== undefined ? { expected_version: b.expected_version } : {}),
-    });
+    }));
   });
 
   app.put('/citizen/profile/photo', {
@@ -225,7 +234,7 @@ export const residentRoutes: FastifyPluginAsyncZod = async (app) => {
     assertInScope(ctx.person, 'residents', a.barangay);
     const ind = await store.run((tx) => ensureIndividual(tx, a));
     const e = emergencyDto(await store.repo(C.emergencyContacts).findOne({ account_id: a.id }));
-    const changes = (await store.repo(C.profileChanges).all({ account_id: a.id })).sort((x, y) => y.created_at.localeCompare(x.created_at) || y.id.localeCompare(x.id));
+    const latest = (await store.repo(C.verificationSubmissions).all({ account_id: a.id })).sort((x, y) => y.attempt - x.attempt || y.created_at.localeCompare(x.created_at))[0];
     return {
       ...residentRecord(a, ind, clock.now()),
       completenessSections: completeness(ind),
@@ -233,7 +242,8 @@ export const residentRoutes: FastifyPluginAsyncZod = async (app) => {
       household: { ...toMobileHousehold(ind), familyName: ind.family_name ?? '' },
       householdId: (await store.repo(C.households).findOne({ owner_account_id: a.id }))?.id ?? null,
       photo: photoState(ind, clock.now()),
-      history: changes.map((c) => ({ what: `${LABELS[c.field] ?? c.field} changed`, by: c.by_label, at: c.created_at, field: c.field, old: c.old_value, new: c.new_value })),
+      history: await historyOf(a.id),
+      latest_verification_id: latest?.id ?? null,
     };
   });
 
@@ -241,7 +251,8 @@ export const residentRoutes: FastifyPluginAsyncZod = async (app) => {
     preHandler: staffGuard({ tab: 'residents', sub: 'Resident registry' }),
     schema: {
       tags: ['residents'], operationId: 'updateResident', summary: 'Correct a resident’s details (needs Edit; name locked)',
-      description: 'Portal "Correct details": the name is locked (409 NAME_LOCKED); moving barangay is `POST …/transfer`. mobile/email here are contact details on the profile, not the sign-in identity.',
+      description: 'Portal "Correct details": the name is locked (409 NAME_LOCKED); moving barangay is `POST …/transfer`. mobile/email here are contact details on the profile, not the sign-in identity. ' +
+        'v1.1.1: the reply also carries `history`, the same list (and shape) as GET /staff/residents/{id}, including the entries this save added.',
       security: bearer, params: z.object({ id: z.string().min(1) }),
       body: z.object({
         birthdate: isoDate, sex: opt(OPTIONS.sex), civilStatus: opt(OPTIONS.civilStatus), mobile: phone.nullable().optional(), email: z.email().nullable().optional(),
@@ -250,13 +261,14 @@ export const residentRoutes: FastifyPluginAsyncZod = async (app) => {
         name: z.unknown().optional(), firstName: z.unknown().optional(), lastName: z.unknown().optional(), barangay: z.unknown().optional(),
         expected_version: z.number().int().min(1).optional(),
       }),
-      response: { 200: ResidentRecord, ...errorResponses(400, 401, 403, 404, 409) },
+      response: { 200: ResidentRecord.extend({ history: z.array(HistoryEntry) }).meta({ id: 'ResidentSaveResult' }), ...errorResponses(400, 401, 403, 404, 409) },
     },
   }, async (req) => {
     const b = req.body;
     if (b.name !== undefined || b.firstName !== undefined || b.lastName !== undefined) throw new AppError(409, 'NAME_LOCKED', 'The name is locked. A change of name needs the resident to register again with their ID.');
     if (b.barangay !== undefined) throw new AppError(400, 'USE_TRANSFER', 'Move a resident with POST /staff/residents/{id}/transfer');
-    return staffPatchResident(req, req.params.id, b as Parameters<typeof staffPatchResident>[2]);
+    const saved = await staffPatchResident(req, req.params.id, b as Parameters<typeof staffPatchResident>[2]);
+    return { ...saved, history: await historyOf(saved.id) };
   });
 
   app.post('/staff/residents/:id/transfer', {

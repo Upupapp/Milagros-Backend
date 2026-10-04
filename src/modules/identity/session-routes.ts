@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { C } from '../../data/collections.ts';
 import { AppError, errorResponses, rethrowAuthError } from '../../lib/errors.ts';
 import { AuthError } from '../../ports/auth.ts';
+import { registerOptionalBody } from '../../plugins/openapi.ts';
 import { AuthSession, DeviceUnregisterBody, OtpStartBody, OtpStartResponse, RefreshBody, SignInBody, SignInResponse, SignOutBody, SignOutResponse } from './schemas.ts';
 import { sessionDto } from './service.ts';
 import { revokeAllSessions, revokeSession, tokenVersionLookup } from './sessions.ts';
@@ -110,15 +111,20 @@ export const sessionRoutes: FastifyPluginAsyncZod = async (app) => {
     }
   });
 
+  registerOptionalBody('signOut');
   app.post('/auth/sign-out', {
     config: lenient,
+    // v1.1.1: no body, `{}` or an empty body sent with `Content-Type: application/json` are all accepted.
+    onRequest: async (req) => {
+      if (req.headers['content-length'] === '0' && !req.headers['transfer-encoding']) delete req.headers['content-type'];
+    },
     schema: {
       tags, operationId: 'signOut', summary: 'Sign out this session (or every session with all: true) (v1.1)',
       description:
         'Revokes only the current session: its access tokens stop working (401 SESSION_REVOKED), its refresh token too, and devices registered with it are unregistered. ' +
         'Other phones stay signed in. The session is taken from the Bearer token, or from `refresh_token` when the access token has expired. ' +
         '`all: true` signs out every session of the account (needs a valid Bearer) and unregisters all its devices. ' +
-        'Nothing valid to revoke → 200 `signed_out: "none"` (already signed out).',
+        'Nothing valid to revoke → 200 `signed_out: "none"` (already signed out). The body is optional (v1.1.1): send none, `{}` or `{ refresh_token }`.',
       body: SignOutBody.nullish(),
       response: { 200: SignOutResponse, ...errorResponses(400, 401, 429) },
     },

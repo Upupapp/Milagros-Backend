@@ -8,7 +8,7 @@ import { TABS } from '../access/portal/nav.ts';
 import { accessLevelOf } from '../identity/access-level.ts';
 import { fullName, sessionDto } from '../identity/service.ts';
 import { sessionFields } from '../identity/schemas.ts';
-import { tokenVersionLookup } from '../identity/sessions.ts';
+import { sweepSessions, tokenVersionLookup } from '../identity/sessions.ts';
 import { cleanupOrphans } from '../files/service.ts';
 import { isAdjustable } from '../../ports/clock.ts';
 
@@ -273,6 +273,18 @@ export const devRoutes: FastifyPluginAsyncZod = async (app) => {
     '/dev/jobs/run',
     { schema: { tags: ['dev'], operationId: 'devRunJobs', summary: 'Dispatch pending events and run due jobs now', response: { 200: z.object({ events: z.number(), jobs: z.number() }) } } },
     async () => app.deps.background.drain(),
+  );
+
+  app.post(
+    '/dev/jobs/auth-sessions-sweep',
+    {
+      schema: {
+        tags: ['dev'], operationId: 'devRunSessionsSweep', summary: 'Run the session sweep now (v1.1.1; normally daily)',
+        description: 'Prunes revoked-session rows and refresh tokens that can no longer matter (see the `auth.sessions.sweep` job). Move time with POST /dev/clock first to see it act.',
+        response: { 200: z.object({ at: z.string(), revocations_pruned: z.number().int(), refresh_tokens_pruned: z.number().int() }) },
+      },
+    },
+    async () => sweepSessions(app.deps, app.config.AUTH_TOKEN_TTL_S),
   );
 };
 

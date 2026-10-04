@@ -55,7 +55,9 @@ export interface UserRow extends Row {
   demo: boolean;
 }
 
-export type Sex = 'Male' | 'Female' | 'Prefer not';
+/** The one list of sex values (register, profile, household members, options). */
+export const SEX_VALUES = ['Male', 'Female', 'Prefer not'] as const;
+export type Sex = (typeof SEX_VALUES)[number];
 export interface ResidentAccountRow extends Row {
   user_id: string;
   /** MM-RES-YYYY-#### — the account number, also the future Resident ID number. */
@@ -833,7 +835,7 @@ const ResidentCollections = {
   profileChanges: defineCollection<ProfileChangeRow>('profile_changes', [], { indexes: [['account_id']] }),
   households: defineCollection<HouseholdRow>('households', [['owner_account_id']]),
   families: defineCollection<FamilyRow>('families', [['owner_account_id']], { indexes: [['household_id']] }),
-  familyMembers: defineCollection<FamilyMemberRow>('family_members', [], { indexes: [['family_id']] }),
+  familyMembers: defineCollection<FamilyMemberRow>('family_members', [], { indexes: [['family_id'], ['household_id'], ['linked_account_id']] }),
   masterFile: defineCollection<MasterFileRow>('master_file_documents', [['account_id', 'document_type']], { indexes: [['account_id']] }),
   duplicateCandidates: defineCollection<DuplicateCandidateRow>('duplicate_candidates', [['ref'], ['a_account_id', 'b_account_id']], { indexes: [['status'], ['a_account_id'], ['b_account_id']] }),
 } as const;
@@ -866,6 +868,14 @@ export interface VerificationSubmissionRow extends Row {
   decided_by_user_id: string | null;
   decided_by_name: string | null;
   rejection: { reason: string; fixes: string } | null;
+  /**
+   * v1.1.1: staff asked for more information instead of a plain rejection. The submission is closed as `Rejected`
+   * (the existing label; `rejection` carries the same reason and message so older apps show it) and the resident
+   * answers with POST /citizen/verification/respond or a full resubmission.
+   */
+  info_request?: { reason: string; message: string; requested_at: string; requested_by: string } | null;
+  /** v1.1.1: on the submission a resident's answer created (it opens as `Resubmitted`). */
+  response?: { message: string; at: string; to_submission_id: string } | null;
   source: 'app' | 'seed';
 }
 

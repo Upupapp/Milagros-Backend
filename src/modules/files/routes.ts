@@ -5,8 +5,8 @@ import { AppError, errorResponses } from '../../lib/errors.ts';
 import { requireUser } from '../../plugins/auth.ts';
 import { registerMultipartBody } from '../../plugins/openapi.ts';
 import { FILE_PURPOSES, MAX_UPLOAD_BYTES, PURPOSES } from './purposes.ts';
-import { assertCanRead, fileDto, storeUpload, tooLarge } from './service.ts';
-import { checkFileSignature, signFileUrl } from './signing.ts';
+import { assertCanRead, fileDto, signedFileUrl, storeUpload, tooLarge } from './service.ts';
+import { checkFileSignature } from './signing.ts';
 
 const bearer = [{ bearerAuth: [] }];
 const tags = ['files'];
@@ -31,18 +31,17 @@ registerMultipartBody('uploadFile', {
 
 export const fileRoutes: FastifyPluginAsyncZod = async (app) => {
   const { store, storage, secrets, clock } = app.deps;
-  const ttl = app.config.FILES_URL_TTL_S;
 
   app.post('/files', {
     schema: {
       tags, operationId: 'uploadFile', summary: 'Upload one file (multipart) → file id',
       description:
         'Per-purpose allowlist: ' + FILE_PURPOSES.map((p) => `\`${p}\` ≤${PURPOSES[p].maxBytes / 1048576} MB`).join(', ') + '. ' +
-        'The type is sniffed from the bytes; a type not allowed for the purpose or an oversize file → 422. Images are ' +
+        'The type is sniffed from the bytes; a type not allowed for the purpose → 422 FILE_TYPE_NOT_ALLOWED; a file over the purpose limit (or over the multipart limit) → 413 FILE_TOO_LARGE with `details.max_bytes` (v1.1.1; was 422). Images are ' +
         'downscaled to fit 1200 px and stripped of EXIF. The file stays an orphan until a record uses it and is removed after FILES_ORPHAN_HOURS.',
       security: bearer,
       querystring: z.object({ purpose: Purpose.optional() }),
-      response: { 201: FileDto, ...errorResponses(400, 401, 403, 422) },
+      response: { 201: FileDto, ...errorResponses(400, 401, 403, 413, 422) },
     },
   }, async (req, reply) => {
     const user = requireUser(req);
@@ -50,7 +49,13 @@ export const fileRoutes: FastifyPluginAsyncZod = async (app) => {
     if (!req.isMultipart()) throw new AppError(400, 'NOT_MULTIPART', 'Send multipart/form-data with a "file" part');
     const queryPurpose = req.query.purpose;
     const limit = queryPurpose ? PURPOSES[queryPurpose].maxBytes : MAX_UPLOAD_BYTES;
-    const part = await req.file({ limits: { fileSize: limit } });
+    let part;
+    try {
+      part = await req.file({ limits: { fileSize: limit } });
+    } catch (err) {
+      if ((err as { code?: string }).code === 'FST_REQ_FILE_TOO_LARGE') throw tooLarge(queryPurpose ?? null, limit);
+      throw err;
+    }
     if (!part) throw new AppError(400, 'FILE_MISSING', 'No "file" part');
     const fieldPurpose = (part.fields['purpose'] as { value?: unknown } | undefined)?.value;
     const parsed = Purpose.safeParse(queryPurpose ?? fieldPurpose);
@@ -89,9 +94,7 @@ export const fileRoutes: FastifyPluginAsyncZod = async (app) => {
     const file = await store.repo(C.files).get(req.params.id);
     if (!file) throw new AppError(404, 'NOT_FOUND', 'File not found');
     await assertCanRead(req, file);
-    const exp = Math.floor(clock.now().getTime() / 1000) + ttl;
-    const path = `/api/v1/files/${file.id}/raw?exp=${exp}&sig=${signFileUrl(secrets.filesUrl, file.id, exp)}`;
-    return { url: `${req.protocol}://${req.host}${path}`, path, expires_at: new Date(exp * 1000).toISOString() };
+    return signedFileUrl(req, file.id);
   });
 
   app.get('/files/:id/raw', {

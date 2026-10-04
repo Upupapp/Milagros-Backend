@@ -13,6 +13,7 @@ import type { NewNotification } from '../modules/notifications/notifier.ts';
 import { buildExport, eraseResident } from '../modules/support/service.ts';
 import { runExport } from '../modules/reports/service.ts';
 import { retentionSweep } from '../modules/retention/sweep.ts';
+import { sweepSessions } from '../modules/identity/sessions.ts';
 
 /**
  * Composition root for background work: domain event handlers and job registrations, wired to module services.
@@ -68,6 +69,10 @@ export function registerDomainHandlers(deps: Deps, config: Config): void {
   verifyNote('verification.rejected', 'notify-verification-rejected', (p) => ({
     kind: 'verification.rejected', level: 'actionRequired', deep_link: 'milagros://verification',
     title: 'Verification needs a fix', body: `${String(p['reason'])} ${String(p['fixes'])}`,
+  }));
+  verifyNote('verification.info_requested', 'notify-verification-info-requested', (p) => ({
+    kind: 'verification.info_requested', level: 'actionRequired', deep_link: 'milagros://verification',
+    title: 'Your barangay needs more information', body: `${String(p['reason'])} ${String(p['message'])}`,
   }));
   verifyNote('verification.revoked', 'notify-verification-revoked', (p) => ({
     kind: 'verification.revoked', level: 'warning', deep_link: 'milagros://verification',
@@ -263,4 +268,10 @@ export function registerDomainHandlers(deps: Deps, config: Config): void {
     await retentionSweep(deps);
   });
   jobs.every('retention.sweep', 24 * 3600_000);
+
+  // ---- Sessions (v1.1.1): prune revocations and refresh tokens that can no longer matter
+  jobs.register('auth.sessions.sweep', async () => {
+    await sweepSessions(deps, config.AUTH_TOKEN_TTL_S);
+  });
+  jobs.every('auth.sessions.sweep', 24 * 3600_000);
 }

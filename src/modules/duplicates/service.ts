@@ -1,6 +1,7 @@
 import type { FastifyRequest } from 'fastify';
 import { C, type DuplicateCandidateRow, type ResidentAccountRow } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
+import { pageAfterId } from '../../lib/pagination.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { requireCitizen } from '../../plugins/auth.ts';
 import { appendAudit } from '../audit/audit.ts';
@@ -118,15 +119,28 @@ async function staffDto(tx: RepositoryFactory, d: DuplicateCandidateRow) {
   };
 }
 
-export async function staffDuplicates(req: FastifyRequest, q: { status?: 'open' | 'settled' }) {
+/**
+ * v1.1.1 filters, all optional (none → the whole scoped list, as before): `barangay` (403 outside my scope), `q`
+ * (pair ref, either side's name or resident number) and `limit`/`cursor` (the standard `next_cursor` paging).
+ */
+export async function staffDuplicates(req: FastifyRequest, q: { status?: 'open' | 'settled' | undefined; barangay?: string | undefined; q?: string | undefined; cursor?: string | undefined; limit?: number | undefined }) {
   const ctx = await requireStaff(req);
   const { store } = req.server.deps;
-  let rows = await store.repo(C.duplicateCandidates).all(q.status ? { status: q.status } : {});
+  if (q.barangay) assertInScope(ctx.person, 'residents', q.barangay);
+  let rows = await store.repo(C.duplicateCandidates).all({ ...(q.status ? { status: q.status } : {}), ...(q.barangay ? { barangay: q.barangay } : {}) });
   rows = scopeList(ctx.person, 'residents', rows, (d) => d.barangay);
+  if (q.q) {
+    const needle = q.q.toLowerCase();
+    const ids = [...new Set(rows.flatMap((d) => [d.a_account_id, d.b_account_id]))];
+    const accounts = new Map((await store.repo(C.residentAccounts).find({ in: { id: ids } })).map((a) => [a.id, a]));
+    const hit = (id: string) => { const a = accounts.get(id); return !!a && (fullName(a).toLowerCase().includes(needle) || a.resident_no.toLowerCase().includes(needle)); };
+    rows = rows.filter((d) => d.ref.toLowerCase().includes(needle) || hit(d.a_account_id) || hit(d.b_account_id));
+  }
   // Reported by the verified resident first, then open, then newest.
   rows.sort((x, y) => Number(y.citizen_response === 'reported' && y.status === 'open') - Number(x.citizen_response === 'reported' && x.status === 'open')
-    || Number(y.status === 'open') - Number(x.status === 'open') || y.created_at.localeCompare(x.created_at));
-  return store.run(async (tx) => ({ items: await Promise.all(rows.map((d) => staffDto(tx, d))), total: rows.length }));
+    || Number(y.status === 'open') - Number(x.status === 'open') || y.created_at.localeCompare(x.created_at) || y.id.localeCompare(x.id));
+  const page = q.limit !== undefined || q.cursor ? pageAfterId(rows, q.cursor, q.limit ?? 50) : { items: rows, next_cursor: null };
+  return store.run(async (tx) => ({ items: await Promise.all(page.items.map((d) => staffDto(tx, d))), total: rows.length, next_cursor: page.next_cursor }));
 }
 
 async function loadForStaff(tx: RepositoryFactory, req: FastifyRequest, id: string) {

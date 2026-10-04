@@ -54,3 +54,36 @@ export function tokenVersionLookup(store: RepositoryFactory) {
     return u?.token_version ?? 0;
   };
 }
+
+/** Spent or revoked refresh tokens are kept this long so a replay still answers REFRESH_REUSED / REFRESH_REVOKED. */
+export const SPENT_REFRESH_KEEP_MS = 7 * 86_400_000;
+
+export interface SessionSweepResult { at: string; revocations_pruned: number; refresh_tokens_pruned: number }
+
+/**
+ * v1.1.1: daily job `auth.sessions.sweep`. A revocation row can go once no token of that session can still be
+ * presented: past its own `expires_at` and past `created_at + AUTH_TOKEN_TTL_S` (every access token of the session
+ * was minted before the revocation, and refresh is refused for a revoked session). Refresh tokens: see
+ * AuthProvider.pruneRefreshTokens. The last run is kept in system setting `auth_sessions_sweep`.
+ */
+export async function sweepSessions(deps: { store: DataStore; auth: AuthProvider; clock: Clock }, accessTtlSeconds: number): Promise<SessionSweepResult> {
+  const now = deps.clock.now();
+  const nowMs = now.getTime();
+  const revocations_pruned = await deps.store.run(async (tx) => {
+    const list = tx.repo(C.authRevocations);
+    let n = 0;
+    for (const r of await list.all()) {
+      const until = Math.max(Date.parse(r.expires_at), Date.parse(r.created_at) + accessTtlSeconds * 1000);
+      if (until <= nowMs) { await list.delete(r.id); n++; }
+    }
+    return n;
+  });
+  const refresh_tokens_pruned = await deps.auth.pruneRefreshTokens(now, new Date(nowMs - SPENT_REFRESH_KEEP_MS));
+  const result = { at: now.toISOString(), revocations_pruned, refresh_tokens_pruned };
+  await deps.store.run(async (tx) => {
+    const cur = await tx.repo(C.systemSettings).findOne({ key: 'auth_sessions_sweep' });
+    if (cur) await tx.repo(C.systemSettings).update(cur.id, { value: result });
+    else await tx.repo(C.systemSettings).insert({ key: 'auth_sessions_sweep', value: result });
+  });
+  return result;
+}

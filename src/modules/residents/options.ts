@@ -1,6 +1,7 @@
+import { SEX_VALUES } from '../../data/collections.ts';
 /** Option lists from the mobile app (ResidentProfileOptions, lib/models/resident_profile.dart); the portal uses the same. */
 export const OPTIONS = {
-  sex: ['Male', 'Female'],
+  sex: SEX_VALUES,
   civilStatus: ['Single', 'Married', 'Widowed', 'Separated', 'Divorced'],
   educationalAttainment: ['No Formal Education', 'Elementary', 'High School', 'Senior High School', 'Vocational', 'College', 'Post Graduate'],
   housingOwnership: ['Owned', 'Renting', 'Rent-Free with Consent', 'Informal Settler'],

@@ -89,6 +89,12 @@ export interface AuthProvider {
   sessionOfRefreshToken(refreshToken: string): Promise<{ sessionId: string; identity: Identity } | null>;
   /** v1.1: make the session's refresh tokens unusable (the app also denylists its access tokens). Firebase later: revokeRefreshTokens(uid). */
   revokeSession(sessionId: string): Promise<void>;
+  /**
+   * v1.1.1 (daily `auth.sessions.sweep`): delete stored refresh tokens that can no longer matter: expired ones, and
+   * spent or revoked ones older than `spentBefore` (kept until then so reuse detection still answers REFRESH_REUSED).
+   * Returns how many were removed. Firebase later: nothing is stored locally, so 0.
+   */
+  pruneRefreshTokens(now: Date, spentBefore: Date): Promise<number>;
 }
 
 export type AuthErrorCode =

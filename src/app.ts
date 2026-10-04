@@ -119,7 +119,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
     reply.header('x-request-id', req.id);
   });
 
-  registerErrorHandling(app);
+  registerErrorHandling(app, { maxUploadBytes: MAX_UPLOAD_BYTES });
   // v1.1: the portal sends X-View-As (view-as) and reads the rate-limit and retry headers.
   await app.register(cors, {
     origin: config.CORS_ORIGINS,

@@ -41,6 +41,27 @@ export function registerMultipartBody(operationId: string, schema: Record<string
   MULTIPART_BODIES.set(operationId, schema);
 }
 
+/** v1.1.1: operations whose JSON body may be left out entirely (`requestBody.required: false`). */
+const OPTIONAL_BODIES = new Set<string>();
+export function registerOptionalBody(operationId: string) {
+  OPTIONAL_BODIES.add(operationId);
+}
+
+function markOptionalBodies<T extends OpenApiDoc>(doc: T): T {
+  const paths = (doc.paths ?? {}) as Record<string, Record<string, { operationId?: string; requestBody?: { required?: boolean; content?: Record<string, { schema?: { anyOf?: unknown[] } }> } }>>;
+  for (const ops of Object.values(paths)) {
+    for (const op of Object.values(ops)) {
+      if (!op.operationId || !OPTIONAL_BODIES.has(op.operationId) || !op.requestBody) continue;
+      op.requestBody.required = false;
+      const json = op.requestBody.content?.['application/json'];
+      // `nullish()` renders as anyOf [object, null]; with an optional body the plain object reads better.
+      const anyOf = json?.schema?.anyOf;
+      if (json && anyOf?.length === 2 && anyOf.some((s) => (s as { type?: string }).type === 'null')) json.schema = anyOf.find((s) => (s as { type?: string }).type !== 'null') as typeof json.schema;
+    }
+  }
+  return doc;
+}
+
 function addMultipartBodies<T extends OpenApiDoc>(doc: T): T {
   const paths = (doc.paths ?? {}) as Record<string, Record<string, { operationId?: string; requestBody?: unknown }>>;
   for (const ops of Object.values(paths)) {
@@ -98,7 +119,7 @@ export async function registerOpenApi(app: FastifyInstance): Promise<void> {
     },
     transform: jsonSchemaTransform,
     transformObject: (doc) =>
-      addMultipartBodies(pruneUnusedComponents(jsonSchemaTransformObject(doc) as unknown as OpenApiDoc)) as unknown as ReturnType<typeof jsonSchemaTransformObject>,
+      markOptionalBodies(addMultipartBodies(pruneUnusedComponents(jsonSchemaTransformObject(doc) as unknown as OpenApiDoc))) as unknown as ReturnType<typeof jsonSchemaTransformObject>,
   });
 
   await app.register(fastifySwaggerUi, { routePrefix: '/docs', uiConfig: { docExpansion: 'list', deepLinking: true } });

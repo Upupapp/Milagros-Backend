@@ -7,6 +7,7 @@ import type { RepositoryFactory } from '../../ports/repository.ts';
 import { canOpenTab, inScope } from '../access/engine.ts';
 import { requireStaff } from '../access/service.ts';
 import { processImage } from './image.ts';
+import { signFileUrl } from './signing.ts';
 import { EXT, MIME, PURPOSES, sniffMime } from './purposes.ts';
 
 interface Uploader {
@@ -57,8 +58,17 @@ export async function storeUpload(deps: Deps, who: Uploader, purpose: FilePurpos
   });
 }
 
-export function tooLarge(purpose: string, max: number) {
-  return new AppError(422, 'FILE_TOO_LARGE', `A ${purpose} file can be at most ${Math.round(max / 1024 / 1024)} MB`, { purpose, max_bytes: max });
+/** v1.1.1 fix: an oversize file is 413 (it was 422; a wrong type stays 422 FILE_TYPE_NOT_ALLOWED). */
+/** A short-lived signed URL for the file bytes (FILES_URL_TTL_S). Callers check access first. */
+export function signedFileUrl(req: FastifyRequest, fileId: string): { url: string; path: string; expires_at: string } {
+  const exp = Math.floor(req.server.deps.clock.now().getTime() / 1000) + req.server.config.FILES_URL_TTL_S;
+  const path = `/api/v1/files/${fileId}/raw?exp=${exp}&sig=${signFileUrl(req.server.deps.secrets.filesUrl, fileId, exp)}`;
+  return { url: `${req.protocol}://${req.host}${path}`, path, expires_at: new Date(exp * 1000).toISOString() };
+}
+
+export function tooLarge(purpose: string | null, max: number) {
+  if (!purpose) return new AppError(413, 'FILE_TOO_LARGE', `A file can be at most ${Math.round(max / 1024 / 1024)} MB`, { purpose: null, max_bytes: max });
+  return new AppError(413, 'FILE_TOO_LARGE', `A ${purpose} file can be at most ${Math.round(max / 1024 / 1024)} MB`, { purpose, max_bytes: max });
 }
 
 /**

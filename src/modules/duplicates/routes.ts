@@ -2,6 +2,7 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { errorResponses } from '../../lib/errors.ts';
 import { staffGuard } from '../access/service.ts';
+import { barangayFilter } from '../reference/barangay-ref.ts';
 import { myDuplicates, reopenDuplicate, respondToDuplicate, settleDuplicate, staffDuplicate, staffDuplicates } from './service.ts';
 
 const bearer = [{ bearerAuth: [] }];
@@ -46,10 +47,19 @@ export const duplicateRoutes: FastifyPluginAsyncZod = async (app) => {
     preHandler: staffGuard(SUB),
     schema: {
       tags: ['residents'], operationId: 'listDuplicates', summary: 'Flagged pairs in your barangays (reported first, then open)', security: bearer,
-      querystring: z.object({ status: z.enum(['open', 'settled']).optional() }),
-      response: { 200: z.object({ items: z.array(StaffDuplicate), total: z.number().int() }), ...errorResponses(400, 401, 403) },
+      description: 'v1.1.1, all optional: `barangay` / `barangay_id` (403 outside your scope), `q` (pair ref, or either side\'s name or resident number), and `limit` + `cursor` ' +
+        '(the standard paging: pass the reply\'s `next_cursor` back). Without `limit` or `cursor` the whole list comes back as before; `total` is always the full filtered count.',
+      querystring: z.object({
+        status: z.enum(['open', 'settled']).optional(), barangay: z.string().optional(), barangay_id: z.uuid().optional(), q: z.string().trim().max(100).optional(),
+        cursor: z.string().optional(), limit: z.coerce.number().int().min(1).max(200).optional(),
+      }),
+      response: { 200: z.object({ items: z.array(StaffDuplicate), total: z.number().int(), next_cursor: z.string().nullable() }), ...errorResponses(400, 401, 403) },
     },
-  }, async (req) => staffDuplicates(req, req.query));
+  }, async (req) => {
+    const q = req.query;
+    const barangay = await barangayFilter(req.server.deps.store, { barangay: q.barangay, barangay_id: q.barangay_id });
+    return staffDuplicates(req, { status: q.status, barangay, q: q.q, cursor: q.cursor, limit: q.limit });
+  });
 
   app.get('/staff/duplicates/:id', {
     preHandler: staffGuard(SUB),

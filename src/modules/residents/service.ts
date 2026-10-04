@@ -135,7 +135,9 @@ export async function patchCitizenProfile(req: FastifyRequest, body: CitizenProf
     if (body.familyName !== undefined) patch.family_name = body.familyName;
     if (body.household !== undefined) patch.household = body.household;
     const by = { source: 'citizen' as const, user_id: user.id, label: fullName(account) };
-    const { ind: updated, changed } = await applyIndividualPatch(tx, account, ind, patch, by, body.expected_version);
+    const applied = await applyIndividualPatch(tx, account, ind, patch, by, body.expected_version);
+    let updated = applied.ind;
+    const changed = applied.changed;
     if (patch.barangay) await moveFiles(tx, account.user_id, updated.barangay, updated.barangay_id);
     let emergency = await tx.repo(C.emergencyContacts).findOne({ account_id: account.id });
     if (body.emergencyContact !== undefined) {
@@ -148,6 +150,8 @@ export async function patchCitizenProfile(req: FastifyRequest, body: CitizenProf
       if (!isDeepStrictEqual(before, emergencyDto(emergency))) {
         await tx.repo(C.profileChanges).insert({ account_id: account.id, field: 'emergency_contact', old_value: before, new_value: emergencyDto(emergency), source: by.source, by_user_id: by.user_id, by_label: by.label });
         changed.push('emergency_contact');
+        // v1.1.1: the emergency contact is part of the profile, so changing it moves the profile version (and ETag) on.
+        if (updated.version === ind.version) updated = await tx.repo(C.individuals).update(updated.id, {});
       }
     }
     const fresh = await tx.repo(C.residentAccounts).require(account.id);

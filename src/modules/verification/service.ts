@@ -12,7 +12,7 @@ import { inScope, type Person } from '../access/engine.ts';
 import { assertCan, assertInScope, assertSub, requireStaff } from '../access/service.ts';
 import { accessLevelOf, capabilitiesFor } from '../identity/access-level.ts';
 import { fullName } from '../identity/service.ts';
-import { attachFile } from '../files/service.ts';
+import { assertCanRead, attachFile, signedFileUrl } from '../files/service.ts';
 import { STATUS } from '../reference/data.ts';
 import { ensureIndividual } from '../residents/profile.ts';
 import { findResident, residentRecord } from '../residents/service.ts';
@@ -54,8 +54,13 @@ function submissionDto(s: VerificationSubmissionRow) {
     id: s.id, attempt: s.attempt, status: s.status, id_type: s.id_type, id_scan_file_id: s.id_scan_file_id, selfie_file_id: s.selfie_file_id,
     submitted_at: s.submitted_at, decided_at: s.decided_at, decided_by: s.decided_by_name, checks: s.checks,
     rejection: s.rejection ? { ...s.rejection, when: s.decided_at ?? s.updated_at } : null, source: s.source,
+    info_request: s.info_request ?? null, response: s.response ?? null,
   };
 }
+
+/** v1.1.1: the latest submission is a closed request for more information the resident has not answered yet. */
+const openInfoRequest = (latest: VerificationSubmissionRow | null, account: ResidentAccountRow) =>
+  latest && latest.status === 'Rejected' && latest.info_request && !account.blocked ? latest : null;
 
 function citizenView(account: ResidentAccountRow, subs: VerificationSubmissionRow[], now: Date) {
   const latest = subs.at(-1) ?? null;
@@ -73,6 +78,8 @@ function citizenView(account: ResidentAccountRow, subs: VerificationSubmissionRo
     waiting_days: open ? Math.max(0, Math.floor((now.getTime() - Date.parse(latest.submitted_at)) / 86_400_000)) : null,
     rejection: closedRejection?.rejection ? { ...closedRejection.rejection, when: closedRejection.decided_at ?? closedRejection.updated_at } : null,
     current: latest ? submissionDto(latest) : null,
+    info_request: openInfoRequest(latest, account)?.info_request ?? null,
+    can_respond: openInfoRequest(latest, account) !== null && level !== 'Verified',
     attempts: subs.length,
     id_types: [...ID_TYPES],
   };
@@ -109,6 +116,53 @@ export async function submitVerification(req: FastifyRequest, body: { id_type: s
     await events.emit(tx, { type: 'verification.submitted', entity: 'verification_submission', entity_id: row.id, payload: { user_id: user.id, status, attempt: row.attempt, barangay: account.barangay } }, { actor_user_id: user.id, request_id: req.id });
     return citizenView(updated, [...subs, row], clock.now());
   });
+}
+
+/**
+ * v1.1.1: the resident answers a request for more information. A new attempt opens as `Resubmitted` with the
+ * message; the ID photo and selfie are the new uploads when given, else the ones from the asked submission.
+ */
+export async function respondToInfoRequest(req: FastifyRequest, body: { message: string; id_scan_file_id?: string | undefined; selfie_file_id?: string | undefined }) {
+  const { account: signedIn, user } = await requireCitizen(req);
+  const { store, clock, events } = req.server.deps;
+  return store.run(async (tx) => {
+    const account = await tx.repo(C.residentAccounts).require(signedIn.id);
+    if (account.blocked) throw new AppError(409, 'VERIFICATION_BLOCKED', 'This account was confirmed as a second account of a verified resident and cannot be verified');
+    if (accessLevelOf(account.status) === 'Verified') throw new AppError(409, 'ALREADY_VERIFIED', 'Your account is already verified');
+    const subs = await submissionsOf(tx, account.id);
+    const asked = openInfoRequest(subs.at(-1) ?? null, account);
+    if (!asked) throw new AppError(409, 'NO_INFO_REQUEST', 'Your barangay has not asked you for more information; submit your verification instead');
+    const now = clock.now().toISOString();
+    const row = await tx.repo(C.verificationSubmissions).insert({
+      account_id: account.id, user_id: user.id, barangay: account.barangay, barangay_id: account.barangay_id, attempt: subs.length + 1,
+      id_type: asked.id_type, id_scan_file_id: body.id_scan_file_id ?? asked.id_scan_file_id, selfie_file_id: body.selfie_file_id ?? asked.selfie_file_id,
+      terms_accepted_at: asked.terms_accepted_at, status: 'Resubmitted', submitted_at: now, checks: null, decided_at: null, decided_by_user_id: null,
+      decided_by_name: null, rejection: null, source: 'app', response: { message: body.message.trim(), at: now, to_submission_id: asked.id },
+    });
+    const to = { entity: 'verification_submission', entity_id: row.id };
+    if (body.id_scan_file_id) await attachFile(tx, body.id_scan_file_id, to, { purposes: ['id_scan'], ownerUserId: user.id, field: 'id_scan_file_id' });
+    if (body.selfie_file_id) await attachFile(tx, body.selfie_file_id, to, { purposes: ['selfie'], ownerUserId: user.id, field: 'selfie_file_id' });
+    const updated = await tx.repo(C.residentAccounts).update(account.id, { status: 'Resubmitted' });
+    await events.emit(tx, { type: 'verification.submitted', entity: 'verification_submission', entity_id: row.id, payload: { user_id: user.id, status: 'Resubmitted', attempt: row.attempt, barangay: account.barangay, responded: true } }, { actor_user_id: user.id, request_id: req.id });
+    return citizenView(updated, [...subs, row], clock.now());
+  });
+}
+
+/** v1.1.1: the resident's own ID photos and selfies across their submissions, each with a short-lived signed URL. */
+export async function citizenVerificationFiles(req: FastifyRequest) {
+  const { account } = await requireCitizen(req);
+  const { store } = req.server.deps;
+  const items = [];
+  for (const s of await submissionsOf(store, account.id)) {
+    for (const [kind, id] of [['id_scan', s.id_scan_file_id], ['selfie', s.selfie_file_id]] as const) {
+      if (!id) continue;
+      const file = await store.repo(C.files).get(id);
+      if (!file || file.deleted_at) continue;
+      await assertCanRead(req, file);
+      items.push({ submission_id: s.id, attempt: s.attempt, status: s.status, kind, file_id: file.id, mime: file.mime, size: file.size, ...signedFileUrl(req, file.id) });
+    }
+  }
+  return { items };
 }
 
 // ---- staff
@@ -175,7 +229,10 @@ export async function verificationDetail(req: FastifyRequest, id: string) {
 
 type Decision =
   | { decision: 'approve'; checks: VerifyChecks }
-  | { decision: 'reject'; reason: string; fixes: string; checks?: Partial<VerifyChecks> | undefined };
+  | { decision: 'reject'; reason: string; fixes: string; checks?: Partial<VerifyChecks> | undefined }
+  | { decision: 'request_info'; reason: string; message: string; checks?: Partial<VerifyChecks> | undefined };
+
+const DECISION_EVENT = { approve: 'verification.approved', reject: 'verification.rejected', request_info: 'verification.info_requested' } as const;
 
 export async function decideVerification(req: FastifyRequest, id: string, body: Decision) {
   const ctx = await requireStaff(req);
@@ -196,17 +253,27 @@ export async function decideVerification(req: FastifyRequest, id: string, body: 
       if (missing.length) throw new AppError(422, 'CHECKS_INCOMPLETE', 'Approve opens only when all six checks are ticked', { missing });
       updated = await tx.repo(C.verificationSubmissions).update(s.id, { status: 'Approved', checks: { ...body.checks }, rejection: null, ...by });
       accountStatus = STATUS.approved!;
-    } else {
+    } else if (body.decision === 'reject') {
       const checks = Object.fromEntries(VERIFY_CHECK_KEYS.map((k) => [k, body.checks?.[k] === true])) as VerifyChecks;
       updated = await tx.repo(C.verificationSubmissions).update(s.id, { status: 'Rejected', checks, rejection: { reason: body.reason.trim(), fixes: body.fixes.trim() }, ...by });
+      accountStatus = STATUS.rejected!;
+    } else {
+      // v1.1.1 "Request more info": closes this submission with the existing Rejected label (no new status label),
+      // marked as an info request; the resident answers (POST /citizen/verification/respond) or resubmits → Resubmitted.
+      const checks = Object.fromEntries(VERIFY_CHECK_KEYS.map((k) => [k, body.checks?.[k] === true])) as VerifyChecks;
+      const reason = body.reason.trim();
+      const message = body.message.trim();
+      updated = await tx.repo(C.verificationSubmissions).update(s.id, {
+        status: 'Rejected', checks, rejection: { reason, fixes: message }, info_request: { reason, message, requested_at: now, requested_by: ctx.actor.name }, ...by,
+      });
       accountStatus = STATUS.rejected!;
     }
     const fresh = await tx.repo(C.residentAccounts).update(account.id, { status: accountStatus });
     // Sprint 19: verification issues the Resident ID (number = resident no).
     if (body.decision === 'approve') await issueOnVerification(tx, fresh, now, req.server.config.RESIDENT_ID_YEARS);
     await events.emit(tx, {
-      type: body.decision === 'approve' ? 'verification.approved' : 'verification.rejected', entity: 'verification_submission', entity_id: s.id,
-      payload: { user_id: s.user_id, resident_no: account.resident_no, ...(updated.rejection ?? {}) },
+      type: DECISION_EVENT[body.decision], entity: 'verification_submission', entity_id: s.id,
+      payload: { user_id: s.user_id, resident_no: account.resident_no, ...(updated.rejection ?? {}), ...(updated.info_request ? { message: updated.info_request.message } : {}) },
     }, { actor_user_id: ctx.user.id, request_id: req.id });
     await appendAudit(tx, req, { action: `verification.${body.decision}`, entity: 'verification_submission', entity_id: s.id, before, after: { submission: submissionDto(updated), account_status: fresh.status } });
     const ind = await ensureIndividual(tx, fresh);

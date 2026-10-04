@@ -187,6 +187,20 @@ export class MockAuthProvider implements AuthProvider {
     });
   }
 
+  async pruneRefreshTokens(now: Date, spentBefore: Date): Promise<number> {
+    const nowIso = now.toISOString();
+    const cutoff = spentBefore.toISOString();
+    return this.store.run(async (tx) => {
+      const tokens = tx.repo(C.mockRefreshTokens);
+      let n = 0;
+      for (const t of await tokens.all()) {
+        const spentAt = t.used_at ?? t.revoked_at;
+        if (t.expires_at <= nowIso || (spentAt !== null && spentAt < cutoff)) { await tokens.delete(t.id); n++; }
+      }
+      return n;
+    });
+  }
+
   private async mint(tx: RepositoryFactory, identity: Identity, tokenVersion: number, sessionId: string): Promise<IssuedToken> {
     const nowMs = this.clock.now().getTime();
     const iat = Math.floor(nowMs / 1000);
@@ -237,6 +251,10 @@ export class NoAuthProvider implements AuthProvider {
   async refresh(): Promise<IssuedToken> {
     throw new AuthError('NOT_SUPPORTED', 'No auth provider configured');
   }
+  async pruneRefreshTokens(): Promise<number> {
+    return 0;
+  }
+
   async sessionOfRefreshToken(): Promise<null> {
     return null;
   }
