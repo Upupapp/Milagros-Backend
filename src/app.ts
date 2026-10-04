@@ -19,6 +19,7 @@ import { residentRoutes } from './modules/residents/routes.ts';
 import { householdRoutes } from './modules/residents/household-routes.ts';
 import { duplicateRoutes } from './modules/duplicates/routes.ts';
 import { masterFileRoutes } from './modules/masterfile/routes.ts';
+import { paymentDevRoutes, paymentRoutes, paymentWebhookRoutes } from './modules/payments/routes.ts';
 import { verificationRoutes } from './modules/verification/routes.ts';
 import { catalogRoutes } from './modules/catalog/routes.ts';
 import { seedCatalog } from './modules/catalog/service.ts';
@@ -115,7 +116,10 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
       await api.register(catalogRoutes);
       await api.register(requestRoutes);
       await api.register(staffRequestRoutes);
+      await api.register(paymentRoutes);
+      await api.register(paymentWebhookRoutes);
       if (devEnabled) await api.register(devRoutes);
+      if (devEnabled) await api.register(paymentDevRoutes);
     },
     { prefix: API_PREFIX },
   );

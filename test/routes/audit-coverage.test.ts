@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import type { FastifyInstance } from 'fastify';
 import { C } from '../../src/data/collections.ts';
+import { insertPayment } from '../../src/modules/payments/rows.ts';
 import { bearer, buildDemoApp, signIn } from '../helpers.ts';
 import { verifiedCitizen } from '../request-helpers.ts';
 
@@ -80,6 +81,17 @@ const CASES: Record<string, Case> = {
   'POST /staff/requests/{id}/requirements': async (c) => ({ method: 'POST', url: `/staff/requests/${await walkIn(c)}/requirements`, payload: { requirement: 'One (1) valid government-issued ID', received: true } }),
   'POST /staff/requests/{id}/fee': async (c) => ({ method: 'POST', url: `/staff/requests/${await walkIn(c, CEDULA)}/fee`, payload: { amount: 120 } }),
   'POST /staff/requests/{id}/payment': async (c) => ({ method: 'POST', url: `/staff/requests/${await walkIn(c, CERT)}/payment`, payload: { method: 'Onsite' } }),
+  'POST /staff/payments/{id}/mark-paid': async (c) => {
+    const r = await c.app.deps.store.repo(C.requests).require(await walkIn(c, CERT));
+    const p = await c.app.deps.store.run((tx) => insertPayment(tx, r, { ref: 'PAY-AUDIT-1', method: 'Onsite', provider: 'counter', status: 'pending' }, new Date().toISOString()));
+    return { method: 'POST', url: `/staff/payments/${p.id}/mark-paid` };
+  },
+  'POST /staff/payments/{id}/refund': async (c) => {
+    const id = await walkIn(c, { ...CERT, pay_now: 'Onsite' });
+    const p = await c.app.deps.store.repo(C.payments).findOne({ request_id: id });
+    return { method: 'POST', url: `/staff/payments/${p!.id}/refund`, payload: { reason: 'Audit coverage refund' } };
+  },
+  'POST /staff/reconciliation': async () => ({ method: 'POST', url: '/staff/reconciliation', payload: { date: '2020-01-01' } }),
   'POST /staff/requests/{id}/claim': async (c) => ({ method: 'POST', url: `/staff/requests/${await walkIn(c)}/claim`, payload: {} }),
   'POST /staff/duplicates/{id}/resolve': async (c) => ({ method: 'POST', url: `/staff/duplicates/${await pair(c, false)}/resolve`, payload: { decision: 'different' } }),
   'POST /staff/duplicates/{id}/reopen': async (c) => ({ method: 'POST', url: `/staff/duplicates/${await pair(c, true)}/reopen`, payload: { reason: 'Audit coverage reopen of a pair.' } }),

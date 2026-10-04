@@ -12,9 +12,10 @@ import type { ServiceDefinition } from '../catalog/portal/service-def.ts';
 import { KIND_SUBS, definitionAt, optionalAt } from '../catalog/service.ts';
 import { hasCapability } from '../identity/access-level.ts';
 import { findResident } from '../residents/service.ts';
+import { recordCounterPayment } from '../payments/service.ts';
 import { isOpenRequest, toMobileRequest } from './dto.ts';
 import { nextSteps, stageOf, type Step } from './portal/workflow.ts';
-import { checkFiling, createRequest, isAssessedFee, liveServiceFor, receiptFor, type AttachmentInput } from './service.ts';
+import { checkFiling, createRequest, isAssessedFee, liveServiceFor, type AttachmentInput } from './service.ts';
 
 export type Kind = 'dokyu' | 'tulong';
 /** Where documents wait for pickup (Dokyu) and approved aid waits for payout (Tulong). */
@@ -294,7 +295,7 @@ export async function assessFee(req: FastifyRequest, id: string, amount: number)
 /** Records a payment taken at the counter (mock: no money moves). Issues the receipt with a PAY reference. */
 export async function recordPayment(req: FastifyRequest, id: string, method: string) {
   const ctx = await requireStaff(req);
-  const { store, clock, refs } = req.server.deps;
+  const { store, clock } = req.server.deps;
   return store.run(async (tx) => {
     const r = await requestForStaff(tx, ctx.person, id);
     assertWork(ctx.person, r, 'Process');
@@ -304,13 +305,10 @@ export async function recordPayment(req: FastifyRequest, id: string, method: str
     if (needsFee(r)) throw new AppError(409, 'FEE_NOT_SET', 'Set the fee first');
     const def = await definitionAt(tx, r.service_key, r.service_version);
     if (!def.payment.methods.includes(method as 'Onsite')) throw new AppError(400, 'PAYMENT_METHOD_INVALID', `Choose one of: ${def.payment.methods.join(', ')}`, { methods: def.payment.methods });
-    const at = clock.now().toISOString();
-    const ref = await refs.next('PAY');
-    const updated = await tx.repo(C.requests).update(r.id, {
-      payment_method: method, receipt: receiptFor(r, method, ref, at), status_history: noted(r, actorName(ctx), ctx.user.id, `Payment ${ref} recorded (${method}).`, at),
-    }, r.version);
-    await appendAudit(tx, req, { action: 'request.payment', entity: 'request', entity_id: r.id, before: { receipt: null }, after: { reference: ref, method } });
-    return staffDetailDto(tx, ctx, updated, clock.now());
+    // Sprint 17: goes through the payments ledger (settles the pending counter payment or records a paid one).
+    const payment = await recordCounterPayment(tx, req.server.deps, ctx, r, method);
+    await appendAudit(tx, req, { action: 'request.payment', entity: 'request', entity_id: r.id, before: { receipt: null }, after: { reference: payment.ref, method, payment_id: payment.id } });
+    return staffDetailDto(tx, ctx, await tx.repo(C.requests).require(r.id), clock.now());
   });
 }
 
@@ -362,7 +360,7 @@ export async function fileWalkIn(req: FastifyRequest, body: WalkInInput) {
     if (pay && !def.payment.methods.includes(pay)) throw new AppError(400, 'PAYMENT_METHOD_INVALID', `Choose one of: ${def.payment.methods.join(', ')}`, { methods: def.payment.methods });
     const row = await createRequest(tx, refs, {
       svc, def, account, answers, client_uuid: null, purpose: (body.purpose ?? '').trim(), citizen_remarks: null,
-      attachments: body.attachments ?? [], attachOwner: ctx.user.id, method: pay, payNow: !requiresPayment || pay !== null,
+      attachments: body.attachments ?? [], attachOwner: ctx.user.id, method: pay, payNow: !requiresPayment || pay !== null, payProvider: 'counter',
       source: 'Barangay Encoder', encodedBy: ctx.user.id, received: body.received ?? [],
       history: { actor: actorName(ctx), remarks: body.remarks?.trim() || 'Filed at the counter for a walk-in resident.', by_user_id: ctx.user.id }, at: now.toISOString(),
     });

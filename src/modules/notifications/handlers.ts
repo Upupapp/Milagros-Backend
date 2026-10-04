@@ -5,6 +5,7 @@ import { C } from '../../data/collections.ts';
 import { accessLevelOf } from '../identity/access-level.ts';
 import { matchAccount, scanAll } from '../duplicates/matcher.ts';
 import { rememberRequestFiles } from '../masterfile/service.ts';
+import { expireStale } from '../payments/service.ts';
 
 /** Domain event → notification wiring, plus recurring jobs. Later sprints add their handlers here. */
 export function registerDomainHandlers(deps: Deps, config: Config): void {
@@ -152,4 +153,28 @@ export function registerDomainHandlers(deps: Deps, config: Config): void {
     await cleanupOrphans(deps, config.FILES_ORPHAN_HOURS);
   });
   jobs.every('files.cleanup', 3600_000);
+
+  // ---- Payments (Sprint 17)
+  events.on('payment.paid', 'notify-payment-paid', async (e) => {
+    const userId = e.payload['user_id'];
+    if (typeof userId !== 'string') return;
+    await store.run((tx) => notifier.notify(tx, {
+      user_id: userId, category: 'requests', kind: 'payment.paid', level: 'success', event_id: e.id, title: 'Payment received',
+      body: `We received ${String(e.payload['amount'])} (${String(e.payload['method'])}) for ${String(e.payload['request_ref'])}. Receipt ${String(e.payload['ref'])}.`,
+      deep_link: `milagros://requests/${String(e.payload['request_ref'])}`, data: { payment_ref: String(e.payload['ref']) },
+    }));
+  });
+  events.on('payment.refunded', 'notify-payment-refunded', async (e) => {
+    const userId = e.payload['user_id'];
+    if (typeof userId !== 'string') return;
+    await store.run((tx) => notifier.notify(tx, {
+      user_id: userId, category: 'requests', kind: 'payment.refunded', level: 'info', event_id: e.id, title: 'Payment refunded',
+      body: `${String(e.payload['amount'])} of payment ${String(e.payload['ref'])} for ${String(e.payload['request_ref'])} was refunded.`,
+      deep_link: `milagros://requests/${String(e.payload['request_ref'])}`, data: { payment_ref: String(e.payload['ref']) },
+    }));
+  });
+  jobs.register('payments.expire', async () => {
+    await expireStale(deps);
+  });
+  jobs.every('payments.expire', 5 * 60_000);
 }

@@ -445,6 +445,51 @@ export interface MasterFileRow extends Row {
   uploaded_at: string;
 }
 
+// ---- Payments (Sprint 17). Integer centavos; the mock provider stands in for GCash/Maya.
+
+export type PaymentStatus = 'pending' | 'paid' | 'failed' | 'expired' | 'refunded';
+export interface PaymentRow extends Row {
+  ref: string;
+  request_id: string;
+  request_ref: string;
+  user_id: string | null;
+  account_id: string;
+  barangay: string;
+  barangay_id: string;
+  item: string;
+  amount_centavos: number;
+  currency: 'PHP';
+  method: 'GCash' | 'Maya' | 'Onsite';
+  /** 'mock' (simulated gateway), 'counter' (cash taken by staff), 'instant' (settled at filing, as the app does today). */
+  provider: string;
+  provider_ref: string | null;
+  checkout_url: string | null;
+  expires_at: string | null;
+  status: PaymentStatus;
+  paid_at: string | null;
+  recorded_by_user_id: string | null;
+  refunded_centavos: number;
+  refunds: { refund_ref: string; amount_centavos: number; reason: string; by: string; at: string }[];
+  reconciliation_id: string | null;
+  events: { type: string; at: string; provider_event_id: string | null }[];
+}
+export interface PaymentWebhookEventRow extends Row { provider: string; event_id: string; type: string; provider_ref: string; outcome: string }
+export interface ReconciliationRow extends Row {
+  date: string;
+  by_user_id: string;
+  by: string;
+  totals: { method: string; count: number; amount_centavos: number }[];
+  matched: number;
+  /** In our books but not the provider's, or the reverse, or amounts that differ. */
+  discrepancies: { provider_ref: string | null; payment_ref: string | null; kind: 'missing_at_provider' | 'missing_here' | 'amount_mismatch'; ours: number | null; theirs: number | null }[];
+}
+
+export const PaymentCollections = {
+  payments: defineCollection<PaymentRow>('payments', [['ref'], ['provider_ref']]),
+  paymentWebhookEvents: defineCollection<PaymentWebhookEventRow>('payment_webhook_events', [['provider', 'event_id']]),
+  reconciliations: defineCollection<ReconciliationRow>('reconciliations', [['date']]),
+} as const;
+
 export const ResidentCollections = {
   individuals: defineCollection<IndividualRow>('individuals', [['account_id']]),
   emergencyContacts: defineCollection<EmergencyContactRow>('emergency_contacts', [['account_id']]),
@@ -646,6 +691,7 @@ export const C = {
   ...FileCollections,
   ...EventCollections,
   ...ResidentCollections,
+  ...PaymentCollections,
   ...VerificationCollections,
   ...CatalogCollections,
   ...RequestCollections,

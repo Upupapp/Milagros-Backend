@@ -32,6 +32,12 @@ export const ConfigSchema = z.object({
   /** With the demo users: also seed the mobile app's demo requests for Perlita (decision 8). */
   /** Output PDFs carry a SAMPLE watermark until the LGU approves its seal and signatory (Paul / LGU decision). */
   OUTPUT_SEAL_APPROVED: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
+  /** Payments (Sprint 17): true settles GCash/Maya/Onsite at filing, as the app does today; false = checkout + webhook, counter payment by staff. */
+  PAYMENT_CONFIRM_ON_SUBMIT: z.enum(['true', 'false']).default('true').transform((v) => v === 'true'),
+  /** Minutes a GCash/Maya checkout stays open. */
+  PAYMENT_CHECKOUT_MINUTES: z.coerce.number().int().min(5).max(1440).default(30),
+  /** Signing secret of the mock gateway's webhooks (generated and kept in DATA_DIR when unset). */
+  PAYMENTS_WEBHOOK_SECRET: z.string().min(32).optional(),
   SEED_DEMO_REQUESTS: z.enum(['true', 'false']).default('true').transform((v) => v === 'true'),
   AUTH_TOKEN_TTL_S: z.coerce.number().int().min(60).max(30 * 86400).default(12 * 3600),
   /** `local` = files on disk under UPLOADS_DIR. `memory` = in-process (tests). Object storage comes later (infra phase). */

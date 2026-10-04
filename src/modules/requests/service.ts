@@ -15,6 +15,7 @@ import type { ReferenceSequences } from '../reference/sequences.ts';
 import { validateAnswers } from './form.ts';
 import { parseFee } from '../catalog/seed.ts';
 import { canonicalServiceKey } from '../catalog/keys.ts';
+import { insertPayment } from '../payments/rows.ts';
 
 setHasRequests(async (tx, key) => (await tx.repo(C.requests).count({ service_key: key })) > 0);
 
@@ -115,6 +116,8 @@ export interface NewRequest {
   method: string | null;
   /** True: settle the payment now (mock payment, as in the app); false: record it later at the counter. */
   payNow: boolean;
+  /** Payment row provider when settled at filing: 'instant' (app mock payment) or 'counter' (cash at a walk-in). */
+  payProvider?: 'instant' | 'counter';
   source: RequestRow['source'];
   encodedBy: string | null;
   history: { actor: string; remarks: string; by_user_id: string };
@@ -144,9 +147,17 @@ export async function createRequest(tx: RepositoryFactory, refs: Pick<ReferenceS
     if (!def.requirements.includes(label)) throw new AppError(400, 'UNKNOWN_REQUIREMENT', `"${label}" is not a requirement of ${def.name}`, { field: 'received' });
   }
   // Every Dokyu request settled now gets a receipt, free or paid (mock payment: settled at once, as in the app).
-  const settle = def.kind === 'dokyu' && n.payNow && (!requiresPayment || n.method !== null);
-  const receipt = settle ? receiptFor(base, n.method, await refs.next('PAY'), at) : null;
-  return tx.repo(C.requests).update(row.id, { attachments, receipt, received_requirements: def.requirements.filter((r) => received.includes(r)) });
+  const settle = def.kind === 'dokyu' && (!requiresPayment || (n.payNow && n.method !== null));
+  const payRef = settle ? await refs.next('PAY') : null;
+  const receipt = payRef ? receiptFor(base, n.method, payRef, at) : null;
+  const saved = await tx.repo(C.requests).update(row.id, { attachments, receipt, received_requirements: def.requirements.filter((r) => received.includes(r)) });
+  // Sprint 17: paid requests carry a payment row (the receipt's reference); an Onsite fee not yet paid waits as a pending counter payment.
+  if (requiresPayment && payRef && n.method) {
+    await insertPayment(tx, saved, { ref: payRef, method: n.method as 'Onsite', provider: n.payProvider ?? 'instant', status: 'paid', paid_at: at, recorded_by_user_id: n.encodedBy }, at);
+  } else if (requiresPayment && !payRef && n.method === 'Onsite' && !isAssessedFee(saved.fee)) {
+    await insertPayment(tx, saved, { ref: await refs.next('PAY'), method: 'Onsite', provider: 'counter', status: 'pending' }, at);
+  }
+  return saved;
 }
 
 export async function submitRequest(req: FastifyRequest, body: SubmitInput): Promise<{ replay: boolean; request: ReturnType<typeof toMobileRequest> }> {
@@ -171,7 +182,7 @@ export async function submitRequest(req: FastifyRequest, body: SubmitInput): Pro
     }
     const row = await createRequest(tx, refs, {
       svc, def, account, answers, client_uuid: body.client_uuid, purpose: (body.purpose ?? '').trim(), citizen_remarks: body.citizen_remarks?.trim() || null,
-      attachments: body.attachments ?? [], attachOwner: user.id, method, payNow: !(requiresPayment && isAssessedFee(def.fee)), source: 'Mobile App', encodedBy: null,
+      attachments: body.attachments ?? [], attachOwner: user.id, method, payNow: req.server.config.PAYMENT_CONFIRM_ON_SUBMIT && !(requiresPayment && isAssessedFee(def.fee)), source: 'Mobile App', encodedBy: null,
       history: { actor: 'Citizen', remarks: 'Request submitted via mobile app.', by_user_id: user.id }, at: now.toISOString(),
     });
     await events.emit(tx, { type: 'request.submitted', entity: 'request', entity_id: row.id, payload: { user_id: user.id, reference: row.reference_no, type_name: def.name, kind: def.kind } }, { actor_user_id: user.id, request_id: req.id });

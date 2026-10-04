@@ -17,6 +17,8 @@ import type { JobQueue } from './ports/jobs.ts';
 import type { NotificationChannel } from './ports/notify.ts';
 import { randomIdGen, type IdGen } from './ports/idgen.ts';
 import type { DataStore } from './ports/repository.ts';
+import type { PaymentProvider } from './ports/payments.ts';
+import { MockPaymentProvider } from './adapters/payments/mock.ts';
 
 /** Everything routes depend on, as ports. Real adapters (Postgres, Firebase, …) are swapped in here later. */
 export interface Deps {
@@ -35,9 +37,11 @@ export interface Deps {
   background: Background;
   /** Output documents (local pdf-lib now; the LGU's real templates later). */
   outputs: OutputRenderer;
+  /** Payment gateway (simulated GCash/Maya now; a real gateway adapter later). */
+  payments: PaymentProvider;
 }
 
-export type DepOverrides = Partial<Pick<Deps, 'clock' | 'ids' | 'store' | 'auth' | 'storage' | 'channel' | 'outputs'>>;
+export type DepOverrides = Partial<Pick<Deps, 'clock' | 'ids' | 'store' | 'auth' | 'storage' | 'channel' | 'outputs' | 'payments'>>;
 
 export interface DepHooks {
   onOtp?: (phone: string, code: string) => void;
@@ -57,8 +61,9 @@ export function createDeps(config: Config, overrides: DepOverrides = {}, hooks: 
   const channel = overrides.channel ?? new MockChannel();
   const notifier = new Notifier(store, jobs, channel, clock);
   const background = new Background(events, jobs, clock, hooks.log);
+  const payments = overrides.payments ?? new MockPaymentProvider(localSecret(config, config.PAYMENTS_WEBHOOK_SECRET, '.payments-secret'), '/api/v1');
   return {
-    deps: { clock, ids, store, refs: new ReferenceSequences(store, clock, referenceFormats(config)), auth, storage, secrets, jobs, events, channel, notifier, background, outputs: overrides.outputs ?? pdfLibRenderer },
+    deps: { clock, ids, store, refs: new ReferenceSequences(store, clock, referenceFormats(config)), auth, storage, secrets, jobs, events, channel, notifier, background, outputs: overrides.outputs ?? pdfLibRenderer, payments },
     owned: { store: !overrides.store },
   };
 }

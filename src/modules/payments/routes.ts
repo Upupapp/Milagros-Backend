@@ -1,0 +1,143 @@
+import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
+import { z } from 'zod';
+import { C } from '../../data/collections.ts';
+import { AppError, errorResponses } from '../../lib/errors.ts';
+import { MockPaymentProvider } from '../../adapters/payments/mock.ts';
+import { staffGuard } from '../access/service.ts';
+import { createIntent, handleWebhook, markPaid, myPayments, myReceipt, reconcile, reconciliationPreview, refund, staffPayment, staffPayments } from './service.ts';
+
+const bearer = [{ bearerAuth: [] }];
+const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const Payment = z.object({
+  id: z.string(), ref: z.string(), request_id: z.string(), request_reference: z.string(), method: z.enum(['GCash', 'Maya', 'Onsite']), provider: z.string(),
+  amount_centavos: z.number().int(), amount: z.string(), currency: z.literal('PHP'), status: z.enum(['pending', 'paid', 'failed', 'expired', 'refunded']),
+  checkout_url: z.string().nullable(), expires_at: z.string().nullable(), paid_at: z.string().nullable(), refunded_centavos: z.number().int(), created_at: z.string(),
+}).meta({ id: 'Payment', description: 'A payment for a request. Amounts are integer centavos; `amount` is the display label.' });
+const StaffPayment = Payment.extend({
+  barangay: z.string(), item: z.string(), provider_ref: z.string().nullable(), recorded_by_user_id: z.string().nullable(),
+  refunds: z.array(z.object({ refund_ref: z.string(), amount_centavos: z.number().int(), reason: z.string(), by: z.string(), at: z.string() })),
+  reconciliation_id: z.string().nullable(), events: z.array(z.object({ type: z.string(), at: z.string(), provider_event_id: z.string().nullable() })), version: z.number().int(),
+}).meta({ id: 'StaffPayment' });
+const Receipt = z.object({
+  type: z.enum(['free', 'gcash', 'maya', 'onsite']), amount: z.string(), referenceNumber: z.string(), dateTime: z.string(), residentName: z.string(),
+  serviceName: z.string(), requestReferenceNumber: z.string(), status: z.enum(['paid', 'refunded']), refundedCentavos: z.number().int(),
+}).meta({ id: 'PaymentReceipt', description: 'The mobile Receipt JSON (camelCase, as Receipt.fromJson reads it) plus refund state.' });
+const Reconciliation = z.object({
+  date: z.string(), totals: z.array(z.object({ method: z.string(), count: z.number().int(), amount_centavos: z.number().int() })), matched: z.number().int(),
+  discrepancies: z.array(z.object({ provider_ref: z.string().nullable(), payment_ref: z.string().nullable(), kind: z.enum(['missing_at_provider', 'missing_here', 'amount_mismatch']), ours: z.number().int().nullable(), theirs: z.number().int().nullable() })),
+  reconciled: z.object({ id: z.string(), by: z.string(), at: z.string(), matched: z.number().int(), discrepancies: z.number().int() }).nullable(),
+}).meta({ id: 'Reconciliation' });
+
+export const paymentRoutes: FastifyPluginAsyncZod = async (app) => {
+  app.post('/citizen/payments/:requestId/intent', {
+    schema: {
+      tags: ['payments'], operationId: 'createPaymentIntent', summary: 'Start (or resume) an online checkout for my request',
+      description: 'Returns a `checkout_url` to open. The gateway confirms by webhook; the request gets its receipt then. Repeating the call while the checkout is valid returns the same payment (200, `replay: true`).',
+      security: bearer, params: z.object({ requestId: z.string().min(1) }), body: z.object({ method: z.enum(['GCash', 'Maya']) }),
+      response: { 200: z.object({ replay: z.boolean(), payment: Payment }), 201: z.object({ replay: z.boolean(), payment: Payment }), ...errorResponses(400, 401, 403, 404, 409) },
+    },
+  }, async (req, reply) => {
+    const out = await createIntent(req, req.params.requestId, req.body.method);
+    return reply.code(out.replay ? 200 : 201).send(out);
+  });
+
+  app.get('/citizen/payments', {
+    schema: { tags: ['payments'], operationId: 'listMyPayments', summary: 'My payments, newest first', security: bearer, response: { 200: z.object({ items: z.array(Payment) }), ...errorResponses(401, 403) } },
+  }, async (req) => myPayments(req));
+
+  app.get('/citizen/receipts/:id', {
+    schema: {
+      tags: ['payments'], operationId: 'getMyReceipt', summary: 'Receipt for one of my paid payments (payment id or PAY reference)',
+      security: bearer, params: z.object({ id: z.string().min(1) }), response: { 200: Receipt, ...errorResponses(401, 403, 404, 409) },
+    },
+  }, async (req) => myReceipt(req, req.params.id));
+
+  app.get('/staff/payments', {
+    preHandler: staffGuard({ tab: 'payments', sub: 'Transactions' }),
+    schema: {
+      tags: ['payments'], operationId: 'listPayments', summary: 'Payments in my barangays (Payments → Transactions)', security: bearer,
+      querystring: z.object({ status: z.enum(['pending', 'paid', 'failed', 'expired', 'refunded']).optional(), method: z.enum(['GCash', 'Maya', 'Onsite']).optional(), date: Day.optional(), request: z.string().optional() }),
+      response: { 200: z.object({ items: z.array(StaffPayment) }), ...errorResponses(401, 403) },
+    },
+  }, async (req) => staffPayments(req, req.query));
+
+  app.get('/staff/payments/:id', {
+    preHandler: staffGuard({ tab: 'payments', sub: 'Transactions' }),
+    schema: { tags: ['payments'], operationId: 'getPayment', summary: 'One payment (id or PAY reference)', security: bearer, params: z.object({ id: z.string().min(1) }), response: { 200: StaffPayment, ...errorResponses(401, 403, 404) } },
+  }, async (req) => staffPayment(req, req.params.id));
+
+  app.post('/staff/payments/:id/mark-paid', {
+    schema: {
+      tags: ['payments'], operationId: 'markPaymentPaid', summary: 'Mark an Onsite payment as paid (cash at the counter)',
+      description: 'Needs Process on the request\'s item, or Reconcile on payments. Online payments are confirmed by the gateway only.',
+      security: bearer, params: z.object({ id: z.string().min(1) }), response: { 200: StaffPayment, ...errorResponses(401, 403, 404, 409) },
+    },
+  }, async (req) => markPaid(req, req.params.id));
+
+  app.post('/staff/payments/:id/refund', {
+    schema: {
+      tags: ['payments'], operationId: 'refundPayment', summary: 'Refund all or part of a payment (Refund on payments)',
+      description: 'Omit `amount_centavos` for a full refund. A full refund before release takes the request\'s receipt back (it needs paying again).',
+      security: bearer, params: z.object({ id: z.string().min(1) }),
+      body: z.object({ reason: z.string().trim().min(5).max(500), amount_centavos: z.number().int().positive().optional() }),
+      response: { 200: StaffPayment, ...errorResponses(400, 401, 403, 404, 409) },
+    },
+  }, async (req) => refund(req, req.params.id, req.body));
+
+  app.get('/staff/reconciliation', {
+    schema: {
+      tags: ['payments'], operationId: 'getReconciliation', summary: 'Compare a day\'s payments with the gateway settlement report (Manila day)',
+      security: bearer, querystring: z.object({ date: Day.optional() }), response: { 200: Reconciliation, ...errorResponses(401, 403) },
+    },
+  }, async (req) => reconciliationPreview(req, req.query.date));
+
+  app.post('/staff/reconciliation', {
+    schema: {
+      tags: ['payments'], operationId: 'reconcileDay', summary: 'Close a past day\'s reconciliation (Reconcile on payments; once per day)',
+      security: bearer, body: z.object({ date: Day }), response: { 200: Reconciliation, ...errorResponses(400, 401, 403, 409) },
+    },
+  }, async (req) => reconcile(req, req.body.date));
+};
+
+/** Gateway webhooks: the signature is over the exact bytes, so this plugin keeps the JSON body as a raw string. */
+export const paymentWebhookRoutes: FastifyPluginAsyncZod = async (app) => {
+  app.addContentTypeParser('application/json', { parseAs: 'string' }, (_req, body, done) => done(null, body));
+  app.post('/webhooks/payments/:provider', {
+    schema: {
+      tags: ['payments'], operationId: 'paymentWebhook', summary: 'Payment gateway webhook (signed; a repeated event is a no-op)',
+      description: 'Mock provider: header `x-mock-signature: t=<unix>,v1=<hex HMAC-SHA256 of "t.body">`, 5-minute window.',
+      params: z.object({ provider: z.string().min(1) }),
+      response: { 200: z.object({ received: z.boolean(), duplicate: z.boolean(), outcome: z.string() }), ...errorResponses(400, 401, 404) },
+    },
+  }, async (req) => handleWebhook(req.server.deps, req.params.provider, typeof req.body === 'string' ? req.body : JSON.stringify(req.body ?? {}), req.headers));
+};
+
+/** Dev only: the mock gateway's checkout page and a button-press equivalent that sends a signed webhook. */
+export const paymentDevRoutes: FastifyPluginAsyncZod = async (app) => {
+  app.get('/dev/payments/checkout/:providerRef', {
+    schema: {
+      tags: ['dev'], operationId: 'devMockCheckout', summary: 'Mock gateway checkout page (dev)', params: z.object({ providerRef: z.string().min(1) }),
+      response: { 200: z.object({ provider_ref: z.string(), payment_ref: z.string(), amount: z.string(), status: z.string(), simulate: z.string() }), ...errorResponses(404) },
+    },
+  }, async (req) => {
+    const p = await req.server.deps.store.repo(C.payments).findOne({ provider_ref: req.params.providerRef });
+    if (!p) throw new AppError(404, 'NOT_FOUND', 'No such checkout');
+    return { provider_ref: req.params.providerRef, payment_ref: p.ref, amount: `₱${(p.amount_centavos / 100).toFixed(2)}`, status: p.status, simulate: `POST /api/v1/dev/payments/${p.id}/simulate {"outcome":"paid"|"failed"}` };
+  });
+
+  app.post('/dev/payments/:id/simulate', {
+    schema: {
+      tags: ['dev'], operationId: 'devSimulatePayment', summary: 'Simulate the gateway outcome for a pending checkout (sends a signed webhook)',
+      params: z.object({ id: z.string().min(1) }), body: z.object({ outcome: z.enum(['paid', 'failed']), amount_centavos: z.number().int().positive().optional() }),
+      response: { 200: z.object({ received: z.boolean(), duplicate: z.boolean(), outcome: z.string() }), ...errorResponses(400, 404, 409) },
+    },
+  }, async (req) => {
+    const { deps } = req.server;
+    const repo = deps.store.repo(C.payments);
+    const p = (await repo.get(req.params.id)) ?? (await repo.findOne({ ref: req.params.id }));
+    if (!p || !p.provider_ref) throw new AppError(404, 'NOT_FOUND', 'No online payment with that id');
+    if (!(deps.payments instanceof MockPaymentProvider)) throw new AppError(409, 'NOT_MOCK', 'Only the mock gateway can be simulated');
+    const { body, headers } = deps.payments.signedEvent(p.provider_ref, req.body.outcome, req.body.amount_centavos ?? p.amount_centavos, deps.clock.now());
+    return handleWebhook(deps, deps.payments.name, body, headers);
+  });
+};
