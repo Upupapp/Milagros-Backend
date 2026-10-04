@@ -4,7 +4,7 @@ import type { FastifyRequest } from 'fastify';
 import { C, type BroadcastRow, type DeliveryLogRow, type NotificationCategory, type NotificationRow, type NotificationTemplateRow, type PrefChannel } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
 import type { Deps } from '../../container.ts';
-import type { FindQuery, NewRow, RepositoryFactory } from '../../ports/repository.ts';
+import type { FindQuery, NewRow, Repository, RepositoryFactory } from '../../ports/repository.ts';
 import { requireUser } from '../../plugins/auth.ts';
 import { inScope } from '../access/engine.ts';
 import { assertAudienceInScope, assertCan, assertSub, requireStaff, scopeIn, type StaffContext } from '../access/service.ts';
@@ -263,14 +263,42 @@ export async function recordFailedBroadcastChunk(deps: Deps, id: string, userIds
 }
 
 // ---------------------------------------------------------------- delivery log
-export async function deliveryLog(req: FastifyRequest, q: { broadcast_id?: string | undefined; status?: string | undefined; limit?: number | undefined }) {
+/** v1.1.6: delivery log cursor `<created_at>|<id>` of the last row returned (newest first). */
+const encodeLogCursor = (l: DeliveryLogRow) => Buffer.from(`${l.created_at}|${l.id}`, 'utf8').toString('base64url');
+function decodeLogCursor(cursor: string): { at: string; id: string } {
+  const raw = Buffer.from(cursor, 'base64url').toString('utf8');
+  const i = raw.lastIndexOf('|');
+  if (i < 1 || i === raw.length - 1) throw new AppError(400, 'INVALID_CURSOR', 'Unknown cursor', { field: 'cursor' });
+  return { at: raw.slice(0, i), id: raw.slice(i + 1) };
+}
+/**
+ * Newest first by (created_at, id), `limit` rows after `cursor` (keyset: rows added meanwhile never shift a page).
+ * Reads at most limit + 1 rows past the cursor's timestamp, more only when many rows share that exact timestamp.
+ */
+async function deliveryLogPage(logs: Repository<DeliveryLogRow>, query: FindQuery<DeliveryLogRow>, limit: number, cursor: string | undefined) {
+  if (!cursor) {
+    const rows = await logs.find({ ...query, order: 'desc', limit: limit + 1 });
+    return { rows: rows.slice(0, limit), next_cursor: rows.length > limit ? encodeLogCursor(rows[limit - 1]!) : null };
+  }
+  const after = decodeLogCursor(cursor);
+  // created_at <= after.at (ISO timestamps are fixed width, so "< at + \u0000" is "<= at"), then drop the ties already sent.
+  for (let fetch = limit + 1 + 20; ; fetch *= 2) {
+    const raw = await logs.find({ ...query, range: { field: 'created_at', lt: `${after.at}\u0000` }, order: 'desc', limit: fetch });
+    const rows = raw.filter((l) => l.created_at < after.at || l.id < after.id);
+    if (rows.length > limit || raw.length < fetch) {
+      return { rows: rows.slice(0, limit), next_cursor: rows.length > limit ? encodeLogCursor(rows[limit - 1]!) : null };
+    }
+  }
+}
+export async function deliveryLog(req: FastifyRequest, q: { broadcast_id?: string | undefined; status?: string | undefined; limit?: number | undefined; cursor?: string | undefined }) {
   const ctx = await requireStaff(req);
   assertSub(ctx.person, TAB, 'Delivery log');
   const { store } = req.server.deps;
   // Scope: residents' rows by their barangay; rows with no barangay only for LGU-wide staff (same rule as before, now indexed).
   const query: FindQuery<DeliveryLogRow> = { where: { broadcast_id: q.broadcast_id, status: q.status as DeliveryLogRow['status'] | undefined }, in: scopeIn<DeliveryLogRow>(ctx.person, TAB) };
   const summary = { ...EMPTY_STATS(), ...(await store.repo(C.deliveryLog).countBy('status', query)) };
-  const rows = await store.repo(C.deliveryLog).find({ ...query, order: 'desc', limit: q.limit ?? 100 });
+  // v1.1.6: cursor paging; without a cursor the first page is what it always was (newest 100, or `limit`).
+  const { rows, next_cursor } = await deliveryLogPage(store.repo(C.deliveryLog), query, q.limit ?? 100, q.cursor);
   const notes = new Map<string, NotificationRow>();
   for (const id of new Set(rows.map((l) => l.notification_id).filter((x): x is string => !!x))) {
     const n = await store.repo(C.notifications).get(id);
@@ -278,6 +306,7 @@ export async function deliveryLog(req: FastifyRequest, q: { broadcast_id?: strin
   }
   return {
     summary,
+    next_cursor,
     items: rows.map((l) => {
       const n = l.notification_id ? notes.get(l.notification_id) : undefined;
       return { id: l.id, at: l.created_at, status: l.status, transport: l.transport, provider: l.provider, error: l.error, kind: n?.kind ?? null, title: n?.title ?? null, barangay: l.barangay ?? null, broadcast_id: l.broadcast_id ?? n?.data['broadcast_id'] ?? null };

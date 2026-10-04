@@ -77,8 +77,12 @@ export const notificationRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get('/staff/delivery-log', {
     schema: {
       tags, operationId: 'getDeliveryLog', summary: 'What was sent, to which barangay, and how it went (mock channel)', security: bearer,
-      querystring: z.object({ broadcast_id: z.string().optional(), status: z.enum(['sent', 'failed', 'no_device', 'muted', 'paused']).optional(), limit: z.coerce.number().int().min(1).max(500).optional() }),
-      response: { 200: z.object({ summary: Stats, items: z.array(z.record(z.string(), z.unknown())) }), ...errorResponses(400, 401, 403) },
+      description: 'Newest first. v1.1.6: cursor paging: pass `next_cursor` back as `cursor` for the next `limit` rows (default 100, max 500, unchanged); `next_cursor` is null on the last page. `summary` counts every matching row, not just the page.',
+      querystring: z.object({
+        broadcast_id: z.string().optional(), status: z.enum(['sent', 'failed', 'no_device', 'muted', 'paused']).optional(), limit: z.coerce.number().int().min(1).max(500).optional(),
+        cursor: z.string().max(400).optional().meta({ description: 'v1.1.6: `next_cursor` from the previous page' }),
+      }),
+      response: { 200: z.object({ summary: Stats, next_cursor: z.string().nullable().meta({ description: 'v1.1.6: null on the last page' }), items: z.array(z.record(z.string(), z.unknown())) }), ...errorResponses(400, 401, 403) },
     },
   }, async (req) => deliveryLog(req, req.query));
 };

@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { after, before, describe, it } from 'node:test';
 import type { FastifyInstance } from 'fastify';
 import { C } from '../../src/data/collections.ts';
+import { ManualClock } from '../../src/ports/clock.ts';
 import { ROLES } from '../../src/modules/access/portal/roles.ts';
 import { assertCashierFor, CASHIER_ROLE_KEYS, isCashier } from '../../src/modules/payments/cashier.ts';
 import { SERVER_DEMO_STAFF } from '../../src/seed/demo-staff.ts';
@@ -162,6 +163,50 @@ describe('v1.1.6', () => {
       const denied = await call('GET', '/staff/roles/treasurer', tawad1);
       assert.equal(denied.statusCode, 403);
       assert.equal((await call('GET', '/staff/roles', tawad1)).statusCode, 403, 'same as the list');
+    });
+  });
+  describe('4. delivery log cursor paging', () => {
+    it('limit + cursor walk every row once, newest first, ties on the same timestamp included; defaults unchanged', async () => {
+      const clock = new ManualClock('2026-10-04T03:00:00.000Z');
+      const app2 = await buildDemoApp({}, { clock });
+      try {
+        const c2 = caller(app2);
+        const sa2 = bearer(await signIn(app2, staff('sa')));
+        const bid = `bc-v116-${randomUUID()}`;
+        // 7 rows on one timestamp, then 6 more one second apart (synthetic).
+        await app2.deps.store.run(async (tx) => {
+          for (let i = 0; i < 13; i++) {
+            if (i >= 7) clock.advance(1000);
+            await tx.repo(C.deliveryLog).insert({ notification_id: null, user_id: null, device_id: null, transport: 'push', to: null, status: i % 3 ? 'sent' : 'failed', error: null, payload: null, provider: 'mock', broadcast_id: bid, barangay: 'Tawad' });
+          }
+        });
+        const all = (await c2('GET', `/staff/delivery-log?broadcast_id=${bid}`, sa2)).json();
+        assert.equal(all.items.length, 13, 'default limit 100 covers it');
+        assert.equal(all.next_cursor, null);
+        assert.deepEqual(all.summary, { sent: 8, failed: 5, no_device: 0, muted: 0, paused: 0 });
+        const seen: string[] = [];
+        let cursor: string | null = null;
+        let pages = 0;
+        do {
+          const res = await c2('GET', `/staff/delivery-log?broadcast_id=${bid}&limit=3${cursor ? `&cursor=${cursor}` : ''}`, sa2);
+          assert.equal(res.statusCode, 200, res.body);
+          const page = res.json();
+          assert.ok(page.items.length <= 3);
+          assert.deepEqual(page.summary, all.summary, 'summary counts every matching row');
+          seen.push(...page.items.map((x: { id: string }) => x.id));
+          cursor = page.next_cursor;
+          pages++;
+        } while (cursor && pages < 10);
+        assert.deepEqual(seen, all.items.map((x: { id: string }) => x.id), 'same order, no gaps or repeats');
+        assert.equal(pages, 5);
+        // New rows arriving meanwhile do not shift a later page.
+        const first = (await c2('GET', `/staff/delivery-log?broadcast_id=${bid}&limit=5`, sa2)).json();
+        clock.advance(1000);
+        await app2.deps.store.repo(C.deliveryLog).insert({ notification_id: null, user_id: null, device_id: null, transport: 'push', to: null, status: 'sent', error: null, payload: null, provider: 'mock', broadcast_id: bid, barangay: 'Tawad' });
+        const second = (await c2('GET', `/staff/delivery-log?broadcast_id=${bid}&limit=5&cursor=${first.next_cursor}`, sa2)).json();
+        assert.deepEqual(second.items.map((x: { id: string }) => x.id), seen.slice(5, 10));
+        assert.equal(code(await c2('GET', `/staff/delivery-log?cursor=${Buffer.from('nope').toString('base64url')}`, sa2)), 'INVALID_CURSOR');
+      } finally { await app2.close(); }
     });
   });
 });
