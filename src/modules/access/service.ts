@@ -1,7 +1,7 @@
 import type { FastifyRequest, preHandlerAsyncHookHandler } from 'fastify';
 import { C, type StaffProfileRow, type UserRow } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
-import type { RepositoryFactory } from '../../ports/repository.ts';
+import type { FindQuery, RepositoryFactory, Row } from '../../ports/repository.ts';
 import { requireUser } from '../../plugins/auth.ts';
 import { can, canOpenSub, canOpenTab, inScope, tabByKey, visibleBarangays, visibleItems, type Person } from './engine.ts';
 import { subSlug } from './portal/nav.ts';
@@ -97,6 +97,19 @@ export function scopeList<T>(p: Person, tab: string, rows: T[], barangayOf: (r: 
     }
     return true;
   });
+}
+
+/**
+ * The same scope as `scopeList`, pushed down to the repository as an `IN` filter (so an indexed adapter reads only
+ * the person's barangays and items). Returns `undefined` when the person sees everything.
+ */
+export function scopeIn<T extends Row>(p: Person, tab: string, fields: { barangay?: keyof T & string; item?: keyof T & string } = { barangay: 'barangay' as keyof T & string }): FindQuery<T>['in'] {
+  const out: Record<string, string[]> = {};
+  const brgys = fields.barangay ? visibleBarangays(p, tabByKey(tab)) : null;
+  if (brgys !== null && fields.barangay) out[fields.barangay] = brgys;
+  const items = fields.item ? visibleItems(p, tab) : null;
+  if (items !== null && fields.item) out[fields.item] = items;
+  return Object.keys(out).length ? (out as unknown as FindQuery<T>['in']) : undefined;
 }
 
 /** Route guard: `{ preHandler: staffGuard({ tab: 'access', sub: 'Audit log', item: 'Audit log', action: 'View' }) }`. */

@@ -1,15 +1,15 @@
 import type { FastifyRequest } from 'fastify';
-import { C, type BroadcastRow, type NotificationCategory, type NotificationRow, type NotificationTemplateRow, type PrefChannel } from '../../data/collections.ts';
+import { C, type BroadcastRow, type DeliveryLogRow, type NotificationCategory, type NotificationRow, type NotificationTemplateRow, type PrefChannel } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
 import type { Deps } from '../../container.ts';
-import type { NewRow, RepositoryFactory } from '../../ports/repository.ts';
+import type { FindQuery, NewRow, RepositoryFactory } from '../../ports/repository.ts';
 import { requireUser } from '../../plugins/auth.ts';
 import { inScope } from '../access/engine.ts';
-import { assertCan, assertInScope, assertSub, requireStaff, type StaffContext } from '../access/service.ts';
+import { assertCan, assertInScope, assertSub, requireStaff, scopeIn, type StaffContext } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { manilaDate } from '../catalog/service.ts';
 import { resolveBarangayRef } from '../reference/barangay-ref.ts';
-import { DEFAULT_CHANNELS, DEFAULT_QUIET } from './notifier.ts';
+import { DEFAULT_CHANNELS, DEFAULT_QUIET, type NewNotification } from './notifier.ts';
 
 export const TAB = 'notifications';
 const CHANNELS: NotificationCategory[] = ['requests', 'balita', 'events', 'advisories', 'account'];
@@ -114,15 +114,11 @@ async function audience(tx: RepositoryFactory, ctx: StaffContext, names: string[
 }
 const visible = (ctx: StaffContext, b: BroadcastRow) => b.audience_barangays.length === 0 ? ctx.person.superAdmin || ctx.person.scope === 'lgu' : b.audience_barangays.some((x) => inScope(ctx.person, TAB, x));
 
-async function deliveryStats(tx: RepositoryFactory, broadcastIds: Set<string>) {
-  const notes = (await tx.repo(C.notifications).all()).filter((n) => n.data['broadcast_id'] && broadcastIds.has(n.data['broadcast_id']));
-  const byNote = new Map(notes.map((n) => [n.id, n.data['broadcast_id']!]));
+const EMPTY_STATS = () => ({ sent: 0, failed: 0, no_device: 0, muted: 0, paused: 0 });
+/** Delivery counts per broadcast: one indexed GROUP BY per broadcast (delivery_log.broadcast_id). */
+async function deliveryStats(tx: RepositoryFactory, broadcastIds: string[]) {
   const out = new Map<string, Record<string, number>>();
-  for (const id of broadcastIds) out.set(id, { sent: 0, failed: 0, no_device: 0, muted: 0, paused: 0 });
-  for (const l of await tx.repo(C.deliveryLog).all()) {
-    const b = l.notification_id ? byNote.get(l.notification_id) : undefined;
-    if (b) out.get(b)![l.status] = (out.get(b)![l.status] ?? 0) + 1;
-  }
+  for (const id of broadcastIds) out.set(id, { ...EMPTY_STATS(), ...(await tx.repo(C.deliveryLog).countBy('status', { where: { broadcast_id: id } })) });
   return out;
 }
 export async function listBroadcasts(req: FastifyRequest) {
@@ -130,7 +126,7 @@ export async function listBroadcasts(req: FastifyRequest) {
   assertSub(ctx.person, TAB, 'Broadcasts');
   const { store } = req.server.deps;
   const rows = (await store.repo(C.broadcasts).all()).filter((b) => visible(ctx, b)).sort((a, b) => b.created_at.localeCompare(a.created_at));
-  const stats = await deliveryStats(store, new Set(rows.map((r) => r.id)));
+  const stats = await deliveryStats(store, rows.map((r) => r.id));
   return { items: rows.map((b) => bcDto(b, stats.get(b.id))) };
 }
 export async function createBroadcast(req: FastifyRequest, body: { title: string; body: string; category?: BroadcastRow['category'] | undefined; level?: BroadcastRow['level'] | undefined; audience_barangays?: string[] | undefined; scheduled_at?: string | undefined }) {
@@ -164,22 +160,57 @@ export async function cancelBroadcast(req: FastifyRequest, id: string) {
     return bcDto(saved);
   });
 }
-/** Job: fans a broadcast out to the residents of its audience (preferences apply; dedupe per resident). */
+/** Residents a notice goes to: not blocked, and in one of `barangays` (empty or null = the whole LGU). */
+export async function audienceUserIds(tx: RepositoryFactory, barangays: readonly string[] | null): Promise<string[]> {
+  const rows = await tx.repo(C.residentAccounts).find(barangays?.length ? { in: { barangay: barangays } } : {});
+  return rows.filter((a) => !a.blocked).map((a) => a.user_id);
+}
+
+/** Recipients per fan-out job: each chunk is its own unit of work, so one broadcast never becomes one huge transaction. */
+export const FANOUT_CHUNK = 200;
+const chunks = <T>(xs: T[], n = FANOUT_CHUNK): T[][] => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, (i + 1) * n));
+
+/**
+ * Queues `notify.fanout` jobs (one per FANOUT_CHUNK recipients) in the caller's unit of work. Each notice must carry an
+ * `event_id` or `dedupe_key` so a retried chunk never notifies anyone twice.
+ */
+export async function queueFanOut(jobs: Deps['jobs'], tx: RepositoryFactory, key: string, userIds: string[], notice: Omit<NewNotification, 'user_id'>): Promise<number> {
+  if (!notice.event_id && !notice.dedupe_key) throw new Error('fan-out notices need an event_id or dedupe_key');
+  const parts = chunks(userIds);
+  for (const [i, user_ids] of parts.entries()) await jobs.enqueue('notify.fanout', { user_ids, notice }, { key: `fanout:${key}:${i}`, tx });
+  return parts.length;
+}
+/** Job `notify.fanout`: one chunk of a fan-out. */
+export async function runFanOutChunk(deps: Deps, userIds: string[], notice: Omit<NewNotification, 'user_id'>) {
+  await deps.store.run(async (tx) => {
+    for (const user_id of userIds) await deps.notifier.notify(tx, { ...notice, user_id });
+  });
+}
+
+/** Job `broadcast.send`: picks the audience and splits it into `broadcast.chunk` jobs (preferences apply; dedupe per resident). */
 export async function sendBroadcast(deps: Deps, id: string) {
+  const { store, clock, jobs } = deps;
+  await store.run(async (tx) => {
+    const b = await tx.repo(C.broadcasts).get(id);
+    if (!b || b.status !== 'Scheduled' || b.chunks_total !== undefined) return;
+    const parts = chunks(await audienceUserIds(tx, b.audience_barangays));
+    for (const [i, user_ids] of parts.entries()) await jobs.enqueue('broadcast.chunk', { broadcast_id: b.id, user_ids }, { key: `broadcast:${b.id}:${i}`, tx });
+    await tx.repo(C.broadcasts).update(b.id, parts.length ? { chunks_total: parts.length, chunks_done: 0, recipients: 0 } : { chunks_total: 0, chunks_done: 0, status: 'Sent', sent_at: clock.now().toISOString(), recipients: 0 });
+  });
+}
+/** Job `broadcast.chunk`: notifies one chunk; the last chunk marks the broadcast Sent. A cancelled broadcast stops here. */
+export async function sendBroadcastChunk(deps: Deps, id: string, userIds: string[]) {
   const { store, notifier, clock } = deps;
   await store.run(async (tx) => {
     const b = await tx.repo(C.broadcasts).get(id);
     if (!b || b.status !== 'Scheduled') return;
-    const accounts = (await tx.repo(C.residentAccounts).all()).filter((a) => !a.blocked && (b.audience_barangays.length === 0 || b.audience_barangays.includes(a.barangay)));
     let n = 0;
-    for (const a of accounts) {
-      const row = await notifier.notify(tx, {
-        user_id: a.user_id, category: b.category, kind: 'broadcast', level: b.level, title: b.title, body: b.body, dedupe_key: `broadcast:${b.id}`,
-        deep_link: 'milagros://inbox', data: { broadcast_id: b.id },
-      });
+    for (const user_id of userIds) {
+      const row = await notifier.notify(tx, { user_id, category: b.category, kind: 'broadcast', level: b.level, title: b.title, body: b.body, dedupe_key: `broadcast:${b.id}`, deep_link: 'milagros://inbox', data: { broadcast_id: b.id } });
       if (row) n++;
     }
-    await tx.repo(C.broadcasts).update(b.id, { status: 'Sent', sent_at: clock.now().toISOString(), recipients: n });
+    const done = (b.chunks_done ?? 0) + 1;
+    await tx.repo(C.broadcasts).update(b.id, { chunks_done: done, recipients: b.recipients + n, ...(done >= (b.chunks_total ?? 0) ? { status: 'Sent' as const, sent_at: clock.now().toISOString() } : {}) });
   });
 }
 
@@ -188,31 +219,31 @@ export async function deliveryLog(req: FastifyRequest, q: { broadcast_id?: strin
   const ctx = await requireStaff(req);
   assertSub(ctx.person, TAB, 'Delivery log');
   const { store } = req.server.deps;
-  const [logs, notes, accounts] = await Promise.all([store.repo(C.deliveryLog).all(), store.repo(C.notifications).all(), store.repo(C.residentAccounts).all()]);
-  const noteBy = new Map(notes.map((n) => [n.id, n]));
-  const brgyBy = new Map(accounts.map((a) => [a.user_id, a.barangay]));
-  let rows = logs.filter((l) => { const b = l.user_id ? brgyBy.get(l.user_id) : undefined; return b ? inScope(ctx.person, TAB, b) : ctx.person.superAdmin || ctx.person.scope === 'lgu'; });
-  if (q.broadcast_id) rows = rows.filter((l) => l.notification_id && noteBy.get(l.notification_id)?.data['broadcast_id'] === q.broadcast_id);
-  if (q.status) rows = rows.filter((l) => l.status === q.status);
-  const summary = { sent: 0, failed: 0, no_device: 0, muted: 0, paused: 0 };
-  for (const l of rows) summary[l.status]++;
-  rows.sort((a, b) => b.created_at.localeCompare(a.created_at));
+  // Scope: residents' rows by their barangay; rows with no barangay only for LGU-wide staff (same rule as before, now indexed).
+  const query: FindQuery<DeliveryLogRow> = { where: { broadcast_id: q.broadcast_id, status: q.status as DeliveryLogRow['status'] | undefined }, in: scopeIn<DeliveryLogRow>(ctx.person, TAB) };
+  const summary = { ...EMPTY_STATS(), ...(await store.repo(C.deliveryLog).countBy('status', query)) };
+  const rows = await store.repo(C.deliveryLog).find({ ...query, order: 'desc', limit: q.limit ?? 100 });
+  const notes = new Map<string, NotificationRow>();
+  for (const id of new Set(rows.map((l) => l.notification_id).filter((x): x is string => !!x))) {
+    const n = await store.repo(C.notifications).get(id);
+    if (n) notes.set(id, n);
+  }
   return {
     summary,
-    items: rows.slice(0, q.limit ?? 100).map((l) => {
-      const n = l.notification_id ? noteBy.get(l.notification_id) : undefined;
-      return { id: l.id, at: l.created_at, status: l.status, transport: l.transport, provider: l.provider, error: l.error, kind: n?.kind ?? null, title: n?.title ?? null, barangay: l.user_id ? brgyBy.get(l.user_id) ?? null : null, broadcast_id: n?.data['broadcast_id'] ?? null };
+    items: rows.map((l) => {
+      const n = l.notification_id ? notes.get(l.notification_id) : undefined;
+      return { id: l.id, at: l.created_at, status: l.status, transport: l.transport, provider: l.provider, error: l.error, kind: n?.kind ?? null, title: n?.title ?? null, barangay: l.barangay ?? null, broadcast_id: l.broadcast_id ?? n?.data['broadcast_id'] ?? null };
     }),
   };
 }
 
 // ---------------------------------------------------------------- opt-in Balita/Events and reminders
-/** Notifies residents who opted in (the notifier drops everyone else); a barangay item goes only to that barangay. */
+/** Notifies residents who opted in (the notifier drops everyone else); a barangay item goes only to that barangay. Chunked. */
 export async function fanOut(deps: Deps, input: { category: 'balita' | 'events'; kind: string; title: string; body: string; deep_link: string; barangay: string | null; event_id: string; data: Record<string, string> }) {
-  const { store, notifier } = deps;
+  const { store, jobs } = deps;
   await store.run(async (tx) => {
-    const accounts = (await tx.repo(C.residentAccounts).all()).filter((a) => !a.blocked && (!input.barangay || a.barangay === input.barangay));
-    for (const a of accounts) await notifier.notify(tx, { user_id: a.user_id, category: input.category, kind: input.kind, level: 'info', title: input.title, body: input.body, deep_link: input.deep_link, event_id: input.event_id, data: input.data });
+    const users = await audienceUserIds(tx, input.barangay ? [input.barangay] : null);
+    await queueFanOut(jobs, tx, `${input.kind}:${input.event_id}`, users, { category: input.category, kind: input.kind, level: 'info', title: input.title, body: input.body, deep_link: input.deep_link, event_id: input.event_id, data: input.data });
   });
 }
 /** Job: reminds residents who marked an event Interested, the day before it starts (once). */

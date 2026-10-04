@@ -1,4 +1,4 @@
-import { C, type NotificationCategory, type NotificationLevel, type NotificationPreferenceRow, type NotificationRow, type PrefChannel } from '../../data/collections.ts';
+import { C, type DeliveryLogRow, type NotificationCategory, type NotificationLevel, type NotificationPreferenceRow, type NotificationRow, type PrefChannel } from '../../data/collections.ts';
 import type { Clock } from '../../ports/clock.ts';
 import type { JobQueue } from '../../ports/jobs.ts';
 import type { NotificationChannel, PushMessage } from '../../ports/notify.ts';
@@ -135,27 +135,30 @@ export class Notifier {
   private async push(notificationId: string, suppress: 'muted' | 'paused' | null, quiet = false): Promise<void> {
     const n = await this.store.repo(C.notifications).get(notificationId);
     if (!n) return;
-    const log = this.store.repo(C.deliveryLog);
+    const repo = this.store.repo(C.deliveryLog);
+    const account = await this.store.repo(C.residentAccounts).findOne({ user_id: n.user_id });
+    const base = { notification_id: n.id, user_id: n.user_id, transport: 'push' as const, provider: this.channel.kind, broadcast_id: n.data['broadcast_id'] ?? null, barangay: account?.barangay ?? null };
+    const log = (row: Pick<DeliveryLogRow, 'device_id' | 'to' | 'status' | 'error' | 'payload'>) => repo.insert({ ...base, ...row });
     if (suppress) {
-      await log.insert({ notification_id: n.id, user_id: n.user_id, device_id: null, transport: 'push', to: null, status: suppress, error: null, payload: null, provider: this.channel.kind });
+      await log({ device_id: null, to: null, status: suppress, error: null, payload: null });
       return;
     }
     const devices = await this.store.repo(C.devices).all({ user_id: n.user_id });
     if (devices.length === 0) {
-      await log.insert({ notification_id: n.id, user_id: n.user_id, device_id: null, transport: 'push', to: null, status: 'no_device', error: null, payload: null, provider: this.channel.kind });
+      await log({ device_id: null, to: null, status: 'no_device', error: null, payload: null });
       return;
     }
-    const done = new Set((await log.all({ notification_id: n.id, status: 'sent' })).map((d) => d.device_id));
+    const done = new Set((await repo.all({ notification_id: n.id, status: 'sent' })).map((d) => d.device_id));
     let failure: Error | null = null;
     for (const d of devices) {
       if (done.has(d.id)) continue;
       const msg = fcmMessage(n, d.push_token, quiet);
       try {
         await this.channel.send(msg);
-        await log.insert({ notification_id: n.id, user_id: n.user_id, device_id: d.id, transport: 'push', to: d.push_token, status: 'sent', error: null, payload: msg.message, provider: this.channel.kind });
+        await log({ device_id: d.id, to: d.push_token, status: 'sent', error: null, payload: msg.message });
       } catch (err) {
         failure = err instanceof Error ? err : new Error(String(err));
-        await log.insert({ notification_id: n.id, user_id: n.user_id, device_id: d.id, transport: 'push', to: d.push_token, status: 'failed', error: failure.message, payload: msg.message, provider: this.channel.kind });
+        await log({ device_id: d.id, to: d.push_token, status: 'failed', error: failure.message, payload: msg.message });
       }
     }
     if (failure) throw failure;

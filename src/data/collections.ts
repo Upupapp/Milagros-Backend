@@ -111,8 +111,8 @@ export interface MockOtpChallengeRow extends Row {
 
 export const IdentityCollections = {
   users: defineCollection<UserRow>('users', [['auth_uid'], ['email'], ['mobile']]),
-  residentAccounts: defineCollection<ResidentAccountRow>('resident_accounts', [['user_id'], ['resident_no']]),
-  devices: defineCollection<DeviceRow>('devices', [['push_token']]),
+  residentAccounts: defineCollection<ResidentAccountRow>('resident_accounts', [['user_id'], ['resident_no']], { indexes: [['barangay'], ['status'], ['birthdate'], ['mobile'], ['email']] }),
+  devices: defineCollection<DeviceRow>('devices', [['push_token']], { indexes: [['user_id']] }),
   mockIdentities: defineCollection<MockIdentityRow>('mock_identities', [['email'], ['mobile']]),
   mockOtpChallenges: defineCollection<MockOtpChallengeRow>('mock_otp_challenges'),
 } as const;
@@ -155,7 +155,7 @@ export interface RoleRow extends Row {
 
 export const AccessCollections = {
   staffProfiles: defineCollection<StaffProfileRow>('staff_profiles', [['user_id'], ['person_id']]),
-  staffGrants: defineCollection<StaffGrantRow>('staff_grants', [['staff_id', 'tab']]),
+  staffGrants: defineCollection<StaffGrantRow>('staff_grants', [['staff_id', 'tab']], { indexes: [['staff_id']] }),
   roles: defineCollection<RoleRow>('roles', [['key']]),
 } as const;
 
@@ -180,7 +180,7 @@ export interface AuditLogRow extends Row {
 }
 
 export const AuditCollections = {
-  auditLog: defineCollection<AuditLogRow>('audit_log'),
+  auditLog: defineCollection<AuditLogRow>('audit_log', [], { indexes: [['entity', 'entity_id'], ['actor_user_id']] }),
 } as const;
 
 // ---- Files (Sprint 6)
@@ -215,7 +215,7 @@ export interface FileRow extends Row {
 }
 
 export const FileCollections = {
-  files: defineCollection<FileRow>('files', [['key']]),
+  files: defineCollection<FileRow>('files', [['key']], { indexes: [['deleted_at'], ['owner_user_id']] }),
 } as const;
 
 // ---- Events, jobs, notifications (Sprint 7)
@@ -279,13 +279,17 @@ export interface DeliveryLogRow extends Row {
   /** Exactly what a real provider call would carry (FCM v1 message for push). */
   payload: unknown;
   provider: string;
+  /** Denormalised at write time so delivery counts and the scoped log are index reads (v1 review sweep). */
+  broadcast_id?: string | null;
+  /** The resident's barangay when the push was attempted (null for non-residents). */
+  barangay?: string | null;
 }
 
 export const EventCollections = {
-  outboxEvents: defineCollection<OutboxEventRow>('outbox_events'),
-  jobs: defineCollection<JobRow>('jobs', [['key']]),
-  notifications: defineCollection<NotificationRow>('notifications', [['event_id', 'user_id', 'kind'], ['user_id', 'dedupe_key']]),
-  deliveryLog: defineCollection<DeliveryLogRow>('delivery_log'),
+  outboxEvents: defineCollection<OutboxEventRow>('outbox_events', [], { indexes: [['dispatched_at']] }),
+  jobs: defineCollection<JobRow>('jobs', [['key']], { indexes: [['status']] }),
+  notifications: defineCollection<NotificationRow>('notifications', [['event_id', 'user_id', 'kind'], ['user_id', 'dedupe_key']], { indexes: [['user_id'], ['dedupe_key']] }),
+  deliveryLog: defineCollection<DeliveryLogRow>('delivery_log', [], { indexes: [['notification_id'], ['broadcast_id'], ['status'], ['barangay']] }),
 } as const;
 
 // ---- Resident master profile (Sprint 8). Field meanings follow the mobile Individual (lib/models/resident_profile.dart).
@@ -581,7 +585,7 @@ export interface WalletIdRow extends Row {
 export interface SignatureRow extends Row { account_id: string; user_id: string; strokes: number[][][] | null; file_id: string | null }
 
 export const IdCollections = {
-  walletIds: defineCollection<WalletIdRow>('wallet_ids', [['account_id', 'type_key']]),
+  walletIds: defineCollection<WalletIdRow>('wallet_ids', [['account_id', 'type_key']], { indexes: [['account_id']] }),
   signatures: defineCollection<SignatureRow>('signatures', [['account_id']]),
   residentIds: defineCollection<ResidentIdRow>('resident_ids', [['account_id'], ['number']]),
   idScans: defineCollection<IdScanRow>('id_scans'),
@@ -652,7 +656,7 @@ export interface AdvisoryRow extends Row {
 }
 
 export const SakunaCollections = {
-  incidents: defineCollection<IncidentRow>('incidents', [['ref'], ['user_id', 'client_uuid']]),
+  incidents: defineCollection<IncidentRow>('incidents', [['ref'], ['user_id', 'client_uuid']], { indexes: [['status'], ['user_id']] }),
   hotlines: defineCollection<HotlineRow>('hotlines'),
   evacuationCentres: defineCollection<EvacuationCentreRow>('evacuation_centres', [['name']]),
   advisories: defineCollection<AdvisoryRow>('advisories'),
@@ -714,14 +718,14 @@ export interface EventInterestRow extends Row { event_id: string; user_id: strin
 
 export const ContentCollections = {
   postCategories: defineCollection<PostCategoryRow>('post_categories', [['key']]),
-  posts: defineCollection<PostRow>('posts'),
-  postLikes: defineCollection<PostLikeRow>('post_likes', [['post_id', 'user_id']]),
-  postSaves: defineCollection<PostSaveRow>('post_saves', [['post_id', 'user_id']]),
-  postViews: defineCollection<PostViewRow>('post_views', [['post_id', 'day']]),
-  postViewers: defineCollection<PostViewerRow>('post_viewers', [['post_id', 'user_id', 'day']]),
-  postComments: defineCollection<PostCommentRow>('post_comments'),
-  calendarEvents: defineCollection<EventRow>('events'),
-  eventInterests: defineCollection<EventInterestRow>('event_interests', [['event_id', 'user_id']]),
+  posts: defineCollection<PostRow>('posts', [], { indexes: [['status']] }),
+  postLikes: defineCollection<PostLikeRow>('post_likes', [['post_id', 'user_id']], { indexes: [['user_id']] }),
+  postSaves: defineCollection<PostSaveRow>('post_saves', [['post_id', 'user_id']], { indexes: [['user_id']] }),
+  postViews: defineCollection<PostViewRow>('post_views', [['post_id', 'day']], { indexes: [['post_id']] }),
+  postViewers: defineCollection<PostViewerRow>('post_viewers', [['post_id', 'user_id', 'day']], { indexes: [['post_id'], ['user_id']] }),
+  postComments: defineCollection<PostCommentRow>('post_comments', [], { indexes: [['post_id'], ['user_id'], ['status']] }),
+  calendarEvents: defineCollection<EventRow>('events', [], { indexes: [['status']] }),
+  eventInterests: defineCollection<EventInterestRow>('event_interests', [['event_id', 'user_id']], { indexes: [['event_id'], ['user_id']] }),
 } as const;
 
 export type AppContentKind = 'banner' | 'poster' | 'welcome' | 'text';
@@ -743,7 +747,7 @@ export interface AppContentRow extends Row {
   published_at: string | null;
 }
 export const AppContentCollections = {
-  appContent: defineCollection<AppContentRow>('app_content', [['kind', 'key']]),
+  appContent: defineCollection<AppContentRow>('app_content', [['kind', 'key']], { indexes: [['kind']] }),
 } as const;
 
 export interface DirectoryOfficeRow extends Row {
@@ -772,6 +776,8 @@ export interface NotificationTemplateRow extends Row { key: string; name: string
 export interface BroadcastRow extends Row {
   title: string; body: string; category: 'advisories' | 'events' | 'balita'; level: 'info' | 'warning'; audience_barangays: string[];
   status: 'Scheduled' | 'Sent' | 'Cancelled'; scheduled_at: string; sent_at: string | null; recipients: number; created_by: string; created_by_user_id: string;
+  /** Chunked fan-out progress (internal): set when the send job splits the audience into `broadcast.chunk` jobs. */
+  chunks_total?: number; chunks_done?: number;
 }
 export const NotificationCollections = {
   notificationPreferences: defineCollection<NotificationPreferenceRow>('notification_preferences', [['user_id']]),
@@ -785,7 +791,7 @@ export const TulongCollections = {
 } as const;
 
 export const PaymentCollections = {
-  payments: defineCollection<PaymentRow>('payments', [['ref'], ['provider_ref']]),
+  payments: defineCollection<PaymentRow>('payments', [['ref'], ['provider_ref']], { indexes: [['status'], ['request_id'], ['user_id'], ['account_id']], sorted: ['paid_at'] }),
   paymentWebhookEvents: defineCollection<PaymentWebhookEventRow>('payment_webhook_events', [['provider', 'event_id']]),
   reconciliations: defineCollection<ReconciliationRow>('reconciliations', [['date']]),
 } as const;
@@ -793,12 +799,12 @@ export const PaymentCollections = {
 export const ResidentCollections = {
   individuals: defineCollection<IndividualRow>('individuals', [['account_id']]),
   emergencyContacts: defineCollection<EmergencyContactRow>('emergency_contacts', [['account_id']]),
-  profileChanges: defineCollection<ProfileChangeRow>('profile_changes'),
+  profileChanges: defineCollection<ProfileChangeRow>('profile_changes', [], { indexes: [['account_id']] }),
   households: defineCollection<HouseholdRow>('households', [['owner_account_id']]),
-  families: defineCollection<FamilyRow>('families', [['owner_account_id']]),
-  familyMembers: defineCollection<FamilyMemberRow>('family_members'),
-  masterFile: defineCollection<MasterFileRow>('master_file_documents', [['account_id', 'document_type']]),
-  duplicateCandidates: defineCollection<DuplicateCandidateRow>('duplicate_candidates', [['ref'], ['a_account_id', 'b_account_id']]),
+  families: defineCollection<FamilyRow>('families', [['owner_account_id']], { indexes: [['household_id']] }),
+  familyMembers: defineCollection<FamilyMemberRow>('family_members', [], { indexes: [['family_id']] }),
+  masterFile: defineCollection<MasterFileRow>('master_file_documents', [['account_id', 'document_type']], { indexes: [['account_id']] }),
+  duplicateCandidates: defineCollection<DuplicateCandidateRow>('duplicate_candidates', [['ref'], ['a_account_id', 'b_account_id']], { indexes: [['status'], ['a_account_id'], ['b_account_id']] }),
 } as const;
 
 // ---- Registration verification (Sprint 9). Mirrors the portal review (pages/verify-review.ts) and docs/RESIDENTS_AND_ID.md.
@@ -833,7 +839,7 @@ export interface VerificationSubmissionRow extends Row {
 }
 
 export const VerificationCollections = {
-  verificationSubmissions: defineCollection<VerificationSubmissionRow>('verification_submissions'),
+  verificationSubmissions: defineCollection<VerificationSubmissionRow>('verification_submissions', [], { indexes: [['account_id'], ['user_id'], ['status']] }),
 } as const;
 
 // ---- Service catalogue (Sprint 12). The definition itself is the portal's ServiceDefinition (service-builder schema).
@@ -868,8 +874,8 @@ export interface ServiceVersionRow extends Row {
 }
 
 export const CatalogCollections = {
-  services: defineCollection<ServiceRow>('services', [['key']]),
-  serviceVersions: defineCollection<ServiceVersionRow>('service_versions', [['service_key', 'number']]),
+  services: defineCollection<ServiceRow>('services', [['key']], { indexes: [['kind']] }),
+  serviceVersions: defineCollection<ServiceVersionRow>('service_versions', [['service_key', 'number']], { indexes: [['service_key']] }),
 } as const;
 
 // ---- Requests (Sprints 13–15). Fields follow the mobile ServiceRequest JSON (models/service_request.dart), snake_case.
@@ -976,7 +982,7 @@ export interface RequestRow extends Row {
 }
 
 export const RequestCollections = {
-  requests: defineCollection<RequestRow>('requests', [['reference_no'], ['applicant_user_id', 'client_uuid']]),
+  requests: defineCollection<RequestRow>('requests', [['reference_no'], ['applicant_user_id', 'client_uuid']], { indexes: [['applicant_user_id'], ['applicant_account_id'], ['kind', 'status'], ['status'], ['service_key'], ['reference_no']], sorted: ['submitted_at', 'updated_at'] }),
 } as const;
 
 // ---- Support and privacy (Sprint 26)
@@ -1018,10 +1024,10 @@ export interface PrivacyRequestRow extends Row {
   completed_at: string | null;
 }
 export const SupportCollections = {
-  problemReports: defineCollection<ProblemReportRow>('problem_reports', [['ref'], ['user_id', 'client_uuid']]),
-  problemReplies: defineCollection<ProblemReplyRow>('problem_report_replies'),
+  problemReports: defineCollection<ProblemReportRow>('problem_reports', [['ref'], ['user_id', 'client_uuid']], { indexes: [['status'], ['user_id']] }),
+  problemReplies: defineCollection<ProblemReplyRow>('problem_report_replies', [], { indexes: [['report_id']] }),
   faq: defineCollection<FaqRow>('faq_entries'),
-  privacyRequests: defineCollection<PrivacyRequestRow>('privacy_requests', [['ref']]),
+  privacyRequests: defineCollection<PrivacyRequestRow>('privacy_requests', [['ref']], { indexes: [['user_id'], ['completed_at']] }),
 } as const;
 
 // ---- Reports (Sprint 27)
@@ -1040,7 +1046,7 @@ export interface StaffExportRow extends Row {
   requested_by_user_id: string;
 }
 export const ReportCollections = {
-  staffExports: defineCollection<StaffExportRow>('staff_exports'),
+  staffExports: defineCollection<StaffExportRow>('staff_exports', [], { indexes: [['requested_by_user_id']] }),
 } as const;
 
 export const C = {

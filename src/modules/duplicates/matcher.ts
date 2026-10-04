@@ -39,9 +39,62 @@ async function nextRef(tx: RepositoryFactory): Promise<string> {
   return `DUP-${String(n).padStart(4, '0')}`;
 }
 
+/**
+ * Blocking keys: two accounts can only match under some rule if they share at least one key, because every rule
+ * needs an equal name+birthdate, mobile or email. So candidates come from key buckets, never from all pairs.
+ */
+export function blockingKeys(a: ResidentAccountRow): string[] {
+  const keys: string[] = [];
+  if (norm(a.first_name) !== '' && a.birthdate) keys.push(`nb:${nameKey(a)}|${a.birthdate}`);
+  const m = digits(a.mobile);
+  if (m.length === 10) keys.push(`m:${m}`);
+  if (a.email) keys.push(`e:${a.email.toLowerCase()}`);
+  return keys;
+}
+
+/** Key → accounts, in the order given. */
+export class BlockIndex {
+  private readonly buckets = new Map<string, ResidentAccountRow[]>();
+  private readonly pos = new Map<string, number>();
+  constructor(accounts: ResidentAccountRow[]) {
+    accounts.forEach((a, i) => {
+      this.pos.set(a.id, i);
+      for (const k of blockingKeys(a)) {
+        const b = this.buckets.get(k);
+        if (b) b.push(a);
+        else this.buckets.set(k, [a]);
+      }
+    });
+  }
+  /** Other accounts sharing a key with `a`, in their original order (so references come out the same as a full scan). */
+  candidates(a: ResidentAccountRow): ResidentAccountRow[] {
+    const seen = new Map<string, ResidentAccountRow>();
+    for (const k of blockingKeys(a)) for (const o of this.buckets.get(k) ?? []) if (o.id !== a.id) seen.set(o.id, o);
+    return [...seen.values()].sort((x, y) => (this.pos.get(x.id) ?? 0) - (this.pos.get(y.id) ?? 0));
+  }
+}
+
+/**
+ * Register-time candidates from indexed reads: same birthdate (covers the name rules), the usual spellings of the
+ * mobile (09…, +639…, 639…, 9…), and the email as typed or lower-cased. The nightly scan stays the complete check
+ * (it blocks on normalised keys, so it also catches odd spellings this misses).
+ */
+async function candidatesFor(tx: RepositoryFactory, account: ResidentAccountRow): Promise<ResidentAccountRow[]> {
+  const repo = tx.repo(C.residentAccounts);
+  const lookups: Partial<ResidentAccountRow>[] = [];
+  if (account.birthdate) lookups.push({ birthdate: account.birthdate });
+  const m = digits(account.mobile);
+  if (m.length === 10) for (const mobile of new Set([account.mobile!, `0${m}`, `+63${m}`, `63${m}`, m])) lookups.push({ mobile });
+  if (account.email) for (const email of new Set([account.email, account.email.toLowerCase()])) lookups.push({ email });
+  const pool = new Map<string, ResidentAccountRow>();
+  for (const where of lookups) for (const r of await repo.find({ where })) if (r.id !== account.id) pool.set(r.id, r);
+  const keys = new Set(blockingKeys(account));
+  return [...pool.values()].filter((o) => blockingKeys(o).some((k) => keys.has(k))).sort((x, y) => x.created_at.localeCompare(y.created_at) || x.id.localeCompare(y.id));
+}
+
 /** Flags every new pair the account forms with another account. Returns the new candidates. */
-export async function matchAccount(tx: RepositoryFactory, clock: Clock, account: ResidentAccountRow, by: 'register' | 'scan', all?: ResidentAccountRow[]): Promise<DuplicateCandidateRow[]> {
-  const others = (all ?? (await tx.repo(C.residentAccounts).all())).filter((o) => o.id !== account.id);
+export async function matchAccount(tx: RepositoryFactory, clock: Clock, account: ResidentAccountRow, by: 'register' | 'scan', index?: BlockIndex): Promise<DuplicateCandidateRow[]> {
+  const others = index ? index.candidates(account) : await candidatesFor(tx, account);
   const out: DuplicateCandidateRow[] = [];
   for (const o of others) {
     const m = matchOf(account, o);
@@ -59,10 +112,11 @@ export async function matchAccount(tx: RepositoryFactory, clock: Clock, account:
   return out;
 }
 
-/** The nightly scan: every account against every other (O(n²) is fine for one municipality's demo data; indexed in Postgres later). */
+/** The nightly scan: every account against the accounts sharing a blocking key (O(n + pairs), not O(n²)). */
 export async function scanAll(tx: RepositoryFactory, clock: Clock): Promise<number> {
   const all = await tx.repo(C.residentAccounts).all();
+  const index = new BlockIndex(all);
   let n = 0;
-  for (const a of all) n += (await matchAccount(tx, clock, a, 'scan', all)).length;
+  for (const a of all) n += (await matchAccount(tx, clock, a, 'scan', index)).length;
   return n;
 }

@@ -385,14 +385,15 @@ export async function archiveAdvisory(req: FastifyRequest, id: string) {
 }
 
 /** Notifies every resident account in the audience (whole LGU when empty). Runs from the outbox handler. */
-export async function notifyAdvisory(store: DataStore, notify: (tx: RepositoryFactory, userId: string) => Promise<unknown>, advisoryId: string) {
+/** Queues the advisory's notices for its audience (chunked by the caller's fan-out) and records how many were addressed. */
+export async function notifyAdvisory(store: DataStore, audience: (tx: RepositoryFactory, barangays: string[]) => Promise<string[]>, fanOut: (tx: RepositoryFactory, userIds: string[]) => Promise<unknown>, advisoryId: string) {
   return store.run(async (tx) => {
     const a = await tx.repo(C.advisories).get(advisoryId);
     if (!a || a.status !== 'Published') return 0;
-    const accounts = (await tx.repo(C.residentAccounts).all()).filter((r) => !r.blocked && (a.audience_barangays.length === 0 || a.audience_barangays.includes(r.barangay)));
-    for (const r of accounts) await notify(tx, r.user_id);
-    await tx.repo(C.advisories).update(a.id, { notified: accounts.length });
-    return accounts.length;
+    const users = await audience(tx, a.audience_barangays);
+    await fanOut(tx, users);
+    await tx.repo(C.advisories).update(a.id, { notified: users.length });
+    return users.length;
   });
 }
 

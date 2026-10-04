@@ -8,7 +8,8 @@ import { rememberRequestFiles } from '../masterfile/service.ts';
 import { expireStale } from '../payments/service.ts';
 import { autoCloseWindows } from '../tulong/service.ts';
 import { notifyAdvisory } from '../sakuna/service.ts';
-import { fanOut, remindEvents, sendBroadcast } from './service.ts';
+import { audienceUserIds, fanOut, queueFanOut, remindEvents, runFanOutChunk, sendBroadcast, sendBroadcastChunk } from './service.ts';
+import type { NewNotification } from './notifier.ts';
 import { buildExport, eraseResident } from '../support/service.ts';
 import { runExport } from '../reports/service.ts';
 import { retentionSweep } from '../retention/sweep.ts';
@@ -208,8 +209,8 @@ export function registerDomainHandlers(deps: Deps, config: Config): void {
     if (!advisoryId) return;
     // Danger advisories are Emergency: always delivered, never held by quiet hours (S25).
     const level = e.payload['level'] === 'danger' ? 'urgent' : e.payload['level'] === 'warning' ? 'warning' : 'info';
-    await notifyAdvisory(store, (tx, userId) => notifier.notify(tx, {
-      user_id: userId, category: 'advisories', kind: 'advisory.published', level, event_id: e.id, title: String(e.payload['title']),
+    await notifyAdvisory(store, audienceUserIds, (tx, userIds) => queueFanOut(jobs, tx, `advisory:${e.id}`, userIds, {
+      category: 'advisories', kind: 'advisory.published', level, event_id: e.id, title: String(e.payload['title']),
       body: 'A new advisory from the LGU. Open it for details.', deep_link: `milagros://advisories/${advisoryId}`, data: { advisory_id: advisoryId },
     }), advisoryId);
   });
@@ -217,6 +218,12 @@ export function registerDomainHandlers(deps: Deps, config: Config): void {
   // ---- Notifications (Sprint 25): broadcasts, opt-in Balita/Events, event reminders
   jobs.register('broadcast.send', async (p) => {
     await sendBroadcast(deps, String(p['broadcast_id']));
+  });
+  jobs.register('broadcast.chunk', async (p) => {
+    await sendBroadcastChunk(deps, String(p['broadcast_id']), p['user_ids'] as string[]);
+  });
+  jobs.register('notify.fanout', async (p) => {
+    await runFanOutChunk(deps, p['user_ids'] as string[], p['notice'] as Omit<NewNotification, 'user_id'>);
   });
   events.on('post.published', 'notify-balita-optin', async (e) => {
     await fanOut(deps, {
