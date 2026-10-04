@@ -1,0 +1,39 @@
+{
+  "key": "tulong_municipal_scholarship_program",
+  "kind": "tulong",
+  "name": "Municipal Scholarship Program",
+  "group": "Education",
+  "office": "MSWDO",
+  "description": "Sample: help with school costs for enrolled students of Milagros.",
+  "fee": "Free",
+  "payment": { "required": false, "amount": null, "methods": ["GCash", "Maya", "Onsite"] },
+  "days": "Sample: 5 working days",
+  "requirements": ["Certificate of Enrollment", "Copy of grades from the last semester", "Barangay Certificate of Indigency"],
+  "process": ["Submit Request", "Review", "Approval", "Release"],
+  "handledBy": "lgu",
+  "formSpec": {
+    "steps": [
+      {
+        "label": "School information",
+        "fields": [
+          { "key": "name_of_school", "label": "Name of School", "type": "text", "required": true },
+          { "key": "course", "label": "Course", "type": "text", "required": true },
+          { "key": "year_level", "label": "Year Level", "type": "number", "required": true },
+          { "key": "general_average", "label": "General Average", "type": "number", "required": true },
+          { "key": "type_of_school", "label": "Type of school", "type": "select", "required": true, "options": ["Public", "Private"] },
+          { "key": "are_you_a_4ps_beneficiary", "label": "Are you a 4Ps beneficiary?", "type": "select", "required": true, "options": ["Yes", "No"] }
+        ]
+      },
+      {
+        "label": "Family",
+        "fields": [
+          { "key": "monthly_family_income", "label": "Monthly Family Income", "type": "number", "required": true },
+          { "key": "reason_for_applying", "label": "Reason for applying", "type": "textarea", "required": true }
+        ]
+      }
+    ]
+  },
+  "source": { "fileName": "Scholarship Form.docx", "readAs": "Word document" },
+  "status": "Published",
+  "createdBy": "Super Admin"
+}

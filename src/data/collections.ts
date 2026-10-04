@@ -399,6 +399,40 @@ export const VerificationCollections = {
   verificationSubmissions: defineCollection<VerificationSubmissionRow>('verification_submissions'),
 } as const;
 
+// ---- Service catalogue (Sprint 12). The definition itself is the portal's ServiceDefinition (service-builder schema).
+
+export type ServiceStatus = 'Draft' | 'Published' | 'Paused' | 'Archived';
+export interface ServiceRow extends Row {
+  key: string;
+  kind: 'dokyu' | 'tulong';
+  /** The portal item access is granted on (core/nav.ts TAB_ITEMS, or the name at first save for new services). */
+  item: string;
+  status: ServiceStatus;
+  /** The version residents see (null until first published). */
+  published_version: number | null;
+  /** A saved, unpublished version (the first draft, or the next version of a live service), or null. */
+  draft_version: number | null;
+  icon: string | null;
+  created_by_user_id: string | null;
+  created_by_person: string | null;
+  /** People the last publish granted this service to (portal ServiceDefinition.granted). */
+  granted: string[];
+}
+export interface ServiceVersionRow extends Row {
+  service_key: string;
+  /** The definition version (1, 2, …); `version` is the row's optimistic-concurrency counter. */
+  number: number;
+  /** The full ServiceDefinition JSON (validated against the schema). Requests pin a version. */
+  definition: Record<string, unknown>;
+  published_at: string | null;
+  published_by: string | null;
+}
+
+export const CatalogCollections = {
+  services: defineCollection<ServiceRow>('services', [['key']]),
+  serviceVersions: defineCollection<ServiceVersionRow>('service_versions', [['service_key', 'number']]),
+} as const;
+
 export const C = {
   barangays: defineCollection<BarangayRow>('barangays', [['code'], ['name']]),
   offices: defineCollection<OfficeRow>('offices', [['key']]),
@@ -412,4 +446,5 @@ export const C = {
   ...EventCollections,
   ...ResidentCollections,
   ...VerificationCollections,
+  ...CatalogCollections,
 } as const;

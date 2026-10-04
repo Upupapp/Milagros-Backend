@@ -1,0 +1,331 @@
+import { createHash } from 'node:crypto';
+import type { FastifyRequest } from 'fastify';
+import { C, type ServiceRow, type ServiceStatus } from '../../data/collections.ts';
+import { AppError } from '../../lib/errors.ts';
+import type { DataStore, RepositoryFactory } from '../../ports/repository.ts';
+import { appendAudit } from '../audit/audit.ts';
+import { can, type Person } from '../access/engine.ts';
+import { subSlug } from '../access/portal/nav.ts';
+import { assertSub, requireStaff, type StaffContext } from '../access/service.ts';
+import { blankService, closedReason, publishIssues, toKey, type ServiceDefinition } from './portal/service-def.ts';
+import { schemaIssues } from './schema.ts';
+import { seedDefinitions } from './seed.ts';
+
+export type Kind = 'dokyu' | 'tulong';
+export const KIND_SUBS: Record<Kind, { queue: string; home: string }> = {
+  dokyu: { queue: 'Request queue', home: 'Services catalogue' },
+  tulong: { queue: 'Applications', home: 'Programs' },
+};
+
+/** Manila calendar date (YYYY-MM-DD): a window opens at local midnight. */
+export const manilaDate = (d: Date) => new Date(d.getTime() + 8 * 3600_000).toISOString().slice(0, 10);
+
+/** Fields the schema allows; anything else (e.g. the portal's local `granted`) is dropped before storing. */
+const DEF_KEYS = new Set([
+  'key', 'kind', 'name', 'group', 'office', 'description', 'fee', 'payment', 'days', 'requirements', 'process', 'handledBy', 'formSpec', 'source',
+  'status', 'createdBy', 'version', 'output', 'assistance', 'window', 'eligibility', 'rejectionReasons', 'staff', 'history',
+]);
+const clean = (d: Record<string, unknown>) => Object.fromEntries(Object.entries(d).filter(([k]) => DEF_KEYS.has(k))) as unknown as ServiceDefinition;
+
+// ---- seed
+
+/** Idempotent: inserts the app's catalogue (20 Dokyu + 10 Tulong published; ERPAT as a draft) where missing. */
+export async function seedCatalog(store: DataStore): Promise<number> {
+  let n = 0;
+  for (const { def, item, icon } of seedDefinitions()) {
+    if (await store.repo(C.services).findOne({ key: def.key })) continue;
+    await store.run(async (tx) => {
+      const published = def.status === 'Published';
+      await tx.repo(C.services).insert({
+        key: def.key, kind: def.kind, item, status: def.status, published_version: published ? 1 : null, draft_version: published ? null : 1,
+        icon, created_by_user_id: null, created_by_person: null, granted: [],
+      });
+      await tx.repo(C.serviceVersions).insert({ service_key: def.key, number: 1, definition: def as unknown as Record<string, unknown>, published_at: published ? new Date(0).toISOString() : null, published_by: published ? 'Seed' : null });
+    });
+    n++;
+  }
+  return n;
+}
+
+// ---- reads
+
+export async function definitionAt(tx: RepositoryFactory, key: string, version: number): Promise<ServiceDefinition> {
+  const row = await tx.repo(C.serviceVersions).findOne({ service_key: key, number: version });
+  if (!row) throw new AppError(404, 'NOT_FOUND', `No version ${version} of service "${key}"`);
+  return row.definition as unknown as ServiceDefinition;
+}
+
+/** The definition residents see, with the live status applied. Null when never published. */
+export async function liveDefinition(tx: RepositoryFactory, svc: ServiceRow): Promise<ServiceDefinition | null> {
+  if (svc.published_version === null) return null;
+  return { ...(await definitionAt(tx, svc.key, svc.published_version)), status: svc.status, version: svc.published_version };
+}
+
+/** The mobile CatalogItem JSON (+ the definition's extra fields) for one published or paused service. */
+export function catalogItemDto(svc: ServiceRow, def: ServiceDefinition, now: Date, openRequests = 0) {
+  const reason = closedReason(def, manilaDate(now), openRequests);
+  return {
+    key: def.key, kind: def.kind, name: def.name, office: def.office, fee: def.fee, days: def.days,
+    requirements: def.requirements, process: def.process,
+    amount: def.kind === 'tulong' && def.assistance.amount ? def.assistance.amount : null,
+    icon: svc.icon,
+    formSpec: def.formSpec.steps.length ? def.formSpec : null,
+    group: def.group, item: svc.item, description: def.description, handledBy: def.handledBy,
+    payment: def.payment,
+    output: def.kind === 'dokyu' ? def.output : null,
+    assistance: def.kind === 'tulong' ? def.assistance : null,
+    window: def.window, eligibility: def.eligibility,
+    status: svc.status as 'Published' | 'Paused', version: def.version,
+    accepting_requests: reason === '', closed_reason: reason || null,
+  };
+}
+
+/** Published and paused services (paused: listed but closed to new requests), app catalogue order. */
+export async function catalog(store: DataStore, now: Date, kind?: Kind) {
+  const services = (await store.repo(C.services).all(kind ? { kind } : {})).filter((s) => s.status === 'Published' || s.status === 'Paused');
+  const order = new Map(seedDefinitions().map((s, i) => [s.def.key, i]));
+  services.sort((a, b) => (order.get(a.key) ?? 1e6) - (order.get(b.key) ?? 1e6) || a.created_at.localeCompare(b.created_at));
+  const items = [];
+  for (const s of services) items.push(catalogItemDto(s, (await liveDefinition(store, s))!, now));
+  const etag = `"${createHash('sha1').update(JSON.stringify(items)).digest('base64url')}"`;
+  return { items, etag };
+}
+
+// ---- staff permissions (portal service-builder canAdd / service-detail canManage)
+
+const canManage = (p: Person, s: ServiceRow) => p.superAdmin || (s.status === 'Draft' && s.created_by_person === p.id) || can(p, s.kind, s.item, 'Approve');
+const canAdd = (p: Person, kind: Kind) => p.superAdmin || Object.values(p.tabs[kind]?.items ?? {}).some((a) => a.includes('Approve'));
+/** A draft is seen by its author and the Super Admin; anything else by whoever can View its item. */
+const canSee = (p: Person, s: ServiceRow) => p.superAdmin || (s.published_version === null ? s.created_by_person === p.id : can(p, s.kind, s.item, 'View'));
+
+function assertManage(ctx: StaffContext, s: ServiceRow) {
+  if (!canManage(ctx.person, s)) throw new AppError(403, 'MISSING_ACTION', `Needs the Approve action on ${s.item}`, { tab: s.kind, item: s.item, action: 'Approve' });
+}
+
+async function requireService(tx: RepositoryFactory, ctx: StaffContext, key: string) {
+  const s = await tx.repo(C.services).findOne({ key });
+  if (!s || !canSee(ctx.person, s)) throw new AppError(404, 'NOT_FOUND', `No service "${key}"`);
+  assertSub(ctx.person, s.kind, KIND_SUBS[s.kind as Kind].home);
+  return s;
+}
+
+export async function staffServiceDto(tx: RepositoryFactory, s: ServiceRow, p: Person) {
+  const live = await liveDefinition(tx, s);
+  const draft = s.draft_version !== null ? await definitionAt(tx, s.key, s.draft_version) : null;
+  const versions = (await tx.repo(C.serviceVersions).all({ service_key: s.key })).sort((a, b) => a.number - b.number)
+    .map((v) => ({ version: v.number, published_at: v.published_at, published_by: v.published_by }));
+  return {
+    key: s.key, kind: s.kind, item: s.item, status: s.status, published_version: s.published_version, draft_version: s.draft_version, icon: s.icon,
+    live: live as unknown as Record<string, unknown> | null,
+    draft: draft ? ({ ...draft, status: s.status === 'Draft' ? 'Draft' : draft.status } as unknown as Record<string, unknown>) : null,
+    versions,
+    can_manage: canManage(p, s),
+  };
+}
+
+export async function listStaffServices(req: FastifyRequest, kind: Kind, status?: ServiceStatus) {
+  const ctx = await requireStaff(req);
+  assertSub(ctx.person, kind, KIND_SUBS[kind].home);
+  const { store } = req.server.deps;
+  let rows = (await store.repo(C.services).all({ kind })).filter((s) => canSee(ctx.person, s));
+  if (status) rows = rows.filter((s) => s.status === status);
+  const out = [];
+  for (const s of rows) {
+    const d = (await liveDefinition(store, s)) ?? (await definitionAt(store, s.key, s.draft_version!));
+    out.push({ key: s.key, kind: s.kind, item: s.item, name: d.name, group: d.group, office: d.office, fee: d.fee, days: d.days, status: s.status, published_version: s.published_version, has_draft: s.draft_version !== null, can_manage: canManage(ctx.person, s) });
+  }
+  return { items: out, can_add: canAdd(ctx.person, kind) };
+}
+
+export async function getStaffService(req: FastifyRequest, key: string) {
+  const ctx = await requireStaff(req);
+  const { store } = req.server.deps;
+  return staffServiceDto(store, await requireService(store, ctx, key), ctx.person);
+}
+
+// ---- writes
+
+async function nameTaken(tx: RepositoryFactory, kind: string, name: string, exceptKey?: string) {
+  const n = name.trim().toLowerCase();
+  for (const s of await tx.repo(C.services).all({ kind: kind as Kind })) {
+    if (s.key === exceptKey) continue;
+    if (s.item.toLowerCase() === n) return true;
+    const d = (s.draft_version !== null ? await definitionAt(tx, s.key, s.draft_version) : null) ?? (await liveDefinition(tx, s));
+    if (d && d.name.trim().toLowerCase() === n) return true;
+  }
+  return false;
+}
+
+async function uniqueKey(tx: RepositoryFactory, kind: string, name: string) {
+  const base = `${kind}_${toKey(name)}`;
+  let key = base;
+  for (let n = 2; await tx.repo(C.services).findOne({ key }); n++) key = `${base}_${n}`;
+  return key;
+}
+
+function assertSchema(def: ServiceDefinition) {
+  const issues = schemaIssues(def);
+  if (issues.length) throw new AppError(400, 'INVALID_DEFINITION', 'The definition does not match the service-definition schema', { issues });
+}
+
+export async function createService(req: FastifyRequest, kind: Kind, input: Record<string, unknown>) {
+  const ctx = await requireStaff(req);
+  assertSub(ctx.person, kind, KIND_SUBS[kind].home);
+  if (!canAdd(ctx.person, kind)) throw new AppError(403, 'MISSING_ACTION', `Adding a service needs the Approve action on something in ${kind === 'dokyu' ? 'Dokyu' : 'Tulong'}`, { tab: kind, action: 'Approve' });
+  const { store } = req.server.deps;
+  return store.run(async (tx) => {
+    const blank = blankService(kind, ctx.actor.name, String(input['group'] ?? ''));
+    const def = clean({ ...blank, ...input, kind, status: 'Draft', version: 1, createdBy: ctx.actor.name, history: [], key: '' });
+    if (def.name.trim().length < 3 || !def.group.trim()) throw new AppError(400, 'VALIDATION_ERROR', 'A draft needs a name (3+ characters) and a group');
+    if (await nameTaken(tx, kind, def.name)) throw new AppError(409, 'NAME_TAKEN', `"${def.name}" is already in use in ${kind}`);
+    const requested = typeof input['key'] === 'string' && input['key'] ? String(input['key']) : null;
+    if (requested && (await tx.repo(C.services).findOne({ key: requested }))) throw new AppError(409, 'KEY_TAKEN', `Service key "${requested}" is already in use`);
+    def.key = requested ?? (await uniqueKey(tx, kind, def.name));
+    assertSchema(def);
+    const svc = await tx.repo(C.services).insert({
+      key: def.key, kind, item: def.name.trim(), status: 'Draft', published_version: null, draft_version: 1, icon: null,
+      created_by_user_id: ctx.user.id, created_by_person: ctx.person.id, granted: [],
+    });
+    await tx.repo(C.serviceVersions).insert({ service_key: def.key, number: 1, definition: def as unknown as Record<string, unknown>, published_at: null, published_by: null });
+    await appendAudit(tx, req, { action: 'service.create', entity: 'service', entity_id: def.key, before: null, after: def });
+    return staffServiceDto(tx, svc, ctx.person);
+  });
+}
+
+/** Saves the draft: the first version of a new service, or the next version of a live one (residents keep seeing the live one). */
+export async function saveDraft(req: FastifyRequest, key: string, input: Record<string, unknown>) {
+  const ctx = await requireStaff(req);
+  const { store } = req.server.deps;
+  return store.run(async (tx) => {
+    const svc = await requireService(tx, ctx, key);
+    assertManage(ctx, svc);
+    if (svc.status === 'Archived') throw new AppError(409, 'INVALID_SERVICE_STATUS', 'Restore the service before changing it');
+    const base = svc.draft_version !== null ? await definitionAt(tx, key, svc.draft_version) : (await liveDefinition(tx, svc))!;
+    const version = svc.published_version === null ? 1 : svc.published_version + 1;
+    const def = clean({ ...base, ...input, key, kind: svc.kind, version, status: svc.status, createdBy: base.createdBy, history: base.history });
+    if (def.name !== base.name && (await nameTaken(tx, svc.kind, def.name, key))) throw new AppError(409, 'NAME_TAKEN', `"${def.name}" is already in use in ${svc.kind}`);
+    assertSchema(def);
+    const existing = await tx.repo(C.serviceVersions).findOne({ service_key: key, number: version });
+    if (existing) await tx.repo(C.serviceVersions).update(existing.id, { definition: def as unknown as Record<string, unknown> });
+    else await tx.repo(C.serviceVersions).insert({ service_key: key, number: version, definition: def as unknown as Record<string, unknown>, published_at: null, published_by: null });
+    const fresh = await tx.repo(C.services).update(svc.id, { draft_version: version });
+    await appendAudit(tx, req, { action: 'service.save_draft', entity: 'service', entity_id: key, before: base, after: def });
+    return staffServiceDto(tx, fresh, ctx.person);
+  });
+}
+
+/** Makes the service's grants match the staff step: given to those listed, taken back from those dropped (portal ServiceStore.grant). */
+async function syncGrants(tx: RepositoryFactory, svc: ServiceRow, staff: ServiceDefinition['staff']): Promise<string[]> {
+  const now = staff.filter((g) => g.actions.length);
+  const subs = [subSlug(KIND_SUBS[svc.kind as Kind].queue), subSlug(KIND_SUBS[svc.kind as Kind].home)];
+  const ids = new Set([...svc.granted, ...now.map((g) => g.personId)]);
+  for (const personId of ids) {
+    const profile = await tx.repo(C.staffProfiles).findOne({ person_id: personId });
+    if (!profile || profile.super_admin) continue;
+    const grant = now.find((g) => g.personId === personId);
+    const row = await tx.repo(C.staffGrants).findOne({ staff_id: profile.id, tab: svc.kind });
+    const items = { ...(row?.items ?? {}) };
+    delete items[svc.item];
+    if (grant) items[svc.item] = Array.from(new Set(['View', ...grant.actions]));
+    const nextSubs = grant ? Array.from(new Set([...(row?.subs ?? []), ...subs])) : (row?.subs ?? []);
+    if (row) await tx.repo(C.staffGrants).update(row.id, { items, subs: nextSubs });
+    else if (grant) await tx.repo(C.staffGrants).insert({ staff_id: profile.id, tab: svc.kind, subs: nextSubs, items });
+  }
+  return now.map((g) => g.personId);
+}
+
+export async function publishService(req: FastifyRequest, key: string) {
+  const ctx = await requireStaff(req);
+  const { store, clock, events } = req.server.deps;
+  return store.run(async (tx) => {
+    const svc = await requireService(tx, ctx, key);
+    assertManage(ctx, svc);
+    if (svc.draft_version === null) throw new AppError(409, 'NOTHING_TO_PUBLISH', 'There is no saved draft to publish');
+    const draft = await definitionAt(tx, key, svc.draft_version);
+    const issues = publishIssues(draft, await nameTaken(tx, svc.kind, draft.name, key));
+    if (issues.length) throw new AppError(422, 'PUBLISH_ISSUES', 'Fix these before publishing', { issues });
+    const version = svc.draft_version;
+    const live = await liveDefinition(tx, svc);
+    // Giving people access is Access control's job: without Grant, the staff it has now are kept.
+    const mayGrant = can(ctx.person, 'access', 'Permissions', 'Grant');
+    const staff = mayGrant ? draft.staff : (live?.staff ?? []);
+    const def: ServiceDefinition = { ...draft, staff, status: 'Published', version, history: [...draft.history, { version, by: ctx.actor.name, note: live ? `Published version ${version}` : 'Published' }] };
+    assertSchema(def);
+    const row = (await tx.repo(C.serviceVersions).findOne({ service_key: key, number: version }))!;
+    await tx.repo(C.serviceVersions).update(row.id, { definition: def as unknown as Record<string, unknown>, published_at: clock.now().toISOString(), published_by: ctx.actor.name });
+    const granted = mayGrant ? await syncGrants(tx, svc, def.staff) : svc.granted;
+    const fresh = await tx.repo(C.services).update(svc.id, { status: 'Published', published_version: version, draft_version: null, granted });
+    await events.emit(tx, { type: 'service.published', entity: 'service', entity_id: key, payload: { key, version } }, { actor_user_id: ctx.user.id, request_id: req.id });
+    await appendAudit(tx, req, { action: 'service.publish', entity: 'service', entity_id: key, before: live, after: def });
+    return staffServiceDto(tx, fresh, ctx.person);
+  });
+}
+
+const MOVES: Record<string, { from: ServiceStatus[]; to: ServiceStatus }> = {
+  pause: { from: ['Published'], to: 'Paused' },
+  resume: { from: ['Paused'], to: 'Published' },
+  archive: { from: ['Published', 'Paused'], to: 'Archived' },
+  restore: { from: ['Archived'], to: 'Published' },
+};
+export type StatusMove = keyof typeof MOVES;
+
+/** Pause, resume, archive, restore. Never touches anyone's access (portal ServiceStore.setStatus). */
+export async function moveService(req: FastifyRequest, key: string, move: StatusMove) {
+  const ctx = await requireStaff(req);
+  const { store } = req.server.deps;
+  return store.run(async (tx) => {
+    const svc = await requireService(tx, ctx, key);
+    assertManage(ctx, svc);
+    const m = MOVES[move]!;
+    if (!m.from.includes(svc.status)) throw new AppError(409, 'INVALID_SERVICE_STATUS', `Cannot ${move} a service that is ${svc.status}`, { status: svc.status });
+    const row = (await tx.repo(C.serviceVersions).findOne({ service_key: key, number: svc.published_version! }))!;
+    const def = row.definition as unknown as ServiceDefinition;
+    await tx.repo(C.serviceVersions).update(row.id, { definition: { ...def, status: m.to, history: [...def.history, { version: def.version, by: ctx.actor.name, note: `Status set to ${m.to}` }] } as unknown as Record<string, unknown> });
+    const fresh = await tx.repo(C.services).update(svc.id, { status: m.to });
+    await appendAudit(tx, req, { action: `service.${move}`, entity: 'service', entity_id: key, before: { status: svc.status }, after: { status: m.to } });
+    return staffServiceDto(tx, fresh, ctx.person);
+  });
+}
+
+/** A new draft copied from a service (portal copyOf), saved under a unique key and name. */
+export async function copyService(req: FastifyRequest, key: string) {
+  const ctx = await requireStaff(req);
+  const { store } = req.server.deps;
+  return store.run(async (tx) => {
+    const src = await requireService(tx, ctx, key);
+    assertManage(ctx, src);
+    const base = (await liveDefinition(tx, src)) ?? (await definitionAt(tx, key, src.draft_version!));
+    let name = `${base.name} (copy)`;
+    for (let n = 2; await nameTaken(tx, src.kind, name); n++) name = `${base.name} (copy) ${n}`;
+    const def: ServiceDefinition = { ...structuredClone(base), key: await uniqueKey(tx, src.kind, name), name, status: 'Draft', version: 1, createdBy: ctx.actor.name, history: [], staff: [] };
+    assertSchema(def);
+    const svc = await tx.repo(C.services).insert({
+      key: def.key, kind: src.kind, item: name, status: 'Draft', published_version: null, draft_version: 1, icon: src.icon,
+      created_by_user_id: ctx.user.id, created_by_person: ctx.person.id, granted: [],
+    });
+    await tx.repo(C.serviceVersions).insert({ service_key: def.key, number: 1, definition: def as unknown as Record<string, unknown>, published_at: null, published_by: null });
+    await appendAudit(tx, req, { action: 'service.copy', entity: 'service', entity_id: def.key, before: { from: key }, after: def });
+    return staffServiceDto(tx, svc, ctx.person);
+  });
+}
+
+/** Hook for Sprint 13: whether any request was filed for the service (then it can only be archived). */
+export type HasRequests = (tx: RepositoryFactory, key: string) => Promise<boolean>;
+let hasRequests: HasRequests = async () => false;
+export function setHasRequests(fn: HasRequests) { hasRequests = fn; }
+
+/** Deletes a draft that was never published, or an archived service without requests. Nobody keeps access to it. */
+export async function deleteService(req: FastifyRequest, key: string) {
+  const ctx = await requireStaff(req);
+  const { store } = req.server.deps;
+  await store.run(async (tx) => {
+    const svc = await requireService(tx, ctx, key);
+    assertManage(ctx, svc);
+    if (svc.status !== 'Draft' && svc.status !== 'Archived') throw new AppError(409, 'INVALID_SERVICE_STATUS', 'Only a draft or an archived service can be deleted');
+    if (await hasRequests(tx, key)) throw new AppError(409, 'HAS_REQUESTS', 'A service with requests cannot be deleted, only archived');
+    await syncGrants(tx, { ...svc, granted: [...svc.granted] }, []);
+    for (const v of await tx.repo(C.serviceVersions).all({ service_key: key })) await tx.repo(C.serviceVersions).delete(v.id);
+    await tx.repo(C.services).delete(svc.id);
+    await appendAudit(tx, req, { action: 'service.delete', entity: 'service', entity_id: key, before: { status: svc.status, item: svc.item }, after: null });
+  });
+}

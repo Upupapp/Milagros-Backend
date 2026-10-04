@@ -16,6 +16,8 @@ import { identityRoutes } from './modules/identity/routes.ts';
 import { fileRoutes } from './modules/files/routes.ts';
 import { residentRoutes } from './modules/residents/routes.ts';
 import { verificationRoutes } from './modules/verification/routes.ts';
+import { catalogRoutes } from './modules/catalog/routes.ts';
+import { seedCatalog } from './modules/catalog/service.ts';
 import { MAX_UPLOAD_BYTES } from './modules/files/purposes.ts';
 import { registerAuth } from './plugins/auth.ts';
 import { seedDemoUsers } from './seed/demo.ts';
@@ -68,6 +70,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
   app.addHook('onResponse', async () => deps.background.nudge());
   // Reference data is idempotent and needed everywhere (barangays, statuses, offices, settings).
   await seedReference(deps.store);
+  await seedCatalog(deps.store);
   const devEnabled = config.AUTH_PROVIDER === 'mock' && config.NODE_ENV !== 'production';
   if (devEnabled && (config.SEED_DEMO_ON_BOOT ?? config.NODE_ENV === 'development')) await seedDemoUsers(deps.store, deps.auth);
 
@@ -92,6 +95,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
       await api.register(fileRoutes);
       await api.register(residentRoutes);
       await api.register(verificationRoutes);
+      await api.register(catalogRoutes);
       if (devEnabled) await api.register(devRoutes);
     },
     { prefix: API_PREFIX },

@@ -24,6 +24,27 @@ const CASES: Record<string, Case> = {
     const sub = await app.deps.store.repo(C.verificationSubmissions).findOne({ account_id: acct!.id });
     return { method: 'POST', url: `/staff/verification/${sub!.id}/decision`, payload: { decision: 'reject', reason: 'Duplicate of a verified account.', fixes: 'Sign in with your original account.' } };
   },
+  'POST /staff/services': async () => ({ method: 'POST', url: '/staff/services', payload: { kind: 'tulong', definition: { name: 'Audit Program', group: 'AICS', days: '3 days', requirements: ['Valid ID'] } } }),
+  'PUT /staff/services/{key}/draft': async () => ({ method: 'PUT', url: '/staff/services/dokyu_cedula/draft', payload: { definition: { days: '1 working day' } } }),
+  'POST /staff/services/{key}/publish': async ({ app, sa }) => {
+    await app.inject({ method: 'PUT', url: '/api/v1/staff/services/dokyu_rpt/draft', headers: sa, payload: { definition: { days: '2 working days' } } });
+    return { method: 'POST', url: '/staff/services/dokyu_rpt/publish' };
+  },
+  'POST /staff/services/{key}/pause': async () => ({ method: 'POST', url: '/staff/services/dokyu_residency/pause' }),
+  'POST /staff/services/{key}/resume': async ({ app, sa }) => {
+    await app.inject({ method: 'POST', url: '/api/v1/staff/services/dokyu_business_new/pause', headers: sa });
+    return { method: 'POST', url: '/staff/services/dokyu_business_new/resume' };
+  },
+  'POST /staff/services/{key}/archive': async () => ({ method: 'POST', url: '/staff/services/dokyu_locational_clearance/archive' }),
+  'POST /staff/services/{key}/restore': async ({ app, sa }) => {
+    await app.inject({ method: 'POST', url: '/api/v1/staff/services/dokyu_pet_registration/archive', headers: sa });
+    return { method: 'POST', url: '/staff/services/dokyu_pet_registration/restore' };
+  },
+  'POST /staff/services/{key}/copy': async () => ({ method: 'POST', url: '/staff/services/tulong_tupad/copy' }),
+  'DELETE /staff/services/{key}': async ({ app, sa }) => {
+    const res = await app.inject({ method: 'POST', url: '/api/v1/staff/services', headers: sa, payload: { kind: 'dokyu', definition: { name: 'Delete me', group: 'Barangay' } } });
+    return { method: 'DELETE', url: `/staff/services/${res.json().key as string}` };
+  },
   'POST /staff/residents/{id}/verification/revoke': async () => ({ method: 'POST', url: '/staff/residents/MM-RES-2024-9002/verification/revoke', payload: { reason: 'Verified by mistake during the demo' } }),
 };
 export { CASES as AUDIT_CASES };

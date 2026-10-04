@@ -1,0 +1,365 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Milagros service definition",
+  "type": "object",
+  "required": [
+    "key",
+    "kind",
+    "name",
+    "group",
+    "office",
+    "fee",
+    "payment",
+    "days",
+    "requirements",
+    "process",
+    "handledBy",
+    "formSpec",
+    "status"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "key": {
+      "type": "string",
+      "pattern": "^(dokyu|tulong)_[a-z0-9_]+$"
+    },
+    "kind": {
+      "enum": [
+        "dokyu",
+        "tulong"
+      ]
+    },
+    "name": {
+      "type": "string",
+      "minLength": 3
+    },
+    "group": {
+      "type": "string",
+      "minLength": 1
+    },
+    "office": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string"
+    },
+    "fee": {
+      "type": "string"
+    },
+    "payment": {
+      "type": "object",
+      "required": [
+        "required",
+        "amount",
+        "methods"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "required": {
+          "type": "boolean"
+        },
+        "amount": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "methods": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "GCash",
+              "Maya",
+              "Onsite"
+            ]
+          }
+        }
+      }
+    },
+    "days": {
+      "type": "string"
+    },
+    "requirements": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "process": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string"
+      }
+    },
+    "handledBy": {
+      "enum": [
+        "barangay",
+        "lgu"
+      ]
+    },
+    "formSpec": {
+      "type": "object",
+      "required": [
+        "steps"
+      ],
+      "properties": {
+        "steps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "label",
+              "fields"
+            ],
+            "properties": {
+              "label": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "fields": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "key",
+                    "label",
+                    "type",
+                    "required"
+                  ],
+                  "properties": {
+                    "key": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9_]+$"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "enum": [
+                        "text",
+                        "textarea",
+                        "number",
+                        "date",
+                        "select",
+                        "multiselect",
+                        "checkbox",
+                        "derivedAge"
+                      ]
+                    },
+                    "required": {
+                      "type": "boolean"
+                    },
+                    "hint": {
+                      "type": "string"
+                    },
+                    "options": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "derivedFromKey": {
+                      "type": "string"
+                    },
+                    "visibleWhenKey": {
+                      "type": "string",
+                      "description": "Key of a 'select' question. This question shows only when that one has one of visibleWhenValueIn."
+                    },
+                    "visibleWhenValueIn": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "source": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "fileName": {
+          "type": "string"
+        },
+        "readAs": {
+          "type": "string"
+        }
+      }
+    },
+    "status": {
+      "enum": [
+        "Draft",
+        "Published",
+        "Paused",
+        "Archived"
+      ],
+      "description": "Draft: not in the app. Published: open. Paused: listed but closed to new requests. Archived: out of the app."
+    },
+    "createdBy": {
+      "type": "string"
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Goes up each time a published service is changed. A request keeps the version it was filed with."
+    },
+    "output": {
+      "type": "object",
+      "description": "Dokyu: what the resident receives.",
+      "properties": {
+        "what": {
+          "type": "string"
+        },
+        "validity": {
+          "type": "string"
+        },
+        "pickup": {
+          "enum": [
+            "Barangay hall",
+            "Municipal office",
+            "Either one"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "assistance": {
+      "type": "object",
+      "description": "Tulong: the help given. Residents never pay for Tulong.",
+      "properties": {
+        "form": {
+          "enum": [
+            "Cash",
+            "Goods",
+            "Service"
+          ]
+        },
+        "amount": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "window": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "enum": [
+            "always",
+            "dates"
+          ]
+        },
+        "from": {
+          "type": "string",
+          "description": "YYYY-MM-DD"
+        },
+        "to": {
+          "type": "string",
+          "description": "YYYY-MM-DD"
+        },
+        "slots": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "eligibility": {
+      "type": "object",
+      "description": "Being a verified resident is always required and is not stored here.",
+      "properties": {
+        "minAge": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "maxAge": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "barangays": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Empty means all 27."
+        },
+        "oncePer": {
+          "enum": [
+            "none",
+            "year",
+            "ever"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "rejectionReasons": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "staff": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "personId": {
+            "type": "string"
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "Process",
+                "Approve",
+                "Release"
+              ]
+            }
+          }
+        },
+        "required": [
+          "personId",
+          "actions"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "history": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer"
+          },
+          "by": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  }
+}

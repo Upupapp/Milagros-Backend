@@ -1,0 +1,140 @@
+import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
+import { z } from 'zod';
+import { AppError, errorResponses } from '../../lib/errors.ts';
+import {
+  catalog, copyService, createService, deleteService, getStaffService, listStaffServices, moveService, publishService, saveDraft, type Kind,
+} from './service.ts';
+
+const bearer = [{ bearerAuth: [] }];
+const KIND = z.enum(['dokyu', 'tulong']);
+const STATUS = z.enum(['Draft', 'Published', 'Paused', 'Archived']);
+
+const Field = z.object({
+  key: z.string(), label: z.string(), type: z.enum(['text', 'textarea', 'number', 'date', 'select', 'multiselect', 'checkbox', 'derivedAge']),
+  required: z.boolean(), hint: z.string().optional(), options: z.array(z.string()).optional(), derivedFromKey: z.string().optional(),
+  visibleWhenKey: z.string().optional(), visibleWhenValueIn: z.array(z.string()).optional(),
+}).meta({ id: 'ServiceFormField', description: 'Mobile ServiceFormField (same names; type is the ServiceFieldType name)' });
+const FormSpec = z.object({ steps: z.array(z.object({ label: z.string(), description: z.string().optional(), fields: z.array(Field) })) })
+  .meta({ id: 'ServiceFormSpec', description: 'Mobile ServiceFormSpec' });
+
+const Definition = z.record(z.string(), z.unknown())
+  .meta({ id: 'ServiceDefinition', description: "The portal's service definition (docs/service-builder/service-definition.schema.json); validated server-side with Ajv" });
+
+export const CatalogItem = z.object({
+  key: z.string(), kind: KIND, name: z.string(), office: z.string(), fee: z.string(), days: z.string(),
+  requirements: z.array(z.string()), process: z.array(z.string()), amount: z.string().nullable(), icon: z.string().nullable(),
+  formSpec: FormSpec.nullable().meta({ description: 'null: no service-specific questions (the generic Purpose + attachments flow)' }),
+  group: z.string(), item: z.string(), description: z.string(), handledBy: z.enum(['barangay', 'lgu']),
+  payment: z.object({ required: z.boolean(), amount: z.number().nullable(), methods: z.array(z.string()) }),
+  output: z.object({ what: z.string(), validity: z.string(), pickup: z.string() }).nullable(),
+  assistance: z.object({ form: z.string(), amount: z.string() }).nullable(),
+  window: z.object({ mode: z.string(), from: z.string(), to: z.string(), slots: z.number().nullable() }),
+  eligibility: z.object({ minAge: z.number().nullable(), maxAge: z.number().nullable(), barangays: z.array(z.string()), oncePer: z.string() }),
+  status: z.enum(['Published', 'Paused']), version: z.number().int(), accepting_requests: z.boolean(), closed_reason: z.string().nullable(),
+}).meta({ id: 'CatalogItem', description: 'The mobile CatalogItem JSON (key … formSpec, same names) plus the definition fields an admin-made service adds' });
+
+const StaffService = z.object({
+  key: z.string(), kind: KIND, item: z.string(), status: STATUS, published_version: z.number().int().nullable(), draft_version: z.number().int().nullable(),
+  icon: z.string().nullable(), live: Definition.nullable(), draft: Definition.nullable(),
+  versions: z.array(z.object({ version: z.number().int(), published_at: z.string().nullable(), published_by: z.string().nullable() })),
+  can_manage: z.boolean(),
+}).meta({ id: 'StaffService' });
+
+const KeyParams = z.object({ key: z.string().min(1) });
+
+export const catalogRoutes: FastifyPluginAsyncZod = async (app) => {
+  const { store, clock } = app.deps;
+
+  app.get('/catalog', {
+    schema: {
+      tags: ['catalog'], operationId: 'getCatalog', summary: 'The Dokyu and Tulong catalogue (public)',
+      description: 'Published and paused services (paused: listed, closed to new requests). Send If-None-Match with the last ETag to get 304.',
+      querystring: z.object({ kind: KIND.optional() }),
+      response: { 200: z.object({ dokyu: z.array(CatalogItem), tulong: z.array(CatalogItem) }), 304: z.null().meta({ description: 'Not modified' }), ...errorResponses(400) },
+    },
+  }, async (req, reply) => {
+    const { items, etag } = await catalog(store, clock.now(), req.query.kind);
+    reply.header('etag', etag).header('cache-control', 'no-cache');
+    if (req.headers['if-none-match'] === etag) return reply.code(304).send(null);
+    return { dokyu: items.filter((i) => i.kind === 'dokyu'), tulong: items.filter((i) => i.kind === 'tulong') };
+  });
+
+  app.get('/catalog/:key', {
+    schema: {
+      tags: ['catalog'], operationId: 'getCatalogItem', summary: 'One catalogue service (public)', params: KeyParams,
+      response: { 200: CatalogItem, ...errorResponses(404) },
+    },
+  }, async (req) => {
+    const { items } = await catalog(store, clock.now());
+    const item = items.find((i) => i.key === req.params.key);
+    if (!item) throw new AppError(404, 'NOT_FOUND', `No service "${req.params.key}" in the catalogue`);
+    return item;
+  });
+
+  app.get('/staff/services', {
+    schema: {
+      tags: ['catalog'], operationId: 'listStaffServices', summary: 'Services catalogue / Programs (staff)', security: bearer,
+      description: 'Drafts are listed for their author and the Super Admin; other services for whoever can View the item.',
+      querystring: z.object({ kind: KIND, status: STATUS.optional() }),
+      response: {
+        200: z.object({
+          items: z.array(z.object({
+            key: z.string(), kind: KIND, item: z.string(), name: z.string(), group: z.string(), office: z.string(), fee: z.string(), days: z.string(),
+            status: STATUS, published_version: z.number().int().nullable(), has_draft: z.boolean(), can_manage: z.boolean(),
+          })),
+          can_add: z.boolean(),
+        }),
+        ...errorResponses(400, 401, 403),
+      },
+    },
+  }, async (req) => listStaffServices(req, req.query.kind as Kind, req.query.status));
+
+  app.get('/staff/services/:key', {
+    schema: { tags: ['catalog'], operationId: 'getStaffService', summary: 'One service: live definition, pending draft, versions', security: bearer, params: KeyParams, response: { 200: StaffService, ...errorResponses(401, 403, 404) } },
+  }, async (req) => getStaffService(req, req.params.key));
+
+  app.post('/staff/services', {
+    schema: {
+      tags: ['catalog'], operationId: 'createService', summary: 'Add a service (saved as a draft)', security: bearer,
+      description: 'Accepts a portal-downloaded definition unchanged, or a partial one (missing fields come from the blank service). Needs the Approve action on something in the tab.',
+      body: z.object({ kind: KIND, definition: Definition }),
+      response: { 201: StaffService, ...errorResponses(400, 401, 403, 409) },
+    },
+  }, async (req, reply) => reply.code(201).send(await createService(req, req.body.kind, req.body.definition)));
+
+  app.put('/staff/services/:key/draft', {
+    schema: {
+      tags: ['catalog'], operationId: 'saveServiceDraft', summary: 'Save the draft (next version of a live service)', security: bearer,
+      description: 'Residents keep the live version until the draft is published. Requests already filed keep the version they started with.',
+      params: KeyParams, body: z.object({ definition: Definition }), response: { 200: StaffService, ...errorResponses(400, 401, 403, 404, 409) },
+    },
+  }, async (req) => saveDraft(req, req.params.key, req.body.definition));
+
+  app.post('/staff/services/:key/publish', {
+    schema: {
+      tags: ['catalog'], operationId: 'publishService', summary: 'Publish the draft',
+      description: '422 PUBLISH_ISSUES lists what to fix (portal publishIssues). With Grant on Access control, staff access is set to exactly the staff step.',
+      security: bearer, params: KeyParams, response: { 200: StaffService, ...errorResponses(401, 403, 404, 409, 422) },
+    },
+  }, async (req) => publishService(req, req.params.key));
+
+  for (const move of ['pause', 'resume', 'archive', 'restore'] as const) {
+    app.post(`/staff/services/:key/${move}`, {
+      schema: {
+        tags: ['catalog'], operationId: `${move}Service`, summary: { pause: 'Pause new requests', resume: 'Resume a paused service', archive: 'Archive (out of the app)', restore: 'Restore an archived service' }[move],
+        security: bearer, params: KeyParams, response: { 200: StaffService, ...errorResponses(401, 403, 404, 409) },
+      },
+    }, async (req) => moveService(req, req.params.key, move));
+  }
+
+  app.post('/staff/services/:key/copy', {
+    schema: { tags: ['catalog'], operationId: 'copyService', summary: 'Make a copy (a new draft)', security: bearer, params: KeyParams, response: { 201: StaffService, ...errorResponses(401, 403, 404) } },
+  }, async (req, reply) => reply.code(201).send(await copyService(req, req.params.key)));
+
+  app.delete('/staff/services/:key', {
+    schema: { tags: ['catalog'], operationId: 'deleteService', summary: 'Delete a draft, or an archived service without requests', security: bearer, params: KeyParams, response: { 204: z.null(), ...errorResponses(401, 403, 404, 409) } },
+  }, async (req, reply) => {
+    await deleteService(req, req.params.key);
+    return reply.code(204).send(null);
+  });
+};
