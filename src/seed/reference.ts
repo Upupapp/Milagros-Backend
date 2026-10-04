@@ -5,7 +5,7 @@ import { ROLES } from '../modules/access/portal/roles.ts';
 import type { DataStore, Row, CollectionSpec, NewRow, RepositoryFactory } from '../ports/repository.ts';
 
 /** Upsert by natural key: inserts what is missing, updates what drifted, never duplicates. Idempotent. */
-async function upsert<T extends Row, K extends keyof T & string>(tx: RepositoryFactory, spec: CollectionSpec<T>, key: K, rows: NewRow<T>[]) {
+async function upsert<T extends Row, K extends keyof T & string>(tx: RepositoryFactory, spec: CollectionSpec<T>, key: K, rows: NewRow<T>[], keep?: (existing: T) => boolean) {
   const repo = tx.repo(spec);
   let inserted = 0;
   let updated = 0;
@@ -14,6 +14,8 @@ async function upsert<T extends Row, K extends keyof T & string>(tx: RepositoryF
     if (!existing) {
       await repo.insert(data);
       inserted++;
+    } else if (keep?.(existing)) {
+      continue;
     } else if (Object.entries(data).filter(([k]) => k !== 'id').some(([k, v]) => JSON.stringify((existing as Record<string, unknown>)[k]) !== JSON.stringify(v))) {
       const { id: _id, ...rest } = data as NewRow<T> & { id?: string };
       await repo.update(existing.id, rest as never);
@@ -37,6 +39,8 @@ export async function seedReference(store: DataStore) {
         key: r.key, title: r.title, office: r.office, group: r.group, level: r.level, basis: r.basis,
         listed: r.listed, scope: r.scope, note: r.note ?? null, grant: structuredClone(r.grant),
       })),
+      // Roles edited in the portal (v1.1) keep their edits across restarts.
+      (existing) => !!existing.customized_at,
     ),
     system_settings: await upsert(tx, C.systemSettings, 'key', Object.entries(SYSTEM_SETTINGS).map(([key, value]) => ({ key, value }))),
   }));

@@ -160,14 +160,14 @@ export interface StaffProfileRow extends Row {
 }
 
 /** One row per (staff, tab): the portal's TabGrant. */
-interface StaffGrantRow extends Row {
+export interface StaffGrantRow extends Row {
   staff_id: string;
   tab: string;
   subs: string[];
   items: Record<string, string[]>;
 }
 
-interface RoleRow extends Row {
+export interface RoleRow extends Row {
   key: string;
   title: string;
   office: string;
@@ -178,6 +178,10 @@ interface RoleRow extends Row {
   scope: 'lgu' | 'barangay';
   note: string | null;
   grant: Record<string, { subs: string[]; items: Record<string, string[]> }>;
+  /** v1.1: false for roles created in the portal (absent = built in, from core/roles.ts). */
+  built_in?: boolean;
+  /** v1.1: set when staff edit a role; boot-time reference seeding then leaves it alone. */
+  customized_at?: string | null;
 }
 
 const AccessCollections = {

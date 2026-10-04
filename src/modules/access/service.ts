@@ -1,5 +1,5 @@
 import type { FastifyRequest, preHandlerAsyncHookHandler } from 'fastify';
-import { C, type StaffProfileRow, type UserRow } from '../../data/collections.ts';
+import { C, type StaffGrantRow, type StaffProfileRow, type UserRow } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
 import type { FindQuery, RepositoryFactory, Row } from '../../ports/repository.ts';
 import { requireUser } from '../../plugins/auth.ts';
@@ -25,7 +25,18 @@ declare module 'fastify' {
 }
 
 export async function loadPerson(tx: RepositoryFactory, profile: StaffProfileRow): Promise<Person> {
-  const grants = await tx.repo(C.staffGrants).all({ staff_id: profile.id });
+  return personFrom(profile, await tx.repo(C.staffGrants).all({ staff_id: profile.id }));
+}
+
+/** Batched loadPerson for lists: one grants query for every profile (v1.1, `GET /staff/users`). */
+export async function loadPeople(tx: RepositoryFactory, profiles: readonly StaffProfileRow[]): Promise<Map<string, Person>> {
+  const grants = profiles.length ? await tx.repo(C.staffGrants).find({ in: { staff_id: profiles.map((p) => p.id) } }) : [];
+  const byStaff = new Map<string, StaffGrantRow[]>();
+  for (const g of grants) (byStaff.get(g.staff_id) ?? byStaff.set(g.staff_id, []).get(g.staff_id)!).push(g);
+  return new Map(profiles.map((p) => [p.id, personFrom(p, byStaff.get(p.id) ?? [])]));
+}
+
+function personFrom(profile: StaffProfileRow, grants: readonly StaffGrantRow[]): Person {
   return {
     id: profile.person_id,
     name: profile.display_name,

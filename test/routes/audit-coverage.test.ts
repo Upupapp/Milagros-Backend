@@ -102,6 +102,12 @@ const CASES: Record<string, Case> = {
   'DELETE /staff/users/{id}': async () => ({ method: 'DELETE', url: '/staff/users/editor1' }),
   'POST /staff/users/{id}/apply-role': async () => ({ method: 'POST', url: '/staff/users/mswdo2/apply-role', payload: { role_key: 'auditor' } }),
   'PUT /staff/users/{id}/grants': async () => ({ method: 'PUT', url: '/staff/users/viewer/grants', payload: { tabs: {} } }),
+  'POST /staff/roles': async () => ({ method: 'POST', url: '/staff/roles', payload: { title: 'Audit role create', scope: 'lgu', grant: {} } }),
+  'PATCH /staff/roles/{key}': async () => ({ method: 'PATCH', url: '/staff/roles/auditor', payload: { note: 'Audit coverage' } }),
+  'DELETE /staff/roles/{key}': async ({ app }) => {
+    await app.deps.store.run((tx) => tx.repo(C.roles).insert({ key: 'audit-role-delete', title: 'Audit role delete', office: '', group: 'Custom', level: 'Staff', basis: 'test', listed: true, scope: 'lgu', note: null, grant: {}, built_in: false, customized_at: null }));
+    return { method: 'DELETE', url: '/staff/roles/audit-role-delete' };
+  },
   'POST /staff/access/reset': async () => ({ method: 'POST', url: '/staff/access/reset' }),
   'POST /staff/view-as/{id}': async () => ({ method: 'POST', url: '/staff/view-as/tawad1' }),
   'PATCH /staff/residents/{id}': async () => ({ method: 'PATCH', url: '/staff/residents/MM-RES-2024-9001', payload: { occupation: 'Farmer' } }),

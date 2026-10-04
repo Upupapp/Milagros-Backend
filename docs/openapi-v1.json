@@ -64,6 +64,144 @@
         ],
         "description": "'lgu' or barangay names"
       },
+      "RoleRequestInput": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "description": "Slug; derived from the title when omitted",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "office": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "group": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "level": {
+            "type": "string",
+            "enum": [
+              "Head",
+              "Staff",
+              "Elected"
+            ]
+          },
+          "basis": {
+            "type": "string",
+            "maxLength": 240
+          },
+          "listed": {
+            "type": "boolean"
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "lgu",
+              "barangay"
+            ]
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "grant": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "$ref": "#/components/schemas/TabGrantInput"
+            },
+            "description": "Tab key → TabGrant (same validation as PUT /staff/users/:id/grants)"
+          }
+        },
+        "required": [
+          "title",
+          "scope",
+          "grant"
+        ]
+      },
+      "RolePatchRequestInput": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "office": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "group": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "level": {
+            "type": "string",
+            "enum": [
+              "Head",
+              "Staff",
+              "Elected"
+            ]
+          },
+          "basis": {
+            "type": "string",
+            "maxLength": 240
+          },
+          "listed": {
+            "type": "boolean"
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "lgu",
+              "barangay"
+            ]
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "grant": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "$ref": "#/components/schemas/TabGrantInput"
+            },
+            "description": "Tab key → TabGrant (same validation as PUT /staff/users/:id/grants)"
+          },
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
+        }
+      },
       "RegisterRequestInput": {
         "type": "object",
         "properties": {
@@ -794,77 +932,6 @@
         "additionalProperties": false,
         "description": "Access of the person that applies (the viewed-as person during view-as)."
       },
-      "AdminUser": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "description": "User id"
-          },
-          "person_id": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "email": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "role": {
-            "type": "string"
-          },
-          "role_key": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "super_admin": {
-            "type": "boolean"
-          },
-          "scope": {
-            "$ref": "#/components/schemas/Scope"
-          },
-          "tab_count": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "disabled_at": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "demo": {
-            "type": "boolean"
-          },
-          "version": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991,
-            "description": "Profile version; send as expected_version to avoid overwriting a concurrent edit"
-          }
-        },
-        "required": [
-          "id",
-          "person_id",
-          "name",
-          "email",
-          "role",
-          "role_key",
-          "super_admin",
-          "scope",
-          "tab_count",
-          "disabled_at",
-          "demo",
-          "version"
-        ],
-        "additionalProperties": false
-      },
       "AdminUserDetail": {
         "type": "object",
         "properties": {
@@ -997,6 +1064,23 @@
               "type": "string"
             },
             "description": "Person ids holding this role"
+          },
+          "version": {
+            "description": "v1.1: send as expected_version when editing or deleting",
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "built_in": {
+            "description": "v1.1: true for the roles from core/roles.ts (editable, not deletable)",
+            "type": "boolean"
+          },
+          "customized_at": {
+            "description": "v1.1: when staff last edited it (null = as shipped)",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -1097,6 +1181,81 @@
           "after",
           "request_id",
           "ip"
+        ],
+        "additionalProperties": false
+      },
+      "AdminUserListItem": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "User id"
+          },
+          "person_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "role": {
+            "type": "string"
+          },
+          "role_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "super_admin": {
+            "type": "boolean"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/Scope"
+          },
+          "tab_count": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "disabled_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "demo": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Profile version; send as expected_version to avoid overwriting a concurrent edit"
+          },
+          "person": {
+            "description": "Only with ?include=access",
+            "$ref": "#/components/schemas/Person"
+          }
+        },
+        "required": [
+          "id",
+          "person_id",
+          "name",
+          "email",
+          "role",
+          "role_key",
+          "super_admin",
+          "scope",
+          "tab_count",
+          "disabled_at",
+          "demo",
+          "version"
         ],
         "additionalProperties": false
       },
@@ -10949,6 +11108,7 @@
         "tags": [
           "access"
         ],
+        "description": "Batched: one users query and one grants query per page, whatever the page size. `?include=access` adds `person` (roles, scope, grants tree) to each item; same guard as GET /staff/users/:id.",
         "parameters": [
           {
             "schema": {
@@ -10967,6 +11127,18 @@
             "in": "query",
             "name": "limit",
             "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "access"
+              ]
+            },
+            "in": "query",
+            "name": "include",
+            "required": false,
+            "description": "v1.1: `access` embeds each user's full access tree as `person` (the GET /staff/users/:id shape), so the portal needs no per-user calls"
           }
         ],
         "security": [
@@ -10985,7 +11157,7 @@
                     "items": {
                       "type": "array",
                       "items": {
-                        "$ref": "#/components/schemas/AdminUser"
+                        "$ref": "#/components/schemas/AdminUserListItem"
                       }
                     },
                     "next_cursor": {
@@ -11327,6 +11499,17 @@
         "parameters": [
           {
             "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "in": "query",
+            "name": "expected_version",
+            "required": false,
+            "description": "Optimistic concurrency: 409 VERSION_CONFLICT if it moved on"
+          },
+          {
+            "schema": {
               "type": "string",
               "minLength": 1
             },
@@ -11366,6 +11549,16 @@
             }
           },
           "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
             "description": "Default Response",
             "content": {
               "application/json": {
@@ -11434,6 +11627,259 @@
             }
           }
         }
+      },
+      "post": {
+        "operationId": "createRole",
+        "summary": "Create a role (an access preset; needs Grant) (v1.1)",
+        "tags": [
+          "access"
+        ],
+        "description": "The grant tree is validated like PUT /staff/users/:id/grants. Give it to people with POST /staff/users/:id/apply-role. Audited (`role.create`).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoleRequestInput"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Role"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff/roles/{key}": {
+      "patch": {
+        "operationId": "updateRole",
+        "summary": "Edit a role (adding access needs Grant, removing needs Revoke) (v1.1)",
+        "tags": [
+          "access"
+        ],
+        "description": "Holders keep their current access until the role is applied again. Edited built-in roles keep their edits across restarts. `expected_version` → 409 VERSION_CONFLICT when stale. Audited (`role.update`).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RolePatchRequestInput"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "key",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Role"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteRole",
+        "summary": "Delete a role created in the portal (needs Revoke) (v1.1)",
+        "tags": [
+          "access"
+        ],
+        "description": "409 `ROLE_BUILT_IN` for roles from core/roles.ts; 409 `ROLE_IN_USE` (details.holders) while anyone holds it. Audited (`role.delete`).",
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "in": "query",
+            "name": "expected_version",
+            "required": false,
+            "description": "Optimistic concurrency: 409 VERSION_CONFLICT if it moved on"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "key",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Default Response"
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/staff/users/{id}/apply-role": {
@@ -11455,6 +11901,12 @@
                     "type": "string",
                     "minLength": 1,
                     "example": "mswdo-staff"
+                  },
+                  "expected_version": {
+                    "description": "Optimistic concurrency: 409 VERSION_CONFLICT if the profile moved on",
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
                   }
                 },
                 "required": [
@@ -11523,6 +11975,16 @@
             }
           },
           "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
             "description": "Default Response",
             "content": {
               "application/json": {

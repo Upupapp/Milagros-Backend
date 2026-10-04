@@ -120,7 +120,13 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
   });
 
   registerErrorHandling(app);
-  await app.register(cors, { origin: config.CORS_ORIGINS, credentials: false });
+  // v1.1: the portal sends X-View-As (view-as) and reads the rate-limit and retry headers.
+  await app.register(cors, {
+    origin: config.CORS_ORIGINS,
+    credentials: false,
+    allowedHeaders: ['authorization', 'content-type', 'if-none-match', 'x-view-as', 'x-request-id'],
+    exposedHeaders: ['etag', 'retry-after', 'ratelimit-limit', 'ratelimit-remaining', 'ratelimit-reset', 'x-request-id', 'content-disposition'],
+  });
   await registerOpenApi(app);
   await app.register(multipart, { limits: { fileSize: MAX_UPLOAD_BYTES, files: 1, fields: 5, parts: 6, fieldSize: 1024 } });
   registerAuth(app);

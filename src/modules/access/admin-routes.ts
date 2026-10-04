@@ -1,13 +1,13 @@
 import { pageAfterId } from '../../lib/pagination.ts';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
-import { C, type AuditLogRow, type StaffProfileRow, type UserRow } from '../../data/collections.ts';
+import { C, type AuditLogRow, type RoleRow, type StaffProfileRow, type UserRow } from '../../data/collections.ts';
 import { AppError, errorResponses } from '../../lib/errors.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { TABS, type Person } from './engine.ts';
-import { applyRole, createStaffUser, findTarget, patchStaffUser, removeStaffUser, resetSampleAccess, setGrants } from './admin.ts';
+import { applyRole, createRole, createStaffUser, deleteRole, findTarget, patchStaffUser, removeStaffUser, resetSampleAccess, setGrants, updateRole } from './admin.ts';
 import { PersonSchema, ScopeSchema, StaffMe, TabGrantSchema, staffMeDto } from './routes.ts';
-import { loadPerson, requireStaff, staffGuard } from './service.ts';
+import { loadPeople, requireStaff, staffGuard } from './service.ts';
 
 const bearer = [{ bearerAuth: [] }];
 const tags = ['access'];
@@ -45,8 +45,34 @@ const RoleDto = z
     key: z.string(), title: z.string(), office: z.string(), group: z.string(), level: z.enum(['Head', 'Staff', 'Elected']),
     basis: z.string(), listed: z.boolean(), scope: z.enum(['lgu', 'barangay']), note: z.string().nullable(),
     grant: z.record(z.string(), TabGrantSchema), holders: z.array(z.string()).meta({ description: 'Person ids holding this role' }),
+    version: z.number().int().optional().meta({ description: 'v1.1: send as expected_version when editing or deleting' }),
+    built_in: z.boolean().optional().meta({ description: 'v1.1: true for the roles from core/roles.ts (editable, not deletable)' }),
+    customized_at: z.string().nullable().optional().meta({ description: 'v1.1: when staff last edited it (null = as shipped)' }),
   })
   .meta({ id: 'Role' });
+
+const RoleBody = z.object({
+  key: z.string().trim().min(1).max(60).optional().meta({ description: 'Slug; derived from the title when omitted' }),
+  title: z.string().trim().min(1).max(120),
+  office: z.string().trim().max(120).optional(),
+  group: z.string().trim().max(80).optional(),
+  level: z.enum(['Head', 'Staff', 'Elected']).optional(),
+  basis: z.string().trim().max(240).optional(),
+  listed: z.boolean().optional(),
+  scope: z.enum(['lgu', 'barangay']),
+  note: z.string().trim().max(500).nullable().optional(),
+  grant: z.record(z.string(), TabGrantSchema).meta({ description: 'Tab key → TabGrant (same validation as PUT /staff/users/:id/grants)' }),
+}).meta({ id: 'RoleRequest' });
+const RolePatch = RoleBody.omit({ key: true }).partial().extend({ expected_version: z.number().int().min(1).optional() }).meta({ id: 'RolePatchRequest' });
+const RoleParams = z.object({ key: z.string().min(1) });
+const VersionQuery = z.object({ expected_version: z.coerce.number().int().min(1).optional().meta({ description: 'Optimistic concurrency: 409 VERSION_CONFLICT if it moved on' }) });
+
+function roleDto(r: RoleRow, holders: string[]) {
+  return {
+    key: r.key, title: r.title, office: r.office, group: r.group, level: r.level, basis: r.basis, listed: r.listed, scope: r.scope, note: r.note,
+    grant: r.grant, holders, version: r.version, built_in: r.built_in !== false, customized_at: r.customized_at ?? null,
+  };
+}
 
 const AuditEntry = z
   .object({
@@ -69,6 +95,10 @@ function auditDto(r: AuditLogRow) {
 
 const Page = <T extends z.ZodType>(item: T) => z.object({ items: z.array(item), next_cursor: z.string().nullable() });
 const ListQuery = z.object({ cursor: z.string().optional(), limit: z.coerce.number().int().min(1).max(500).optional() });
+const UsersQuery = ListQuery.extend({
+  include: z.enum(['access']).optional().meta({ description: 'v1.1: `access` embeds each user\'s full access tree as `person` (the GET /staff/users/:id shape), so the portal needs no per-user calls' }),
+});
+const AdminUserWithAccess = AdminUser.extend({ person: PersonSchema.optional().meta({ description: 'Only with ?include=access' }) }).meta({ id: 'AdminUserListItem' });
 const ExpectedVersion = z.number().int().min(1).optional().meta({ description: 'Optimistic concurrency: 409 VERSION_CONFLICT if the profile moved on' });
 
 export const accessAdminRoutes: FastifyPluginAsyncZod = async (app) => {
@@ -76,11 +106,22 @@ export const accessAdminRoutes: FastifyPluginAsyncZod = async (app) => {
 
   app.get('/staff/users', {
     preHandler: staffGuard({ tab: 'access', sub: 'Admin users' }),
-    schema: { tags, operationId: 'listStaffUsers', summary: 'Admin users (staff accounts and their access summary)', security: bearer, querystring: ListQuery, response: { 200: Page(AdminUser), ...errorResponses(401, 403) } },
+    schema: {
+      tags, operationId: 'listStaffUsers', summary: 'Admin users (staff accounts and their access summary)',
+      description: 'Batched: one users query and one grants query per page, whatever the page size. `?include=access` adds `person` (roles, scope, grants tree) to each item; same guard as GET /staff/users/:id.',
+      security: bearer, querystring: UsersQuery, response: { 200: Page(AdminUserWithAccess), ...errorResponses(401, 403) },
+    },
   }, async (req) => {
     const page = await store.repo(C.staffProfiles).list({ limit: req.query.limit ?? 100, cursor: req.query.cursor ?? null });
-    const items = [];
-    for (const p of page.items) items.push(adminUserDto(p, await store.repo(C.users).require(p.user_id), await loadPerson(store, p)));
+    const users = new Map((page.items.length ? await store.repo(C.users).find({ in: { id: page.items.map((p) => p.user_id) } }) : []).map((u) => [u.id, u]));
+    const people = await loadPeople(store, page.items);
+    const withAccess = req.query.include === 'access';
+    const items = page.items.map((p) => {
+      const user = users.get(p.user_id);
+      if (!user) throw new AppError(500, 'INTEGRITY', `Staff profile ${p.person_id} has no user`);
+      const person = people.get(p.id)!;
+      return withAccess ? { ...adminUserDto(p, user, person), person } : adminUserDto(p, user, person);
+    });
     return { items, next_cursor: page.next_cursor };
   });
 
@@ -128,9 +169,9 @@ export const accessAdminRoutes: FastifyPluginAsyncZod = async (app) => {
 
   app.delete('/staff/users/:id', {
     preHandler: staffGuard({ tab: 'access', sub: 'Admin users' }),
-    schema: { tags, operationId: 'removeStaffUser', summary: 'Remove an admin user (needs Revoke; they are signed out)', security: bearer, params: IdParams, response: { 204: z.null(), ...errorResponses(401, 403, 404) } },
+    schema: { tags, operationId: 'removeStaffUser', summary: 'Remove an admin user (needs Revoke; they are signed out)', security: bearer, params: IdParams, querystring: VersionQuery, response: { 204: z.null(), ...errorResponses(401, 403, 404, 409) } },
   }, async (req, reply) => {
-    await removeStaffUser(req, req.params.id);
+    await removeStaffUser(req, req.params.id, req.query.expected_version);
     return reply.code(204).send(null);
   });
 
@@ -140,24 +181,48 @@ export const accessAdminRoutes: FastifyPluginAsyncZod = async (app) => {
   }, async () => {
     const profiles = await store.repo(C.staffProfiles).all();
     const roles = await store.repo(C.roles).all();
-    return {
-      items: roles.map((r) => ({
-        key: r.key, title: r.title, office: r.office, group: r.group, level: r.level, basis: r.basis, listed: r.listed, scope: r.scope, note: r.note,
-        grant: r.grant, holders: profiles.filter((p) => p.role_key === r.key).map((p) => p.person_id),
-      })),
-    };
+    return { items: roles.map((r) => roleDto(r, profiles.filter((p) => p.role_key === r.key).map((p) => p.person_id))) };
   });
+
+  const holdersOf = async (key: string) => (await store.repo(C.staffProfiles).all({ role_key: key })).map((p) => p.person_id);
+
+  app.post('/staff/roles', {
+    preHandler: staffGuard({ tab: 'access', sub: 'Roles' }),
+    schema: {
+      tags, operationId: 'createRole', summary: 'Create a role (an access preset; needs Grant) (v1.1)',
+      description: 'The grant tree is validated like PUT /staff/users/:id/grants. Give it to people with POST /staff/users/:id/apply-role. Audited (`role.create`).',
+      security: bearer, body: RoleBody, response: { 201: RoleDto, ...errorResponses(400, 401, 403, 409) },
+    },
+  }, async (req, reply) => reply.code(201).send(roleDto(await createRole(req, req.body), [])));
+
+  app.patch('/staff/roles/:key', {
+    preHandler: staffGuard({ tab: 'access', sub: 'Roles' }),
+    schema: {
+      tags, operationId: 'updateRole', summary: 'Edit a role (adding access needs Grant, removing needs Revoke) (v1.1)',
+      description: 'Holders keep their current access until the role is applied again. Edited built-in roles keep their edits across restarts. `expected_version` → 409 VERSION_CONFLICT when stale. Audited (`role.update`).',
+      security: bearer, params: RoleParams, body: RolePatch, response: { 200: RoleDto, ...errorResponses(400, 401, 403, 404, 409) },
+    },
+  }, async (req) => { const r = await updateRole(req, req.params.key, req.body); return roleDto(r, await holdersOf(r.key)); });
+
+  app.delete('/staff/roles/:key', {
+    preHandler: staffGuard({ tab: 'access', sub: 'Roles' }),
+    schema: {
+      tags, operationId: 'deleteRole', summary: 'Delete a role created in the portal (needs Revoke) (v1.1)',
+      description: '409 `ROLE_BUILT_IN` for roles from core/roles.ts; 409 `ROLE_IN_USE` (details.holders) while anyone holds it. Audited (`role.delete`).',
+      security: bearer, params: RoleParams, querystring: VersionQuery, response: { 204: z.null(), ...errorResponses(401, 403, 404, 409) },
+    },
+  }, async (req, reply) => { await deleteRole(req, req.params.key, req.query.expected_version); return reply.code(204).send(null); });
 
   app.post('/staff/users/:id/apply-role', {
     preHandler: staffGuard({ tab: 'access', sub: 'Roles' }),
     schema: {
       tags, operationId: 'applyRole', summary: "Give a person a role (replaces their access; needs Grant and Revoke)",
       description: 'A barangay role keeps the barangays the person already had, otherwise starts with none chosen.',
-      security: bearer, params: IdParams, body: z.object({ role_key: z.string().min(1).meta({ example: 'mswdo-staff' }) }),
-      response: { 200: AdminUserDetail, ...errorResponses(400, 401, 403, 404) },
+      security: bearer, params: IdParams, body: z.object({ role_key: z.string().min(1).meta({ example: 'mswdo-staff' }), expected_version: ExpectedVersion }),
+      response: { 200: AdminUserDetail, ...errorResponses(400, 401, 403, 404, 409) },
     },
   }, async (req) => {
-    const r = await applyRole(req, req.params.id, req.body.role_key);
+    const r = await applyRole(req, req.params.id, req.body.role_key, req.body.expected_version);
     const t = await findTarget(store, req.params.id);
     return { ...adminUserDto(r.profile, t.user, r.person), person: r.person };
   });

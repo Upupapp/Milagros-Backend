@@ -1,10 +1,10 @@
 import { revokeAllSessions } from '../identity/sessions.ts';
 import { isDeepStrictEqual } from 'node:util';
 import type { FastifyRequest } from 'fastify';
-import { C, type StaffProfileRow, type UserRow } from '../../data/collections.ts';
+import { C, type RoleRow, type StaffProfileRow, type UserRow } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
 import { AuthError } from '../../ports/auth.ts';
-import type { RepositoryFactory } from '../../ports/repository.ts';
+import { VersionConflictError, type RepositoryFactory } from '../../ports/repository.ts';
 import { DEMO_PASSWORD } from '../../ports/auth.ts';
 import { PEOPLE } from './portal/people.ts';
 import { appendAudit } from '../audit/audit.ts';
@@ -100,7 +100,7 @@ export async function setGrants(req: FastifyRequest, id: string, body: { scope?:
   });
 }
 
-export async function applyRole(req: FastifyRequest, id: string, roleKey: string) {
+export async function applyRole(req: FastifyRequest, id: string, roleKey: string, expectedVersion?: number) {
   const ctx = await requireStaff(req);
   // Giving a role replaces a person's access, so it needs both Grant and Revoke (portal role-page.ts).
   needGrant(ctx);
@@ -112,7 +112,7 @@ export async function applyRole(req: FastifyRequest, id: string, roleKey: string
     if (!role) throw new AppError(404, 'NOT_FOUND', `No role "${roleKey}"`);
     const next = applyRoleTo(t.person, role);
     next.tabs = normaliseGrantTree(next.tabs);
-    const profile = await writePerson(tx, t, next);
+    const profile = await writePerson(tx, t, next, expectedVersion);
     await appendAudit(tx, req, { action: 'staff_user.role.apply', entity: 'staff_user', entity_id: t.profile.person_id, before: t.person, after: next });
     return { profile, person: next };
   });
@@ -188,13 +188,14 @@ export async function patchStaffUser(req: FastifyRequest, id: string, body: { na
 }
 
 /** A removed person is signed out: their profile and grants go, the user row stays (disabled, tokens revoked) for the audit trail. */
-export async function removeStaffUser(req: FastifyRequest, id: string) {
+export async function removeStaffUser(req: FastifyRequest, id: string, expectedVersion?: number) {
   const ctx = await requireStaff(req);
   needRevoke(ctx);
   const { store, clock } = req.server.deps;
   await store.run(async (tx) => {
     const t = await findTarget(tx, id);
     assertEditable(ctx, t);
+    if (expectedVersion !== undefined && expectedVersion !== t.profile.version) throw new VersionConflictError(C.staffProfiles.name, t.profile.id, expectedVersion, t.profile.version);
     for (const g of await tx.repo(C.staffGrants).all({ staff_id: t.profile.id })) await tx.repo(C.staffGrants).delete(g.id);
     await tx.repo(C.staffProfiles).delete(t.profile.id);
     await revokeAllSessions(tx, t.user, { disabled_at: t.user.disabled_at ?? clock.now().toISOString() });
@@ -221,3 +222,78 @@ export async function resetSampleAccess(req: FastifyRequest) {
   });
 }
 
+
+// ---------------------------------------------------------------- roles (v1.1, portal A5)
+export interface RoleInput {
+  key?: string | undefined;
+  title?: string | undefined;
+  office?: string | undefined;
+  group?: string | undefined;
+  level?: RoleRow['level'] | undefined;
+  basis?: string | undefined;
+  listed?: boolean | undefined;
+  scope?: RoleRow['scope'] | undefined;
+  note?: string | null | undefined;
+  grant?: Record<string, TabGrant> | undefined;
+}
+
+const slug = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+
+async function roleByKey(tx: RepositoryFactory, key: string): Promise<RoleRow> {
+  const role = await tx.repo(C.roles).findOne({ key });
+  if (!role) throw new AppError(404, 'NOT_FOUND', `No role "${key}"`);
+  return role;
+}
+
+/** A new role (a reusable access preset). Needs Grant. Applying it to people is a separate step (apply-role). */
+export async function createRole(req: FastifyRequest, body: RoleInput & { title: string; scope: RoleRow['scope']; grant: Record<string, TabGrant> }) {
+  const ctx = await requireStaff(req);
+  needGrant(ctx);
+  return req.server.deps.store.run(async (tx) => {
+    const key = slug(body.key ?? body.title);
+    if (!key) throw new AppError(400, 'VALIDATION_FAILED', 'The role needs a key or a title with letters or digits', { field: 'key' });
+    if (await tx.repo(C.roles).findOne({ key })) throw new AppError(409, 'DUPLICATE', `A role with key "${key}" already exists`, { field: 'key' });
+    const row = await tx.repo(C.roles).insert({
+      key, title: body.title.trim(), office: body.office ?? '', group: body.group ?? 'Custom', level: body.level ?? 'Staff', basis: body.basis ?? 'Created in the Admin Portal',
+      listed: body.listed ?? true, scope: body.scope, note: body.note ?? null, grant: normaliseGrantTree(body.grant), built_in: false, customized_at: req.server.deps.clock.now().toISOString(),
+    });
+    await appendAudit(tx, req, { action: 'role.create', entity: 'role', entity_id: key, before: null, after: row });
+    return row;
+  });
+}
+
+/**
+ * Edits a role. Adding access to its grant needs Grant, removing needs Revoke. People who hold the role keep their
+ * current access (a role is a preset); re-apply it to push the change. Edited built-in roles survive restarts.
+ */
+export async function updateRole(req: FastifyRequest, key: string, body: RoleInput & { expected_version?: number | undefined }) {
+  const ctx = await requireStaff(req);
+  return req.server.deps.store.run(async (tx) => {
+    const role = await roleByKey(tx, key);
+    const grant = body.grant ? normaliseGrantTree(body.grant) : role.grant;
+    if (body.grant) assertMayChange(ctx, { scope: 'lgu', tabs: role.grant }, { scope: 'lgu', tabs: grant });
+    const metaChanged = (['title', 'office', 'group', 'level', 'basis', 'listed', 'scope', 'note'] as const).some((k) => body[k] !== undefined && body[k] !== role[k]);
+    if (metaChanged) needGrant(ctx);
+    const patch: Partial<RoleRow> = { grant, customized_at: req.server.deps.clock.now().toISOString() };
+    for (const k of ['office', 'group', 'level', 'basis', 'listed', 'scope', 'note'] as const) if (body[k] !== undefined) (patch as Record<string, unknown>)[k] = body[k];
+    if (body.title !== undefined) patch.title = body.title.trim();
+    const saved = await tx.repo(C.roles).update(role.id, patch, body.expected_version);
+    await appendAudit(tx, req, { action: 'role.update', entity: 'role', entity_id: key, before: role, after: saved });
+    return saved;
+  });
+}
+
+/** Deletes a role created in the portal. Built-in roles (core/roles.ts) and roles someone holds cannot be deleted. Needs Revoke. */
+export async function deleteRole(req: FastifyRequest, key: string, expectedVersion?: number) {
+  const ctx = await requireStaff(req);
+  needRevoke(ctx);
+  await req.server.deps.store.run(async (tx) => {
+    const role = await roleByKey(tx, key);
+    if (role.built_in !== false) throw new AppError(409, 'ROLE_BUILT_IN', 'Built-in roles cannot be deleted (edit them instead)');
+    const holders = await tx.repo(C.staffProfiles).all({ role_key: key });
+    if (holders.length) throw new AppError(409, 'ROLE_IN_USE', 'Give these people another role first', { holders: holders.map((h) => h.person_id) });
+    if (expectedVersion !== undefined && expectedVersion !== role.version) throw new VersionConflictError(C.roles.name, role.id, expectedVersion, role.version);
+    await tx.repo(C.roles).delete(role.id);
+    await appendAudit(tx, req, { action: 'role.delete', entity: 'role', entity_id: key, before: role, after: null });
+  });
+}
