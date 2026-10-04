@@ -1,5 +1,5 @@
 import { isVisible, type FormField, type ServiceDefinition } from '../catalog/portal/service-def.ts';
-import { snakeKey } from '../catalog/keys.ts';
+import { snakeKey } from '../../lib/casing.ts';
 import { ageOn } from '../residents/profile.ts';
 
 const asText = (v: unknown) => (v === undefined || v === null ? '' : typeof v === 'string' ? v : String(v));

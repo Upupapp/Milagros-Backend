@@ -1,3 +1,4 @@
+import { snakeKey } from '../../lib/casing.ts';
 import type { ServiceDefinition } from './portal/service-def.ts';
 
 /**
@@ -8,10 +9,6 @@ import type { ServiceDefinition } from './portal/service-def.ts';
 const SERVICE_KEY_ALIASES: Record<string, string> = { mcro_live_birth: 'dokyu_mcro_live_birth' };
 const CANON_TO_ALIAS = Object.fromEntries(Object.entries(SERVICE_KEY_ALIASES).map(([a, c]) => [c, a]));
 
-/** `dateOfBirth` → `date_of_birth`, `party1FullName` → `party1_full_name`; snake_case passes through. */
-export function snakeKey(k: string): string {
-  return k.replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/([A-Z])([A-Z][a-z])/g, '$1_$2').toLowerCase();
-}
 
 export const canonicalServiceKey = (k: string) => SERVICE_KEY_ALIASES[k] ?? k;
 /** The key the mobile app knows a service by, when it differs from the canonical one. */
@@ -37,13 +34,3 @@ export function normalizeDefinitionKeys<T extends Pick<ServiceDefinition, 'key' 
   };
 }
 
-/** Answer keys in either casing → snake_case (later duplicates do not overwrite an explicit snake_case key). */
-export function normalizeAnswerKeys(answers: Record<string, unknown>): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(answers)) {
-    const s = snakeKey(k);
-    if (s in out && k !== s) continue;
-    out[s] = v;
-  }
-  return out;
-}

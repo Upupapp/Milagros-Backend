@@ -4,7 +4,7 @@ import { VERIFY_CHECK_KEYS } from '../../data/collections.ts';
 import { errorResponses } from '../../lib/errors.ts';
 import { staffGuard } from '../access/service.ts';
 import { barangayFilter } from '../reference/barangay-ref.ts';
-import { ResidentRecord } from '../residents/routes.ts';
+import { ResidentRecord } from '../residents/schemas.ts';
 import {
   ID_TYPES, citizenVerification, decideVerification, revokeVerification, submitVerification, verificationDetail, verificationQueue,
 } from './service.ts';

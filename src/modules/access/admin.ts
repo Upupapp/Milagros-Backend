@@ -4,7 +4,7 @@ import { C, type StaffProfileRow, type UserRow } from '../../data/collections.ts
 import { AppError } from '../../lib/errors.ts';
 import { AuthError } from '../../ports/auth.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
-import { DEMO_PASSWORD } from '../../adapters/auth/mock/mock-auth.ts';
+import { DEMO_PASSWORD } from '../../ports/auth.ts';
 import { PEOPLE } from './portal/people.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { resolveBarangayRef } from '../reference/barangay-ref.ts';

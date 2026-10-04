@@ -1,7 +1,7 @@
 import type { FastifySchemaCompiler } from 'fastify';
 import { validatorCompiler } from 'fastify-type-provider-zod';
 import type { ZodType } from 'zod';
-import { snakeKey } from '../modules/catalog/keys.ts';
+import { snakeKey } from '../lib/casing.ts';
 
 /**
  * Decision 4: snake_case is canonical on the server. For now a camelCase input key is accepted and renamed to its

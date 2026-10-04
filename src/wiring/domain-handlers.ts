@@ -1,20 +1,23 @@
-import type { Config } from '../../config/env.ts';
-import type { Deps } from '../../container.ts';
-import { cleanupOrphans } from '../files/service.ts';
-import { C } from '../../data/collections.ts';
-import { accessLevelOf } from '../identity/access-level.ts';
-import { matchAccount, scanAll } from '../duplicates/matcher.ts';
-import { rememberRequestFiles } from '../masterfile/service.ts';
-import { expireStale } from '../payments/service.ts';
-import { autoCloseWindows } from '../tulong/service.ts';
-import { notifyAdvisory } from '../sakuna/service.ts';
-import { audienceUserIds, fanOut, queueFanOut, remindEvents, runFanOutChunk, sendBroadcast, sendBroadcastChunk } from './service.ts';
-import type { NewNotification } from './notifier.ts';
-import { buildExport, eraseResident } from '../support/service.ts';
-import { runExport } from '../reports/service.ts';
-import { retentionSweep } from '../retention/sweep.ts';
+import type { Config } from '../config/env.ts';
+import type { Deps } from '../container.ts';
+import { cleanupOrphans } from '../modules/files/service.ts';
+import { C } from '../data/collections.ts';
+import { accessLevelOf } from '../modules/identity/access-level.ts';
+import { matchAccount, scanAll } from '../modules/duplicates/matcher.ts';
+import { rememberRequestFiles } from '../modules/masterfile/service.ts';
+import { expireStale } from '../modules/payments/service.ts';
+import { autoCloseWindows } from '../modules/tulong/service.ts';
+import { notifyAdvisory } from '../modules/sakuna/service.ts';
+import { audienceUserIds, fanOut, queueFanOut, remindEvents, runFanOutChunk, sendBroadcast, sendBroadcastChunk } from '../modules/notifications/service.ts';
+import type { NewNotification } from '../modules/notifications/notifier.ts';
+import { buildExport, eraseResident } from '../modules/support/service.ts';
+import { runExport } from '../modules/reports/service.ts';
+import { retentionSweep } from '../modules/retention/sweep.ts';
 
-/** Domain event → notification wiring, plus recurring jobs. Later sprints add their handlers here. */
+/**
+ * Composition root for background work: domain event handlers and job registrations, wired to module services.
+ * Lives outside the modules so no module depends on all the others (it used to sit in notifications/).
+ */
 export function registerDomainHandlers(deps: Deps, config: Config): void {
   const { events, notifier, store, jobs } = deps;
 

@@ -1,5 +1,5 @@
 import { C, type ResidentAccountRow, type Sex } from '../data/collections.ts';
-import { DEMO_PASSWORD } from '../adapters/auth/mock/mock-auth.ts';
+import { DEMO_PASSWORD } from '../ports/auth.ts';
 import { PEOPLE } from '../modules/access/portal/people.ts';
 import { resolveBarangayRef } from '../modules/reference/barangay-ref.ts';
 import type { AuthProvider } from '../ports/auth.ts';

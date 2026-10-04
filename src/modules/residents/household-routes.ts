@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { C, type FamilyMemberRow, type HouseholdRow, type OtherFamilyRef } from '../../data/collections.ts';
 import { AppError, errorResponses } from '../../lib/errors.ts';
 import { requireCitizen } from '../../plugins/auth.ts';
-import { normalizeAnswerKeys } from '../catalog/keys.ts';
+import { normalizeAnswerKeys } from '../../lib/casing.ts';
 import { assertInScope, requireStaff, scopeList, staffGuard } from '../access/service.ts';
 import { fullName } from '../identity/service.ts';
 import {

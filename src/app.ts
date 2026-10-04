@@ -48,7 +48,7 @@ import { seedDemoUsers } from './seed/demo.ts';
 import { seedDemoRequests } from './seed/demo-requests.ts';
 import { seedDemoHouseholds } from './seed/demo-households.ts';
 import { scanAll } from './modules/duplicates/matcher.ts';
-import { registerDomainHandlers } from './modules/notifications/handlers.ts';
+import { registerDomainHandlers } from './wiring/domain-handlers.ts';
 import { registerErrorHandling } from './plugins/errors.ts';
 import { API_PREFIX, registerOpenApi } from './plugins/openapi.ts';
 

@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { C } from '../../data/collections.ts';
 import { AppError, errorResponses } from '../../lib/errors.ts';
 import { AuthError } from '../../ports/auth.ts';
-import { DEMO_PASSWORD } from '../../adapters/auth/mock/mock-auth.ts';
+import { DEMO_PASSWORD } from '../../ports/auth.ts';
 import { PEOPLE } from '../access/portal/people.ts';
 import { TABS } from '../access/portal/nav.ts';
 import { accessLevelOf } from '../identity/access-level.ts';

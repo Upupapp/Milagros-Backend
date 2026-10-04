@@ -29,6 +29,11 @@ export interface PaymentProvider {
   refund(input: { provider_ref: string; amount_centavos: number; reason: string }): Promise<{ refund_ref: string }>;
   /** What the provider says it settled on a Manila date (reconciliation). */
   settlementReport(date: string): Promise<SettlementLine[]>;
+  /**
+   * Dev only: a signed webhook for a checkout's outcome, as the gateway would send it. Only simulators (the mock)
+   * implement it; real gateways leave it undefined and /dev/payments/:id/simulate answers 409 NOT_MOCK.
+   */
+  signedEvent?(providerRef: string, outcome: 'paid' | 'failed', amountCentavos: number, now: Date): { body: string; headers: Record<string, string> };
 }
 
 export class WebhookSignatureError extends Error {}

@@ -100,3 +100,6 @@ export function normalizeMobile(input: string): string | null {
 export function normalizeEmail(input: string): string {
   return input.trim().toLowerCase();
 }
+
+/** The password the mock auth adapter gives every demo identity (dev and tests only; never a real credential). */
+export const DEMO_PASSWORD = 'demo';

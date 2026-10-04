@@ -7,6 +7,7 @@ import { assertInScope, requireStaff, scopeList, staffGuard } from '../access/se
 import { fullName } from '../identity/service.ts';
 import { barangayFilter } from '../reference/barangay-ref.ts';
 import { CLASS_LABELS, OPTIONS } from './options.ts';
+import { ResidentRecord } from './schemas.ts';
 import { completeness, emergencyDto, ensureIndividual, photoState, toMobileHousehold } from './profile.ts';
 import {
   citizenProfile, findResident, patchCitizenProfile, portalStatus, residentRecord, setCitizenPhoto, staffPatchResident, transferResident,
@@ -84,13 +85,6 @@ const ProfilePatchBody = z.object({
   expected_version: z.number().int().min(1).optional(),
 });
 
-export const ResidentRecord = z.object({
-  id: z.string(), residentNo: z.string(), name: z.string(), barangay: z.string(), barangayId: z.string(), purok: z.string(), address: z.string(),
-  birthdate: z.string(), age: z.number().int().nullable(), sex: z.string(), civilStatus: z.string(), mobile: z.string(), email: z.string(),
-  occupation: z.string(), education: z.string(), classes: z.array(z.string()), joined: z.string(), completeness: z.number().int(),
-  status: z.enum(['Verified', 'Unverified', 'Rejected']), queue: z.string().meta({ description: 'Stored canonical status label' }),
-  blocked: z.boolean(), source: z.string(), version: z.number().int(),
-}).meta({ id: 'ResidentRecord', description: "The portal's ResidentRecord (core/resident-store.ts), from live data" });
 
 const ResidentDetail = ResidentRecord.extend({
   completenessSections: Completeness,

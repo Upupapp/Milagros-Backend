@@ -2,7 +2,6 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { C } from '../../data/collections.ts';
 import { AppError, errorResponses } from '../../lib/errors.ts';
-import { MockPaymentProvider } from '../../adapters/payments/mock.ts';
 import { staffGuard } from '../access/service.ts';
 import { createIntent, handleWebhook, markPaid, myPayments, myReceipt, reconcile, reconciliationPreview, refund, staffPayment, staffPayments } from './service.ts';
 
@@ -136,7 +135,7 @@ export const paymentDevRoutes: FastifyPluginAsyncZod = async (app) => {
     const repo = deps.store.repo(C.payments);
     const p = (await repo.get(req.params.id)) ?? (await repo.findOne({ ref: req.params.id }));
     if (!p || !p.provider_ref) throw new AppError(404, 'NOT_FOUND', 'No online payment with that id');
-    if (!(deps.payments instanceof MockPaymentProvider)) throw new AppError(409, 'NOT_MOCK', 'Only the mock gateway can be simulated');
+    if (!deps.payments.signedEvent) throw new AppError(409, 'NOT_MOCK', 'Only the mock gateway can be simulated');
     const { body, headers } = deps.payments.signedEvent(p.provider_ref, req.body.outcome, req.body.amount_centavos ?? p.amount_centavos, deps.clock.now());
     return handleWebhook(deps, deps.payments.name, body, headers);
   });

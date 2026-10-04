@@ -18,7 +18,6 @@ import type { IdGen } from '../../../ports/idgen.ts';
 import { UniqueViolationError, type DataStore } from '../../../ports/repository.ts';
 
 const MOCK_ISSUER = 'milagros-mock-auth';
-export const DEMO_PASSWORD = 'demo';
 const OTP_TTL_S = 300;
 const OTP_MAX_ATTEMPTS = 5;
 
