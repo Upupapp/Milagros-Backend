@@ -434,6 +434,22 @@ class EngineRepository<T extends Row> implements Repository<T> {
     return rows.slice(0, limit).map((r) => clone(r) as T);
   }
 
+  async project<K extends keyof T & string>(query: FindQuery<T>, fields: readonly K[]): Promise<Array<Pick<T, K>>> {
+    const rows = this.ordered(query);
+    const limit = query.limit === undefined ? rows.length : Math.max(0, Math.trunc(query.limit));
+    const out: Array<Pick<T, K>> = [];
+    for (let i = 0; i < Math.min(limit, rows.length); i++) {
+      const r = rows[i] as unknown as Record<string, unknown>;
+      const o: Record<string, unknown> = {};
+      for (const f of fields) {
+        const v = r[f];
+        o[f] = v !== null && typeof v === 'object' ? clone(v) : v;
+      }
+      out.push(o as Pick<T, K>);
+    }
+    return out;
+  }
+
   async count(where: Partial<T> = {}): Promise<number> {
     if (Object.values(where).every((v) => v === undefined)) {
       const d = this.delta();

@@ -77,6 +77,8 @@ export interface Repository<T extends Row> {
   count(where?: Partial<T>): Promise<number>;
   /** Filtered read with IN, range, order and limit (see FindQuery). */
   find(query: FindQuery<T>): Promise<T[]>;
+  /** Like find, but only `fields` of each row (SQL column projection): cheaper for counts and read models. */
+  project<K extends keyof T & string>(query: FindQuery<T>, fields: readonly K[]): Promise<Array<Pick<T, K>>>;
   /** `SELECT field, count(*) … GROUP BY field` over the rows the query matches. Keys are String(value); null → "null". */
   countBy(field: keyof T & string, query?: FindQuery<T>): Promise<Record<string, number>>;
   insert(data: NewRow<T>): Promise<T>;

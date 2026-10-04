@@ -111,6 +111,14 @@ async function main() {
   const out: Record<string, unknown> = { residents: N, requests: N * 2, notifications: N * 4, delivery_log: N * 4, audit_log: N * 4, seed_ms: seedMs };
   out['dashboard_ms'] = (await time(get('/staff/dashboard'))).ms;
   out['work_queue_ms'] = (await time(get('/staff/work-queue?limit=50'))).ms;
+  // Cold: right after a write to a searched collection (the old code always paid this); warm: repeated queries.
+  out['search_cold_ms'] = (await time(async () => {
+    const a = (await store.repo(C.residentAccounts).findOne({ id: accounts[0]!.id }))!;
+    await store.repo(C.residentAccounts).update(a.id, { occupation: `bench ${Math.random()}` });
+    const s = performance.now();
+    await get('/staff/search?q=Bautista')();
+    return Math.round((performance.now() - s) * 10) / 10;
+  })).result;
   out['search_ms'] = (await time(get('/staff/search?q=Bautista'))).ms;
   out['delivery_log_ms'] = (await time(get('/staff/delivery-log?limit=50'))).ms;
   // One small write while big collections exist (the unit of work used to copy every collection it touched).

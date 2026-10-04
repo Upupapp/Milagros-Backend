@@ -22,9 +22,13 @@ const kinds = ['dokyu', 'tulong'] as const;
 const canQueue = (p: Person, kind: 'dokyu' | 'tulong') => canOpenSub(p, kind, subSlug(kind === 'dokyu' ? 'Request queue' : 'Applications'));
 const total = (counts: Record<string, number>) => Object.values(counts).reduce((s, n) => s + n, 0);
 
+/** Request columns the dashboard, queue and search read (a projection, so big queues are not deep-copied). */
+const REQUEST_FIELDS = ['id', 'kind', 'item', 'status', 'handled_by', 'claimed_by_user_id', 'barangay', 'reference_no', 'type_name', 'applicant_name', 'updated_at'] as const;
+type RequestView = Pick<RequestRow, (typeof REQUEST_FIELDS)[number]>;
+
 /** Requests of one kind the person may open (scope and items pushed down to the repository, then the View check). */
-async function requestsFor(store: Deps['store'], p: Person, kind: 'dokyu' | 'tulong', q: FindQuery<RequestRow> = {}): Promise<RequestRow[]> {
-  const rows = await store.repo(C.requests).find({ ...q, where: { ...q.where, kind }, in: { ...q.in, ...scopeIn<RequestRow>(p, kind, { barangay: 'barangay', item: 'item' }) } });
+async function requestsFor(store: Deps['store'], p: Person, kind: 'dokyu' | 'tulong', q: FindQuery<RequestRow> = {}): Promise<RequestView[]> {
+  const rows = await store.repo(C.requests).project({ ...q, where: { ...q.where, kind }, in: { ...q.in, ...scopeIn<RequestRow>(p, kind, { barangay: 'barangay', item: 'item' }) } }, REQUEST_FIELDS);
   return rows.filter((r) => can(p, kind, r.item, 'View'));
 }
 const openRequests = (store: Deps['store'], p: Person, kind: 'dokyu' | 'tulong') => requestsFor(store, p, kind, { in: { status: OPEN_REQUEST_STATUSES } });
@@ -146,7 +150,7 @@ async function entriesFor(deps: Deps, p: Person): Promise<Entry[]> {
     for (const sub of t.subs) if (canOpenSub(p, t.key, sub.slug)) out.push({ type: 'page', title: sub.label, subtitle: `${t.cluster} › ${t.label}`, text: t.label, icon: t.icon, link: [`/${t.key}/${sub.slug}`] });
   }
   if (canOpenSub(p, 'residents', subSlug('Resident registry'))) {
-    for (const a of await store.repo(C.residentAccounts).find({ in: scopeIn<ResidentAccountRow>(p, 'residents') })) {
+    for (const a of await store.repo(C.residentAccounts).project({ in: scopeIn<ResidentAccountRow>(p, 'residents') }, ['resident_no', 'barangay', 'status', 'first_name', 'middle_name', 'last_name', 'suffix'])) {
       out.push({ type: 'record', title: fullName(a), subtitle: 'Residents › Resident registry', text: `${a.resident_no} ${a.barangay} ${a.status}`, icon: 'users', link: ['/residents/resident-registry'], params: { open: a.resident_no } });
     }
   }

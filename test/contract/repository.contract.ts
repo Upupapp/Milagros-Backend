@@ -269,6 +269,10 @@ export function repositoryContract(adapter: string, open: OpenStore) {
         assert.deepEqual(skus(await repo.find({ where: { owner: 'u1' }, order: 'desc', limit: 2 })), ['K5', 'K2']);
         assert.deepEqual(skus(await repo.find({ where: { owner: null } })), ['K3']);
         assert.deepEqual(await repo.countBy('owner'), { u1: 3, u2: 1, u3: 1, null: 1 });
+        const projected = await repo.project({ where: { owner: 'u1' }, limit: 2 }, ['sku', 'tags']);
+        assert.deepEqual(projected, [{ sku: 'K0', tags: [] }, { sku: 'K2', tags: [] }]);
+        (projected[0]!.tags as string[]).push('mutated');
+        assert.deepEqual((await repo.findOne({ sku: 'K0' }))!.tags, [], 'projections are copies too');
         assert.deepEqual(await repo.countBy('owner', { range: { field: 'name', gte: 'n2' } }), { u1: 2, u3: 1, null: 1 });
         await store.run(async (tx) => {
           const r = tx.repo(spec);
