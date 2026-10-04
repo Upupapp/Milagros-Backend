@@ -156,6 +156,10 @@ export async function patchCitizenProfile(req: FastifyRequest, body: CitizenProf
 async function moveFiles(tx: RepositoryFactory, userId: string | null, barangay: string, barangayId: string) {
   if (!userId) return;
   for (const f of await tx.repo(C.files).all({ subject_user_id: userId })) await tx.repo(C.files).update(f.id, { barangay, barangay_id: barangayId });
+  // An open verification follows the resident to the new barangay's queue (Sprint 9).
+  for (const v of await tx.repo(C.verificationSubmissions).all({ user_id: userId })) {
+    if (v.status === 'Pending Review' || v.status === 'Resubmitted') await tx.repo(C.verificationSubmissions).update(v.id, { barangay, barangay_id: barangayId });
+  }
 }
 
 export async function setCitizenPhoto(req: FastifyRequest, fileId: string | null) {

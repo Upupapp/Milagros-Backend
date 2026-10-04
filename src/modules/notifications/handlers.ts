@@ -32,6 +32,33 @@ export function registerDomainHandlers(deps: Deps, config: Config): void {
     );
   });
 
+  // ---- Registration verification (Sprint 9)
+  const verifyNote = (type: string, handler: string, build: (p: Record<string, unknown>) => { kind: string; level: 'info' | 'success' | 'actionRequired' | 'warning'; title: string; body: string; deep_link: string }) =>
+    events.on(type, handler, async (e) => {
+      const userId = e.payload['user_id'];
+      if (typeof userId !== 'string') return;
+      const n = build(e.payload);
+      await store.run((tx) => notifier.notify(tx, { user_id: userId, category: 'account', event_id: e.id, ...n }));
+    });
+  verifyNote('verification.submitted', 'notify-verification-submitted', (p) => ({
+    kind: 'verification.submitted', level: 'info', deep_link: 'milagros://verification',
+    title: p['status'] === 'Resubmitted' ? 'Verification resubmitted' : 'Verification received',
+    body: 'Your barangay will review your valid ID and selfie. We will let you know once it is done.',
+  }));
+  verifyNote('verification.approved', 'notify-verification-approved', (p) => ({
+    kind: 'verification.approved', level: 'success', deep_link: 'milagros://home',
+    title: 'You are verified',
+    body: `Your Resident ID ${String(p['resident_no'])} is active. Dokyu documents and Tulong assistance are now open to you.`,
+  }));
+  verifyNote('verification.rejected', 'notify-verification-rejected', (p) => ({
+    kind: 'verification.rejected', level: 'actionRequired', deep_link: 'milagros://verification',
+    title: 'Verification needs a fix', body: `${String(p['reason'])} ${String(p['fixes'])}`,
+  }));
+  verifyNote('verification.revoked', 'notify-verification-revoked', (p) => ({
+    kind: 'verification.revoked', level: 'warning', deep_link: 'milagros://verification',
+    title: 'Your verification was revoked', body: `${String(p['reason'])} ${String(p['fixes'])}`,
+  }));
+
   jobs.register('files.cleanup', async () => {
     await cleanupOrphans(deps, config.FILES_ORPHAN_HOURS);
   });

@@ -19,6 +19,12 @@ const CASES: Record<string, Case> = {
   'POST /staff/view-as/{id}': async () => ({ method: 'POST', url: '/staff/view-as/tawad1' }),
   'PATCH /staff/residents/{id}': async () => ({ method: 'PATCH', url: '/staff/residents/MM-RES-2024-9001', payload: { occupation: 'Farmer' } }),
   'POST /staff/residents/{id}/transfer': async () => ({ method: 'POST', url: '/staff/residents/MM-RES-2024-9001/transfer', payload: { barangay: 'Tawad', reason: 'Moved house' } }),
+  'POST /staff/verification/{id}/decision': async ({ app }) => {
+    const acct = await app.deps.store.repo(C.residentAccounts).findOne({ resident_no: 'MM-RES-2024-9002-DUP' });
+    const sub = await app.deps.store.repo(C.verificationSubmissions).findOne({ account_id: acct!.id });
+    return { method: 'POST', url: `/staff/verification/${sub!.id}/decision`, payload: { decision: 'reject', reason: 'Duplicate of a verified account.', fixes: 'Sign in with your original account.' } };
+  },
+  'POST /staff/residents/{id}/verification/revoke': async () => ({ method: 'POST', url: '/staff/residents/MM-RES-2024-9002/verification/revoke', payload: { reason: 'Verified by mistake during the demo' } }),
 };
 export { CASES as AUDIT_CASES };
 

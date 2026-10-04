@@ -364,6 +364,41 @@ export const ResidentCollections = {
   profileChanges: defineCollection<ProfileChangeRow>('profile_changes'),
 } as const;
 
+// ---- Registration verification (Sprint 9). Mirrors the portal review (pages/verify-review.ts) and docs/RESIDENTS_AND_ID.md.
+
+export const VERIFY_CHECK_KEYS = ['details', 'id_photo', 'id_matches', 'face', 'residency', 'no_duplicate'] as const;
+export type VerifyCheckKey = (typeof VERIFY_CHECK_KEYS)[number];
+export type VerifyChecks = Record<VerifyCheckKey, boolean>;
+/** Open: Pending Review | Resubmitted. Closed: Approved | Rejected | Revoked (a later approval revoked by staff). */
+export type VerificationStatus = 'Pending Review' | 'Resubmitted' | 'Approved' | 'Rejected' | 'Revoked';
+
+export interface VerificationSubmissionRow extends Row {
+  account_id: string;
+  user_id: string;
+  /** The resident's barangay when submitted (scope key; updated if the resident is transferred while open). */
+  barangay: string;
+  barangay_id: string;
+  /** 1 for the first submission, 2+ for resubmissions. */
+  attempt: number;
+  id_type: string;
+  /** Null only for seeded demo submissions (the demo keeps no ID photos). */
+  id_scan_file_id: string | null;
+  selfie_file_id: string | null;
+  terms_accepted_at: string;
+  status: VerificationStatus;
+  submitted_at: string;
+  checks: VerifyChecks | null;
+  decided_at: string | null;
+  decided_by_user_id: string | null;
+  decided_by_name: string | null;
+  rejection: { reason: string; fixes: string } | null;
+  source: 'app' | 'seed';
+}
+
+export const VerificationCollections = {
+  verificationSubmissions: defineCollection<VerificationSubmissionRow>('verification_submissions'),
+} as const;
+
 export const C = {
   barangays: defineCollection<BarangayRow>('barangays', [['code'], ['name']]),
   offices: defineCollection<OfficeRow>('offices', [['key']]),
@@ -376,4 +411,5 @@ export const C = {
   ...FileCollections,
   ...EventCollections,
   ...ResidentCollections,
+  ...VerificationCollections,
 } as const;

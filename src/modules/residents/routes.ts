@@ -84,7 +84,7 @@ const ProfilePatchBody = z.object({
   expected_version: z.number().int().min(1).optional(),
 });
 
-const ResidentRecord = z.object({
+export const ResidentRecord = z.object({
   id: z.string(), residentNo: z.string(), name: z.string(), barangay: z.string(), barangayId: z.string(), purok: z.string(), address: z.string(),
   birthdate: z.string(), age: z.number().int().nullable(), sex: z.string(), civilStatus: z.string(), mobile: z.string(), email: z.string(),
   occupation: z.string(), education: z.string(), classes: z.array(z.string()), joined: z.string(), completeness: z.number().int(),

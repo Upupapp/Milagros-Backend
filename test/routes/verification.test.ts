@@ -1,0 +1,199 @@
+import assert from 'node:assert/strict';
+import { after, before, describe, it } from 'node:test';
+import type { FastifyInstance } from 'fastify';
+import sharp from 'sharp';
+import { C } from '../../src/data/collections.ts';
+import { ManualClock } from '../../src/ports/clock.ts';
+import { NICANOR, bearer, buildDemoApp, multipart, signIn } from '../helpers.ts';
+
+const staff = (id: string) => `${id}@milagros-admin.test`;
+type H = Record<string, string>;
+const ALL = { details: true, id_photo: true, id_matches: true, face: true, residency: true, no_duplicate: true };
+
+describe('registration verification (Sprint 9)', () => {
+  let app: FastifyInstance;
+  const clock = new ManualClock('2026-10-04T01:00:00.000Z');
+  let ana: H;
+  let anaUserId: string;
+  let sa: H;
+  let tawad1: H;
+  let firstId: string;
+  const call = (method: string, url: string, headers: H, payload?: unknown) =>
+    app.inject({ method: method as 'GET', url: `/api/v1${url}`, headers, ...(payload === undefined ? {} : { payload: payload as object }) });
+  async function upload(h: H, purpose: string) {
+    const png = await sharp({ create: { width: 64, height: 64, channels: 3, background: '#c93' } }).png().toBuffer();
+    const mp = multipart({ purpose }, { data: png, contentType: 'image/png' });
+    const res = await app.inject({ method: 'POST', url: '/api/v1/files', headers: { ...h, ...mp.headers }, payload: mp.payload });
+    assert.equal(res.statusCode, 201, res.body);
+    return res.json().id as string;
+  }
+  async function notes(userId: string) {
+    await app.deps.background.drain();
+    return (await app.deps.store.repo(C.notifications).all({ user_id: userId })).map((n) => n.kind);
+  }
+  const submit = async (h: H) => call('POST', '/citizen/verification', h, { id_type: 'PhilSys', id_scan_file_id: await upload(h, 'id_scan'), selfie_file_id: await upload(h, 'selfie'), terms_accepted: true });
+
+  before(async () => {
+    app = await buildDemoApp({}, { clock });
+    const reg = await call('POST', '/citizen/register', {}, {
+      first_name: 'Ana', last_name: 'Prueba', birthdate: '1990-01-01', sex: 'Female', mobile: '09171234560', email: 'ana.prueba@example.com',
+      barangay: 'Tawad', password: 'password-1', terms_accepted: true,
+    });
+    assert.equal(reg.statusCode, 201, reg.body);
+    ana = bearer(await signIn(app, 'ana.prueba@example.com', 'password-1'));
+    anaUserId = (await call('GET', '/auth/me', ana)).json().user.id;
+    clock.advance(60_000); // Ana submits after the seeded submissions
+    sa = bearer(await signIn(app, staff('sa')));
+    tawad1 = bearer(await signIn(app, staff('tawad1')));
+  });
+  after(() => app.close());
+
+  it('a new account starts Unverified and may submit; Dokyu/Tulong stay closed', async () => {
+    const v = (await call('GET', '/citizen/verification', ana)).json();
+    assert.equal(v.status, 'Unverified');
+    assert.equal(v.can_submit, true);
+    assert.equal(v.next_status, 'Pending Review');
+    assert.equal(v.capabilities.dokyu, false);
+    assert.equal(v.capabilities.sakuna_incident, true);
+    assert.deepEqual(v.id_types, ['PhilSys', "Driver's license", 'UMID']);
+  });
+
+  it('submits ID + selfie → Pending Review; a second submission while open → 409; wrong purpose → 400', async () => {
+    const selfie = await upload(ana, 'selfie');
+    const wrong = await call('POST', '/citizen/verification', ana, { id_type: 'UMID', id_scan_file_id: selfie, selfie_file_id: selfie, terms_accepted: true });
+    assert.equal(wrong.statusCode, 400);
+    assert.equal(wrong.json().error.code, 'FILE_INVALID');
+    assert.equal((await call('POST', '/citizen/verification', ana, { id_type: 'Passport', id_scan_file_id: selfie, selfie_file_id: selfie, terms_accepted: true })).statusCode, 400);
+
+    const res = await submit(ana);
+    assert.equal(res.statusCode, 201, res.body);
+    const v = res.json();
+    assert.equal(v.status, 'Pending Review');
+    assert.equal(v.current.attempt, 1);
+    assert.equal(v.can_submit, false);
+    assert.equal(v.waiting_days, 0);
+    firstId = v.current.id;
+    const again = await submit(ana);
+    assert.equal(again.statusCode, 409);
+    assert.equal(again.json().error.code, 'VERIFICATION_OPEN');
+    assert.ok((await notes(anaUserId)).includes('verification.submitted'));
+    // The ID photo is readable by the barangay's verifier.
+    assert.equal((await call('GET', `/files/${v.current.id_scan_file_id}`, tawad1)).statusCode, 200);
+  });
+
+  it('the queue is scoped to the staff member\'s barangays and oldest first', async () => {
+    const mine = (await call('GET', '/staff/verification-queue', tawad1)).json();
+    assert.deepEqual(mine.items.map((r: { name: string }) => r.name), ['Ana Prueba']);
+    assert.equal(mine.items[0].barangay, 'Tawad');
+    assert.equal(mine.items[0].can_review, true);
+    const all = (await call('GET', '/staff/verification-queue', sa)).json();
+    assert.equal(all.total, 3);
+    assert.equal(all.items.at(-1).name, 'Ana Prueba', 'newest last');
+    assert.ok(all.items.some((r: { resident_no: string; id_type: string }) => r.resident_no === 'MM-RES-2024-9001' && r.id_type === "Driver's license"));
+    const filtered = (await call('GET', '/staff/verification-queue?barangay=Jamorawon', sa)).json();
+    assert.deepEqual(filtered.items.map((r: { resident_no: string }) => r.resident_no), ['MM-RES-2024-9001']);
+    const approved = (await call('GET', '/staff/verification-queue?status=Approved', sa)).json();
+    assert.deepEqual(approved.items.map((r: { resident_no: string }) => r.resident_no), ['MM-RES-2024-9002']);
+    // No Verification queue sub → 403; citizens → 403 STAFF_ONLY.
+    assert.equal((await call('GET', '/staff/verification-queue', bearer(await signIn(app, staff('mswdo2'))))).json().error.code, 'NO_ACCESS');
+    assert.equal((await call('GET', '/staff/verification-queue', ana)).json().error.code, 'STAFF_ONLY');
+  });
+
+  it('the review page carries the six checks, the standard reasons and the history', async () => {
+    const d = (await call('GET', `/staff/verification/${firstId}`, tawad1)).json();
+    assert.equal(d.checks.length, 6);
+    assert.equal(d.rejections[0].reason, 'Valid ID photo is unclear or cropped.');
+    assert.equal(d.resident.name, 'Ana Prueba');
+    assert.equal(d.history.length, 1);
+    const nic = (await call('GET', '/staff/verification-queue?barangay=Jamorawon', sa)).json().items[0];
+    assert.equal((await call('GET', `/staff/verification/${nic.id}`, tawad1)).json().error.code, 'OUT_OF_SCOPE');
+    assert.equal((await call('POST', `/staff/verification/${nic.id}/decision`, tawad1, { decision: 'approve', checks: ALL })).json().error.code, 'OUT_OF_SCOPE');
+  });
+
+  it('approve needs all six checks; reject needs a reason and fixes; the viewer lacks Verify', async () => {
+    const five = await call('POST', `/staff/verification/${firstId}/decision`, tawad1, { decision: 'approve', checks: { ...ALL, no_duplicate: false } });
+    assert.equal(five.statusCode, 422);
+    assert.equal(five.json().error.code, 'CHECKS_INCOMPLETE');
+    assert.deepEqual(five.json().error.details.missing, ['no_duplicate']);
+    assert.equal((await call('POST', `/staff/verification/${firstId}/decision`, tawad1, { decision: 'reject', reason: '', fixes: 'x' })).statusCode, 400);
+    const viewer = await call('POST', `/staff/verification/${firstId}/decision`, bearer(await signIn(app, staff('viewer'))), { decision: 'approve', checks: ALL });
+    assert.equal(viewer.statusCode, 403);
+    assert.equal(viewer.json().error.message, 'Needs the Verify action on Verification queue');
+  });
+
+  it('reject → Rejected with the reason shown in the app; resubmit → Resubmitted; approve → Verified and capabilities flip', async () => {
+    const rej = await call('POST', `/staff/verification/${firstId}/decision`, tawad1, {
+      decision: 'reject', reason: 'Valid ID photo is unclear or cropped.', fixes: 'Retake a sharp front photo.', checks: { details: true },
+    });
+    assert.equal(rej.statusCode, 200, rej.body);
+    assert.equal(rej.json().resident.status, 'Rejected');
+    assert.equal(rej.json().submission.checks.details, true);
+    assert.equal(rej.json().submission.checks.face, false);
+    assert.equal((await call('POST', `/staff/verification/${firstId}/decision`, tawad1, { decision: 'approve', checks: ALL })).json().error.code, 'NOT_OPEN');
+    const v = (await call('GET', '/citizen/verification', ana)).json();
+    assert.equal(v.status, 'Rejected');
+    assert.equal(v.rejection.reason, 'Valid ID photo is unclear or cropped.');
+    assert.equal(v.rejection.fixes, 'Retake a sharp front photo.');
+    assert.equal(v.can_submit, true);
+    assert.equal(v.next_status, 'Resubmitted');
+    assert.ok((await notes(anaUserId)).includes('verification.rejected'));
+
+    const re = await submit(ana);
+    assert.equal(re.statusCode, 201, re.body);
+    assert.equal(re.json().status, 'Resubmitted');
+    assert.equal(re.json().current.attempt, 2);
+    assert.equal(re.json().rejection, null);
+    const queued = (await call('GET', '/staff/verification-queue', tawad1)).json().items;
+    assert.equal(queued.length, 1);
+    assert.equal(queued[0].status, 'Resubmitted');
+
+    const ok = await call('POST', `/staff/verification/${queued[0].id}/decision`, tawad1, { decision: 'approve', checks: ALL });
+    assert.equal(ok.statusCode, 200, ok.body);
+    assert.equal(ok.json().resident.status, 'Verified');
+    assert.equal(ok.json().submission.decided_by, 'Brgy. Tawad Staff 1');
+    const me = (await call('GET', '/auth/me', ana)).json();
+    assert.equal(me.status, 'Approved');
+    assert.equal(me.access_level, 'Verified');
+    assert.equal(me.capabilities.dokyu, true);
+    assert.equal(me.capabilities.tulong, true);
+    assert.ok((await notes(anaUserId)).includes('verification.approved'));
+    assert.equal((await submit(ana)).json().error.code, 'ALREADY_VERIFIED');
+    const audit = await app.deps.store.repo(C.auditLog).all({ entity_id: queued[0].id });
+    assert.deepEqual(audit.map((a) => a.action), ['verification.approve']);
+  });
+
+  it('revoking a verification makes the resident unverified with the reason, and they may submit again', async () => {
+    const acct = await app.deps.store.repo(C.residentAccounts).findOne({ user_id: anaUserId });
+    assert.equal((await call('POST', `/staff/residents/${acct!.id}/verification/revoke`, tawad1, { reason: 'short' })).statusCode, 400);
+    const res = await call('POST', `/staff/residents/${acct!.resident_no}/verification/revoke`, tawad1, { reason: 'Verified by mistake: wrong barangay.' });
+    assert.equal(res.statusCode, 200, res.body);
+    assert.equal(res.json().submission.status, 'Revoked');
+    const v = (await call('GET', '/citizen/verification', ana)).json();
+    assert.equal(v.access_level, 'Unverified');
+    assert.equal(v.rejection.reason, 'Verification revoked: Verified by mistake: wrong barangay.');
+    assert.equal(v.can_submit, true);
+    assert.equal((await call('POST', `/staff/residents/${acct!.id}/verification/revoke`, tawad1, { reason: 'Verified by mistake again.' })).json().error.code, 'NOT_VERIFIED');
+    assert.ok((await notes(anaUserId)).includes('verification.revoked'));
+  });
+
+  it('a confirmed duplicate (blocked) cannot be verified or submit', async () => {
+    const dup = await app.deps.store.repo(C.residentAccounts).findOne({ resident_no: 'MM-RES-2024-9002-DUP' });
+    await app.deps.store.repo(C.residentAccounts).update(dup!.id, { blocked: true });
+    const sub = await app.deps.store.repo(C.verificationSubmissions).findOne({ account_id: dup!.id });
+    assert.equal((await call('POST', `/staff/verification/${sub!.id}/decision`, sa, { decision: 'approve', checks: ALL })).json().error.code, 'VERIFICATION_BLOCKED');
+    const row = (await call('GET', '/staff/verification-queue?barangay=Matanglad', sa)).json().items[0];
+    assert.equal(row.can_review, false);
+  });
+
+  it('a transfer moves an open verification to the new barangay\'s queue', async () => {
+    const res = await call('POST', '/staff/residents/MM-RES-2024-9001/transfer', sa, { barangay: 'Tawad', reason: 'Moved to Tawad' });
+    assert.equal(res.statusCode, 200, res.body);
+    const mine = (await call('GET', '/staff/verification-queue', tawad1)).json();
+    assert.ok(mine.items.some((r: { resident_no: string }) => r.resident_no === 'MM-RES-2024-9001'));
+    const nic = bearer(await signIn(app, NICANOR));
+    const v = (await call('GET', '/citizen/verification', nic)).json();
+    assert.equal(v.status, 'Pending Review');
+    assert.equal(v.current.source, 'seed');
+    assert.equal((await submit(nic)).json().error.code, 'VERIFICATION_OPEN');
+  });
+});

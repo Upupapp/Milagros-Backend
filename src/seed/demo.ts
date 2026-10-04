@@ -30,6 +30,8 @@ export interface DemoCitizen {
   emergency?: { name: string; relationship: string; number: string };
   status: string;
   scenario: string;
+  /** The ID type on the seeded verification submission. */
+  id_type?: string;
 }
 
 export const DEMO_CITIZENS: DemoCitizen[] = [
@@ -37,7 +39,7 @@ export const DEMO_CITIZENS: DemoCitizen[] = [
     resident_no: 'MM-RES-2024-9001', first_name: 'Nicanor', last_name: 'Sarmiento', email: 'nicanor.sarmiento@example.com',
     mobile: '09180009001', barangay: 'Jamorawon', purok: 'Purok 2', address: 'Purok 2, Barangay Jamorawon, Milagros, Masbate',
     birthdate: '1990-06-08', sex: 'Male', civil_status: 'Married', occupation: 'Fisherman', extra: { educational_attainment: 'High School' },
-    status: 'Pending Review', scenario: 'Registered, verification pending (Unverified tier: Sakuna yes, Dokyu/Tulong no)',
+    status: 'Pending Review', id_type: "Driver's license", scenario: 'Registered, verification pending (Unverified tier: Sakuna yes, Dokyu/Tulong no)',
   },
   {
     resident_no: 'MM-RES-2024-9002', first_name: 'Perlita', last_name: 'Quiambao', email: 'perlita.quiambao@example.com',
@@ -82,6 +84,16 @@ export async function seedDemoUsers(store: DataStore, auth: AuthProvider) {
       const individual = await tx.repo(C.individuals).insert({ ...individualFromAccount(row), ...c.extra });
       await tx.repo(C.residentAccounts).update(row.id, { profile_completeness: completeness(individual).overall });
       if (c.emergency) await tx.repo(C.emergencyContacts).insert({ account_id: row.id, ...c.emergency });
+      // Sprint 9: the matching verification submission (the demo keeps no ID photos, so the file ids are null).
+      if (['Pending Review', 'Resubmitted', 'Approved'].includes(c.status)) {
+        const approved = c.status === 'Approved';
+        await tx.repo(C.verificationSubmissions).insert({
+          account_id: row.id, user_id: user.id, barangay: row.barangay, barangay_id: row.barangay_id, attempt: 1, id_type: c.id_type ?? 'PhilSys',
+          id_scan_file_id: null, selfie_file_id: null, terms_accepted_at: row.created_at, status: approved ? 'Approved' : (c.status as 'Pending Review'),
+          submitted_at: row.created_at, checks: approved ? { details: true, id_photo: true, id_matches: true, face: true, residency: true, no_duplicate: true } : null,
+          decided_at: approved ? row.created_at : null, decided_by_user_id: null, decided_by_name: approved ? 'Sample officer' : null, rejection: null, source: 'seed',
+        });
+      }
     });
     citizens++;
   }
