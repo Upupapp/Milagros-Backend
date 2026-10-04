@@ -8,11 +8,15 @@ import { canOpenTab, inScope } from '../access/engine.ts';
 import { requireStaff } from '../access/service.ts';
 import { processImage } from './image.ts';
 import { signFileUrl } from './signing.ts';
-import { EXT, MIME, PURPOSES, sniffMime } from './purposes.ts';
+import { checkAspect, EXT, MIME, PURPOSES, sniffMime } from './purposes.ts';
 import { isPubliclyVisible } from './visibility.ts';
 
-/** v1.1.3: app content pictures are public only once live; until then (a draft or hidden item) only app-content staff and the uploader read them. */
-const LIVE_ONLY_PUBLIC: readonly FilePurpose[] = ['banner', 'poster', 'welcome_screen'];
+/**
+ * v1.1.3: app content pictures are public only once live; until then (a draft or hidden item) only app-content staff
+ * and the uploader read them. v1.1.4: the same for Balita post media and event images (`post_media`): until the post or
+ * event is Published (or while unattached), only Balita staff and the uploader can open them.
+ */
+const LIVE_ONLY_PUBLIC: readonly FilePurpose[] = ['banner', 'poster', 'welcome_screen', 'post_media'];
 
 interface Uploader {
   user: UserRow;
@@ -20,7 +24,7 @@ interface Uploader {
 }
 
 /** Validates (purpose, sniffed type, size), normalises images, hashes and stores an upload. Wrong type / too big → 422. */
-export async function storeUpload(deps: Deps, who: Uploader, purpose: FilePurpose, input: Buffer, originalName: string | null): Promise<FileRow> {
+export async function storeUpload(deps: Deps, who: Uploader, purpose: FilePurpose, input: Buffer, originalName: string | null, opts: { aspectTolerance?: number } = {}): Promise<FileRow> {
   const rule = PURPOSES[purpose];
   if (!rule.uploaders.includes(who.user.kind)) throw new AppError(403, 'PURPOSE_NOT_ALLOWED', `${who.user.kind === 'staff' ? 'Staff' : 'Citizens'} cannot upload ${purpose} files`);
   if (input.length === 0) throw new AppError(400, 'FILE_MISSING', 'The file is empty');
@@ -33,6 +37,8 @@ export async function storeUpload(deps: Deps, who: Uploader, purpose: FilePurpos
   let width: number | null = null;
   let height: number | null = null;
   if (mime === MIME.jpeg || mime === MIME.png || mime === MIME.webp) ({ data, width, height } = await processImage(input, mime));
+  // v1.1.4: aspect ratio per purpose, on the normalised image (downscaling keeps the ratio).
+  if (rule.aspect) checkAspect(rule.aspect, width, height, opts.aspectTolerance ?? 0.03, { purpose });
   const id = deps.ids.uuid();
   const now = deps.clock.now();
   const key = `${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, '0')}/${id}.${EXT[mime]}`;
