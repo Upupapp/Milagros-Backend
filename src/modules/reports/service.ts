@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
 import { C, type DuplicateCandidateRow, type ExportDataset, type IncidentRow, type PaymentRow, type PrivacyRequestRow, type ProblemReportRow, type RequestRow, type ResidentAccountRow, type StaffExportRow, type VerificationStatus, type VerificationSubmissionRow } from '../../data/collections.ts';
-import type { FindQuery } from '../../ports/repository.ts';
+import type { FindQuery, Row } from '../../ports/repository.ts';
 import type { Deps } from '../../container.ts';
 import { AppError } from '../../lib/errors.ts';
 import { can, canOpenSub, canOpenTab, inScope, tabByKey, visibleBarangays, visibleItems, type Person } from '../access/engine.ts';
@@ -264,32 +264,35 @@ export function toCsv(head: string[], rows: unknown[][]): string {
 async function datasetRows(deps: Deps, e: StaffExportRow): Promise<{ head: string[]; rows: unknown[][] }> {
   const { store } = deps;
   const f = e.filters;
-  const inB = (b: string | null) => (e.scope.barangays === null || (!!b && e.scope.barangays.includes(b))) && (!f.barangay || b === f.barangay);
+  // The frozen scope and the filters are pushed down as IN / equality / range reads; the date filter stays exact
+  // (Manila calendar days) on collections without a sorted index.
+  const brgys = f.barangay ? (e.scope.barangays === null || e.scope.barangays.includes(f.barangay) ? [f.barangay] : []) : e.scope.barangays;
+  const scoped = <T extends { barangay: string | null }>(): FindQuery<T & Row> => ({ ...(brgys ? { in: { barangay: brgys } as unknown as FindQuery<T & Row>['in'] } : {}), ...(f.status ? { where: { status: f.status } as unknown as Partial<T & Row> } : {}) });
   const inDates = (at: string) => { const d = manilaDate(new Date(at)); return (!f.from || d >= f.from) && (!f.to || d <= f.to); };
-  const ok = (b: string | null, at: string, status: string) => inB(b) && inDates(at) && (!f.status || status === f.status);
   switch (e.dataset) {
     case 'residents': {
-      const rows = (await store.repo(C.residentAccounts).all()).filter((a) => ok(a.barangay, a.created_at, a.status));
+      const rows = (await store.repo(C.residentAccounts).find(scoped<ResidentAccountRow>())).filter((a) => inDates(a.created_at));
       return { head: ['resident_no', 'name', 'barangay', 'status', 'sex', 'registered_at'], rows: rows.map((a) => [a.resident_no, fullName(a), a.barangay, a.status, a.sex, a.created_at]) };
     }
     case 'requests': {
-      const rows = (await store.repo(C.requests).all()).filter((r) => {
-        if (!(r.kind in e.scope.items)) return false;
+      const kinds = Object.keys(e.scope.items) as RequestRow['kind'][];
+      const q = scoped<RequestRow>();
+      const rows = (await store.repo(C.requests).find({ ...q, in: { ...q.in, kind: kinds }, range: { field: 'submitted_at', ...manilaDays(f.from, f.to) } })).filter((r) => {
         const items = e.scope.items[r.kind];
-        return (items === null || items === undefined || items.includes(r.item)) && ok(r.barangay, r.submitted_at, r.status);
+        return items === null || items === undefined || items.includes(r.item);
       });
       return { head: ['reference_no', 'kind', 'service', 'applicant', 'barangay', 'status', 'source', 'submitted_at', 'updated_at'], rows: rows.map((r) => [r.reference_no, r.kind, r.type_name, r.applicant_name, r.barangay, r.status, r.source, r.submitted_at, r.updated_at]) };
     }
     case 'payments': {
-      const rows = (await store.repo(C.payments).all()).filter((p) => ok(p.barangay, p.created_at, p.status));
+      const rows = (await store.repo(C.payments).find(scoped<PaymentRow>())).filter((p) => inDates(p.created_at));
       return { head: ['ref', 'request_ref', 'barangay', 'method', 'amount_php', 'status', 'paid_at'], rows: rows.map((p) => [p.ref, p.request_ref, p.barangay, p.method, (p.amount_centavos / 100).toFixed(2), p.status, p.paid_at]) };
     }
     case 'incidents': {
-      const rows = (await store.repo(C.incidents).all()).filter((i) => ok(i.barangay, i.created_at, i.status));
+      const rows = (await store.repo(C.incidents).find(scoped<IncidentRow>())).filter((i) => inDates(i.created_at));
       return { head: ['ref', 'type', 'title', 'barangay', 'sitio', 'severity', 'status', 'reported_at'], rows: rows.map((i) => [i.ref, i.type, i.title, i.barangay, i.sitio, i.severity, i.status, i.created_at]) };
     }
     case 'problem_reports': {
-      const rows = (await store.repo(C.problemReports).all()).filter((r) => ok(r.barangay, r.created_at, r.status));
+      const rows = (await store.repo(C.problemReports).find(scoped<ProblemReportRow>())).filter((r) => inDates(r.created_at));
       return { head: ['ref', 'barangay', 'category', 'screen', 'status', 'text', 'reported_at'], rows: rows.map((r) => [r.ref, r.barangay, r.category, r.screen, r.status, r.text, r.created_at]) };
     }
   }
