@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Milagros Backend API",
-    "version": "1.1.4",
+    "version": "1.1.5",
     "description": "Local-first API for the Milagros, Masbate citizen app and admin portal. Core sprints run on local adapters only (in-memory / JSON-file data, mock auth, local disk storage, mock notifications and payments). Synthetic data only.",
     "license": {
       "name": "Proprietary",
@@ -2594,6 +2594,57 @@
         ],
         "additionalProperties": false
       },
+      "DevAccount": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "citizen",
+              "staff"
+            ]
+          },
+          "identifier": {
+            "type": "string",
+            "description": "Sign in with this (email) and the demo password"
+          },
+          "mobile": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "description": "Staff: role title; citizen: account status"
+          },
+          "barangay": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "scenario": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "identifier",
+          "mobile",
+          "name",
+          "role",
+          "barangay",
+          "scenario"
+        ],
+        "additionalProperties": false
+      },
       "AuthMethods": {
         "type": "object",
         "properties": {
@@ -2612,6 +2663,26 @@
           },
           "refresh": {
             "type": "boolean"
+          },
+          "dev_accounts": {
+            "description": "v1.1.5: the seeded demo users, for dev sign-in pickers. Present ONLY with AUTH_PROVIDER=mock and NODE_ENV other than production; never in production. No passwords: `note` says every demo password is \"demo\".",
+            "type": "object",
+            "properties": {
+              "note": {
+                "type": "string"
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/DevAccount"
+                }
+              }
+            },
+            "required": [
+              "note",
+              "items"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -8194,6 +8265,7 @@
             ]
           },
           "checkout_url": {
+            "description": "Pending online payments only. v1.1.5: an absolute URL (PUBLIC_BASE_URL, else the origin the request came in on, e.g. the LAN address under dev:lan); it was a server-relative path for the mock gateway.",
             "type": [
               "string",
               "null"
@@ -8289,6 +8361,7 @@
             ]
           },
           "checkout_url": {
+            "description": "Pending online payments only. v1.1.5: an absolute URL (PUBLIC_BASE_URL, else the origin the request came in on, e.g. the LAN address under dev:lan); it was a server-relative path for the mock gateway.",
             "type": [
               "string",
               "null"
@@ -10057,6 +10130,60 @@
               "null"
             ]
           },
+          "fee_assessed": {
+            "type": "boolean",
+            "description": "v1.1.5: true once the office set the fee for this request (POST /staff/requests/{id}/fee); `fee` then holds the assessed amount, not the catalogue fee"
+          },
+          "fee_centavos": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "v1.1.5: the fee as it stands, in centavos; null while a fee \"Assessed by the office\" is not set yet, and for free requests"
+          },
+          "amount_due_centavos": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "v1.1.5: still to pay, in centavos: null while the fee is not set, 0 when free or already receipted"
+          },
+          "amount_due": {
+            "description": "v1.1.5: `amount_due_centavos` formatted (e.g. \"₱250\", \"₱0\"); null while the fee is not set",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "payment_instructions": {
+            "description": "v1.1.5: for an unpaid Onsite fee, what to do at the counter (amount, office, reference). Null otherwise.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fee_status": {
+            "type": "string",
+            "enum": [
+              "free",
+              "awaiting_assessment",
+              "due",
+              "paid"
+            ],
+            "description": "v1.1.5: free; awaiting_assessment (the office has not set the fee yet: do not show the catalogue fee); due; paid (receipt issued)"
+          },
           "version": {
             "type": "integer",
             "minimum": -9007199254740991,
@@ -10097,6 +10224,12 @@
           "claim_code_expires_at",
           "pickup",
           "appeal_until",
+          "fee_assessed",
+          "fee_centavos",
+          "amount_due_centavos",
+          "amount_due",
+          "payment_instructions",
+          "fee_status",
           "version"
         ],
         "additionalProperties": false,
@@ -11849,7 +11982,7 @@
         "tags": [
           "identity"
         ],
-        "description": "`provider` is the configured AuthProvider. `password` / `phone_otp` true means POST /auth/sign-in accepts that method; false means the client SDK runs it.",
+        "description": "`provider` is the configured AuthProvider. `password` / `phone_otp` true means POST /auth/sign-in accepts that method; false means the client SDK runs it. v1.1.5: with mock auth outside production, `dev_accounts` lists the demo users (no passwords).",
         "responses": {
           "200": {
             "description": "Default Response",
@@ -18097,7 +18230,7 @@
         "tags": [
           "verification"
         ],
-        "description": "When staff asked for more information (`can_respond: true`), send a message and, optionally, a new ID photo and/or selfie (upload to POST /files first). A new attempt opens as Resubmitted; photos not sent are carried over from the asked submission. A full POST /citizen/verification also works. 409 NO_INFO_REQUEST otherwise.",
+        "description": "When staff asked for more information (`can_respond: true`), send a message and/or a new ID photo and/or selfie (upload to POST /files first). v1.1.5: the message is optional when a photo is attached; with no photo it is required (400 MESSAGE_REQUIRED). A new attempt opens as Resubmitted; photos not sent are carried over from the asked submission. A full POST /citizen/verification also works. 409 NO_INFO_REQUEST otherwise.",
         "requestBody": {
           "required": true,
           "content": {
@@ -18106,8 +18239,8 @@
                 "type": "object",
                 "properties": {
                   "message": {
+                    "description": "v1.1.5: optional when a new `id_scan_file_id` or `selfie_file_id` is sent; required (400 MESSAGE_REQUIRED) without one. Stored as \"\" when omitted.",
                     "type": "string",
-                    "minLength": 1,
                     "maxLength": 1000
                   },
                   "id_scan_file_id": {
@@ -18120,10 +18253,7 @@
                     "format": "uuid",
                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                   }
-                },
-                "required": [
-                  "message"
-                ]
+                }
               }
             }
           }
@@ -20740,6 +20870,60 @@
                         "null"
                       ]
                     },
+                    "fee_assessed": {
+                      "type": "boolean",
+                      "description": "v1.1.5: true once the office set the fee for this request (POST /staff/requests/{id}/fee); `fee` then holds the assessed amount, not the catalogue fee"
+                    },
+                    "fee_centavos": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "v1.1.5: the fee as it stands, in centavos; null while a fee \"Assessed by the office\" is not set yet, and for free requests"
+                    },
+                    "amount_due_centavos": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "v1.1.5: still to pay, in centavos: null while the fee is not set, 0 when free or already receipted"
+                    },
+                    "amount_due": {
+                      "description": "v1.1.5: `amount_due_centavos` formatted (e.g. \"₱250\", \"₱0\"); null while the fee is not set",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "payment_instructions": {
+                      "description": "v1.1.5: for an unpaid Onsite fee, what to do at the counter (amount, office, reference). Null otherwise.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "fee_status": {
+                      "type": "string",
+                      "enum": [
+                        "free",
+                        "awaiting_assessment",
+                        "due",
+                        "paid"
+                      ],
+                      "description": "v1.1.5: free; awaiting_assessment (the office has not set the fee yet: do not show the catalogue fee); due; paid (receipt issued)"
+                    },
                     "version": {
                       "type": "integer",
                       "minimum": -9007199254740991,
@@ -20793,6 +20977,12 @@
                     "claim_code_expires_at",
                     "pickup",
                     "appeal_until",
+                    "fee_assessed",
+                    "fee_centavos",
+                    "amount_due_centavos",
+                    "amount_due",
+                    "payment_instructions",
+                    "fee_status",
                     "version",
                     "form"
                   ],
@@ -21358,6 +21548,7 @@
                     "maxLength": 2000
                   },
                   "version": {
+                    "description": "The request `version` you last read. Mismatch: 409 VERSION_CONFLICT (v1.1.5; was STALE) with `details {expected, actual}`; `details.legacy_code: \"STALE\"` and `details.version` remain until v1.2.0.",
                     "type": "integer",
                     "minimum": -9007199254740991,
                     "maximum": 9007199254740991
