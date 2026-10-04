@@ -19,7 +19,7 @@ API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); 
   - Payments `barangay` filter and paging; payouts `barangay`/`q`/paging; pickup paging; reconciliation discrepancy notes.
 - **Lib:** `optionalPageAfterId` (opt-in cursor paging).
 - **Data:** `reconciliations.notes` (optional; one note per discrepancy, keyed by provider_ref, else payment_ref).
-- **Tests:** 553 → TESTCOUNT. `audit-coverage.test.ts` now also replays every staff PATCH/PUT with the same body and with `{}` and expects a no-op (no audit row, same `version`) or a `400`.
+- **Tests:** 553 → 595. `audit-coverage.test.ts` now also replays every staff PATCH/PUT with the same body and with `{}` and expects a no-op (no audit row, same `version`) or a `400`.
 
 ## 1.1.1 — M2 mobile fixes and portal A2 (4 Oct 2026, branch `fix/v1.1.1-m2`)
 
