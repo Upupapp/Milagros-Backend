@@ -5,9 +5,23 @@ import { after, before, describe, it } from 'node:test';
 import type { FastifyInstance } from 'fastify';
 import { C } from '../../src/data/collections.ts';
 import { bearer, buildDemoApp, signIn } from '../helpers.ts';
+import { verifiedCitizen } from '../request-helpers.ts';
 
 type Ctx = { app: FastifyInstance; sa: Record<string, string> };
 type Case = (c: Ctx) => Promise<{ method: string; url: string; payload?: unknown; headers?: Record<string, string> }>;
+
+/** Walk-ins the Super Admin files for a resident verified here (Perlita is revoked by an earlier case), for the request write cases. */
+const WALK_IN = { service_key: 'dokyu_indigency', form_fields: { purpose: 'Medical Assistance' } };
+const CERT = { service_key: 'dokyu_barangay_certification', form_fields: { purpose: 'Audit coverage' } };
+const CEDULA = { service_key: 'dokyu_cedula' };
+let walkInResident: Promise<string> | null = null;
+const residentFor = (app: FastifyInstance) =>
+  (walkInResident ??= verifiedCitizen(app, { first: 'Audit', last: 'Walkin', mobile: '09171239999', barangay: 'Bacolod' }).then((c) => c.residentNo));
+async function walkIn({ app, sa }: Ctx, payload: Record<string, unknown> = WALK_IN): Promise<string> {
+  const res = await app.inject({ method: 'POST', url: '/api/v1/staff/requests/walk-in', headers: sa, payload: { ...payload, resident_id: await residentFor(app) } });
+  if (res.statusCode !== 201) throw new Error(res.body);
+  return res.json().id as string;
+}
 
 const CASES: Record<string, Case> = {
   'POST /staff/users': async () => ({ method: 'POST', url: '/staff/users', payload: { name: 'Audit admin', email: 'audit@milagros-admin.test' } }),
@@ -46,6 +60,17 @@ const CASES: Record<string, Case> = {
     return { method: 'DELETE', url: `/staff/services/${res.json().key as string}` };
   },
   'POST /staff/residents/{id}/verification/revoke': async () => ({ method: 'POST', url: '/staff/residents/MM-RES-2024-9002/verification/revoke', payload: { reason: 'Verified by mistake during the demo' } }),
+  'POST /staff/requests/walk-in': async ({ app }) => ({ method: 'POST', url: '/staff/requests/walk-in', payload: { ...WALK_IN, resident_id: await residentFor(app) } }),
+  'POST /staff/requests/{id}/transition': async (c) => ({ method: 'POST', url: `/staff/requests/${await walkIn(c)}/transition`, payload: { to: 'Under Verification' } }),
+  'POST /staff/requests/{id}/requirements': async (c) => ({ method: 'POST', url: `/staff/requests/${await walkIn(c)}/requirements`, payload: { requirement: 'One (1) valid government-issued ID', received: true } }),
+  'POST /staff/requests/{id}/fee': async (c) => ({ method: 'POST', url: `/staff/requests/${await walkIn(c, CEDULA)}/fee`, payload: { amount: 120 } }),
+  'POST /staff/requests/{id}/payment': async (c) => ({ method: 'POST', url: `/staff/requests/${await walkIn(c, CERT)}/payment`, payload: { method: 'Onsite' } }),
+  'POST /staff/requests/{id}/claim': async (c) => ({ method: 'POST', url: `/staff/requests/${await walkIn(c)}/claim`, payload: {} }),
+  'POST /staff/requests/{id}/unclaim': async (c) => {
+    const id = await walkIn(c);
+    await c.app.inject({ method: 'POST', url: `/api/v1/staff/requests/${id}/claim`, headers: c.sa, payload: {} });
+    return { method: 'POST', url: `/staff/requests/${id}/unclaim`, payload: {} };
+  },
 };
 export { CASES as AUDIT_CASES };
 

@@ -1,0 +1,365 @@
+import { randomUUID } from 'node:crypto';
+import type { FastifyRequest } from 'fastify';
+import { C, type RequestRow } from '../../data/collections.ts';
+import { AppError } from '../../lib/errors.ts';
+import type { RepositoryFactory } from '../../ports/repository.ts';
+import { appendAudit } from '../audit/audit.ts';
+import { can, type Person } from '../access/engine.ts';
+import { roleByKey } from '../access/portal/roles.ts';
+import { assertCan, assertInScope, assertSub, denyMissingAction, requireStaff, scopeList, type StaffContext } from '../access/service.ts';
+import type { ServiceDefinition } from '../catalog/portal/service-def.ts';
+import { KIND_SUBS, definitionAt } from '../catalog/service.ts';
+import { hasCapability } from '../identity/access-level.ts';
+import { findResident } from '../residents/service.ts';
+import { isOpenRequest, toMobileRequest } from './dto.ts';
+import { nextSteps, stageOf, type Step } from './portal/workflow.ts';
+import { checkFiling, createRequest, isAssessedFee, liveServiceFor, receiptFor, type AttachmentInput } from './service.ts';
+
+export type Kind = 'dokyu' | 'tulong';
+/** Statuses in which staff tick requirements as received (portal request-page canTick). */
+const TICKABLE = new Set(['Submitted', 'Pending Review', 'Resubmitted', 'Under Verification', 'Under Review']);
+
+/** The name written into history and audit: the real actor, also while viewing as someone. */
+export const actorName = (ctx: StaffContext) => ctx.actor.name;
+
+/**
+ * A service the municipal office handles is not worked by barangay staff, who can still follow it
+ * (portal request-page wrongLevel: what counts is a Barangay role, not the barangays assigned).
+ */
+export function wrongLevel(p: Person, r: Pick<RequestRow, 'handled_by'>): boolean {
+  return r.handled_by === 'lgu' && !p.superAdmin && roleByKey(p.roleKey ?? '')?.group === 'Barangay';
+}
+
+export interface StepView extends Step { danger: boolean; allowed: boolean; blocked: string }
+
+const openFlags = (r: RequestRow) => r.flagged_requirements.filter((f) => !f.resolved_at);
+export const needsFee = (r: RequestRow) => r.requires_payment && isAssessedFee(r.fee) && !r.fee_assessed;
+export const isPaid = (r: RequestRow) => !r.requires_payment || r.receipt !== null;
+
+/** Why a step cannot be taken yet ('' when it can), as the portal shows it. */
+function blockedReason(r: RequestRow, def: ServiceDefinition, s: Step): string {
+  if (s.to === 'Approved' && def.requirements.some((q) => !r.received_requirements.includes(q))) return 'Tick every requirement as received first.';
+  if (s.to === 'Mark to Release' && !isPaid(r)) return needsFee(r) ? 'Set the fee and record the payment first.' : 'Record the payment first.';
+  if (s.to === 'Under Review' && !def.requirements.some((q) => !openFlags(r).some((f) => f.requirement_label === q))) {
+    return def.requirements.length ? 'Every requirement is already flagged.' : 'This service has no requirements to flag.';
+  }
+  return '';
+}
+
+/** Extra steps owned by later modules (appeals, Sprint 15) are plugged in here. */
+export type StepSource = (p: Person, r: RequestRow, ctx: { actor: string; now: Date }) => StepView[] | null;
+const stepSources: StepSource[] = [];
+export function addStepSource(s: StepSource) { stepSources.push(s); }
+
+export function stepsFor(p: Person, r: RequestRow, def: ServiceDefinition, ctx: { actor: string; now: Date }): StepView[] {
+  for (const src of stepSources) {
+    const out = src(p, r, ctx);
+    if (out) return out;
+  }
+  const level = wrongLevel(p, r);
+  return nextSteps(r.kind, r.status).map((s) => ({ ...s, danger: s.danger ?? false, allowed: !level && can(p, r.kind, r.item, s.action), blocked: blockedReason(r, def, s) }));
+}
+
+export async function findRequest(tx: RepositoryFactory, id: string): Promise<RequestRow> {
+  const repo = tx.repo(C.requests);
+  const r = (await repo.get(id)) ?? (await repo.findOne({ reference_no: id }));
+  if (!r) throw new AppError(404, 'NOT_FOUND', `No request "${id}"`);
+  return r;
+}
+
+/** Loads a request the person may open: queue sub, View on its item, its barangay in scope. */
+export async function requestForStaff(tx: RepositoryFactory, p: Person, id: string): Promise<RequestRow> {
+  const r = await findRequest(tx, id);
+  assertSub(p, r.kind, KIND_SUBS[r.kind].queue);
+  assertCan(p, r.kind, r.item, 'View');
+  assertInScope(p, r.kind, r.barangay);
+  return r;
+}
+
+/** The person may work it: not a municipal service for a barangay role, and holds the action on the item. */
+export function assertWork(p: Person, r: RequestRow, action: string) {
+  if (wrongLevel(p, r)) throw new AppError(403, 'WRONG_LEVEL', `${r.type_name} is handled by the municipal office; barangay staff can follow it but not work it`, { handled_by: r.handled_by });
+  if (!can(p, r.kind, r.item, action)) throw denyMissingAction(r.kind, r.item, action);
+}
+
+export function queueRow(p: Person, r: RequestRow) {
+  return {
+    id: r.id, reference_no: r.reference_no, kind: r.kind, service_key: r.service_key, item: r.item, type_name: r.type_name,
+    applicant_name: r.applicant_name, applicant_account_id: r.applicant_account_id, barangay: r.barangay, barangay_id: r.barangay_id,
+    status: r.status, stage: stageOf(r.status), submitted_at: r.submitted_at, source: r.source, handled_by: r.handled_by,
+    claimed_by_user_id: r.claimed_by_user_id, claimed_by_name: r.claimed_by_name, open_flags: openFlags(r).length,
+    requires_payment: r.requires_payment, paid: isPaid(r), appeal_state: r.appeal?.state ?? null, can_work: !wrongLevel(p, r), version: r.version,
+  };
+}
+
+export interface QueueQuery { kind: Kind; status?: string | undefined; item?: string | undefined; q?: string | undefined; mine?: boolean | undefined; source?: string | undefined; cursor?: string | undefined; limit: number }
+
+export async function staffQueue(req: FastifyRequest, q: QueueQuery, brgy: string | undefined) {
+  const { person, user } = await requireStaff(req);
+  assertSub(person, q.kind, KIND_SUBS[q.kind].queue);
+  let rows = scopeList(person, q.kind, await req.server.deps.store.repo(C.requests).all({ kind: q.kind }), (r) => r.barangay, (r) => r.item);
+  const status = q.status ?? 'open';
+  if (status === 'open') rows = rows.filter(isOpenRequest);
+  else if (status !== 'all') rows = rows.filter((r) => r.status === status);
+  if (brgy) rows = rows.filter((r) => r.barangay === brgy);
+  if (q.item) rows = rows.filter((r) => r.item === q.item);
+  if (q.source) rows = rows.filter((r) => r.source === q.source);
+  if (q.mine) rows = rows.filter((r) => r.claimed_by_user_id === user.id);
+  if (q.q) {
+    const needle = q.q.toLowerCase();
+    rows = rows.filter((r) => [r.reference_no, r.applicant_name, r.type_name].some((v) => v.toLowerCase().includes(needle)));
+  }
+  // Oldest first: the queue is worked in the order it came in.
+  rows.sort((a, b) => a.submitted_at.localeCompare(b.submitted_at) || a.reference_no.localeCompare(b.reference_no));
+  let start = 0;
+  if (q.cursor) {
+    const after = Buffer.from(q.cursor, 'base64url').toString();
+    start = rows.findIndex((r) => r.id === after) + 1;
+    if (start === 0) throw new AppError(400, 'INVALID_CURSOR', 'Unknown cursor');
+  }
+  const page = rows.slice(start, start + q.limit);
+  const more = start + q.limit < rows.length;
+  return { items: page.map((r) => queueRow(person, r)), total: rows.length, next_cursor: more && page.length ? Buffer.from(page[page.length - 1]!.id).toString('base64url') : null };
+}
+
+/** The labelled answers, in form order (hidden or unanswered questions left out). */
+function labelledAnswers(def: ServiceDefinition, answers: Record<string, unknown>) {
+  return def.formSpec.steps.flatMap((s) => s.fields.filter((f) => f.key in answers).map((f) => ({ step: s.label, key: f.key, label: f.label, value: answers[f.key] })));
+}
+
+export async function staffDetailDto(tx: RepositoryFactory, ctx: StaffContext, r: RequestRow, now: Date) {
+  const def = await definitionAt(tx, r.service_key, r.service_version);
+  const steps = stepsFor(ctx.person, r, def, { actor: actorName(ctx), now });
+  return {
+    ...queueRow(ctx.person, r),
+    request: toMobileRequest(r),
+    answers: labelledAnswers(def, r.form_fields),
+    requirements: def.requirements.map((label) => {
+      const flag = openFlags(r).find((f) => f.requirement_label === label) ?? null;
+      return { label, received: r.received_requirements.includes(label), flag: flag ? { id: flag.id, reason: flag.reason, flagged_at: flag.flagged_at } : null, file_ids: r.attachments.filter((a) => a.requirement_label === label).map((a) => a.file_id) };
+    }),
+    payment: { required: r.requires_payment, fee: r.fee, needs_fee: needsFee(r), paid: isPaid(r), method: r.payment_method, reference: r.receipt?.reference_number ?? null },
+    history: r.status_history,
+    steps,
+    missing_actions: [...new Set(steps.filter((s) => !s.allowed).map((s) => s.action))],
+    wrong_level: wrongLevel(ctx.person, r),
+    appeal: r.appeal,
+    release: r.release,
+    rejection: r.status === 'Rejected' ? { reason: r.admin_remarks, guidance: r.rejection_guidance, rejected_at: r.rejected_at } : null,
+  };
+}
+
+export async function staffRequestDetail(req: FastifyRequest, id: string) {
+  const ctx = await requireStaff(req);
+  const { store, clock } = req.server.deps;
+  const r = await requestForStaff(store, ctx.person, id);
+  return staffDetailDto(store, ctx, r, clock.now());
+}
+
+export interface TransitionInput { to: string; remarks?: string | undefined; reason?: string | undefined; guidance?: string | undefined; requirement?: string | undefined; released_to?: string | undefined; claim_code?: string | undefined; version?: number | undefined }
+
+/** Extra handling for a target status, owned by later modules (release, Sprint 15). Returns the patch and remarks. */
+export type TransitionHook = (tx: RepositoryFactory, r: RequestRow, body: TransitionInput, at: string, ctx: StaffContext) => Promise<{ patch: Partial<RequestRow>; remarks?: string } | null>;
+const hooks: TransitionHook[] = [];
+export function addTransitionHook(h: TransitionHook) { hooks.push(h); }
+
+const STATUS_EVENT = 'request.status_changed';
+
+/** Moves a request one step along the portal workflow (nextSteps). Illegal → 409, missing action → 403, blocked → 409. */
+export async function transitionRequest(req: FastifyRequest, id: string, body: TransitionInput) {
+  const ctx = await requireStaff(req);
+  const { store, clock, events } = req.server.deps;
+  return store.run(async (tx) => {
+    const r = await requestForStaff(tx, ctx.person, id);
+    if (body.version !== undefined && body.version !== r.version) throw new AppError(409, 'STALE', 'Someone else changed this request; reload it', { version: r.version });
+    const def = await definitionAt(tx, r.service_key, r.service_version);
+    const now = clock.now();
+    const at = now.toISOString();
+    const actor = actorName(ctx);
+    const steps = stepsFor(ctx.person, r, def, { actor, now });
+    const step = steps.find((s) => s.to === body.to);
+    if (!step) throw new AppError(409, 'ILLEGAL_TRANSITION', `A request that is ${r.status} cannot move to ${body.to}`, { status: r.status, allowed: steps.map((s) => s.to) });
+    assertWork(ctx.person, r, step.action);
+    if (!step.allowed) throw denyMissingAction(r.kind, r.item, step.action);
+    if (step.blocked) throw new AppError(409, 'STEP_BLOCKED', step.blocked, { to: body.to });
+    let patch: Partial<RequestRow> = {};
+    let remarks = body.remarks?.trim() || '';
+    let custom = null;
+    for (const h of hooks) {
+      custom = await h(tx, r, body, at, ctx);
+      if (custom) break;
+    }
+    if (custom) {
+      patch = custom.patch;
+      if (custom.remarks !== undefined) remarks = custom.remarks;
+    } else if (body.to === 'Rejected') {
+      const reason = body.reason?.trim() ?? '';
+      if (reason.length < 10) throw new AppError(400, 'REASON_REQUIRED', 'Give the reason for rejecting (at least 10 characters)', { field: 'reason' });
+      const guidance = body.guidance?.trim() || `Submit a new ${r.type_name} application.`;
+      patch = { admin_remarks: reason, rejection_guidance: guidance, rejected_at: at, closed_at: at };
+      remarks = reason;
+    } else if (body.to === 'Under Review') {
+      const label = body.requirement ?? '';
+      const reason = body.reason?.trim() ?? '';
+      if (!def.requirements.includes(label)) throw new AppError(400, 'UNKNOWN_REQUIREMENT', `Choose one of the requirements of ${def.name} to flag`, { field: 'requirement', requirements: def.requirements });
+      if (openFlags(r).some((f) => f.requirement_label === label)) throw new AppError(409, 'ALREADY_FLAGGED', `"${label}" is already flagged`);
+      if (reason.length < 5) throw new AppError(400, 'REASON_REQUIRED', 'Say what is wrong with the requirement (at least 5 characters)', { field: 'reason' });
+      patch = {
+        flagged_requirements: [...r.flagged_requirements, { id: randomUUID(), requirement_label: label, reason, flagged_at: at, resolved_at: null, flagged_by: actor }],
+        received_requirements: r.received_requirements.filter((q) => q !== label),
+      };
+      remarks = `${label}: ${reason}`;
+    } else if (body.to === 'Resubmitted') {
+      // Staff record that the resident brought the corrected papers: every flag is resolved and ticked.
+      const labels = openFlags(r).map((f) => f.requirement_label);
+      patch = {
+        flagged_requirements: r.flagged_requirements.map((f) => (f.resolved_at ? f : { ...f, resolved_at: at })),
+        received_requirements: def.requirements.filter((q) => r.received_requirements.includes(q) || labels.includes(q)),
+      };
+      remarks ||= 'Resident sent the corrected requirement.';
+    }
+    const updated = await tx.repo(C.requests).update(r.id, {
+      ...patch, status: body.to,
+      status_history: [...r.status_history, { status: body.to, at, remarks: remarks || null, actor, by_user_id: ctx.user.id }],
+    }, r.version);
+    await appendAudit(tx, req, { action: 'request.transition', entity: 'request', entity_id: r.id, before: { status: r.status }, after: { status: body.to, remarks: remarks || null } });
+    await events.emit(tx, { type: STATUS_EVENT, entity: 'request', entity_id: r.id, payload: statusPayload(updated, remarks) }, { actor_user_id: ctx.user.id, request_id: req.id });
+    return staffDetailDto(tx, ctx, updated, now);
+  });
+}
+
+export function statusPayload(r: RequestRow, remarks: string) {
+  const flag = r.status === 'Under Review' ? openFlags(r).at(-1) : undefined;
+  return {
+    user_id: r.applicant_user_id, reference: r.reference_no, type_name: r.type_name, kind: r.kind, status: r.status, remarks,
+    guidance: r.rejection_guidance, flag: flag ? `${flag.requirement_label}: ${flag.reason}` : null, claim_code: r.release?.claim_code ?? null,
+  };
+}
+
+/** Writes into history without moving the status (portal RequestStore.note). */
+function noted(r: RequestRow, actor: string, userId: string, remarks: string, at: string) {
+  return [...r.status_history, { status: r.status, at, remarks, actor, by_user_id: userId }];
+}
+
+export async function tickRequirement(req: FastifyRequest, id: string, body: { requirement: string; received: boolean }) {
+  const ctx = await requireStaff(req);
+  const { store, clock } = req.server.deps;
+  return store.run(async (tx) => {
+    const r = await requestForStaff(tx, ctx.person, id);
+    assertWork(ctx.person, r, 'Process');
+    if (!TICKABLE.has(r.status)) throw new AppError(409, 'NOT_TICKABLE', `Requirements are ticked while the request is being checked, not when it is ${r.status}`);
+    const def = await definitionAt(tx, r.service_key, r.service_version);
+    if (!def.requirements.includes(body.requirement)) throw new AppError(400, 'UNKNOWN_REQUIREMENT', `"${body.requirement}" is not a requirement of ${def.name}`, { field: 'requirement' });
+    if (openFlags(r).some((f) => f.requirement_label === body.requirement)) throw new AppError(409, 'ALREADY_FLAGGED', 'A flagged requirement waits for the resident');
+    const set = new Set(r.received_requirements);
+    if (body.received) set.add(body.requirement);
+    else set.delete(body.requirement);
+    const updated = await tx.repo(C.requests).update(r.id, { received_requirements: def.requirements.filter((q) => set.has(q)) }, r.version);
+    await appendAudit(tx, req, { action: 'request.requirement', entity: 'request', entity_id: r.id, before: { received: r.received_requirements }, after: { received: updated.received_requirements } });
+    return staffDetailDto(tx, ctx, updated, clock.now());
+  });
+}
+
+/** Sets the fee for a service whose fee the office assesses per request: whole pesos, 1 to 1,000,000, not once paid. */
+export async function assessFee(req: FastifyRequest, id: string, amount: number) {
+  const ctx = await requireStaff(req);
+  const { store, clock } = req.server.deps;
+  return store.run(async (tx) => {
+    const r = await requestForStaff(tx, ctx.person, id);
+    assertWork(ctx.person, r, 'Process');
+    if (!r.requires_payment || !(isAssessedFee(r.fee) || r.fee_assessed)) throw new AppError(409, 'FEE_FIXED', 'This request has a fixed fee; only a fee the office assesses can be set');
+    if (r.receipt) throw new AppError(409, 'ALREADY_PAID', 'The fee cannot change once it is paid');
+    const fee = '₱' + amount.toLocaleString('en-PH');
+    const at = clock.now().toISOString();
+    const updated = await tx.repo(C.requests).update(r.id, {
+      fee, fee_assessed: true, status_history: noted(r, actorName(ctx), ctx.user.id, `${r.fee_assessed ? 'Fee corrected to ' : 'Fee assessed at '}${fee}.`, at),
+    }, r.version);
+    await appendAudit(tx, req, { action: 'request.fee', entity: 'request', entity_id: r.id, before: { fee: r.fee }, after: { fee } });
+    return staffDetailDto(tx, ctx, updated, clock.now());
+  });
+}
+
+/** Records a payment taken at the counter (mock: no money moves). Issues the receipt with a PAY reference. */
+export async function recordPayment(req: FastifyRequest, id: string, method: string) {
+  const ctx = await requireStaff(req);
+  const { store, clock, refs } = req.server.deps;
+  return store.run(async (tx) => {
+    const r = await requestForStaff(tx, ctx.person, id);
+    assertWork(ctx.person, r, 'Process');
+    if (!r.requires_payment) throw new AppError(409, 'NO_FEE', 'This request has no fee');
+    if (r.receipt) throw new AppError(409, 'ALREADY_PAID', 'This request is already paid');
+    if (!isOpenRequest(r)) throw new AppError(409, 'REQUEST_CLOSED', `The request is ${r.status}`);
+    if (needsFee(r)) throw new AppError(409, 'FEE_NOT_SET', 'Set the fee first');
+    const def = await definitionAt(tx, r.service_key, r.service_version);
+    if (!def.payment.methods.includes(method as 'Onsite')) throw new AppError(400, 'PAYMENT_METHOD_INVALID', `Choose one of: ${def.payment.methods.join(', ')}`, { methods: def.payment.methods });
+    const at = clock.now().toISOString();
+    const ref = await refs.next('PAY');
+    const updated = await tx.repo(C.requests).update(r.id, {
+      payment_method: method, receipt: receiptFor(r, method, ref, at), status_history: noted(r, actorName(ctx), ctx.user.id, `Payment ${ref} recorded (${method}).`, at),
+    }, r.version);
+    await appendAudit(tx, req, { action: 'request.payment', entity: 'request', entity_id: r.id, before: { receipt: null }, after: { reference: ref, method } });
+    return staffDetailDto(tx, ctx, updated, clock.now());
+  });
+}
+
+/** Takes the request into my work queue. Someone else's claim needs the Super Admin (`force`). */
+export async function claimRequest(req: FastifyRequest, id: string, claim: boolean, force = false) {
+  const ctx = await requireStaff(req);
+  const { store, clock } = req.server.deps;
+  return store.run(async (tx) => {
+    const r = await requestForStaff(tx, ctx.person, id);
+    assertWork(ctx.person, r, 'Process');
+    if (!isOpenRequest(r)) throw new AppError(409, 'REQUEST_CLOSED', `The request is ${r.status}`);
+    const other = r.claimed_by_user_id && r.claimed_by_user_id !== ctx.user.id;
+    if (other && !(force && ctx.actor.superAdmin)) throw new AppError(409, 'ALREADY_CLAIMED', `${r.claimed_by_name ?? 'Someone'} is working on this request`, { claimed_by: r.claimed_by_name });
+    const patch = claim ? { claimed_by_user_id: ctx.user.id, claimed_by_name: actorName(ctx) } : { claimed_by_user_id: null, claimed_by_name: null };
+    const updated = await tx.repo(C.requests).update(r.id, patch, r.version);
+    await appendAudit(tx, req, { action: claim ? 'request.claim' : 'request.unclaim', entity: 'request', entity_id: r.id, before: { claimed_by: r.claimed_by_name }, after: { claimed_by: updated.claimed_by_name } });
+    return staffDetailDto(tx, ctx, updated, clock.now());
+  });
+}
+
+export interface WalkInInput {
+  resident_id: string;
+  service_key: string;
+  purpose?: string | undefined;
+  form_fields?: Record<string, unknown> | undefined;
+  attachments?: AttachmentInput[] | undefined;
+  received?: string[] | undefined;
+  pay_now?: 'GCash' | 'Maya' | 'Onsite' | undefined;
+  remarks?: string | undefined;
+}
+
+/** A walk-in filed by staff at the counter (portal walk-in.ts): verified residents in my barangays, Process on the item. */
+export async function fileWalkIn(req: FastifyRequest, body: WalkInInput) {
+  const ctx = await requireStaff(req);
+  const { store, clock, refs, events } = req.server.deps;
+  return store.run(async (tx) => {
+    const { svc, def } = await liveServiceFor(tx, body.service_key);
+    assertSub(ctx.person, def.kind, KIND_SUBS[def.kind].queue);
+    const probe = { handled_by: def.handledBy } as RequestRow;
+    if (wrongLevel(ctx.person, probe)) throw new AppError(403, 'WRONG_LEVEL', `${def.name} is handled by the municipal office`, { handled_by: def.handledBy });
+    if (!can(ctx.person, def.kind, svc.item, 'Process')) throw denyMissingAction(def.kind, svc.item, 'Process');
+    const account = await findResident(tx, body.resident_id);
+    assertInScope(ctx.person, def.kind, account.barangay);
+    if (!hasCapability(account.status, def.kind)) throw new AppError(409, 'RESIDENT_NOT_VERIFIED', 'Only verified residents can be filed for at the counter', { status: account.status });
+    const now = clock.now();
+    const answers = await checkFiling(tx, def, account, body.form_fields ?? {}, now);
+    const requiresPayment = def.kind === 'dokyu' && def.payment.required;
+    const pay = requiresPayment && body.pay_now && !isAssessedFee(def.fee) ? body.pay_now : null;
+    if (pay && !def.payment.methods.includes(pay)) throw new AppError(400, 'PAYMENT_METHOD_INVALID', `Choose one of: ${def.payment.methods.join(', ')}`, { methods: def.payment.methods });
+    const row = await createRequest(tx, refs, {
+      svc, def, account, answers, client_uuid: null, purpose: (body.purpose ?? '').trim(), citizen_remarks: null,
+      attachments: body.attachments ?? [], attachOwner: ctx.user.id, method: pay, payNow: !requiresPayment || pay !== null,
+      source: 'Barangay Encoder', encodedBy: ctx.user.id, received: body.received ?? [],
+      history: { actor: actorName(ctx), remarks: body.remarks?.trim() || 'Filed at the counter for a walk-in resident.', by_user_id: ctx.user.id }, at: now.toISOString(),
+    });
+    // Files the encoder uploaded now belong to the resident's record (read access follows the resident's barangay).
+    for (const a of row.attachments) {
+      await tx.repo(C.files).update(a.file_id, { subject_user_id: account.user_id, barangay: account.barangay, barangay_id: account.barangay_id });
+    }
+    await appendAudit(tx, req, { action: 'request.walk_in', entity: 'request', entity_id: row.id, before: null, after: { reference: row.reference_no, service_key: def.key, resident: account.resident_no } });
+    await events.emit(tx, { type: 'request.submitted', entity: 'request', entity_id: row.id, payload: { user_id: account.user_id, reference: row.reference_no, type_name: def.name, kind: def.kind, source: 'Barangay Encoder' } }, { actor_user_id: ctx.user.id, request_id: req.id });
+    return staffDetailDto(tx, ctx, row, now);
+  });
+}

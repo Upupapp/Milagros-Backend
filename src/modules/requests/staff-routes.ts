@@ -1,0 +1,171 @@
+import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
+import { z } from 'zod';
+import { errorResponses } from '../../lib/errors.ts';
+import { requireStaff } from '../access/service.ts';
+import { barangayFilter } from '../reference/barangay-ref.ts';
+import { MobileServiceRequest } from './routes.ts';
+import { replaceFlagged, resubmitMine } from './service.ts';
+import { assessFee, claimRequest, fileWalkIn, recordPayment, staffQueue, staffRequestDetail, tickRequirement, transitionRequest } from './staff.ts';
+
+const bearer = [{ bearerAuth: [] }];
+const IdParams = z.object({ id: z.string().min(1).meta({ description: 'Request id or reference number' }) });
+
+export const StaffQueueRow = z.object({
+  id: z.string(), reference_no: z.string(), kind: z.enum(['dokyu', 'tulong']), service_key: z.string(), item: z.string(), type_name: z.string(),
+  applicant_name: z.string(), applicant_account_id: z.string(), barangay: z.string(), barangay_id: z.string(), status: z.string(),
+  stage: z.number().int().meta({ description: 'Timeline position (portal stageOf): 0 Submitted … 4 Released, -1 off the timeline' }),
+  submitted_at: z.string(), source: z.enum(['Mobile App', 'Barangay Encoder']), handled_by: z.enum(['barangay', 'lgu']),
+  claimed_by_user_id: z.string().nullable(), claimed_by_name: z.string().nullable(), open_flags: z.number().int(),
+  requires_payment: z.boolean(), paid: z.boolean(), appeal_state: z.enum(['open', 'granted', 'denied']).nullable(),
+  can_work: z.boolean().meta({ description: 'False for a municipal (lgu) service seen by barangay staff: they can follow it, not work it' }),
+  version: z.number().int(),
+}).meta({ id: 'StaffRequestRow' });
+
+const Step = z.object({ label: z.string(), action: z.string(), to: z.string(), danger: z.boolean(), allowed: z.boolean(), blocked: z.string() }).meta({ id: 'WorkflowStep' });
+
+export const StaffRequestDetail = StaffQueueRow.extend({
+  request: MobileServiceRequest,
+  answers: z.array(z.object({ step: z.string(), key: z.string(), label: z.string(), value: z.unknown() })),
+  requirements: z.array(z.object({
+    label: z.string(), received: z.boolean(), flag: z.object({ id: z.string(), reason: z.string(), flagged_at: z.string() }).nullable(), file_ids: z.array(z.string()),
+  })),
+  payment: z.object({ required: z.boolean(), fee: z.string(), needs_fee: z.boolean(), paid: z.boolean(), method: z.string().nullable(), reference: z.string().nullable() }),
+  history: z.array(z.object({ status: z.string(), at: z.string(), remarks: z.string().nullable(), actor: z.string(), by_user_id: z.string().nullable() })),
+  steps: z.array(Step).meta({ description: 'What can happen next (portal nextSteps), with whether this person may take it and why not yet' }),
+  missing_actions: z.array(z.string()),
+  wrong_level: z.boolean(),
+  appeal: z.object({ grounds: z.string(), filed_at: z.string(), state: z.enum(['open', 'granted', 'denied']), decision: z.string().nullable(), decided_at: z.string().nullable(), decided_by: z.string().nullable() }).nullable(),
+  release: z.object({ claim_code: z.string(), marked_at: z.string(), released_at: z.string().nullable(), released_by: z.string().nullable(), released_to: z.string().nullable(), pickup: z.string() }).nullable(),
+  rejection: z.object({ reason: z.string().nullable(), guidance: z.string().nullable(), rejected_at: z.string().nullable() }).nullable(),
+}).meta({ id: 'StaffRequestDetail' });
+
+export const staffRequestRoutes: FastifyPluginAsyncZod = async (app) => {
+  const store = app.deps.store;
+  const staffOnly = async (req: Parameters<typeof requireStaff>[0]) => { await requireStaff(req); };
+
+  app.get('/staff/requests', {
+    preHandler: staffOnly,
+    schema: {
+      tags: ['requests'], operationId: 'listStaffRequests', summary: 'Request queue (Dokyu) or Applications (Tulong), oldest first',
+      description: 'Needs the "Request queue" (dokyu) or "Applications" (tulong) sub. Scoped to your barangays and to items you can View. `status`: open (default), all, or one status. `mine`: requests you claimed.',
+      security: bearer,
+      querystring: z.object({
+        kind: z.enum(['dokyu', 'tulong']), status: z.string().optional(), barangay: z.string().optional(), barangay_id: z.uuid().optional(),
+        item: z.string().optional(), source: z.enum(['Mobile App', 'Barangay Encoder']).optional(), mine: z.stringbool().optional(),
+        q: z.string().trim().max(100).optional(), cursor: z.string().optional(), limit: z.coerce.number().int().min(1).max(200).default(50),
+      }),
+      response: { 200: z.object({ items: z.array(StaffQueueRow), total: z.number().int(), next_cursor: z.string().nullable() }), ...errorResponses(400, 401, 403) },
+    },
+  }, async (req) => {
+    const { barangay, barangay_id, ...q } = req.query;
+    const brgy = await barangayFilter(store, { barangay, barangay_id });
+    return staffQueue(req, q, brgy);
+  });
+
+  app.get('/staff/requests/:id', {
+    preHandler: staffOnly,
+    schema: {
+      tags: ['requests'], operationId: 'getStaffRequest', summary: 'One request: answers, requirements, payment, history and the next steps',
+      security: bearer, params: IdParams, response: { 200: StaffRequestDetail, ...errorResponses(401, 403, 404) },
+    },
+  }, async (req) => staffRequestDetail(req, req.params.id));
+
+  app.post('/staff/requests/:id/transition', {
+    preHandler: staffOnly,
+    schema: {
+      tags: ['requests'], operationId: 'transitionRequest', summary: 'Move a request to its next status',
+      description: [
+        'Follows the portal workflow (nextSteps): Submitted/Pending Review/Resubmitted → Under Verification (Process); Under Verification → Approved (Approve) or Under Review (Process, flag a requirement);',
+        'Under Review → Resubmitted (Process) or Under Review (flag another); Approved → Mark to Release (Process); Mark to Release → Released (Release); any of these → Rejected (Approve).',
+        '409 ILLEGAL_TRANSITION for any other move; 403 MISSING_ACTION "Needs the X action on <item>"; 403 WRONG_LEVEL for barangay staff on a municipal service;',
+        '409 STEP_BLOCKED when the portal would block it (every requirement received before Approved; paid before Mark to Release). Rejected needs `reason` (≥10 chars) and takes `guidance`; Under Review needs `requirement` and `reason` (≥5).',
+      ].join(' '),
+      security: bearer, params: IdParams,
+      body: z.object({
+        to: z.string().min(1), remarks: z.string().max(1000).optional(), reason: z.string().max(1000).optional(), guidance: z.string().max(1000).optional(),
+        requirement: z.string().optional(), released_to: z.string().max(200).optional(), claim_code: z.string().max(40).optional(), version: z.number().int().optional(),
+      }),
+      response: { 200: StaffRequestDetail, ...errorResponses(400, 401, 403, 404, 409) },
+    },
+  }, async (req) => transitionRequest(req, req.params.id, req.body));
+
+  app.post('/staff/requests/:id/requirements', {
+    preHandler: staffOnly,
+    schema: {
+      tags: ['requests'], operationId: 'tickRequirement', summary: 'Tick a requirement as received (or untick it)',
+      description: 'Process on the item; only while the request is being checked (Submitted … Under Review). A flagged requirement waits for the resident.',
+      security: bearer, params: IdParams, body: z.object({ requirement: z.string().min(1), received: z.boolean() }),
+      response: { 200: StaffRequestDetail, ...errorResponses(400, 401, 403, 404, 409) },
+    },
+  }, async (req) => tickRequirement(req, req.params.id, req.body));
+
+  app.post('/staff/requests/:id/fee', {
+    preHandler: staffOnly,
+    schema: {
+      tags: ['requests'], operationId: 'assessRequestFee', summary: 'Set the fee the office assesses for this request',
+      security: bearer, params: IdParams, body: z.object({ amount: z.number().int().min(1).max(1_000_000) }),
+      response: { 200: StaffRequestDetail, ...errorResponses(400, 401, 403, 404, 409) },
+    },
+  }, async (req) => assessFee(req, req.params.id, req.body.amount));
+
+  app.post('/staff/requests/:id/payment', {
+    preHandler: staffOnly,
+    schema: {
+      tags: ['requests'], operationId: 'recordRequestPayment', summary: 'Record a payment taken at the counter (mock; issues the receipt)',
+      security: bearer, params: IdParams, body: z.object({ method: z.enum(['Onsite', 'GCash', 'Maya']) }),
+      response: { 200: StaffRequestDetail, ...errorResponses(400, 401, 403, 404, 409) },
+    },
+  }, async (req) => recordPayment(req, req.params.id, req.body.method));
+
+  app.post('/staff/requests/:id/claim', {
+    preHandler: staffOnly,
+    schema: {
+      tags: ['requests'], operationId: 'claimRequest', summary: 'Take a request into my work queue',
+      description: 'Process on the item. 409 ALREADY_CLAIMED when someone else has it, unless the Super Admin passes `force`.',
+      security: bearer, params: IdParams, body: z.object({ force: z.boolean().optional() }).optional(),
+      response: { 200: StaffRequestDetail, ...errorResponses(400, 401, 403, 404, 409) },
+    },
+  }, async (req) => claimRequest(req, req.params.id, true, req.body?.force ?? false));
+
+  app.post('/staff/requests/:id/unclaim', {
+    preHandler: staffOnly,
+    schema: {
+      tags: ['requests'], operationId: 'unclaimRequest', summary: 'Put a request back in the shared queue',
+      security: bearer, params: IdParams, body: z.object({ force: z.boolean().optional() }).optional(),
+      response: { 200: StaffRequestDetail, ...errorResponses(400, 401, 403, 404, 409) },
+    },
+  }, async (req) => claimRequest(req, req.params.id, false, req.body?.force ?? false));
+
+  app.post('/staff/requests/walk-in', {
+    preHandler: staffOnly,
+    schema: {
+      tags: ['requests'], operationId: 'fileWalkIn', summary: 'File a walk-in request at the counter',
+      description: 'For a verified resident in your barangays (by resident id or MM-RES number); Process on the item. Same form, window and eligibility rules as the app. `received`: requirements handed over at the counter; `pay_now`: payment taken now. Source "Barangay Encoder".',
+      security: bearer,
+      body: z.object({
+        resident_id: z.string().min(1), service_key: z.string().min(1), purpose: z.string().max(500).optional(), form_fields: z.record(z.string(), z.unknown()).optional(),
+        attachments: z.array(z.object({ requirement: z.string().min(1), file_id: z.uuid() })).max(20).optional(),
+        received: z.array(z.string()).max(50).optional(), pay_now: z.enum(['GCash', 'Maya', 'Onsite']).optional(), remarks: z.string().max(500).optional(),
+      }),
+      response: { 201: StaffRequestDetail, ...errorResponses(400, 401, 403, 404, 409) },
+    },
+  }, async (req, reply) => reply.code(201).send(await fileWalkIn(req, req.body)));
+
+  app.post('/citizen/requests/:id/requirements/:flagId/replace', {
+    schema: {
+      tags: ['requests'], operationId: 'replaceFlaggedRequirement', summary: 'Replace the document for a flagged requirement',
+      description: 'Upload the new file (purpose requirement) first. Resolves that flag; the status stays Under Review until you resubmit.',
+      security: bearer, params: IdParams.extend({ flagId: z.string().min(1) }), body: z.object({ file_id: z.uuid() }),
+      response: { 200: MobileServiceRequest, ...errorResponses(400, 401, 403, 404, 409) },
+    },
+  }, async (req) => replaceFlagged(req, req.params.id, req.params.flagId, req.body.file_id));
+
+  app.post('/citizen/requests/:id/resubmit', {
+    schema: {
+      tags: ['requests'], operationId: 'resubmitMyRequest', summary: 'Resubmit after replacing every flagged requirement',
+      description: '409 FLAGS_OPEN while a flagged requirement is not replaced. The request becomes Resubmitted and goes back to the queue.',
+      security: bearer, params: IdParams,
+      response: { 200: MobileServiceRequest, ...errorResponses(401, 403, 404, 409) },
+    },
+  }, async (req) => resubmitMine(req, req.params.id));
+};

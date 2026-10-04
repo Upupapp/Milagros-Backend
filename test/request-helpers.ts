@@ -1,0 +1,46 @@
+// Shared setup for the staff workflow and appeals tests (Sprints 14–15).
+import assert from 'node:assert/strict';
+import type { FastifyInstance } from 'fastify';
+import sharp from 'sharp';
+import { C } from '../src/data/collections.ts';
+import { bearer, multipart, signIn } from './helpers.ts';
+
+export type H = Record<string, string>;
+export const staff = (id: string) => `${id}@milagros-admin.test`;
+export const ALL_CHECKS = { details: true, id_photo: true, id_matches: true, face: true, residency: true, no_duplicate: true };
+
+export const caller = (app: FastifyInstance) => (method: string, url: string, headers: H = {}, payload?: unknown) =>
+  app.inject({ method: method as 'GET', url: `/api/v1${url}`, headers, ...(payload === undefined ? {} : { payload: payload as object }) });
+
+export async function uploadAs(app: FastifyInstance, h: H, purpose = 'requirement') {
+  const png = await sharp({ create: { width: 32, height: 32, channels: 3, background: '#4a7' } }).png().toBuffer();
+  const mp = multipart({ purpose }, { data: png, contentType: 'image/png', filename: `${purpose}.png` });
+  const res = await app.inject({ method: 'POST', url: '/api/v1/files', headers: { ...h, ...mp.headers }, payload: mp.payload });
+  assert.equal(res.statusCode, 201, res.body);
+  return res.json().id as string;
+}
+
+/** Registers a resident in a barangay and verifies them through the S9 flow (approved by the Super Admin). */
+export async function verifiedCitizen(app: FastifyInstance, o: { first: string; last: string; mobile: string; barangay: string }) {
+  const call = caller(app);
+  const email = `${o.first}.${o.last}@example.com`.toLowerCase();
+  const reg = await call('POST', '/citizen/register', {}, {
+    first_name: o.first, last_name: o.last, birthdate: '1988-03-15', sex: 'Female', mobile: o.mobile, email, barangay: o.barangay, password: 'password-1', terms_accepted: true,
+  });
+  assert.equal(reg.statusCode, 201, reg.body);
+  const h = bearer(await signIn(app, email, 'password-1'));
+  const sub = await call('POST', '/citizen/verification', h, { id_type: 'PhilSys', id_scan_file_id: await uploadAs(app, h, 'id_scan'), selfie_file_id: await uploadAs(app, h, 'selfie'), terms_accepted: true });
+  assert.equal(sub.statusCode, 201, sub.body);
+  const userId = (await call('GET', '/auth/me', h)).json().user.id as string;
+  const account = (await app.deps.store.repo(C.residentAccounts).findOne({ user_id: userId }))!;
+  const s = (await app.deps.store.repo(C.verificationSubmissions).findOne({ account_id: account.id }))!;
+  const sa = bearer(await signIn(app, staff('sa')));
+  const ok = await call('POST', `/staff/verification/${s.id}/decision`, sa, { decision: 'approve', checks: ALL_CHECKS });
+  assert.equal(ok.statusCode, 200, ok.body);
+  return { h, email, userId, accountId: account.id, residentNo: account.resident_no };
+}
+
+export async function notesFor(app: FastifyInstance, userId: string) {
+  await app.deps.background.drain();
+  return (await app.deps.store.repo(C.notifications).all({ user_id: userId })).map((n) => n.kind);
+}

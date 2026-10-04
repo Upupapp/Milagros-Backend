@@ -485,6 +485,8 @@ export interface RequestRow extends Row {
   status_history: RequestHistoryEntry[];
   attachments: RequestAttachment[];
   flagged_requirements: FlaggedRequirementRow[];
+  /** Requirements staff have ticked as received (portal RequirementState.received). Approval needs every one. */
+  received_requirements: string[];
   citizen_remarks: string | null;
   admin_remarks: string | null;
   rejection_guidance: string | null;
@@ -505,6 +507,8 @@ export interface RequestRow extends Row {
   /** 'Mobile App' or 'Barangay Encoder' (walk-in, Sprint 14). */
   source: 'Mobile App' | 'Barangay Encoder';
   encoded_by_user_id: string | null;
+  /** Set when an office fee was assessed for this request (fee "Assessed by the office"). */
+  fee_assessed: boolean;
 }
 
 export const RequestCollections = {

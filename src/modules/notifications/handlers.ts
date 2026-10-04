@@ -79,6 +79,19 @@ export function registerDomainHandlers(deps: Deps, config: Config): void {
     kind: 'request.cancelled', level: 'info', title: 'Request cancelled', body: `${String(p['reference'])} was cancelled.`,
   }));
 
+  requestNote('request.status_changed', 'notify-request-status', (p) => {
+    const ref = `${String(p['type_name'])} · ${String(p['reference'])}`;
+    switch (p['status']) {
+      case 'Under Verification': return { kind: 'request.under_verification', level: 'info', title: 'Being verified', body: `${ref} is now being checked by the office.` };
+      case 'Under Review': return { kind: 'request.flagged', level: 'actionRequired', title: 'A requirement needs attention', body: `${ref}: ${String(p['flag'] ?? p['remarks'] ?? '')}. Replace it, then resubmit.` };
+      case 'Approved': return { kind: 'request.approved', level: 'success', title: p['kind'] === 'tulong' ? 'Application approved' : 'Request approved', body: `${ref} was approved.` };
+      case 'Mark to Release': return { kind: 'request.ready', level: 'success', title: 'Ready for release', body: `${ref} is ready.${p['claim_code'] ? ` Show claim code ${String(p['claim_code'])} when you pick it up.` : ''}` };
+      case 'Released': return { kind: 'request.released', level: 'success', title: 'Released', body: `${ref} was released.` };
+      case 'Rejected': return { kind: 'request.rejected', level: 'warning', title: p['kind'] === 'tulong' ? 'Application not approved' : 'Request not approved', body: `${ref}: ${String(p['remarks'] ?? '')}${p['guidance'] ? ` ${String(p['guidance'])}` : ''}` };
+      default: return null;
+    }
+  });
+
   jobs.register('files.cleanup', async () => {
     await cleanupOrphans(deps, config.FILES_ORPHAN_HOURS);
   });
