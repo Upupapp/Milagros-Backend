@@ -99,7 +99,7 @@ export const staffRequestRoutes: FastifyPluginAsyncZod = async (app) => {
         requirement: z.string().optional(), released_to: z.string().max(200).optional(), claim_code: z.string().max(40).optional(), id_checked: z.boolean().optional().meta({ deprecated: true, description: 'Deprecated since v1.1.3; will be removed in v1.2.0. Send `id_type` + `last4` instead (a full ID number is 400 FULL_ID_NOT_ALLOWED).' }),
         id_type: z.enum(RELEASE_ID_TYPE_KEYS).optional().meta({ description: 'v1.1.3: the ID the claimant showed (no claim code)' }),
         last4: z.string().max(40).optional().meta({ description: 'v1.1.3: the last 4 digits of that ID only; a full number is 400 FULL_ID_NOT_ALLOWED' }),
-        grounds: z.string().max(2000).optional(), version: z.number().int().optional(),
+        grounds: z.string().max(2000).optional(), version: z.number().int().optional().meta({ description: 'The request `version` you last read. Mismatch: 409 VERSION_CONFLICT (v1.1.5; was STALE) with `details {expected, actual}`; `details.legacy_code: "STALE"` and `details.version` remain until v1.2.0.' }),
       }),
       response: { 200: StaffRequestDetail, ...errorResponses(400, 401, 403, 404, 409) },
     },

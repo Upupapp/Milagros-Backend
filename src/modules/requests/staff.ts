@@ -190,7 +190,11 @@ export async function transitionIn(tx: RepositoryFactory, req: FastifyRequest, c
   const { clock, events } = req.server.deps;
   {
     const r = await requestForStaff(tx, ctx.person, id);
-    if (body.version !== undefined && body.version !== r.version) throw new AppError(409, 'STALE', 'Someone else changed this request; reload it', { version: r.version });
+    // v1.1.5: 409 VERSION_CONFLICT (was STALE) like every other versioned write. `details.legacy_code: "STALE"` and
+    // `details.version` keep older readers working until v1.2.0, which drops them.
+    if (body.version !== undefined && body.version !== r.version) {
+      throw new AppError(409, 'VERSION_CONFLICT', 'Someone else changed this request; reload it', { expected: body.version, actual: r.version, version: r.version, legacy_code: 'STALE' });
+    }
     const def = await definitionAt(tx, r.service_key, r.service_version);
     const now = clock.now();
     const at = now.toISOString();
