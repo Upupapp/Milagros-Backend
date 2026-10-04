@@ -159,9 +159,11 @@ describe('staff resident registry (Sprint 8)', () => {
     const page2 = (await call('GET', `/staff/residents?limit=2&cursor=${page.next_cursor}`, sa)).json();
     assert.equal(page2.items.length, 2);
     assert.notEqual(page2.items[0].id, page.items[0].id);
-    assert.equal(page2.next_cursor, null);
-    // Brgy. Tawad staff see none of these (Matanglad, Jamorawon).
-    assert.equal((await call('GET', '/staff/residents', bearer(await signIn(app, staff('tawad1'))))).json().total, 0);
+    assert.notEqual(page2.next_cursor, null, '11 residents: more pages follow');
+    // Brgy. Tawad staff see only the 4 Tawad E2E residents (v1.1.1), none of Matanglad/Jamorawon.
+    const tawad = (await call('GET', '/staff/residents', bearer(await signIn(app, staff('tawad1'))))).json();
+    assert.equal(tawad.total, 4);
+    assert.ok(tawad.items.every((r: { barangay: string }) => r.barangay === 'Tawad'));
     assert.equal((await call('GET', '/staff/residents', bearer(await signIn(app, staff('editor1'))))).json().error.code, 'NO_ACCESS');
   });
 

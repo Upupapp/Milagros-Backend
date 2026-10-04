@@ -8,7 +8,7 @@ import { SequentialIdGen } from '../../src/ports/idgen.ts';
 import { seedAll } from '../../src/seed/index.ts';
 
 describe('demo seed', () => {
-  it('loads 3 synthetic citizens and the 5 portal sample staff, idempotently', async () => {
+  it('loads 11 synthetic citizens and the 5 portal sample staff, idempotently', async () => {
     const clock = new ManualClock();
     const ids = new SequentialIdGen();
     const store = new MemoryEngine(clock, ids);
@@ -18,7 +18,7 @@ describe('demo seed', () => {
     const second = await seedAll(store, auth);
     assert.deepEqual(second.demo_users, { citizens: 0, staff: 0 });
     assert.equal(await store.repo(C.users).count({ kind: 'staff' }), 5);
-    assert.equal(await store.repo(C.residentAccounts).count(), 3);
+    assert.equal(await store.repo(C.residentAccounts).count(), 11);
     for (const u of await store.repo(C.users).all()) assert.match(u.email!, /@(example\.com|milagros-admin\.test)$/);
   });
 });
