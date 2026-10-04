@@ -12,6 +12,7 @@ import { schemaIssues } from './schema.ts';
 import { canonicalServiceKey, mobileServiceKey, normalizeDefinitionKeys } from './keys.ts';
 import { isOptionalRequirement, seedDefinitions } from './seed.ts';
 import { SLOT_FREE, applyOverride, windowReason, windowRowFor } from '../tulong/windows.ts';
+import { manilaDate } from '../../lib/time.ts';
 
 export type Kind = 'dokyu' | 'tulong';
 export const KIND_SUBS: Record<Kind, { queue: string; home: string }> = {
@@ -20,7 +21,6 @@ export const KIND_SUBS: Record<Kind, { queue: string; home: string }> = {
 };
 
 /** Manila calendar date (YYYY-MM-DD): a window opens at local midnight. */
-export const manilaDate = (d: Date) => new Date(d.getTime() + 8 * 3600_000).toISOString().slice(0, 10);
 
 /** Fields the schema allows; anything else (e.g. the portal's local `granted`) is dropped before storing. */
 const DEF_KEYS = new Set([

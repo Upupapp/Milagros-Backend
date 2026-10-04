@@ -1,4 +1,5 @@
 import { C, type DeliveryLogRow, type NotificationCategory, type NotificationLevel, type NotificationPreferenceRow, type NotificationRow, type PrefChannel } from '../../data/collections.ts';
+import { manilaMinutes } from '../../lib/time.ts';
 import type { Clock } from '../../ports/clock.ts';
 import type { JobQueue } from '../../ports/jobs.ts';
 import type { NotificationChannel, PushMessage } from '../../ports/notify.ts';
@@ -33,8 +34,6 @@ export function prefChannel(category: NotificationCategory, level: NotificationL
   return category;
 }
 
-/** Minutes since Manila midnight. */
-const manilaMinutes = (d: Date) => { const m = new Date(d.getTime() + 8 * 3600_000); return m.getUTCHours() * 60 + m.getUTCMinutes(); };
 const toMin = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
 /** When quiet hours are on and `now` falls inside them, the instant they end; otherwise null. */
 export function quietUntil(q: NotificationPreferenceRow['quiet_hours'], now: Date): Date | null {

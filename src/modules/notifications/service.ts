@@ -7,7 +7,7 @@ import { requireUser } from '../../plugins/auth.ts';
 import { inScope } from '../access/engine.ts';
 import { assertCan, assertInScope, assertSub, requireStaff, scopeIn, type StaffContext } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
-import { manilaDate } from '../catalog/service.ts';
+import { manilaDate } from '../../lib/time.ts';
 import { resolveBarangayRef } from '../reference/barangay-ref.ts';
 import { DEFAULT_CHANNELS, DEFAULT_QUIET, type NewNotification } from './notifier.ts';
 

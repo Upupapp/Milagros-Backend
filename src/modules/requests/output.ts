@@ -23,7 +23,7 @@ export function winAnsi(s: string): string {
     .replace(/[^\x20-\x7E\xA0-\xFF]/g, '?');
 }
 
-const manilaDate = (iso: string) => new Date(iso).toLocaleDateString('en-PH', { timeZone: 'Asia/Manila', year: 'numeric', month: 'long', day: 'numeric' });
+const manilaLongDate = (iso: string) => new Date(iso).toLocaleDateString('en-PH', { timeZone: 'Asia/Manila', year: 'numeric', month: 'long', day: 'numeric' });
 
 function wrap(text: string, font: PDFFont, size: number, width: number): string[] {
   const out: string[] = [];
@@ -89,12 +89,12 @@ export const pdfLibRenderer: OutputRenderer = {
     const where = [resident.purok, `Barangay ${resident.barangay}`].filter(Boolean).join(', ');
     para(`This is to certify that ${resident.name.toUpperCase()}, a resident of ${where}, Milagros, Masbate, applied for this ${r.type_name} through the Milagros Masbate app (reference ${r.reference_no}).`);
     if (r.purpose) para(`This document is issued upon the request of the above-named person for the purpose of: ${r.purpose}.`);
-    para(`Issued on ${manilaDate(released)} at ${r.release?.pickup ?? def.output?.pickup ?? r.office}.`);
+    para(`Issued on ${manilaLongDate(released)} at ${r.release?.pickup ?? def.output?.pickup ?? r.office}.`);
     y -= 10;
     const rows: [string, string][] = [
       ['Reference number', r.reference_no],
       ['Released to', r.release?.released_to ?? '-'],
-      ['Released on', manilaDate(released)],
+      ['Released on', manilaLongDate(released)],
       ['Fee', r.requires_payment ? r.fee : 'Free'],
       ['Receipt', r.receipt?.reference_number ?? '-'],
       ['Valid', def.output?.validity || 'As stated by the issuing office'],

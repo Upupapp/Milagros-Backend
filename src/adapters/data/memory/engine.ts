@@ -130,8 +130,22 @@ class Coll {
     return idx.map.get(key) ?? EMPTY;
   }
 
+  /** How many ids range() would return (two binary searches). */
+  rangeSize(field: string, gte: string | undefined, lt: string | undefined): number {
+    const [from, to] = this.bounds(field, gte, lt);
+    return to - from;
+  }
+
   /** Ids with gte <= field < lt, in field order (building the sorted index on first use). */
   range(field: string, gte: string | undefined, lt: string | undefined): string[] {
+    const [from, to] = this.bounds(field, gte, lt);
+    const arr = this.sorted.get(field)!;
+    const out: string[] = [];
+    for (let j = from; j < to; j++) out.push(arr[j]!.i);
+    return out;
+  }
+
+  private bounds(field: string, gte: string | undefined, lt: string | undefined): [number, number] {
     let arr = this.sorted.get(field);
     if (!arr) {
       arr = [];
@@ -144,9 +158,7 @@ class Coll {
     }
     const from = gte === undefined ? 0 : lowerBound(arr, { v: gte, i: '' }, cmpSorted);
     const to = lt === undefined ? arr.length : lowerBound(arr, { v: lt, i: '' }, cmpSorted);
-    const out: string[] = [];
-    for (let j = from; j < to; j++) out.push(arr[j]!.i);
-    return out;
+    return [from, Math.max(from, to)];
   }
 }
 const EMPTY: ReadonlySet<string> = new Set();
@@ -324,8 +336,8 @@ class EngineRepository<T extends Row> implements Repository<T> {
   }
 
   /**
-   * Rows matching the query (uncloned, unordered unless `ordered` is true). Picks the narrowest declared index:
-   * an equality index covering where-fields, else an IN on an indexed field, else a sorted range, else a scan.
+   * Rows matching the query (uncloned, unordered unless `ordered` is true). Candidates come from the narrowest
+   * declared index (equality, IN or sorted range); without one, a scan in (created_at, id) order.
    */
   private select(q: FindQuery<T>): { rows: Row[]; ordered: boolean } {
     const where = (q.where ?? {}) as Record<string, unknown>;
@@ -333,27 +345,25 @@ class EngineRepository<T extends Row> implements Repository<T> {
     for (const v of Object.values(ins)) if (v && v.length === 0) return { rows: [], ordered: true };
     const d = this.delta();
     const base = this.base;
-    let ids: Iterable<string> | null = null;
-    // 1. equality index (most covered fields wins)
-    let best: readonly string[] | null = null;
+    // Candidate sources from the declared indexes; the smallest one wins (a scan is the fallback).
+    const options: Array<{ size: number; ids: () => Iterable<string> }> = [];
     for (const fields of this.hashIndexes) {
-      if (fields.every((f) => where[f] !== undefined) && (!best || fields.length > best.length)) best = fields;
+      if (!fields.every((f) => where[f] !== undefined)) continue;
+      const set = base.lookup(fields, fields.map((f) => vk(where[f])).join('\u0000'));
+      options.push({ size: set.size, ids: () => set });
     }
-    if (best) {
-      const fields = best;
-      ids = base.lookup(fields, fields.map((f) => vk(where[f])).join('\u0000'));
-    } else {
-      // 2. IN on a single-field index
-      const inField = Object.keys(ins).find((f) => ins[f] && this.hashIndexes.some((fs) => fs.length === 1 && fs[0] === f));
-      if (inField) {
-        const set = new Set<string>();
-        for (const v of ins[inField]!) for (const id of base.lookup([inField], vk(v))) set.add(id);
-        ids = set;
-      } else if (q.range && (this.spec.sorted ?? []).includes(q.range.field)) {
-        // 3. sorted range
-        ids = base.range(q.range.field, q.range.gte, q.range.lt);
-      }
+    for (const f of Object.keys(ins)) {
+      const vs = ins[f];
+      if (!vs || !this.hashIndexes.some((fs) => fs.length === 1 && fs[0] === f)) continue;
+      const sets = vs.map((v) => base.lookup([f], vk(v)));
+      options.push({ size: sets.reduce((n, x) => n + x.size, 0), ids: () => { const u = new Set<string>(); for (const x of sets) for (const id of x) u.add(id); return u; } });
     }
+    if (q.range && (this.spec.sorted ?? []).includes(q.range.field)) {
+      const r = q.range;
+      options.push({ size: base.rangeSize(r.field, r.gte, r.lt), ids: () => base.range(r.field, r.gte, r.lt) });
+    }
+    options.sort((a, b) => a.size - b.size);
+    const ids: Iterable<string> | null = options[0] ? options[0].ids() : null;
     const out: Row[] = [];
     const seen = d && d.changes.size ? new Set<string>() : null;
     const take = (row: Row | undefined) => {

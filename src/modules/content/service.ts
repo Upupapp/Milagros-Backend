@@ -7,7 +7,7 @@ import type { DataStore, NewRow, RepositoryFactory } from '../../ports/repositor
 import { requireCitizen } from '../../plugins/auth.ts';
 import { assertCan, assertSub, requireStaff } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
-import { manilaDate } from '../catalog/service.ts';
+import { manilaDate } from '../../lib/time.ts';
 import { attachFile } from '../files/service.ts';
 import { publicFilePath } from '../appcontent/service.ts';
 import { fullName } from '../identity/service.ts';

@@ -1,4 +1,5 @@
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
+import { manilaDate } from '../../lib/time.ts';
 import type { Checkout, OnlineMethod, PaymentProvider, ProviderEvent, SettlementLine } from '../../ports/payments.ts';
 import { WebhookSignatureError } from '../../ports/payments.ts';
 
@@ -6,7 +7,7 @@ export const MOCK_SIGNATURE_HEADER = 'x-mock-signature';
 /** Signed webhooks older than this are refused (replay window). */
 const TOLERANCE_MS = 5 * 60_000;
 
-const manilaDay = (iso: string) => new Date(new Date(iso).getTime() + 8 * 3600_000).toISOString().slice(0, 10);
+const manilaDay = (iso: string) => manilaDate(new Date(iso));
 
 /**
  * Simulated GCash/Maya gateway. No money moves and nothing leaves the process: the "checkout page" is a dev route, and

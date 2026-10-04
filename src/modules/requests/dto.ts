@@ -1,5 +1,6 @@
 import type { FileRow, RequestAttachment, RequestRow } from '../../data/collections.ts';
 import { MIME } from '../files/purposes.ts';
+import { STATUS_LABELS } from '../reference/data.ts';
 
 /** Days a resident has to appeal a rejection, counted from the day it was rejected (owner ruling, 3 October 2026). */
 export const APPEAL_DAYS = 30;
@@ -15,6 +16,8 @@ export function appealDeadline(r: Pick<RequestRow, 'rejected_at' | 'status_histo
 
 export const DONE_STATUSES = new Set(['Rejected', 'Released', 'Completed', 'Cancelled', 'Archived']);
 export const isOpenRequest = (r: Pick<RequestRow, 'status'>) => !DONE_STATUSES.has(r.status);
+/** Every canonical request status that is still open (an indexed `status IN (…)` for queues and counts). */
+export const OPEN_REQUEST_STATUSES: readonly string[] = STATUS_LABELS.filter((s) => s.kind === 'request' && !DONE_STATUSES.has(s.label)).map((s) => s.label);
 
 export function attachmentCategory(mime: string): RequestAttachment['category'] {
   if (mime.startsWith('image/')) return 'image';

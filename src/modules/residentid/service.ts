@@ -8,7 +8,7 @@ import { requireCitizen } from '../../plugins/auth.ts';
 import { can } from '../access/engine.ts';
 import { assertCan, assertInScope, assertSub, requireStaff, scopeList, type StaffContext } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
-import { manilaDate } from '../catalog/service.ts';
+import { manilaDate } from '../../lib/time.ts';
 import { accessLevelOf } from '../identity/access-level.ts';
 import { fullName } from '../identity/service.ts';
 

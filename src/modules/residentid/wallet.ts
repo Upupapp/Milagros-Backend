@@ -5,7 +5,7 @@ import type { RepositoryFactory } from '../../ports/repository.ts';
 import { requireCitizen } from '../../plugins/auth.ts';
 import { can } from '../access/engine.ts';
 import { assertSub, requireStaff, scopeList } from '../access/service.ts';
-import { manilaDate } from '../catalog/service.ts';
+import { manilaDate } from '../../lib/time.ts';
 import { attachFile } from '../files/service.ts';
 import { fullName } from '../identity/service.ts';
 

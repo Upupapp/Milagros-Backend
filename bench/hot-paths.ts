@@ -61,10 +61,10 @@ async function time<T>(fn: () => Promise<T>, runs = 5): Promise<{ ms: number; re
 async function main() {
   const app = await boot();
   const { store } = app.deps;
-  const barangays = (await store.repo(C.barangays).all()).map((b) => ({ id: b.id, name: b.name }));
-  const accTpl = (await store.repo(C.residentAccounts).all())[0]!;
-  const reqTpl = (await store.repo(C.requests).all())[0] as RequestRow;
-  const noteTpl = (await store.repo(C.notifications).all())[0];
+  const barangays = (await store.repo(C.barangays).all()).map((b) => ({ id: b.id, name: b.name })).sort((a, b) => a.name.localeCompare(b.name));
+  const accTpl = (await store.repo(C.residentAccounts).all()).sort((a, b) => a.resident_no.localeCompare(b.resident_no))[0]!;
+  const reqTpl = (await store.repo(C.requests).all({ kind: 'dokyu' })).sort((a, b) => a.reference_no.localeCompare(b.reference_no))[0] as RequestRow;
+  const noteTpl = (await store.repo(C.notifications).all()).sort((a, b) => a.kind.localeCompare(b.kind) || a.title.localeCompare(b.title))[0];
 
   const accounts = synthAccounts(accTpl, barangays, N, 'b');
   const seedStart = performance.now();
@@ -72,7 +72,7 @@ async function main() {
     for (const a of accounts) await tx.repo(C.residentAccounts).insert(a);
     for (let i = 0; i < N * 2; i++) {
       const a = accounts[i % N]!;
-      await tx.repo(C.requests).insert({ ...structuredClone(reqTpl), id: `b-req-${i}`, reference_no: `DR-B-${i}`, client_uuid: `b-req-${i}`, applicant_user_id: a.user_id, applicant_account_id: a.id, applicant_name: `${a.first_name} ${a.last_name}`, barangay: a.barangay, barangay_id: a.barangay_id, status: ['Pending', 'Under Verification', 'Approved', 'Released'][i % 4]!, claimed_by_user_id: null } as RequestRow);
+      await tx.repo(C.requests).insert({ ...structuredClone(reqTpl), id: `b-req-${i}`, reference_no: `DR-B-${i}`, client_uuid: `b-req-${i}`, applicant_user_id: a.user_id, applicant_account_id: a.id, applicant_name: `${a.first_name} ${a.last_name}`, barangay: a.barangay, barangay_id: a.barangay_id, status: ['Submitted', 'Under Verification', 'Approved', 'Released'][i % 4]!, claimed_by_user_id: null } as RequestRow);
     }
     if (noteTpl) {
       for (let i = 0; i < N * 4; i++) {
@@ -92,6 +92,22 @@ async function main() {
     if (r.statusCode !== 200) throw new Error(`${url} → ${r.statusCode} ${r.body.slice(0, 200)}`);
     return r.json();
   };
+  if (process.env['BENCH_GOLDEN']) {
+    // Equivalence check for refactors: dump the staff read models (minus timestamps) instead of timing them.
+    const dump: Record<string, unknown> = {};
+    for (const id of ['sa', 'viewer']) {
+      const h = { authorization: `Bearer ${await tok(id)}` };
+      for (const url of ['/staff/dashboard', '/staff/work-queue?limit=500', '/staff/search?q=Bautista', '/staff/search?q=DR-B-12', '/staff/delivery-log?limit=500']) {
+        const r = await app.inject({ method: 'GET', url: `/api/v1${url}`, headers: h });
+        const body = r.json();
+        delete body.generated_at;
+        dump[`${id} ${url}`] = { status: r.statusCode, body };
+      }
+    }
+    process.stdout.write(JSON.stringify(dump) + '\n');
+    await app.close();
+    return;
+  }
   const out: Record<string, unknown> = { residents: N, requests: N * 2, notifications: N * 4, delivery_log: N * 4, audit_log: N * 4, seed_ms: seedMs };
   out['dashboard_ms'] = (await time(get('/staff/dashboard'))).ms;
   out['work_queue_ms'] = (await time(get('/staff/work-queue?limit=50'))).ms;
