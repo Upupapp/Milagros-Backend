@@ -1,7 +1,8 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
+import { ExpectedVersion } from '../../lib/http-schemas.ts';
 import { errorResponses } from '../../lib/errors.ts';
-import { cancelBroadcast, createBroadcast, deliveryLog, getPrefs, inbox, listBroadcasts, listTemplates, markAllRead, markRead, putPrefs, updateTemplate } from './service.ts';
+import { cancelBroadcast, createBroadcast, deliveryLog, getBroadcast, getPrefs, inbox, listBroadcasts, listTemplates, markAllRead, markRead, putPrefs, updateTemplate } from './service.ts';
 
 const bearer = [{ bearerAuth: [] }];
 const tags = ['notifications'];
@@ -17,11 +18,15 @@ const Prefs = z.object({
   channels: z.object({ requests: z.boolean(), balita: z.boolean(), events: z.boolean(), general_advisories: z.boolean(), emergency_advisories: z.boolean(), account: z.boolean() }),
   quiet_hours: z.object({ enabled: z.boolean(), start: z.string(), end: z.string() }), locked: z.array(z.string()),
 }).meta({ id: 'NotificationPreferences' });
-const Template = z.object({ key: z.string(), name: z.string(), when: z.string(), title: z.string(), body: z.string(), status: z.enum(['Active', 'Paused']), edited_by: z.string().nullable(), updated_at: z.string() }).meta({ id: 'NotificationTemplate' });
+const Template = z.object({ key: z.string(), name: z.string(), when: z.string(), title: z.string(), body: z.string(), status: z.enum(['Active', 'Paused']), edited_by: z.string().nullable(), updated_at: z.string(), version: z.number().int() }).meta({ id: 'NotificationTemplate' });
 const Stats = z.record(z.string(), z.number());
 const Broadcast = z.object({
   id: z.string(), title: z.string(), body: z.string(), category: z.enum(['advisories', 'events', 'balita']), level: z.enum(['info', 'warning']), audience_barangays: z.array(z.string()), audience: z.string(),
   status: z.enum(['Scheduled', 'Sent', 'Cancelled']), scheduled_at: z.string(), sent_at: z.string().nullable(), recipients: z.number().int(), created_by: z.string(), created_at: z.string(), delivery: Stats,
+  progress: z.object({
+    status: z.enum(['queued', 'sending', 'done', 'cancelled']), total: z.number().int(), sent: z.number().int(), skipped: z.number().int(), failed: z.number().int(), pending: z.number().int(),
+    chunks_total: z.number().int(), chunks_done: z.number().int(), chunks_failed: z.number().int(), percent: z.number().int(),
+  }).meta({ id: 'BroadcastProgress', description: 'v1.1.5: fan-out progress from counters written per chunk (cheap to poll). `total` residents picked; `sent` inbox notices written; `skipped` opted out of the channel; `failed` residents in chunks that failed for good. When done, sent + skipped + failed = total. Push delivery per device is `delivery`.' }),
 }).meta({ id: 'Broadcast' });
 
 export const notificationRoutes: FastifyPluginAsyncZod = async (app) => {
@@ -54,7 +59,7 @@ export const notificationRoutes: FastifyPluginAsyncZod = async (app) => {
   app.patch('/staff/notification-templates/:key', {
     schema: {
       tags, operationId: 'updateNotificationTemplate', summary: 'Reword or pause a template (Send)', security: bearer, params: z.object({ key: z.string().min(1) }),
-      body: z.object({ title: z.string().trim().min(1).max(120), body: z.string().trim().min(1).max(500), status: z.enum(['Active', 'Paused']) }).partial(),
+      body: z.object({ title: z.string().trim().min(1).max(120), body: z.string().trim().min(1).max(500), status: z.enum(['Active', 'Paused']) }).partial().extend({ expected_version: ExpectedVersion }),
       response: { 200: Template, ...errorResponses(400, 401, 403, 404, 409) },
     },
   }, async (req) => updateTemplate(req, req.params.key, req.body));
@@ -67,6 +72,7 @@ export const notificationRoutes: FastifyPluginAsyncZod = async (app) => {
       response: { 201: Broadcast, ...errorResponses(400, 401, 403) },
     },
   }, async (req, reply) => reply.code(201).send(await createBroadcast(req, req.body)));
+  app.get('/staff/broadcasts/:id', { schema: { tags, operationId: 'getBroadcast', summary: 'One broadcast with delivery counts and fan-out progress (poll while sending)', security: bearer, params: z.object({ id: z.string().min(1) }), response: { 200: Broadcast, ...errorResponses(401, 403, 404) } } }, async (req) => getBroadcast(req, req.params.id));
   app.post('/staff/broadcasts/:id/cancel', { schema: { tags, operationId: 'cancelBroadcast', summary: 'Cancel a scheduled broadcast (Send)', security: bearer, params: z.object({ id: z.string().min(1) }), response: { 200: Broadcast, ...errorResponses(401, 403, 404, 409) } } }, async (req) => cancelBroadcast(req, req.params.id));
   app.get('/staff/delivery-log', {
     schema: {

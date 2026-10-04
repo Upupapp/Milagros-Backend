@@ -813,6 +813,8 @@ export interface BroadcastRow extends Row {
   status: 'Scheduled' | 'Sent' | 'Cancelled'; scheduled_at: string; sent_at: string | null; recipients: number; created_by: string; created_by_user_id: string;
   /** Chunked fan-out progress (internal): set when the send job splits the audience into `broadcast.chunk` jobs. */
   chunks_total?: number; chunks_done?: number;
+  /** v1.1.5 progress counters, written by the split and by each chunk (never counted live): residents picked, notices skipped (opted out / already had it), residents in chunks that failed for good, chunks that failed for good. */
+  audience_total?: number; skipped?: number; failed?: number; chunks_failed?: number;
 }
 const NotificationCollections = {
   notificationPreferences: defineCollection<NotificationPreferenceRow>('notification_preferences', [['user_id']]),

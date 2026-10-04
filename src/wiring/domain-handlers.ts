@@ -8,7 +8,7 @@ import { rememberRequestFiles } from '../modules/masterfile/service.ts';
 import { expireStale } from '../modules/payments/service.ts';
 import { autoCloseWindows } from '../modules/tulong/service.ts';
 import { notifyAdvisory } from '../modules/sakuna/service.ts';
-import { audienceUserIds, fanOut, queueFanOut, remindEvents, runFanOutChunk, sendBroadcast, sendBroadcastChunk } from '../modules/notifications/service.ts';
+import { audienceUserIds, fanOut, queueFanOut, remindEvents, runFanOutChunk, sendBroadcast, sendBroadcastChunk, recordFailedBroadcastChunk } from '../modules/notifications/service.ts';
 import type { NewNotification } from '../modules/notifications/notifier.ts';
 import { buildExport, eraseResident } from '../modules/support/service.ts';
 import { runExport } from '../modules/reports/service.ts';
@@ -227,8 +227,14 @@ export function registerDomainHandlers(deps: Deps, config: Config): void {
   jobs.register('broadcast.send', async (p) => {
     await sendBroadcast(deps, String(p['broadcast_id']));
   });
-  jobs.register('broadcast.chunk', async (p) => {
-    await sendBroadcastChunk(deps, String(p['broadcast_id']), p['user_ids'] as string[]);
+  jobs.register('broadcast.chunk', async (p, job) => {
+    try {
+      await sendBroadcastChunk(deps, String(p['broadcast_id']), p['user_ids'] as string[]);
+    } catch (err) {
+      // v1.1.5: the last attempt counts its residents as failed so the broadcast progress still completes.
+      if (job.attempts + 1 >= job.max_attempts) await recordFailedBroadcastChunk(deps, String(p['broadcast_id']), p['user_ids'] as string[]);
+      throw err;
+    }
   });
   jobs.register('notify.fanout', async (p) => {
     await runFanOutChunk(deps, p['user_ids'] as string[], p['notice'] as Omit<NewNotification, 'user_id'>);

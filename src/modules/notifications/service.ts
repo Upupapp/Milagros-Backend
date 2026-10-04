@@ -74,13 +74,14 @@ export async function putPrefs(req: FastifyRequest, body: { channels?: Partial<R
 }
 
 // ---------------------------------------------------------------- templates
-const tplDto = (t: NotificationTemplateRow) => ({ key: t.key, name: t.name, when: t.when, title: t.title, body: t.body, status: t.status, edited_by: t.edited_by, updated_at: t.updated_at });
+const tplDto = (t: NotificationTemplateRow) => ({ key: t.key, name: t.name, when: t.when, title: t.title, body: t.body, status: t.status, edited_by: t.edited_by, updated_at: t.updated_at, version: t.version });
 export async function listTemplates(req: FastifyRequest) {
   const ctx = await requireStaff(req);
   assertSub(ctx.person, TAB, 'Templates');
   return { placeholders: '{title} and {body} are the built-in wording; data keys such as {reference} or {ref} also work.', items: (await req.server.deps.store.repo(C.notificationTemplates).all()).sort((a, b) => a.name.localeCompare(b.name)).map(tplDto) };
 }
-export async function updateTemplate(req: FastifyRequest, key: string, patch: { title?: string | undefined; body?: string | undefined; status?: 'Active' | 'Paused' | undefined }) {
+export async function updateTemplate(req: FastifyRequest, key: string, input: { title?: string | undefined; body?: string | undefined; status?: 'Active' | 'Paused' | undefined; expected_version?: number | undefined }) {
+  const { expected_version, ...patch } = input;
   const ctx = await requireStaff(req);
   assertSub(ctx.person, TAB, 'Templates');
   assertCan(ctx.person, TAB, 'Templates', 'Send');
@@ -89,6 +90,7 @@ export async function updateTemplate(req: FastifyRequest, key: string, patch: { 
     if (!t) throw new AppError(404, 'NOT_FOUND', `No template "${key}"`);
     const clean = definedOnly(patch) as Partial<NotificationTemplateRow>;
     const { saved } = await saveChange(tx, req, tx.repo(C.notificationTemplates), t, clean, {
+      expectedVersion: expected_version,
       meta: { edited_by: ctx.actor.name },
       audit: (saved) => ({ action: 'notification_template.update', entity: 'notification_template', entity_id: t.id, before: tplDto(t), after: tplDto(saved) }),
     });
@@ -101,7 +103,27 @@ const bcDto = (b: BroadcastRow, stats?: Record<string, number>) => ({
   id: b.id, title: b.title, body: b.body, category: b.category, level: b.level, audience_barangays: b.audience_barangays, audience: b.audience_barangays.length ? b.audience_barangays.join(', ') : 'Whole LGU',
   status: b.status, scheduled_at: b.scheduled_at, sent_at: b.sent_at, recipients: b.recipients, created_by: b.created_by, created_at: b.created_at,
   delivery: stats ?? { sent: 0, failed: 0, no_device: 0, muted: 0, paused: 0 },
+  progress: progressOf(b),
 });
+/**
+ * v1.1.5: fan-out progress from the counters each chunk writes (cheap to poll). `sent` = inbox notices written,
+ * `skipped` = residents who opted out of the (opt-in) channel, `failed` = residents in chunks that failed for
+ * good; when done, sent + skipped + failed = total. Push delivery per device is `delivery` (from the delivery log).
+ */
+export function progressOf(b: BroadcastRow) {
+  const split = b.chunks_total !== undefined;
+  const status = b.status === 'Cancelled' ? 'cancelled' as const : b.status === 'Sent' ? 'done' as const : split ? 'sending' as const : 'queued' as const;
+  const sent = b.recipients;
+  const skipped = b.skipped ?? 0;
+  const failed = b.failed ?? 0;
+  const total = b.audience_total ?? (b.status === 'Sent' ? sent + skipped + failed : 0);
+  const processed = Math.min(total, sent + skipped + failed);
+  return {
+    status, total, sent, skipped, failed, pending: Math.max(0, total - processed),
+    chunks_total: b.chunks_total ?? 0, chunks_done: b.chunks_done ?? 0, chunks_failed: b.chunks_failed ?? 0,
+    percent: status === 'done' ? 100 : total ? Math.floor((processed / total) * 100) : 0,
+  };
+}
 async function audience(tx: RepositoryFactory, ctx: StaffContext, names: string[]): Promise<string[]> {
   const out = [...new Set(await Promise.all(names.map(async (n) => (await resolveBarangayRef(tx, { barangay: n }, 'audience_barangays')).name)))];
   assertAudienceInScope(ctx.person, TAB, out, 'Choose your barangays: only LGU-wide staff can send to the whole LGU');
@@ -123,6 +145,16 @@ export async function listBroadcasts(req: FastifyRequest) {
   const rows = (await store.repo(C.broadcasts).all()).filter((b) => visible(ctx, b)).sort((a, b) => b.created_at.localeCompare(a.created_at));
   const stats = await deliveryStats(store, rows.map((r) => r.id));
   return { items: rows.map((b) => bcDto(b, stats.get(b.id))) };
+}
+/** v1.1.5: one broadcast with its delivery counts and fan-out progress (the portal polls this while it sends). */
+export async function getBroadcast(req: FastifyRequest, id: string) {
+  const ctx = await requireStaff(req);
+  assertSub(ctx.person, TAB, 'Broadcasts');
+  const { store } = req.server.deps;
+  const b = await store.repo(C.broadcasts).get(id);
+  if (!b || !visible(ctx, b)) throw new AppError(404, 'NOT_FOUND', `No broadcast "${id}"`);
+  const stats = await deliveryStats(store, [b.id]);
+  return bcDto(b, stats.get(b.id));
 }
 export async function createBroadcast(req: FastifyRequest, body: { title: string; body: string; category?: BroadcastRow['category'] | undefined; level?: BroadcastRow['level'] | undefined; audience_barangays?: string[] | undefined; scheduled_at?: string | undefined }) {
   const ctx = await requireStaff(req);
@@ -188,9 +220,11 @@ export async function sendBroadcast(deps: Deps, id: string) {
   await store.run(async (tx) => {
     const b = await tx.repo(C.broadcasts).get(id);
     if (!b || b.status !== 'Scheduled' || b.chunks_total !== undefined) return;
-    const parts = chunks(await audienceUserIds(tx, b.audience_barangays));
+    const ids = await audienceUserIds(tx, b.audience_barangays);
+    const parts = chunks(ids);
     for (const [i, user_ids] of parts.entries()) await jobs.enqueue('broadcast.chunk', { broadcast_id: b.id, user_ids }, { key: `broadcast:${b.id}:${i}`, tx });
-    await tx.repo(C.broadcasts).update(b.id, parts.length ? { chunks_total: parts.length, chunks_done: 0, recipients: 0 } : { chunks_total: 0, chunks_done: 0, status: 'Sent', sent_at: clock.now().toISOString(), recipients: 0 });
+    const counters = { chunks_total: parts.length, chunks_done: 0, chunks_failed: 0, recipients: 0, audience_total: ids.length, skipped: 0, failed: 0 };
+    await tx.repo(C.broadcasts).update(b.id, parts.length ? counters : { ...counters, status: 'Sent', sent_at: clock.now().toISOString() });
   });
 }
 /** Job `broadcast.chunk`: notifies one chunk; the last chunk marks the broadcast Sent. A cancelled broadcast stops here. */
@@ -205,7 +239,26 @@ export async function sendBroadcastChunk(deps: Deps, id: string, userIds: string
       if (row) n++;
     }
     const done = (b.chunks_done ?? 0) + 1;
-    await tx.repo(C.broadcasts).update(b.id, { chunks_done: done, recipients: b.recipients + n, ...(done >= (b.chunks_total ?? 0) ? { status: 'Sent' as const, sent_at: clock.now().toISOString() } : {}) });
+    await tx.repo(C.broadcasts).update(b.id, {
+      chunks_done: done, recipients: b.recipients + n, skipped: (b.skipped ?? 0) + (userIds.length - n),
+      ...(done >= (b.chunks_total ?? 0) ? { status: 'Sent' as const, sent_at: clock.now().toISOString() } : {}),
+    });
+  });
+}
+/**
+ * v1.1.5: a chunk that failed on its last attempt is counted (its residents as `failed`) in its own unit of work, so
+ * the broadcast still finishes and the portal's progress adds up. The job itself stays dead for the ops view.
+ */
+export async function recordFailedBroadcastChunk(deps: Deps, id: string, userIds: string[]) {
+  const { store, clock } = deps;
+  await store.run(async (tx) => {
+    const b = await tx.repo(C.broadcasts).get(id);
+    if (!b || b.status !== 'Scheduled') return;
+    const done = (b.chunks_done ?? 0) + 1;
+    await tx.repo(C.broadcasts).update(b.id, {
+      chunks_done: done, chunks_failed: (b.chunks_failed ?? 0) + 1, failed: (b.failed ?? 0) + userIds.length,
+      ...(done >= (b.chunks_total ?? 0) ? { status: 'Sent' as const, sent_at: clock.now().toISOString() } : {}),
+    });
   });
 }
 
