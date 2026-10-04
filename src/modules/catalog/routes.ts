@@ -1,3 +1,4 @@
+import { canonicalServiceKey } from './keys.ts';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { AppError, errorResponses } from '../../lib/errors.ts';
@@ -21,8 +22,11 @@ const Definition = z.record(z.string(), z.unknown())
   .meta({ id: 'ServiceDefinition', description: "The portal's service definition (docs/service-builder/service-definition.schema.json); validated server-side with Ajv" });
 
 export const CatalogItem = z.object({
-  key: z.string(), kind: KIND, name: z.string(), office: z.string(), fee: z.string(), days: z.string(),
-  requirements: z.array(z.string()), process: z.array(z.string()), amount: z.string().nullable(), icon: z.string().nullable(),
+  key: z.string(), mobile_key: z.string().nullable().meta({ description: 'The key the mobile app used before keys were made snake_case/prefixed (e.g. mcro_live_birth); still accepted on input' }),
+  kind: KIND, name: z.string(), office: z.string(), fee: z.string(), days: z.string(),
+  requirements: z.array(z.string()),
+  requirements_detail: z.array(z.object({ label: z.string(), mandatory: z.boolean() })).meta({ description: 'Each requirement with whether it must be given (mandatory unless the office marked it optional)' }),
+  process: z.array(z.string()), amount: z.string().nullable(), icon: z.string().nullable(),
   formSpec: FormSpec.nullable().meta({ description: 'null: no service-specific questions (the generic Purpose + attachments flow)' }),
   group: z.string(), item: z.string(), description: z.string(), handledBy: z.enum(['barangay', 'lgu']),
   payment: z.object({ required: z.boolean(), amount: z.number().nullable(), methods: z.array(z.string()) }),
@@ -37,6 +41,7 @@ const StaffService = z.object({
   key: z.string(), kind: KIND, item: z.string(), status: STATUS, published_version: z.number().int().nullable(), draft_version: z.number().int().nullable(),
   icon: z.string().nullable(), live: Definition.nullable(), draft: Definition.nullable(),
   versions: z.array(z.object({ version: z.number().int(), published_at: z.string().nullable(), published_by: z.string().nullable() })),
+  optional_requirements: z.array(z.string()).meta({ description: 'Of the draft if there is one, otherwise of the live version' }),
   can_manage: z.boolean(),
 }).meta({ id: 'StaffService' });
 
@@ -66,8 +71,8 @@ export const catalogRoutes: FastifyPluginAsyncZod = async (app) => {
     },
   }, async (req) => {
     const { items } = await catalog(store, clock.now());
-    const item = items.find((i) => i.key === req.params.key);
-    if (!item) throw new AppError(404, 'NOT_FOUND', `No service "${req.params.key}" in the catalogue`);
+    const item = items.find((i) => i.key === canonicalServiceKey(req.params.key));
+    if (!item) throw new AppError(404, 'NOT_FOUND', `No service "${canonicalServiceKey(req.params.key)}" in the catalogue`);
     return item;
   });
 
@@ -91,24 +96,24 @@ export const catalogRoutes: FastifyPluginAsyncZod = async (app) => {
 
   app.get('/staff/services/:key', {
     schema: { tags: ['catalog'], operationId: 'getStaffService', summary: 'One service: live definition, pending draft, versions', security: bearer, params: KeyParams, response: { 200: StaffService, ...errorResponses(401, 403, 404) } },
-  }, async (req) => getStaffService(req, req.params.key));
+  }, async (req) => getStaffService(req, canonicalServiceKey(req.params.key)));
 
   app.post('/staff/services', {
     schema: {
       tags: ['catalog'], operationId: 'createService', summary: 'Add a service (saved as a draft)', security: bearer,
       description: 'Accepts a portal-downloaded definition unchanged, or a partial one (missing fields come from the blank service). Needs the Approve action on something in the tab.',
-      body: z.object({ kind: KIND, definition: Definition }),
+      body: z.object({ kind: KIND, definition: Definition, optional_requirements: z.array(z.string()).optional().meta({ description: 'Requirements that are not mandatory (every requirement is mandatory unless listed)' }) }),
       response: { 201: StaffService, ...errorResponses(400, 401, 403, 409) },
     },
-  }, async (req, reply) => reply.code(201).send(await createService(req, req.body.kind, req.body.definition)));
+  }, async (req, reply) => reply.code(201).send(await createService(req, req.body.kind, req.body.definition, req.body.optional_requirements)));
 
   app.put('/staff/services/:key/draft', {
     schema: {
       tags: ['catalog'], operationId: 'saveServiceDraft', summary: 'Save the draft (next version of a live service)', security: bearer,
       description: 'Residents keep the live version until the draft is published. Requests already filed keep the version they started with.',
-      params: KeyParams, body: z.object({ definition: Definition }), response: { 200: StaffService, ...errorResponses(400, 401, 403, 404, 409) },
+      params: KeyParams, body: z.object({ definition: Definition, optional_requirements: z.array(z.string()).optional().meta({ description: 'Requirements that are not mandatory (every requirement is mandatory unless listed)' }) }), response: { 200: StaffService, ...errorResponses(400, 401, 403, 404, 409) },
     },
-  }, async (req) => saveDraft(req, req.params.key, req.body.definition));
+  }, async (req) => saveDraft(req, canonicalServiceKey(req.params.key), req.body.definition, req.body.optional_requirements));
 
   app.post('/staff/services/:key/publish', {
     schema: {
@@ -116,7 +121,7 @@ export const catalogRoutes: FastifyPluginAsyncZod = async (app) => {
       description: '422 PUBLISH_ISSUES lists what to fix (portal publishIssues). With Grant on Access control, staff access is set to exactly the staff step.',
       security: bearer, params: KeyParams, response: { 200: StaffService, ...errorResponses(401, 403, 404, 409, 422) },
     },
-  }, async (req) => publishService(req, req.params.key));
+  }, async (req) => publishService(req, canonicalServiceKey(req.params.key)));
 
   for (const move of ['pause', 'resume', 'archive', 'restore'] as const) {
     app.post(`/staff/services/:key/${move}`, {
@@ -124,17 +129,17 @@ export const catalogRoutes: FastifyPluginAsyncZod = async (app) => {
         tags: ['catalog'], operationId: `${move}Service`, summary: { pause: 'Pause new requests', resume: 'Resume a paused service', archive: 'Archive (out of the app)', restore: 'Restore an archived service' }[move],
         security: bearer, params: KeyParams, response: { 200: StaffService, ...errorResponses(401, 403, 404, 409) },
       },
-    }, async (req) => moveService(req, req.params.key, move));
+    }, async (req) => moveService(req, canonicalServiceKey(req.params.key), move));
   }
 
   app.post('/staff/services/:key/copy', {
     schema: { tags: ['catalog'], operationId: 'copyService', summary: 'Make a copy (a new draft)', security: bearer, params: KeyParams, response: { 201: StaffService, ...errorResponses(401, 403, 404) } },
-  }, async (req, reply) => reply.code(201).send(await copyService(req, req.params.key)));
+  }, async (req, reply) => reply.code(201).send(await copyService(req, canonicalServiceKey(req.params.key))));
 
   app.delete('/staff/services/:key', {
     schema: { tags: ['catalog'], operationId: 'deleteService', summary: 'Delete a draft, or an archived service without requests', security: bearer, params: KeyParams, response: { 204: z.null(), ...errorResponses(401, 403, 404, 409) } },
   }, async (req, reply) => {
-    await deleteService(req, req.params.key);
+    await deleteService(req, canonicalServiceKey(req.params.key));
     return reply.code(204).send(null);
   });
 };

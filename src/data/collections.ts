@@ -426,6 +426,8 @@ export interface ServiceVersionRow extends Row {
   definition: Record<string, unknown>;
   published_at: string | null;
   published_by: string | null;
+  /** Requirements that are not mandatory (decision 7: every requirement is mandatory unless listed here). Server metadata: the portal schema has no field for it. */
+  optional_requirements: string[];
 }
 
 export const CatalogCollections = {
@@ -482,6 +484,8 @@ export interface RequestRelease {
   pickup: string;
   /** How the claimant was checked at release. */
   method: 'claim_code' | 'id_checked' | null;
+  /** The claim code stops working after this (CLAIM_CODE_DAYS); staff reissue it, or release with an ID check. */
+  expires_at: string | null;
 }
 
 export interface RequestRow extends Row {

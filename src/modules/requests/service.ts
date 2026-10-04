@@ -14,6 +14,7 @@ import { attachmentFrom, isOpenRequest, toMobileRequest } from './dto.ts';
 import type { ReferenceSequences } from '../reference/sequences.ts';
 import { validateAnswers } from './form.ts';
 import { parseFee } from '../catalog/seed.ts';
+import { canonicalServiceKey } from '../catalog/keys.ts';
 
 setHasRequests(async (tx, key) => (await tx.repo(C.requests).count({ service_key: key })) > 0);
 
@@ -40,7 +41,7 @@ export async function openRequestsFor(tx: RepositoryFactory, key: string) {
 }
 
 export async function liveServiceFor(tx: RepositoryFactory, key: string): Promise<{ svc: ServiceRow; def: ServiceDefinition }> {
-  const svc = await tx.repo(C.services).findOne({ key });
+  const svc = await tx.repo(C.services).findOne({ key: canonicalServiceKey(key) });
   const def = svc ? await liveDefinition(tx, svc) : null;
   if (!svc || !def || svc.status === 'Archived') throw new AppError(404, 'NOT_FOUND', `No service "${key}" in the catalogue`);
   return { svc, def };

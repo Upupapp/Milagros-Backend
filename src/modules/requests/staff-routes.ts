@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { errorResponses } from '../../lib/errors.ts';
 import { requireStaff } from '../access/service.ts';
 import { barangayFilter } from '../reference/barangay-ref.ts';
-import { fileMyAppeal, pickupList } from './appeals.ts';
+import { fileMyAppeal, pickupList, reissueClaimCode } from './appeals.ts';
 import { MobileServiceRequest } from './routes.ts';
 import { replaceFlagged, resubmitMine } from './service.ts';
 import { assessFee, claimRequest, fileWalkIn, recordPayment, staffQueue, staffRequestDetail, tickRequirement, transitionRequest } from './staff.ts';
@@ -28,7 +28,7 @@ export const StaffRequestDetail = StaffQueueRow.extend({
   request: MobileServiceRequest,
   answers: z.array(z.object({ step: z.string(), key: z.string(), label: z.string(), value: z.unknown() })),
   requirements: z.array(z.object({
-    label: z.string(), received: z.boolean(), flag: z.object({ id: z.string(), reason: z.string(), flagged_at: z.string() }).nullable(), file_ids: z.array(z.string()),
+    label: z.string(), mandatory: z.boolean(), received: z.boolean(), flag: z.object({ id: z.string(), reason: z.string(), flagged_at: z.string() }).nullable(), file_ids: z.array(z.string()),
   })),
   payment: z.object({ required: z.boolean(), fee: z.string(), needs_fee: z.boolean(), paid: z.boolean(), method: z.string().nullable(), reference: z.string().nullable() }),
   history: z.array(z.object({ status: z.string(), at: z.string(), remarks: z.string().nullable(), actor: z.string(), by_user_id: z.string().nullable() })),
@@ -40,7 +40,7 @@ export const StaffRequestDetail = StaffQueueRow.extend({
     decided_by: z.string().nullable(), filed_by: z.string(), rejected_by: z.string(), rejected_by_user_id: z.string().nullable(),
   }).nullable(),
   release: z.object({
-    marked_at: z.string(), released_at: z.string().nullable(), released_by: z.string().nullable(), released_to: z.string().nullable(), pickup: z.string(),
+    expires_at: z.string().nullable(), marked_at: z.string(), released_at: z.string().nullable(), released_by: z.string().nullable(), released_to: z.string().nullable(), pickup: z.string(),
     method: z.enum(['claim_code', 'id_checked']).nullable(),
   }).nullable().meta({ description: 'The claim code is not shown to staff: the resident presents it at pickup' }),
   rejection: z.object({ reason: z.string().nullable(), guidance: z.string().nullable(), rejected_at: z.string().nullable() }).nullable(),
@@ -145,6 +145,16 @@ export const staffRequestRoutes: FastifyPluginAsyncZod = async (app) => {
       response: { 200: StaffRequestDetail, ...errorResponses(400, 401, 403, 404, 409) },
     },
   }, async (req) => claimRequest(req, req.params.id, false, req.body?.force ?? false));
+
+  app.post('/staff/requests/:id/claim-code', {
+    preHandler: staffOnly,
+    schema: {
+      tags: ['requests'], operationId: 'reissueClaimCode', summary: 'Reissue the claim code (the old one stops working)',
+      description: 'Process on the item; only while Mark to Release. The new code is valid for CLAIM_CODE_DAYS (default 30) and is sent to the resident, never to staff.',
+      security: bearer, params: IdParams,
+      response: { 200: StaffRequestDetail, ...errorResponses(401, 403, 404, 409) },
+    },
+  }, async (req) => reissueClaimCode(req, req.params.id));
 
   app.post('/staff/requests/walk-in', {
     preHandler: staffOnly,

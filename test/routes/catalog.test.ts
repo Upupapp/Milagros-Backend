@@ -5,7 +5,8 @@ import type { FastifyInstance } from 'fastify';
 import { C } from '../../src/data/collections.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
 import { portalSchemaIssues, schemaIssues } from '../../src/modules/catalog/schema.ts';
-import { MOBILE_CATALOG, PORTAL_ITEM, parseFee, seedDefinitions } from '../../src/modules/catalog/seed.ts';
+import { canonicalServiceKey, mobileServiceKey, normalizeDefinitionKeys } from '../../src/modules/catalog/keys.ts';
+import { MOBILE_CATALOG, PORTAL_ITEM, parseFee, seedDefinitions, uniqueLabels } from '../../src/modules/catalog/seed.ts';
 import { bearer, buildDemoApp, signIn } from '../helpers.ts';
 
 const staff = (id: string) => `${id}@milagros-admin.test`;
@@ -51,9 +52,16 @@ describe('service catalogue (Sprint 12)', () => {
     const served = new Map([...body.dokyu, ...body.tulong].map((i: { key: string }) => [i.key, i]));
     for (const m of [...MOBILE_CATALOG.documentTypes, ...MOBILE_CATALOG.assistanceTypes]) {
       if (!PORTAL_ITEM[m.key]) continue;
-      const item = served.get(m.key) as Record<string, unknown>;
+      // Decision 4: the server serves canonical snake_case keys; the mobile JSON is compared after the same normalization.
+      const keyed = m.formSpec ? normalizeDefinitionKeys(m as never) as typeof m : { ...m, key: canonicalServiceKey(m.key) };
+      // Repeated labels (Marriage License parties) are made unique so the item passes the publish checks.
+      // Decision 5: the Tulong rule wins over the app's ₱100.00 Social Pension fee (logged in docs/mobile-contract-gaps.md).
+      if (keyed.key.startsWith('tulong_')) keyed.fee = 'Free';
+      const norm = keyed.formSpec ? { ...keyed, formSpec: { ...keyed.formSpec, steps: uniqueLabels(structuredClone(keyed.formSpec.steps) as never) } } : keyed;
+      const item = served.get(norm.key) as Record<string, unknown>;
       assert.ok(item, m.key);
-      const expected = Object.fromEntries(APP_KEYS.map((k) => [k, (m as unknown as Record<string, unknown>)[k] ?? null]));
+      assert.equal(item['mobile_key'] ?? null, mobileServiceKey(norm.key), m.key);
+      const expected = Object.fromEntries(APP_KEYS.map((k) => [k, (norm as unknown as Record<string, unknown>)[k] ?? null]));
       const actual = Object.fromEntries(APP_KEYS.map((k) => [k, item[k] ?? null]));
       assert.deepEqual(actual, expected, m.key);
     }

@@ -1,4 +1,5 @@
 import { isVisible, type FormField, type ServiceDefinition } from '../catalog/portal/service-def.ts';
+import { snakeKey } from '../catalog/keys.ts';
 import { ageOn } from '../residents/profile.ts';
 
 const asText = (v: unknown) => (v === undefined || v === null ? '' : typeof v === 'string' ? v : String(v));
@@ -14,9 +15,16 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
  *  - keys the form does not have are rejected.
  * Returns the cleaned answers, or the problems keyed by question.
  */
-export function validateAnswers(def: ServiceDefinition, input: Record<string, unknown>, now: Date): { answers: Record<string, unknown>; errors: Record<string, string> } {
+export function validateAnswers(def: ServiceDefinition, raw: Record<string, unknown>, now: Date): { answers: Record<string, unknown>; errors: Record<string, string> } {
   const fields: FormField[] = def.formSpec.steps.flatMap((s) => s.fields);
   const known = new Set(fields.map((f) => f.key));
+  // Answer keys may arrive in the app's camelCase (`dateOfBirth`); they are matched to the form's snake_case keys (decision 4).
+  const bySnake = new Map(fields.map((f) => [snakeKey(f.key), f.key]));
+  const input: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    const key = known.has(k) ? k : (bySnake.get(snakeKey(k)) ?? k);
+    if (!(key in input) || key === k) input[key] = v;
+  }
   const errors: Record<string, string> = {};
   for (const k of Object.keys(input)) if (!known.has(k)) errors[k] = 'This form has no such question';
   const asStrings = Object.fromEntries(Object.entries(input).map(([k, v]) => [k, asText(v)]));

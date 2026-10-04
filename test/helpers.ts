@@ -6,7 +6,7 @@ import type { DepOverrides } from '../src/container.ts';
 export const TEST_SECRET = 'test-secret-test-secret-test-secret-0123';
 
 export function testConfig(overrides: ConfigInput = {}) {
-  return parseConfig({ NODE_ENV: 'test', DATA_ADAPTER: 'memory', LOG_LEVEL: 'silent', AUTH_MOCK_SECRET: TEST_SECRET, STORAGE: 'memory', FILES_URL_SECRET: TEST_SECRET, ...overrides });
+  return parseConfig({ NODE_ENV: 'test', DATA_ADAPTER: 'memory', LOG_LEVEL: 'silent', AUTH_MOCK_SECRET: TEST_SECRET, STORAGE: 'memory', FILES_URL_SECRET: TEST_SECRET, SEED_DEMO_REQUESTS: 'false', ...overrides });
 }
 
 export async function buildTestApp(overrides: ConfigInput = {}, deps: DepOverrides = {}, extend?: (app: FastifyInstance) => void | Promise<void>) {

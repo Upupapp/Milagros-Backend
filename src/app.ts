@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import cors from '@fastify/cors';
 import multipart from '@fastify/multipart';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
-import { serializerCompiler, validatorCompiler, type ZodTypeProvider } from 'fastify-type-provider-zod';
+import { serializerCompiler, type ZodTypeProvider } from 'fastify-type-provider-zod';
+import { snakeInputValidatorCompiler } from './plugins/input-keys.ts';
 import type { Config } from './config/env.ts';
 import { createDeps, type DepOverrides, type Deps } from './container.ts';
 import { referenceRoutes } from './modules/reference/routes.ts';
@@ -23,6 +24,7 @@ import { staffRequestRoutes } from './modules/requests/staff-routes.ts';
 import { MAX_UPLOAD_BYTES } from './modules/files/purposes.ts';
 import { registerAuth } from './plugins/auth.ts';
 import { seedDemoUsers } from './seed/demo.ts';
+import { seedDemoRequests } from './seed/demo-requests.ts';
 import { registerDomainHandlers } from './modules/notifications/handlers.ts';
 import { registerErrorHandling } from './plugins/errors.ts';
 import { API_PREFIX, registerOpenApi } from './plugins/openapi.ts';
@@ -56,7 +58,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
     bodyLimit: 1024 * 1024,
   }).withTypeProvider<ZodTypeProvider>();
 
-  app.setValidatorCompiler(validatorCompiler);
+  app.setValidatorCompiler(snakeInputValidatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
   app.decorate('config', config);
   const { deps, owned } = createDeps(config, opts.deps, {
@@ -74,7 +76,10 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
   await seedReference(deps.store);
   await seedCatalog(deps.store);
   const devEnabled = config.AUTH_PROVIDER === 'mock' && config.NODE_ENV !== 'production';
-  if (devEnabled && (config.SEED_DEMO_ON_BOOT ?? config.NODE_ENV === 'development')) await seedDemoUsers(deps.store, deps.auth);
+  if (devEnabled && (config.SEED_DEMO_ON_BOOT ?? config.NODE_ENV === 'development')) {
+    await seedDemoUsers(deps.store, deps.auth);
+    if (config.SEED_DEMO_REQUESTS) await seedDemoRequests(deps.store, deps.clock);
+  }
 
   app.addHook('onSend', async (req, reply) => {
     reply.header('x-request-id', req.id);

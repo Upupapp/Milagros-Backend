@@ -9,7 +9,8 @@ import { subSlug } from '../access/portal/nav.ts';
 import { assertSub, requireStaff, type StaffContext } from '../access/service.ts';
 import { blankService, closedReason, publishIssues, toKey, type ServiceDefinition } from './portal/service-def.ts';
 import { schemaIssues } from './schema.ts';
-import { seedDefinitions } from './seed.ts';
+import { canonicalServiceKey, mobileServiceKey, normalizeDefinitionKeys } from './keys.ts';
+import { isOptionalRequirement, seedDefinitions } from './seed.ts';
 import { isOpenRequest } from '../requests/dto.ts';
 
 export type Kind = 'dokyu' | 'tulong';
@@ -41,7 +42,10 @@ export async function seedCatalog(store: DataStore): Promise<number> {
         key: def.key, kind: def.kind, item, status: def.status, published_version: published ? 1 : null, draft_version: published ? null : 1,
         icon, created_by_user_id: null, created_by_person: null, granted: [],
       });
-      await tx.repo(C.serviceVersions).insert({ service_key: def.key, number: 1, definition: def as unknown as Record<string, unknown>, published_at: published ? new Date(0).toISOString() : null, published_by: published ? 'Seed' : null });
+      await tx.repo(C.serviceVersions).insert({
+        service_key: def.key, number: 1, definition: def as unknown as Record<string, unknown>, published_at: published ? new Date(0).toISOString() : null, published_by: published ? 'Seed' : null,
+        optional_requirements: def.requirements.filter(isOptionalRequirement),
+      });
     });
     n++;
   }
@@ -56,6 +60,22 @@ export async function definitionAt(tx: RepositoryFactory, key: string, version: 
   return row.definition as unknown as ServiceDefinition;
 }
 
+/** Requirements of a pinned version that are not mandatory (decision 7). */
+export async function optionalAt(tx: RepositoryFactory, key: string, version: number): Promise<string[]> {
+  return (await tx.repo(C.serviceVersions).findOne({ service_key: key, number: version }))?.optional_requirements ?? [];
+}
+
+/** Each requirement with whether it must be given (decision 7: mandatory unless marked optional). */
+export const requirementsDetail = (def: Pick<ServiceDefinition, 'requirements'>, optional: string[]) =>
+  def.requirements.map((label) => ({ label, mandatory: !optional.includes(label) }));
+
+/** Residents never pay for Tulong (decision 5): a Tulong definition carries no fee. */
+function assertTulongFree(def: ServiceDefinition) {
+  if (def.kind === 'tulong' && (def.payment.required || !/^free$/i.test(def.fee.trim()))) {
+    throw new AppError(400, 'TULONG_NO_FEE', 'Residents never pay for Tulong: set the fee to "Free" and payment to not required', { fee: def.fee });
+  }
+}
+
 /** The definition residents see, with the live status applied. Null when never published. */
 export async function liveDefinition(tx: RepositoryFactory, svc: ServiceRow): Promise<ServiceDefinition | null> {
   if (svc.published_version === null) return null;
@@ -63,11 +83,11 @@ export async function liveDefinition(tx: RepositoryFactory, svc: ServiceRow): Pr
 }
 
 /** The mobile CatalogItem JSON (+ the definition's extra fields) for one published or paused service. */
-export function catalogItemDto(svc: ServiceRow, def: ServiceDefinition, now: Date, openRequests = 0) {
+export function catalogItemDto(svc: ServiceRow, def: ServiceDefinition, now: Date, openRequests = 0, optional: string[] = []) {
   const reason = closedReason(def, manilaDate(now), openRequests);
   return {
-    key: def.key, kind: def.kind, name: def.name, office: def.office, fee: def.fee, days: def.days,
-    requirements: def.requirements, process: def.process,
+    key: def.key, mobile_key: mobileServiceKey(def.key), kind: def.kind, name: def.name, office: def.office, fee: def.fee, days: def.days,
+    requirements: def.requirements, requirements_detail: requirementsDetail(def, optional), process: def.process,
     amount: def.kind === 'tulong' && def.assistance.amount ? def.assistance.amount : null,
     icon: svc.icon,
     formSpec: def.formSpec.steps.length ? def.formSpec : null,
@@ -89,7 +109,7 @@ export async function catalog(store: DataStore, now: Date, kind?: Kind) {
   const open = new Map<string, number>();
   for (const r of await store.repo(C.requests).all()) if (isOpenRequest(r)) open.set(r.service_key, (open.get(r.service_key) ?? 0) + 1);
   const items = [];
-  for (const s of services) items.push(catalogItemDto(s, (await liveDefinition(store, s))!, now, open.get(s.key) ?? 0));
+  for (const s of services) items.push(catalogItemDto(s, (await liveDefinition(store, s))!, now, open.get(s.key) ?? 0, await optionalAt(store, s.key, s.published_version!)));
   const etag = `"${createHash('sha1').update(JSON.stringify(items)).digest('base64url')}"`;
   return { items, etag };
 }
@@ -106,7 +126,7 @@ function assertManage(ctx: StaffContext, s: ServiceRow) {
 }
 
 async function requireService(tx: RepositoryFactory, ctx: StaffContext, key: string) {
-  const s = await tx.repo(C.services).findOne({ key });
+  const s = await tx.repo(C.services).findOne({ key: canonicalServiceKey(key) });
   if (!s || !canSee(ctx.person, s)) throw new AppError(404, 'NOT_FOUND', `No service "${key}"`);
   assertSub(ctx.person, s.kind, KIND_SUBS[s.kind as Kind].home);
   return s;
@@ -122,6 +142,7 @@ export async function staffServiceDto(tx: RepositoryFactory, s: ServiceRow, p: P
     live: live as unknown as Record<string, unknown> | null,
     draft: draft ? ({ ...draft, status: s.status === 'Draft' ? 'Draft' : draft.status } as unknown as Record<string, unknown>) : null,
     versions,
+    optional_requirements: await optionalAt(tx, s.key, s.draft_version ?? s.published_version ?? 1),
     can_manage: canManage(p, s),
   };
 }
@@ -167,21 +188,30 @@ async function uniqueKey(tx: RepositoryFactory, kind: string, name: string) {
 }
 
 function assertSchema(def: ServiceDefinition) {
+  assertTulongFree(def);
   const issues = schemaIssues(def);
   if (issues.length) throw new AppError(400, 'INVALID_DEFINITION', 'The definition does not match the service-definition schema', { issues });
 }
 
-export async function createService(req: FastifyRequest, kind: Kind, input: Record<string, unknown>) {
+/** Optional requirements must be requirements of the definition. */
+function optionalFor(def: ServiceDefinition, list: string[] | undefined, fallback: string[]): string[] {
+  const out = (list ?? fallback).filter((r) => def.requirements.includes(r));
+  const unknown = (list ?? []).filter((r) => !def.requirements.includes(r));
+  if (unknown.length) throw new AppError(400, 'UNKNOWN_REQUIREMENT', 'Optional requirements must be listed in requirements', { unknown });
+  return out;
+}
+
+export async function createService(req: FastifyRequest, kind: Kind, input: Record<string, unknown>, optional?: string[]) {
   const ctx = await requireStaff(req);
   assertSub(ctx.person, kind, KIND_SUBS[kind].home);
   if (!canAdd(ctx.person, kind)) throw new AppError(403, 'MISSING_ACTION', `Adding a service needs the Approve action on something in ${kind === 'dokyu' ? 'Dokyu' : 'Tulong'}`, { tab: kind, action: 'Approve' });
   const { store } = req.server.deps;
   return store.run(async (tx) => {
     const blank = blankService(kind, ctx.actor.name, String(input['group'] ?? ''));
-    const def = clean({ ...blank, ...input, kind, status: 'Draft', version: 1, createdBy: ctx.actor.name, history: [], key: '' });
+    const def = normalizeDefinitionKeys(clean({ ...blank, ...input, kind, status: 'Draft', version: 1, createdBy: ctx.actor.name, history: [], key: '' }));
     if (def.name.trim().length < 3 || !def.group.trim()) throw new AppError(400, 'VALIDATION_ERROR', 'A draft needs a name (3+ characters) and a group');
     if (await nameTaken(tx, kind, def.name)) throw new AppError(409, 'NAME_TAKEN', `"${def.name}" is already in use in ${kind}`);
-    const requested = typeof input['key'] === 'string' && input['key'] ? String(input['key']) : null;
+    const requested = typeof input['key'] === 'string' && input['key'] ? canonicalServiceKey(String(input['key'])) : null;
     if (requested && (await tx.repo(C.services).findOne({ key: requested }))) throw new AppError(409, 'KEY_TAKEN', `Service key "${requested}" is already in use`);
     def.key = requested ?? (await uniqueKey(tx, kind, def.name));
     assertSchema(def);
@@ -189,14 +219,14 @@ export async function createService(req: FastifyRequest, kind: Kind, input: Reco
       key: def.key, kind, item: def.name.trim(), status: 'Draft', published_version: null, draft_version: 1, icon: null,
       created_by_user_id: ctx.user.id, created_by_person: ctx.person.id, granted: [],
     });
-    await tx.repo(C.serviceVersions).insert({ service_key: def.key, number: 1, definition: def as unknown as Record<string, unknown>, published_at: null, published_by: null });
+    await tx.repo(C.serviceVersions).insert({ service_key: def.key, number: 1, definition: def as unknown as Record<string, unknown>, published_at: null, published_by: null, optional_requirements: optionalFor(def, optional, []) });
     await appendAudit(tx, req, { action: 'service.create', entity: 'service', entity_id: def.key, before: null, after: def });
     return staffServiceDto(tx, svc, ctx.person);
   });
 }
 
 /** Saves the draft: the first version of a new service, or the next version of a live one (residents keep seeing the live one). */
-export async function saveDraft(req: FastifyRequest, key: string, input: Record<string, unknown>) {
+export async function saveDraft(req: FastifyRequest, key: string, input: Record<string, unknown>, optional?: string[]) {
   const ctx = await requireStaff(req);
   const { store } = req.server.deps;
   return store.run(async (tx) => {
@@ -205,12 +235,14 @@ export async function saveDraft(req: FastifyRequest, key: string, input: Record<
     if (svc.status === 'Archived') throw new AppError(409, 'INVALID_SERVICE_STATUS', 'Restore the service before changing it');
     const base = svc.draft_version !== null ? await definitionAt(tx, key, svc.draft_version) : (await liveDefinition(tx, svc))!;
     const version = svc.published_version === null ? 1 : svc.published_version + 1;
-    const def = clean({ ...base, ...input, key, kind: svc.kind, version, status: svc.status, createdBy: base.createdBy, history: base.history });
+    const def = normalizeDefinitionKeys(clean({ ...base, ...input, key: svc.key, kind: svc.kind, version, status: svc.status, createdBy: base.createdBy, history: base.history }));
+    const baseVersion = svc.draft_version ?? svc.published_version!;
+    const optionalList = optionalFor(def, optional, await optionalAt(tx, svc.key, baseVersion));
     if (def.name !== base.name && (await nameTaken(tx, svc.kind, def.name, key))) throw new AppError(409, 'NAME_TAKEN', `"${def.name}" is already in use in ${svc.kind}`);
     assertSchema(def);
-    const existing = await tx.repo(C.serviceVersions).findOne({ service_key: key, number: version });
-    if (existing) await tx.repo(C.serviceVersions).update(existing.id, { definition: def as unknown as Record<string, unknown> });
-    else await tx.repo(C.serviceVersions).insert({ service_key: key, number: version, definition: def as unknown as Record<string, unknown>, published_at: null, published_by: null });
+    const existing = await tx.repo(C.serviceVersions).findOne({ service_key: svc.key, number: version });
+    if (existing) await tx.repo(C.serviceVersions).update(existing.id, { definition: def as unknown as Record<string, unknown>, optional_requirements: optionalList });
+    else await tx.repo(C.serviceVersions).insert({ service_key: svc.key, number: version, definition: def as unknown as Record<string, unknown>, published_at: null, published_by: null, optional_requirements: optionalList });
     const fresh = await tx.repo(C.services).update(svc.id, { draft_version: version });
     await appendAudit(tx, req, { action: 'service.save_draft', entity: 'service', entity_id: key, before: base, after: def });
     return staffServiceDto(tx, fresh, ctx.person);
@@ -306,7 +338,10 @@ export async function copyService(req: FastifyRequest, key: string) {
       key: def.key, kind: src.kind, item: name, status: 'Draft', published_version: null, draft_version: 1, icon: src.icon,
       created_by_user_id: ctx.user.id, created_by_person: ctx.person.id, granted: [],
     });
-    await tx.repo(C.serviceVersions).insert({ service_key: def.key, number: 1, definition: def as unknown as Record<string, unknown>, published_at: null, published_by: null });
+    await tx.repo(C.serviceVersions).insert({
+      service_key: def.key, number: 1, definition: def as unknown as Record<string, unknown>, published_at: null, published_by: null,
+      optional_requirements: await optionalAt(tx, src.key, src.published_version ?? src.draft_version!),
+    });
     await appendAudit(tx, req, { action: 'service.copy', entity: 'service', entity_id: def.key, before: { from: key }, after: def });
     return staffServiceDto(tx, svc, ctx.person);
   });

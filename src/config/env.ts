@@ -29,6 +29,8 @@ export const ConfigSchema = z.object({
   AUTH_MOCK_SECRET: z.string().min(32).optional(),
   /** Load the demo citizens and staff on boot (mock auth only). Default: on in development, off otherwise. */
   SEED_DEMO_ON_BOOT: z.enum(['true', 'false']).optional().transform((v) => (v === undefined ? undefined : v === 'true')),
+  /** With the demo users: also seed the mobile app's demo requests for Perlita (decision 8). */
+  SEED_DEMO_REQUESTS: z.enum(['true', 'false']).default('true').transform((v) => v === 'true'),
   AUTH_TOKEN_TTL_S: z.coerce.number().int().min(60).max(30 * 86400).default(12 * 3600),
   /** `local` = files on disk under UPLOADS_DIR. `memory` = in-process (tests). Object storage comes later (infra phase). */
   STORAGE: z.enum(['local', 'memory']).default('local'),
@@ -49,6 +51,8 @@ export const ConfigSchema = z.object({
   REF_FORMAT_RESIDENT: refFormat(DEFAULT_REFERENCE_FORMATS['MM-RES']),
   /** Mock phone OTP: the code every challenge accepts (also logged). Mock auth only. */
   AUTH_MOCK_OTP_CODE: z.string().regex(/^\d{6}$/).default('123456'),
+  /** Days a release claim code stays valid after Mark to Release (decision 1); staff can reissue it. */
+  CLAIM_CODE_DAYS: z.coerce.number().int().min(1).max(365).default(30),
 }).superRefine((c, ctx) => {
   // Mock auth is not security: it must never run in production (plan §5 risk). There is no real provider yet.
   if (c.NODE_ENV === 'production' && c.AUTH_PROVIDER === 'mock') {

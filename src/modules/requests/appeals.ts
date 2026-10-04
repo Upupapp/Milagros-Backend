@@ -5,10 +5,11 @@ import { AppError } from '../../lib/errors.ts';
 import { requireCitizen } from '../../plugins/auth.ts';
 import { can } from '../access/engine.ts';
 import { assertSub, requireStaff, scopeList } from '../access/service.ts';
+import { appendAudit } from '../audit/audit.ts';
 import { definitionAt, manilaDate } from '../catalog/service.ts';
 import { APPEAL_DAYS, appealDeadline, toMobileRequest } from './dto.ts';
 import { myRequest } from './service.ts';
-import { PICKUP_SUBS, addStepSource, addTransitionHook, statusPayload, wrongLevel, type Kind, type StepView } from './staff.ts';
+import { PICKUP_SUBS, addStepSource, addTransitionHook, assertWork, requestForStaff, staffDetailDto, statusPayload, wrongLevel, type Kind, type StepView } from './staff.ts';
 
 /** At least this many characters of grounds or decision (portal fileAppeal / decideAppeal). */
 const MIN_TEXT = 10;
@@ -20,6 +21,26 @@ export function newClaimCode(): string {
   return `${c.slice(0, 4)}-${c.slice(4)}`;
 }
 const normCode = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, '');
+const claimExpiry = (at: string, days: number) => new Date(new Date(at).getTime() + days * 24 * 3600_000).toISOString();
+
+/** A new claim code (the old one stops working), valid for CLAIM_CODE_DAYS again. Sent to the resident. */
+export async function reissueClaimCode(req: FastifyRequest, id: string) {
+  const ctx = await requireStaff(req);
+  const { store, clock, events } = req.server.deps;
+  return store.run(async (tx) => {
+    const r = await requestForStaff(tx, ctx.person, id);
+    assertWork(ctx.person, r, 'Process');
+    if (r.status !== 'Mark to Release' || !r.release) throw new AppError(409, 'NOT_MARKED', `A request that is ${r.status} has no claim code to reissue`);
+    const at = clock.now().toISOString();
+    const release = { ...r.release, claim_code: newClaimCode(), expires_at: claimExpiry(at, req.server.config.CLAIM_CODE_DAYS) };
+    const updated = await tx.repo(C.requests).update(r.id, {
+      release, status_history: [...r.status_history, { status: r.status, at, remarks: 'Claim code reissued.', actor: ctx.actor.name, by_user_id: ctx.user.id }],
+    }, r.version);
+    await appendAudit(tx, req, { action: 'request.claim_code_reissue', entity: 'request', entity_id: r.id, before: { expires_at: r.release.expires_at }, after: { expires_at: release.expires_at } });
+    await events.emit(tx, { type: 'request.status_changed', entity: 'request', entity_id: r.id, payload: statusPayload(updated, 'Claim code reissued.') }, { actor_user_id: ctx.user.id, request_id: req.id });
+    return staffDetailDto(tx, ctx, updated, clock.now());
+  });
+}
 
 /** Why a rejected request cannot be appealed now ('' when it can). */
 export function appealBlock(r: RequestRow, now: Date): string {
@@ -60,7 +81,7 @@ addStepSource((p, r, ctx) => {
   return null;
 });
 
-addTransitionHook(async (tx, r, body, at, ctx) => {
+addTransitionHook(async (tx, r, body, at, ctx, req) => {
   const actor = ctx.actor.name;
   // Staff record an appeal the resident brought to the counter.
   if (r.status === 'Rejected' && body.to === 'Under Review') {
@@ -83,7 +104,7 @@ addTransitionHook(async (tx, r, body, at, ctx) => {
   if (body.to === 'Mark to Release') {
     const def = await definitionAt(tx, r.service_key, r.service_version);
     const pickup = r.handled_by === 'barangay' ? `Barangay ${r.barangay} Hall` : def.office;
-    return { patch: { release: { claim_code: newClaimCode(), marked_at: at, released_at: null, released_by: null, released_to: null, pickup, method: null } } };
+    return { patch: { release: { claim_code: newClaimCode(), marked_at: at, released_at: null, released_by: null, released_to: null, pickup, method: null, expires_at: claimExpiry(at, req.server.config.CLAIM_CODE_DAYS) } } };
   }
   if (body.to === 'Released') {
     const to = (body.released_to ?? '').trim();
@@ -93,6 +114,7 @@ addTransitionHook(async (tx, r, body, at, ctx) => {
     let method: 'claim_code' | 'id_checked';
     if (body.claim_code) {
       if (normCode(body.claim_code) !== normCode(release.claim_code)) throw new AppError(422, 'CLAIM_CODE_MISMATCH', 'That claim code does not match this request');
+      if (release.expires_at && at > release.expires_at) throw new AppError(422, 'CLAIM_CODE_EXPIRED', 'That claim code has expired: reissue it, or release with an ID check', { expired_at: release.expires_at });
       method = 'claim_code';
     } else if (body.id_checked && (body.remarks ?? '').trim().length >= MIN_TEXT) {
       // No code: the officer checked a valid ID and says so (audited).

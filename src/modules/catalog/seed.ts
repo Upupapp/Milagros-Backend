@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { normalizeDefinitionKeys } from './keys.ts';
 import { DEFAULT_REJECTION_REASONS, type FormStep, type ServiceDefinition } from './portal/service-def.ts';
 
 /** One mobile CatalogItem as JSON (src/seed/mobile-catalog.json, generated from mock_catalog.dart). */
@@ -71,16 +72,36 @@ const ASSISTANCE_FORM: Record<string, 'Cash' | 'Goods' | 'Service'> = {
   tulong_food: 'Goods', tulong_pwd_registration: 'Service', tulong_tesda_registration: 'Service', tulong_erpat_registration: 'Service',
 };
 
+/**
+ * Requirements the office does not insist on (decision 7: mandatory by default). The app marks them in the wording:
+ * "(if applicable)", ", if available", "if applicable".
+ */
+export const isOptionalRequirement = (label: string) => /\bif (applicable|available)\b/i.test(label);
+
+/**
+ * The same question wording twice fails the portal's publish checks (Marriage License asks "Full Name" for each party).
+ * A repeated label gets its step's name in front: "First Party – Full Name".
+ */
+export function uniqueLabels(steps: FormStep[]): FormStep[] {
+  const count = new Map<string, number>();
+  for (const f of steps.flatMap((s) => s.fields)) count.set(f.label, (count.get(f.label) ?? 0) + 1);
+  return steps.map((s) => {
+    const short = s.label.replace(/'s Information$|\s+Information$/i, '').trim();
+    return { ...s, fields: s.fields.map((f) => ((count.get(f.label) ?? 0) > 1 ? { ...f, label: `${short} – ${f.label}` } : f)) };
+  });
+}
+
 /** Builds a schema-valid definition from an app CatalogItem. Status: Published for the 30 portal items, Draft otherwise. */
 export function definitionFromMobile(kind: 'dokyu' | 'tulong', m: MobileCatalogItem): ServiceDefinition {
   const mapped = PORTAL_ITEM[m.key];
   const barangay = m.office === 'Barangay Hall' || mapped?.group === 'Barangay';
+  // Residents never pay for Tulong (decision 5): the app's ₱100 on Social Pension is dropped.
   const fee = kind === 'tulong' ? { required: false, amount: null } : parseFee(m.fee);
-  return {
+  return normalizeDefinitionKeys({
     key: m.key, kind, name: m.name, group: mapped?.group ?? (kind === 'tulong' ? 'Social welfare' : 'Barangay'), office: m.office,
-    description: '', fee: m.fee, payment: { ...fee, methods: ['GCash', 'Maya', 'Onsite'] }, days: m.days,
+    description: '', fee: kind === 'tulong' ? 'Free' : m.fee, payment: { ...fee, methods: ['GCash', 'Maya', 'Onsite'] }, days: m.days,
     requirements: [...m.requirements], process: [...m.process], handledBy: barangay ? 'barangay' : 'lgu',
-    formSpec: { steps: structuredClone(m.formSpec?.steps ?? []) }, source: null,
+    formSpec: { steps: uniqueLabels(structuredClone(m.formSpec?.steps ?? [])) }, source: null,
     status: mapped ? 'Published' : 'Draft', createdBy: 'Mobile app catalogue (mock_catalog.dart)', version: 1,
     output: { what: m.name, validity: '', pickup: barangay ? 'Barangay hall' : 'Municipal office' },
     assistance: { form: ASSISTANCE_FORM[m.key] ?? 'Cash', amount: m.amount ?? '' },
@@ -88,7 +109,7 @@ export function definitionFromMobile(kind: 'dokyu' | 'tulong', m: MobileCatalogI
     eligibility: { minAge: null, maxAge: null, barangays: [], oncePer: 'none' },
     rejectionReasons: [...(m.demoRejectionReason ? [m.demoRejectionReason] : []), ...DEFAULT_REJECTION_REASONS],
     staff: [], history: [{ version: 1, by: 'Seed', note: 'Imported from the mobile app catalogue' }],
-  };
+  });
 }
 
 export function seedDefinitions(): { def: ServiceDefinition; item: string; icon: string | null }[] {

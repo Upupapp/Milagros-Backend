@@ -14,6 +14,7 @@ type Case = (c: Ctx) => Promise<{ method: string; url: string; payload?: unknown
 const WALK_IN = { service_key: 'dokyu_indigency', form_fields: { purpose: 'Medical Assistance' } };
 const CERT = { service_key: 'dokyu_barangay_certification', form_fields: { purpose: 'Audit coverage' } };
 const CEDULA = { service_key: 'dokyu_cedula' };
+const INDIGENCY_REQS = ['One (1) valid government-issued ID', 'Barangay Certification of Indigency', 'Brief interview / case assessment with the Municipal Social Welfare and Development Office'];
 let walkInResident: Promise<string> | null = null;
 const residentFor = (app: FastifyInstance) =>
   (walkInResident ??= verifiedCitizen(app, { first: 'Audit', last: 'Walkin', mobile: '09171239999', barangay: 'Bacolod' }).then((c) => c.residentNo));
@@ -66,6 +67,16 @@ const CASES: Record<string, Case> = {
   'POST /staff/requests/{id}/fee': async (c) => ({ method: 'POST', url: `/staff/requests/${await walkIn(c, CEDULA)}/fee`, payload: { amount: 120 } }),
   'POST /staff/requests/{id}/payment': async (c) => ({ method: 'POST', url: `/staff/requests/${await walkIn(c, CERT)}/payment`, payload: { method: 'Onsite' } }),
   'POST /staff/requests/{id}/claim': async (c) => ({ method: 'POST', url: `/staff/requests/${await walkIn(c)}/claim`, payload: {} }),
+  'POST /staff/requests/{id}/claim-code': async (c) => {
+    const id = await walkIn(c);
+    const go = (url: string, payload: unknown) => c.app.inject({ method: 'POST', url: `/api/v1/staff/requests/${id}/${url}`, headers: c.sa, payload: payload as object });
+    for (const requirement of INDIGENCY_REQS) await go('requirements', { requirement, received: true });
+    for (const to of ['Under Verification', 'Approved', 'Mark to Release']) {
+      const r = await go('transition', { to });
+      if (r.statusCode !== 200) throw new Error(r.body);
+    }
+    return { method: 'POST', url: `/staff/requests/${id}/claim-code`, payload: {} };
+  },
   'POST /staff/requests/{id}/unclaim': async (c) => {
     const id = await walkIn(c);
     await c.app.inject({ method: 'POST', url: `/api/v1/staff/requests/${id}/claim`, headers: c.sa, payload: {} });

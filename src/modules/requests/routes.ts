@@ -19,7 +19,7 @@ export const MobileServiceRequest = z.object({
   receipt: z.object({ type: z.enum(['gcash', 'maya', 'onsite', 'free']), amount: z.string(), referenceNumber: z.string(), dateTime: z.string(), residentName: z.string(), serviceName: z.string(), requestReferenceNumber: z.string() }).nullable(),
   appeal: z.object({ grounds: z.string(), filedAt: z.string(), state: z.enum(['open', 'granted', 'denied']), decision: z.string().nullable(), decidedAt: z.string().nullable() }).nullable(),
   service_key: z.string(), service_version: z.number().int(), item: z.string(), barangay: z.string(), barangay_id: z.string(),
-  source: z.enum(['Mobile App', 'Barangay Encoder']), claim_code: z.string().nullable(), pickup: z.string().nullable(),
+  source: z.enum(['Mobile App', 'Barangay Encoder']), claim_code: z.string().nullable(), claim_code_expires_at: z.string().nullable(), pickup: z.string().nullable(),
   appeal_until: z.string().nullable().meta({ description: 'Last day (YYYY-MM-DD, Manila) to appeal a rejection; null when it cannot be appealed' }), version: z.number().int(),
 }).meta({ id: 'ServiceRequest', description: 'The mobile ServiceRequest JSON (ServiceRequest.fromJson keys); snake_case keys are server extras. Attachment files open via GET /files/{id}/url.' });
 

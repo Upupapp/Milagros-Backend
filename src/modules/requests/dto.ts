@@ -71,6 +71,7 @@ export function toMobileRequest(r: RequestRow) {
     source: r.source,
     claim_code: r.release?.claim_code ?? null,
     pickup: r.release?.pickup ?? null,
+    claim_code_expires_at: r.release && !r.release.released_at ? r.release.expires_at : null,
     appeal_until: r.status === 'Rejected' && !r.appeal ? appealDeadline(r) : null,
     version: r.version,
   };

@@ -9,7 +9,7 @@ import { subSlug } from '../access/portal/nav.ts';
 import { roleByKey } from '../access/portal/roles.ts';
 import { assertCan, assertInScope, assertSub, denyMissingAction, requireStaff, scopeList, type StaffContext } from '../access/service.ts';
 import type { ServiceDefinition } from '../catalog/portal/service-def.ts';
-import { KIND_SUBS, definitionAt } from '../catalog/service.ts';
+import { KIND_SUBS, definitionAt, optionalAt } from '../catalog/service.ts';
 import { hasCapability } from '../identity/access-level.ts';
 import { findResident } from '../residents/service.ts';
 import { isOpenRequest, toMobileRequest } from './dto.ts';
@@ -40,8 +40,9 @@ export const needsFee = (r: RequestRow) => r.requires_payment && isAssessedFee(r
 export const isPaid = (r: RequestRow) => !r.requires_payment || r.receipt !== null;
 
 /** Why a step cannot be taken yet ('' when it can), as the portal shows it. */
-function blockedReason(r: RequestRow, def: ServiceDefinition, s: Step): string {
-  if (s.to === 'Approved' && def.requirements.some((q) => !r.received_requirements.includes(q))) return 'Tick every requirement as received first.';
+function blockedReason(r: RequestRow, def: ServiceDefinition, s: Step, optional: string[]): string {
+  // Only mandatory requirements gate approval (decision 7: mandatory unless the office marked them optional).
+  if (s.to === 'Approved' && def.requirements.some((q) => !optional.includes(q) && !r.received_requirements.includes(q))) return 'Tick every mandatory requirement as received first.';
   if (s.to === 'Mark to Release' && !isPaid(r)) return needsFee(r) ? 'Set the fee and record the payment first.' : 'Record the payment first.';
   if (s.to === 'Under Review' && !def.requirements.some((q) => !openFlags(r).some((f) => f.requirement_label === q))) {
     return def.requirements.length ? 'Every requirement is already flagged.' : 'This service has no requirements to flag.';
@@ -55,13 +56,13 @@ export type StepSource = (p: Person, r: RequestRow, ctx: StepCtx) => StepView[] 
 const stepSources: StepSource[] = [];
 export function addStepSource(s: StepSource) { stepSources.push(s); }
 
-export function stepsFor(p: Person, r: RequestRow, def: ServiceDefinition, ctx: StepCtx): StepView[] {
+export function stepsFor(p: Person, r: RequestRow, def: ServiceDefinition, ctx: StepCtx, optional: string[] = []): StepView[] {
   for (const src of stepSources) {
     const out = src(p, r, ctx);
     if (out) return out;
   }
   const level = wrongLevel(p, r);
-  return nextSteps(r.kind, r.status).map((s) => ({ ...s, danger: s.danger ?? false, allowed: !level && can(p, r.kind, r.item, s.action), blocked: blockedReason(r, def, s) }));
+  return nextSteps(r.kind, r.status).map((s) => ({ ...s, danger: s.danger ?? false, allowed: !level && can(p, r.kind, r.item, s.action), blocked: blockedReason(r, def, s, optional) }));
 }
 
 export async function findRequest(tx: RepositoryFactory, id: string): Promise<RequestRow> {
@@ -134,7 +135,8 @@ function labelledAnswers(def: ServiceDefinition, answers: Record<string, unknown
 
 export async function staffDetailDto(tx: RepositoryFactory, ctx: StaffContext, r: RequestRow, now: Date) {
   const def = await definitionAt(tx, r.service_key, r.service_version);
-  const steps = stepsFor(ctx.person, r, def, { actor: actorName(ctx), actorUserId: ctx.user.id, now });
+  const optional = await optionalAt(tx, r.service_key, r.service_version);
+  const steps = stepsFor(ctx.person, r, def, { actor: actorName(ctx), actorUserId: ctx.user.id, now }, optional);
   return {
     ...queueRow(ctx.person, r),
     // Staff never see the claim code: the resident shows it at pickup.
@@ -142,7 +144,7 @@ export async function staffDetailDto(tx: RepositoryFactory, ctx: StaffContext, r
     answers: labelledAnswers(def, r.form_fields),
     requirements: def.requirements.map((label) => {
       const flag = openFlags(r).find((f) => f.requirement_label === label) ?? null;
-      return { label, received: r.received_requirements.includes(label), flag: flag ? { id: flag.id, reason: flag.reason, flagged_at: flag.flagged_at } : null, file_ids: r.attachments.filter((a) => a.requirement_label === label).map((a) => a.file_id) };
+      return { label, mandatory: !optional.includes(label), received: r.received_requirements.includes(label), flag: flag ? { id: flag.id, reason: flag.reason, flagged_at: flag.flagged_at } : null, file_ids: r.attachments.filter((a) => a.requirement_label === label).map((a) => a.file_id) };
     }),
     payment: { required: r.requires_payment, fee: r.fee, needs_fee: needsFee(r), paid: isPaid(r), method: r.payment_method, reference: r.receipt?.reference_number ?? null },
     history: r.status_history,
@@ -150,7 +152,7 @@ export async function staffDetailDto(tx: RepositoryFactory, ctx: StaffContext, r
     missing_actions: [...new Set(steps.filter((s) => !s.allowed).map((s) => s.action))],
     wrong_level: wrongLevel(ctx.person, r),
     appeal: r.appeal,
-    release: r.release ? { marked_at: r.release.marked_at, released_at: r.release.released_at, released_by: r.release.released_by, released_to: r.release.released_to, pickup: r.release.pickup, method: r.release.method } : null,
+    release: r.release ? { expires_at: r.release.expires_at, marked_at: r.release.marked_at, released_at: r.release.released_at, released_by: r.release.released_by, released_to: r.release.released_to, pickup: r.release.pickup, method: r.release.method } : null,
     rejection: r.status === 'Rejected' ? { reason: r.admin_remarks, guidance: r.rejection_guidance, rejected_at: r.rejected_at } : null,
   };
 }
@@ -165,7 +167,7 @@ export async function staffRequestDetail(req: FastifyRequest, id: string) {
 export interface TransitionInput { to: string; remarks?: string | undefined; reason?: string | undefined; guidance?: string | undefined; requirement?: string | undefined; released_to?: string | undefined; claim_code?: string | undefined; id_checked?: boolean | undefined; grounds?: string | undefined; version?: number | undefined }
 
 /** Extra handling for a target status, owned by later modules (release, Sprint 15). Returns the patch and remarks. */
-export type TransitionHook = (tx: RepositoryFactory, r: RequestRow, body: TransitionInput, at: string, ctx: StaffContext) => Promise<{ patch: Partial<RequestRow>; remarks?: string } | null>;
+export type TransitionHook = (tx: RepositoryFactory, r: RequestRow, body: TransitionInput, at: string, ctx: StaffContext, req: FastifyRequest) => Promise<{ patch: Partial<RequestRow>; remarks?: string } | null>;
 const hooks: TransitionHook[] = [];
 export function addTransitionHook(h: TransitionHook) { hooks.push(h); }
 
@@ -182,7 +184,7 @@ export async function transitionRequest(req: FastifyRequest, id: string, body: T
     const now = clock.now();
     const at = now.toISOString();
     const actor = actorName(ctx);
-    const steps = stepsFor(ctx.person, r, def, { actor, actorUserId: ctx.user.id, now });
+    const steps = stepsFor(ctx.person, r, def, { actor, actorUserId: ctx.user.id, now }, await optionalAt(tx, r.service_key, r.service_version));
     const step = steps.find((s) => s.to === body.to);
     if (!step) throw new AppError(409, 'ILLEGAL_TRANSITION', `A request that is ${r.status} cannot move to ${body.to}`, { status: r.status, allowed: steps.map((s) => s.to) });
     assertWork(ctx.person, r, step.action);
@@ -192,7 +194,7 @@ export async function transitionRequest(req: FastifyRequest, id: string, body: T
     let remarks = body.remarks?.trim() || '';
     let custom = null;
     for (const h of hooks) {
-      custom = await h(tx, r, body, at, ctx);
+      custom = await h(tx, r, body, at, ctx, req);
       if (custom) break;
     }
     if (custom) {
@@ -228,7 +230,11 @@ export async function transitionRequest(req: FastifyRequest, id: string, body: T
       ...patch, status: body.to,
       status_history: [...r.status_history, { status: body.to, at, remarks: remarks || null, actor, by_user_id: ctx.user.id }],
     }, r.version);
-    await appendAudit(tx, req, { action: 'request.transition', entity: 'request', entity_id: r.id, before: { status: r.status }, after: { status: body.to, remarks: remarks || null } });
+    // A release names who handed it over and how the claimant was checked (never the claim code itself).
+    const release = updated.status === 'Released' && updated.release
+      ? { released_by: updated.release.released_by, released_to: updated.release.released_to, method: updated.release.method, id_checked: updated.release.method === 'id_checked' }
+      : undefined;
+    await appendAudit(tx, req, { action: 'request.transition', entity: 'request', entity_id: r.id, before: { status: r.status }, after: { status: body.to, remarks: remarks || null, ...(release ? { release } : {}) } });
     await events.emit(tx, { type: STATUS_EVENT, entity: 'request', entity_id: r.id, payload: statusPayload(updated, remarks) }, { actor_user_id: ctx.user.id, request_id: req.id });
     return staffDetailDto(tx, ctx, updated, now);
   });

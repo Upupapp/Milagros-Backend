@@ -124,7 +124,7 @@ describe('request submission (Sprint 13)', () => {
     const bad = await file(perlita, { service_key: 'dokyu_barangay_clearance', payment_method: 'Onsite', form_fields: { purpose: 'Space travel', nickname: 'Perl' } });
     assert.equal(bad.statusCode, 400);
     assert.equal(bad.json().error.code, 'FORM_INVALID');
-    assert.deepEqual(Object.keys(bad.json().error.details.fields).sort(), ['dateOfBirth', 'nickname', 'purpose']);
+    assert.deepEqual(Object.keys(bad.json().error.details.fields).sort(), ['date_of_birth', 'nickname', 'purpose']);
     const req = await file(perlita, { service_key: 'dokyu_indigency', form_fields: { purpose: 'Others' }, attachments: [{ requirement: 'A photo of my cat', file_id: await upload(perlita) }] });
     assert.equal(req.json().error.code, 'UNKNOWN_REQUIREMENT');
     assert.equal((await file(perlita, { service_key: 'dokyu_indigency', service_version: 9, form_fields: { purpose: 'Others' } })).json().error.code, 'FORM_OUTDATED');

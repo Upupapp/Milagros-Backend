@@ -82,6 +82,7 @@ export function registerDomainHandlers(deps: Deps, config: Config): void {
   requestNote('request.status_changed', 'notify-request-status', (p) => {
     const ref = `${String(p['type_name'])} · ${String(p['reference'])}`;
     const remarks = String(p['remarks'] ?? '');
+    if (remarks.startsWith('Claim code reissued')) return { kind: 'request.claim_code', level: 'info', title: 'New claim code', body: `${ref}: your new claim code is ${String(p['claim_code'] ?? '')}. The old one no longer works.` };
     if (remarks.startsWith('Appeal filed')) return { kind: 'request.appeal_filed', level: 'info', title: 'Appeal received', body: `${ref}: a different officer will review the rejection.` };
     if (remarks.startsWith('Appeal granted')) return { kind: 'request.appeal_granted', level: 'success', title: 'Appeal granted', body: `${ref} goes back to verification. ${remarks.slice('Appeal granted: '.length)}` };
     if (remarks.startsWith('Appeal denied')) return { kind: 'request.appeal_denied', level: 'warning', title: 'Appeal denied', body: `${ref}: ${remarks.slice('Appeal denied: '.length)} This decision is final.` };

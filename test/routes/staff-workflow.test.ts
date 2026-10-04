@@ -152,7 +152,7 @@ describe('staff workflow and walk-ins (Sprint 14)', () => {
     assert.equal((await move(mswdo2, t.id, { to: 'Under Verification' })).statusCode, 200);
     const blocked = await move(mswdo2, t.id, { to: 'Approved' });
     assert.equal(blocked.statusCode, 409);
-    assert.equal(blocked.json().error.message, 'Tick every requirement as received first.');
+    assert.equal(blocked.json().error.message, 'Tick every mandatory requirement as received first.');
     const def = (await call('GET', `/staff/requests/${t.id}`, mswdo2)).json();
     for (const r of def.requirements) {
       tick();
