@@ -61,6 +61,13 @@ npm run reset                  # wipe ./data and reseed
   - **Residents:** list rows have `info_requested` and `has_open_duplicate`. The detail adds `info_request` (same shape as the citizen `info_request`), `duplicate_status` (`open`/`settled`/null) and `duplicate_id`.
   - **Requests:** `GET /staff/requests?appeal=open|decided|any|none`. Without `status`, an appeal filter searches all statuses.
   - **Money:** `GET /staff/payments` takes `barangay` (403 outside scope), `limit` and `cursor` (`total`, `next_cursor`). `GET /staff/payouts` takes `barangay`, `q`, `limit` and `cursor`. `GET /staff/pickup` takes `limit` and `cursor`. `POST /staff/reconciliation/notes {date, provider_ref|payment_ref, note}` annotates a discrepancy (shown as `note` on the discrepancy).
+- **v1.1.3 (A4):**
+  - Send `expected_version` (the record's `version`) on writes to posts, events, advisories, resident IDs, banners, posters, welcome screens, app texts, hotlines and evacuation centres: in the body for PATCH, reissue and suspend; as `?expected_version=` on publish, archive, discard, hide, reinstate and DELETE. On `409 VERSION_CONFLICT`, reload the one record.
+  - Reload one record with `GET /staff/{posts|events|advisories|hotlines|evacuation-centres|banners|posters|welcome-screens|app-texts}/:id` (and `/staff/resident-ids/:id`).
+  - Those lists take `limit` + `cursor` and return `next_cursor`; without them nothing changes.
+  - Severity and advisory level are lowercase in responses; any casing is accepted on input.
+  - Release without a claim code: send `id_type` and `last4` (last 4 digits only). Never type a full ID number anywhere: it is refused with `400 FULL_ID_NOT_ALLOWED`. `id_checked` + remarks is deprecated.
+  - Pictures: upload with `POST /files` (`purpose` `banner`, `poster` or `welcome_screen`), put the id in `photo_file_id`, and show `photo.draft.url` / `photo.live.url` from the item. Signed URLs expire: refetch the item to get a fresh one.
 - `GET /staff/me` returns the grants tree and scope that the portal's `core/access.ts` uses. Every list is already filtered to the person's barangays and items, so do not filter again client-side.
 - Each portal page has a staff route under `/staff/...`, and the operation summary names the action it needs (for example "(Publish)"). A missing action returns `403 NO_ACCESS` / `MISSING_ACTION`, and an out-of-scope barangay `403 OUT_OF_SCOPE`.
 - Every staff write is audited (`GET /staff/audit-log`). View-as (`POST /staff/view-as/:id`) applies the viewed person's access, but audit rows name the real actor.

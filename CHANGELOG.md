@@ -3,6 +3,22 @@
 API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); app-facing gaps in
 [`docs/mobile-contract-gaps.md`](docs/mobile-contract-gaps.md). This file records repository-level changes.
 
+## 1.1.3 — portal A4 (4 Oct 2026, branch `fix/v1.1.3-a4`)
+
+**Contract:** patch, additive (see `docs/api-changelog.md` 1.1.3). Nine new single-record GETs (296 operations). Everything else is optional inputs and additive fields. `docs/openapi-v1.1.2.json` is kept as a permanent baseline (the freeze test checks 1.0.0, 1.1.0, 1.1.1, 1.1.2).
+
+- **Portal (affected):**
+  - `expected_version` on posts, events, advisories, resident IDs, app content, hotlines and centres; hotlines and centres return `version`.
+  - Single-record GETs and opt-in paging on those lists.
+  - Lowercase severity/level canonical; any casing accepted on input.
+  - Structured release ID check (`id_type` + `last4`; `FULL_ID_NOT_ALLOWED`). **Deprecated:** `id_checked` + remarks (still accepted, screened).
+  - App content picture links (`photo.live`/`photo.draft`); purpose `welcome_screen`.
+  - **Fix:** unpublished app content pictures are no longer readable by residents.
+- **Mobile:** nothing to change (row 59): `POST /citizen/incidents` accepts any `severity` casing, and `/evacuation-centres` items gain `version`.
+- **Lib:** `src/lib/http-schemas.ts` (`ExpectedVersion`, `ExpectedVersionQuery`, `PageQuery`, `NextCursor`, `lowercaseBodyFields`). `src/modules/requests/id-check.ts`. `isPubliclyVisible` moved to `src/modules/files/visibility.ts` (re-exported from app content).
+- **Data:** `RequestRelease.id_check` (optional). File purpose `welcome_screen`.
+- **Tests:** 595 → TESTCOUNT.
+
 ## 1.1.2 — portal A3 (4 Oct 2026, branch `fix/v1.1.2-a3`)
 
 **Contract:** patch, additive (see `docs/api-changelog.md` 1.1.2). One new operation (`POST /staff/reconciliation/notes`); everything else is new optional parameters and fields, plus fixes. `docs/openapi-v1.1.1.json` is kept as a permanent baseline, and the freeze test checks the 1.0.0, 1.1.0 and 1.1.1 baselines.
