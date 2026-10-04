@@ -655,6 +655,72 @@ export const SakunaCollections = {
   advisories: defineCollection<AdvisoryRow>('advisories'),
 } as const;
 
+export type ContentStatus = 'Draft' | 'Published' | 'Archived';
+export interface PostCategoryRow extends Row { key: string; name: string; used_for: string; status: 'Active' | 'Hidden'; sort: number }
+export interface PostRow extends Row {
+  /** Feed chip on the app: Abiso, Programa or Barangay. */
+  kind: 'Abiso' | 'Programa' | 'Barangay';
+  title: string;
+  body: string;
+  /** Publishing office (empty for a personal/resident post, as in the app). */
+  official: string;
+  author: string;
+  barangay: string | null;
+  category_key: string | null;
+  media: { file_id: string; type: 'image' | 'video' }[];
+  status: ContentStatus;
+  published_at: string | null;
+  published_by: string | null;
+  created_by: string;
+  is_sample: boolean;
+}
+export interface PostLikeRow extends Row { post_id: string; user_id: string }
+export interface PostSaveRow extends Row { post_id: string; user_id: string }
+/** Daily view counter per post (anonymous and signed-in), plus a per-user-per-day marker so a viewer counts once a day. */
+export interface PostViewRow extends Row { post_id: string; day: string; count: number }
+export interface PostViewerRow extends Row { post_id: string; user_id: string; day: string }
+export type CommentStatus = 'Visible' | 'Hidden';
+export interface PostCommentRow extends Row {
+  post_id: string; user_id: string; author_name: string; body: string; status: CommentStatus;
+  moderated_by: string | null; moderated_at: string | null; moderation_reason: string | null;
+}
+export interface EventRow extends Row {
+  title: string;
+  /** First day (Manila calendar date); drives Upcoming / Past / This week. */
+  starts_on: string;
+  ends_on: string | null;
+  /** Display strings as the app shows them ("Sep 26–27, 2026", "8:00 AM"). */
+  date_label: string;
+  time_label: string;
+  venue: string;
+  where_note: string | null;
+  category_key: string | null;
+  summary: string | null;
+  agenda: string[];
+  image_file_id: string | null;
+  barangay: string | null;
+  is_free: boolean;
+  ended_detail: string | null;
+  status: ContentStatus;
+  published_at: string | null;
+  published_by: string | null;
+  created_by: string;
+  is_sample: boolean;
+}
+export interface EventInterestRow extends Row { event_id: string; user_id: string }
+
+export const ContentCollections = {
+  postCategories: defineCollection<PostCategoryRow>('post_categories', [['key']]),
+  posts: defineCollection<PostRow>('posts'),
+  postLikes: defineCollection<PostLikeRow>('post_likes', [['post_id', 'user_id']]),
+  postSaves: defineCollection<PostSaveRow>('post_saves', [['post_id', 'user_id']]),
+  postViews: defineCollection<PostViewRow>('post_views', [['post_id', 'day']]),
+  postViewers: defineCollection<PostViewerRow>('post_viewers', [['post_id', 'user_id', 'day']]),
+  postComments: defineCollection<PostCommentRow>('post_comments'),
+  calendarEvents: defineCollection<EventRow>('events'),
+  eventInterests: defineCollection<EventInterestRow>('event_interests', [['event_id', 'user_id']]),
+} as const;
+
 export const TulongCollections = {
   programWindows: defineCollection<ProgramWindowRow>('program_windows', [['service_key']]),
   tulongPayouts: defineCollection<TulongPayoutRow>('tulong_payouts', [['request_id']]),
@@ -871,6 +937,7 @@ export const C = {
   ...TulongCollections,
   ...IdCollections,
   ...SakunaCollections,
+  ...ContentCollections,
   ...VerificationCollections,
   ...CatalogCollections,
   ...RequestCollections,

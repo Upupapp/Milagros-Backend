@@ -58,6 +58,14 @@ const hotline = ({ app }: Ctx) => app.deps.store.run(async (tx) => (await tx.rep
 const centre = ({ app }: Ctx) => app.deps.store.run(async (tx) => (await tx.repo(C.evacuationCentres).insert({ name: `Audit centre ${randomUUID()}`, barangay: 'Tawad', total_capacity: 10, current_occupancy: 0, services: [], amenities: [], contact_number: null, status: 'Standby', lat: null, lng: null, is_sample: false })).id);
 const advisory = ({ app }: Ctx, status: 'Draft' | 'Published' = 'Draft') => app.deps.store.run(async (tx) => (await tx.repo(C.advisories).insert({ title: 'Audit advisory', body: 'Audit coverage advisory body', level: 'info', audience_barangays: ['Tawad'], status, created_by: 'Audit', published_at: null, published_by: null, expires_at: null, notified: 0 })).id);
 
+/** Balita fixtures (S22), inserted directly. */
+const post = ({ app }: Ctx, status: 'Draft' | 'Published' = 'Draft') => app.deps.store.run(async (tx) => (await tx.repo(C.posts).insert({ kind: 'Abiso', title: 'Audit post', body: 'Audit body', official: 'LGU', author: 'LGU', barangay: null, category_key: null, media: [], status, published_at: status === 'Published' ? '2026-10-01T00:00:00.000Z' : null, published_by: null, created_by: 'Audit', is_sample: false })).id);
+const calEvent = ({ app }: Ctx, status: 'Draft' | 'Published' = 'Draft') => app.deps.store.run(async (tx) => (await tx.repo(C.calendarEvents).insert({ title: 'Audit event', starts_on: '2030-01-01', ends_on: null, date_label: 'Jan 1, 2030', time_label: 'Morning', venue: 'Hall', where_note: null, category_key: null, summary: null, agenda: [], image_file_id: null, barangay: null, is_free: true, ended_detail: null, status, published_at: null, published_by: null, created_by: 'Audit', is_sample: false })).id);
+const comment = ({ app }: Ctx) => app.deps.store.run(async (tx) => {
+  const p = await tx.repo(C.posts).insert({ kind: 'Abiso', title: 'Audit post', body: 'Audit body', official: 'LGU', author: 'LGU', barangay: null, category_key: null, media: [], status: 'Published', published_at: '2026-10-01T00:00:00.000Z', published_by: null, created_by: 'Audit', is_sample: false });
+  return (await tx.repo(C.postComments).insert({ post_id: p.id, user_id: 'u', author_name: 'Someone', body: 'Spam', status: 'Visible', moderated_by: null, moderated_at: null, moderation_reason: null })).id;
+});
+
 const CASES: Record<string, Case> = {
   'POST /staff/users': async () => ({ method: 'POST', url: '/staff/users', payload: { name: 'Audit admin', email: 'audit@milagros-admin.test' } }),
   'PATCH /staff/users/{id}': async () => ({ method: 'PATCH', url: '/staff/users/tawad1', payload: { role_title: 'Secretary' } }),
@@ -174,6 +182,19 @@ const CASES: Record<string, Case> = {
   'PATCH /staff/advisories/{id}': async (c) => ({ method: 'PATCH', url: `/staff/advisories/${await advisory(c)}`, payload: { title: 'Audit advisory 2' } }),
   'POST /staff/advisories/{id}/publish': async (c) => ({ method: 'POST', url: `/staff/advisories/${await advisory(c)}/publish` }),
   'POST /staff/advisories/{id}/archive': async (c) => ({ method: 'POST', url: `/staff/advisories/${await advisory(c, 'Published')}/archive` }),
+  'POST /staff/posts': async () => ({ method: 'POST', url: '/staff/posts', payload: { title: 'Audit post', body: 'Audit body' } }),
+  'PATCH /staff/posts/{id}': async (c) => ({ method: 'PATCH', url: `/staff/posts/${await post(c)}`, payload: { title: 'Audit post 2' } }),
+  'POST /staff/posts/{id}/publish': async (c) => ({ method: 'POST', url: `/staff/posts/${await post(c)}/publish` }),
+  'POST /staff/posts/{id}/archive': async (c) => ({ method: 'POST', url: `/staff/posts/${await post(c, 'Published')}/archive` }),
+  'DELETE /staff/posts/{id}': async (c) => ({ method: 'DELETE', url: `/staff/posts/${await post(c)}` }),
+  'POST /staff/comments/{id}/moderate': async (c) => ({ method: 'POST', url: `/staff/comments/${await comment(c)}/moderate`, payload: { action: 'hide', reason: 'Audit spam' } }),
+  'POST /staff/events': async () => ({ method: 'POST', url: '/staff/events', payload: { title: 'Audit event', starts_on: '2030-01-01', venue: 'Hall' } }),
+  'PATCH /staff/events/{id}': async (c) => ({ method: 'PATCH', url: `/staff/events/${await calEvent(c)}`, payload: { title: 'Audit event 2' } }),
+  'POST /staff/events/{id}/publish': async (c) => ({ method: 'POST', url: `/staff/events/${await calEvent(c)}/publish` }),
+  'POST /staff/events/{id}/archive': async (c) => ({ method: 'POST', url: `/staff/events/${await calEvent(c, 'Published')}/archive` }),
+  'DELETE /staff/events/{id}': async (c) => ({ method: 'DELETE', url: `/staff/events/${await calEvent(c)}` }),
+  'POST /staff/categories': async () => ({ method: 'POST', url: '/staff/categories', payload: { name: 'Audit category' } }),
+  'PATCH /staff/categories/{id}': async () => ({ method: 'PATCH', url: '/staff/categories/faith', payload: { sort: 9 } }),
 };
 export { CASES as AUDIT_CASES };
 

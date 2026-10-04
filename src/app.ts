@@ -23,6 +23,8 @@ import { tulongRoutes } from './modules/tulong/routes.ts';
 import { residentIdRoutes } from './modules/residentid/routes.ts';
 import { backfillResidentIds } from './modules/residentid/service.ts';
 import { sakunaRoutes } from './modules/sakuna/routes.ts';
+import { contentRoutes } from './modules/content/routes.ts';
+import { seedContent } from './modules/content/service.ts';
 import { seedSakuna } from './modules/sakuna/service.ts';
 import { paymentDevRoutes, paymentRoutes, paymentWebhookRoutes } from './modules/payments/routes.ts';
 import { verificationRoutes } from './modules/verification/routes.ts';
@@ -87,10 +89,12 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
   await seedReference(deps.store);
   await seedCatalog(deps.store);
   await seedSakuna(deps.store);
+  await seedContent(deps.store, { samples: false });
   const devEnabled = config.AUTH_PROVIDER === 'mock' && config.NODE_ENV !== 'production';
   if (devEnabled && (config.SEED_DEMO_ON_BOOT ?? config.NODE_ENV === 'development')) {
     await seedDemoUsers(deps.store, deps.auth);
     await seedDemoHouseholds(deps.store);
+    await seedContent(deps.store, { samples: true });
     await deps.store.run((tx) => scanAll(tx, deps.clock));
     await deps.store.run((tx) => backfillResidentIds(tx, deps.clock, config.RESIDENT_ID_YEARS));
     if (config.SEED_DEMO_REQUESTS) await seedDemoRequests(deps.store, deps.clock);
@@ -127,6 +131,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
       await api.register(tulongRoutes);
       await api.register(residentIdRoutes);
       await api.register(sakunaRoutes);
+      await api.register(contentRoutes);
       await api.register(paymentWebhookRoutes);
       if (devEnabled) await api.register(devRoutes);
       if (devEnabled) await api.register(paymentDevRoutes);

@@ -1,0 +1,573 @@
+import type { FastifyRequest } from 'fastify';
+import {
+  C, type ContentStatus, type EventRow, type PostCategoryRow, type PostCommentRow, type PostRow,
+} from '../../data/collections.ts';
+import { AppError } from '../../lib/errors.ts';
+import type { DataStore, NewRow, RepositoryFactory } from '../../ports/repository.ts';
+import { requireCitizen } from '../../plugins/auth.ts';
+import { assertCan, assertSub, requireStaff } from '../access/service.ts';
+import { appendAudit } from '../audit/audit.ts';
+import { manilaDate } from '../catalog/service.ts';
+import { attachFile } from '../files/service.ts';
+import { signFileUrl } from '../files/signing.ts';
+import { fullName } from '../identity/service.ts';
+import { resolveBarangayRef } from '../reference/barangay-ref.ts';
+
+export const TAB = 'balita';
+export const SUB = { posts: 'Balita posts', events: 'Events', categories: 'Categories & tags' } as const;
+export const POST_KINDS = ['Abiso', 'Programa', 'Barangay'] as const;
+const LGU = 'Milagros, Masbate LGU';
+
+// ---------------------------------------------------------------- cursors
+const encodeCursor = (a: string, id: string) => Buffer.from(`${a}|${id}`, 'utf8').toString('base64url');
+function decodeCursor(c: string | undefined): [string, string] | null {
+  if (!c) return null;
+  const raw = Buffer.from(c, 'base64url').toString('utf8');
+  const i = raw.lastIndexOf('|');
+  if (i < 1) throw new AppError(400, 'VALIDATION_FAILED', 'Bad cursor', { field: 'cursor' });
+  return [raw.slice(0, i), raw.slice(i + 1)];
+}
+/** Newest first by (key desc, id desc), cursor after the last item returned. */
+function page<T extends { id: string }>(rows: T[], key: (r: T) => string, cursor: string | undefined, limit: number) {
+  const sorted = [...rows].sort((a, b) => key(b).localeCompare(key(a)) || b.id.localeCompare(a.id));
+  const after = decodeCursor(cursor);
+  const start = after ? sorted.findIndex((r) => key(r) < after[0] || (key(r) === after[0] && r.id < after[1])) : 0;
+  const slice = start < 0 ? [] : sorted.slice(start, start + limit);
+  const last = slice.at(-1);
+  const more = start >= 0 && start + limit < sorted.length;
+  return { items: slice, next_cursor: more && last ? encodeCursor(key(last), last.id) : null };
+}
+
+// ---------------------------------------------------------------- helpers
+function viewer(req: FastifyRequest): string | null {
+  const u = req.auth?.user;
+  return u && u.kind === 'citizen' ? u.id : null;
+}
+function mediaUrl(req: FastifyRequest, fileId: string): string {
+  const exp = Math.floor(req.server.deps.clock.now().getTime() / 1000) + req.server.config.FILES_URL_TTL_S;
+  return `/api/v1/files/${fileId}/raw?exp=${exp}&sig=${signFileUrl(req.server.deps.secrets.filesUrl, fileId, exp)}`;
+}
+async function categoryKey(tx: RepositoryFactory, key: string | null | undefined): Promise<string | null | undefined> {
+  if (key === undefined || key === null) return key;
+  const k = key.trim().toLowerCase();
+  const all = await tx.repo(C.postCategories).all();
+  const hit = all.find((c) => c.key === k || c.name.toLowerCase() === k);
+  if (!hit) throw new AppError(400, 'VALIDATION_FAILED', `Unknown category "${key}"`, { field: 'category' });
+  return hit.key;
+}
+async function barangayName(tx: RepositoryFactory, b: string | null | undefined): Promise<string | null | undefined> {
+  if (b === undefined || b === null) return b;
+  return (await resolveBarangayRef(tx, { barangay: b })).name;
+}
+async function staffFor(req: FastifyRequest, sub: string, action: 'View' | 'Write' | 'Publish') {
+  const ctx = await requireStaff(req);
+  assertSub(ctx.person, TAB, sub);
+  if (action !== 'View') assertCan(ctx.person, TAB, sub, action);
+  return ctx;
+}
+
+// ---------------------------------------------------------------- categories
+export const categoryDto = (c: PostCategoryRow) => ({ id: c.id, key: c.key, name: c.name, used_for: c.used_for, status: c.status, sort: c.sort });
+export async function publicCategories(store: DataStore) {
+  return { items: (await store.repo(C.postCategories).all({ status: 'Active' })).sort((a, b) => a.sort - b.sort).map((c) => ({ key: c.key, name: c.name })) };
+}
+export async function staffCategories(req: FastifyRequest) {
+  await staffFor(req, SUB.categories, 'View');
+  const { store } = req.server.deps;
+  const [cats, posts, events] = await Promise.all([store.repo(C.postCategories).all(), store.repo(C.posts).all(), store.repo(C.calendarEvents).all()]);
+  return {
+    items: cats.sort((a, b) => a.sort - b.sort).map((c) => ({ ...categoryDto(c), posts: posts.filter((p) => p.category_key === c.key).length, events: events.filter((e) => e.category_key === c.key).length })),
+  };
+}
+export async function createCategory(req: FastifyRequest, input: { name: string; used_for?: string | undefined; sort?: number | undefined }) {
+  await staffFor(req, SUB.categories, 'Write');
+  return req.server.deps.store.run(async (tx) => {
+    const key = input.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    if (!key) throw new AppError(400, 'VALIDATION_FAILED', 'Name needs letters or digits', { field: 'name' });
+    if (await tx.repo(C.postCategories).findOne({ key })) throw new AppError(409, 'DUPLICATE', `Category "${input.name}" exists`);
+    const saved = await tx.repo(C.postCategories).insert({ key, name: input.name.trim(), used_for: input.used_for?.trim() ?? '', status: 'Active', sort: input.sort ?? 100 });
+    await appendAudit(tx, req, { action: 'category.create', entity: 'post_category', entity_id: saved.id, before: null, after: categoryDto(saved) });
+    return categoryDto(saved);
+  });
+}
+export async function updateCategory(req: FastifyRequest, id: string, input: { name?: string | undefined; used_for?: string | undefined; status?: 'Active' | 'Hidden' | undefined; sort?: number | undefined }) {
+  await staffFor(req, SUB.categories, 'Write');
+  return req.server.deps.store.run(async (tx) => {
+    const c = (await tx.repo(C.postCategories).get(id)) ?? (await tx.repo(C.postCategories).findOne({ key: id }));
+    if (!c) throw new AppError(404, 'NOT_FOUND', `No category "${id}"`);
+    const patch = Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined)) as Partial<PostCategoryRow>;
+    const saved = await tx.repo(C.postCategories).update(c.id, patch, c.version);
+    await appendAudit(tx, req, { action: 'category.update', entity: 'post_category', entity_id: c.id, before: categoryDto(c), after: categoryDto(saved) });
+    return categoryDto(saved);
+  });
+}
+
+// ---------------------------------------------------------------- posts (public)
+interface PostStats { likes: number; liked: boolean; saved: boolean; comments: PostCommentRow[]; views: number }
+async function postStats(tx: RepositoryFactory, posts: PostRow[], userId: string | null): Promise<Map<string, PostStats>> {
+  const ids = new Set(posts.map((p) => p.id));
+  const [likes, saves, comments, views] = await Promise.all([tx.repo(C.postLikes).all(), userId ? tx.repo(C.postSaves).all({ user_id: userId }) : [], tx.repo(C.postComments).all({ status: 'Visible' }), tx.repo(C.postViews).all()]);
+  const m = new Map<string, PostStats>();
+  for (const id of ids) m.set(id, { likes: 0, liked: false, saved: false, comments: [], views: 0 });
+  for (const l of likes) { const s = m.get(l.post_id); if (s) { s.likes++; if (l.user_id === userId) s.liked = true; } }
+  for (const v of saves) { const s = m.get(v.post_id); if (s) s.saved = true; }
+  for (const c of comments) m.get(c.post_id)?.comments.push(c);
+  for (const v of views) { const s = m.get(v.post_id); if (s) s.views += v.count; }
+  return m;
+}
+const commentDto = (c: PostCommentRow) => ({ id: c.id, author: c.author_name, body: c.body, time: c.created_at });
+
+/** The app's `Announcement` keys (models/announcement.dart), plus `category`, `saved` and `publishedAt`. */
+function publicPostDto(req: FastifyRequest, p: PostRow, s: PostStats) {
+  const first = p.media[0];
+  const sorted = [...s.comments].sort((a, b) => b.created_at.localeCompare(a.created_at));
+  return {
+    id: p.id, official: p.official, author: p.author, barangay: p.barangay, title: p.title, kind: p.kind, body: p.body, time: p.published_at ?? p.created_at,
+    media: first ? { path: mediaUrl(req, first.file_id), type: first.type, isAsset: false, fileName: null } : null,
+    gallery: p.media.map((m) => ({ path: mediaUrl(req, m.file_id), type: m.type })),
+    likes: s.likes, liked: s.liked, shares: 0, viewCount: s.views, sample: p.is_sample, commentTotal: s.comments.length, comments: sorted.slice(0, 3).map(commentDto),
+    category: p.category_key, saved: s.saved, publishedAt: p.published_at,
+  };
+}
+
+async function livePost(tx: RepositoryFactory, id: string): Promise<PostRow> {
+  const p = await tx.repo(C.posts).get(id);
+  if (!p || p.status !== 'Published') throw new AppError(404, 'NOT_FOUND', 'Post not found');
+  return p;
+}
+
+export async function feed(req: FastifyRequest, q: { cursor?: string | undefined; limit?: number | undefined; kind?: string | undefined; category?: string | undefined; barangay?: string | undefined; saved?: boolean | undefined }) {
+  const { store } = req.server.deps;
+  const userId = viewer(req);
+  let rows = await store.repo(C.posts).all({ status: 'Published' });
+  if (q.kind && q.kind !== 'Lahat') rows = rows.filter((p) => p.kind === q.kind);
+  if (q.category) { const k = await categoryKey(store, q.category); rows = rows.filter((p) => p.category_key === k); }
+  if (q.barangay) { const b = await barangayName(store, q.barangay); rows = rows.filter((p) => p.barangay === null || p.barangay === b); }
+  if (q.saved) {
+    if (!userId) throw new AppError(401, 'UNAUTHORIZED', 'Sign in to see saved posts');
+    const saved = new Set((await store.repo(C.postSaves).all({ user_id: userId })).map((s) => s.post_id));
+    rows = rows.filter((p) => saved.has(p.id));
+  }
+  const pg = page(rows, (p) => p.published_at ?? '', q.cursor, q.limit ?? 20);
+  const stats = await postStats(store, pg.items, userId);
+  return { items: pg.items.map((p) => publicPostDto(req, p, stats.get(p.id)!)), next_cursor: pg.next_cursor };
+}
+
+export async function getPost(req: FastifyRequest, id: string) {
+  const { store } = req.server.deps;
+  const p = await livePost(store, id);
+  return publicPostDto(req, p, (await postStats(store, [p], viewer(req))).get(p.id)!);
+}
+
+export async function listComments(req: FastifyRequest, id: string, q: { cursor?: string | undefined; limit?: number | undefined }) {
+  const { store } = req.server.deps;
+  await livePost(store, id);
+  const rows = await store.repo(C.postComments).all({ post_id: id, status: 'Visible' });
+  const pg = page(rows, (c) => c.created_at, q.cursor, q.limit ?? 20);
+  const me = viewer(req);
+  return { items: pg.items.map((c) => ({ ...commentDto(c), mine: c.user_id === me })), next_cursor: pg.next_cursor };
+}
+
+// ---------------------------------------------------------------- engagement (signed-in residents; guests read only)
+export async function setLike(req: FastifyRequest, id: string, on: boolean) {
+  const { user } = await requireCitizen(req);
+  const { store } = req.server.deps;
+  return store.run(async (tx) => {
+    await livePost(tx, id);
+    const repo = tx.repo(C.postLikes);
+    const have = await repo.findOne({ post_id: id, user_id: user.id });
+    if (on && !have) await repo.insert({ post_id: id, user_id: user.id });
+    if (!on && have) await repo.delete(have.id);
+    return { liked: on, likes: await repo.count({ post_id: id }) };
+  });
+}
+export async function setSave(req: FastifyRequest, id: string, on: boolean) {
+  const { user } = await requireCitizen(req);
+  const { store } = req.server.deps;
+  return store.run(async (tx) => {
+    await livePost(tx, id);
+    const repo = tx.repo(C.postSaves);
+    const have = await repo.findOne({ post_id: id, user_id: user.id });
+    if (on && !have) await repo.insert({ post_id: id, user_id: user.id });
+    if (!on && have) await repo.delete(have.id);
+    return { saved: on };
+  });
+}
+/** Counts a view: anonymous views always count; a signed-in resident counts once per post per Manila day. */
+export async function recordView(req: FastifyRequest, id: string) {
+  const { store, clock } = req.server.deps;
+  const userId = viewer(req);
+  const day = manilaDate(clock.now());
+  return store.run(async (tx) => {
+    await livePost(tx, id);
+    let counted = true;
+    if (userId) {
+      if (await tx.repo(C.postViewers).findOne({ post_id: id, user_id: userId, day })) counted = false;
+      else await tx.repo(C.postViewers).insert({ post_id: id, user_id: userId, day });
+    }
+    const row = await tx.repo(C.postViews).findOne({ post_id: id, day });
+    if (counted) {
+      if (row) await tx.repo(C.postViews).update(row.id, { count: row.count + 1 });
+      else await tx.repo(C.postViews).insert({ post_id: id, day, count: 1 });
+    }
+    const total = (await tx.repo(C.postViews).all({ post_id: id })).reduce((n, v) => n + v.count, 0);
+    return { counted, viewCount: total };
+  });
+}
+export async function addComment(req: FastifyRequest, id: string, body: string) {
+  const { user, account } = await requireCitizen(req);
+  const text = body.trim();
+  if (text.length < 1) throw new AppError(400, 'VALIDATION_FAILED', 'Write something', { field: 'body' });
+  const { store, events } = req.server.deps;
+  return store.run(async (tx) => {
+    await livePost(tx, id);
+    const c = await tx.repo(C.postComments).insert({ post_id: id, user_id: user.id, author_name: fullName(account), body: text, status: 'Visible', moderated_by: null, moderated_at: null, moderation_reason: null });
+    await events.emit(tx, { type: 'post.commented', entity: 'post', entity_id: id, payload: { comment_id: c.id, user_id: user.id } }, { actor_user_id: user.id, request_id: req.id });
+    return { ...commentDto(c), mine: true };
+  });
+}
+export async function deleteMyComment(req: FastifyRequest, id: string, commentId: string) {
+  const { user } = await requireCitizen(req);
+  return req.server.deps.store.run(async (tx) => {
+    const c = await tx.repo(C.postComments).get(commentId);
+    if (!c || c.post_id !== id) throw new AppError(404, 'NOT_FOUND', 'Comment not found');
+    if (c.user_id !== user.id) throw new AppError(403, 'NOT_YOURS', 'You can only delete your own comment');
+    await tx.repo(C.postComments).delete(c.id);
+    return { deleted: true as const };
+  });
+}
+
+// ---------------------------------------------------------------- posts (staff)
+const staffPostDto = (p: PostRow) => ({
+  id: p.id, kind: p.kind, title: p.title, body: p.body, official: p.official, author: p.author, barangay: p.barangay, category: p.category_key, media: p.media, status: p.status,
+  published_at: p.published_at, published_by: p.published_by, created_by: p.created_by, is_sample: p.is_sample, created_at: p.created_at, updated_at: p.updated_at, version: p.version,
+});
+export async function staffPosts(req: FastifyRequest, q: { status?: ContentStatus | undefined; q?: string | undefined }) {
+  await staffFor(req, SUB.posts, 'View');
+  let rows = await req.server.deps.store.repo(C.posts).all();
+  const counts = { Draft: 0, Published: 0, Archived: 0 };
+  for (const r of rows) counts[r.status]++;
+  if (q.status) rows = rows.filter((r) => r.status === q.status);
+  if (q.q) { const n = q.q.toLowerCase(); rows = rows.filter((r) => r.title.toLowerCase().includes(n) || r.body.toLowerCase().includes(n)); }
+  return { items: rows.sort((a, b) => b.updated_at.localeCompare(a.updated_at)).map(staffPostDto), counts };
+}
+export interface PostInput {
+  kind?: PostRow['kind'] | undefined; title?: string | undefined; body?: string | undefined; official?: string | undefined; author?: string | undefined;
+  barangay?: string | null | undefined; category?: string | null | undefined; media?: { file_id: string; type?: 'image' | 'video' | undefined }[] | undefined;
+}
+async function attachMedia(tx: RepositoryFactory, postId: string, media: NonNullable<PostInput['media']>) {
+  const out: PostRow['media'] = [];
+  for (const m of media) {
+    const f = await attachFile(tx, m.file_id, { entity: 'post', entity_id: postId }, { purposes: ['post_media'], field: 'media' });
+    out.push({ file_id: f.id, type: f.mime.startsWith('video/') ? 'video' : 'image' });
+  }
+  return out;
+}
+export async function createPost(req: FastifyRequest, input: PostInput & { title: string; body: string }) {
+  const ctx = await staffFor(req, SUB.posts, 'Write');
+  return req.server.deps.store.run(async (tx) => {
+    const saved = await tx.repo(C.posts).insert({
+      kind: input.kind ?? 'Abiso', title: input.title.trim(), body: input.body.trim(), official: input.official?.trim() ?? LGU, author: input.author?.trim() || input.official?.trim() || LGU,
+      barangay: (await barangayName(tx, input.barangay)) ?? null, category_key: (await categoryKey(tx, input.category)) ?? null, media: [], status: 'Draft',
+      published_at: null, published_by: null, created_by: ctx.actor.name, is_sample: false,
+    });
+    const media = input.media?.length ? await attachMedia(tx, saved.id, input.media) : [];
+    const row = media.length ? await tx.repo(C.posts).update(saved.id, { media }) : saved;
+    await appendAudit(tx, req, { action: 'post.create', entity: 'post', entity_id: row.id, before: null, after: staffPostDto(row) });
+    return staffPostDto(row);
+  });
+}
+async function staffPost(tx: RepositoryFactory, id: string) {
+  const p = await tx.repo(C.posts).get(id);
+  if (!p) throw new AppError(404, 'NOT_FOUND', `No post "${id}"`);
+  return p;
+}
+/** Drafts need Write; changing a live post needs Publish (it changes what residents see at once). */
+export async function updatePost(req: FastifyRequest, id: string, input: PostInput) {
+  const ctx = await staffFor(req, SUB.posts, 'Write');
+  return req.server.deps.store.run(async (tx) => {
+    const p = await staffPost(tx, id);
+    if (p.status === 'Archived') throw new AppError(409, 'ARCHIVED', 'An archived post cannot be edited');
+    if (p.status === 'Published') assertCan(ctx.person, TAB, SUB.posts, 'Publish');
+    const patch: Partial<PostRow> = {};
+    for (const k of ['kind', 'title', 'body', 'official', 'author'] as const) if (input[k] !== undefined) (patch as Record<string, unknown>)[k] = typeof input[k] === 'string' ? input[k]!.trim() : input[k];
+    if (input.barangay !== undefined) patch.barangay = (await barangayName(tx, input.barangay)) ?? null;
+    if (input.category !== undefined) patch.category_key = (await categoryKey(tx, input.category)) ?? null;
+    if (input.media !== undefined) patch.media = await attachMedia(tx, p.id, input.media);
+    if (p.is_sample) patch.is_sample = false;
+    const saved = await tx.repo(C.posts).update(p.id, patch, p.version);
+    await appendAudit(tx, req, { action: 'post.update', entity: 'post', entity_id: p.id, before: staffPostDto(p), after: staffPostDto(saved) });
+    return staffPostDto(saved);
+  });
+}
+export async function setPostStatus(req: FastifyRequest, id: string, to: 'Published' | 'Archived') {
+  const ctx = await staffFor(req, SUB.posts, 'Publish');
+  const { store, clock, events } = req.server.deps;
+  return store.run(async (tx) => {
+    const p = await staffPost(tx, id);
+    if (p.status === to) throw new AppError(409, 'INVALID_TRANSITION', `This post is already ${to}`);
+    if (to === 'Published' && p.status !== 'Draft') throw new AppError(409, 'INVALID_TRANSITION', 'Only a draft can be published; archived posts stay archived');
+    const at = clock.now().toISOString();
+    const patch: Partial<PostRow> = to === 'Published' ? { status: to, published_at: at, published_by: ctx.actor.name } : { status: to };
+    const saved = await tx.repo(C.posts).update(p.id, patch, p.version);
+    await appendAudit(tx, req, { action: to === 'Published' ? 'post.publish' : 'post.archive', entity: 'post', entity_id: p.id, before: { status: p.status }, after: { status: to } });
+    if (to === 'Published') await events.emit(tx, { type: 'post.published', entity: 'post', entity_id: p.id, payload: { title: p.title, kind: p.kind, barangay: p.barangay } }, { actor_user_id: ctx.user.id, request_id: req.id });
+    return staffPostDto(saved);
+  });
+}
+export async function deletePost(req: FastifyRequest, id: string) {
+  await staffFor(req, SUB.posts, 'Write');
+  return req.server.deps.store.run(async (tx) => {
+    const p = await staffPost(tx, id);
+    if (p.status !== 'Draft') throw new AppError(409, 'NOT_DRAFT', 'Only a draft can be deleted; archive a published post');
+    await tx.repo(C.posts).delete(p.id);
+    for (const m of p.media) await tx.repo(C.files).update(m.file_id, { attached_to: null });
+    await appendAudit(tx, req, { action: 'post.delete', entity: 'post', entity_id: p.id, before: staffPostDto(p), after: null });
+    return { deleted: true as const };
+  });
+}
+
+// ---------------------------------------------------------------- comments moderation
+const staffCommentDto = (c: PostCommentRow, title: string) => ({
+  id: c.id, post_id: c.post_id, post_title: title, author: c.author_name, body: c.body, status: c.status, created_at: c.created_at,
+  moderated_by: c.moderated_by, moderated_at: c.moderated_at, moderation_reason: c.moderation_reason,
+});
+export async function staffComments(req: FastifyRequest, q: { status?: PostCommentRow['status'] | undefined; post_id?: string | undefined }) {
+  await staffFor(req, SUB.posts, 'View');
+  const { store } = req.server.deps;
+  let rows = await store.repo(C.postComments).all();
+  if (q.status) rows = rows.filter((c) => c.status === q.status);
+  if (q.post_id) rows = rows.filter((c) => c.post_id === q.post_id);
+  const titles = new Map((await store.repo(C.posts).all()).map((p) => [p.id, p.title]));
+  return { items: rows.sort((a, b) => b.created_at.localeCompare(a.created_at)).map((c) => staffCommentDto(c, titles.get(c.post_id) ?? '')) };
+}
+export async function moderateComment(req: FastifyRequest, id: string, body: { action: 'hide' | 'restore'; reason?: string | undefined }) {
+  const ctx = await staffFor(req, SUB.posts, 'Publish');
+  const { store, clock } = req.server.deps;
+  return store.run(async (tx) => {
+    const c = await tx.repo(C.postComments).get(id);
+    if (!c) throw new AppError(404, 'NOT_FOUND', `No comment "${id}"`);
+    const to = body.action === 'hide' ? 'Hidden' : 'Visible';
+    if (c.status === to) throw new AppError(409, 'INVALID_TRANSITION', `This comment is already ${to}`);
+    const reason = body.reason?.trim() || null;
+    if (to === 'Hidden' && (!reason || reason.length < 5)) throw new AppError(400, 'REASON_REQUIRED', 'Say why the comment is hidden (at least 5 characters)', { field: 'reason' });
+    const saved = await tx.repo(C.postComments).update(c.id, { status: to, moderated_by: ctx.actor.name, moderated_at: clock.now().toISOString(), moderation_reason: reason }, c.version);
+    await appendAudit(tx, req, { action: `comment.${body.action}`, entity: 'post_comment', entity_id: c.id, before: { status: c.status }, after: { status: to, reason } });
+    const post = await tx.repo(C.posts).get(c.post_id);
+    return staffCommentDto(saved, post?.title ?? '');
+  });
+}
+
+// ---------------------------------------------------------------- events
+function eventPhase(e: EventRow, today: string) {
+  return (e.ends_on ?? e.starts_on) >= today;
+}
+/** The app's `EventItem` keys (models/announcement.dart), plus interest state. */
+function publicEventDto(req: FastifyRequest, e: EventRow, today: string, interested: number, mine: boolean) {
+  return {
+    id: e.id, title: e.title, date: e.date_label, time: e.time_label, venue: e.venue, imagePath: e.image_file_id ? mediaUrl(req, e.image_file_id) : null, category: e.category_key,
+    summary: e.summary, agenda: e.agenda, whereNote: e.where_note, endedDetail: eventPhase(e, today) ? null : e.ended_detail, upcoming: eventPhase(e, today), isFree: e.is_free,
+    barangay: e.barangay, startsOn: e.starts_on, endsOn: e.ends_on, sample: e.is_sample, interestedCount: interested, interested: mine,
+  };
+}
+async function eventCounts(store: RepositoryFactory, userId: string | null) {
+  const all = await store.repo(C.eventInterests).all();
+  const counts = new Map<string, number>();
+  const mine = new Set<string>();
+  for (const i of all) { counts.set(i.event_id, (counts.get(i.event_id) ?? 0) + 1); if (i.user_id === userId) mine.add(i.event_id); }
+  return { counts, mine };
+}
+function weekBounds(today: string): [string, string] {
+  const d = new Date(`${today}T00:00:00Z`);
+  const dow = (d.getUTCDay() + 6) % 7; // Monday = 0
+  const mon = new Date(d.getTime() - dow * 86_400_000);
+  return [mon.toISOString().slice(0, 10), new Date(mon.getTime() + 6 * 86_400_000).toISOString().slice(0, 10)];
+}
+export async function listEvents(req: FastifyRequest, q: { when?: 'upcoming' | 'past' | 'week' | undefined; category?: string | undefined; barangay?: string | undefined; interested?: boolean | undefined }) {
+  const { store, clock } = req.server.deps;
+  const today = manilaDate(clock.now());
+  const userId = viewer(req);
+  let rows = await store.repo(C.calendarEvents).all({ status: 'Published' });
+  if (q.when === 'upcoming') rows = rows.filter((e) => eventPhase(e, today));
+  if (q.when === 'past') rows = rows.filter((e) => !eventPhase(e, today));
+  if (q.when === 'week') { const [a, b] = weekBounds(today); rows = rows.filter((e) => e.starts_on <= b && (e.ends_on ?? e.starts_on) >= a); }
+  if (q.category) { const k = await categoryKey(store, q.category); rows = rows.filter((e) => e.category_key === k); }
+  if (q.barangay) { const b = await barangayName(store, q.barangay); rows = rows.filter((e) => e.barangay === null || e.barangay === b); }
+  const { counts, mine } = await eventCounts(store, userId);
+  if (q.interested) {
+    if (!userId) throw new AppError(401, 'UNAUTHORIZED', 'Sign in to see your events');
+    rows = rows.filter((e) => mine.has(e.id));
+  }
+  // Upcoming soonest first, then past most recent first.
+  const up = rows.filter((e) => eventPhase(e, today)).sort((a, b) => a.starts_on.localeCompare(b.starts_on));
+  const past = rows.filter((e) => !eventPhase(e, today)).sort((a, b) => b.starts_on.localeCompare(a.starts_on));
+  return { items: [...up, ...past].map((e) => publicEventDto(req, e, today, counts.get(e.id) ?? 0, mine.has(e.id))) };
+}
+async function liveEvent(tx: RepositoryFactory, id: string) {
+  const e = await tx.repo(C.calendarEvents).get(id);
+  if (!e || e.status !== 'Published') throw new AppError(404, 'NOT_FOUND', 'Event not found');
+  return e;
+}
+export async function getEvent(req: FastifyRequest, id: string) {
+  const { store, clock } = req.server.deps;
+  const e = await liveEvent(store, id);
+  const { counts, mine } = await eventCounts(store, viewer(req));
+  return publicEventDto(req, e, manilaDate(clock.now()), counts.get(e.id) ?? 0, mine.has(e.id));
+}
+export async function setInterest(req: FastifyRequest, id: string, on: boolean) {
+  const { user } = await requireCitizen(req);
+  const { store, clock } = req.server.deps;
+  return store.run(async (tx) => {
+    const e = await liveEvent(tx, id);
+    if (on && !eventPhase(e, manilaDate(clock.now()))) throw new AppError(409, 'EVENT_ENDED', 'This event has ended');
+    const repo = tx.repo(C.eventInterests);
+    const have = await repo.findOne({ event_id: id, user_id: user.id });
+    if (on && !have) await repo.insert({ event_id: id, user_id: user.id });
+    if (!on && have) await repo.delete(have.id);
+    return { interested: on, interestedCount: await repo.count({ event_id: id }) };
+  });
+}
+
+const staffEventDto = (e: EventRow) => ({
+  id: e.id, title: e.title, starts_on: e.starts_on, ends_on: e.ends_on, date_label: e.date_label, time_label: e.time_label, venue: e.venue, where_note: e.where_note,
+  category: e.category_key, summary: e.summary, agenda: e.agenda, image_file_id: e.image_file_id, barangay: e.barangay, is_free: e.is_free, ended_detail: e.ended_detail,
+  status: e.status, published_at: e.published_at, published_by: e.published_by, created_by: e.created_by, is_sample: e.is_sample, created_at: e.created_at, updated_at: e.updated_at, version: e.version,
+});
+export interface EventInput {
+  title?: string | undefined; starts_on?: string | undefined; ends_on?: string | null | undefined; date_label?: string | undefined; time_label?: string | undefined; venue?: string | undefined;
+  where_note?: string | null | undefined; category?: string | null | undefined; summary?: string | null | undefined; agenda?: string[] | undefined; image_file_id?: string | null | undefined;
+  barangay?: string | null | undefined; is_free?: boolean | undefined; ended_detail?: string | null | undefined;
+}
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const defaultLabel = (d: string) => `${MONTHS[Number(d.slice(5, 7)) - 1]} ${Number(d.slice(8, 10))}, ${d.slice(0, 4)}`;
+function checkDates(e: Pick<EventRow, 'starts_on' | 'ends_on'>) {
+  if (e.ends_on && e.ends_on < e.starts_on) throw new AppError(400, 'VALIDATION_FAILED', 'ends_on is before starts_on', { field: 'ends_on' });
+}
+export async function staffEvents(req: FastifyRequest, q: { status?: ContentStatus | undefined }) {
+  await staffFor(req, SUB.events, 'View');
+  const { store } = req.server.deps;
+  let rows = await store.repo(C.calendarEvents).all();
+  if (q.status) rows = rows.filter((e) => e.status === q.status);
+  const { counts } = await eventCounts(store, null);
+  return { items: rows.sort((a, b) => b.starts_on.localeCompare(a.starts_on)).map((e) => ({ ...staffEventDto(e), interested: counts.get(e.id) ?? 0 })) };
+}
+export async function createEvent(req: FastifyRequest, input: EventInput & { title: string; starts_on: string; venue: string }) {
+  const ctx = await staffFor(req, SUB.events, 'Write');
+  return req.server.deps.store.run(async (tx) => {
+    const row: NewRow<EventRow> = {
+      title: input.title.trim(), starts_on: input.starts_on, ends_on: input.ends_on ?? null, date_label: input.date_label?.trim() || defaultLabel(input.starts_on), time_label: input.time_label?.trim() || 'Whole day',
+      venue: input.venue.trim(), where_note: input.where_note ?? null, category_key: (await categoryKey(tx, input.category)) ?? null, summary: input.summary ?? null, agenda: input.agenda ?? [],
+      image_file_id: null, barangay: (await barangayName(tx, input.barangay)) ?? null, is_free: input.is_free ?? true, ended_detail: input.ended_detail ?? null, status: 'Draft',
+      published_at: null, published_by: null, created_by: ctx.actor.name, is_sample: false,
+    };
+    checkDates(row);
+    let saved = await tx.repo(C.calendarEvents).insert(row);
+    if (input.image_file_id) {
+      await attachFile(tx, input.image_file_id, { entity: 'event', entity_id: saved.id }, { purposes: ['post_media'], field: 'image_file_id' });
+      saved = await tx.repo(C.calendarEvents).update(saved.id, { image_file_id: input.image_file_id });
+    }
+    await appendAudit(tx, req, { action: 'event.create', entity: 'event', entity_id: saved.id, before: null, after: staffEventDto(saved) });
+    return staffEventDto(saved);
+  });
+}
+async function staffEvent(tx: RepositoryFactory, id: string) {
+  const e = await tx.repo(C.calendarEvents).get(id);
+  if (!e) throw new AppError(404, 'NOT_FOUND', `No event "${id}"`);
+  return e;
+}
+export async function updateEvent(req: FastifyRequest, id: string, input: EventInput) {
+  const ctx = await staffFor(req, SUB.events, 'Write');
+  return req.server.deps.store.run(async (tx) => {
+    const e = await staffEvent(tx, id);
+    if (e.status === 'Archived') throw new AppError(409, 'ARCHIVED', 'An archived event cannot be edited');
+    if (e.status === 'Published') assertCan(ctx.person, TAB, SUB.events, 'Publish');
+    const patch: Partial<EventRow> = {};
+    for (const k of ['title', 'starts_on', 'ends_on', 'date_label', 'time_label', 'venue', 'where_note', 'summary', 'agenda', 'is_free', 'ended_detail'] as const) {
+      if (input[k] !== undefined) (patch as Record<string, unknown>)[k] = input[k];
+    }
+    if (input.category !== undefined) patch.category_key = (await categoryKey(tx, input.category)) ?? null;
+    if (input.barangay !== undefined) patch.barangay = (await barangayName(tx, input.barangay)) ?? null;
+    if (input.image_file_id !== undefined) {
+      if (input.image_file_id) await attachFile(tx, input.image_file_id, { entity: 'event', entity_id: e.id }, { purposes: ['post_media'], field: 'image_file_id' });
+      patch.image_file_id = input.image_file_id;
+    }
+    if (e.is_sample) patch.is_sample = false;
+    checkDates({ ...e, ...patch });
+    const saved = await tx.repo(C.calendarEvents).update(e.id, patch, e.version);
+    await appendAudit(tx, req, { action: 'event.update', entity: 'event', entity_id: e.id, before: staffEventDto(e), after: staffEventDto(saved) });
+    return staffEventDto(saved);
+  });
+}
+export async function setEventStatus(req: FastifyRequest, id: string, to: 'Published' | 'Archived') {
+  const ctx = await staffFor(req, SUB.events, 'Publish');
+  const { store, clock, events } = req.server.deps;
+  return store.run(async (tx) => {
+    const e = await staffEvent(tx, id);
+    if (e.status === to) throw new AppError(409, 'INVALID_TRANSITION', `This event is already ${to}`);
+    if (to === 'Published' && e.status !== 'Draft') throw new AppError(409, 'INVALID_TRANSITION', 'Only a draft can be published');
+    const patch: Partial<EventRow> = to === 'Published' ? { status: to, published_at: clock.now().toISOString(), published_by: ctx.actor.name } : { status: to };
+    const saved = await tx.repo(C.calendarEvents).update(e.id, patch, e.version);
+    await appendAudit(tx, req, { action: to === 'Published' ? 'event.publish' : 'event.archive', entity: 'event', entity_id: e.id, before: { status: e.status }, after: { status: to } });
+    if (to === 'Published') await events.emit(tx, { type: 'event.published', entity: 'event', entity_id: e.id, payload: { title: e.title, starts_on: e.starts_on, barangay: e.barangay } }, { actor_user_id: ctx.user.id, request_id: req.id });
+    return staffEventDto(saved);
+  });
+}
+export async function deleteEvent(req: FastifyRequest, id: string) {
+  await staffFor(req, SUB.events, 'Write');
+  return req.server.deps.store.run(async (tx) => {
+    const e = await staffEvent(tx, id);
+    if (e.status !== 'Draft') throw new AppError(409, 'NOT_DRAFT', 'Only a draft can be deleted; archive a published event');
+    await tx.repo(C.calendarEvents).delete(e.id);
+    if (e.image_file_id) await tx.repo(C.files).update(e.image_file_id, { attached_to: null });
+    await appendAudit(tx, req, { action: 'event.delete', entity: 'event', entity_id: e.id, before: staffEventDto(e), after: null });
+    return { deleted: true as const };
+  });
+}
+
+// ---------------------------------------------------------------- seed
+/** Portal "Categories & tags" (the app's "Fiesta" events map to Festival). */
+export const CATEGORY_SEED: NewRow<PostCategoryRow>[] = [
+  { key: 'notice', name: 'Notice', used_for: 'Abiso and office announcements', status: 'Active', sort: 0 },
+  { key: 'festival', name: 'Festival', used_for: 'Pagdangan and fiesta events', status: 'Active', sort: 1 },
+  { key: 'community', name: 'Community', used_for: 'Bazaars, clean-ups, gatherings', status: 'Active', sort: 2 },
+  { key: 'health', name: 'Health', used_for: 'Screenings and nutrition', status: 'Active', sort: 3 },
+  { key: 'environment', name: 'Environment', used_for: 'Coastal cleanup, Palit Basura', status: 'Active', sort: 4 },
+  { key: 'faith', name: 'Faith', used_for: 'Parish feasts', status: 'Active', sort: 5 },
+];
+const samplePost = (title: string, kind: PostRow['kind'], body: string, category: string, published_at: string, extra: Partial<PostRow> = {}): NewRow<PostRow> => ({
+  kind, title, body, official: LGU, author: LGU, barangay: null, category_key: category, media: [], status: 'Published', published_at, published_by: 'Seed', created_by: 'Seed', is_sample: true, ...extra,
+});
+/** Sample posts from the app's mock_catalog.dart (titles as there; bodies shortened). */
+export const POST_SEED: NewRow<PostRow>[] = [
+  samplePost('New LGU Milagros ambulance for residents', 'Abiso', 'Joint project of the Municipal Mayor with community partners.', 'notice', '2026-09-28T01:00:00.000Z'),
+  samplePost('LGU Milagros joins the International Coastal Cleanup 2026', 'Abiso', 'Volunteers cleaned the Poblacion East and West coast.', 'environment', '2026-09-20T01:00:00.000Z'),
+  samplePost('Milagros Fiesta Bazaar, bukas na!', 'Programa', 'The Fiesta Bazaar is open at the Municipal Coliseum.', 'community', '2026-09-25T01:00:00.000Z'),
+  samplePost('Blood donation drive sa Matanglad', 'Programa', 'Join the blood donation drive in Barangay Matanglad.', 'health', '2026-09-22T01:00:00.000Z', { official: '', author: 'Elmer Bantillo', barangay: 'Matanglad', kind: 'Barangay' }),
+  samplePost('Libreng anti-rabies vaccination', 'Abiso', 'Free anti-rabies vaccination for pets. Bring your pet record.', 'health', '2026-09-15T01:00:00.000Z'),
+];
+const sampleEvent = (title: string, starts_on: string, ends_on: string | null, date_label: string, time_label: string, venue: string, category: string, extra: Partial<EventRow> = {}): NewRow<EventRow> => ({
+  title, starts_on, ends_on, date_label, time_label, venue, where_note: null, category_key: category, summary: null, agenda: [], image_file_id: null, barangay: null, is_free: true,
+  ended_detail: null, status: 'Published', published_at: '2026-09-01T00:00:00.000Z', published_by: 'Seed', created_by: 'Seed', is_sample: true, ...extra,
+});
+/** Sample events from the app's mock_catalog.dart. */
+export const EVENT_SEED: NewRow<EventRow>[] = [
+  sampleEvent('Milagros Fiesta Bazaar', '2026-09-26', '2026-09-27', 'Sep 26–27, 2026', 'Whole day', 'Municipal Coliseum, Municipal Government Center, Bacolod', 'community'),
+  sampleEvent('Eye & Hearing Screening', '2026-10-07', null, 'Oct 7, 2026', '8:00 AM', 'Milagros Municipal Covered Court, Baclay, Bacolod', 'health'),
+  sampleEvent('International Coastal Cleanup 2026 — Poblacion East and West', '2026-09-19', null, 'Sat, Sep 19, 2026', 'Morning', 'Poblacion East and West coast, Milagros', 'environment', { barangay: 'Poblacion East' }),
+  sampleEvent('Palit Basura, Balyo Bugas at Pagkain', '2026-09-01', null, 'Sep 2026', 'Morning', 'Barangay Paraiso, Milagros', 'environment'),
+  sampleEvent('Pagdangan Festival free concert · 160th founding anniversary', '2026-05-17', null, 'May 17, 2026', 'Evening', 'Milagros Boulevard, Poblacion', 'festival'),
+  sampleEvent('Carmelado Culinary Contest · Pagdangan Festival', '2026-05-19', null, 'May 19, 2026', '8:00 PM', 'Milagros Boulevard, Poblacion', 'festival'),
+];
+
+/** Categories are upserted by key; sample posts and events go only into empty collections (staff edits survive). */
+export async function seedContent(store: DataStore, opts: { samples: boolean }) {
+  return store.run(async (tx) => {
+    let categories = 0;
+    for (const c of CATEGORY_SEED) if (!(await tx.repo(C.postCategories).findOne({ key: c.key }))) { await tx.repo(C.postCategories).insert(structuredClone(c)); categories++; }
+    let posts = 0;
+    let events = 0;
+    if (opts.samples && (await tx.repo(C.posts).count()) === 0) for (const p of POST_SEED) { await tx.repo(C.posts).insert(structuredClone(p)); posts++; }
+    if (opts.samples && (await tx.repo(C.calendarEvents).count()) === 0) for (const e of EVENT_SEED) { await tx.repo(C.calendarEvents).insert(structuredClone(e)); events++; }
+    return { categories, posts, events };
+  });
+}
