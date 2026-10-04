@@ -12,7 +12,7 @@ API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); 
 - **Auth port:** `refresh`, `sessionOfRefreshToken` and `revokeSession`. `VerifiedToken.sessionId/tokenId` and `IssuedToken.refreshToken/sessionId`.
 - **Data:** new collections `auth_revocations` (session denylist) and `mock_refresh_tokens` (hashed). `devices.session_id`, `roles.built_in/customized_at`.
 - **Config:** `AUTH_REFRESH_TTL_S` (30 days), `RATE_LIMIT_AUTH_IP_PER_MIN` (120). `RATE_LIMIT_AUTH_PER_MIN` now applies per identifier.
-- **Tests:** 503 → see the report (`reports/v1.1-auth-session.md`).
+- **Tests:** 503 → 531.
 
 ## 1.0.1 — v1 review sweep (4 Oct 2026, branch `refactor/v1-review-sweep`)
 
