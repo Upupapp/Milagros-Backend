@@ -1,3 +1,4 @@
+import { pageAfterId } from '../../lib/pagination.ts';
 import { randomUUID } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
 import { C, type RequestRow } from '../../data/collections.ts';
@@ -118,15 +119,8 @@ export async function staffQueue(req: FastifyRequest, q: QueueQuery, brgy: strin
   }
   // Oldest first: the queue is worked in the order it came in.
   rows.sort((a, b) => a.submitted_at.localeCompare(b.submitted_at) || a.reference_no.localeCompare(b.reference_no));
-  let start = 0;
-  if (q.cursor) {
-    const after = Buffer.from(q.cursor, 'base64url').toString();
-    start = rows.findIndex((r) => r.id === after) + 1;
-    if (start === 0) throw new AppError(400, 'INVALID_CURSOR', 'Unknown cursor');
-  }
-  const page = rows.slice(start, start + q.limit);
-  const more = start + q.limit < rows.length;
-  return { items: page.map((r) => queueRow(person, r)), total: rows.length, next_cursor: more && page.length ? Buffer.from(page[page.length - 1]!.id).toString('base64url') : null };
+  const page = pageAfterId(rows, q.cursor, q.limit);
+  return { items: page.items.map((r) => queueRow(person, r)), total: rows.length, next_cursor: page.next_cursor };
 }
 
 /** The labelled answers, in form order (hidden or unanswered questions left out). */

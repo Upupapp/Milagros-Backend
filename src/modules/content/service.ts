@@ -1,3 +1,4 @@
+import { byKeyDesc, keysetPageDesc } from '../../lib/pagination.ts';
 import type { FastifyRequest } from 'fastify';
 import {
   C, type ContentStatus, type EventRow, type PostCategoryRow, type PostCommentRow, type PostRow,
@@ -19,23 +20,9 @@ export const POST_KINDS = ['Abiso', 'Programa', 'Barangay'] as const;
 const LGU = 'Milagros, Masbate LGU';
 
 // ---------------------------------------------------------------- cursors
-const encodeCursor = (a: string, id: string) => Buffer.from(`${a}|${id}`, 'utf8').toString('base64url');
-function decodeCursor(c: string | undefined): [string, string] | null {
-  if (!c) return null;
-  const raw = Buffer.from(c, 'base64url').toString('utf8');
-  const i = raw.lastIndexOf('|');
-  if (i < 1) throw new AppError(400, 'VALIDATION_FAILED', 'Bad cursor', { field: 'cursor' });
-  return [raw.slice(0, i), raw.slice(i + 1)];
-}
 /** Newest first by (key desc, id desc), cursor after the last item returned. */
 function page<T extends { id: string }>(rows: T[], key: (r: T) => string, cursor: string | undefined, limit: number) {
-  const sorted = [...rows].sort((a, b) => key(b).localeCompare(key(a)) || b.id.localeCompare(a.id));
-  const after = decodeCursor(cursor);
-  const start = after ? sorted.findIndex((r) => key(r) < after[0] || (key(r) === after[0] && r.id < after[1])) : 0;
-  const slice = start < 0 ? [] : sorted.slice(start, start + limit);
-  const last = slice.at(-1);
-  const more = start >= 0 && start + limit < sorted.length;
-  return { items: slice, next_cursor: more && last ? encodeCursor(key(last), last.id) : null };
+  return keysetPageDesc([...rows].sort(byKeyDesc(key)), key, cursor, limit, 'error');
 }
 
 // ---------------------------------------------------------------- helpers

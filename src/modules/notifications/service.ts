@@ -1,3 +1,4 @@
+import { byKeyDesc, keysetPageDesc } from '../../lib/pagination.ts';
 import type { FastifyRequest } from 'fastify';
 import { C, type BroadcastRow, type DeliveryLogRow, type NotificationCategory, type NotificationRow, type NotificationTemplateRow, type PrefChannel } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
@@ -25,17 +26,9 @@ export async function inbox(req: FastifyRequest, q: { channel?: NotificationCate
   let rows = all;
   if (q.channel && q.channel !== 'all') rows = rows.filter((n) => n.category === q.channel);
   if (q.unread) rows = rows.filter((n) => !n.read_at);
-  rows.sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id));
-  let start = 0;
-  if (q.cursor) {
-    const [at, id] = Buffer.from(q.cursor, 'base64url').toString('utf8').split('|');
-    start = rows.findIndex((n) => n.created_at < at! || (n.created_at === at && n.id < id!));
-    if (start < 0) start = rows.length;
-  }
-  const limit = q.limit ?? 30;
-  const page = rows.slice(start, start + limit);
-  const last = page.at(-1);
-  return { items: page.map(itemDto), unread, next_cursor: last && start + limit < rows.length ? Buffer.from(`${last.created_at}|${last.id}`).toString('base64url') : null };
+  rows.sort(byKeyDesc((n) => n.created_at));
+  const page = keysetPageDesc(rows, (n) => n.created_at, q.cursor, q.limit ?? 30, 'empty');
+  return { items: page.items.map(itemDto), unread, next_cursor: page.next_cursor };
 }
 export async function markRead(req: FastifyRequest, id: string) {
   const user = requireUser(req);

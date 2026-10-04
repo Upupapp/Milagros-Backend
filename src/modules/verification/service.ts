@@ -1,3 +1,4 @@
+import { pageAfterId } from '../../lib/pagination.ts';
 import type { FastifyRequest } from 'fastify';
 import { issueOnVerification, suspendOnRevocation } from '../residentid/service.ts';
 import {
@@ -142,15 +143,7 @@ export async function verificationQueue(req: FastifyRequest, q: { status?: strin
   }
   // Oldest first (first come, first served), as the portal queue.
   list.sort((x, y) => x.submitted_at.localeCompare(y.submitted_at) || x.id.localeCompare(y.id));
-  let start = 0;
-  if (q.cursor) {
-    const after = Buffer.from(q.cursor, 'base64url').toString();
-    start = list.findIndex((r) => r.id === after) + 1;
-    if (start === 0) throw new AppError(400, 'INVALID_CURSOR', 'Unknown cursor');
-  }
-  const page = list.slice(start, start + q.limit);
-  const more = start + q.limit < list.length;
-  return { items: page, total: list.length, next_cursor: more && page.length ? Buffer.from(page[page.length - 1]!.id).toString('base64url') : null };
+  return { ...pageAfterId(list, q.cursor, q.limit), total: list.length };
 }
 
 function scopeOk(p: Person, barangay: string) {

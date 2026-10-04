@@ -1,3 +1,4 @@
+import { pageAfterId } from '../../lib/pagination.ts';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { C, type AuditLogRow, type StaffProfileRow, type UserRow } from '../../data/collections.ts';
@@ -212,21 +213,7 @@ export const accessAdminRoutes: FastifyPluginAsyncZod = async (app) => {
     if (q.actor_person_id) where.actor_person_id = q.actor_person_id;
     if (q.action) where.action = q.action;
     const rows = (await store.repo(C.auditLog).all(where)).sort((a, b) => (a.created_at === b.created_at ? (a.id < b.id ? 1 : -1) : a.created_at < b.created_at ? 1 : -1));
-    let start = 0;
-    if (q.cursor) {
-      const idx = rows.findIndex((r) => r.id === decodeCursor(q.cursor!));
-      if (idx < 0) throw new AppError(400, 'INVALID_CURSOR', 'Unknown cursor');
-      start = idx + 1;
-    }
-    const limit = q.limit ?? 50;
-    const slice = rows.slice(start, start + limit);
-    const more = start + limit < rows.length;
-    return { items: slice.map(auditDto), next_cursor: more && slice.length ? encodeCursor(slice[slice.length - 1]!.id) : null };
+    const page = pageAfterId(rows, q.cursor, q.limit ?? 50, 'a:');
+    return { items: page.items.map(auditDto), next_cursor: page.next_cursor };
   });
 };
-
-const encodeCursor = (id: string) => Buffer.from(`a:${id}`).toString('base64url');
-function decodeCursor(c: string): string {
-  const s = Buffer.from(c, 'base64url').toString();
-  return s.startsWith('a:') ? s.slice(2) : '';
-}
