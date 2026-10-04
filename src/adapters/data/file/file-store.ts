@@ -25,6 +25,7 @@ export class DataDirLockedError extends Error {}
 export class FileStore extends MemoryEngine {
   override readonly kind = 'file' as const;
   readonly dir: string;
+  protected override readonly persistsRows = true;
   private locked = false;
 
   private constructor(dir: string, clock: Clock, ids: IdGen) {
@@ -37,7 +38,7 @@ export class FileStore extends MemoryEngine {
     mkdirSync(store.dir, { recursive: true });
     store.acquireLock();
     try {
-      store.load();
+      store.loadAll();
     } catch (err) {
       store.releaseLock();
       throw err;
@@ -45,25 +46,25 @@ export class FileStore extends MemoryEngine {
     return store;
   }
 
-  private load(): void {
+  private loadAll(): void {
     for (const name of readdirSync(this.dir)) {
       if (!name.endsWith('.json')) continue;
       const parsed = JSON.parse(readFileSync(join(this.dir, name), 'utf8')) as CollectionFile;
       if (parsed.format !== FORMAT || typeof parsed.collection !== 'string' || !Array.isArray(parsed.rows)) {
         throw new Error(`${name}: not a Milagros data file (format ${String(parsed.format)})`);
       }
-      this.committed.set(parsed.collection, new Map(parsed.rows.map((r) => [r.id, r])));
+      this.load(parsed.collection, parsed.rows);
     }
   }
 
-  protected override async persist(changed: Map<string, Map<string, Row>>): Promise<void> {
+  protected override async persist(changed: Map<string, Row[]>): Promise<void> {
     const staged: [string, string][] = [];
     try {
-      for (const [collection, coll] of changed) {
+      for (const [collection, rows] of changed) {
         if (!/^[a-z0-9_]+$/.test(collection)) throw new Error(`bad collection name ${collection}`);
         const file = join(this.dir, `${collection}.json`);
         const tmp = `${file}.tmp-${process.pid}`;
-        const body: CollectionFile = { format: FORMAT, collection, rows: [...coll.values()] };
+        const body: CollectionFile = { format: FORMAT, collection, rows };
         const fd = openSync(tmp, 'w');
         try {
           writeSync(fd, JSON.stringify(body, null, 1) + '\n');

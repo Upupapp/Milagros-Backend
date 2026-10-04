@@ -23,6 +23,8 @@ export interface Widget extends Row {
   tags: string[];
 }
 export const Widgets = defineCollection<Widget>('contract_widgets', [['sku'], ['name', 'owner']]);
+/** Same rows with declared secondary indexes: every query must answer exactly as on the unindexed collection. */
+export const IndexedWidgets = defineCollection<Widget>('contract_indexed_widgets', [['sku'], ['name', 'owner']], { indexes: [['owner']], sorted: ['name'] });
 export const Notes = defineCollection<Row & { widget_id: string; text: string }>('contract_notes');
 
 export type OpenStore = (clock: ManualClock, ids: SequentialIdGen) => Promise<DataStore> | DataStore;
@@ -249,6 +251,68 @@ export function repositoryContract(adapter: string, open: OpenStore) {
       await store.clear();
       assert.equal(await store.repo(Widgets).count(), 0);
       assert.equal(await store.repo(Notes).count(), 0);
+    });
+
+    for (const spec of [Widgets, IndexedWidgets]) {
+      const label = spec === Widgets ? 'without indexes' : 'with declared indexes';
+      it(`find: where + IN + range + order + limit agree ${label}, including this unit's own uncommitted writes`, async () => {
+        const repo = store.repo(spec);
+        for (const [i, owner] of ['u1', 'u2', 'u1', null, 'u3', 'u1'].entries()) {
+          await repo.insert(w(`K${i}`, { owner, name: `n${i}` }));
+          clock.advance(1000);
+        }
+        const skus = (rows: Widget[]) => rows.map((r) => r.sku);
+        assert.deepEqual(skus(await repo.find({ where: { owner: 'u1' } })), ['K0', 'K2', 'K5']);
+        assert.deepEqual(skus(await repo.find({ in: { owner: ['u2', 'u3'] } })), ['K1', 'K4']);
+        assert.deepEqual(skus(await repo.find({ in: { owner: [] } })), []);
+        assert.deepEqual(skus(await repo.find({ range: { field: 'name', gte: 'n1', lt: 'n4' } })), ['K1', 'K2', 'K3']);
+        assert.deepEqual(skus(await repo.find({ where: { owner: 'u1' }, order: 'desc', limit: 2 })), ['K5', 'K2']);
+        assert.deepEqual(skus(await repo.find({ where: { owner: null } })), ['K3']);
+        assert.deepEqual(await repo.countBy('owner'), { u1: 3, u2: 1, u3: 1, null: 1 });
+        assert.deepEqual(await repo.countBy('owner', { range: { field: 'name', gte: 'n2' } }), { u1: 2, u3: 1, null: 1 });
+        await store.run(async (tx) => {
+          const r = tx.repo(spec);
+          const k0 = (await r.findOne({ sku: 'K0' }))!;
+          await r.update(k0.id, { owner: 'u2' }); // moves out of the u1 index key
+          await r.insert(w('K9', { owner: 'u1', name: 'n9' }));
+          await r.delete((await r.findOne({ sku: 'K5' }))!.id);
+          assert.deepEqual(skus(await r.find({ where: { owner: 'u1' } })), ['K2', 'K9']);
+          assert.deepEqual(skus(await r.find({ in: { owner: ['u2'] } })), ['K0', 'K1']);
+          assert.equal(await r.count(), 6);
+          assert.equal(await r.count({ owner: 'u1' }), 2);
+          assert.deepEqual(skus(await repo.find({ where: { owner: 'u1' } })), ['K2', 'K9'], 'a repository obtained outside joins the unit');
+        });
+        assert.deepEqual(skus(await repo.find({ where: { owner: 'u1' } })), ['K2', 'K9']);
+        assert.deepEqual(await repo.countBy('owner'), { u1: 2, u2: 2, u3: 1, null: 1 });
+      });
+
+      it(`unique keys inside one unit of work ${label}: freed keys can be reused, taken ones cannot`, async () => {
+        const repo = store.repo(spec);
+        const a = await repo.insert(w('A'));
+        await store.run(async (tx) => {
+          const r = tx.repo(spec);
+          await r.update(a.id, { sku: 'A2' });
+          await r.insert(w('A')); // 'A' was freed by the update above
+          await assert.rejects(r.insert(w('A2', { name: 'other' })), UniqueViolationError);
+          const b = await r.insert(w('B'));
+          await r.delete(b.id);
+          await r.insert(w('B', { name: 'B again' })); // freed by the delete
+        });
+        assert.deepEqual((await repo.all()).map((r) => r.sku).sort(), ['A', 'A2', 'B']);
+        await assert.rejects(repo.insert(w('B', { name: 'third' })), UniqueViolationError);
+      });
+    }
+
+    it('revision changes on every committed write to a collection and not on a rolled-back one', async () => {
+      const r0 = store.revision(Widgets.name);
+      await store.repo(Widgets).insert(w('A'));
+      const r1 = store.revision(Widgets.name);
+      if (r0 === null || r1 === null) return; // adapters may opt out of revisions
+      assert.notEqual(r1, r0);
+      await assert.rejects(store.run(async (tx) => { await tx.repo(Widgets).insert(w('B')); throw new Error('boom'); }));
+      assert.equal(store.revision(Widgets.name), r1);
+      await store.repo(Notes).insert({ widget_id: 'x', text: 'other collection' });
+      assert.equal(store.revision(Widgets.name), r1);
     });
 
     it('ready() is true while open', async () => {

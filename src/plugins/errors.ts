@@ -1,8 +1,7 @@
 import type { FastifyError, FastifyInstance } from 'fastify';
 import { hasZodFastifySchemaValidationErrors, isResponseSerializationError } from 'fastify-type-provider-zod';
-import { InvalidCursorError } from '../adapters/data/memory/engine.ts';
 import { AppError, type ErrorBody } from '../lib/errors.ts';
-import { NotFoundError, UniqueViolationError, VersionConflictError } from '../ports/repository.ts';
+import { InvalidCursorError, NotFoundError, UniqueViolationError, VersionConflictError } from '../ports/repository.ts';
 
 /** Data-layer errors → HTTP. Services may also catch and rethrow as AppError with a domain code. */
 function fromDataError(err: Error): AppError | null {

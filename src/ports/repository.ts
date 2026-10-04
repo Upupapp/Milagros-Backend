@@ -15,16 +15,24 @@ export type RowData<T extends Row> = Omit<T, keyof Row>;
 export type NewRow<T extends Row> = RowData<T> & { id?: string };
 export type Patch<T extends Row> = Partial<RowData<T>>;
 
-/** Describes one collection (a table later): its name and unique keys (each a list of fields). */
+type Fields<T> = ReadonlyArray<ReadonlyArray<keyof T & string>>;
+
+/**
+ * Describes one collection (a table later): its name, unique keys and secondary indexes. Each maps 1:1 to SQL:
+ * `unique` → UNIQUE constraints, `indexes` → `CREATE INDEX ON t (a, b)` (equality and `IN` lookups),
+ * `sorted` → a btree on one text column for range filters (`>= / <`). Every table is also ordered by (created_at, id).
+ */
 export interface CollectionSpec<T extends Row> {
   name: string;
-  unique?: ReadonlyArray<ReadonlyArray<keyof T & string>>;
+  unique?: Fields<T>;
+  indexes?: Fields<T>;
+  sorted?: ReadonlyArray<keyof T & string>;
   /** Phantom marker so a spec carries its row type. */
   readonly __row?: T;
 }
 
-export function defineCollection<T extends Row>(name: string, unique: ReadonlyArray<ReadonlyArray<keyof T & string>> = []): CollectionSpec<T> {
-  return { name, unique };
+export function defineCollection<T extends Row>(name: string, unique: Fields<T> = [], extra: { indexes?: Fields<T>; sorted?: ReadonlyArray<keyof T & string> } = {}): CollectionSpec<T> {
+  return { name, unique, indexes: extra.indexes ?? [], sorted: extra.sorted ?? [] };
 }
 
 export interface ListQuery<T extends Row> {
@@ -34,6 +42,22 @@ export interface ListQuery<T extends Row> {
   limit?: number;
   /** Opaque cursor from a previous page's `next_cursor`. */
   cursor?: string | null;
+}
+
+/**
+ * A portable filtered read: `WHERE a = $1 AND b = ANY($2) AND c >= $3 AND c < $4 ORDER BY created_at, id LIMIT n`.
+ * Declared indexes make it cheap; without one the adapter scans (still correct).
+ */
+export interface FindQuery<T extends Row> {
+  where?: Partial<T>;
+  /** Field IN (values). An empty list matches nothing. */
+  in?: { [K in keyof T & string]?: ReadonlyArray<T[K]> };
+  /** Half-open range on one text field (ISO dates and timestamps compare as text). */
+  range?: { field: keyof T & string; gte?: string; lt?: string };
+  /** By (created_at, id). Default ascending. */
+  order?: 'asc' | 'desc';
+  /** Default: no limit (internal reads only; routes paginate). */
+  limit?: number;
 }
 
 export interface Page<T> {
@@ -51,6 +75,10 @@ export interface Repository<T extends Row> {
   /** Every matching row, unpaginated (reference data, internal use). */
   all(where?: Partial<T>): Promise<T[]>;
   count(where?: Partial<T>): Promise<number>;
+  /** Filtered read with IN, range, order and limit (see FindQuery). */
+  find(query: FindQuery<T>): Promise<T[]>;
+  /** `SELECT field, count(*) … GROUP BY field` over the rows the query matches. Keys are String(value); null → "null". */
+  countBy(field: keyof T & string, query?: FindQuery<T>): Promise<Record<string, number>>;
   insert(data: NewRow<T>): Promise<T>;
   /** Throws VersionConflictError when `expectedVersion` is given and does not match. */
   update(id: string, patch: Patch<T>, expectedVersion?: number): Promise<T>;
@@ -70,12 +98,19 @@ export interface UnitOfWork {
 export interface DataStore extends RepositoryFactory, UnitOfWork {
   readonly kind: 'memory' | 'file';
   ready(): Promise<boolean>;
+  /**
+   * A number that changes whenever the collection commits a write (for caching derived read models such as the
+   * staff search index). Adapters that cannot tell return null, and callers then skip the cache.
+   */
+  revision(collection: string): number | null;
   /** Drops every collection (dev reset / tests). */
   clear(): Promise<void>;
   close(): Promise<void>;
 }
 
 export class DataError extends Error {}
+/** A `cursor` that the adapter did not issue (mapped to 400 INVALID_CURSOR). */
+export class InvalidCursorError extends DataError {}
 export class NotFoundError extends DataError {
   constructor(public readonly collection: string, public readonly id: string) {
     super(`${collection} ${id} not found`);
