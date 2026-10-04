@@ -1,0 +1,15 @@
+{
+  "source": "Milagros-Mobile MILAGROS_MASBATE_MOBILE_WEB_ALIGNMENT.md §4a (GET /api/v1/auth/me, GET /api/v1/statuses) @ 6de154a",
+  "note": "§4a's single example pairs status Approved / access_level Verified with the capability set of an Unverified account (dokyu false, sakuna_incident true). Both fixtures below keep §4a's field names and that exact capability set for the Unverified case, and apply the stated rule (Verified adds Dokyu and Tulong) for the Verified case. Flagged to the Engineering Lead.",
+  "verified": {
+    "status": "Approved",
+    "access_level": "Verified",
+    "capabilities": { "dokyu": true, "tulong": true, "sakuna_incident": true, "satisfaction_survey": true, "community_post": true }
+  },
+  "unverified": {
+    "status": "Pending Review",
+    "access_level": "Unverified",
+    "capabilities": { "dokyu": false, "tulong": false, "sakuna_incident": true, "satisfaction_survey": true, "community_post": true }
+  },
+  "citizen_capability_requirements": { "dokyu": "Verified", "tulong": "Verified", "sakuna_incident": "Unverified" }
+}

@@ -1,5 +1,6 @@
 // npm run seed  → load reference + demo data into DATA_DIR (idempotent).
 // npm run reset → wipe every collection in DATA_DIR, then seed. Stop `npm run dev` first (the data dir is locked).
+import { createAuthProvider } from '../src/adapters/auth/index.ts';
 import { createDataStore } from '../src/adapters/data/index.ts';
 import { loadConfig } from '../src/config/env.ts';
 import { systemClock } from '../src/ports/clock.ts';
@@ -18,7 +19,7 @@ try {
     await store.clear();
     console.log(`cleared ${config.DATA_ADAPTER} store${config.DATA_ADAPTER === 'file' ? ` at ${config.DATA_DIR}` : ''}`);
   }
-  const result = await seedAll(store);
+  const result = await seedAll(store, createAuthProvider(config, store, systemClock, randomIdGen));
   console.log(JSON.stringify(result, null, 2));
 } finally {
   await store.close();

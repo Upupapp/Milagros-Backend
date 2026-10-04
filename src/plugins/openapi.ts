@@ -53,6 +53,8 @@ export async function registerOpenApi(app: FastifyInstance): Promise<void> {
       tags: [
         { name: 'health', description: 'Liveness and readiness' },
         { name: 'reference', description: 'Barangays, status labels and other reference data' },
+        { name: 'identity', description: 'Registration, /auth/me and devices' },
+        { name: 'dev', description: 'Local-only helpers (mock auth). Absent outside AUTH_PROVIDER=mock / production.' },
       ],
       components: {
         securitySchemes: {

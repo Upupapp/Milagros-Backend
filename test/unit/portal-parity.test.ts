@@ -16,6 +16,14 @@ const strip = (s: string) =>
     .replace(/!(\.|\[)/g, '$1');
 
 describe('vendored Admin Portal model', { skip: !existsSync(ADMIN) && 'admin clone not present' }, () => {
+  it('people.ts matches itemsOf + PEOPLE in access.ts', () => {
+    const src = readFileSync(`${ADMIN}/access.ts`, 'utf8');
+    const block = src.slice(src.indexOf('export function itemsOf'), src.indexOf('\n];', src.indexOf('export const PEOPLE')) + 3);
+    const ours = readFileSync(new URL('../../src/modules/access/portal/people.ts', import.meta.url), 'utf8');
+    const body = ours.slice(ours.indexOf('export function itemsOf')).replace(/!(\.|\[)/g, '$1');
+    assert.equal(body.trim(), block.trim());
+  });
+
   for (const f of ['nav.ts', 'roles.ts']) {
     it(`${f} matches the portal source`, () => {
       const ours = strip(readFileSync(new URL(`../../src/modules/access/portal/${f}`, import.meta.url), 'utf8'));

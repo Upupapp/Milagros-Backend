@@ -1,0 +1,97 @@
+import { z } from 'zod';
+import { errorResponses } from '../../lib/errors.ts';
+
+export const Capabilities = z
+  .object({
+    dokyu: z.boolean(),
+    tulong: z.boolean(),
+    sakuna_incident: z.boolean(),
+    satisfaction_survey: z.boolean(),
+    community_post: z.boolean(),
+  })
+  .meta({ id: 'Capabilities', description: 'Per-category gates (Alignment §4a). Clients enforce with these.' });
+
+export const ResidentAccount = z
+  .object({
+    id: z.string(),
+    resident_no: z.string().meta({ example: 'MM-RES-2026-0001' }),
+    first_name: z.string(),
+    middle_name: z.string().nullable(),
+    last_name: z.string(),
+    suffix: z.string().nullable(),
+    full_name: z.string(),
+    birthdate: z.string().nullable().meta({ description: 'YYYY-MM-DD' }),
+    sex: z.enum(['Male', 'Female', 'Prefer not']).nullable(),
+    email: z.string().nullable(),
+    mobile: z.string().nullable().meta({ example: '09190009002' }),
+    barangay: z.string().meta({ example: 'Matanglad' }),
+    purok: z.string().nullable(),
+    address: z.string().nullable(),
+    civil_status: z.string().nullable(),
+    occupation: z.string().nullable(),
+    status: z.string().meta({ description: 'Canonical account status label', example: 'Unverified' }),
+    profile_completeness: z.number().int().min(0).max(100),
+    created_at: z.string(),
+  })
+  .meta({ id: 'ResidentAccount' });
+
+export const Me = z
+  .object({
+    registered: z.boolean().meta({ description: 'False when the identity is signed in but has no account yet' }),
+    kind: z.enum(['citizen', 'staff']).nullable(),
+    user: z.object({ id: z.string(), email: z.string().nullable(), mobile: z.string().nullable(), display_name: z.string() }).nullable(),
+    status: z.string().nullable().meta({ description: 'The stored account status (e.g. "Approved", "Pending Review"); null for staff', example: 'Approved' }),
+    access_level: z.enum(['Unverified', 'Verified']).nullable().meta({ description: 'Derived tier; null for staff. Guest is client-only.', example: 'Verified' }),
+    capabilities: Capabilities,
+    account: ResidentAccount.nullable(),
+    staff: z.object({ person_id: z.string(), display_name: z.string() }).nullable().meta({ description: 'Full grants arrive with GET /staff/me (Sprint 4)' }),
+  })
+  .meta({ id: 'AuthMe', description: 'GET /api/v1/auth/me — the inherited contract (status, access_level, capabilities)' });
+
+const isoDate = z.iso.date().meta({ example: '2001-02-04' });
+
+export const RegisterBody = z
+  .object({
+    first_name: z.string().trim().min(1).max(80),
+    middle_name: z.string().trim().max(80).optional(),
+    last_name: z.string().trim().min(1).max(80),
+    suffix: z.string().trim().max(10).optional(),
+    birthdate: isoDate,
+    sex: z.enum(['Male', 'Female', 'Prefer not']),
+    mobile: z.string().trim().min(10).max(20).meta({ description: 'PH mobile, 11 digits starting 09 (spaces and +63 accepted)', example: '0917 123 4567' }),
+    email: z.email().max(254).optional(),
+    barangay: z.string().trim().min(1).meta({ description: 'Barangay name or code (one of the 27)', example: 'Tawad' }),
+    purok: z.string().trim().max(80).optional(),
+    address: z.string().trim().max(240).optional(),
+    password: z
+      .string()
+      .min(8)
+      .max(128)
+      .optional()
+      .meta({ description: 'Mock auth only: creates the sign-in identity. Omit when calling with a Bearer token from the auth provider.' }),
+    terms_accepted: z.literal(true),
+  })
+  .meta({ id: 'RegisterRequest' });
+
+export const RegisterResponse = z
+  .object({
+    token: z.string().nullable().meta({ description: 'Mock auth: a session token for the new identity; null when you registered with a Bearer token' }),
+    token_type: z.literal('Bearer'),
+    expires_at: z.string().nullable(),
+    me: Me,
+  })
+  .meta({ id: 'RegisterResponse' });
+
+export const DeviceBody = z
+  .object({
+    push_token: z.string().min(8).max(4096),
+    platform: z.enum(['android', 'ios', 'web']),
+    app_version: z.string().max(40).optional(),
+  })
+  .meta({ id: 'DeviceRequest' });
+
+export const Device = z
+  .object({ id: z.string(), push_token: z.string(), platform: z.enum(['android', 'ios', 'web']), app_version: z.string().nullable(), last_seen_at: z.string() })
+  .meta({ id: 'Device' });
+
+export const authErrors = errorResponses(401, 403);

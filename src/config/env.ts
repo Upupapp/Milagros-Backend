@@ -16,10 +16,21 @@ export const ConfigSchema = z.object({
     .transform((s) => s.split(',').map((o) => o.trim()).filter(Boolean)),
   DATA_ADAPTER: z.enum(['memory', 'file']).default('file'),
   DATA_DIR: z.string().min(1).default('./data'),
+  /** `mock` = local demo identities + HS256 tokens. `none` = every token is rejected (no dev routes). Firebase comes later (L2). */
   AUTH_PROVIDER: z.enum(['mock', 'none']).default('mock'),
+  /** HS256 secret for mock tokens (≥32 chars). Unset: generated once into DATA_DIR/.secrets.json (file) or per process (memory). */
+  AUTH_MOCK_SECRET: z.string().min(32).optional(),
+  /** Load the demo citizens and staff on boot (mock auth only). Default: on in development, off otherwise. */
+  SEED_DEMO_ON_BOOT: z.enum(['true', 'false']).optional().transform((v) => (v === undefined ? undefined : v === 'true')),
+  AUTH_TOKEN_TTL_S: z.coerce.number().int().min(60).max(30 * 86400).default(12 * 3600),
   STORAGE: z.enum(['local']).default('local'),
   NOTIFY: z.enum(['mock']).default('mock'),
   PAYMENTS: z.enum(['mock']).default('mock'),
+}).superRefine((c, ctx) => {
+  // Mock auth is not security: it must never run in production (plan §5 risk). There is no real provider yet.
+  if (c.NODE_ENV === 'production' && c.AUTH_PROVIDER === 'mock') {
+    ctx.addIssue({ code: 'custom', path: ['AUTH_PROVIDER'], message: 'mock auth is not allowed with NODE_ENV=production' });
+  }
 });
 
 export type Config = z.output<typeof ConfigSchema>;

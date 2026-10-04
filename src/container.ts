@@ -1,6 +1,8 @@
+import { createAuthProvider } from './adapters/auth/index.ts';
 import { createDataStore } from './adapters/data/index.ts';
 import type { Config } from './config/env.ts';
 import { ReferenceSequences } from './modules/reference/sequences.ts';
+import type { AuthProvider } from './ports/auth.ts';
 import { systemClock, type Clock } from './ports/clock.ts';
 import { randomIdGen, type IdGen } from './ports/idgen.ts';
 import type { DataStore } from './ports/repository.ts';
@@ -11,13 +13,15 @@ export interface Deps {
   ids: IdGen;
   store: DataStore;
   refs: ReferenceSequences;
+  auth: AuthProvider;
 }
 
-export type DepOverrides = Partial<Pick<Deps, 'clock' | 'ids' | 'store'>>;
+export type DepOverrides = Partial<Pick<Deps, 'clock' | 'ids' | 'store' | 'auth'>>;
 
 export function createDeps(config: Config, overrides: DepOverrides = {}): { deps: Deps; owned: { store: boolean } } {
   const clock = overrides.clock ?? systemClock;
   const ids = overrides.ids ?? randomIdGen;
   const store = overrides.store ?? createDataStore(config, clock, ids);
-  return { deps: { clock, ids, store, refs: new ReferenceSequences(store, clock) }, owned: { store: !overrides.store } };
+  const auth = overrides.auth ?? createAuthProvider(config, store, clock, ids);
+  return { deps: { clock, ids, store, refs: new ReferenceSequences(store, clock), auth }, owned: { store: !overrides.store } };
 }

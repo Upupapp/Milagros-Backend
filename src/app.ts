@@ -6,7 +6,11 @@ import type { Config } from './config/env.ts';
 import { createDeps, type DepOverrides, type Deps } from './container.ts';
 import { referenceRoutes } from './modules/reference/routes.ts';
 import { seedReference } from './seed/reference.ts';
+import { devRoutes } from './modules/dev/routes.ts';
 import { healthRoutes } from './modules/health/routes.ts';
+import { identityRoutes } from './modules/identity/routes.ts';
+import { registerAuth } from './plugins/auth.ts';
+import { seedDemoUsers } from './seed/demo.ts';
 import { registerErrorHandling } from './plugins/errors.ts';
 import { API_PREFIX, registerOpenApi } from './plugins/openapi.ts';
 
@@ -47,6 +51,8 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
   if (owned.store) app.addHook('onClose', async () => deps.store.close());
   // Reference data is idempotent and needed everywhere (barangays, statuses, offices, settings).
   await seedReference(deps.store);
+  const devEnabled = config.AUTH_PROVIDER === 'mock' && config.NODE_ENV !== 'production';
+  if (devEnabled && (config.SEED_DEMO_ON_BOOT ?? config.NODE_ENV === 'development')) await seedDemoUsers(deps.store, deps.auth);
 
   app.addHook('onSend', async (req, reply) => {
     reply.header('x-request-id', req.id);
@@ -55,11 +61,14 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
   registerErrorHandling(app);
   await app.register(cors, { origin: config.CORS_ORIGINS, credentials: false });
   await registerOpenApi(app);
+  registerAuth(app);
 
   await app.register(
     async (api) => {
       await api.register(healthRoutes, { checks: { config: () => true, data: () => deps.store.ready() } });
       await api.register(referenceRoutes);
+      await api.register(identityRoutes);
+      if (devEnabled) await api.register(devRoutes);
     },
     { prefix: API_PREFIX },
   );

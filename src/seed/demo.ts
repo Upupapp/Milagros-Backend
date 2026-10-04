@@ -1,0 +1,91 @@
+import { C, type ResidentAccountRow, type Sex } from '../data/collections.ts';
+import { DEMO_PASSWORD } from '../adapters/auth/mock/mock-auth.ts';
+import { PEOPLE } from '../modules/access/portal/people.ts';
+import type { AuthProvider } from '../ports/auth.ts';
+import type { DataStore } from '../ports/repository.ts';
+
+/**
+ * Demo identities. ALL SYNTHETIC:
+ * - Citizens: the mobile app's demo accounts (lib/services/mock_catalog.dart, 9xxx block, example.com emails).
+ * - Staff: the Admin Portal's role-named sample people (core/access.ts PEOPLE), with @milagros-admin.test emails.
+ * Every demo password is "demo". Mock auth only.
+ */
+export interface DemoCitizen {
+  resident_no: string;
+  first_name: string;
+  last_name: string;
+  email: string;
+  mobile: string;
+  barangay: string;
+  purok: string;
+  address: string;
+  birthdate: string;
+  sex: Sex;
+  civil_status: string;
+  occupation: string;
+  profile_completeness: number;
+  status: string;
+  scenario: string;
+}
+
+export const DEMO_CITIZENS: DemoCitizen[] = [
+  {
+    resident_no: 'MM-RES-2024-9001', first_name: 'Nicanor', last_name: 'Sarmiento', email: 'nicanor.sarmiento@example.com',
+    mobile: '09180009001', barangay: 'Jamorawon', purok: 'Purok 2', address: 'Purok 2, Barangay Jamorawon, Milagros, Masbate',
+    birthdate: '1990-06-08', sex: 'Male', civil_status: 'Married', occupation: 'Fisherman', profile_completeness: 78,
+    status: 'Pending Review', scenario: 'Registered, verification pending (Unverified tier: Sakuna yes, Dokyu/Tulong no)',
+  },
+  {
+    resident_no: 'MM-RES-2024-9002', first_name: 'Perlita', last_name: 'Quiambao', email: 'perlita.quiambao@example.com',
+    mobile: '09190009002', barangay: 'Matanglad', purok: 'Purok 2', address: 'Purok 2, Barangay Matanglad, Milagros, Masbate',
+    birthdate: '2001-02-04', sex: 'Female', civil_status: 'Single', occupation: 'Student', profile_completeness: 90,
+    status: 'Approved', scenario: 'Fully verified resident (Verified tier: Dokyu and Tulong)',
+  },
+  {
+    resident_no: 'MM-RES-2024-9002-DUP', first_name: 'Perlita', last_name: 'Quiambao', email: 'perlita.quiambao.dup@example.com',
+    mobile: '09190009012', barangay: 'Matanglad', purok: 'Purok 2', address: 'Purok 2, Barangay Matanglad, Milagros, Masbate',
+    birthdate: '2001-02-04', sex: 'Female', civil_status: 'Single', occupation: 'Student', profile_completeness: 35,
+    status: 'Pending Review', scenario: 'Duplicate registration of Perlita (One Person, One Account; resolved in Sprint 11)',
+  },
+];
+
+export const staffEmail = (personId: string) => `${personId}@milagros-admin.test`;
+
+/** Idempotent: skips any demo identity that already exists. */
+export async function seedDemoUsers(store: DataStore, auth: AuthProvider) {
+  if (auth.kind !== 'mock') return { citizens: 0, staff: 0, skipped: 'auth provider is not mock' };
+  let citizens = 0;
+  let staff = 0;
+  for (const c of DEMO_CITIZENS) {
+    if (await auth.findIdentity(c.email)) continue;
+    await store.run(async (tx) => {
+      const displayName = `${c.first_name} ${c.last_name}`;
+      const identity = await auth.createIdentity({ email: c.email, phone: c.mobile, password: DEMO_PASSWORD, displayName });
+      const user = await tx.repo(C.users).insert({
+        auth_uid: identity.uid, kind: 'citizen', email: c.email, mobile: c.mobile, display_name: displayName,
+        person_id: null, disabled_at: null, token_version: 0, demo: true,
+      });
+      const account: Omit<ResidentAccountRow, 'id' | 'version' | 'created_at' | 'updated_at'> = {
+        user_id: user.id, resident_no: c.resident_no, first_name: c.first_name, middle_name: null, last_name: c.last_name, suffix: null,
+        birthdate: c.birthdate, sex: c.sex, email: c.email, mobile: c.mobile, barangay: c.barangay, purok: c.purok, address: c.address,
+        civil_status: c.civil_status, occupation: c.occupation, status: c.status, profile_completeness: c.profile_completeness,
+        blocked: false, terms_accepted_at: null, demo_scenario: c.scenario,
+      };
+      await tx.repo(C.residentAccounts).insert(account);
+    });
+    citizens++;
+  }
+  for (const p of PEOPLE) {
+    const email = staffEmail(p.id);
+    if (await auth.findIdentity(email)) continue;
+    await store.run(async (tx) => {
+      const identity = await auth.createIdentity({ email, phone: null, password: DEMO_PASSWORD, displayName: p.name });
+      await tx.repo(C.users).insert({
+        auth_uid: identity.uid, kind: 'staff', email, mobile: null, display_name: p.name,
+        person_id: p.id, disabled_at: null, token_version: 0, demo: true,
+      });
+    });
+    staff++;
+  }
+  return { citizens, staff };
+}

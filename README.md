@@ -28,6 +28,27 @@ single-writer lock). Both pass the contract suite in `test/contract/repository.c
 adapter must also pass. Rows carry `version` for optimistic concurrency; `store.run(fn)` is all-or-nothing.
 Reference numbers (`DR-/AR-/IR-/PAY-/MM-RES-YYYY-####`) come from gapless per-year counters in Manila time.
 
+## Mock auth (Sprint 3)
+
+`AuthProvider` port → `MockAuthProvider` (HS256 tokens with expiry; refused when `NODE_ENV=production`).
+Demo accounts load on boot in development (`SEED_DEMO_ON_BOOT`), all synthetic, password `demo`:
+
+| Who | Sign in with | State |
+|---|---|---|
+| Perlita Quiambao (MM-RES-2024-9002) | `perlita.quiambao@example.com` or `0919 000 9002` | Approved → Verified (Dokyu, Tulong) |
+| Nicanor Sarmiento (MM-RES-2024-9001) | `nicanor.sarmiento@example.com` | Pending Review → Unverified (Sakuna only) |
+| Perlita duplicate (MM-RES-2024-9002-DUP) | `perlita.quiambao.dup@example.com` | Pending Review (duplicate scenario) |
+| Portal sample staff | `sa@`, `mswdo2@`, `tawad1@`, `editor1@`, `viewer@milagros-admin.test` | grants arrive with `/staff/me` in Sprint 4 |
+
+```sh
+curl -s -X POST localhost:3000/api/v1/dev/auth/sign-in -H 'content-type: application/json' \
+  -d '{"identifier":"perlita.quiambao@example.com","password":"demo"}'      # → { token, … }
+curl -s localhost:3000/api/v1/auth/me -H "authorization: Bearer $TOKEN"    # status, access_level, capabilities
+```
+
+`/api/v1/dev/*` exists only with `AUTH_PROVIDER=mock` outside production. `POST /api/v1/citizen/register` creates an
+Unverified account with a server-assigned `MM-RES-YYYY-####` number.
+
 ## Roadmap: 28 core sprints (local, no infrastructure)
 
 Each sprint ships its routes in OpenAPI, with tests, runnable via `npm run dev`.
