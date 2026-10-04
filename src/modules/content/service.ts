@@ -9,7 +9,7 @@ import { assertCan, assertSub, requireStaff } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { manilaDate } from '../catalog/service.ts';
 import { attachFile } from '../files/service.ts';
-import { signFileUrl } from '../files/signing.ts';
+import { publicFilePath } from '../appcontent/service.ts';
 import { fullName } from '../identity/service.ts';
 import { resolveBarangayRef } from '../reference/barangay-ref.ts';
 
@@ -43,9 +43,9 @@ function viewer(req: FastifyRequest): string | null {
   const u = req.auth?.user;
   return u && u.kind === 'citizen' ? u.id : null;
 }
-function mediaUrl(req: FastifyRequest, fileId: string): string {
-  const exp = Math.floor(req.server.deps.clock.now().getTime() / 1000) + req.server.config.FILES_URL_TTL_S;
-  return `/api/v1/files/${fileId}/raw?exp=${exp}&sig=${signFileUrl(req.server.deps.secrets.filesUrl, fileId, exp)}`;
+/** Stable token-free path (GET /public-files/:id serves it while the post or event is published). */
+function mediaUrl(_req: FastifyRequest, fileId: string): string {
+  return publicFilePath(fileId);
 }
 async function categoryKey(tx: RepositoryFactory, key: string | null | undefined): Promise<string | null | undefined> {
   if (key === undefined || key === null) return key;

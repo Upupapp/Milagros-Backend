@@ -66,6 +66,14 @@ const comment = ({ app }: Ctx) => app.deps.store.run(async (tx) => {
   return (await tx.repo(C.postComments).insert({ post_id: p.id, user_id: 'u', author_name: 'Someone', body: 'Spam', status: 'Visible', moderated_by: null, moderated_at: null, moderation_reason: null })).id;
 });
 
+/** App content fixtures (S23): a fresh row per case. */
+let acN = 0;
+const acRow = ({ app }: Ctx, kind: 'banner' | 'poster' | 'text', status: 'Draft' | 'Live', draft: boolean) => app.deps.store.run(async (tx) => {
+  acN += 1;
+  const live = status === 'Live' ? { alt: 'Audit', text: 'Audit', where: `audit_${acN}`, lang: 'English', tab: `audit-${acN}`, title: 'Audit' } : null;
+  return (await tx.repo(C.appContent).insert({ kind, key: kind === 'text' ? `audit_${acN}:English` : `audit-${acN}`, live, draft: draft ? { ...(live ?? {}), alt: 'Audit draft', where: `audit_${acN}`, lang: 'English', text: 'Draft', tab: `audit-${acN}`, title: 'Draft' } : null, status, sort: 99, edited_by: null, edited_at: null, published_by: null, published_at: null })).id;
+});
+
 const CASES: Record<string, Case> = {
   'POST /staff/users': async () => ({ method: 'POST', url: '/staff/users', payload: { name: 'Audit admin', email: 'audit@milagros-admin.test' } }),
   'PATCH /staff/users/{id}': async () => ({ method: 'PATCH', url: '/staff/users/tawad1', payload: { role_title: 'Secretary' } }),
@@ -195,6 +203,27 @@ const CASES: Record<string, Case> = {
   'DELETE /staff/events/{id}': async (c) => ({ method: 'DELETE', url: `/staff/events/${await calEvent(c)}` }),
   'POST /staff/categories': async () => ({ method: 'POST', url: '/staff/categories', payload: { name: 'Audit category' } }),
   'PATCH /staff/categories/{id}': async () => ({ method: 'PATCH', url: '/staff/categories/faith', payload: { sort: 9 } }),
+  'POST /staff/banners': async () => ({ method: 'POST', url: '/staff/banners', payload: { alt: 'Audit banner' } }),
+  'PATCH /staff/banners/{id}': async (c) => ({ method: 'PATCH', url: `/staff/banners/${await acRow(c, 'banner', 'Live', false)}`, payload: {} }),
+  'DELETE /staff/banners/{id}': async (c) => ({ method: 'DELETE', url: `/staff/banners/${await acRow(c, 'banner', 'Live', false)}` }),
+  'POST /staff/banners/{id}/hide': async (c) => ({ method: 'POST', url: `/staff/banners/${await acRow(c, 'banner', 'Live', false)}/hide` }),
+  'POST /staff/banners/{id}/publish': async (c) => ({ method: 'POST', url: `/staff/banners/${await acRow(c, 'banner', 'Draft', true)}/publish` }),
+  'POST /staff/banners/{id}/discard': async (c) => ({ method: 'POST', url: `/staff/banners/${await acRow(c, 'banner', 'Live', true)}/discard` }),
+  'POST /staff/posters': async () => ({ method: 'POST', url: '/staff/posters', payload: { tab: 'services', title: 'Audit poster' } }),
+  'PATCH /staff/posters/{id}': async (c) => ({ method: 'PATCH', url: `/staff/posters/${await acRow(c, 'poster', 'Live', false)}`, payload: {} }),
+  'DELETE /staff/posters/{id}': async (c) => ({ method: 'DELETE', url: `/staff/posters/${await acRow(c, 'poster', 'Live', false)}` }),
+  'POST /staff/posters/{id}/hide': async (c) => ({ method: 'POST', url: `/staff/posters/${await acRow(c, 'poster', 'Live', false)}/hide` }),
+  'POST /staff/posters/{id}/publish': async (c) => ({ method: 'POST', url: `/staff/posters/${await acRow(c, 'poster', 'Draft', true)}/publish` }),
+  'POST /staff/posters/{id}/discard': async (c) => ({ method: 'POST', url: `/staff/posters/${await acRow(c, 'poster', 'Live', true)}/discard` }),
+  'POST /staff/app-texts': async () => ({ method: 'POST', url: '/staff/app-texts', payload: { where: 'audit_text', lang: 'English', text: 'Audit' } }),
+  'PATCH /staff/app-texts/{id}': async (c) => ({ method: 'PATCH', url: `/staff/app-texts/${await acRow(c, 'text', 'Live', false)}`, payload: {} }),
+  'DELETE /staff/app-texts/{id}': async (c) => ({ method: 'DELETE', url: `/staff/app-texts/${await acRow(c, 'text', 'Live', false)}` }),
+  'POST /staff/app-texts/{id}/hide': async (c) => ({ method: 'POST', url: `/staff/app-texts/${await acRow(c, 'text', 'Live', false)}/hide` }),
+  'POST /staff/app-texts/{id}/publish': async (c) => ({ method: 'POST', url: `/staff/app-texts/${await acRow(c, 'text', 'Draft', true)}/publish` }),
+  'POST /staff/app-texts/{id}/discard': async (c) => ({ method: 'POST', url: `/staff/app-texts/${await acRow(c, 'text', 'Live', true)}/discard` }),
+  'PATCH /staff/welcome-screens/{id}': async () => ({ method: 'PATCH', url: '/staff/welcome-screens/3', payload: { line_b: 'Together, we rise!' } }),
+  'POST /staff/welcome-screens/{id}/publish': async (c) => { await c.app.inject({ method: 'PATCH', url: '/api/v1/staff/welcome-screens/1', headers: c.sa, payload: { line_b: 'One Milagros!' } }); return { method: 'POST', url: '/staff/welcome-screens/1/publish' }; },
+  'POST /staff/welcome-screens/{id}/discard': async (c) => { await c.app.inject({ method: 'PATCH', url: '/api/v1/staff/welcome-screens/2', headers: c.sa, payload: { line_b: 'Draft' } }); return { method: 'POST', url: '/staff/welcome-screens/2/discard' }; },
 };
 export { CASES as AUDIT_CASES };
 

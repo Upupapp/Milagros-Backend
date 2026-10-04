@@ -62,7 +62,7 @@ export const contentRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get('/posts', {
     schema: {
       tags, operationId: 'listPosts', summary: 'Balita feed (published, newest first, cursor-paginated)', security: optional,
-      description: 'Items use the app\'s `Announcement` keys. `media.path` is a short-lived signed URL (no token needed). `barangay` keeps municipal posts plus that barangay\'s. `saved=true` needs a token.',
+      description: 'Items use the app\'s `Announcement` keys. `media.path` is a stable token-free path (GET /public-files/:id). `barangay` keeps municipal posts plus that barangay\'s. `saved=true` needs a token.',
       querystring: z.object({ ...PageQ, kind: z.enum([...POST_KINDS, 'Lahat']).optional(), category: z.string().optional(), barangay: z.string().optional(), saved: Bool.optional() }),
       response: { 200: z.object({ items: z.array(Post), next_cursor: z.string().nullable() }), ...errorResponses(400, 401) },
     },

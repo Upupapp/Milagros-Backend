@@ -81,6 +81,7 @@ export async function registerOpenApi(app: FastifyInstance): Promise<void> {
         { name: 'payments', description: 'Payments (S17): online checkout via the mock gateway, signed webhooks, receipts, counter payments, refunds, reconciliation' },
         { name: 'sakuna', description: 'Sakuna (S21): incident reports (IR refs), hotlines, evacuation centres, advisories' },
         { name: 'balita', description: 'Balita and Events (S22): posts, categories, events, likes, comments (moderation), saves, views, interests' },
+        { name: 'app-content', description: 'App content CMS (S23): home banners, tab posters, welcome screens, app texts; Edit vs Publish; GET /app-content with ETag' },
         { name: 'files', description: 'Uploads (local disk now), signed short-lived URLs' },
         { name: 'dev', description: 'Local-only helpers (mock auth). Absent outside AUTH_PROVIDER=mock / production.' },
       ],

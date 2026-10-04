@@ -721,6 +721,28 @@ export const ContentCollections = {
   eventInterests: defineCollection<EventInterestRow>('event_interests', [['event_id', 'user_id']]),
 } as const;
 
+export type AppContentKind = 'banner' | 'poster' | 'welcome' | 'text';
+/**
+ * One editable piece of the app's chrome (S23). `live` is what residents get from GET /app-content; `draft` holds
+ * unpublished edits (Edit), which Publish copies to `live`.
+ */
+export interface AppContentRow extends Row {
+  kind: AppContentKind;
+  /** banner: "1".."n"; poster: tab key; welcome: "1".."3"; text: "<where>:<lang>". */
+  key: string;
+  live: Record<string, unknown> | null;
+  draft: Record<string, unknown> | null;
+  status: 'Draft' | 'Live' | 'Hidden';
+  sort: number;
+  edited_by: string | null;
+  edited_at: string | null;
+  published_by: string | null;
+  published_at: string | null;
+}
+export const AppContentCollections = {
+  appContent: defineCollection<AppContentRow>('app_content', [['kind', 'key']]),
+} as const;
+
 export const TulongCollections = {
   programWindows: defineCollection<ProgramWindowRow>('program_windows', [['service_key']]),
   tulongPayouts: defineCollection<TulongPayoutRow>('tulong_payouts', [['request_id']]),
@@ -938,6 +960,7 @@ export const C = {
   ...IdCollections,
   ...SakunaCollections,
   ...ContentCollections,
+  ...AppContentCollections,
   ...VerificationCollections,
   ...CatalogCollections,
   ...RequestCollections,

@@ -1,0 +1,207 @@
+import { createHash } from 'node:crypto';
+import type { FastifyRequest } from 'fastify';
+import { C, type AppContentKind, type AppContentRow, type FilePurpose } from '../../data/collections.ts';
+import { AppError } from '../../lib/errors.ts';
+import type { DataStore, NewRow, RepositoryFactory } from '../../ports/repository.ts';
+import { assertCan, assertSub, requireStaff } from '../access/service.ts';
+import { appendAudit } from '../audit/audit.ts';
+import { attachFile } from '../files/service.ts';
+
+export const TAB = 'app-content';
+export interface KindSpec { sub: string; label: string; purpose: FilePurpose; fixed: boolean; keyOf: (data: Record<string, unknown>, existing: number) => string }
+export const KINDS: Record<AppContentKind, KindSpec> = {
+  banner: { sub: 'Home banners', label: 'Home banner', purpose: 'banner', fixed: false, keyOf: (_d, n) => String(n + 1) },
+  poster: { sub: 'Tab pop-up posters', label: 'Tab poster', purpose: 'poster', fixed: false, keyOf: (d) => String(d['tab']) },
+  welcome: { sub: 'Welcome screens', label: 'Welcome screen', purpose: 'banner', fixed: true, keyOf: (d) => String(d['n']) },
+  text: { sub: 'App text & labels', label: 'App text', purpose: 'banner', fixed: false, keyOf: (d) => `${String(d['where'])}:${String(d['lang'])}` },
+};
+/** Tabs that may carry a pop-up poster. Emergency/Sakuna never has one, so nothing covers the 911 line. */
+export const POSTER_TABS = ['home', 'services', 'balita', 'events', 'dokyu', 'tulong', 'profile'] as const;
+export const LANGS = ['English', 'Filipino', 'Masbateño'] as const;
+
+/** Stable, token-free URL for a published picture (served by GET /public-files/:id). */
+export const publicFilePath = (id: string) => `/api/v1/public-files/${id}`;
+
+function publicItem(r: AppContentRow) {
+  const live = r.live!;
+  const photo = typeof live['photo_file_id'] === 'string' ? (live['photo_file_id'] as string) : null;
+  const { photo_file_id: _p, ...rest } = live;
+  return { id: r.id, key: r.key, ...rest, photo_url: photo ? publicFilePath(photo) : null };
+}
+
+/** Builds the published bundle the app caches. The ETag is a hash of the bundle, so it only changes on Publish. */
+export async function bundle(store: DataStore) {
+  const rows = (await store.repo(C.appContent).all()).filter((r) => r.status === 'Live' && r.live).sort((a, b) => a.sort - b.sort || a.key.localeCompare(b.key));
+  const of = (k: AppContentKind) => rows.filter((r) => r.kind === k).map(publicItem);
+  const texts: Record<string, Record<string, string>> = {};
+  for (const r of rows.filter((x) => x.kind === 'text')) {
+    const where = String(r.live!['where']);
+    (texts[where] ??= {})[String(r.live!['lang'])] = String(r.live!['text']);
+  }
+  const published_at = rows.reduce<string | null>((m, r) => (r.published_at && (!m || r.published_at > m) ? r.published_at : m), null);
+  const body = { banners: of('banner'), posters: of('poster'), welcome_screens: of('welcome'), texts, published_at };
+  const etag = `"${createHash('sha1').update(JSON.stringify(body)).digest('base64url').slice(0, 27)}"`;
+  return { body: { version: etag.slice(1, 13), ...body }, etag };
+}
+
+// ---------------------------------------------------------------- staff
+const staffDto = (r: AppContentRow) => ({
+  id: r.id, kind: r.kind, key: r.key, live: r.live, draft: r.draft, status: r.status, sort: r.sort, has_unpublished: r.draft !== null,
+  edited_by: r.edited_by, edited_at: r.edited_at, published_by: r.published_by, published_at: r.published_at, version: r.version,
+});
+async function staffFor(req: FastifyRequest, kind: AppContentKind, action: 'View' | 'Edit' | 'Publish') {
+  const ctx = await requireStaff(req);
+  assertSub(ctx.person, TAB, KINDS[kind].sub);
+  if (action !== 'View') assertCan(ctx.person, TAB, KINDS[kind].sub, action);
+  return ctx;
+}
+async function rowOf(tx: RepositoryFactory, kind: AppContentKind, id: string) {
+  const repo = tx.repo(C.appContent);
+  const r = (await repo.get(id)) ?? (await repo.findOne({ kind, key: id }));
+  if (!r || r.kind !== kind) throw new AppError(404, 'NOT_FOUND', `No ${KINDS[kind].label.toLowerCase()} "${id}"`);
+  return r;
+}
+
+export async function listContent(req: FastifyRequest, kind: AppContentKind) {
+  await staffFor(req, kind, 'View');
+  const rows = await req.server.deps.store.repo(C.appContent).all({ kind });
+  return { items: rows.sort((a, b) => a.sort - b.sort || a.key.localeCompare(b.key)).map(staffDto) };
+}
+
+async function attachPhoto(tx: RepositoryFactory, kind: AppContentKind, rowId: string, data: Record<string, unknown>) {
+  const f = data['photo_file_id'];
+  if (typeof f === 'string') await attachFile(tx, f, { entity: 'app_content', entity_id: rowId }, { purposes: [KINDS[kind].purpose, 'banner', 'poster'], field: 'photo_file_id' });
+}
+
+/** New item: saved as a draft only (Edit); residents see nothing until Publish. */
+export async function createContent(req: FastifyRequest, kind: AppContentKind, data: Record<string, unknown>) {
+  const ctx = await staffFor(req, kind, 'Edit');
+  if (KINDS[kind].fixed) throw new AppError(409, 'FIXED_SET', `${KINDS[kind].label}s are a fixed set; edit them instead`);
+  const { store, clock } = req.server.deps;
+  return store.run(async (tx) => {
+    const existing = await tx.repo(C.appContent).all({ kind });
+    const key = KINDS[kind].keyOf(data, existing.reduce((m, r) => Math.max(m, Number(r.key) || 0), 0));
+    if (existing.some((r) => r.key === key)) throw new AppError(409, 'DUPLICATE', `A ${KINDS[kind].label.toLowerCase()} for "${key}" exists; edit it instead`);
+    const row = await tx.repo(C.appContent).insert({
+      kind, key, live: null, draft: data, status: 'Draft', sort: typeof data['sort'] === 'number' ? (data['sort'] as number) : existing.length, edited_by: ctx.actor.name,
+      edited_at: clock.now().toISOString(), published_by: null, published_at: null,
+    });
+    await attachPhoto(tx, kind, row.id, data);
+    await appendAudit(tx, req, { action: `app_content.${kind}.create`, entity: 'app_content', entity_id: row.id, before: null, after: { key, draft: data } });
+    return staffDto(row);
+  });
+}
+
+/** Edit: changes go to the draft (merged over the current draft or live copy). */
+export async function editContent(req: FastifyRequest, kind: AppContentKind, id: string, patch: Record<string, unknown>) {
+  const ctx = await staffFor(req, kind, 'Edit');
+  const { store, clock } = req.server.deps;
+  return store.run(async (tx) => {
+    const r = await rowOf(tx, kind, id);
+    const base = r.draft ?? r.live ?? {};
+    const draft = { ...base, ...Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)) };
+    if (KINDS[kind].keyOf(draft, 0) !== r.key && kind !== 'banner') throw new AppError(400, 'VALIDATION_FAILED', 'The key fields (tab, screen number, where/language) cannot change; create a new item', { field: kind === 'poster' ? 'tab' : 'key' });
+    await attachPhoto(tx, kind, r.id, patch);
+    const saved = await tx.repo(C.appContent).update(r.id, { draft, edited_by: ctx.actor.name, edited_at: clock.now().toISOString() }, r.version);
+    await appendAudit(tx, req, { action: `app_content.${kind}.edit`, entity: 'app_content', entity_id: r.id, before: { draft: r.draft }, after: { draft } });
+    return staffDto(saved);
+  });
+}
+
+export async function discardDraft(req: FastifyRequest, kind: AppContentKind, id: string) {
+  await staffFor(req, kind, 'Edit');
+  return req.server.deps.store.run(async (tx) => {
+    const r = await rowOf(tx, kind, id);
+    if (!r.draft) throw new AppError(409, 'NO_DRAFT', 'There are no unpublished changes');
+    if (!r.live) throw new AppError(409, 'NEVER_PUBLISHED', 'This item was never published; delete it instead');
+    const saved = await tx.repo(C.appContent).update(r.id, { draft: null }, r.version);
+    await appendAudit(tx, req, { action: `app_content.${kind}.discard`, entity: 'app_content', entity_id: r.id, before: { draft: r.draft }, after: { draft: null } });
+    return staffDto(saved);
+  });
+}
+
+/** Publish: the draft becomes live (or, with no draft, a hidden item is shown again). */
+export async function publishContent(req: FastifyRequest, kind: AppContentKind, id: string) {
+  const ctx = await staffFor(req, kind, 'Publish');
+  const { store, clock, events } = req.server.deps;
+  return store.run(async (tx) => {
+    const r = await rowOf(tx, kind, id);
+    if (!r.draft && r.status === 'Live') throw new AppError(409, 'NOTHING_TO_PUBLISH', 'There are no unpublished changes');
+    const live = r.draft ?? r.live;
+    if (!live) throw new AppError(409, 'NOTHING_TO_PUBLISH', 'There is nothing to publish');
+    const at = clock.now().toISOString();
+    const saved = await tx.repo(C.appContent).update(r.id, { live, draft: null, status: 'Live', published_by: ctx.actor.name, published_at: at }, r.version);
+    await appendAudit(tx, req, { action: `app_content.${kind}.publish`, entity: 'app_content', entity_id: r.id, before: { live: r.live, status: r.status }, after: { live, status: 'Live' } });
+    await events.emit(tx, { type: 'app_content.published', entity: 'app_content', entity_id: r.id, payload: { kind, key: r.key } }, { actor_user_id: ctx.user.id, request_id: req.id });
+    return staffDto(saved);
+  });
+}
+
+/** Hide takes a live item off the app at once (Publish). Show it again with publish. */
+export async function hideContent(req: FastifyRequest, kind: AppContentKind, id: string) {
+  await staffFor(req, kind, 'Publish');
+  return req.server.deps.store.run(async (tx) => {
+    const r = await rowOf(tx, kind, id);
+    if (KINDS[kind].fixed) throw new AppError(409, 'FIXED_SET', 'Welcome screens are always shown; edit them instead');
+    if (r.status !== 'Live') throw new AppError(409, 'NOT_LIVE', 'Only a live item can be hidden');
+    const saved = await tx.repo(C.appContent).update(r.id, { status: 'Hidden' }, r.version);
+    await appendAudit(tx, req, { action: `app_content.${kind}.hide`, entity: 'app_content', entity_id: r.id, before: { status: r.status }, after: { status: 'Hidden' } });
+    return staffDto(saved);
+  });
+}
+
+export async function deleteContent(req: FastifyRequest, kind: AppContentKind, id: string) {
+  await staffFor(req, kind, 'Publish');
+  return req.server.deps.store.run(async (tx) => {
+    const r = await rowOf(tx, kind, id);
+    if (KINDS[kind].fixed) throw new AppError(409, 'FIXED_SET', 'Welcome screens cannot be deleted');
+    await tx.repo(C.appContent).delete(r.id);
+    await appendAudit(tx, req, { action: `app_content.${kind}.delete`, entity: 'app_content', entity_id: r.id, before: staffDto(r), after: null });
+    return { deleted: true as const };
+  });
+}
+
+/** True when a public-purpose file is part of something residents can already see. */
+export async function isPubliclyVisible(tx: RepositoryFactory, file: { id: string; attached_to: { entity: string; entity_id: string } | null }): Promise<boolean> {
+  const a = file.attached_to;
+  if (!a) return false;
+  if (a.entity === 'app_content') {
+    const r = await tx.repo(C.appContent).get(a.entity_id);
+    return !!r && r.status === 'Live' && r.live?.['photo_file_id'] === file.id;
+  }
+  if (a.entity === 'post') return (await tx.repo(C.posts).get(a.entity_id))?.status === 'Published';
+  if (a.entity === 'event') return (await tx.repo(C.calendarEvents).get(a.entity_id))?.status === 'Published';
+  return false;
+}
+
+// ---------------------------------------------------------------- seed (portal App content pages + app milagros_promotion.dart)
+const seedRow = (kind: AppContentKind, key: string, sort: number, live: Record<string, unknown>): NewRow<AppContentRow> => ({
+  kind, key, live, draft: null, status: 'Live', sort, edited_by: 'Seed', edited_at: null, published_by: 'Seed', published_at: '2026-10-03T00:00:00.000Z',
+});
+export const APP_CONTENT_SEED: NewRow<AppContentRow>[] = [
+  seedRow('banner', '1', 0, { alt: 'The MILAGROS letters landmark', caption: 'The MILAGROS letters landmark', photo_file_id: null, link: null }),
+  seedRow('banner', '2', 1, { alt: 'Hamos sa Milagros, with the Mayor and the Government Center', caption: 'Hamos sa Milagros! with the Mayor', photo_file_id: null, link: null }),
+  seedRow('banner', '3', 2, { alt: 'Aerial view of Park Naton and the Municipal Government Center', caption: 'Park Naton and the Municipal Government Center', photo_file_id: null, link: null }),
+  seedRow('poster', 'home', 0, { tab: 'home', caption: 'PARK NATON · MUNICIPAL GOVERNMENT CENTER', title: 'Tuloy po kayo, ka-Milagros!', subtitle: '', chips: [], tagline: '', audience: 'everyone', photo_file_id: null }),
+  seedRow('poster', 'balita', 1, { tab: 'balita', caption: 'MUNICIPAL GOVERNMENT CENTER · BACOLOD', title: 'Balita: Kuwento ng bayan', subtitle: 'Mga anunsiyo, paalala at kuwento ng ating komunidad, maagang alam.', chips: ['Anunsiyo', 'Paalala', 'Kaganapan', 'Programa'], tagline: 'Tamang balita, maagang alam.', audience: 'everyone', photo_file_id: null }),
+  seedRow('poster', 'events', 2, { tab: 'events', caption: 'PAGDANGAN FESTIVAL · MILAGROS BOULEVARD', title: 'Events: Kulay. Saya. Sama-sama!', subtitle: 'Mula Pagdangan Festival hanggang sa mga pagtitipon ng komunidad. Hamos sa Milagros!', chips: ['Pista', 'Kultura', 'Komunidad', 'Kalendaryo'], tagline: 'May okasyon? Nandito ang updates.', audience: 'everyone', photo_file_id: null }),
+  seedRow('poster', 'dokyu', 3, { tab: 'dokyu', caption: 'MUNICIPAL GOVERNMENT CENTER', title: 'Dokyu: Dokumento, mas madali', subtitle: 'Mag-request ng dokumento nang hindi na pumipila nang paulit-ulit.', chips: ['Clearance', 'Certificates', 'Permits', 'Iba pa'], tagline: 'Request online. Sundan ang status.', audience: 'verified', photo_file_id: null }),
+  seedRow('poster', 'tulong', 4, { tab: 'tulong', caption: 'BRGY. MAGSALANGI COAST', title: 'Tulong: May kasama ka', subtitle: 'Ayuda, kalusugan at serbisyong panlipunan ng Munisipalidad. Alamin ang kailangan.', chips: ['Ayuda', 'Kalusugan', 'Social', 'Gabay'], tagline: 'Kapag kailangan ng tulong, nandito kami.', audience: 'verified', photo_file_id: null }),
+  seedRow('welcome', '1', 0, { n: 1, line_a: 'One Town. One Heart.', line_b: 'One Milagros.', photo_file_id: null }),
+  seedRow('welcome', '2', 1, { n: 2, line_a: 'Serbisyo sa isang tap.', line_b: 'Pwede na sa Milagros.', photo_file_id: null }),
+  seedRow('welcome', '3', 2, { n: 3, line_a: 'Urupod kita mabangon.', line_b: 'Together, we rise.', photo_file_id: null }),
+  seedRow('text', 'app_name:English', 0, { where: 'app_name', lang: 'English', text: 'Milagros' }),
+  seedRow('text', 'welcome_2_line_b:Filipino', 1, { where: 'welcome_2_line_b', lang: 'Filipino', text: 'Pwede na sa Milagros.' }),
+  seedRow('text', 'home_banner_2:Masbateño', 2, { where: 'home_banner_2', lang: 'Masbateño', text: 'Hamos sa Milagros!' }),
+  seedRow('text', 'bottom_bar:English', 3, { where: 'bottom_bar', lang: 'English', text: 'Home, Services, Balita, Events, Profile' }),
+  seedRow('text', 'emergency_strip:English', 4, { where: 'emergency_strip', lang: 'English', text: 'In a life-threatening emergency, call 911 or MDRRMO directly' }),
+  seedRow('text', 'brand_line:Filipino', 5, { where: 'brand_line', lang: 'Filipino', text: 'Munisipalidad ng Milagros, Masbate' }),
+];
+/** Seeds only an empty collection, so staff edits survive restarts. */
+export async function seedAppContent(store: DataStore) {
+  return store.run(async (tx) => {
+    if ((await tx.repo(C.appContent).count()) > 0) return { inserted: 0 };
+    for (const r of APP_CONTENT_SEED) await tx.repo(C.appContent).insert(structuredClone(r));
+    return { inserted: APP_CONTENT_SEED.length };
+  });
+}

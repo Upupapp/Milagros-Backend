@@ -68,7 +68,7 @@ describe('balita and events (Sprint 22)', () => {
     assert.equal((await call('PATCH', `/staff/posts/${postId}`, writer, { title: 'Changed title' })).statusCode, 403);
     assert.equal((await call('PATCH', `/staff/posts/${postId}`, editor, { title: 'Road works on the national road (updated)' })).statusCode, 200);
     const pubPost = (await call('GET', `/posts/${postId}`)).json();
-    assert.match(pubPost.media.path, /^\/api\/v1\/files\/.+\/raw\?exp=\d+&sig=/);
+    assert.match(pubPost.media.path, /^\/api\/v1\/public-files\/.+$/);
     const raw = await app.inject({ method: 'GET', url: pubPost.media.path });
     assert.equal(raw.statusCode, 200);
     assert.equal((await call('GET', '/posts?limit=1')).json().items[0].id, postId);
