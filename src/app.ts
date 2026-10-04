@@ -29,6 +29,7 @@ import { directoryRoutes } from './modules/directory/routes.ts';
 import { notificationRoutes } from './modules/notifications/routes.ts';
 import { supportRoutes } from './modules/support/routes.ts';
 import { reportRoutes } from './modules/reports/routes.ts';
+import { registerSecurity } from './plugins/security.ts';
 import { seedFaq } from './modules/support/service.ts';
 import { seedTemplates } from './modules/notifications/service.ts';
 import { seedDirectory } from './modules/directory/service.ts';
@@ -122,6 +123,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
   await registerOpenApi(app);
   await app.register(multipart, { limits: { fileSize: MAX_UPLOAD_BYTES, files: 1, fields: 5, parts: 6, fieldSize: 1024 } });
   registerAuth(app);
+  registerSecurity(app, config, deps.clock);
   registerAuditInvariant(app, API_PREFIX);
 
   await app.register(

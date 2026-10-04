@@ -91,7 +91,7 @@ export const directoryRoutes: FastifyPluginAsyncZod = async (app) => {
       response: { 200: Branding, ...errorResponses(400, 401, 403, 409) },
     },
   }, async (req) => putBranding(req, req.body));
-  app.get('/staff/settings/retention', { schema: { tags: st, operationId: 'getRetention', summary: 'Retention periods per record type', security: bearer, response: { 200: z.object({ note: z.string(), items: z.array(Rule) }), ...errorResponses(401, 403) } } }, async (req) => getRetention(req));
+  app.get('/staff/settings/retention', { schema: { tags: st, operationId: 'getRetention', summary: 'Retention periods per record type', security: bearer, response: { 200: z.object({ note: z.string(), items: z.array(Rule), last_sweep: z.object({ at: z.string(), files_expired: z.number().int(), deleted: z.record(z.string(), z.number()), skipped: z.array(z.string()) }).nullable() }), ...errorResponses(401, 403) } } }, async (req) => getRetention(req));
   app.put('/staff/settings/retention/:record', {
     schema: {
       tags: st, operationId: 'putRetention', summary: 'Set a retention period (Edit; `basis` required)', security: bearer, params: z.object({ record: z.string().min(1) }),

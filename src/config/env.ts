@@ -69,6 +69,12 @@ export const ConfigSchema = z.object({
   AUTH_MOCK_OTP_CODE: z.string().regex(/^\d{6}$/).default('123456'),
   /** Days a release claim code stays valid after Mark to Release (decision 1); staff can reissue it. */
   CLAIM_CODE_DAYS: z.coerce.number().int().min(1).max(365).default(30),
+  /** Rate limits (Sprint 28): per client (user, else IP) per minute, by route class. Unset RATE_LIMIT: on, except NODE_ENV=test. */
+  RATE_LIMIT: z.enum(['on', 'off']).optional(),
+  RATE_LIMIT_AUTH_PER_MIN: z.coerce.number().int().min(1).max(10000).default(10),
+  RATE_LIMIT_UPLOAD_PER_MIN: z.coerce.number().int().min(1).max(10000).default(30),
+  RATE_LIMIT_WRITE_PER_MIN: z.coerce.number().int().min(1).max(100000).default(120),
+  RATE_LIMIT_READ_PER_MIN: z.coerce.number().int().min(1).max(100000).default(600),
 }).superRefine((c, ctx) => {
   // Mock auth is not security: it must never run in production (plan §5 risk). There is no real provider yet.
   if (c.NODE_ENV === 'production' && c.AUTH_PROVIDER === 'mock') {

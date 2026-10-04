@@ -39,7 +39,14 @@ export function registerErrorHandling(app: FastifyInstance): void {
       const fe = err as FastifyError;
       if (typeof fe.statusCode === 'number' && fe.statusCode >= 400 && fe.statusCode < 500) {
         status = fe.statusCode;
-        body = { error: { code: fe.code ?? 'BAD_REQUEST', message: fe.message } };
+        const friendly: Record<string, [string, string]> = {
+          FST_ERR_CTP_BODY_TOO_LARGE: ['PAYLOAD_TOO_LARGE', 'The request body is too large'],
+          FST_ERR_CTP_INVALID_MEDIA_TYPE: ['UNSUPPORTED_MEDIA_TYPE', 'Send application/json (or multipart/form-data for uploads)'],
+          FST_ERR_CTP_INVALID_JSON_BODY: ['INVALID_JSON', 'The request body is not valid JSON'],
+          FST_ERR_CTP_EMPTY_JSON_BODY: ['INVALID_JSON', 'The JSON body is empty'],
+        };
+        const [code, message] = (fe.code && friendly[fe.code]) || [fe.code ?? 'BAD_REQUEST', fe.message];
+        body = { error: { code, message } };
       } else {
         req.log.error({ err }, 'unhandled error');
         body = { error: { code: 'INTERNAL', message: 'Internal server error' } };

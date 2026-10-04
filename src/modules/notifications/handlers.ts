@@ -11,6 +11,7 @@ import { notifyAdvisory } from '../sakuna/service.ts';
 import { fanOut, remindEvents, sendBroadcast } from './service.ts';
 import { buildExport, eraseResident } from '../support/service.ts';
 import { runExport } from '../reports/service.ts';
+import { retentionSweep } from '../retention/sweep.ts';
 
 /** Domain event → notification wiring, plus recurring jobs. Later sprints add their handlers here. */
 export function registerDomainHandlers(deps: Deps, config: Config): void {
@@ -246,4 +247,10 @@ export function registerDomainHandlers(deps: Deps, config: Config): void {
   jobs.register('export.csv', async (p) => {
     await runExport(deps, String(p['export_id']));
   });
+
+  // ---- Retention (Sprint 28): daily sweep under the Settings > Data retention rules
+  jobs.register('retention.sweep', async () => {
+    await retentionSweep(deps);
+  });
+  jobs.every('retention.sweep', 24 * 3600_000);
 }

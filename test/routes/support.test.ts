@@ -184,7 +184,9 @@ describe('support and privacy (Sprint 26)', () => {
     await drain();
     const r = (await app.deps.store.repo(C.privacyRequests).get(del.json().id))!;
     assert.equal(r.erasure!.profile_anonymised, true);
-    assert.equal(r.erasure!.erased['verification_documents'], 1);
+    // The daily retention sweep (Sprint 28) may already have removed it under the 1-day rule; either way none may remain.
+    assert.ok([0, 1].includes(r.erasure!.erased['verification_documents'] ?? 0));
+    assert.equal((await app.deps.store.repo(C.verificationSubmissions).all({ account_id: y.accountId })).length, 0);
     const acc = (await app.deps.store.repo(C.residentAccounts).get(y.accountId))!;
     assert.equal(acc.first_name, 'Deleted');
     assert.equal(acc.email, null);

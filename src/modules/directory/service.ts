@@ -201,7 +201,7 @@ export async function putBranding(req: FastifyRequest, patch: Partial<Omit<Brand
 export async function getRetention(req: FastifyRequest) {
   await staffFor(req, SET_TAB, 'Data retention', 'View');
   const rules = await retentionRules(req.server.deps.store);
-  return { note: 'These periods are a legal decision for the LGU (RA 10173, NPC and NAP schedules). Nothing is deleted until a period is set.', items: Object.keys(RETENTION_RECORDS).map((k) => rules[k] ?? blankRule(k)) };
+  return { note: 'These periods are a legal decision for the LGU (RA 10173, NPC and NAP schedules). Nothing is deleted until a period is set.', items: Object.keys(RETENTION_RECORDS).map((k) => rules[k] ?? blankRule(k)), last_sweep: await setting<{ at: string; files_expired: number; deleted: Record<string, number>; skipped: string[] } | null>(req.server.deps.store, 'retention_sweep', null) };
 }
 const blankRule = (k: string): RetentionRule => ({ record: k, label: RETENTION_RECORDS[k]!, keep_days: null, action: 'keep', basis: null, status: 'To be set', set_by: null, set_at: null });
 export async function putRetention(req: FastifyRequest, record: string, body: { keep_days: number | null; action: 'archive' | 'delete' | 'keep'; basis: string }) {
