@@ -24,6 +24,20 @@ async function walkIn({ app, sa }: Ctx, payload: Record<string, unknown> = WALK_
   return res.json().id as string;
 }
 
+/** A flagged pair between two demo accounts (inserted directly; each case gets its own pair). */
+let pairN = 0;
+async function pair({ app }: Ctx, settled: boolean): Promise<string> {
+  const a = await app.deps.store.repo(C.residentAccounts).findOne({ resident_no: 'MM-RES-2024-9001' });
+  const b = await app.deps.store.repo(C.residentAccounts).findOne({ resident_no: await residentFor(app) });
+  const [x, y] = pairN++ % 2 === 0 ? [a!, b!] : [b!, a!];
+  const row = await app.deps.store.run((tx) => tx.repo(C.duplicateCandidates).insert({
+    ref: `DUP-AUDIT-${pairN}`, a_account_id: x.id, b_account_id: y.id, barangay: y.barangay, barangay_id: y.barangay_id, match: { rule: 'name_birthdate', fields: ['name', 'birthdate'], score: 80 },
+    detected_by: 'scan', status: settled ? 'settled' : 'open', resolution: settled ? 'different' : null, citizen_response: null, citizen_responded_at: null, merged_request_ids: [],
+    decided_by_user_id: null, decided_by: null, decided_at: null, history: [],
+  }));
+  return row.id;
+}
+
 const CASES: Record<string, Case> = {
   'POST /staff/users': async () => ({ method: 'POST', url: '/staff/users', payload: { name: 'Audit admin', email: 'audit@milagros-admin.test' } }),
   'PATCH /staff/users/{id}': async () => ({ method: 'PATCH', url: '/staff/users/tawad1', payload: { role_title: 'Secretary' } }),
@@ -67,6 +81,8 @@ const CASES: Record<string, Case> = {
   'POST /staff/requests/{id}/fee': async (c) => ({ method: 'POST', url: `/staff/requests/${await walkIn(c, CEDULA)}/fee`, payload: { amount: 120 } }),
   'POST /staff/requests/{id}/payment': async (c) => ({ method: 'POST', url: `/staff/requests/${await walkIn(c, CERT)}/payment`, payload: { method: 'Onsite' } }),
   'POST /staff/requests/{id}/claim': async (c) => ({ method: 'POST', url: `/staff/requests/${await walkIn(c)}/claim`, payload: {} }),
+  'POST /staff/duplicates/{id}/resolve': async (c) => ({ method: 'POST', url: `/staff/duplicates/${await pair(c, false)}/resolve`, payload: { decision: 'different' } }),
+  'POST /staff/duplicates/{id}/reopen': async (c) => ({ method: 'POST', url: `/staff/duplicates/${await pair(c, true)}/reopen`, payload: { reason: 'Audit coverage reopen of a pair.' } }),
   'POST /staff/requests/{id}/claim-code': async (c) => {
     const id = await walkIn(c);
     const go = (url: string, payload: unknown) => c.app.inject({ method: 'POST', url: `/api/v1/staff/requests/${id}/${url}`, headers: c.sa, payload: payload as object });

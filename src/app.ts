@@ -17,6 +17,7 @@ import { identityRoutes } from './modules/identity/routes.ts';
 import { fileRoutes } from './modules/files/routes.ts';
 import { residentRoutes } from './modules/residents/routes.ts';
 import { householdRoutes } from './modules/residents/household-routes.ts';
+import { duplicateRoutes } from './modules/duplicates/routes.ts';
 import { verificationRoutes } from './modules/verification/routes.ts';
 import { catalogRoutes } from './modules/catalog/routes.ts';
 import { seedCatalog } from './modules/catalog/service.ts';
@@ -27,6 +28,7 @@ import { registerAuth } from './plugins/auth.ts';
 import { seedDemoUsers } from './seed/demo.ts';
 import { seedDemoRequests } from './seed/demo-requests.ts';
 import { seedDemoHouseholds } from './seed/demo-households.ts';
+import { scanAll } from './modules/duplicates/matcher.ts';
 import { registerDomainHandlers } from './modules/notifications/handlers.ts';
 import { registerErrorHandling } from './plugins/errors.ts';
 import { API_PREFIX, registerOpenApi } from './plugins/openapi.ts';
@@ -81,6 +83,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
   if (devEnabled && (config.SEED_DEMO_ON_BOOT ?? config.NODE_ENV === 'development')) {
     await seedDemoUsers(deps.store, deps.auth);
     await seedDemoHouseholds(deps.store);
+    await deps.store.run((tx) => scanAll(tx, deps.clock));
     if (config.SEED_DEMO_REQUESTS) await seedDemoRequests(deps.store, deps.clock);
   }
 
@@ -105,6 +108,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
       await api.register(fileRoutes);
       await api.register(residentRoutes);
       await api.register(householdRoutes);
+      await api.register(duplicateRoutes);
       await api.register(verificationRoutes);
       await api.register(catalogRoutes);
       await api.register(requestRoutes);

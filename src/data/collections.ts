@@ -404,6 +404,32 @@ export interface FamilyMemberRow extends Row {
   source: string;
 }
 
+// ---- Duplicate accounts (Sprint 11). Portal pages/duplicates.ts + resident-store settleDuplicate/reopenDuplicate; mobile duplicate screens.
+
+export type DuplicateRule = 'name_birthdate_barangay' | 'name_birthdate' | 'mobile' | 'email';
+export interface DuplicateCandidateRow extends Row {
+  ref: string;
+  /** The account kept: the verified one, else the older sign-up. */
+  a_account_id: string;
+  /** The second sign-up. */
+  b_account_id: string;
+  /** Scope: the second sign-up's barangay (portal DuplicatePair.barangay). */
+  barangay: string;
+  barangay_id: string;
+  match: { rule: DuplicateRule; fields: string[]; score: number };
+  detected_by: 'register' | 'scan';
+  status: 'open' | 'settled';
+  resolution: 'same' | 'different' | null;
+  /** The verified resident's answer on the app: Yes, this is me (confirmed) / No, this is not me (reported). */
+  citizen_response: 'confirmed' | 'reported' | null;
+  citizen_responded_at: string | null;
+  merged_request_ids: string[];
+  decided_by_user_id: string | null;
+  decided_by: string | null;
+  decided_at: string | null;
+  history: { what: string; by: string; at: string }[];
+}
+
 export const ResidentCollections = {
   individuals: defineCollection<IndividualRow>('individuals', [['account_id']]),
   emergencyContacts: defineCollection<EmergencyContactRow>('emergency_contacts', [['account_id']]),
@@ -411,6 +437,7 @@ export const ResidentCollections = {
   households: defineCollection<HouseholdRow>('households', [['owner_account_id']]),
   families: defineCollection<FamilyRow>('families', [['owner_account_id']]),
   familyMembers: defineCollection<FamilyMemberRow>('family_members'),
+  duplicateCandidates: defineCollection<DuplicateCandidateRow>('duplicate_candidates', [['ref'], ['a_account_id', 'b_account_id']]),
 } as const;
 
 // ---- Registration verification (Sprint 9). Mirrors the portal review (pages/verify-review.ts) and docs/RESIDENTS_AND_ID.md.

@@ -1,6 +1,9 @@
 import type { Config } from '../../config/env.ts';
 import type { Deps } from '../../container.ts';
 import { cleanupOrphans } from '../files/service.ts';
+import { C } from '../../data/collections.ts';
+import { accessLevelOf } from '../identity/access-level.ts';
+import { matchAccount, scanAll } from '../duplicates/matcher.ts';
 
 /** Domain event → notification wiring, plus recurring jobs. Later sprints add their handlers here. */
 export function registerDomainHandlers(deps: Deps, config: Config): void {
@@ -96,6 +99,46 @@ export function registerDomainHandlers(deps: Deps, config: Config): void {
       default: return null;
     }
   });
+
+  // ---- Duplicate accounts (Sprint 11): match on register and nightly; tell the verified owner; tell a blocked second account.
+  events.on('account.registered', 'duplicates-match', async (e) => {
+    await store.run(async (tx) => {
+      const account = e.entity_id ? await tx.repo(C.residentAccounts).get(e.entity_id) : null;
+      if (!account) return;
+      for (const d of await matchAccount(tx, deps.clock, account, 'register')) {
+        await events.emit(tx, { type: 'duplicate.flagged', entity: 'duplicate_candidate', entity_id: d.id, payload: { a_account_id: d.a_account_id, ref: d.ref } }, { actor_user_id: null });
+      }
+    });
+  });
+  events.on('duplicate.flagged', 'notify-duplicate-owner', async (e) => {
+    await store.run(async (tx) => {
+      const a = await tx.repo(C.residentAccounts).get(String(e.payload['a_account_id']));
+      if (!a?.user_id || accessLevelOf(a.status) !== 'Verified') return;
+      await notifier.notify(tx, {
+        user_id: a.user_id, category: 'account', kind: 'duplicate.detected', level: 'actionRequired', event_id: e.id,
+        title: 'Duplicate account detected',
+        body: 'Another account has been detected using information that appears to match your resident profile. Please confirm whether you created this account.',
+        deep_link: `milagros://duplicates/${e.entity_id ?? ''}`, data: { duplicate_id: e.entity_id ?? '', ref: String(e.payload['ref']) },
+      });
+    });
+  });
+  const blockedNote = async (e: { id: string; payload: Record<string, unknown> }) => {
+    const userId = e.payload['b_user_id'];
+    const same = e.payload['decision'] === 'same' || e.payload['response'] === 'confirmed';
+    if (typeof userId !== 'string' || !same) return;
+    await store.run((tx) => notifier.notify(tx, {
+      user_id: userId, category: 'account', kind: 'duplicate.blocked', level: 'warning', event_id: e.id,
+      title: 'This account cannot be verified',
+      body: 'Milagros, Masbate follows a one-person, one-verified-account policy. Sign in with your verified account for Dokyu, Tulong and other verified services.',
+      deep_link: 'milagros://verification',
+    }));
+  };
+  events.on('duplicate.settled', 'notify-duplicate-blocked', blockedNote);
+  events.on('duplicate.answered', 'notify-duplicate-blocked-answer', blockedNote);
+  jobs.register('duplicates.scan', async () => {
+    await store.run((tx) => scanAll(tx, deps.clock));
+  });
+  jobs.every('duplicates.scan', 24 * 3600_000);
 
   jobs.register('files.cleanup', async () => {
     await cleanupOrphans(deps, config.FILES_ORPHAN_HOURS);
