@@ -141,14 +141,14 @@ describe('staff resident registry (Sprint 8)', () => {
   it('lists residents in the portal ResidentRecord shape, filtered by scope, barangay, status and q', async () => {
     const sa = bearer(await signIn(app, staff('sa')));
     const all = (await call('GET', '/staff/residents', sa)).json();
-    assert.equal(all.total, 3);
+    assert.equal(all.total, 11, 'the 3 mobile demo residents + 8 portal E2E residents (v1.1.1)');
     const perl = all.items.find((r: { residentNo: string }) => r.residentNo === 'MM-RES-2024-9002');
     assert.equal(perl.status, 'Verified');
     assert.equal(perl.queue, 'Approved');
     assert.deepEqual(perl.classes, ['4Ps Beneficiary']);
     assert.equal(perl.education, 'Senior High School');
-    assert.equal((await call('GET', '/staff/residents?status=Unverified', sa)).json().total, 2);
-    assert.equal((await call('GET', '/staff/residents?status=Pending%20Review', sa)).json().total, 2);
+    assert.equal((await call('GET', '/staff/residents?status=Unverified', sa)).json().total, 6);
+    assert.equal((await call('GET', '/staff/residents?status=Pending%20Review', sa)).json().total, 6);
     assert.equal((await call('GET', '/staff/residents?barangay=Jamorawon', sa)).json().total, 1);
     const b = (await call('GET', '/barangays', {})).json().items.find((x: { name: string }) => x.name === 'Matanglad');
     assert.equal((await call('GET', `/staff/residents?barangay_id=${b.id}`, sa)).json().total, 2);
@@ -157,7 +157,8 @@ describe('staff resident registry (Sprint 8)', () => {
     const page = (await call('GET', '/staff/residents?limit=2', sa)).json();
     assert.equal(page.items.length, 2);
     const page2 = (await call('GET', `/staff/residents?limit=2&cursor=${page.next_cursor}`, sa)).json();
-    assert.equal(page2.items.length, 1);
+    assert.equal(page2.items.length, 2);
+    assert.notEqual(page2.items[0].id, page.items[0].id);
     assert.equal(page2.next_cursor, null);
     // Brgy. Tawad staff see none of these (Matanglad, Jamorawon).
     assert.equal((await call('GET', '/staff/residents', bearer(await signIn(app, staff('tawad1'))))).json().total, 0);

@@ -74,11 +74,11 @@ describe('files (Sprint 6)', () => {
     assert.equal(html.statusCode, 422);
   });
 
-  it('oversize → 422 FILE_TOO_LARGE (purpose in the query or as a field)', async () => {
+  it('oversize → 413 FILE_TOO_LARGE (v1.1.1; purpose in the query or as a field)', async () => {
     const big = Buffer.concat([await png(), Buffer.alloc(1024 * 1024 + 10)]);
     for (const inQuery of [true, false]) {
       const res = await upload(perlita, 'signature', big, { inQuery, contentType: 'image/png' });
-      assert.equal(res.statusCode, 422, `inQuery=${inQuery}`);
+      assert.equal(res.statusCode, 413, `inQuery=${inQuery}`);
       assert.equal(res.json().error.code, 'FILE_TOO_LARGE');
     }
   });

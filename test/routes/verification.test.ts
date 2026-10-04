@@ -83,17 +83,19 @@ describe('registration verification (Sprint 9)', () => {
 
   it('the queue is scoped to the staff member\'s barangays and oldest first', async () => {
     const mine = (await call('GET', '/staff/verification-queue', tawad1)).json();
-    assert.deepEqual(mine.items.map((r: { name: string }) => r.name), ['Ana Prueba']);
-    assert.equal(mine.items[0].barangay, 'Tawad');
-    assert.equal(mine.items[0].can_review, true);
+    // v1.1.1 seeds two pending Tawad residents (portal E2E); Ana submitted last.
+    assert.deepEqual(mine.items.map((r: { name: string }) => r.name).sort(), ['Ana Prueba', 'Danilo Villanueva', 'Jocelyn Ramos']);
+    assert.ok(mine.items.every((r: { barangay: string }) => r.barangay === 'Tawad'));
+    assert.equal(mine.items.at(-1).name, 'Ana Prueba');
+    assert.equal(mine.items.at(-1).can_review, true);
     const all = (await call('GET', '/staff/verification-queue', sa)).json();
-    assert.equal(all.total, 3);
+    assert.equal(all.total, 7);
     assert.equal(all.items.at(-1).name, 'Ana Prueba', 'newest last');
     assert.ok(all.items.some((r: { resident_no: string; id_type: string }) => r.resident_no === 'MM-RES-2024-9001' && r.id_type === "Driver's license"));
     const filtered = (await call('GET', '/staff/verification-queue?barangay=Jamorawon', sa)).json();
     assert.deepEqual(filtered.items.map((r: { resident_no: string }) => r.resident_no), ['MM-RES-2024-9001']);
     const approved = (await call('GET', '/staff/verification-queue?status=Approved', sa)).json();
-    assert.deepEqual(approved.items.map((r: { resident_no: string }) => r.resident_no), ['MM-RES-2024-9002']);
+    assert.deepEqual(approved.items.map((r: { resident_no: string }) => r.resident_no).sort(), ['MM-RES-2024-9002', 'MM-RES-2024-9101', 'MM-RES-2024-9103', 'MM-RES-2024-9111', 'MM-RES-2024-9113']);
     // No Verification queue sub → 403; citizens → 403 STAFF_ONLY.
     assert.equal((await call('GET', '/staff/verification-queue', bearer(await signIn(app, staff('mswdo2'))))).json().error.code, 'NO_ACCESS');
     assert.equal((await call('GET', '/staff/verification-queue', ana)).json().error.code, 'STAFF_ONLY');
@@ -143,7 +145,7 @@ describe('registration verification (Sprint 9)', () => {
     assert.equal(re.json().status, 'Resubmitted');
     assert.equal(re.json().current.attempt, 2);
     assert.equal(re.json().rejection, null);
-    const queued = (await call('GET', '/staff/verification-queue', tawad1)).json().items;
+    const queued = (await call('GET', '/staff/verification-queue', tawad1)).json().items.filter((r: { name: string }) => r.name === 'Ana Prueba');
     assert.equal(queued.length, 1);
     assert.equal(queued[0].status, 'Resubmitted');
 

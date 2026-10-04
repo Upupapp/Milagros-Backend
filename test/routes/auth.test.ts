@@ -122,7 +122,11 @@ describe('mock auth: sign-in and /auth/me', () => {
   it('GET /dev/users lists the synthetic demo accounts like the portal picker', async () => {
     const body = (await app.inject({ method: 'GET', url: '/api/v1/dev/users' })).json();
     assert.equal(body.password, 'demo');
-    assert.deepEqual(body.citizens.map((c: { resident_no: string }) => c.resident_no), ['MM-RES-2024-9001', 'MM-RES-2024-9002', 'MM-RES-2024-9002-DUP']);
+    assert.deepEqual(body.citizens.map((c: { resident_no: string }) => c.resident_no), [
+      'MM-RES-2024-9001', 'MM-RES-2024-9002', 'MM-RES-2024-9002-DUP',
+      // v1.1.1: portal E2E residents in Tawad and Bacolod.
+      'MM-RES-2024-9101', 'MM-RES-2024-9102', 'MM-RES-2024-9103', 'MM-RES-2024-9103-DUP', 'MM-RES-2024-9111', 'MM-RES-2024-9112', 'MM-RES-2024-9113', 'MM-RES-2024-9113-DUP',
+    ]);
     assert.deepEqual(body.staff.map((s: { person_id: string }) => s.person_id), ['sa', 'mswdo2', 'tawad1', 'editor1', 'viewer']);
     const sa = body.staff.find((s: { person_id: string }) => s.person_id === 'sa');
     assert.equal(sa.super_admin, true);

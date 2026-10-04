@@ -120,7 +120,7 @@ describe('notifications (Sprint 25)', () => {
     sa = bearer(await signIn(app, staff('sa')));
     viewer = bearer(await signIn(app, staff('viewer')));
     const list = (await call('GET', '/staff/notification-templates', sa)).json();
-    assert.equal(list.items.length, 12);
+    assert.equal(list.items.length, 13, 'the portal\'s 12 + verification.info_requested (v1.1.1)');
     assert.equal((await call('PATCH', '/staff/notification-templates/verification.approved', viewer, { title: 'x' })).statusCode, 403);
     assert.equal((await call('PATCH', '/staff/notification-templates/nope', sa, { title: 'x' })).statusCode, 404);
     const t = await call('PATCH', '/staff/notification-templates/verification.approved', sa, { title: 'Welcome, verified resident {resident_no}!' });

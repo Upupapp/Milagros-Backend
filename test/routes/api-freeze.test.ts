@@ -49,19 +49,23 @@ const load = (name: string) => JSON.parse(readFileSync(new URL(`../../docs/${nam
 
 /**
  * v1.1 (additive) keeps the original 1.0.0 snapshot (docs/openapi-v1.0.0.json) as a permanent baseline: the live API
- * must still satisfy it, whatever later minor versions add. docs/openapi-v1.json is the latest frozen 1.x.
+ * must still satisfy it, whatever later minor versions add. Each released 1.x snapshot is kept the same way
+ * (v1.1.1 added docs/openapi-v1.1.0.json). docs/openapi-v1.json is the latest frozen 1.x.
+ * A fix that changes a status code keeps the old code documented (e.g. upload: 413 added, 422 kept for wrong types).
  */
-describe('API v1.0.0 baseline stays intact', () => {
+for (const [version, file] of [['1.0.0', 'openapi-v1.0.0.json'], ['1.1.0', 'openapi-v1.1.0.json']] as const) describe(`API v${version} baseline stays intact`, () => {
   let app: FastifyInstance;
   let live: Doc;
-  const base = load('openapi-v1.0.0.json');
+  const base = load(file);
   before(async () => {
     app = await buildTestApp();
     live = app.swagger() as unknown as Doc;
   });
   after(async () => app.close());
 
-  it('keeps every 1.0.0 operation, operationId, status code and response field; no input became required', () => {
+  it(`is the ${version} snapshot`, () => assert.equal(base.info.version, version));
+
+  it(`keeps every ${version} operation, operationId, status code and response field; no input became required`, () => {
     const now = ops(live);
     const problems: string[] = [];
     for (const [key, op] of ops(base)) {

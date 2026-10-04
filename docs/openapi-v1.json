@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Milagros Backend API",
-    "version": "1.1.0",
+    "version": "1.1.1",
     "description": "Local-first API for the Milagros, Masbate citizen app and admin portal. Core sprints run on local adapters only (in-memory / JSON-file data, mock auth, local disk storage, mock notifications and payments). Synthetic data only.",
     "license": {
       "name": "Proprietary",
@@ -444,6 +444,440 @@
           "identifier",
           "password"
         ]
+      },
+      "ProfilePersonalPatchInput": {
+        "type": "object",
+        "properties": {
+          "first_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "middle_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 80
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "last_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "suffix": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 10
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sex": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "Male",
+                  "Female",
+                  "Prefer not"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "birthdate": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "civil_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "Single",
+                  "Married",
+                  "Widowed",
+                  "Separated",
+                  "Divorced"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "barangay": {
+            "type": "string"
+          },
+          "barangay_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "sitio_purok": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "complete_address": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 300
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "occupation": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "educational_attainment": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "No Formal Education",
+                  "Elementary",
+                  "High School",
+                  "Senior High School",
+                  "Vocational",
+                  "College",
+                  "Post Graduate"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "maiden_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 80
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "place_of_birth": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "school_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 160
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "year_or_grade_level": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 60
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "degree_program_or_course": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "last_school_average_grade": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "community_involvement": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "post_graduation_plans": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "is_senior_citizen": {
+            "type": "boolean"
+          },
+          "is_pwd": {
+            "type": "boolean"
+          },
+          "is_solo_parent": {
+            "type": "boolean"
+          },
+          "is_voter": {
+            "type": "boolean"
+          },
+          "is_four_ps_beneficiary": {
+            "type": "boolean"
+          }
+        },
+        "description": "Editable Individual fields, snake_case (camelCase such as `firstName`, `isPWD` is accepted; snake_case wins if both are sent). mobile/email are account identifiers and are not edited here."
+      },
+      "ProfileHouseholdPatchInput": {
+        "type": "object",
+        "properties": {
+          "sitio_purok": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "complete_address": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 300
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "housing_ownership": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "Owned",
+                  "Renting",
+                  "Rent-Free with Consent",
+                  "Informal Settler"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "housing_type": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "Concrete",
+                  "Semi-Concrete",
+                  "Wood",
+                  "Mixed / Light Materials"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "number_of_rooms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "water_source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "Piped / Communal System",
+                  "Deep Well",
+                  "Shallow Well",
+                  "Bottled / Refilled",
+                  "Other"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "toilet_facility": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "Water-Sealed (Own Use)",
+                  "Water-Sealed (Shared)",
+                  "Open Pit",
+                  "None"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "electricity_source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "Grid-Connected (Meralco/Coop)",
+                  "Solar",
+                  "Shared / Informal Connection",
+                  "None"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "has_internet_access": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "monthly_income": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 40
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "ProfilePatchRequestInput": {
+        "type": "object",
+        "properties": {
+          "personal": {
+            "$ref": "#/components/schemas/ProfilePersonalPatchInput"
+          },
+          "family_name": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "household": {
+            "description": "Kept on the profile until the households entity (Sprint 10)",
+            "$ref": "#/components/schemas/ProfileHouseholdPatchInput"
+          },
+          "emergency_contact": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "relationship": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 60
+                  },
+                  "number": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "relationship",
+                  "number"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
+        },
+        "description": "snake_case; camelCase keys (`familyName`, `emergencyContact`, `personal.firstName`, …) are accepted and renamed. If both forms of a field are sent, the snake_case value wins."
       },
       "VerifyChecksInput": {
         "type": "object",
@@ -2849,6 +3283,35 @@
         ],
         "additionalProperties": false
       },
+      "ResidentHistoryEntry": {
+        "type": "object",
+        "properties": {
+          "what": {
+            "type": "string"
+          },
+          "by": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "old": {},
+          "new": {}
+        },
+        "required": [
+          "what",
+          "by",
+          "at",
+          "field",
+          "old",
+          "new"
+        ],
+        "additionalProperties": false,
+        "description": "One profile change, newest first"
+      },
       "ResidentDetail": {
         "type": "object",
         "properties": {
@@ -3060,33 +3523,15 @@
           "history": {
             "type": "array",
             "items": {
-              "type": "object",
-              "properties": {
-                "what": {
-                  "type": "string"
-                },
-                "by": {
-                  "type": "string"
-                },
-                "at": {
-                  "type": "string"
-                },
-                "field": {
-                  "type": "string"
-                },
-                "old": {},
-                "new": {}
-              },
-              "required": [
-                "what",
-                "by",
-                "at",
-                "field",
-                "old",
-                "new"
-              ],
-              "additionalProperties": false
+              "$ref": "#/components/schemas/ResidentHistoryEntry"
             }
+          },
+          "latest_verification_id": {
+            "description": "v1.1.1: the newest verification submission (open it with GET /staff/verification/{id}); null if none",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -3118,7 +3563,8 @@
           "household",
           "householdId",
           "photo",
-          "history"
+          "history",
+          "latest_verification_id"
         ],
         "additionalProperties": false
       },
@@ -3684,6 +4130,11 @@
                           "string",
                           "null"
                         ]
+                      },
+                      "version": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
                       }
                     },
                     "required": [
@@ -3697,7 +4148,8 @@
                       "occupation",
                       "educational_attainment",
                       "classes",
-                      "linked_account_id"
+                      "linked_account_id",
+                      "version"
                     ],
                     "additionalProperties": false
                   }
@@ -3777,6 +4229,12 @@
           },
           "updated_at": {
             "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "v1.1.1: send back as `expected_version` on the staff household writes"
           }
         },
         "required": [
@@ -3790,10 +4248,11 @@
           "families",
           "other_families",
           "counts",
-          "updated_at"
+          "updated_at",
+          "version"
         ],
         "additionalProperties": false,
-        "description": "Read-only household page (portal Residents → Households)"
+        "description": "Household page (portal Residents → Households); staff with Edit on Households can change it (v1.1.1)"
       },
       "CitizenDuplicate": {
         "type": "object",
@@ -7929,6 +8388,30 @@
         "additionalProperties": false,
         "description": "The six review checks (portal verify-review.ts): details, ID photo, ID matches, face, residency, no duplicate"
       },
+      "VerificationInfoRequest": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "requested_at": {
+            "type": "string"
+          },
+          "requested_by": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "message",
+          "requested_at",
+          "requested_by"
+        ],
+        "additionalProperties": false
+      },
       "VerificationSubmission": {
         "type": "object",
         "properties": {
@@ -8023,6 +8506,45 @@
               "app",
               "seed"
             ]
+          },
+          "info_request": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VerificationInfoRequest"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "v1.1.1: set when staff asked for more information (status Rejected, `rejection` carries the same text)"
+          },
+          "response": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "message": {
+                    "type": "string"
+                  },
+                  "at": {
+                    "type": "string"
+                  },
+                  "to_submission_id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "message",
+                  "at",
+                  "to_submission_id"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "v1.1.1: the resident's answer to an info request (on the Resubmitted attempt it opened)"
           }
         },
         "required": [
@@ -8037,7 +8559,9 @@
           "decided_by",
           "checks",
           "rejection",
-          "source"
+          "source",
+          "info_request",
+          "response"
         ],
         "additionalProperties": false
       },
@@ -8127,6 +8651,21 @@
               }
             ]
           },
+          "info_request": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VerificationInfoRequest"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "v1.1.1: the open request for more information, if the latest submission is one"
+          },
+          "can_respond": {
+            "type": "boolean",
+            "description": "v1.1.1: POST /citizen/verification/respond is open (an unanswered info request)"
+          },
           "attempts": {
             "type": "integer",
             "minimum": -9007199254740991,
@@ -8149,6 +8688,8 @@
           "waiting_days",
           "rejection",
           "current",
+          "info_request",
+          "can_respond",
           "attempts",
           "id_types"
         ],
@@ -8249,6 +8790,45 @@
               "seed"
             ]
           },
+          "info_request": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VerificationInfoRequest"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "v1.1.1: set when staff asked for more information (status Rejected, `rejection` carries the same text)"
+          },
+          "response": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "message": {
+                    "type": "string"
+                  },
+                  "at": {
+                    "type": "string"
+                  },
+                  "to_submission_id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "message",
+                  "at",
+                  "to_submission_id"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "v1.1.1: the resident's answer to an info request (on the Resubmitted attempt it opened)"
+          },
           "resident_id": {
             "type": "string"
           },
@@ -8299,6 +8879,8 @@
           "checks",
           "rejection",
           "source",
+          "info_request",
+          "response",
           "resident_id",
           "resident_no",
           "name",
@@ -9887,6 +10469,135 @@
         ],
         "additionalProperties": false
       },
+      "ResidentSaveResult": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "residentNo": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "barangay": {
+            "type": "string"
+          },
+          "barangayId": {
+            "type": "string"
+          },
+          "purok": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string"
+          },
+          "birthdate": {
+            "type": "string"
+          },
+          "age": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sex": {
+            "type": "string"
+          },
+          "civilStatus": {
+            "type": "string"
+          },
+          "mobile": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "occupation": {
+            "type": "string"
+          },
+          "education": {
+            "type": "string"
+          },
+          "classes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "joined": {
+            "type": "string"
+          },
+          "completeness": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "Verified",
+              "Unverified",
+              "Rejected"
+            ]
+          },
+          "queue": {
+            "type": "string",
+            "description": "Stored canonical status label"
+          },
+          "blocked": {
+            "type": "boolean"
+          },
+          "source": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResidentHistoryEntry"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "residentNo",
+          "name",
+          "barangay",
+          "barangayId",
+          "purok",
+          "address",
+          "birthdate",
+          "age",
+          "sex",
+          "civilStatus",
+          "mobile",
+          "email",
+          "occupation",
+          "education",
+          "classes",
+          "joined",
+          "completeness",
+          "status",
+          "queue",
+          "blocked",
+          "source",
+          "version",
+          "history"
+        ],
+        "additionalProperties": false
+      },
       "MyResidentId": {
         "type": "object",
         "properties": {
@@ -10972,20 +11683,13 @@
         "tags": [
           "identity"
         ],
-        "description": "Revokes only the current session: its access tokens stop working (401 SESSION_REVOKED), its refresh token too, and devices registered with it are unregistered. Other phones stay signed in. The session is taken from the Bearer token, or from `refresh_token` when the access token has expired. `all: true` signs out every session of the account (needs a valid Bearer) and unregisters all its devices. Nothing valid to revoke → 200 `signed_out: \"none\"` (already signed out).",
+        "description": "Revokes only the current session: its access tokens stop working (401 SESSION_REVOKED), its refresh token too, and devices registered with it are unregistered. Other phones stay signed in. The session is taken from the Bearer token, or from `refresh_token` when the access token has expired. `all: true` signs out every session of the account (needs a valid Bearer) and unregisters all its devices. Nothing valid to revoke → 200 `signed_out: \"none\"` (already signed out). The body is optional (v1.1.1): send none, `{}` or `{ refresh_token }`.",
         "requestBody": {
-          "required": true,
+          "required": false,
           "content": {
             "application/json": {
               "schema": {
-                "anyOf": [
-                  {
-                    "$ref": "#/components/schemas/SignOutRequestInput"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
+                "$ref": "#/components/schemas/SignOutRequestInput"
               }
             }
           }
@@ -12380,7 +13084,7 @@
         "tags": [
           "files"
         ],
-        "description": "Per-purpose allowlist: `id_scan` ≤8 MB, `selfie` ≤8 MB, `profile_photo` ≤5 MB, `requirement` ≤10 MB, `wallet_front` ≤8 MB, `wallet_back` ≤8 MB, `signature` ≤1 MB, `incident_photo` ≤10 MB, `post_media` ≤50 MB, `banner` ≤10 MB, `poster` ≤10 MB, `portrait` ≤10 MB, `service_source` ≤10 MB, `output_document` ≤10 MB, `privacy_export` ≤50 MB, `staff_export` ≤50 MB. The type is sniffed from the bytes; a type not allowed for the purpose or an oversize file → 422. Images are downscaled to fit 1200 px and stripped of EXIF. The file stays an orphan until a record uses it and is removed after FILES_ORPHAN_HOURS.",
+        "description": "Per-purpose allowlist: `id_scan` ≤8 MB, `selfie` ≤8 MB, `profile_photo` ≤5 MB, `requirement` ≤10 MB, `wallet_front` ≤8 MB, `wallet_back` ≤8 MB, `signature` ≤1 MB, `incident_photo` ≤10 MB, `post_media` ≤50 MB, `banner` ≤10 MB, `poster` ≤10 MB, `portrait` ≤10 MB, `service_source` ≤10 MB, `output_document` ≤10 MB, `privacy_export` ≤50 MB, `staff_export` ≤50 MB. The type is sniffed from the bytes; a type not allowed for the purpose → 422 FILE_TYPE_NOT_ALLOWED; a file over the purpose limit (or over the multipart limit) → 413 FILE_TOO_LARGE with `details.max_bytes` (v1.1.1; was 422). Images are downscaled to fit 1200 px and stripped of EXIF. The file stays an orphan until a record uses it and is removed after FILES_ORPHAN_HOURS.",
         "parameters": [
           {
             "schema": {
@@ -12446,6 +13150,16 @@
             }
           },
           "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
             "description": "Default Response",
             "content": {
               "application/json": {
@@ -12868,436 +13582,13 @@
         "tags": [
           "residents"
         ],
-        "description": "Name fields are locked after verification (409 NAME_LOCKED); a verified resident cannot change barangay (409 BARANGAY_LOCKED; the LGU transfers). Every change is kept in the profile history.",
+        "description": "Name fields are locked after verification (409 NAME_LOCKED); a verified resident cannot change barangay (409 BARANGAY_LOCKED; the LGU transfers). Every change is kept in the profile history. `version` (also sent as the `ETag` header, `\"v<version>\"`) moves on any change, including the emergency contact; send it back as `expected_version` (409 VERSION_CONFLICT if stale). Body keys are snake_case; camelCase is accepted, and snake_case wins if both forms of a field are sent.",
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "personal": {
-                    "type": "object",
-                    "properties": {
-                      "firstName": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 80
-                      },
-                      "middleName": {
-                        "anyOf": [
-                          {
-                            "type": "string",
-                            "maxLength": 80
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "lastName": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 80
-                      },
-                      "suffix": {
-                        "anyOf": [
-                          {
-                            "type": "string",
-                            "maxLength": 10
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "sex": {
-                        "anyOf": [
-                          {
-                            "type": "string",
-                            "enum": [
-                              "Male",
-                              "Female"
-                            ]
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "birthdate": {
-                        "anyOf": [
-                          {
-                            "type": "string",
-                            "format": "date",
-                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "civilStatus": {
-                        "anyOf": [
-                          {
-                            "type": "string",
-                            "enum": [
-                              "Single",
-                              "Married",
-                              "Widowed",
-                              "Separated",
-                              "Divorced"
-                            ]
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "barangay": {
-                        "type": "string"
-                      },
-                      "barangay_id": {
-                        "type": "string",
-                        "format": "uuid",
-                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                      },
-                      "sitioPurok": {
-                        "anyOf": [
-                          {
-                            "type": "string",
-                            "maxLength": 100
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "completeAddress": {
-                        "anyOf": [
-                          {
-                            "type": "string",
-                            "maxLength": 300
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "occupation": {
-                        "anyOf": [
-                          {
-                            "type": "string",
-                            "maxLength": 100
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "educationalAttainment": {
-                        "anyOf": [
-                          {
-                            "type": "string",
-                            "enum": [
-                              "No Formal Education",
-                              "Elementary",
-                              "High School",
-                              "Senior High School",
-                              "Vocational",
-                              "College",
-                              "Post Graduate"
-                            ]
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "maidenName": {
-                        "anyOf": [
-                          {
-                            "type": "string",
-                            "maxLength": 80
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "placeOfBirth": {
-                        "anyOf": [
-                          {
-                            "type": "string",
-                            "maxLength": 120
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "schoolName": {
-                        "anyOf": [
-                          {
-                            "type": "string",
-                            "maxLength": 160
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "yearOrGradeLevel": {
-                        "anyOf": [
-                          {
-                            "type": "string",
-                            "maxLength": 60
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "degreeProgramOrCourse": {
-                        "anyOf": [
-                          {
-                            "type": "string",
-                            "maxLength": 120
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "lastSchoolAverageGrade": {
-                        "anyOf": [
-                          {
-                            "type": "string",
-                            "maxLength": 20
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "communityInvolvement": {
-                        "anyOf": [
-                          {
-                            "type": "string",
-                            "maxLength": 500
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "postGraduationPlans": {
-                        "anyOf": [
-                          {
-                            "type": "string",
-                            "maxLength": 500
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "isSeniorCitizen": {
-                        "type": "boolean"
-                      },
-                      "isPWD": {
-                        "type": "boolean"
-                      },
-                      "isSoloParent": {
-                        "type": "boolean"
-                      },
-                      "isVoter": {
-                        "type": "boolean"
-                      },
-                      "isFourPsBeneficiary": {
-                        "type": "boolean"
-                      }
-                    },
-                    "description": "Editable Individual fields (mobile names). mobile/email are account identifiers and are not edited here."
-                  },
-                  "familyName": {
-                    "type": "string",
-                    "maxLength": 80
-                  },
-                  "household": {
-                    "description": "Kept on the profile until the households entity (Sprint 10)",
-                    "type": "object",
-                    "properties": {
-                      "sitioPurok": {
-                        "anyOf": [
-                          {
-                            "type": "string",
-                            "maxLength": 100
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "completeAddress": {
-                        "anyOf": [
-                          {
-                            "type": "string",
-                            "maxLength": 300
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "housingOwnership": {
-                        "anyOf": [
-                          {
-                            "type": "string",
-                            "enum": [
-                              "Owned",
-                              "Renting",
-                              "Rent-Free with Consent",
-                              "Informal Settler"
-                            ]
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "housingType": {
-                        "anyOf": [
-                          {
-                            "type": "string",
-                            "enum": [
-                              "Concrete",
-                              "Semi-Concrete",
-                              "Wood",
-                              "Mixed / Light Materials"
-                            ]
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "numberOfRooms": {
-                        "anyOf": [
-                          {
-                            "type": "integer",
-                            "minimum": 0,
-                            "maximum": 100
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "waterSource": {
-                        "anyOf": [
-                          {
-                            "type": "string",
-                            "enum": [
-                              "Piped / Communal System",
-                              "Deep Well",
-                              "Shallow Well",
-                              "Bottled / Refilled",
-                              "Other"
-                            ]
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "toiletFacility": {
-                        "anyOf": [
-                          {
-                            "type": "string",
-                            "enum": [
-                              "Water-Sealed (Own Use)",
-                              "Water-Sealed (Shared)",
-                              "Open Pit",
-                              "None"
-                            ]
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "electricitySource": {
-                        "anyOf": [
-                          {
-                            "type": "string",
-                            "enum": [
-                              "Grid-Connected (Meralco/Coop)",
-                              "Solar",
-                              "Shared / Informal Connection",
-                              "None"
-                            ]
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "hasInternetAccess": {
-                        "type": [
-                          "boolean",
-                          "null"
-                        ]
-                      },
-                      "monthlyIncome": {
-                        "anyOf": [
-                          {
-                            "type": "string",
-                            "maxLength": 40
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      }
-                    }
-                  },
-                  "emergencyContact": {
-                    "anyOf": [
-                      {
-                        "type": "object",
-                        "properties": {
-                          "name": {
-                            "type": "string",
-                            "minLength": 1,
-                            "maxLength": 120
-                          },
-                          "relationship": {
-                            "type": "string",
-                            "minLength": 1,
-                            "maxLength": 60
-                          },
-                          "number": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "name",
-                          "relationship",
-                          "number"
-                        ]
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "expected_version": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 9007199254740991
-                  }
-                }
+                "$ref": "#/components/schemas/ProfilePatchRequestInput"
               }
             }
           }
@@ -13928,7 +14219,7 @@
         "tags": [
           "residents"
         ],
-        "description": "Portal \"Correct details\": the name is locked (409 NAME_LOCKED); moving barangay is `POST …/transfer`. mobile/email here are contact details on the profile, not the sign-in identity.",
+        "description": "Portal \"Correct details\": the name is locked (409 NAME_LOCKED); moving barangay is `POST …/transfer`. mobile/email here are contact details on the profile, not the sign-in identity. v1.1.1: the reply also carries `history`, the same list (and shape) as GET /staff/residents/{id}, including the entries this save added.",
         "requestBody": {
           "required": true,
           "content": {
@@ -13954,7 +14245,8 @@
                         "type": "string",
                         "enum": [
                           "Male",
-                          "Female"
+                          "Female",
+                          "Prefer not"
                         ]
                       },
                       {
@@ -14098,7 +14390,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ResidentRecord"
+                  "$ref": "#/components/schemas/ResidentSaveResult"
                 }
               }
             }
@@ -14633,7 +14925,8 @@
                         "type": "string",
                         "enum": [
                           "Male",
-                          "Female"
+                          "Female",
+                          "Prefer not"
                         ]
                       },
                       {
@@ -14823,7 +15116,8 @@
                         "type": "string",
                         "enum": [
                           "Male",
-                          "Female"
+                          "Female",
+                          "Prefer not"
                         ]
                       },
                       {
@@ -15083,6 +15377,7 @@
         "tags": [
           "residents"
         ],
+        "description": "Sorted by family name. v1.1.1: `cursor` paging (pass the reply's `next_cursor` back; the first page is unchanged).",
         "parameters": [
           {
             "schema": {
@@ -15099,6 +15394,14 @@
             },
             "in": "query",
             "name": "q",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "query",
+            "name": "cursor",
             "required": false
           },
           {
@@ -15171,11 +15474,18 @@
                       "type": "integer",
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
+                    },
+                    "next_cursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
                     "items",
-                    "total"
+                    "total",
+                    "next_cursor"
                   ],
                   "additionalProperties": false
                 }
@@ -15203,6 +15513,243 @@
             }
           },
           "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "createHousehold",
+        "summary": "Create a household headed by a resident (v1.1.1)",
+        "tags": [
+          "residents"
+        ],
+        "description": "Needs Edit on Households and the head's barangay in scope. The head's profile household facts and family name are set from the body (kept in the profile history). 409 HOUSEHOLD_EXISTS if the resident already heads one, ALREADY_LINKED if they are a member of another. Audited.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "head": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Account id or resident number of the resident who heads the household (as a citizen heads their own)"
+                  },
+                  "family_name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  },
+                  "household": {
+                    "type": "object",
+                    "properties": {
+                      "sitio_purok": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 100
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "complete_address": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 300
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "housing_ownership": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "Owned",
+                              "Renting",
+                              "Rent-Free with Consent",
+                              "Informal Settler"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "housing_type": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "Concrete",
+                              "Semi-Concrete",
+                              "Wood",
+                              "Mixed / Light Materials"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "number_of_rooms": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 100
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "water_source": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "Piped / Communal System",
+                              "Deep Well",
+                              "Shallow Well",
+                              "Bottled / Refilled",
+                              "Other"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "toilet_facility": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "Water-Sealed (Own Use)",
+                              "Water-Sealed (Shared)",
+                              "Open Pit",
+                              "None"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "electricity_source": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "Grid-Connected (Meralco/Coop)",
+                              "Solar",
+                              "Shared / Informal Connection",
+                              "None"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "has_internet_access": {
+                        "type": [
+                          "boolean",
+                          "null"
+                        ]
+                      },
+                      "monthly_income": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 40
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    }
+                  }
+                },
+                "required": [
+                  "head"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffHousehold"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
             "description": "Default Response",
             "content": {
               "application/json": {
@@ -15271,6 +15818,867 @@
             }
           },
           "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "operationId": "updateHousehold",
+        "summary": "Edit a household: facts, family name, other families (v1.1.1)",
+        "tags": [
+          "residents"
+        ],
+        "description": "Same fields and rules as PUT /citizen/household, partial. Needs Edit on Households; scoped by the household's barangay. Kept in the head's profile history and audited.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "family_name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  },
+                  "household": {
+                    "type": "object",
+                    "properties": {
+                      "sitio_purok": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 100
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "complete_address": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 300
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "housing_ownership": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "Owned",
+                              "Renting",
+                              "Rent-Free with Consent",
+                              "Informal Settler"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "housing_type": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "Concrete",
+                              "Semi-Concrete",
+                              "Wood",
+                              "Mixed / Light Materials"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "number_of_rooms": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 100
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "water_source": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "Piped / Communal System",
+                              "Deep Well",
+                              "Shallow Well",
+                              "Bottled / Refilled",
+                              "Other"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "toilet_facility": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "Water-Sealed (Own Use)",
+                              "Water-Sealed (Shared)",
+                              "Open Pit",
+                              "None"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "electricity_source": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "Grid-Connected (Meralco/Coop)",
+                              "Solar",
+                              "Shared / Informal Connection",
+                              "None"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "has_internet_access": {
+                        "type": [
+                          "boolean",
+                          "null"
+                        ]
+                      },
+                      "monthly_income": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 40
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "other_families": {
+                    "maxItems": 10,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "family_id": {
+                          "type": "string",
+                          "maxLength": 64
+                        },
+                        "family_name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 80
+                        },
+                        "head_name": {
+                          "default": "",
+                          "type": "string",
+                          "maxLength": 160
+                        },
+                        "members": {
+                          "default": [],
+                          "maxItems": 30,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "name": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 160
+                              },
+                              "relationship": {
+                                "default": "",
+                                "type": "string",
+                                "maxLength": 60
+                              }
+                            },
+                            "required": [
+                              "name"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "family_name"
+                      ]
+                    }
+                  },
+                  "expected_version": {
+                    "description": "The household `version` you last read (409 VERSION_CONFLICT if it moved)",
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffHousehold"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff/households/{id}/members": {
+      "post": {
+        "operationId": "addHouseholdMember",
+        "summary": "Add a member, optionally linked to a resident account (v1.1.1)",
+        "tags": [
+          "residents"
+        ],
+        "description": "Same rules as POST /citizen/family-members (relationship list, 30 members → 409 MEMBER_LIMIT, same name and birthdate → 409 MEMBER_EXISTS, no future birthdate). `linked_account_id` links a resident (in scope; 409 HEAD_CANNOT_BE_MEMBER, ALREADY_LINKED, HEADS_HOUSEHOLD); name, sex and birthdate default from them. Needs Edit on Households. Audited.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "full_name": {
+                    "description": "Required unless `linked_account_id` is given (then it defaults to that resident's name)",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  },
+                  "relationship_to_head": {
+                    "type": "string",
+                    "enum": [
+                      "Spouse",
+                      "Son",
+                      "Daughter",
+                      "Father",
+                      "Mother",
+                      "Parent",
+                      "Sibling",
+                      "Grandchild",
+                      "Other Relative",
+                      "Non-Relative"
+                    ]
+                  },
+                  "sex": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "Male",
+                          "Female",
+                          "Prefer not"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "birthdate": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "date",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "civil_status": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "Single",
+                          "Married",
+                          "Widowed",
+                          "Separated",
+                          "Divorced"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "occupation": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 100
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "educational_attainment": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "No Formal Education",
+                          "Elementary",
+                          "High School",
+                          "Senior High School",
+                          "Vocational",
+                          "College",
+                          "Post Graduate"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "is_senior_citizen": {
+                    "type": "boolean"
+                  },
+                  "is_pwd": {
+                    "type": "boolean"
+                  },
+                  "is_solo_parent": {
+                    "type": "boolean"
+                  },
+                  "is_voter": {
+                    "type": "boolean"
+                  },
+                  "is_four_ps_beneficiary": {
+                    "type": "boolean"
+                  },
+                  "linked_account_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Account id or resident number of a resident to link to this member (same scope; not the head; one household per resident)"
+                  },
+                  "expected_version": {
+                    "description": "The household `version` you last read",
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "relationship_to_head"
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffHousehold"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff/households/{id}/members/{memberId}": {
+      "patch": {
+        "operationId": "updateHouseholdMember",
+        "summary": "Edit a member; link or unlink a resident account (v1.1.1)",
+        "tags": [
+          "residents"
+        ],
+        "description": "Same fields and rules as PATCH /citizen/family-members/{id}, plus `linked_account_id` (null unlinks). `expected_version` is the member's version. Needs Edit on Households. Audited.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "full_name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  },
+                  "relationship_to_head": {
+                    "type": "string",
+                    "enum": [
+                      "Spouse",
+                      "Son",
+                      "Daughter",
+                      "Father",
+                      "Mother",
+                      "Parent",
+                      "Sibling",
+                      "Grandchild",
+                      "Other Relative",
+                      "Non-Relative"
+                    ]
+                  },
+                  "sex": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "Male",
+                          "Female",
+                          "Prefer not"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "birthdate": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "date",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "civil_status": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "Single",
+                          "Married",
+                          "Widowed",
+                          "Separated",
+                          "Divorced"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "occupation": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 100
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "educational_attainment": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "No Formal Education",
+                          "Elementary",
+                          "High School",
+                          "Senior High School",
+                          "Vocational",
+                          "College",
+                          "Post Graduate"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "is_senior_citizen": {
+                    "type": "boolean"
+                  },
+                  "is_pwd": {
+                    "type": "boolean"
+                  },
+                  "is_solo_parent": {
+                    "type": "boolean"
+                  },
+                  "is_voter": {
+                    "type": "boolean"
+                  },
+                  "is_four_ps_beneficiary": {
+                    "type": "boolean"
+                  },
+                  "expected_version": {
+                    "description": "The member `version` you last read (StaffHousehold.families[].members[].version)",
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  },
+                  "linked_account_id": {
+                    "description": "Link a resident account; null unlinks it (the member stays listed)",
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "Account id or resident number of a resident to link to this member (same scope; not the head; one household per resident)"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "memberId",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffHousehold"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "removeHouseholdMember",
+        "summary": "Remove (unlink) a member from a household (v1.1.1)",
+        "tags": [
+          "residents"
+        ],
+        "description": "The member leaves the household; a linked resident account is not touched. `expected_version` is the member's version. Needs Edit on Households. Audited.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "in": "query",
+            "name": "expected_version",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "memberId",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffHousehold"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
             "description": "Default Response",
             "content": {
               "application/json": {
@@ -15458,6 +16866,7 @@
         "tags": [
           "residents"
         ],
+        "description": "v1.1.1, all optional: `barangay` / `barangay_id` (403 outside your scope), `q` (pair ref, or either side's name or resident number), and `limit` + `cursor` (the standard paging: pass the reply's `next_cursor` back). Without `limit` or `cursor` the whole list comes back as before; `total` is always the full filtered count.",
         "parameters": [
           {
             "schema": {
@@ -15469,6 +16878,51 @@
             },
             "in": "query",
             "name": "status",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "query",
+            "name": "barangay",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "query",
+            "name": "barangay_id",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "in": "query",
+            "name": "q",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "query",
+            "name": "cursor",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            },
+            "in": "query",
+            "name": "limit",
             "required": false
           }
         ],
@@ -15495,11 +16949,18 @@
                       "type": "integer",
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
+                    },
+                    "next_cursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
                     "items",
-                    "total"
+                    "total",
+                    "next_cursor"
                   ],
                   "additionalProperties": false
                 }
@@ -16231,6 +17692,222 @@
         }
       }
     },
+    "/api/v1/citizen/verification/respond": {
+      "post": {
+        "operationId": "respondToVerificationInfoRequest",
+        "summary": "Answer a request for more information (v1.1.1)",
+        "tags": [
+          "verification"
+        ],
+        "description": "When staff asked for more information (`can_respond: true`), send a message and, optionally, a new ID photo and/or selfie (upload to POST /files first). A new attempt opens as Resubmitted; photos not sent are carried over from the asked submission. A full POST /citizen/verification also works. 409 NO_INFO_REQUEST otherwise.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "message": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000
+                  },
+                  "id_scan_file_id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "selfie_file_id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  }
+                },
+                "required": [
+                  "message"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CitizenVerification"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/citizen/verification/files": {
+      "get": {
+        "operationId": "listMyVerificationFiles",
+        "summary": "My verification ID photos and selfies, with signed URLs (v1.1.1)",
+        "tags": [
+          "verification"
+        ],
+        "description": "Only the signed-in resident's own files (GET /files/{id} and /files/{id}/url work for them too). Each `url` works without a token until `expires_at` (FILES_URL_TTL_S).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "submission_id": {
+                            "type": "string"
+                          },
+                          "attempt": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "Pending Review",
+                              "Resubmitted",
+                              "Approved",
+                              "Rejected",
+                              "Revoked"
+                            ]
+                          },
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "id_scan",
+                              "selfie"
+                            ]
+                          },
+                          "file_id": {
+                            "type": "string"
+                          },
+                          "mime": {
+                            "type": "string"
+                          },
+                          "size": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "url": {
+                            "type": "string"
+                          },
+                          "path": {
+                            "type": "string"
+                          },
+                          "expires_at": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "submission_id",
+                          "attempt",
+                          "status",
+                          "kind",
+                          "file_id",
+                          "mime",
+                          "size",
+                          "url",
+                          "path",
+                          "expires_at"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/staff/verification-queue": {
       "get": {
         "operationId": "listVerificationQueue",
@@ -16514,11 +18191,11 @@
     "/api/v1/staff/verification/{id}/decision": {
       "post": {
         "operationId": "decideVerification",
-        "summary": "Approve or reject a verification",
+        "summary": "Approve, reject or ask for more information",
         "tags": [
           "verification"
         ],
-        "description": "Needs the Verify action on Verification queue. Approve only with all six checks true (422 CHECKS_INCOMPLETE); reject needs a reason the resident reads and what to fix. 409 NOT_OPEN once decided, VERIFICATION_BLOCKED for a confirmed duplicate.",
+        "description": "Needs the Verify action on Verification queue. Approve only with all six checks true (422 CHECKS_INCOMPLETE); reject needs a reason the resident reads and what to fix. `request_info` (v1.1.1) asks the resident for more information with a reason and message: the submission closes as Rejected (existing label) with `info_request` set, the resident is notified (`verification.info_requested`) and answers with POST /citizen/verification/respond or resubmits (→ Resubmitted, back in the queue). 409 NOT_OPEN once decided, VERIFICATION_BLOCKED for a confirmed duplicate.",
         "requestBody": {
           "required": true,
           "content": {
@@ -16590,6 +18267,55 @@
                       "decision",
                       "reason",
                       "fixes"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "decision": {
+                        "type": "string",
+                        "enum": [
+                          "request_info"
+                        ]
+                      },
+                      "reason": {
+                        "type": "string",
+                        "minLength": 3,
+                        "maxLength": 300
+                      },
+                      "message": {
+                        "type": "string",
+                        "minLength": 3,
+                        "maxLength": 1000
+                      },
+                      "checks": {
+                        "type": "object",
+                        "properties": {
+                          "details": {
+                            "type": "boolean"
+                          },
+                          "id_photo": {
+                            "type": "boolean"
+                          },
+                          "id_matches": {
+                            "type": "boolean"
+                          },
+                          "face": {
+                            "type": "boolean"
+                          },
+                          "residency": {
+                            "type": "boolean"
+                          },
+                          "no_duplicate": {
+                            "type": "boolean"
+                          }
+                        }
+                      }
+                    },
+                    "required": [
+                      "decision",
+                      "reason",
+                      "message"
                     ]
                   }
                 ]
@@ -37464,6 +39190,49 @@
                   "required": [
                     "events",
                     "jobs"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/dev/jobs/auth-sessions-sweep": {
+      "post": {
+        "operationId": "devRunSessionsSweep",
+        "summary": "Run the session sweep now (v1.1.1; normally daily)",
+        "tags": [
+          "dev"
+        ],
+        "description": "Prunes revoked-session rows and refresh tokens that can no longer matter (see the `auth.sessions.sweep` job). Move time with POST /dev/clock first to see it act.",
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "at": {
+                      "type": "string"
+                    },
+                    "revocations_pruned": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "refresh_tokens_pruned": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "at",
+                    "revocations_pruned",
+                    "refresh_tokens_pruned"
                   ],
                   "additionalProperties": false
                 }

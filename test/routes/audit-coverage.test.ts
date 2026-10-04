@@ -96,7 +96,28 @@ const privacy = async ({ app }: Ctx, status: 'Pending Review' | 'Under Verificat
   return (await app.deps.store.repo(C.privacyRequests).insert({ ref: `DP-AUDIT-${randomUUID()}`, user_id: a.user_id, account_id: a.id, name: 'Audit', barangay: a.barangay, type: 'correct', details: 'Audit correction details', status, handled_by: null, handled_by_user_id: null, due_at: '2030-01-01T00:00:00.000Z', history: [], export_file_id: null, erasure: null, completed_at: null })).id;
 };
 
+/** v1.1.1 staff household fixtures: the seeded Villanueva household (Tawad) and a fresh member per case. */
+const villanueva = async ({ app }: Ctx) => {
+  const a = (await app.deps.store.repo(C.residentAccounts).findOne({ resident_no: 'MM-RES-2024-9101' }))!;
+  return (await app.deps.store.repo(C.households).findOne({ owner_account_id: a.id }))!;
+};
+const freshMember = async (c: Ctx) => {
+  const h = await villanueva(c);
+  const f = (await c.app.deps.store.repo(C.families).findOne({ household_id: h.id }))!;
+  const m = await c.app.deps.store.run((tx) => tx.repo(C.familyMembers).insert({
+    owner_account_id: h.owner_account_id, family_id: f.id, household_id: h.id, position: 90, full_name: `Audit Member ${randomUUID()}`, relationship_to_head: 'Other Relative',
+    sex: null, birthdate: null, civil_status: null, occupation: null, educational_attainment: null, is_senior_citizen: false, is_pwd: false, is_solo_parent: false,
+    is_voter: false, is_four_ps_beneficiary: false, linked_account_id: null, source: 'Admin Portal',
+  }));
+  return { h, m };
+};
+
 const CASES: Record<string, Case> = {
+  'POST /staff/households': async () => ({ method: 'POST', url: '/staff/households', payload: { head: 'MM-RES-2024-9113', family_name: 'Cruz' } }),
+  'PATCH /staff/households/{id}': async (c) => ({ method: 'PATCH', url: `/staff/households/${(await villanueva(c)).id}`, payload: { household: { monthly_income: `Audit ${randomUUID().slice(0, 8)}` } } }),
+  'POST /staff/households/{id}/members': async (c) => ({ method: 'POST', url: `/staff/households/${(await villanueva(c)).id}/members`, payload: { full_name: `Audit Added ${randomUUID()}`, relationship_to_head: 'Non-Relative' } }),
+  'PATCH /staff/households/{id}/members/{memberId}': async (c) => { const { h, m } = await freshMember(c); return { method: 'PATCH', url: `/staff/households/${h.id}/members/${m.id}`, payload: { occupation: 'Audit occupation' } }; },
+  'DELETE /staff/households/{id}/members/{memberId}': async (c) => { const { h, m } = await freshMember(c); return { method: 'DELETE', url: `/staff/households/${h.id}/members/${m.id}` }; },
   'POST /staff/users': async () => ({ method: 'POST', url: '/staff/users', payload: { name: 'Audit admin', email: 'audit@milagros-admin.test' } }),
   'PATCH /staff/users/{id}': async () => ({ method: 'PATCH', url: '/staff/users/tawad1', payload: { role_title: 'Secretary' } }),
   'DELETE /staff/users/{id}': async () => ({ method: 'DELETE', url: '/staff/users/editor1' }),

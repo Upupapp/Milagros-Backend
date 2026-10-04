@@ -14,7 +14,7 @@ describe('demo seed', () => {
     const store = new MemoryEngine(clock, ids);
     const auth = new MockAuthProvider(store, clock, ids, 's'.repeat(40), 3600);
     const first = await seedAll(store, auth);
-    assert.deepEqual(first.demo_users, { citizens: 3, staff: 5 });
+    assert.deepEqual(first.demo_users, { citizens: 11, staff: 5 });
     const second = await seedAll(store, auth);
     assert.deepEqual(second.demo_users, { citizens: 0, staff: 0 });
     assert.equal(await store.repo(C.users).count({ kind: 'staff' }), 5);
