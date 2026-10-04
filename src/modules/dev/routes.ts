@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { C } from '../../data/collections.ts';
 import { AppError, errorResponses, rethrowAuthError } from '../../lib/errors.ts';
 import { DEMO_PASSWORD } from '../../ports/auth.ts';
-import { PEOPLE } from '../access/portal/people.ts';
+import { DEMO_STAFF } from '../../seed/demo-staff.ts';
 import { TABS } from '../access/portal/nav.ts';
 import { accessLevelOf } from '../identity/access-level.ts';
 import { fullName, sessionDto } from '../identity/service.ts';
@@ -175,12 +175,12 @@ export const devRoutes: FastifyPluginAsyncZod = async (app) => {
       const staff = users
         .filter((u) => u.kind === 'staff' && u.person_id)
         .flatMap((u) => {
-          const p = PEOPLE.find((x) => x.id === u.person_id);
+          const p = DEMO_STAFF.find((x) => x.id === u.person_id);
           return p
             ? [{ person_id: p.id, name: p.name, role: p.role, email: u.email, super_admin: p.superAdmin, scope: p.scope, tabs: p.superAdmin ? TABS.length : Object.keys(p.tabs).length }]
             : [];
         })
-        .sort((a, b) => PEOPLE.findIndex((p) => p.id === a.person_id) - PEOPLE.findIndex((p) => p.id === b.person_id));
+        .sort((a, b) => DEMO_STAFF.findIndex((p) => p.id === a.person_id) - DEMO_STAFF.findIndex((p) => p.id === b.person_id));
       return { password: DEMO_PASSWORD, citizens, staff };
     },
   );

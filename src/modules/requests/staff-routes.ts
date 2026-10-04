@@ -128,6 +128,7 @@ export const staffRequestRoutes: FastifyPluginAsyncZod = async (app) => {
     preHandler: staffOnly,
     schema: {
       tags: ['requests'], operationId: 'recordRequestPayment', summary: 'Record a payment taken at the counter (mock; issues the receipt)',
+      description: 'v1.1.6: cashier only: the Treasurer roles (`treasurer`, `treasurer-staff`; `barangay-treasurer` for barangay-handled fees in their barangays) and the Super Admin, for any fee-bearing request in their scope. Anyone else: 403 `CASHIER_ROLE_REQUIRED`; a Barangay Treasurer on a municipal fee: 403 `WRONG_LEVEL`.',
       security: bearer, params: IdParams, body: z.object({ method: z.enum(['Onsite', 'GCash', 'Maya']) }),
       response: { 200: StaffRequestDetail, ...errorResponses(400, 401, 403, 404, 409) },
     },
@@ -166,7 +167,7 @@ export const staffRequestRoutes: FastifyPluginAsyncZod = async (app) => {
     preHandler: staffOnly,
     schema: {
       tags: ['requests'], operationId: 'fileWalkIn', summary: 'File a walk-in request at the counter',
-      description: 'For a verified resident in your barangays (by resident id or MM-RES number); Process on the item. Same form, window and eligibility rules as the app. `received`: requirements handed over at the counter; `pay_now`: payment taken now. Source "Barangay Encoder".',
+      description: 'For a verified resident in your barangays (by resident id or MM-RES number); Process on the item. Same form, window and eligibility rules as the app. `received`: requirements handed over at the counter; `pay_now`: payment taken now (v1.1.6: cashier roles only, else 403 `CASHIER_ROLE_REQUIRED`; file without it and the Treasurer records the payment). Source "Barangay Encoder".',
       security: bearer,
       body: z.object({
         resident_id: z.string().min(1), service_key: z.string().min(1), purpose: z.string().max(500).optional(), form_fields: z.record(z.string(), z.unknown()).optional(),

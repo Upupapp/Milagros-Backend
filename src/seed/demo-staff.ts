@@ -1,0 +1,23 @@
+import type { Person } from '../modules/access/portal/types.ts';
+import { PEOPLE } from '../modules/access/portal/people.ts';
+import { roleByKey } from '../modules/access/portal/roles.ts';
+
+/** A synthetic demo staff member with exactly a vendored role's default access (role-named, no real people). */
+function fromRole(id: string, name: string, roleKey: string, scope: Person['scope']): Person {
+  const role = roleByKey(roleKey);
+  if (!role) throw new Error(`demo staff ${id}: no role "${roleKey}" in core/roles.ts`);
+  return { id, name, role: role.title, roleKey, superAdmin: false, scope, tabs: structuredClone(role.grant) };
+}
+
+/**
+ * v1.1.6: server-side demo staff beyond the portal's PEOPLE (people.ts is vendored verbatim, so it cannot grow here).
+ * Counter payments are a cashier function now (payments/cashier.ts), and PEOPLE has no Treasurer, so the demo gets one
+ * municipal Treasurer and one Barangay Treasurer for Tawad.
+ */
+export const SERVER_DEMO_STAFF: Person[] = [
+  fromRole('treasurer1', 'Municipal Treasurer 1', 'treasurer', 'lgu'),
+  fromRole('tawadtreas', 'Brgy. Tawad Treasurer', 'barangay-treasurer', ['Tawad']),
+];
+
+/** Every demo staff member: the portal's sample people, then the server-side additions. */
+export const DEMO_STAFF: Person[] = [...PEOPLE, ...SERVER_DEMO_STAFF];

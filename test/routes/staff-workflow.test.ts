@@ -201,17 +201,22 @@ describe('staff workflow and walk-ins (Sprint 14)', () => {
     assert.equal((await move(tawad1, d.id, { to: 'Mark to Release' })).json().error.message, 'Record the payment first.');
     assert.equal((await call('POST', `/staff/requests/${d.id}/fee`, tawad1, { amount: 75 })).json().error.code, 'FEE_FIXED');
     tick();
-    const paid = await call('POST', `/staff/requests/${d.id}/payment`, tawad1, { method: 'Onsite' });
+    // v1.1.6: the Barangay Secretary files and works it; the Barangay Treasurer takes the money.
+    assert.equal((await call('POST', `/staff/requests/${d.id}/payment`, tawad1, { method: 'Onsite' })).json().error.code, 'CASHIER_ROLE_REQUIRED');
+    const tawadTreasurer = bearer(await signIn(app, staff('tawadtreas')));
+    const paid = await call('POST', `/staff/requests/${d.id}/payment`, tawadTreasurer, { method: 'Onsite' });
     assert.equal(paid.statusCode, 200, paid.body);
     assert.match(paid.json().payment.reference, /^PAY-2026-\d{4}$/);
     assert.equal(paid.json().request.receipt.type, 'onsite');
-    assert.equal((await call('POST', `/staff/requests/${d.id}/payment`, tawad1, { method: 'Onsite' })).json().error.code, 'ALREADY_PAID');
+    assert.equal((await call('POST', `/staff/requests/${d.id}/payment`, tawadTreasurer, { method: 'Onsite' })).json().error.code, 'ALREADY_PAID');
     assert.equal((await move(tawad1, d.id, { to: 'Mark to Release' })).statusCode, 200);
 
     // Paid on the spot; files the encoder uploaded join the resident's record.
     tick();
-    const file = await uploadAs(app, tawad1);
-    const now = await call('POST', '/staff/requests/walk-in', tawad1, { ...body, pay_now: 'GCash', attachments: [{ requirement: ID, file_id: file }] });
+    const file = await uploadAs(app, sa);
+    // v1.1.6: taking the money at filing is the cashier's; the Super Admin files this one.
+    assert.equal((await call('POST', '/staff/requests/walk-in', tawad1, { ...body, pay_now: 'GCash' })).json().error.code, 'CASHIER_ROLE_REQUIRED');
+    const now = await call('POST', '/staff/requests/walk-in', sa, { ...body, pay_now: 'GCash', attachments: [{ requirement: ID, file_id: file }] });
     assert.equal(now.statusCode, 201, now.body);
     assert.equal(now.json().paid, true);
     const f = await app.deps.store.repo(C.files).get(file);

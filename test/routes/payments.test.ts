@@ -108,7 +108,7 @@ describe('payments (Sprint 17)', () => {
     const tawad = await call('POST', `/staff/payments/${pending!.id}/mark-paid`, tawad1);
     assert.equal(tawad.statusCode, 403); // Matanglad is outside Tawad
     const view = await call('POST', `/staff/payments/${pending!.id}/mark-paid`, viewer);
-    assert.equal(view.json().error.code, 'MISSING_ACTION');
+    assert.equal(view.json().error.code, 'CASHIER_ROLE_REQUIRED', 'v1.1.6: recording is a cashier function');
     const ok = await call('POST', `/staff/payments/${pending!.id}/mark-paid`, sa);
     assert.equal(ok.statusCode, 200, ok.body);
     assert.equal(ok.json().status, 'paid');

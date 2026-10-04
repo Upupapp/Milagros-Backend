@@ -1,0 +1,124 @@
+/**
+ * v1.1.6: counter payments are a cashier function (Treasurer roles + Super Admin); expected_version on branding;
+ * GET /staff/roles/:key; delivery log cursor paging; progress on the broadcast create reply.
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { after, before, describe, it } from 'node:test';
+import type { FastifyInstance } from 'fastify';
+import { C } from '../../src/data/collections.ts';
+import { ROLES } from '../../src/modules/access/portal/roles.ts';
+import { assertCashierFor, CASHIER_ROLE_KEYS, isCashier } from '../../src/modules/payments/cashier.ts';
+import { SERVER_DEMO_STAFF } from '../../src/seed/demo-staff.ts';
+import { bearer, buildDemoApp, signIn } from '../helpers.ts';
+import { caller, type H, staff, uploadAs, verifiedCitizen } from '../request-helpers.ts';
+
+const ID = 'One (1) valid government-issued ID';
+const CERT = 'dokyu_barangay_certification';
+
+describe('v1.1.6', () => {
+  let app: FastifyInstance;
+  let call: ReturnType<typeof caller>;
+  let sa: H;
+  let treasurer: H;
+  let tawadTreasurer: H;
+  let tawad1: H;
+  let mswdo2: H;
+  let viewer: H;
+  let ben: Awaited<ReturnType<typeof verifiedCitizen>>;
+
+  before(async () => {
+    app = await buildDemoApp();
+    call = caller(app);
+    sa = bearer(await signIn(app, staff('sa')));
+    treasurer = bearer(await signIn(app, staff('treasurer1')));
+    tawadTreasurer = bearer(await signIn(app, staff('tawadtreas')));
+    tawad1 = bearer(await signIn(app, staff('tawad1')));
+    mswdo2 = bearer(await signIn(app, staff('mswdo2')));
+    viewer = bearer(await signIn(app, staff('viewer')));
+    ben = await verifiedCitizen(app, { first: 'Benito', last: 'Cajes', mobile: '09171236001', barangay: 'Tawad' });
+  });
+  after(() => app.close());
+
+  const code = (r: { json: () => { error?: { code: string } } }) => r.json().error?.code;
+  const file = async (h: H, body: Record<string, unknown>) => {
+    const r = await call('POST', '/citizen/requests', h, { client_uuid: randomUUID(), ...body });
+    assert.equal(r.statusCode, 201, r.body);
+    return r.json() as { id: string };
+  };
+  const onsiteCert = async () => file(ben.h, { service_key: CERT, form_fields: { purpose: 'For a scholarship application' }, payment_method: 'Onsite', attachments: [{ requirement: ID, file_id: await uploadAs(app, ben.h) }] });
+  const onsiteRpt = async () => file(ben.h, {
+    service_key: 'dokyu_rpt', payment_method: 'Onsite',
+    attachments: await Promise.all(['Latest Tax Declaration', 'Official Receipt of last RPT payment', ID].map(async (requirement) => ({ requirement, file_id: await uploadAs(app, ben.h) }))),
+  });
+  const pendingOf = async (requestId: string) => (await app.deps.store.repo(C.payments).all({ request_id: requestId })).find((p) => p.status === 'pending')!;
+
+  describe('1. counter payments are a cashier function', () => {
+    it('the cashier roles are the vendored Treasurer roles; the demo has a municipal and a barangay Treasurer', async () => {
+      assert.deepEqual([...CASHIER_ROLE_KEYS].sort(), ROLES.filter((r) => /Treasurer/.test(r.title) || /Treasurer/.test(r.office)).map((r) => r.key).sort());
+      assert.deepEqual(SERVER_DEMO_STAFF.map((p) => [p.id, p.roleKey]), [['treasurer1', 'treasurer'], ['tawadtreas', 'barangay-treasurer']]);
+      const dev = (await app.inject({ method: 'GET', url: '/api/v1/dev/users' })).json();
+      assert.ok(['treasurer1', 'tawadtreas'].every((id) => dev.staff.some((s: { person_id: string }) => s.person_id === id)));
+      const methods = (await app.inject({ method: 'GET', url: '/api/v1/auth/methods' })).json();
+      assert.ok(methods.dev_accounts.items.some((i: { identifier: string; role: string }) => i.identifier === staff('treasurer1') && /Treasurer/.test(i.role)));
+    });
+
+    it('record and mark-paid: Treasurer roles and the Super Admin only; others 403 CASHIER_ROLE_REQUIRED', async () => {
+      // Barangay fee in Tawad.
+      const cert = await onsiteCert();
+      for (const h of [tawad1, mswdo2, viewer]) {
+        assert.equal(code(await call('POST', `/staff/requests/${cert.id}/payment`, h, { method: 'Onsite' })), 'CASHIER_ROLE_REQUIRED');
+      }
+      assert.equal(code(await call('POST', `/staff/payments/${(await pendingOf(cert.id)).id}/mark-paid`, tawad1)), 'CASHIER_ROLE_REQUIRED');
+      const ok = await call('POST', `/staff/payments/${(await pendingOf(cert.id)).id}/mark-paid`, tawadTreasurer);
+      assert.equal(ok.statusCode, 200, ok.body);
+      assert.equal(ok.json().status, 'paid');
+      assert.equal(ok.json().recorded_by_user_id !== null, true);
+
+      // Municipal fee: the Barangay Treasurer may not take it (paid at the municipal Treasurer's Office); the municipal
+      // Treasurer records it. Recording needs no Dokyu item grant: the Treasurer takes every fee in scope.
+      const rpt = await onsiteRpt();
+      assert.equal(code(await call('POST', `/staff/requests/${rpt.id}/payment`, tawadTreasurer, { method: 'Onsite' })), 'WRONG_LEVEL');
+      const rec = await call('POST', `/staff/requests/${rpt.id}/payment`, treasurer, { method: 'Onsite' });
+      assert.equal(rec.statusCode, 200, rec.body);
+      assert.equal(rec.json().request.receipt.type, 'onsite');
+      // The municipal Treasurer (LGU-wide) can also take a barangay fee; the Super Admin anything.
+      const cert2 = await onsiteCert();
+      assert.equal((await call('POST', `/staff/requests/${cert2.id}/payment`, treasurer, { method: 'Onsite' })).statusCode, 200);
+      const cert3 = await onsiteCert();
+      assert.equal((await call('POST', `/staff/requests/${cert3.id}/payment`, sa, { method: 'Onsite' })).statusCode, 200);
+    });
+
+    it('a Barangay Treasurer is limited to their barangays', async () => {
+      const other = await verifiedCitizen(app, { first: 'Carmela', last: 'Dizon', mobile: '09171236002', barangay: 'Bacolod' });
+      const r = await file(other.h, { service_key: CERT, form_fields: { purpose: 'For a scholarship application' }, payment_method: 'Onsite', attachments: [{ requirement: ID, file_id: await uploadAs(app, other.h) }] });
+      assert.equal(code(await call('POST', `/staff/requests/${r.id}/payment`, tawadTreasurer, { method: 'Onsite' })), 'OUT_OF_SCOPE');
+    });
+
+    it('walk-ins: anyone with Process files them; only a cashier takes pay_now', async () => {
+      const body = { resident_id: ben.residentNo, service_key: CERT, form_fields: { purpose: 'Employment requirement' }, received: [ID] };
+      const unpaid = await call('POST', '/staff/requests/walk-in', tawad1, body);
+      assert.equal(unpaid.statusCode, 201, unpaid.body);
+      assert.equal(unpaid.json().paid, false);
+      assert.equal(code(await call('POST', '/staff/requests/walk-in', tawad1, { ...body, pay_now: 'Onsite' })), 'CASHIER_ROLE_REQUIRED');
+      const paid = await call('POST', '/staff/requests/walk-in', sa, { ...body, pay_now: 'Onsite' });
+      assert.equal(paid.json().paid, true);
+      // The Treasurer then records the secretary's walk-in.
+      assert.equal((await call('POST', `/staff/requests/${unpaid.json().id}/payment`, tawadTreasurer, { method: 'Onsite' })).statusCode, 200);
+    });
+
+    it('refunds need Refund and a cashier role; reconciliation and payouts are unchanged', async () => {
+      const cert = await onsiteCert();
+      const pay = (await call('POST', `/staff/payments/${(await pendingOf(cert.id)).id}/mark-paid`, treasurer)).json();
+      assert.equal(code(await call('POST', `/staff/payments/${pay.id}/refund`, tawadTreasurer, { reason: 'Filed by mistake' })), 'MISSING_ACTION', 'no Refund action');
+      assert.equal(code(await call('POST', `/staff/payments/${pay.id}/refund`, viewer, { reason: 'Filed by mistake' })), 'MISSING_ACTION');
+      const ref = await call('POST', `/staff/payments/${pay.id}/refund`, treasurer, { reason: 'Filed by mistake', amount_centavos: 1000 });
+      assert.equal(ref.statusCode, 200, ref.body);
+      // A Refund grant alone (custom access, no Treasurer role) is not enough.
+      const accountantWithRefund = { id: 'x', name: 'x', role: 'Accountant', roleKey: 'accountant', superAdmin: false, scope: 'lgu' as const, tabs: { payments: { subs: ['transactions'], items: { Transactions: ['View', 'Refund'] } } } };
+      assert.equal(isCashier(accountantWithRefund), false);
+      assert.throws(() => assertCashierFor(accountantWithRefund, { handled_by: 'barangay', barangay: 'Tawad' }), (e: { code?: string }) => e.code === 'CASHIER_ROLE_REQUIRED');
+      assert.equal(isCashier({ ...accountantWithRefund, roleKey: undefined, superAdmin: true }), true);
+    });
+  });
+});

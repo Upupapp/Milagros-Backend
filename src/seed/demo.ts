@@ -1,6 +1,6 @@
 import { C, type ResidentAccountRow, type Sex } from '../data/collections.ts';
 import { DEMO_PASSWORD } from '../ports/auth.ts';
-import { PEOPLE } from '../modules/access/portal/people.ts';
+import { DEMO_STAFF } from './demo-staff.ts';
 import { resolveBarangayRef } from '../modules/reference/barangay-ref.ts';
 import type { AuthProvider } from '../ports/auth.ts';
 import { completeness, individualFromAccount } from '../modules/residents/profile.ts';
@@ -9,7 +9,8 @@ import type { DataStore } from '../ports/repository.ts';
 /**
  * Demo identities. ALL SYNTHETIC:
  * - Citizens: the mobile app's demo accounts (lib/services/mock_catalog.dart, 9xxx block, example.com emails).
- * - Staff: the Admin Portal's role-named sample people (core/access.ts PEOPLE), with @milagros-admin.test emails.
+ * - Staff: the Admin Portal's role-named sample people (core/access.ts PEOPLE), plus v1.1.6 server-side Treasurers
+ *   (seed/demo-staff.ts), with @milagros-admin.test emails.
  * Every demo password is "demo". Mock auth only.
  */
 interface DemoCitizen {
@@ -148,7 +149,7 @@ export async function seedDemoUsers(store: DataStore, auth: AuthProvider) {
     });
     citizens++;
   }
-  for (const p of PEOPLE) {
+  for (const p of DEMO_STAFF) {
     const email = staffEmail(p.id);
     if (await auth.findIdentity(email)) continue;
     await store.run(async (tx) => {

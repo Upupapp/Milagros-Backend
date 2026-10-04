@@ -127,7 +127,7 @@ describe('mock auth: sign-in and /auth/me', () => {
       // v1.1.1: portal E2E residents in Tawad and Bacolod.
       'MM-RES-2024-9101', 'MM-RES-2024-9102', 'MM-RES-2024-9103', 'MM-RES-2024-9103-DUP', 'MM-RES-2024-9111', 'MM-RES-2024-9112', 'MM-RES-2024-9113', 'MM-RES-2024-9113-DUP',
     ]);
-    assert.deepEqual(body.staff.map((s: { person_id: string }) => s.person_id), ['sa', 'mswdo2', 'tawad1', 'editor1', 'viewer']);
+    assert.deepEqual(body.staff.map((s: { person_id: string }) => s.person_id), ['sa', 'mswdo2', 'tawad1', 'editor1', 'viewer', 'treasurer1', 'tawadtreas']); // v1.1.6: + server-side Treasurers
     const sa = body.staff.find((s: { person_id: string }) => s.person_id === 'sa');
     assert.equal(sa.super_admin, true);
     assert.equal(sa.tabs, 14);

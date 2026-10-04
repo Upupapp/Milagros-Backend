@@ -86,7 +86,7 @@ export const paymentRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post('/staff/payments/:id/mark-paid', {
     schema: {
       tags: ['payments'], operationId: 'markPaymentPaid', summary: 'Mark an Onsite payment as paid (cash at the counter)',
-      description: 'Needs Process on the request\'s item, or Reconcile on payments. Online payments are confirmed by the gateway only.',
+      description: 'v1.1.6: cashier only: the Treasurer roles (`treasurer`, `treasurer-staff`; `barangay-treasurer` for barangay-handled fees in their barangays) and the Super Admin. Anyone else: 403 `CASHIER_ROLE_REQUIRED`. Online payments are confirmed by the gateway only.',
       security: bearer, params: z.object({ id: z.string().min(1) }), response: { 200: StaffPayment, ...errorResponses(401, 403, 404, 409) },
     },
   }, async (req) => markPaid(req, req.params.id));
@@ -94,7 +94,7 @@ export const paymentRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post('/staff/payments/:id/refund', {
     schema: {
       tags: ['payments'], operationId: 'refundPayment', summary: 'Refund all or part of a payment (Refund on payments)',
-      description: 'Omit `amount_centavos` for a full refund. A full refund before release takes the request\'s receipt back (it needs paying again).',
+      description: 'Omit `amount_centavos` for a full refund. A full refund before release takes the request\'s receipt back (it needs paying again). v1.1.6: also a cashier role (Treasurer roles or the Super Admin), else 403 `CASHIER_ROLE_REQUIRED`.',
       security: bearer, params: z.object({ id: z.string().min(1) }),
       body: z.object({ reason: z.string().trim().min(5).max(500), amount_centavos: z.number().int().positive().optional() }),
       response: { 200: StaffPayment, ...errorResponses(400, 401, 403, 404, 409) },

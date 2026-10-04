@@ -15,6 +15,7 @@ import { KIND_SUBS, definitionAt, optionalAt } from '../catalog/service.ts';
 import { hasCapability } from '../identity/access-level.ts';
 import { findResident } from '../residents/service.ts';
 import { recordCounterPayment } from '../payments/service.ts';
+import { assertCashierFor } from '../payments/cashier.ts';
 import { isOpenRequest, toMobileRequest } from './dto.ts';
 import { nextSteps, stageOf, type Step } from './portal/workflow.ts';
 import { checkFiling, createRequest, isAssessedFee, liveServiceFor, type AttachmentInput } from './service.ts';
@@ -308,13 +309,17 @@ export async function assessFee(req: FastifyRequest, id: string, amount: number)
   });
 }
 
-/** Records a payment taken at the counter (mock: no money moves). Issues the receipt with a PAY reference. */
+/**
+ * Records a payment taken at the counter (mock: no money moves). Issues the receipt with a PAY reference.
+ * v1.1.6: a cashier function (Treasurer roles and the Super Admin, `payments/cashier.ts`), so the request does not have
+ * to be in the cashier's own Dokyu items: the Treasurer takes every fee in their scope.
+ */
 export async function recordPayment(req: FastifyRequest, id: string, method: string) {
   const ctx = await requireStaff(req);
   const { store, clock } = req.server.deps;
   return store.run(async (tx) => {
-    const r = await requestForStaff(tx, ctx.person, id);
-    assertWork(ctx.person, r, 'Process');
+    const r = await findRequest(tx, id);
+    assertCashierFor(ctx.person, r);
     if (!r.requires_payment) throw new AppError(409, 'NO_FEE', 'This request has no fee');
     if (r.receipt) throw new AppError(409, 'ALREADY_PAID', 'This request is already paid');
     if (!isOpenRequest(r)) throw new AppError(409, 'REQUEST_CLOSED', `The request is ${r.status}`);
@@ -374,6 +379,8 @@ export async function fileWalkIn(req: FastifyRequest, body: WalkInInput) {
     const requiresPayment = def.kind === 'dokyu' && def.payment.required;
     const pay = requiresPayment && body.pay_now && !isAssessedFee(def.fee) ? body.pay_now : null;
     if (pay && !def.payment.methods.includes(pay)) throw new AppError(400, 'PAYMENT_METHOD_INVALID', `Choose one of: ${def.payment.methods.join(', ')}`, { methods: def.payment.methods });
+    // v1.1.6: taking the money now is the cashier's; anyone else files without `pay_now` and the Treasurer records it.
+    if (pay) assertCashierFor(ctx.person, { handled_by: def.handledBy, barangay: account.barangay });
     const row = await createRequest(tx, refs, {
       svc, def, account, answers, client_uuid: null, purpose: (body.purpose ?? '').trim(), citizen_remarks: null,
       attachments: body.attachments ?? [], attachOwner: ctx.user.id, method: pay, payNow: !requiresPayment || pay !== null, payProvider: 'counter',

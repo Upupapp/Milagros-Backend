@@ -6,7 +6,7 @@ import { AppError } from '../../lib/errors.ts';
 import { AuthError } from '../../ports/auth.ts';
 import { VersionConflictError, type RepositoryFactory } from '../../ports/repository.ts';
 import { DEMO_PASSWORD } from '../../ports/auth.ts';
-import { PEOPLE } from './portal/people.ts';
+import { DEMO_STAFF } from '../../seed/demo-staff.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, markNoChange, saveChange } from '../audit/no-change.ts';
 import { resolveBarangayRef } from '../reference/barangay-ref.ts';
@@ -225,7 +225,7 @@ export async function resetSampleAccess(req: FastifyRequest) {
   if (!ctx.profile.super_admin) throw new AppError(403, 'SUPER_ADMIN_ONLY', 'Only the Super Admin can reset the sample access');
   return req.server.deps.store.run(async (tx) => {
     const reset: string[] = [];
-    for (const p of PEOPLE) {
+    for (const p of DEMO_STAFF) {
       const profile = await tx.repo(C.staffProfiles).findOne({ person_id: p.id });
       if (!profile || p.superAdmin) continue;
       const t: Target = { profile, user: await tx.repo(C.users).require(profile.user_id), person: await loadPerson(tx, profile) };

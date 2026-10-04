@@ -7,7 +7,7 @@ import { absoluteUrl } from '../../lib/public-url.ts';
 import { WebhookSignatureError, type OnlineMethod, type ProviderEvent } from '../../ports/payments.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { requireCitizen } from '../../plugins/auth.ts';
-import { can, visibleBarangays } from '../access/engine.ts';
+import { visibleBarangays } from '../access/engine.ts';
 import { assertCan, assertInScope, assertSub, requireStaff, scopeList, type StaffContext } from '../access/service.ts';
 import { tabByKey } from '../access/portal/nav.ts';
 import { appendAudit } from '../audit/audit.ts';
@@ -16,6 +16,7 @@ import { definitionAt } from '../catalog/service.ts';
 import { manilaDate } from '../../lib/time.ts';
 import { isOpenRequest } from '../requests/dto.ts';
 import { receiptFor } from '../requests/service.ts';
+import { assertCashierFor } from './cashier.ts';
 import { feeCentavos, insertPayment, pesos } from './rows.ts';
 
 const ONLINE: readonly OnlineMethod[] = ['GCash', 'Maya'];
@@ -214,17 +215,14 @@ export async function recordCounterPayment(tx: RepositoryFactory, deps: Deps, ct
   return settle(tx, deps, row, at, { actor: actor(ctx), user_id: ctx.user.id }, null);
 }
 
-/** Staff marks an Onsite (counter) payment as paid: Process on the request's item, or Reconcile on payments. */
+/** The cashier marks an Onsite (counter) payment as paid (v1.1.6: Treasurer roles and the Super Admin, see cashier.ts). */
 export async function markPaid(req: FastifyRequest, id: string) {
   const ctx = await requireStaff(req);
   const deps = req.server.deps;
   return deps.store.run(async (tx) => {
     const p = await paymentForStaff(tx, ctx, id);
     const r = await tx.repo(C.requests).require(p.request_id);
-    if (!can(ctx.person, r.kind, r.item, 'Process') && !can(ctx.person, 'payments', 'Reconciliation', 'Reconcile')) {
-      throw new AppError(403, 'MISSING_ACTION', `Needs Process on ${r.item} or Reconcile on payments`, { tab: r.kind, item: r.item, action: 'Process' });
-    }
-    assertInScope(ctx.person, r.kind, r.barangay);
+    assertCashierFor(ctx.person, r);
     if (p.status !== 'pending') throw new AppError(409, 'PAYMENT_NOT_PENDING', `Payment ${p.ref} is ${p.status}`);
     if (p.provider !== 'counter') throw new AppError(409, 'ONLINE_PAYMENT', 'Online payments are confirmed by the gateway, not by staff');
     if (r.receipt) throw new AppError(409, 'ALREADY_PAID', 'This request is already paid');
@@ -234,7 +232,10 @@ export async function markPaid(req: FastifyRequest, id: string) {
   });
 }
 
-/** Refunds all or part of a paid payment (Refund on payments). A full refund before release takes the receipt back. */
+/**
+ * Refunds all or part of a paid payment (Refund on payments, and v1.1.6: a cashier role, see cashier.ts). A full
+ * refund before release takes the receipt back.
+ */
 export async function refund(req: FastifyRequest, id: string, body: { reason: string; amount_centavos?: number | undefined }) {
   const ctx = await requireStaff(req);
   const deps = req.server.deps;
@@ -242,6 +243,8 @@ export async function refund(req: FastifyRequest, id: string, body: { reason: st
   assertCan(ctx.person, 'payments', 'Transactions', 'Refund');
   return deps.store.run(async (tx) => {
     const p = await paymentForStaff(tx, ctx, id);
+    const r = await tx.repo(C.requests).require(p.request_id);
+    assertCashierFor(ctx.person, r);
     if (p.status !== 'paid') throw new AppError(409, 'NOT_REFUNDABLE', `Payment ${p.ref} is ${p.status}`);
     const left = p.amount_centavos - p.refunded_centavos;
     const amount = body.amount_centavos ?? left;
@@ -258,7 +261,6 @@ export async function refund(req: FastifyRequest, id: string, body: { reason: st
       refunds: [...p.refunds, { refund_ref, amount_centavos: amount, reason: body.reason, by: actor(ctx), at }],
       events: [...p.events, { type: full ? 'refunded' : 'partially_refunded', at, provider_event_id: null }],
     }, p.version);
-    const r = await tx.repo(C.requests).require(p.request_id);
     const takeBack = full && r.receipt?.reference_number === p.ref && r.status !== 'Released';
     await tx.repo(C.requests).update(r.id, {
       ...(takeBack ? { receipt: null } : {}),
