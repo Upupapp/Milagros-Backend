@@ -521,6 +521,50 @@ export interface TulongPayoutRow extends Row {
   paid_at: string;
 }
 
+// ---- Resident ID and QR scans (Sprint 19)
+
+export interface ResidentIdRow extends Row {
+  account_id: string;
+  user_id: string;
+  /** The card number = the resident no. */
+  number: string;
+  barangay: string;
+  barangay_id: string;
+  /** Stored state; Expired is derived from valid_until. */
+  status: 'Active' | 'Suspended';
+  suspended_reason: string | null;
+  suspended_at: string | null;
+  suspended_by: string | null;
+  /** True when the system suspended it (verification revoked); a new approval lifts only this kind. */
+  suspended_by_system: boolean;
+  issued_at: string;
+  valid_until: string;
+  generation: number;
+  history: { what: string; by: string; at: string }[];
+}
+
+export type ScanResult = 'Valid' | 'Expired' | 'Suspended' | 'Replaced' | 'Invalid';
+export interface IdScanRow extends Row {
+  resident_id: string | null;
+  number: string | null;
+  name: string | null;
+  barangay: string | null;
+  result: ScanResult;
+  reason: string | null;
+  location: string;
+  by_user_id: string;
+  by: string;
+  at: string;
+}
+
+export interface IdTemplateRow extends Row { key: string; fields: Record<string, boolean>; updated_by: string | null }
+
+export const IdCollections = {
+  residentIds: defineCollection<ResidentIdRow>('resident_ids', [['account_id'], ['number']]),
+  idScans: defineCollection<IdScanRow>('id_scans'),
+  idTemplates: defineCollection<IdTemplateRow>('id_templates', [['key']]),
+} as const;
+
 export const TulongCollections = {
   programWindows: defineCollection<ProgramWindowRow>('program_windows', [['service_key']]),
   tulongPayouts: defineCollection<TulongPayoutRow>('tulong_payouts', [['request_id']]),
@@ -735,6 +779,7 @@ export const C = {
   ...ResidentCollections,
   ...PaymentCollections,
   ...TulongCollections,
+  ...IdCollections,
   ...VerificationCollections,
   ...CatalogCollections,
   ...RequestCollections,

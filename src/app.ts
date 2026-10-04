@@ -20,6 +20,8 @@ import { householdRoutes } from './modules/residents/household-routes.ts';
 import { duplicateRoutes } from './modules/duplicates/routes.ts';
 import { masterFileRoutes } from './modules/masterfile/routes.ts';
 import { tulongRoutes } from './modules/tulong/routes.ts';
+import { residentIdRoutes } from './modules/residentid/routes.ts';
+import { backfillResidentIds } from './modules/residentid/service.ts';
 import { paymentDevRoutes, paymentRoutes, paymentWebhookRoutes } from './modules/payments/routes.ts';
 import { verificationRoutes } from './modules/verification/routes.ts';
 import { catalogRoutes } from './modules/catalog/routes.ts';
@@ -87,6 +89,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
     await seedDemoUsers(deps.store, deps.auth);
     await seedDemoHouseholds(deps.store);
     await deps.store.run((tx) => scanAll(tx, deps.clock));
+    await deps.store.run((tx) => backfillResidentIds(tx, deps.clock, config.RESIDENT_ID_YEARS));
     if (config.SEED_DEMO_REQUESTS) await seedDemoRequests(deps.store, deps.clock);
   }
 
@@ -119,6 +122,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
       await api.register(staffRequestRoutes);
       await api.register(paymentRoutes);
       await api.register(tulongRoutes);
+      await api.register(residentIdRoutes);
       await api.register(paymentWebhookRoutes);
       if (devEnabled) await api.register(devRoutes);
       if (devEnabled) await api.register(paymentDevRoutes);

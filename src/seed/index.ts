@@ -4,11 +4,12 @@ import { seedDemoUsers } from './demo.ts';
 import { seedDemoRequests } from './demo-requests.ts';
 import { seedDemoHouseholds } from './demo-households.ts';
 import { scanAll } from '../modules/duplicates/matcher.ts';
+import { backfillResidentIds } from '../modules/residentid/service.ts';
 import { systemClock } from '../ports/clock.ts';
 import { seedReference } from './reference.ts';
 import { seedCatalog } from '../modules/catalog/service.ts';
 
 /** Everything `npm run seed` loads. Synthetic data only. Later sprints add demo users, catalogue, content, … */
 export async function seedAll(store: DataStore, auth: AuthProvider) {
-  return { reference: await seedReference(store), catalog: await seedCatalog(store), demo_users: await seedDemoUsers(store, auth), demo_households: await seedDemoHouseholds(store), demo_duplicates: await store.run((tx) => scanAll(tx, systemClock)), demo_requests: await seedDemoRequests(store, systemClock) };
+  return { reference: await seedReference(store), catalog: await seedCatalog(store), demo_users: await seedDemoUsers(store, auth), demo_households: await seedDemoHouseholds(store), demo_duplicates: await store.run((tx) => scanAll(tx, systemClock)), demo_resident_ids: await store.run((tx) => backfillResidentIds(tx, systemClock, 3)), demo_requests: await seedDemoRequests(store, systemClock) };
 }

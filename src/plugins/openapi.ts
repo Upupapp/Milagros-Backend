@@ -76,6 +76,7 @@ export async function registerOpenApi(app: FastifyInstance): Promise<void> {
         { name: 'verification', description: 'Registration verification: submit, queue, review, decision, revoke' },
         { name: 'catalog', description: 'Dokyu and Tulong service catalogue (public) and service management (staff)' },
         { name: 'requests', description: 'Dokyu requests and Tulong applications: citizen filing (S13), staff workflow (S14), appeals and release (S15)' },
+        { name: 'digital-id', description: 'Resident ID (S19): auto-issue, reissue, suspend, signed QR (JWS), scan log, card template' },
         { name: 'tulong', description: 'Tulong windows, slots, eligibility (S18) and payouts' },
         { name: 'payments', description: 'Payments (S17): online checkout via the mock gateway, signed webhooks, receipts, counter payments, refunds, reconciliation' },
         { name: 'files', description: 'Uploads (local disk now), signed short-lived URLs' },

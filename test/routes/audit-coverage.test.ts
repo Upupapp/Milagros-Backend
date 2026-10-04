@@ -25,6 +25,13 @@ async function walkIn({ app, sa }: Ctx, payload: Record<string, unknown> = WALK_
   return res.json().id as string;
 }
 
+/** A freshly verified resident (each call its own), for the Resident ID cases. */
+let holderN = 0;
+async function idHolder({ app }: Ctx): Promise<string> {
+  holderN += 1;
+  return (await verifiedCitizen(app, { first: `Holder${'ABCDEFGH'[holderN]}`, last: 'Audit', mobile: `091788800${String(holderN).padStart(2, '0')}`, barangay: 'Bacolod' })).residentNo;
+}
+
 /** A flagged pair between two demo accounts (inserted directly; each case gets its own pair). */
 let pairN = 0;
 async function pair({ app }: Ctx, settled: boolean): Promise<string> {
@@ -107,6 +114,16 @@ const CASES: Record<string, Case> = {
     }
     return { method: 'POST', url: '/staff/payouts', payload: { request_id: id, released_to: 'Audit Walkin', amount_centavos: 100000, id_checked: true, remarks: 'Valid ID checked at the counter' } };
   },
+  'POST /staff/resident-ids/{id}/reissue': async (c) => ({ method: 'POST', url: `/staff/resident-ids/${await residentFor(c.app)}/reissue`, payload: { years: 5, reason: 'The resident changed phones' } }),
+  'POST /staff/resident-ids/{id}/suspend': async (c) => ({ method: 'POST', url: `/staff/resident-ids/${await idHolder(c)}/suspend`, payload: { reason: 'Audit coverage suspension' } }),
+  'POST /staff/resident-ids/{id}/reinstate': async (c) => {
+    const no = await idHolder(c);
+    const r = await c.app.inject({ method: 'POST', url: `/api/v1/staff/resident-ids/${no}/suspend`, headers: c.sa, payload: { reason: 'Audit coverage suspension' } });
+    if (r.statusCode !== 200) throw new Error(r.body);
+    return { method: 'POST', url: `/staff/resident-ids/${no}/reinstate` };
+  },
+  'POST /staff/id-scans/verify': async () => ({ method: 'POST', url: '/staff/id-scans/verify', payload: { qr: 'not-a-qr', location: 'Audit desk' } }),
+  'PUT /staff/id-templates': async () => ({ method: 'PUT', url: '/staff/id-templates', payload: { fields: { birthday: true } } }),
   'POST /staff/reconciliation': async () => ({ method: 'POST', url: '/staff/reconciliation', payload: { date: '2020-01-01' } }),
   'POST /staff/requests/{id}/claim': async (c) => ({ method: 'POST', url: `/staff/requests/${await walkIn(c)}/claim`, payload: {} }),
   'POST /staff/duplicates/{id}/resolve': async (c) => ({ method: 'POST', url: `/staff/duplicates/${await pair(c, false)}/resolve`, payload: { decision: 'different' } }),

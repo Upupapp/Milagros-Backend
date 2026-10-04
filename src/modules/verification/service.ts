@@ -1,4 +1,5 @@
 import type { FastifyRequest } from 'fastify';
+import { issueOnVerification, suspendOnRevocation } from '../residentid/service.ts';
 import {
   C, VERIFY_CHECK_KEYS, type ResidentAccountRow, type VerificationStatus, type VerificationSubmissionRow, type VerifyChecks,
 } from '../../data/collections.ts';
@@ -208,6 +209,8 @@ export async function decideVerification(req: FastifyRequest, id: string, body: 
       accountStatus = STATUS.rejected!;
     }
     const fresh = await tx.repo(C.residentAccounts).update(account.id, { status: accountStatus });
+    // Sprint 19: verification issues the Resident ID (number = resident no).
+    if (body.decision === 'approve') await issueOnVerification(tx, fresh, now, req.server.config.RESIDENT_ID_YEARS);
     await events.emit(tx, {
       type: body.decision === 'approve' ? 'verification.approved' : 'verification.rejected', entity: 'verification_submission', entity_id: s.id,
       payload: { user_id: s.user_id, resident_no: account.resident_no, ...(updated.rejection ?? {}) },
@@ -240,6 +243,7 @@ export async function revokeVerification(req: FastifyRequest, residentId: string
           submitted_at: account.created_at, checks: null, rejection, source: 'seed', ...by,
         });
     const fresh = await tx.repo(C.residentAccounts).update(account.id, { status: STATUS.rejected! });
+    await suspendOnRevocation(tx, account.id, now);
     await events.emit(tx, { type: 'verification.revoked', entity: 'verification_submission', entity_id: row.id, payload: { user_id: account.user_id, ...rejection } }, { actor_user_id: ctx.user.id, request_id: req.id });
     await appendAudit(tx, req, { action: 'verification.revoke', entity: 'resident', entity_id: account.id, before: { account_status: account.status }, after: { account_status: fresh.status, reason: rejection.reason } });
     const ind = await ensureIndividual(tx, fresh);

@@ -38,6 +38,12 @@ export const ConfigSchema = z.object({
   PAYMENT_CHECKOUT_MINUTES: z.coerce.number().int().min(5).max(1440).default(30),
   /** Signing secret of the mock gateway's webhooks (generated and kept in DATA_DIR when unset). */
   PAYMENTS_WEBHOOK_SECRET: z.string().min(32).optional(),
+  /** Resident ID (Sprint 19): years a first ID is valid (reissue picks 1, 3 or 5). */
+  RESIDENT_ID_YEARS: z.coerce.number().int().refine((n) => [1, 3, 5].includes(n), 'RESIDENT_ID_YEARS must be 1, 3 or 5').default(3),
+  /** Ed25519 private key for the ID QR (base64 of a PKCS#8 PEM). Unset: generated into DATA_DIR (file) or per process. */
+  ID_SIGNING_KEY: z.string().min(40).optional(),
+  /** The app keeps its "DEMO ONLY" QR notice until the LGU approves the signed QR (LGU / Paul decision). */
+  ID_QR_APPROVED: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
   SEED_DEMO_REQUESTS: z.enum(['true', 'false']).default('true').transform((v) => v === 'true'),
   AUTH_TOKEN_TTL_S: z.coerce.number().int().min(60).max(30 * 86400).default(12 * 3600),
   /** `local` = files on disk under UPLOADS_DIR. `memory` = in-process (tests). Object storage comes later (infra phase). */
