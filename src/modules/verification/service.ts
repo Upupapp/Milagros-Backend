@@ -122,9 +122,12 @@ export async function submitVerification(req: FastifyRequest, body: { id_type: s
  * v1.1.1: the resident answers a request for more information. A new attempt opens as `Resubmitted` with the
  * message; the ID photo and selfie are the new uploads when given, else the ones from the asked submission.
  */
-export async function respondToInfoRequest(req: FastifyRequest, body: { message: string; id_scan_file_id?: string | undefined; selfie_file_id?: string | undefined }) {
+export async function respondToInfoRequest(req: FastifyRequest, body: { message?: string | undefined; id_scan_file_id?: string | undefined; selfie_file_id?: string | undefined }) {
   const { account: signedIn, user } = await requireCitizen(req);
   const { store, clock, events } = req.server.deps;
+  // v1.1.5: a message is needed only when no new photo is attached.
+  const message = body.message?.trim() ?? '';
+  if (!message && !body.id_scan_file_id && !body.selfie_file_id) throw new AppError(400, 'MESSAGE_REQUIRED', 'Write a message, or attach a new ID photo or selfie', { field: 'message' });
   return store.run(async (tx) => {
     const account = await tx.repo(C.residentAccounts).require(signedIn.id);
     if (account.blocked) throw new AppError(409, 'VERIFICATION_BLOCKED', 'This account was confirmed as a second account of a verified resident and cannot be verified');
@@ -137,7 +140,7 @@ export async function respondToInfoRequest(req: FastifyRequest, body: { message:
       account_id: account.id, user_id: user.id, barangay: account.barangay, barangay_id: account.barangay_id, attempt: subs.length + 1,
       id_type: asked.id_type, id_scan_file_id: body.id_scan_file_id ?? asked.id_scan_file_id, selfie_file_id: body.selfie_file_id ?? asked.selfie_file_id,
       terms_accepted_at: asked.terms_accepted_at, status: 'Resubmitted', submitted_at: now, checks: null, decided_at: null, decided_by_user_id: null,
-      decided_by_name: null, rejection: null, source: 'app', response: { message: body.message.trim(), at: now, to_submission_id: asked.id },
+      decided_by_name: null, rejection: null, source: 'app', response: { message, at: now, to_submission_id: asked.id },
     });
     const to = { entity: 'verification_submission', entity_id: row.id };
     if (body.id_scan_file_id) await attachFile(tx, body.id_scan_file_id, to, { purposes: ['id_scan'], ownerUserId: user.id, field: 'id_scan_file_id' });

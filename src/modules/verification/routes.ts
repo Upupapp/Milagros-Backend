@@ -73,10 +73,10 @@ export const verificationRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post('/citizen/verification/respond', {
     schema: {
       tags: ['verification'], operationId: 'respondToVerificationInfoRequest', summary: 'Answer a request for more information (v1.1.1)',
-      description: 'When staff asked for more information (`can_respond: true`), send a message and, optionally, a new ID photo and/or selfie (upload to POST /files first). ' +
+      description: 'When staff asked for more information (`can_respond: true`), send a message and/or a new ID photo and/or selfie (upload to POST /files first). v1.1.5: the message is optional when a photo is attached; with no photo it is required (400 MESSAGE_REQUIRED). ' +
         'A new attempt opens as Resubmitted; photos not sent are carried over from the asked submission. A full POST /citizen/verification also works. 409 NO_INFO_REQUEST otherwise.',
       security: bearer,
-      body: z.object({ message: z.string().trim().min(1).max(1000), id_scan_file_id: z.uuid().optional(), selfie_file_id: z.uuid().optional() }),
+      body: z.object({ message: z.string().trim().max(1000).optional().meta({ description: 'v1.1.5: optional when a new `id_scan_file_id` or `selfie_file_id` is sent; required (400 MESSAGE_REQUIRED) without one. Stored as "" when omitted.' }), id_scan_file_id: z.uuid().optional(), selfie_file_id: z.uuid().optional() }),
       response: { 201: CitizenVerification, ...errorResponses(400, 401, 403, 409) },
     },
   }, async (req, reply) => reply.code(201).send(await respondToInfoRequest(req, req.body)));

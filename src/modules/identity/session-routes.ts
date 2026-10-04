@@ -2,15 +2,24 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { C } from '../../data/collections.ts';
 import { AppError, errorResponses, rethrowAuthError } from '../../lib/errors.ts';
-import { AuthError } from '../../ports/auth.ts';
+import { AuthError, DEMO_PASSWORD } from '../../ports/auth.ts';
 import { registerOptionalBody } from '../../plugins/openapi.ts';
 import { AuthSession, DeviceUnregisterBody, OtpStartBody, OtpStartResponse, RefreshBody, SignInBody, SignInResponse, SignOutBody, SignOutResponse } from './schemas.ts';
 import { sessionDto } from './service.ts';
 import { revokeAllSessions, revokeSession, tokenVersionLookup } from './sessions.ts';
 
 const z204 = z.null().meta({ description: 'Unregistered (or was not registered)' });
+const DevAccount = z.object({
+  kind: z.enum(['citizen', 'staff']), identifier: z.string().meta({ description: 'Sign in with this (email) and the demo password' }), mobile: z.string().nullable(),
+  name: z.string(), role: z.string().meta({ description: 'Staff: role title; citizen: account status' }), barangay: z.string().nullable(), scenario: z.string().nullable(),
+}).meta({ id: 'DevAccount' });
 const AuthMethodsResponse = z
-  .object({ provider: z.enum(['mock', 'none']), password: z.boolean(), phone_otp: z.boolean(), refresh: z.boolean() })
+  .object({
+    provider: z.enum(['mock', 'none']), password: z.boolean(), phone_otp: z.boolean(), refresh: z.boolean(),
+    dev_accounts: z.object({ note: z.string(), items: z.array(DevAccount) }).optional().meta({
+      description: 'v1.1.5: the seeded demo users, for dev sign-in pickers. Present ONLY with AUTH_PROVIDER=mock and NODE_ENV other than production; never in production. No passwords: `note` says every demo password is "demo".',
+    }),
+  })
   .meta({ id: 'AuthMethods' });
 
 const tags = ['identity'];
@@ -36,10 +45,30 @@ export const sessionRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get('/auth/methods', {
     schema: {
       tags, operationId: 'getAuthMethods', summary: 'Which sign-in methods this server runs (v1.1)',
-      description: '`provider` is the configured AuthProvider. `password` / `phone_otp` true means POST /auth/sign-in accepts that method; false means the client SDK runs it.',
+      description: '`provider` is the configured AuthProvider. `password` / `phone_otp` true means POST /auth/sign-in accepts that method; false means the client SDK runs it. v1.1.5: with mock auth outside production, `dev_accounts` lists the demo users (no passwords).',
       response: { 200: AuthMethodsResponse },
     },
-  }, async () => ({ provider: auth.kind, password: auth.methods.password, phone_otp: auth.methods.phoneOtp, refresh: auth.kind !== 'none' }));
+  }, async () => {
+    const base = { provider: auth.kind, password: auth.methods.password, phone_otp: auth.methods.phoneOtp, refresh: auth.kind !== 'none' };
+    // v1.1.5: dev sign-in helper. Never in production, and only for the mock provider (whose users are all synthetic).
+    if (auth.kind !== 'mock' || app.config.NODE_ENV === 'production') return base;
+    return { ...base, dev_accounts: await devAccounts() };
+  });
+  async function devAccounts() {
+    const users = (await store.repo(C.users).all({ demo: true })).filter((u) => !u.disabled_at);
+    const ids = users.map((u) => u.id);
+    const staff = new Map((await store.repo(C.staffProfiles).find({ in: { user_id: ids } })).map((p) => [p.user_id, p]));
+    const accounts = new Map((await store.repo(C.residentAccounts).find({ in: { user_id: ids } })).map((a) => [a.user_id, a]));
+    const items = users.map((u) => {
+      const a = accounts.get(u.id);
+      return {
+        kind: u.kind, identifier: u.email ?? u.mobile ?? '', mobile: u.mobile, name: u.display_name,
+        role: u.kind === 'staff' ? (staff.get(u.id)?.role_title ?? 'Staff') : (a?.status ?? 'Citizen'), barangay: a?.barangay ?? null, scenario: a?.demo_scenario ?? null,
+      };
+    }).filter((x) => x.identifier);
+    items.sort((x, y) => x.kind.localeCompare(y.kind) || x.name.localeCompare(y.name));
+    return { note: `Every demo password is "${DEMO_PASSWORD}". Dev only (mock auth, not production).`, items };
+  }
 
   app.post('/auth/otp/start', {
     config: lenient,
