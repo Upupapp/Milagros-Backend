@@ -214,9 +214,12 @@ export async function settingsStatusLabels(req: FastifyRequest) {
   const rows = (await req.server.deps.store.repo(C.statusLabels).all()).sort((a, b) => a.sort - b.sort);
   return { editable: false, note: 'New labels cannot be invented here; the app checks this list.', items: rows.map(({ key, label, kind, is_done, allows_citizen_cancel }) => ({ key, label, kind, is_done, allows_citizen_cancel })) };
 }
+/** v1.1.6: the branding setting's row version (0 before it was ever stored), for `expected_version`. */
+const brandingVersion = async (store: DataStore) => (await store.repo(C.systemSettings).findOne({ key: 'branding' }))?.version ?? 0;
 export async function getBranding(req: FastifyRequest) {
   await staffFor(req, SET_TAB, 'Branding', 'View');
-  return branding(req.server.deps.store);
+  const { store } = req.server.deps;
+  return { ...(await branding(store)), version: await brandingVersion(store) };
 }
 async function putSetting(req: FastifyRequest, key: string, value: unknown, before: unknown) {
   const { store } = req.server.deps;
@@ -229,17 +232,21 @@ async function putSetting(req: FastifyRequest, key: string, value: unknown, befo
     return value;
   });
 }
-export async function putBranding(req: FastifyRequest, patch: Partial<Omit<Branding, 'seal_approved'>>) {
+export async function putBranding(req: FastifyRequest, input: Partial<Omit<Branding, 'seal_approved'>> & { expected_version?: number | undefined }) {
   await staffFor(req, SET_TAB, 'Branding', 'Edit');
+  const { expected_version, ...patch } = input;
   const { store } = req.server.deps;
+  const version = await brandingVersion(store);
+  assertVersion('branding', { id: 'branding', version }, expected_version);
   const cur = await branding(store);
   const next: Branding = { ...cur, ...(definedOnly(patch) as Partial<Branding>) };
   if (patch.seal_file_id && patch.seal_file_id !== cur.seal_file_id) {
     await store.run((tx) => attachFile(tx, patch.seal_file_id!, { entity: 'branding', entity_id: 'seal' }, { purposes: ['portrait', 'banner'], field: 'seal_file_id' }));
   }
   next.seal_approved = req.server.config.OUTPUT_SEAL_APPROVED;
-  if (isDeepStrictEqual(next, cur)) { markNoChange(req); return cur; }
-  return putSetting(req, 'branding', next, cur) as Promise<Branding>;
+  if (isDeepStrictEqual(next, cur)) { markNoChange(req); return { ...cur, version }; }
+  await putSetting(req, 'branding', next, cur);
+  return { ...next, version: await brandingVersion(store) };
 }
 export async function getRetention(req: FastifyRequest) {
   await staffFor(req, SET_TAB, 'Data retention', 'View');

@@ -43,7 +43,7 @@ const OfficialPatch = z.object({
 }).partial();
 const Hours = z.object({ day: z.string(), open: z.string().nullable(), close: z.string().nullable(), closed: z.boolean(), label: z.string() });
 const Hall = z.object({ id: z.string(), barangay: z.string(), hall_name: z.string(), address: z.string().nullable(), captain: z.string().nullable(), contact: z.string().nullable(), hours_note: z.string().nullable(), shown: z.boolean(), version: z.number().int() }).meta({ id: 'StaffBarangayHall' });
-const Branding = z.object({ app_name: z.string(), brand_line: z.string(), primary_color: z.string(), seal_file_id: z.string().nullable(), seal_approved: z.boolean() }).meta({ id: 'Branding' });
+const Branding = z.object({ app_name: z.string(), brand_line: z.string(), primary_color: z.string(), seal_file_id: z.string().nullable(), seal_approved: z.boolean(), version: z.number().int().meta({ description: 'v1.1.6: send it back as `expected_version`' }) }).meta({ id: 'Branding' });
 const Rule = z.object({ record: z.string(), label: z.string(), keep_days: z.number().int().nullable(), action: z.enum(['archive', 'delete', 'keep']), basis: z.string().nullable(), status: z.enum(['To be set', 'Set']), set_by: z.string().nullable(), set_at: z.string().nullable(), version: z.number().int().meta({ description: 'v1.1.5: 0 = never set; send it back as `expected_version`' }) }).meta({ id: 'RetentionRule' });
 
 export const directoryRoutes: FastifyPluginAsyncZod = async (app) => {
@@ -97,7 +97,7 @@ export const directoryRoutes: FastifyPluginAsyncZod = async (app) => {
   app.put('/staff/settings/branding', {
     schema: {
       tags: st, operationId: 'putBranding', summary: 'Change branding (Edit); also served in GET /app-content', security: bearer,
-      body: z.object({ app_name: z.string().trim().min(2).max(40), brand_line: z.string().trim().max(120), primary_color: z.string().regex(/^#[0-9a-fA-F]{6}$/), seal_file_id: z.string().nullable() }).partial(),
+      body: z.object({ app_name: z.string().trim().min(2).max(40), brand_line: z.string().trim().max(120), primary_color: z.string().regex(/^#[0-9a-fA-F]{6}$/), seal_file_id: z.string().nullable() }).partial().extend({ expected_version: ExpectedVersion }),
       response: { 200: Branding, ...errorResponses(400, 401, 403, 409) },
     },
   }, async (req) => putBranding(req, req.body));

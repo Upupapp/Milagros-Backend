@@ -121,4 +121,34 @@ describe('v1.1.6', () => {
       assert.equal(isCashier({ ...accountantWithRefund, roleKey: undefined, superAdmin: true }), true);
     });
   });
+  describe('2. expected_version on office hours and branding', () => {
+    const conflict = (r: { statusCode: number; json: () => { error?: { code: string; details?: Record<string, unknown> } } }, expected: number) => {
+      assert.equal(r.statusCode, 409);
+      assert.equal(code(r), 'VERSION_CONFLICT');
+      assert.equal(r.json().error?.details?.['expected'], expected);
+    };
+    it('office hours already had it (v1.1.5): week version on GET, PUT checks it and returns the new one', async () => {
+      const week = (await call('GET', '/staff/directory/hours/five_day', sa)).json();
+      const days = week.days.map((d: { day: string; open: string | null; close: string | null }) => ({ day: d.day, open: d.open, close: d.close }));
+      days[5] = { day: 'Saturday', open: '08:00', close: '12:00' };
+      conflict(await call('PUT', '/staff/directory/hours/five_day', sa, { days, expected_version: week.version + 1 }), week.version + 1);
+      const put = await call('PUT', '/staff/directory/hours/five_day', sa, { days, expected_version: week.version });
+      assert.equal(put.statusCode, 200, put.body);
+      assert.ok(put.json().version > week.version);
+    });
+    it('branding: version on GET and PUT; stale (0 included) is 409; a no-op keeps it; omitted still works', async () => {
+      const b = (await call('GET', '/staff/settings/branding', sa)).json();
+      assert.equal(typeof b.version, 'number');
+      conflict(await call('PUT', '/staff/settings/branding', sa, { brand_line: 'Stale', expected_version: b.version + 1 }), b.version + 1);
+      if (b.version !== 0) conflict(await call('PUT', '/staff/settings/branding', sa, { brand_line: 'Zero', expected_version: 0 }), 0);
+      const put = await call('PUT', '/staff/settings/branding', sa, { brand_line: 'Bayan ng Milagros', expected_version: b.version });
+      assert.equal(put.statusCode, 200, put.body);
+      assert.deepEqual({ l: put.json().brand_line, v: put.json().version }, { l: 'Bayan ng Milagros', v: b.version + 1 });
+      const same = await call('PUT', '/staff/settings/branding', sa, { brand_line: 'Bayan ng Milagros', expected_version: b.version + 1 });
+      assert.equal(same.json().version, b.version + 1, 'no-op');
+      conflict(await call('PUT', '/staff/settings/branding', sa, { brand_line: 'Again', expected_version: b.version }), b.version);
+      assert.equal((await call('PUT', '/staff/settings/branding', sa, { brand_line: 'Munisipalidad ng Milagros, Masbate' })).statusCode, 200);
+      assert.equal((await call('GET', '/app-content', ben.h)).statusCode, 200, 'app content still serves branding');
+    });
+  });
 });
