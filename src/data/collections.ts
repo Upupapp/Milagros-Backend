@@ -430,6 +430,21 @@ export interface DuplicateCandidateRow extends Row {
   history: { what: string; by: string; at: string }[];
 }
 
+// ---- Master file (Sprint 16). Mobile MasterFileDocument: one current document per (account, document type).
+
+export interface MasterFileRow extends Row {
+  account_id: string;
+  user_id: string;
+  /** mobile documentTypeFor(label) (utils/requirement_document_type.dart). */
+  document_type: string;
+  label: string;
+  file_id: string;
+  /** 'Dokyu' | 'Tulong' | 'Personal Information' | 'Manual' (display only). */
+  origin: string;
+  service_name: string | null;
+  uploaded_at: string;
+}
+
 export const ResidentCollections = {
   individuals: defineCollection<IndividualRow>('individuals', [['account_id']]),
   emergencyContacts: defineCollection<EmergencyContactRow>('emergency_contacts', [['account_id']]),
@@ -437,6 +452,7 @@ export const ResidentCollections = {
   households: defineCollection<HouseholdRow>('households', [['owner_account_id']]),
   families: defineCollection<FamilyRow>('families', [['owner_account_id']]),
   familyMembers: defineCollection<FamilyMemberRow>('family_members'),
+  masterFile: defineCollection<MasterFileRow>('master_file_documents', [['account_id', 'document_type']]),
   duplicateCandidates: defineCollection<DuplicateCandidateRow>('duplicate_candidates', [['ref'], ['a_account_id', 'b_account_id']]),
 } as const;
 

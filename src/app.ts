@@ -18,6 +18,7 @@ import { fileRoutes } from './modules/files/routes.ts';
 import { residentRoutes } from './modules/residents/routes.ts';
 import { householdRoutes } from './modules/residents/household-routes.ts';
 import { duplicateRoutes } from './modules/duplicates/routes.ts';
+import { masterFileRoutes } from './modules/masterfile/routes.ts';
 import { verificationRoutes } from './modules/verification/routes.ts';
 import { catalogRoutes } from './modules/catalog/routes.ts';
 import { seedCatalog } from './modules/catalog/service.ts';
@@ -109,6 +110,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
       await api.register(residentRoutes);
       await api.register(householdRoutes);
       await api.register(duplicateRoutes);
+      await api.register(masterFileRoutes);
       await api.register(verificationRoutes);
       await api.register(catalogRoutes);
       await api.register(requestRoutes);

@@ -1,7 +1,11 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { errorResponses } from '../../lib/errors.ts';
-import { cancelMyRequest, getMyRequest, listMyRequests, submitRequest } from './service.ts';
+import { cancelMyRequest, getMyRequest, listMyRequests, myRequest, submitRequest } from './service.ts';
+import { assertOutput } from './output.ts';
+import { requireCitizen } from '../../plugins/auth.ts';
+import { definitionAt } from '../catalog/service.ts';
+import { ensureIndividual } from '../residents/profile.ts';
 
 const bearer = [{ bearerAuth: [] }];
 
@@ -62,6 +66,29 @@ export const requestRoutes: FastifyPluginAsyncZod = async (app) => {
       response: { 200: MobileServiceRequest.extend({ form: z.object({ steps: z.array(z.unknown()) }) }), ...errorResponses(401, 403, 404) },
     },
   }, async (req) => getMyRequest(req, req.params.id));
+
+  app.get('/citizen/requests/:id/output', {
+    schema: {
+      tags: ['requests'], operationId: 'getMyRequestOutput', summary: 'The output document of my released Dokyu request (PDF)',
+      description: 'A local PDF, watermarked SAMPLE until the LGU approves its seal (OUTPUT_SEAL_APPROVED). 409 OUTPUT_NOT_READY before release; 409 NO_OUTPUT for Tulong.',
+      security: bearer, params: IdParams, response: { 200: z.any().meta({ description: 'application/pdf' }), ...errorResponses(401, 403, 404, 409) },
+    },
+  }, async (req, reply) => {
+    const { user, account } = await requireCitizen(req);
+    const { store, outputs } = req.server.deps;
+    const r = await myRequest(store, user.id, req.params.id);
+    assertOutput(r);
+    const definition = await definitionAt(store, r.service_key, r.service_version);
+    const ind = await store.run((tx) => ensureIndividual(tx, account));
+    const pdf = Buffer.from(await outputs.render({ request: r, definition, resident: { name: r.applicant_name, purok: ind.sitio_purok, barangay: r.barangay }, sealApproved: req.server.config.OUTPUT_SEAL_APPROVED }));
+    return reply
+      .header('content-type', 'application/pdf')
+      .header('content-length', pdf.length)
+      .header('cache-control', 'private, no-store')
+      .header('x-content-type-options', 'nosniff')
+      .header('content-disposition', `inline; filename="${r.reference_no}.pdf"`)
+      .send(pdf);
+  });
 
   app.post('/citizen/requests/:id/cancel', {
     schema: {

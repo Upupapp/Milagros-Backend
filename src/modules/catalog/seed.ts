@@ -76,7 +76,7 @@ const ASSISTANCE_FORM: Record<string, 'Cash' | 'Goods' | 'Service'> = {
  * Requirements the office does not insist on (decision 7: mandatory by default). The app marks them in the wording:
  * "(if applicable)", ", if available", "if applicable".
  */
-export const isOptionalRequirement = (label: string) => /\bif (applicable|available)\b/i.test(label);
+export const isOptionalRequirement = (label: string) => /\bif (applicable|available|any)\b/i.test(label);
 
 /**
  * The same question wording twice fails the portal's publish checks (Marriage License asks "Full Name" for each party).

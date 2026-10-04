@@ -4,6 +4,7 @@ import { cleanupOrphans } from '../files/service.ts';
 import { C } from '../../data/collections.ts';
 import { accessLevelOf } from '../identity/access-level.ts';
 import { matchAccount, scanAll } from '../duplicates/matcher.ts';
+import { rememberRequestFiles } from '../masterfile/service.ts';
 
 /** Domain event → notification wiring, plus recurring jobs. Later sprints add their handlers here. */
 export function registerDomainHandlers(deps: Deps, config: Config): void {
@@ -135,6 +136,13 @@ export function registerDomainHandlers(deps: Deps, config: Config): void {
   };
   events.on('duplicate.settled', 'notify-duplicate-blocked', blockedNote);
   events.on('duplicate.answered', 'notify-duplicate-blocked-answer', blockedNote);
+  // ---- Master file (Sprint 16): a filed request's own uploads become the resident's reusable copies.
+  events.on('request.submitted', 'master-file-remember', async (e) => {
+    await store.run(async (tx) => {
+      const r = e.entity_id ? await tx.repo(C.requests).get(e.entity_id) : null;
+      if (r) await rememberRequestFiles(tx, r);
+    });
+  });
   jobs.register('duplicates.scan', async () => {
     await store.run((tx) => scanAll(tx, deps.clock));
   });

@@ -10,6 +10,7 @@ import { OffsetClock, type Clock } from './ports/clock.ts';
 import { InProcessJobQueue } from './adapters/jobs/in-process.ts';
 import { MockChannel } from './adapters/notify/mock.ts';
 import { Background } from './modules/events/background.ts';
+import { pdfLibRenderer, type OutputRenderer } from './modules/requests/output.ts';
 import { EventBus } from './modules/events/bus.ts';
 import { Notifier } from './modules/notifications/notifier.ts';
 import type { JobQueue } from './ports/jobs.ts';
@@ -32,9 +33,11 @@ export interface Deps {
   channel: NotificationChannel;
   notifier: Notifier;
   background: Background;
+  /** Output documents (local pdf-lib now; the LGU's real templates later). */
+  outputs: OutputRenderer;
 }
 
-export type DepOverrides = Partial<Pick<Deps, 'clock' | 'ids' | 'store' | 'auth' | 'storage' | 'channel'>>;
+export type DepOverrides = Partial<Pick<Deps, 'clock' | 'ids' | 'store' | 'auth' | 'storage' | 'channel' | 'outputs'>>;
 
 export interface DepHooks {
   onOtp?: (phone: string, code: string) => void;
@@ -55,7 +58,7 @@ export function createDeps(config: Config, overrides: DepOverrides = {}, hooks: 
   const notifier = new Notifier(store, jobs, channel, clock);
   const background = new Background(events, jobs, clock, hooks.log);
   return {
-    deps: { clock, ids, store, refs: new ReferenceSequences(store, clock, referenceFormats(config)), auth, storage, secrets, jobs, events, channel, notifier, background },
+    deps: { clock, ids, store, refs: new ReferenceSequences(store, clock, referenceFormats(config)), auth, storage, secrets, jobs, events, channel, notifier, background, outputs: overrides.outputs ?? pdfLibRenderer },
     owned: { store: !overrides.store },
   };
 }
