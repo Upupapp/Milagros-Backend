@@ -151,4 +151,17 @@ describe('v1.1.6', () => {
       assert.equal((await call('GET', '/app-content', ben.h)).statusCode, 200, 'app content still serves branding');
     });
   });
+  describe('3. GET /staff/roles/:key', () => {
+    it('one role, same shape and access as the list; 404 unknown; 403 without the Roles sub', async () => {
+      const list = (await call('GET', '/staff/roles', sa)).json().items as Array<{ key: string }>;
+      const one = await call('GET', '/staff/roles/treasurer', sa);
+      assert.equal(one.statusCode, 200, one.body);
+      assert.deepEqual(one.json(), list.find((r) => r.key === 'treasurer'));
+      assert.ok(one.json().holders.includes('treasurer1'));
+      assert.equal(code(await call('GET', '/staff/roles/no-such-role', sa)), 'NOT_FOUND');
+      const denied = await call('GET', '/staff/roles/treasurer', tawad1);
+      assert.equal(denied.statusCode, 403);
+      assert.equal((await call('GET', '/staff/roles', tawad1)).statusCode, 403, 'same as the list');
+    });
+  });
 });

@@ -186,6 +186,15 @@ export const accessAdminRoutes: FastifyPluginAsyncZod = async (app) => {
 
   const holdersOf = async (key: string) => (await store.repo(C.staffProfiles).all({ role_key: key })).map((p) => p.person_id);
 
+  app.get('/staff/roles/:key', {
+    preHandler: staffGuard({ tab: 'access', sub: 'Roles' }),
+    schema: { tags, operationId: 'getRole', summary: 'One role with its default access and holders (v1.1.6; same access as the list)', security: bearer, params: RoleParams, response: { 200: RoleDto, ...errorResponses(401, 403, 404) } },
+  }, async (req) => {
+    const role = await store.repo(C.roles).findOne({ key: req.params.key });
+    if (!role) throw new AppError(404, 'NOT_FOUND', `No role "${req.params.key}"`);
+    return roleDto(role, await holdersOf(role.key));
+  });
+
   app.post('/staff/roles', {
     preHandler: staffGuard({ tab: 'access', sub: 'Roles' }),
     schema: {
