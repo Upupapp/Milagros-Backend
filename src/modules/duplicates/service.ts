@@ -1,7 +1,7 @@
 import type { FastifyRequest } from 'fastify';
 import { C, type DuplicateCandidateRow, type ResidentAccountRow } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
-import { pageAfterId } from '../../lib/pagination.ts';
+import { optionalPageAfterId } from '../../lib/pagination.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { requireCitizen } from '../../plugins/auth.ts';
 import { appendAudit } from '../audit/audit.ts';
@@ -139,7 +139,7 @@ export async function staffDuplicates(req: FastifyRequest, q: { status?: 'open' 
   // Reported by the verified resident first, then open, then newest.
   rows.sort((x, y) => Number(y.citizen_response === 'reported' && y.status === 'open') - Number(x.citizen_response === 'reported' && x.status === 'open')
     || Number(y.status === 'open') - Number(x.status === 'open') || y.created_at.localeCompare(x.created_at) || y.id.localeCompare(x.id));
-  const page = q.limit !== undefined || q.cursor ? pageAfterId(rows, q.cursor, q.limit ?? 50) : { items: rows, next_cursor: null };
+  const page = optionalPageAfterId(rows, q.cursor, q.limit);
   return store.run(async (tx) => ({ items: await Promise.all(page.items.map((d) => staffDto(tx, d))), total: rows.length, next_cursor: page.next_cursor }));
 }
 

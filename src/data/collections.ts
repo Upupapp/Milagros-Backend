@@ -522,6 +522,8 @@ export interface ReconciliationRow extends Row {
   matched: number;
   /** In our books but not the provider's, or the reverse, or amounts that differ. */
   discrepancies: { provider_ref: string | null; payment_ref: string | null; kind: 'missing_at_provider' | 'missing_here' | 'amount_mismatch'; ours: number | null; theirs: number | null }[];
+  /** v1.1.2: what staff found an unmatched payment to be (one note per discrepancy, keyed by provider_ref, else payment_ref). */
+  notes?: { key: string; note: string; by: string; by_user_id: string; at: string }[];
 }
 
 // ---- Tulong windows and payouts (Sprint 18)

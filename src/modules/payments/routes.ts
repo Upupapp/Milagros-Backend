@@ -3,7 +3,8 @@ import { z } from 'zod';
 import { C } from '../../data/collections.ts';
 import { AppError, errorResponses } from '../../lib/errors.ts';
 import { staffGuard } from '../access/service.ts';
-import { createIntent, handleWebhook, markPaid, myPayments, myReceipt, reconcile, reconciliationPreview, refund, staffPayment, staffPayments } from './service.ts';
+import { barangayFilter } from '../reference/barangay-ref.ts';
+import { createIntent, handleWebhook, markPaid, myPayments, myReceipt, noteDiscrepancy, reconcile, reconciliationPreview, refund, staffPayment, staffPayments } from './service.ts';
 
 const bearer = [{ bearerAuth: [] }];
 const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -23,7 +24,10 @@ const Receipt = z.object({
 }).meta({ id: 'PaymentReceipt', description: 'The mobile Receipt JSON (camelCase, as Receipt.fromJson reads it) plus refund state.' });
 const Reconciliation = z.object({
   date: z.string(), totals: z.array(z.object({ method: z.string(), count: z.number().int(), amount_centavos: z.number().int() })), matched: z.number().int(),
-  discrepancies: z.array(z.object({ provider_ref: z.string().nullable(), payment_ref: z.string().nullable(), kind: z.enum(['missing_at_provider', 'missing_here', 'amount_mismatch']), ours: z.number().int().nullable(), theirs: z.number().int().nullable() })),
+  discrepancies: z.array(z.object({
+    provider_ref: z.string().nullable(), payment_ref: z.string().nullable(), kind: z.enum(['missing_at_provider', 'missing_here', 'amount_mismatch']), ours: z.number().int().nullable(), theirs: z.number().int().nullable(),
+    note: z.object({ text: z.string(), by: z.string(), at: z.string() }).nullable().meta({ description: 'v1.1.2: what staff recorded the unmatched payment to be (POST /staff/reconciliation/notes)' }),
+  })),
   reconciled: z.object({ id: z.string(), by: z.string(), at: z.string(), matched: z.number().int(), discrepancies: z.number().int() }).nullable(),
 }).meta({ id: 'Reconciliation' });
 
@@ -55,10 +59,24 @@ export const paymentRoutes: FastifyPluginAsyncZod = async (app) => {
     preHandler: staffGuard({ tab: 'payments', sub: 'Transactions' }),
     schema: {
       tags: ['payments'], operationId: 'listPayments', summary: 'Payments in my barangays (Payments → Transactions)', security: bearer,
-      querystring: z.object({ status: z.enum(['pending', 'paid', 'failed', 'expired', 'refunded']).optional(), method: z.enum(['GCash', 'Maya', 'Onsite']).optional(), date: Day.optional(), request: z.string().optional() }),
-      response: { 200: z.object({ items: z.array(StaffPayment) }), ...errorResponses(401, 403) },
+      querystring: z.object({
+        status: z.enum(['pending', 'paid', 'failed', 'expired', 'refunded']).optional(), method: z.enum(['GCash', 'Maya', 'Onsite']).optional(), date: Day.optional(), request: z.string().optional(),
+        barangay: z.string().optional().meta({ description: 'v1.1.2: one barangay by name; 403 OUT_OF_SCOPE outside your barangays' }),
+        barangay_id: z.uuid().optional().meta({ description: 'v1.1.2: one barangay by id (same rules as `barangay`)' }),
+        cursor: z.string().optional(), limit: z.coerce.number().int().min(1).max(200).optional().meta({ description: 'v1.1.2: opt-in paging; without `limit` or `cursor` the whole list comes back as before' }),
+      }),
+      response: {
+        200: z.object({
+          items: z.array(StaffPayment), total: z.number().int().meta({ description: 'v1.1.2: the full filtered count' }),
+          next_cursor: z.string().nullable().meta({ description: 'v1.1.2: null on the last page (always null without paging)' }),
+        }),
+        ...errorResponses(400, 401, 403),
+      },
     },
-  }, async (req) => staffPayments(req, req.query));
+  }, async (req) => {
+    const { barangay, barangay_id, ...q } = req.query;
+    return staffPayments(req, { ...q, barangay: await barangayFilter(app.deps.store, { barangay, barangay_id }) });
+  });
 
   app.get('/staff/payments/:id', {
     preHandler: staffGuard({ tab: 'payments', sub: 'Transactions' }),
@@ -96,6 +114,16 @@ export const paymentRoutes: FastifyPluginAsyncZod = async (app) => {
       security: bearer, body: z.object({ date: Day }), response: { 200: Reconciliation, ...errorResponses(400, 401, 403, 409) },
     },
   }, async (req) => reconcile(req, req.body.date));
+
+  app.post('/staff/reconciliation/notes', {
+    schema: {
+      tags: ['payments'], operationId: 'noteReconciliationDiscrepancy', summary: 'Record what an unmatched payment was (v1.1.2; Reconcile on payments)',
+      description: 'For a reconciled day. Name the discrepancy by `provider_ref` (or `payment_ref` when it has none). One note per discrepancy: writing again replaces it (the same text is a no-op). 409 NOT_RECONCILED, 404 for an unknown discrepancy. Audited.',
+      security: bearer,
+      body: z.object({ date: Day, provider_ref: z.string().min(1).optional(), payment_ref: z.string().min(1).optional(), note: z.string().trim().min(5).max(500) }),
+      response: { 200: Reconciliation, ...errorResponses(400, 401, 403, 404, 409) },
+    },
+  }, async (req) => noteDiscrepancy(req, req.body));
 };
 
 /** Gateway webhooks: the signature is over the exact bytes, so this plugin keeps the JSON body as a raw string. */

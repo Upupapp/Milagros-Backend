@@ -28,6 +28,14 @@ export function pageAfterId<T extends { id: string }>(rows: readonly T[], cursor
 }
 
 /**
+ * Opt-in paging for lists that always returned everything: with neither `limit` nor `cursor` the whole list comes back
+ * (next_cursor null) as before; otherwise it is pageAfterId with a default limit of 50 (v1.1.1 duplicates, v1.1.2 lists).
+ */
+export function optionalPageAfterId<T extends { id: string }>(rows: readonly T[], cursor: string | undefined, limit: number | undefined): Slice<T> {
+  return limit !== undefined || cursor ? pageAfterId(rows, cursor, limit ?? 50) : { items: [...rows], next_cursor: null };
+}
+
+/**
  * Keyset cursor `<key>|<id>` over rows sorted newest first by (key desc, id desc); the next page starts after it.
  * `onMalformed: 'error'` answers a cursor without a separator with 400 VALIDATION_FAILED; 'empty' gives an empty page.
  */

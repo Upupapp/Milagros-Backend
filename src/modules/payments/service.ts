@@ -1,4 +1,5 @@
 import type { FastifyRequest } from 'fastify';
+import { optionalPageAfterId } from '../../lib/pagination.ts';
 import type { Deps } from '../../container.ts';
 import { C, type PaymentRow, type ReconciliationRow, type RequestRow } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
@@ -9,6 +10,7 @@ import { can, visibleBarangays } from '../access/engine.ts';
 import { assertCan, assertInScope, assertSub, requireStaff, scopeList, type StaffContext } from '../access/service.ts';
 import { tabByKey } from '../access/portal/nav.ts';
 import { appendAudit } from '../audit/audit.ts';
+import { markNoChange } from '../audit/no-change.ts';
 import { definitionAt } from '../catalog/service.ts';
 import { manilaDate } from '../../lib/time.ts';
 import { isOpenRequest } from '../requests/dto.ts';
@@ -173,16 +175,19 @@ async function paymentForStaff(tx: RepositoryFactory, ctx: StaffContext, id: str
   return p;
 }
 
-export async function staffPayments(req: FastifyRequest, q: { status?: string | undefined; method?: string | undefined; date?: string | undefined; request?: string | undefined }) {
+export async function staffPayments(req: FastifyRequest, q: { status?: string | undefined; method?: string | undefined; date?: string | undefined; request?: string | undefined; barangay?: string | undefined; cursor?: string | undefined; limit?: number | undefined }) {
   const ctx = await requireStaff(req);
   assertSub(ctx.person, 'payments', 'Transactions');
-  let rows = scopeList(ctx.person, 'payments', await req.server.deps.store.repo(C.payments).all(), (p) => p.barangay);
+  // v1.1.2: one barangay (resolved by the route); outside your scope → 403 OUT_OF_SCOPE.
+  if (q.barangay) assertInScope(ctx.person, 'payments', q.barangay);
+  let rows = scopeList(ctx.person, 'payments', await req.server.deps.store.repo(C.payments).all(q.barangay ? { barangay: q.barangay } : {}), (p) => p.barangay);
   if (q.status) rows = rows.filter((p) => p.status === q.status);
   if (q.method) rows = rows.filter((p) => p.method === q.method);
   if (q.date) rows = rows.filter((p) => manilaDate(new Date(p.paid_at ?? p.created_at)) === q.date);
   if (q.request) rows = rows.filter((p) => p.request_id === q.request || p.request_ref === q.request);
-  rows.sort((a, b) => b.created_at.localeCompare(a.created_at));
-  return { items: rows.map(staffPaymentDto) };
+  rows.sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id));
+  const page = optionalPageAfterId(rows, q.cursor, q.limit);
+  return { items: page.items.map(staffPaymentDto), total: rows.length, next_cursor: page.next_cursor };
 }
 
 export async function staffPayment(req: FastifyRequest, id: string) {
@@ -297,8 +302,13 @@ async function compare(tx: RepositoryFactory, deps: Deps, date: string) {
   return { totals: [...totals.values()].sort((a, b) => a.method.localeCompare(b.method)), matched, matchedIds, discrepancies };
 }
 
+const discrepancyKey = (d: { provider_ref: string | null; payment_ref: string | null }) => d.provider_ref ?? d.payment_ref ?? '';
 const reconDto = (date: string, c: Awaited<ReturnType<typeof compare>>, saved: ReconciliationRow | null) => ({
-  date, totals: c.totals, matched: c.matched, discrepancies: c.discrepancies,
+  date, totals: c.totals, matched: c.matched,
+  discrepancies: c.discrepancies.map((d) => {
+    const n = saved?.notes?.find((x) => x.key === discrepancyKey(d));
+    return { ...d, note: n ? { text: n.note, by: n.by, at: n.at } : null };
+  }),
   reconciled: saved ? { id: saved.id, by: saved.by, at: saved.created_at, matched: saved.matched, discrepancies: saved.discrepancies.length } : null,
 });
 
@@ -326,5 +336,37 @@ export async function reconcile(req: FastifyRequest, date: string) {
     for (const id of c.matchedIds) await tx.repo(C.payments).update(id, { reconciliation_id: saved.id });
     await appendAudit(tx, req, { action: 'payment.reconcile', entity: 'reconciliation', entity_id: saved.id, before: null, after: { date, matched: c.matched, discrepancies: c.discrepancies.length } });
     return reconDto(date, c, saved);
+  });
+}
+
+/**
+ * v1.1.2: records what an unmatched payment of a reconciled day was (portal Reconciliation record page, Reconcile).
+ * One note per discrepancy (provider_ref, else payment_ref); writing again replaces it, the same text is a no-op.
+ */
+export async function noteDiscrepancy(req: FastifyRequest, body: { date: string; provider_ref?: string | undefined; payment_ref?: string | undefined; note: string }) {
+  const ctx = await requireStaff(req);
+  assertSub(ctx.person, 'payments', 'Reconciliation');
+  assertCan(ctx.person, 'payments', 'Reconciliation', 'Reconcile');
+  assertLguWide(ctx);
+  const deps = req.server.deps;
+  const key = body.provider_ref ?? body.payment_ref;
+  if (!key) throw new AppError(400, 'VALIDATION_FAILED', 'Send the provider_ref or payment_ref of the discrepancy', { field: 'provider_ref' });
+  const note = body.note.trim();
+  return deps.store.run(async (tx) => {
+    const saved = await tx.repo(C.reconciliations).findOne({ date: body.date });
+    if (!saved) throw new AppError(409, 'NOT_RECONCILED', `Reconcile ${body.date} first`);
+    const d = saved.discrepancies.find((x) => (body.provider_ref ? x.provider_ref === body.provider_ref : x.payment_ref === body.payment_ref));
+    if (!d) throw new AppError(404, 'NOT_FOUND', `No discrepancy ${key} on ${body.date}`);
+    const k = discrepancyKey(d);
+    const notes = saved.notes ?? [];
+    const prev = notes.find((n) => n.key === k);
+    let row = saved;
+    if (prev?.note === note) markNoChange(req);
+    else {
+      const entry = { key: k, note, by: actor(ctx), by_user_id: ctx.user.id, at: deps.clock.now().toISOString() };
+      row = await tx.repo(C.reconciliations).update(saved.id, { notes: [...notes.filter((n) => n.key !== k), entry] }, saved.version);
+      await appendAudit(tx, req, { action: 'payment.reconcile_note', entity: 'reconciliation', entity_id: saved.id, before: prev ?? null, after: entry });
+    }
+    return reconDto(body.date, await compare(tx, deps, body.date), row);
   });
 }
