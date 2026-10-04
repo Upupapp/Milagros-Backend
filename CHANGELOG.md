@@ -3,9 +3,9 @@
 API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); app-facing gaps in
 [`docs/mobile-contract-gaps.md`](docs/mobile-contract-gaps.md). This file records repository-level changes.
 
-## 1.1.5 — M3 mobile asks (4 Oct 2026, branch `fix/v1.1.5`)
+## 1.1.5 — M3 mobile asks and portal A5 (4 Oct 2026, branch `fix/v1.1.5`)
 
-**Contract:** patch (see `docs/api-changelog.md` 1.1.5). No new operations (297). `docs/openapi-v1.1.4.json` is kept as a permanent baseline (the freeze test checks 1.0.0 through 1.1.4).
+**Contract:** patch (see `docs/api-changelog.md` 1.1.5). 302 operations (297 + five single-record GETs). `docs/openapi-v1.1.4.json` is kept as a permanent baseline (the freeze test checks 1.0.0 through 1.1.4).
 
 - **Mobile (affected, rows 24 and 61):**
   - Citizen requests: `fee_assessed`, `fee_centavos`, `amount_due(_centavos)`, `fee_status`, `payment_instructions`.
@@ -15,6 +15,11 @@ API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); 
   - Verification respond: message optional with a photo (`MESSAGE_REQUIRED` otherwise).
   - `GET /auth/methods` `dev_accounts` (mock auth, not production).
 - **Portal (affected):** **Fix:** request transition conflicts are `409 VERSION_CONFLICT` (`details.legacy_code: "STALE"` until 1.2.0). ERPAT is published under grant item `ERPAT`, which `nav.ts` lacks: until the portal adds it to `TAB_ITEMS`, only the Super Admin (or service-builder grants) can work it. Onsite requests now reach the counter unpaid.
+- **Portal A5 (affected):**
+  - **Fix:** signed file links (`/files/:id/raw`) load cross-site from `CORS_ORIGINS` (`Cross-Origin-Resource-Policy: cross-origin`, `frame-ancestors` = the portal origins); other origins keep `same-site`. Root cause: the global CORP `same-site` (plus `X-Frame-Options: DENY`) on the signed bytes; also, without `PUBLIC_BASE_URL`, the link host came from the request (internal host/`http` behind a proxy).
+  - `expected_version` (`409 VERSION_CONFLICT`, 0 checked) on directory offices, officials, halls, office hours, FAQ, notification templates and retention rules; `version` on each reply.
+  - `GET /staff/directory/offices/:id`, `/officials/:id`, `/halls/:id`, `/hours/:schedule`.
+  - Broadcast `progress` (per-chunk counters) on the list and the new `GET /staff/broadcasts/:id`; a chunk failing for good is counted and the broadcast completes.
 - **Config:** `PUBLIC_BASE_URL` (optional). `.env.example` also lists `IMAGE_ASPECT_TOLERANCE`.
 - **Lib:** `src/lib/public-url.ts` (`publicOrigin`, `absoluteUrl`); `feeView` in `src/modules/requests/dto.ts`.
 - **Tests:** 621 → 633.
