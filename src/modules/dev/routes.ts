@@ -1,8 +1,7 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { C } from '../../data/collections.ts';
-import { AppError, errorResponses } from '../../lib/errors.ts';
-import { AuthError } from '../../ports/auth.ts';
+import { AppError, errorResponses, rethrowAuthError } from '../../lib/errors.ts';
 import { DEMO_PASSWORD } from '../../ports/auth.ts';
 import { PEOPLE } from '../access/portal/people.ts';
 import { TABS } from '../access/portal/nav.ts';
@@ -94,8 +93,7 @@ export const devRoutes: FastifyPluginAsyncZod = async (app) => {
           user: user ? { id: user.id, kind: user.kind, display_name: user.display_name, person_id: user.person_id } : null,
         };
       } catch (err) {
-        if (err instanceof AuthError) throw new AppError(401, err.code, err.message);
-        throw err;
+        rethrowAuthError(err, 401);
       }
     },
   );
@@ -121,8 +119,7 @@ export const devRoutes: FastifyPluginAsyncZod = async (app) => {
         const ch = await auth.startPhoneOtp(req.body.phone);
         return { challenge_id: ch.challengeId, phone: ch.phone, expires_at: ch.expiresAt.toISOString(), dev_code: ch.devCode };
       } catch (err) {
-        if (err instanceof AuthError) throw new AppError(400, err.code, err.message);
-        throw err;
+        rethrowAuthError(err, 400);
       }
     },
   );
@@ -151,8 +148,7 @@ export const devRoutes: FastifyPluginAsyncZod = async (app) => {
           identity_created: issued.created,
         };
       } catch (err) {
-        if (err instanceof AuthError) throw new AppError(401, err.code, err.message);
-        throw err;
+        rethrowAuthError(err, 401);
       }
     },
   );

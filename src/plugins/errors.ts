@@ -47,11 +47,10 @@ export function registerErrorHandling(app: FastifyInstance): void {
         const [code, message] = (fe.code && friendly[fe.code]) || [fe.code ?? 'BAD_REQUEST', fe.message];
         body = { error: { code, message } };
       } else {
-        req.log.error({ err }, 'unhandled error');
         body = { error: { code: 'INTERNAL', message: 'Internal server error' } };
       }
     }
-    if (status >= 500) req.log.error({ err }, 'request failed');
+    if (status >= 500 && !isResponseSerializationError(err)) req.log.error({ err }, 'request failed');
     void reply.code(status).send(body);
   });
 

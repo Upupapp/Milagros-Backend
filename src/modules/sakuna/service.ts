@@ -1,7 +1,7 @@
 import type { FastifyRequest } from 'fastify';
 import { C, type AdvisoryRow, type EvacuationCentreRow, type HotlineRow, type IncidentRow, type IncidentStatus } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
-import type { DataStore, NewRow, RepositoryFactory } from '../../ports/repository.ts';
+import { UniqueViolationError, type DataStore, type NewRow, type RepositoryFactory } from '../../ports/repository.ts';
 import { requireCapability } from '../../plugins/auth.ts';
 import { can } from '../access/engine.ts';
 import { assertCan, assertInScope, assertSub, requireStaff, scopeList, type StaffContext } from '../access/service.ts';
@@ -79,7 +79,8 @@ export async function reportIncident(req: FastifyRequest, input: IncidentInput):
       return { created: true, dto: citizenIncidentDto(row) };
     });
   } catch (e) {
-    // Two replays racing: the unique (user_id, client_uuid) key lets one win; return it.
+    // Two replays racing: the unique (user_id, client_uuid) key lets one win; return it. Any other error surfaces.
+    if (!(e instanceof UniqueViolationError)) throw e;
     const again = await store.repo(C.incidents).findOne({ user_id: user.id, client_uuid: input.client_uuid });
     if (again) return { created: false, dto: citizenIncidentDto(again) };
     throw e;

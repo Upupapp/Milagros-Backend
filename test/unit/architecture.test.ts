@@ -35,4 +35,10 @@ describe('architecture: module boundaries', () => {
     const bad = all.filter((f) => f.file.startsWith('adapters/')).flatMap((f) => f.deps.filter((d) => /^(modules|plugins|wiring)\//.test(d)).map((d) => `${f.file} → ${d}`));
     assert.deepEqual(bad, []);
   });
+  it('no swallowed errors: no empty catch blocks or catch-to-null outside serialisation chain tails', () => {
+    const bad = files(SRC).flatMap((f) => readFileSync(f, 'utf8').split('\n').map((line, n) => ({ line, at: `${relative(SRC, f)}:${n + 1}` })))
+      .filter(({ line }) => /\.catch\(\(\) =>|catch (\(\w+\) )?\{\s*\}/.test(line) && !/(chain|tail) = run\.catch\(\(\) => undefined\)/.test(line))
+      .map((x) => x.at);
+    assert.deepEqual(bad, []);
+  });
 });

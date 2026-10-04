@@ -4,7 +4,7 @@ import { C, type FaqRow, type PrivacyErasure, type PrivacyRequestRow, type Priva
 import type { Deps } from '../../container.ts';
 import { AppError } from '../../lib/errors.ts';
 import { zip } from '../../lib/zip.ts';
-import type { RepositoryFactory } from '../../ports/repository.ts';
+import { UniqueViolationError, type RepositoryFactory } from '../../ports/repository.ts';
 import { requireCitizen } from '../../plugins/auth.ts';
 import { inScope } from '../access/engine.ts';
 import { assertCan, assertInScope, assertSub, requireStaff, type StaffContext } from '../access/service.ts';
@@ -50,6 +50,8 @@ export async function submitProblem(req: FastifyRequest, body: { client_uuid: st
       return { created: true, dto: reportDto(row, []) };
     });
   } catch (e) {
+    // A racing replay lost on the unique (user_id, client_uuid) key: answer with the winner. Any other error surfaces.
+    if (!(e instanceof UniqueViolationError)) throw e;
     const again = await store.repo(C.problemReports).findOne({ user_id: user.id, client_uuid: body.client_uuid });
     if (again) return { created: false, dto: reportDto(again, await repliesFor(store, again.id)) };
     throw e;

@@ -318,6 +318,8 @@ export async function runExport(deps: Deps, id: string) {
       await tx.repo(C.staffExports).update(e.id, { status: 'Ready', rows: rows.length, file_id: fileId });
     });
   } catch (err) {
+    // The export shows Failed to its owner; rethrowing lets the job runner log it (a retry then finds it not Queued).
     await store.repo(C.staffExports).update(e.id, { status: 'Failed', error: err instanceof Error ? err.message : String(err) });
+    throw err;
   }
 }

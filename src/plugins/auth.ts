@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { C, type ResidentAccountRow, type UserRow } from '../data/collections.ts';
-import { AppError } from '../lib/errors.ts';
-import { AuthError, type Identity } from '../ports/auth.ts';
+import { AppError, rethrowAuthError } from '../lib/errors.ts';
+import type { Identity } from '../ports/auth.ts';
 import { hasCapability } from '../modules/identity/access-level.ts';
 import type { Capability } from '../modules/reference/data.ts';
 
@@ -36,8 +36,7 @@ export function registerAuth(app: FastifyInstance): void {
     try {
       verified = await auth.verifyToken(m[1]!);
     } catch (err) {
-      if (err instanceof AuthError) throw new AppError(401, err.code, err.message);
-      throw err;
+      rethrowAuthError(err, 401);
     }
     const user = await store.repo(C.users).findOne({ auth_uid: verified.identity.uid });
     if (user) {

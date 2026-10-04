@@ -290,7 +290,7 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
     const ctx = await requireStaff(req);
     let h = await store.repo(C.households).get(req.params.id);
     if (!h) {
-      const account = await findResident(store, req.params.id).catch(() => null);
+      const account = await findResident(store, req.params.id).catch((err: unknown) => { if (err instanceof AppError && err.statusCode === 404) return null; throw err; });
       if (account) {
         assertInScope(ctx.person, 'residents', account.barangay);
         h = (await store.run((tx) => ensureHousehold(tx, account))).household;
