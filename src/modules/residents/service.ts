@@ -1,0 +1,274 @@
+import type { FastifyRequest } from 'fastify';
+import { isDeepStrictEqual } from 'node:util';
+import { C, type IndividualRow, type ResidentAccountRow } from '../../data/collections.ts';
+import { AppError } from '../../lib/errors.ts';
+import type { Patch, RepositoryFactory } from '../../ports/repository.ts';
+import { requireCitizen } from '../../plugins/auth.ts';
+import { appendAudit } from '../audit/audit.ts';
+import { assertCan, assertInScope, requireStaff } from '../access/service.ts';
+import { visibleBarangays, tabByKey } from '../access/engine.ts';
+import { attachFile } from '../files/service.ts';
+import { accessLevelOf } from '../identity/access-level.ts';
+import { fullName } from '../identity/service.ts';
+import { resolveBarangayRef } from '../reference/barangay-ref.ts';
+import { CLASSES, type ClassLabel } from './options.ts';
+import {
+  accountMirror, addMonths, ageOn, classesOf, completeness, emergencyDto, ensureIndividual, photoState, PHOTO_COOLDOWN_MONTHS,
+  toMobileHousehold, toMobileIndividual,
+} from './profile.ts';
+
+const NAME_FIELDS = ['first_name', 'middle_name', 'last_name', 'suffix'] as const;
+
+export type IndividualPatch = Partial<Omit<IndividualRow, 'id' | 'version' | 'created_at' | 'updated_at' | 'account_id' | 'user_id' | 'household'>> & {
+  household?: Partial<IndividualRow['household']>;
+};
+
+/** Applies a patch to the individual, mirrors the account, logs one profile_changes row per changed field. */
+async function applyIndividualPatch(
+  tx: RepositoryFactory,
+  account: ResidentAccountRow,
+  ind: IndividualRow,
+  patch: IndividualPatch,
+  by: { source: 'citizen' | 'staff'; user_id: string | null; label: string },
+  expectedVersion?: number,
+): Promise<{ ind: IndividualRow; changed: string[] }> {
+  const next: Patch<IndividualRow> = {};
+  const changed: string[] = [];
+  for (const [k, v] of Object.entries(patch) as Array<[keyof IndividualPatch, unknown]>) {
+    if (v === undefined) continue;
+    if (k === 'household') {
+      const merged = { ...ind.household, ...(v as object) };
+      if (!isDeepStrictEqual(merged, ind.household)) {
+        next.household = merged;
+        for (const [hk, hv] of Object.entries(v as object)) {
+          if (!isDeepStrictEqual((ind.household as unknown as Record<string, unknown>)[hk], hv)) changed.push(`household.${hk}`);
+        }
+      }
+      continue;
+    }
+    if (!isDeepStrictEqual((ind as unknown as Record<string, unknown>)[k], v)) {
+      (next as Record<string, unknown>)[k] = v;
+      changed.push(k);
+    }
+  }
+  if (changed.length === 0) {
+    if (expectedVersion !== undefined && expectedVersion !== ind.version) await tx.repo(C.individuals).update(ind.id, {}, expectedVersion);
+    return { ind, changed };
+  }
+  const updated = await tx.repo(C.individuals).update(ind.id, next, expectedVersion);
+  await tx.repo(C.residentAccounts).update(account.id, accountMirror(updated));
+  const get = (row: IndividualRow, f: string) =>
+    f.startsWith('household.') ? (row.household as unknown as Record<string, unknown>)[f.slice(10)] ?? null : (row as unknown as Record<string, unknown>)[f] ?? null;
+  for (const f of changed) {
+    await tx.repo(C.profileChanges).insert({ account_id: account.id, field: f, old_value: get(ind, f), new_value: get(updated, f), source: by.source, by_user_id: by.user_id, by_label: by.label });
+  }
+  return { ind: updated, changed };
+}
+
+// ---------------------------------------------------------------- citizen
+
+export async function citizenProfile(req: FastifyRequest) {
+  const { account } = await requireCitizen(req);
+  const { store, clock } = req.server.deps;
+  const ind = await store.run((tx) => ensureIndividual(tx, account));
+  const fresh = (await store.repo(C.residentAccounts).get(account.id)) ?? account;
+  return profileDto(fresh, ind, await store.repo(C.emergencyContacts).findOne({ account_id: account.id }), clock.now());
+}
+
+export function profileDto(account: ResidentAccountRow, ind: IndividualRow, emergency: Parameters<typeof emergencyDto>[0], now: Date) {
+  const verified = accessLevelOf(account.status) === 'Verified';
+  const e = emergencyDto(emergency);
+  return {
+    account: { id: account.id, resident_no: account.resident_no, status: account.status, access_level: accessLevelOf(account.status), barangay: account.barangay, barangay_id: account.barangay_id },
+    profile: {
+      citizenAccountId: account.id,
+      personal: toMobileIndividual(ind),
+      familyName: ind.family_name ?? '',
+      household: toMobileHousehold(ind),
+      emergencyContactName: e.name,
+      emergencyContactRelationship: e.relationship,
+      emergencyContactNumber: e.number,
+      lastProfilePhotoChangeAt: ind.last_photo_change_at,
+    },
+    completeness: completeness(ind),
+    locks: { name: verified, barangay: verified },
+    photo: photoState(ind, now),
+    version: ind.version,
+  };
+}
+
+export interface CitizenProfilePatch {
+  personal?: IndividualPatch & { barangay_id?: string };
+  familyName?: string;
+  household?: IndividualPatch['household'];
+  emergencyContact?: { name: string; relationship: string; number: string } | null;
+  expected_version?: number;
+}
+
+export async function patchCitizenProfile(req: FastifyRequest, body: CitizenProfilePatch) {
+  const { account, user } = await requireCitizen(req);
+  const { store, clock } = req.server.deps;
+  return store.run(async (tx) => {
+    const ind = await ensureIndividual(tx, account);
+    const verified = accessLevelOf(account.status) === 'Verified';
+    const personal = { ...(body.personal ?? {}) };
+    // Name fields are locked once the account is verified (mobile and portal: a name change means registering again with an ID).
+    if (verified) {
+      const touched = NAME_FIELDS.filter((f) => personal[f] !== undefined && (personal[f] ?? null) !== (ind[f] ?? null));
+      if (touched.length) throw new AppError(409, 'NAME_LOCKED', 'Your name is locked after verification. To change it, visit your barangay hall with a valid ID.', { fields: touched });
+    }
+    const wantsBarangay = personal.barangay !== undefined || personal.barangay_id !== undefined;
+    let patch: IndividualPatch = { ...personal };
+    delete (patch as { barangay_id?: string }).barangay_id;
+    if (wantsBarangay) {
+      const b = await resolveBarangayRef(tx, { barangay: personal.barangay, barangay_id: personal.barangay_id });
+      if (b.name !== ind.barangay) {
+        if (verified) throw new AppError(409, 'BARANGAY_LOCKED', 'A verified resident moves barangay through the LGU (transfer).', { field: 'barangay' });
+        patch = { ...patch, barangay: b.name, barangay_id: b.id };
+      } else {
+        delete patch.barangay;
+      }
+    }
+    if (body.familyName !== undefined) patch.family_name = body.familyName;
+    if (body.household !== undefined) patch.household = body.household;
+    const by = { source: 'citizen' as const, user_id: user.id, label: fullName(account) };
+    const { ind: updated, changed } = await applyIndividualPatch(tx, account, ind, patch, by, body.expected_version);
+    if (patch.barangay) await moveFiles(tx, account.user_id, updated.barangay, updated.barangay_id);
+    let emergency = await tx.repo(C.emergencyContacts).findOne({ account_id: account.id });
+    if (body.emergencyContact !== undefined) {
+      const before = emergencyDto(emergency);
+      if (body.emergencyContact === null) {
+        if (emergency) await tx.repo(C.emergencyContacts).delete(emergency.id);
+        emergency = null;
+      } else if (emergency) emergency = await tx.repo(C.emergencyContacts).update(emergency.id, body.emergencyContact);
+      else emergency = await tx.repo(C.emergencyContacts).insert({ account_id: account.id, ...body.emergencyContact });
+      if (!isDeepStrictEqual(before, emergencyDto(emergency))) {
+        await tx.repo(C.profileChanges).insert({ account_id: account.id, field: 'emergency_contact', old_value: before, new_value: emergencyDto(emergency), source: by.source, by_user_id: by.user_id, by_label: by.label });
+        changed.push('emergency_contact');
+      }
+    }
+    const fresh = await tx.repo(C.residentAccounts).require(account.id);
+    return { ...profileDto(fresh, updated, emergency, clock.now()), changed };
+  });
+}
+
+/** Staff and citizens see a resident's files under the resident's current barangay. */
+async function moveFiles(tx: RepositoryFactory, userId: string | null, barangay: string, barangayId: string) {
+  if (!userId) return;
+  for (const f of await tx.repo(C.files).all({ subject_user_id: userId })) await tx.repo(C.files).update(f.id, { barangay, barangay_id: barangayId });
+}
+
+export async function setCitizenPhoto(req: FastifyRequest, fileId: string | null) {
+  const { account, user } = await requireCitizen(req);
+  const { store, clock } = req.server.deps;
+  return store.run(async (tx) => {
+    const ind = await ensureIndividual(tx, account);
+    const now = clock.now();
+    let patch: IndividualPatch;
+    if (fileId === null) {
+      // Removing the photo does not start (or reset) the cooldown, as in the app.
+      patch = { photo_file_id: null };
+    } else {
+      const state = photoState(ind, now);
+      if (state.on_cooldown) {
+        throw new AppError(409, 'PHOTO_COOLDOWN', `You can change your profile photo again on ${state.next_change_allowed_at!.slice(0, 10)}.`, { next_change_allowed_at: state.next_change_allowed_at, cooldown_months: PHOTO_COOLDOWN_MONTHS });
+      }
+      await attachFile(tx, fileId, { entity: 'individual_photo', entity_id: ind.id }, { purposes: ['profile_photo'], ownerUserId: user.id });
+      patch = { photo_file_id: fileId, last_photo_change_at: now.toISOString() };
+    }
+    const { ind: updated } = await applyIndividualPatch(tx, account, ind, patch, { source: 'citizen', user_id: user.id, label: fullName(account) });
+    return { photo: photoState(updated, now), next_change_allowed_at: updated.last_photo_change_at ? addMonths(updated.last_photo_change_at, PHOTO_COOLDOWN_MONTHS).toISOString() : null };
+  });
+}
+
+// ---------------------------------------------------------------- staff
+
+/** Account status as the portal shows it (ResidentRecord.status). */
+export function portalStatus(status: string): 'Verified' | 'Unverified' | 'Rejected' {
+  if (accessLevelOf(status) === 'Verified') return 'Verified';
+  return status === 'Rejected' ? 'Rejected' : 'Unverified';
+}
+
+/** The portal's ResidentRecord shape (core/resident-store.ts), from live data. */
+export function residentRecord(a: ResidentAccountRow, ind: IndividualRow, now: Date) {
+  return {
+    id: a.id, residentNo: a.resident_no, name: fullName(a), barangay: a.barangay, barangayId: a.barangay_id,
+    purok: ind.sitio_purok ?? '', address: ind.complete_address ?? '', birthdate: ind.birthdate ?? '', age: ageOn(ind.birthdate, now),
+    sex: ind.sex ?? '', civilStatus: ind.civil_status ?? '', mobile: ind.mobile ?? '', email: ind.email ?? '', occupation: ind.occupation ?? '',
+    education: ind.educational_attainment ?? '', classes: classesOf(ind), joined: a.created_at, completeness: completeness(ind).overall,
+    status: portalStatus(a.status), queue: a.status, blocked: a.blocked, source: ind.source, version: ind.version,
+  };
+}
+
+export async function findResident(tx: RepositoryFactory, id: string): Promise<ResidentAccountRow> {
+  const repo = tx.repo(C.residentAccounts);
+  const a = (await repo.get(id)) ?? (await repo.findOne({ resident_no: id }));
+  if (!a) throw new AppError(404, 'NOT_FOUND', `No resident "${id}"`);
+  return a;
+}
+
+export interface StaffResidentPatch {
+  birthdate?: string | null;
+  sex?: string | null;
+  civilStatus?: string | null;
+  mobile?: string | null;
+  email?: string | null;
+  occupation?: string | null;
+  education?: string | null;
+  purok?: string | null;
+  address?: string | null;
+  classes?: ClassLabel[];
+  expected_version?: number;
+  name?: unknown;
+}
+
+export async function staffPatchResident(req: FastifyRequest, id: string, body: StaffResidentPatch) {
+  const ctx = await requireStaff(req);
+  const { store, clock } = req.server.deps;
+  return store.run(async (tx) => {
+    const account = await findResident(tx, id);
+    assertInScope(ctx.person, 'residents', account.barangay);
+    // Editing a row needs an action on that row's sub function (ACCESS_MODEL.md sweep rules).
+    assertCan(ctx.person, 'residents', 'Resident registry', 'Edit');
+    const ind = await ensureIndividual(tx, account);
+    const patch: IndividualPatch = {};
+    if (body.birthdate !== undefined) patch.birthdate = body.birthdate;
+    if (body.sex !== undefined) patch.sex = body.sex;
+    if (body.civilStatus !== undefined) patch.civil_status = body.civilStatus;
+    if (body.mobile !== undefined) patch.mobile = body.mobile;
+    if (body.email !== undefined) patch.email = body.email;
+    if (body.occupation !== undefined) patch.occupation = body.occupation;
+    if (body.education !== undefined) patch.educational_attainment = body.education;
+    if (body.purok !== undefined) patch.sitio_purok = body.purok;
+    if (body.address !== undefined) patch.complete_address = body.address;
+    if (body.classes !== undefined) for (const [label, flag] of Object.entries(CLASSES)) patch[flag] = body.classes.includes(label as ClassLabel);
+    const before = residentRecord(account, ind, clock.now());
+    const { ind: updated, changed } = await applyIndividualPatch(tx, account, ind, patch, { source: 'staff', user_id: ctx.user.id, label: ctx.actor.name }, body.expected_version);
+    const fresh = await tx.repo(C.residentAccounts).require(account.id);
+    const after = residentRecord(fresh, updated, clock.now());
+    await appendAudit(tx, req, { action: 'resident.update', entity: 'resident', entity_id: account.id, before, after: { ...after, changed } });
+    return after;
+  });
+}
+
+export async function transferResident(req: FastifyRequest, id: string, body: { barangay?: string; barangay_id?: string; reason: string }) {
+  const ctx = await requireStaff(req);
+  const { store, clock, events } = req.server.deps;
+  return store.run(async (tx) => {
+    const account = await findResident(tx, id);
+    assertCan(ctx.person, 'residents', 'Resident registry', 'Edit');
+    // Moving a resident between barangays needs LGU-wide scope on Residents (portal resident-page canMove).
+    if (visibleBarangays(ctx.person, tabByKey('residents')) !== null) throw new AppError(403, 'LGU_SCOPE_REQUIRED', 'Only staff with whole-LGU scope can transfer a resident between barangays');
+    const to = await resolveBarangayRef(tx, { barangay: body.barangay, barangay_id: body.barangay_id });
+    if (to.name === account.barangay) throw new AppError(409, 'SAME_BARANGAY', `The resident already lives in ${to.name}`);
+    const ind = await ensureIndividual(tx, account);
+    const before = residentRecord(account, ind, clock.now());
+    const { ind: updated } = await applyIndividualPatch(tx, account, ind, { barangay: to.name, barangay_id: to.id }, { source: 'staff', user_id: ctx.user.id, label: ctx.actor.name });
+    await moveFiles(tx, account.user_id, to.name, to.id);
+    const fresh = await tx.repo(C.residentAccounts).require(account.id);
+    const after = residentRecord(fresh, updated, clock.now());
+    await events.emit(tx, { type: 'resident.transferred', entity: 'resident', entity_id: account.id, payload: { user_id: account.user_id, from: account.barangay, to: to.name, reason: body.reason } }, { actor_user_id: ctx.user.id, request_id: req.id });
+    await appendAudit(tx, req, { action: 'resident.transfer', entity: 'resident', entity_id: account.id, before, after: { ...after, reason: body.reason } });
+    return after;
+  });
+}

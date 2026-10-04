@@ -19,6 +19,19 @@ export function registerDomainHandlers(deps: Deps, config: Config): void {
     );
   });
 
+  events.on('resident.transferred', 'notify-transfer', async (e) => {
+    const userId = e.payload['user_id'];
+    if (typeof userId !== 'string') return;
+    await store.run((tx) =>
+      notifier.notify(tx, {
+        user_id: userId, category: 'account', kind: 'resident.transferred', level: 'info', event_id: e.id,
+        title: 'Your barangay was updated',
+        body: `The LGU moved your record from ${String(e.payload['from'])} to ${String(e.payload['to'])}.`,
+        deep_link: 'milagros://profile',
+      }),
+    );
+  });
+
   jobs.register('files.cleanup', async () => {
     await cleanupOrphans(deps, config.FILES_ORPHAN_HOURS);
   });

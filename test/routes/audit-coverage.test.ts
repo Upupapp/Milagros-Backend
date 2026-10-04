@@ -17,6 +17,8 @@ const CASES: Record<string, Case> = {
   'PUT /staff/users/{id}/grants': async () => ({ method: 'PUT', url: '/staff/users/viewer/grants', payload: { tabs: {} } }),
   'POST /staff/access/reset': async () => ({ method: 'POST', url: '/staff/access/reset' }),
   'POST /staff/view-as/{id}': async () => ({ method: 'POST', url: '/staff/view-as/tawad1' }),
+  'PATCH /staff/residents/{id}': async () => ({ method: 'PATCH', url: '/staff/residents/MM-RES-2024-9001', payload: { occupation: 'Farmer' } }),
+  'POST /staff/residents/{id}/transfer': async () => ({ method: 'POST', url: '/staff/residents/MM-RES-2024-9001/transfer', payload: { barangay: 'Tawad', reason: 'Moved house' } }),
 };
 export { CASES as AUDIT_CASES };
 

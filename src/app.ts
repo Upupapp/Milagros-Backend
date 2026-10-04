@@ -14,6 +14,7 @@ import { devRoutes } from './modules/dev/routes.ts';
 import { healthRoutes } from './modules/health/routes.ts';
 import { identityRoutes } from './modules/identity/routes.ts';
 import { fileRoutes } from './modules/files/routes.ts';
+import { residentRoutes } from './modules/residents/routes.ts';
 import { MAX_UPLOAD_BYTES } from './modules/files/purposes.ts';
 import { registerAuth } from './plugins/auth.ts';
 import { seedDemoUsers } from './seed/demo.ts';
@@ -88,6 +89,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
       await api.register(accessRoutes);
       await api.register(accessAdminRoutes);
       await api.register(fileRoutes);
+      await api.register(residentRoutes);
       if (devEnabled) await api.register(devRoutes);
     },
     { prefix: API_PREFIX },

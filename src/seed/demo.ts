@@ -3,6 +3,7 @@ import { DEMO_PASSWORD } from '../adapters/auth/mock/mock-auth.ts';
 import { PEOPLE } from '../modules/access/portal/people.ts';
 import { resolveBarangayRef } from '../modules/reference/barangay-ref.ts';
 import type { AuthProvider } from '../ports/auth.ts';
+import { completeness, individualFromAccount } from '../modules/residents/profile.ts';
 import type { DataStore } from '../ports/repository.ts';
 
 /**
@@ -24,7 +25,9 @@ export interface DemoCitizen {
   sex: Sex;
   civil_status: string;
   occupation: string;
-  profile_completeness: number;
+  /** Master-profile facts beyond registration (portal resident-store KNOWN / mobile Perlita alignment). */
+  extra: { educational_attainment: string; is_four_ps_beneficiary?: boolean; place_of_birth?: string };
+  emergency?: { name: string; relationship: string; number: string };
   status: string;
   scenario: string;
 }
@@ -33,19 +36,21 @@ export const DEMO_CITIZENS: DemoCitizen[] = [
   {
     resident_no: 'MM-RES-2024-9001', first_name: 'Nicanor', last_name: 'Sarmiento', email: 'nicanor.sarmiento@example.com',
     mobile: '09180009001', barangay: 'Jamorawon', purok: 'Purok 2', address: 'Purok 2, Barangay Jamorawon, Milagros, Masbate',
-    birthdate: '1990-06-08', sex: 'Male', civil_status: 'Married', occupation: 'Fisherman', profile_completeness: 78,
+    birthdate: '1990-06-08', sex: 'Male', civil_status: 'Married', occupation: 'Fisherman', extra: { educational_attainment: 'High School' },
     status: 'Pending Review', scenario: 'Registered, verification pending (Unverified tier: Sakuna yes, Dokyu/Tulong no)',
   },
   {
     resident_no: 'MM-RES-2024-9002', first_name: 'Perlita', last_name: 'Quiambao', email: 'perlita.quiambao@example.com',
     mobile: '09190009002', barangay: 'Matanglad', purok: 'Purok 2', address: 'Purok 2, Barangay Matanglad, Milagros, Masbate',
-    birthdate: '2001-02-04', sex: 'Female', civil_status: 'Single', occupation: 'Student', profile_completeness: 90,
+    birthdate: '2001-02-04', sex: 'Female', civil_status: 'Single', occupation: 'Student',
+    extra: { educational_attainment: 'Senior High School', is_four_ps_beneficiary: true, place_of_birth: 'Milagros, Masbate' },
+    emergency: { name: 'Rogelio Escano', relationship: 'Brother', number: '09190009012' },
     status: 'Approved', scenario: 'Fully verified resident (Verified tier: Dokyu and Tulong)',
   },
   {
     resident_no: 'MM-RES-2024-9002-DUP', first_name: 'Perlita', last_name: 'Quiambao', email: 'perlita.quiambao.dup@example.com',
     mobile: '09190009012', barangay: 'Matanglad', purok: 'Purok 2', address: 'Purok 2, Barangay Matanglad, Milagros, Masbate',
-    birthdate: '2001-02-04', sex: 'Female', civil_status: 'Single', occupation: 'Student', profile_completeness: 35,
+    birthdate: '2001-02-04', sex: 'Female', civil_status: 'Single', occupation: 'Student', extra: { educational_attainment: 'Senior High School' },
     status: 'Pending Review', scenario: 'Duplicate registration of Perlita (One Person, One Account; resolved in Sprint 11)',
   },
 ];
@@ -70,10 +75,13 @@ export async function seedDemoUsers(store: DataStore, auth: AuthProvider) {
         user_id: user.id, resident_no: c.resident_no, first_name: c.first_name, middle_name: null, last_name: c.last_name, suffix: null,
         birthdate: c.birthdate, sex: c.sex, email: c.email, mobile: c.mobile, barangay: c.barangay,
         barangay_id: (await resolveBarangayRef(tx, { barangay: c.barangay })).id, purok: c.purok, address: c.address,
-        civil_status: c.civil_status, occupation: c.occupation, status: c.status, profile_completeness: c.profile_completeness,
+        civil_status: c.civil_status, occupation: c.occupation, status: c.status, profile_completeness: 0,
         blocked: false, terms_accepted_at: null, demo_scenario: c.scenario,
       };
-      await tx.repo(C.residentAccounts).insert(account);
+      const row = await tx.repo(C.residentAccounts).insert(account);
+      const individual = await tx.repo(C.individuals).insert({ ...individualFromAccount(row), ...c.extra });
+      await tx.repo(C.residentAccounts).update(row.id, { profile_completeness: completeness(individual).overall });
+      if (c.emergency) await tx.repo(C.emergencyContacts).insert({ account_id: row.id, ...c.emergency });
     });
     citizens++;
   }

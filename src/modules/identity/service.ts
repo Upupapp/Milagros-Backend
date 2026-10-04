@@ -5,23 +5,13 @@ import { UniqueViolationError } from '../../ports/repository.ts';
 import type { Deps } from '../../container.ts';
 import type { AuthContext } from '../../plugins/auth.ts';
 import { STATUS } from '../reference/data.ts';
+import { completeness, individualFromAccount } from '../residents/profile.ts';
 import { resolveBarangayRef } from '../reference/barangay-ref.ts';
 import { accessLevelOf, capabilitiesFor, type Capabilities } from './access-level.ts';
 import type { z } from 'zod';
 import type { Me, RegisterBody, ResidentAccount } from './schemas.ts';
 
 const NO_CAPABILITIES: Capabilities = { dokyu: false, tulong: false, sakuna_incident: false, satisfaction_survey: false, community_post: false };
-
-const COMPLETENESS_FIELDS = ['first_name', 'last_name', 'birthdate', 'sex', 'email', 'mobile', 'barangay', 'purok', 'address', 'civil_status', 'occupation'] as const;
-
-/** Placeholder share of filled registration fields; Sprint 8 replaces it with the full master-profile computation. */
-export function profileCompleteness(a: Pick<ResidentAccountRow, (typeof COMPLETENESS_FIELDS)[number]>): number {
-  const filled = COMPLETENESS_FIELDS.filter((f) => {
-    const v = a[f];
-    return v !== null && v !== undefined && String(v).trim() !== '' && v !== '—';
-  }).length;
-  return Math.round((filled / COMPLETENESS_FIELDS.length) * 100);
-}
 
 export function fullName(a: Pick<ResidentAccountRow, 'first_name' | 'middle_name' | 'last_name' | 'suffix'>): string {
   return [a.first_name, a.middle_name, a.last_name, a.suffix].filter(Boolean).join(' ');
@@ -151,7 +141,10 @@ export class IdentityService {
           terms_accepted_at: this.deps.clock.now().toISOString(),
           demo_scenario: null,
         };
-        const account = await tx.repo(C.residentAccounts).insert({ ...draft, profile_completeness: profileCompleteness(draft) });
+        let account = await tx.repo(C.residentAccounts).insert({ ...draft, profile_completeness: 0 });
+        // The master profile starts from the registration answers; completeness is computed from it (Sprint 8).
+        const individual = await tx.repo(C.individuals).insert(individualFromAccount(account));
+        account = await tx.repo(C.residentAccounts).update(account.id, { profile_completeness: completeness(individual).overall });
         await this.deps.events.emit(tx, { type: 'account.registered', entity: 'resident_account', entity_id: account.id, payload: { user_id: user.id, resident_no: account.resident_no } }, { actor_user_id: user.id });
         return { identity, user };
       });

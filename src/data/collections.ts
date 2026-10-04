@@ -285,6 +285,85 @@ export const EventCollections = {
   deliveryLog: defineCollection<DeliveryLogRow>('delivery_log'),
 } as const;
 
+// ---- Resident master profile (Sprint 8). Field meanings follow the mobile Individual (lib/models/resident_profile.dart).
+
+/** Household facts the profile captures until Sprint 10 introduces the households/families entities (then migrated). */
+export interface HouseholdInfo {
+  sitio_purok: string | null;
+  complete_address: string | null;
+  housing_ownership: string | null;
+  housing_type: string | null;
+  number_of_rooms: number | null;
+  water_source: string | null;
+  toilet_facility: string | null;
+  electricity_source: string | null;
+  has_internet_access: boolean | null;
+  monthly_income: string | null;
+}
+
+export interface IndividualRow extends Row {
+  account_id: string;
+  user_id: string | null;
+  first_name: string;
+  middle_name: string | null;
+  last_name: string;
+  suffix: string | null;
+  sex: string | null;
+  birthdate: string | null;
+  civil_status: string | null;
+  mobile: string | null;
+  email: string | null;
+  barangay: string;
+  barangay_id: string;
+  sitio_purok: string | null;
+  complete_address: string | null;
+  occupation: string | null;
+  educational_attainment: string | null;
+  maiden_name: string | null;
+  place_of_birth: string | null;
+  school_name: string | null;
+  year_or_grade_level: string | null;
+  degree_program_or_course: string | null;
+  last_school_average_grade: string | null;
+  community_involvement: string | null;
+  post_graduation_plans: string | null;
+  is_senior_citizen: boolean;
+  is_pwd: boolean;
+  is_solo_parent: boolean;
+  is_voter: boolean;
+  is_four_ps_beneficiary: boolean;
+  photo_file_id: string | null;
+  /** Last photo change through the citizen flow; starts the 6-month cooldown (mobile isProfilePhotoOnCooldown). */
+  last_photo_change_at: string | null;
+  family_name: string | null;
+  household: HouseholdInfo;
+  /** 'Mobile App' or 'Barangay Encoder' (mobile RecordSource). */
+  source: string;
+}
+
+export interface EmergencyContactRow extends Row {
+  account_id: string;
+  name: string;
+  relationship: string;
+  number: string;
+}
+
+export interface ProfileChangeRow extends Row {
+  account_id: string;
+  field: string;
+  old_value: unknown;
+  new_value: unknown;
+  source: 'citizen' | 'staff' | 'system';
+  by_user_id: string | null;
+  by_label: string;
+}
+
+export const ResidentCollections = {
+  individuals: defineCollection<IndividualRow>('individuals', [['account_id']]),
+  emergencyContacts: defineCollection<EmergencyContactRow>('emergency_contacts', [['account_id']]),
+  profileChanges: defineCollection<ProfileChangeRow>('profile_changes'),
+} as const;
+
 export const C = {
   barangays: defineCollection<BarangayRow>('barangays', [['code'], ['name']]),
   offices: defineCollection<OfficeRow>('offices', [['key']]),
@@ -296,4 +375,5 @@ export const C = {
   ...AuditCollections,
   ...FileCollections,
   ...EventCollections,
+  ...ResidentCollections,
 } as const;

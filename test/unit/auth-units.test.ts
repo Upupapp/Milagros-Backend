@@ -4,7 +4,6 @@ import { JwtError, signJwt, verifyJwt } from '../../src/lib/jwt.ts';
 import { hashPassword, verifyPassword } from '../../src/lib/password.ts';
 import { normalizeMobile } from '../../src/ports/auth.ts';
 import { accessLevelOf, capabilitiesFor, hasCapability } from '../../src/modules/identity/access-level.ts';
-import { profileCompleteness } from '../../src/modules/identity/service.ts';
 
 const S = 'k'.repeat(40);
 
@@ -54,12 +53,5 @@ describe('access level and capabilities (Alignment §4a)', () => {
     assert.deepEqual(capabilitiesFor('Verified'), { dokyu: true, tulong: true, sakuna_incident: true, community_post: true, satisfaction_survey: true });
     assert.equal(hasCapability('Rejected', 'sakuna_incident'), true);
     assert.equal(hasCapability('Pending Review', 'dokyu'), false);
-  });
-});
-
-describe('profile completeness placeholder', () => {
-  it('counts filled registration fields; em dash counts as empty', () => {
-    const base = { first_name: 'A', last_name: 'B', birthdate: null, sex: null, email: null, mobile: null, barangay: 'Tawad', purok: '—', address: null, civil_status: null, occupation: null };
-    assert.equal(profileCompleteness(base), 27);
   });
 });
