@@ -78,7 +78,7 @@ const acRow = ({ app }: Ctx, kind: 'banner' | 'poster' | 'text', status: 'Draft'
 let dirN = 0;
 const dirOffice = ({ app }: Ctx) => app.deps.store.run(async (tx) => { dirN += 1; return (await tx.repo(C.directoryOffices).insert({ key: `audit-${dirN}`, name: 'Audit office', subtitle: '', head_name: null, head_title: null, head_photo_file_id: null, handles_heading: 'X', handles: [], five_days: false, location: 'Hall', phone: null, email: null, shown: true, sort: 99 })).id; });
 const dirOfficial = ({ app }: Ctx) => app.deps.store.run(async (tx) => (await tx.repo(C.officials).insert({ name: 'Audit official', position: 'SB', kind: 'sb_member', photo_file_id: null, term: null, source: 'Audit source', shown: true, sort: 99 })).id);
-const WEEK = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].map((day, i) => ({ day, open: i < 4 ? '07:00' : null, close: i < 4 ? '18:00' : null }));
+const WEEK = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].map((day, i) => ({ day, open: i < 4 ? '07:30' : null, close: i < 4 ? '18:00' : null }));
 
 const scheduledBroadcast = async ({ app, sa }: Ctx) => {
   const r = await app.inject({ method: 'POST', url: '/api/v1/staff/broadcasts', headers: sa, payload: { title: 'Audit broadcast', body: 'Audit broadcast body', audience_barangays: ['Tawad'], scheduled_at: new Date(app.deps.clock.now().getTime() + 86_400_000).toISOString() } });
@@ -210,6 +210,10 @@ const CASES: Record<string, Case> = {
     return { method: 'POST', url: '/staff/resident-ids/issue', payload: { resident_id: no } };
   },
   'POST /staff/reconciliation': async () => ({ method: 'POST', url: '/staff/reconciliation', payload: { date: '2020-01-01' } }),
+  'POST /staff/reconciliation/notes': async ({ app }) => {
+    await app.deps.store.run((tx) => tx.repo(C.reconciliations).insert({ date: '2019-12-31', by_user_id: 'u', by: 'Audit', totals: [], matched: 0, discrepancies: [{ provider_ref: 'prov-audit-1', payment_ref: null, kind: 'missing_here', ours: null, theirs: 5000 }] }));
+    return { method: 'POST', url: '/staff/reconciliation/notes', payload: { date: '2019-12-31', provider_ref: 'prov-audit-1', note: 'A walk-in paid twice; refunded at the counter' } };
+  },
   'POST /staff/requests/{id}/claim': async (c) => ({ method: 'POST', url: `/staff/requests/${await walkIn(c)}/claim`, payload: {} }),
   'POST /staff/duplicates/{id}/resolve': async (c) => ({ method: 'POST', url: `/staff/duplicates/${await pair(c, false)}/resolve`, payload: { decision: 'different' } }),
   'POST /staff/duplicates/{id}/reopen': async (c) => ({ method: 'POST', url: `/staff/duplicates/${await pair(c, true)}/reopen`, payload: { reason: 'Audit coverage reopen of a pair.' } }),
@@ -253,19 +257,19 @@ const CASES: Record<string, Case> = {
   'POST /staff/categories': async () => ({ method: 'POST', url: '/staff/categories', payload: { name: 'Audit category' } }),
   'PATCH /staff/categories/{id}': async () => ({ method: 'PATCH', url: '/staff/categories/faith', payload: { sort: 9 } }),
   'POST /staff/banners': async () => ({ method: 'POST', url: '/staff/banners', payload: { alt: 'Audit banner' } }),
-  'PATCH /staff/banners/{id}': async (c) => ({ method: 'PATCH', url: `/staff/banners/${await acRow(c, 'banner', 'Live', false)}`, payload: {} }),
+  'PATCH /staff/banners/{id}': async (c) => ({ method: 'PATCH', url: `/staff/banners/${await acRow(c, 'banner', 'Live', false)}`, payload: { alt: 'Audit alt 2' } }),
   'DELETE /staff/banners/{id}': async (c) => ({ method: 'DELETE', url: `/staff/banners/${await acRow(c, 'banner', 'Live', false)}` }),
   'POST /staff/banners/{id}/hide': async (c) => ({ method: 'POST', url: `/staff/banners/${await acRow(c, 'banner', 'Live', false)}/hide` }),
   'POST /staff/banners/{id}/publish': async (c) => ({ method: 'POST', url: `/staff/banners/${await acRow(c, 'banner', 'Draft', true)}/publish` }),
   'POST /staff/banners/{id}/discard': async (c) => ({ method: 'POST', url: `/staff/banners/${await acRow(c, 'banner', 'Live', true)}/discard` }),
   'POST /staff/posters': async () => ({ method: 'POST', url: '/staff/posters', payload: { tab: 'services', title: 'Audit poster' } }),
-  'PATCH /staff/posters/{id}': async (c) => ({ method: 'PATCH', url: `/staff/posters/${await acRow(c, 'poster', 'Live', false)}`, payload: {} }),
+  'PATCH /staff/posters/{id}': async (c) => ({ method: 'PATCH', url: `/staff/posters/${await acRow(c, 'poster', 'Live', false)}`, payload: { title: 'Audit title 2' } }),
   'DELETE /staff/posters/{id}': async (c) => ({ method: 'DELETE', url: `/staff/posters/${await acRow(c, 'poster', 'Live', false)}` }),
   'POST /staff/posters/{id}/hide': async (c) => ({ method: 'POST', url: `/staff/posters/${await acRow(c, 'poster', 'Live', false)}/hide` }),
   'POST /staff/posters/{id}/publish': async (c) => ({ method: 'POST', url: `/staff/posters/${await acRow(c, 'poster', 'Draft', true)}/publish` }),
   'POST /staff/posters/{id}/discard': async (c) => ({ method: 'POST', url: `/staff/posters/${await acRow(c, 'poster', 'Live', true)}/discard` }),
   'POST /staff/app-texts': async () => ({ method: 'POST', url: '/staff/app-texts', payload: { where: 'audit_text', lang: 'English', text: 'Audit' } }),
-  'PATCH /staff/app-texts/{id}': async (c) => ({ method: 'PATCH', url: `/staff/app-texts/${await acRow(c, 'text', 'Live', false)}`, payload: {} }),
+  'PATCH /staff/app-texts/{id}': async (c) => ({ method: 'PATCH', url: `/staff/app-texts/${await acRow(c, 'text', 'Live', false)}`, payload: { text: 'Audit text 2' } }),
   'DELETE /staff/app-texts/{id}': async (c) => ({ method: 'DELETE', url: `/staff/app-texts/${await acRow(c, 'text', 'Live', false)}` }),
   'POST /staff/app-texts/{id}/hide': async (c) => ({ method: 'POST', url: `/staff/app-texts/${await acRow(c, 'text', 'Live', false)}/hide` }),
   'POST /staff/app-texts/{id}/publish': async (c) => ({ method: 'POST', url: `/staff/app-texts/${await acRow(c, 'text', 'Draft', true)}/publish` }),
@@ -352,4 +356,54 @@ describe('audit invariant hook', () => {
       await app.close();
     }
   });
+});
+
+// ---- v1.1.2: every staff PATCH/PUT treats a body that changes nothing as a 200 no-op: no version bump and no audit
+// row (it used to bump versions and audit, or answer 500 AUDIT_INVARIANT). The audit cases above are the fixtures.
+const EDITS = Object.entries(CASES).filter(([k]) => /^(PATCH|PUT) /.test(k));
+
+describe('no-change staff edits (v1.1.2)', () => {
+  let app: FastifyInstance;
+  let sa: Record<string, string>;
+  before(async () => {
+    app = await buildDemoApp();
+    sa = bearer(await signIn(app, 'sa@milagros-admin.test'));
+  });
+  after(() => app.close());
+
+  const send = async (method: string, url: string, payload: unknown) => {
+    const rid = `nc-${Math.random().toString(36).slice(2)}`;
+    const res = await app.inject({ method: method as 'PUT', url: `/api/v1${url}`, headers: { ...sa, 'x-request-id': rid }, payload: payload as object });
+    return { res, audits: (await app.deps.store.repo(C.auditLog).all({ request_id: rid })).length };
+  };
+  const versionOf = (body: unknown) => (body && typeof body === 'object' && 'version' in body ? (body as { version: unknown }).version : undefined);
+
+  it('covers every staff PATCH/PUT route in the OpenAPI document', async () => {
+    const doc = (await app.inject({ method: 'GET', url: '/openapi.json' })).json();
+    const edits: string[] = [];
+    for (const [path, ops] of Object.entries(doc.paths as Record<string, Record<string, unknown>>)) {
+      if (!path.startsWith('/api/v1/staff/')) continue;
+      for (const m of Object.keys(ops)) if (m === 'patch' || m === 'put') edits.push(`${m.toUpperCase()} ${path.slice('/api/v1'.length)}`);
+    }
+    assert.deepEqual(edits.sort(), EDITS.map(([k]) => k).sort());
+  });
+
+  for (const [key, make] of EDITS) {
+    it(`${key}: the same body again and an empty body are no-ops`, async () => {
+      const req = await make({ app, sa });
+      const first = await send(req.method, req.url, req.payload ?? {});
+      assert.ok(first.res.statusCode < 300, `${key} first → ${first.res.statusCode} ${first.res.body}`);
+      assert.equal(first.audits, 1);
+      const replay = await send(req.method, req.url, req.payload ?? {});
+      assert.equal(replay.res.statusCode, 200, `${key} replay → ${replay.res.statusCode} ${replay.res.body}`);
+      assert.equal(replay.audits, 0, `${key}: a no-change edit leaves no audit row`);
+      assert.deepEqual(versionOf(replay.res.json()), versionOf(first.res.json()), `${key}: no version bump`);
+      const empty = await send(req.method, req.url, {});
+      assert.ok(empty.res.statusCode < 500, `${key} {} → ${empty.res.statusCode} ${empty.res.body}`);
+      if (empty.res.statusCode < 300) {
+        assert.equal(empty.audits, 0, `${key}: an empty body changes nothing`);
+        assert.deepEqual(versionOf(empty.res.json()), versionOf(first.res.json()));
+      } else assert.equal(empty.res.statusCode, 400, `${key}: an empty body is either a no-op or a validation error`);
+    });
+  }
 });
