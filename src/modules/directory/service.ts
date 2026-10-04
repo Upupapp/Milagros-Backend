@@ -246,9 +246,10 @@ export async function getRetention(req: FastifyRequest) {
   const rules = await retentionRules(req.server.deps.store);
   return { note: 'These periods are a legal decision for the LGU (RA 10173, NPC and NAP schedules). Nothing is deleted until a period is set.', items: Object.keys(RETENTION_RECORDS).map((k) => ruleOf(rules, k)), last_sweep: await setting<{ at: string; files_expired: number; deleted: Record<string, number>; skipped: string[] } | null>(req.server.deps.store, 'retention_sweep', null) };
 }
-const blankRule = (k: string): RetentionRule => ({ record: k, label: RETENTION_RECORDS[k]!, keep_days: null, action: 'keep', basis: null, status: 'To be set', set_by: null, set_at: null, version: 0 });
+type RuleView = RetentionRule & { version: number };
+const blankRule = (k: string): RuleView => ({ record: k, label: RETENTION_RECORDS[k]!, keep_days: null, action: 'keep', basis: null, status: 'To be set', set_by: null, set_at: null, version: 0 });
 /** v1.1.5: each rule carries a version (0 = never set; a rule set before 1.1.5 reads as 1). */
-const ruleOf = (rules: Record<string, RetentionRule>, k: string): RetentionRule => { const r = rules[k]; return r ? { ...r, version: r.version ?? 1 } : blankRule(k); };
+const ruleOf = (rules: Record<string, RetentionRule>, k: string): RuleView => { const r = rules[k]; return r ? { ...r, version: r.version ?? 1 } : blankRule(k); };
 export async function putRetention(req: FastifyRequest, record: string, body: { keep_days: number | null; action: 'archive' | 'delete' | 'keep'; basis: string; expected_version?: number | undefined }) {
   const ctx = await staffFor(req, SET_TAB, 'Data retention', 'Edit');
   if (!RETENTION_RECORDS[record]) throw new AppError(404, 'NOT_FOUND', `Unknown record "${record}"; use one of ${Object.keys(RETENTION_RECORDS).join(', ')}`);
@@ -258,12 +259,12 @@ export async function putRetention(req: FastifyRequest, record: string, body: { 
   const { store, clock } = req.server.deps;
   const rules = await retentionRules(store);
   const cur = ruleOf(rules, record);
-  assertVersion('retention_rule', { id: record, version: cur.version ?? 0 }, body.expected_version);
+  assertVersion('retention_rule', { id: record, version: cur.version }, body.expected_version);
   const had = rules[record] ? cur : undefined;
   const keep = body.action === 'keep' ? null : body.keep_days;
   // v1.1.2: the rule already reads like this → no-op (set_by/set_at stay as they were).
   if (had && had.status === 'Set' && had.keep_days === keep && had.action === body.action && had.basis === body.basis.trim()) { markNoChange(req); return had; }
-  const rule: RetentionRule = { record, label: RETENTION_RECORDS[record]!, keep_days: body.action === 'keep' ? null : body.keep_days, action: body.action, basis: body.basis.trim(), status: 'Set', set_by: ctx.actor.name, set_at: clock.now().toISOString(), version: (cur.version ?? 0) + 1 };
+  const rule: RuleView = { record, label: RETENTION_RECORDS[record]!, keep_days: body.action === 'keep' ? null : body.keep_days, action: body.action, basis: body.basis.trim(), status: 'Set', set_by: ctx.actor.name, set_at: clock.now().toISOString(), version: cur.version + 1 };
   await putSetting(req, 'retention', { ...rules, [record]: rule }, rules[record] ?? null);
   return rule;
 }
