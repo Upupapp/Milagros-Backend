@@ -57,6 +57,8 @@ export const PORTAL_ITEM: Record<string, { item: string; group: string }> = {
   tulong_pension: { item: 'Social Pension', group: 'Social welfare' },
   tulong_solo_parent: { item: 'Solo Parent', group: 'Social welfare' },
   tulong_pwd_registration: { item: 'PWD Registration', group: 'Social welfare' },
+  /** v1.1.5: ERPAT (MSWDO fathers' programme, LGU form "MSWD - ERPAT FORMS.docx") is published; it was a draft for lack of a portal item. */
+  tulong_erpat_registration: { item: 'ERPAT', group: 'Social welfare' },
   tulong_tupad: { item: 'TUPAD', group: 'Livelihood & skills' },
   tulong_tesda_registration: { item: 'TESDA', group: 'Livelihood & skills' },
 };
@@ -91,7 +93,7 @@ export function uniqueLabels(steps: FormStep[]): FormStep[] {
   });
 }
 
-/** Builds a schema-valid definition from an app CatalogItem. Status: Published for the 30 portal items, Draft otherwise. */
+/** Builds a schema-valid definition from an app CatalogItem. Status: Published for the portal items (20 Dokyu + 11 Tulong since v1.1.5), Draft otherwise. */
 function definitionFromMobile(kind: 'dokyu' | 'tulong', m: MobileCatalogItem): ServiceDefinition {
   const mapped = PORTAL_ITEM[m.key];
   const barangay = m.office === 'Barangay Hall' || mapped?.group === 'Barangay';

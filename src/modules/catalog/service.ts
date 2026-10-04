@@ -34,7 +34,7 @@ const clean = (d: Record<string, unknown>) => Object.fromEntries(Object.entries(
 
 // ---- seed
 
-/** Idempotent: inserts the app's catalogue (20 Dokyu + 10 Tulong published; ERPAT as a draft) where missing. */
+/** Idempotent: inserts the app's catalogue (20 Dokyu + 11 Tulong published, ERPAT included since v1.1.5) where missing. */
 export async function seedCatalog(store: DataStore): Promise<number> {
   let n = 0;
   for (const { def, item, icon } of seedDefinitions()) {
@@ -52,7 +52,25 @@ export async function seedCatalog(store: DataStore): Promise<number> {
     });
     n++;
   }
+  await publishSeededErpat(store);
   return n;
+}
+
+/**
+ * v1.1.5 upgrade for existing data: ERPAT was seeded as a draft (no portal item). If it is still exactly that untouched
+ * seed draft (version 1, never published, not created or edited by staff), publish it under the portal item "ERPAT".
+ * Anything staff changed is left alone.
+ */
+async function publishSeededErpat(store: DataStore): Promise<void> {
+  const key = 'tulong_erpat_registration';
+  const svc = await store.repo(C.services).findOne({ key });
+  if (!svc || svc.status !== 'Draft' || svc.published_version !== null || svc.draft_version !== 1 || svc.created_by_user_id !== null) return;
+  const v1 = await store.repo(C.serviceVersions).findOne({ service_key: key, number: 1 });
+  if (!v1 || v1.published_at !== null || (await store.repo(C.serviceVersions).count({ service_key: key })) !== 1) return;
+  await store.run(async (tx) => {
+    await tx.repo(C.serviceVersions).update(v1.id, { definition: { ...v1.definition, status: 'Published' }, published_at: new Date(0).toISOString(), published_by: 'Seed' });
+    await tx.repo(C.services).update(svc.id, { status: 'Published', published_version: 1, draft_version: null, item: 'ERPAT' });
+  });
 }
 
 // ---- reads
