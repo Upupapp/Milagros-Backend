@@ -75,6 +75,7 @@ export async function registerOpenApi(app: FastifyInstance): Promise<void> {
         { name: 'residents', description: 'Resident master profile (citizen) and registry (staff)' },
         { name: 'verification', description: 'Registration verification: submit, queue, review, decision, revoke' },
         { name: 'catalog', description: 'Dokyu and Tulong service catalogue (public) and service management (staff)' },
+        { name: 'requests', description: 'Dokyu requests and Tulong applications: citizen filing (S13), staff workflow (S14), appeals and release (S15)' },
         { name: 'files', description: 'Uploads (local disk now), signed short-lived URLs' },
         { name: 'dev', description: 'Local-only helpers (mock auth). Absent outside AUTH_PROVIDER=mock / production.' },
       ],

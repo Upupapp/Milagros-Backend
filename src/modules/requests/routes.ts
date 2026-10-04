@@ -1,0 +1,73 @@
+import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
+import { z } from 'zod';
+import { errorResponses } from '../../lib/errors.ts';
+import { cancelMyRequest, getMyRequest, listMyRequests, submitRequest } from './service.ts';
+
+const bearer = [{ bearerAuth: [] }];
+
+export const MobileServiceRequest = z.object({
+  id: z.string(), referenceNumber: z.string(), applicantId: z.string(), applicantName: z.string(), typeName: z.string(),
+  category: z.enum(['dokyu', 'tulong']), office: z.string(), purpose: z.string(), submittedAt: z.string(), status: z.string(),
+  statusHistory: z.array(z.object({ status: z.string(), at: z.string(), remarks: z.string().nullable(), actor: z.string() })),
+  attachments: z.array(z.object({
+    id: z.string(), fileName: z.string(), category: z.enum(['image', 'pdf', 'docx', 'video', 'other']), sizeBytes: z.number().int(),
+    localPath: z.null(), remoteUrl: z.string().nullable(), addedAt: z.string(), documentTypeLabel: z.string(),
+  })),
+  citizenRemarks: z.string().nullable(), adminRemarks: z.string().nullable(), rejectionGuidance: z.string().nullable(),
+  flaggedRequirements: z.array(z.object({ id: z.string(), requirementLabel: z.string(), reason: z.string(), flaggedAt: z.string(), resolvedAt: z.string().nullable() })),
+  expectedDays: z.string(), formFields: z.record(z.string(), z.unknown()), requiresPayment: z.boolean(), fee: z.string(), paymentMethod: z.string().nullable(),
+  receipt: z.object({ type: z.enum(['gcash', 'maya', 'onsite', 'free']), amount: z.string(), referenceNumber: z.string(), dateTime: z.string(), residentName: z.string(), serviceName: z.string(), requestReferenceNumber: z.string() }).nullable(),
+  appeal: z.object({ grounds: z.string(), filedAt: z.string(), state: z.enum(['open', 'granted', 'denied']), decision: z.string().nullable(), decidedAt: z.string().nullable() }).nullable(),
+  service_key: z.string(), service_version: z.number().int(), item: z.string(), barangay: z.string(), barangay_id: z.string(),
+  source: z.enum(['Mobile App', 'Barangay Encoder']), claim_code: z.string().nullable(), version: z.number().int(),
+}).meta({ id: 'ServiceRequest', description: 'The mobile ServiceRequest JSON (ServiceRequest.fromJson keys); snake_case keys are server extras. Attachment files open via GET /files/{id}/url.' });
+
+const IdParams = z.object({ id: z.string().min(1).meta({ description: 'Request id or reference number' }) });
+
+export const requestRoutes: FastifyPluginAsyncZod = async (app) => {
+  app.post('/citizen/requests', {
+    schema: {
+      tags: ['requests'], operationId: 'submitRequest', summary: 'File a Dokyu request or Tulong application',
+      description: [
+        'Verified residents only (403 VERIFICATION_REQUIRED). Idempotent on `client_uuid`: a replay returns the same request with 200.',
+        'Answers are validated against the pinned form spec (visibleWhen, required, types; derivedAge is computed). Attach uploads (purpose requirement) or reuse a file already submitted (`reuse: true`).',
+        'Errors: 400 FORM_INVALID / UNKNOWN_REQUIREMENT / PAYMENT_METHOD_REQUIRED, 409 SERVICE_CLOSED / NOT_ELIGIBLE / TULONG_ACTIVE / TULONG_RECEIVED / FORM_OUTDATED.',
+      ].join(' '),
+      security: bearer,
+      body: z.object({
+        client_uuid: z.uuid(), service_key: z.string().min(1), service_version: z.number().int().min(1).optional(),
+        purpose: z.string().max(500).optional(), form_fields: z.record(z.string(), z.unknown()).optional(),
+        attachments: z.array(z.object({ requirement: z.string().min(1), file_id: z.uuid(), reuse: z.boolean().optional() })).max(20).optional(),
+        payment_method: z.enum(['GCash', 'Maya', 'Onsite']).optional(), citizen_remarks: z.string().max(1000).optional(),
+      }),
+      response: { 200: MobileServiceRequest, 201: MobileServiceRequest, ...errorResponses(400, 401, 403, 404, 409) },
+    },
+  }, async (req, reply) => {
+    const { replay, request } = await submitRequest(req, req.body);
+    return reply.code(replay ? 200 : 201).send(request);
+  });
+
+  app.get('/citizen/requests', {
+    schema: {
+      tags: ['requests'], operationId: 'listMyRequests', summary: 'My requests (newest first)', security: bearer,
+      querystring: z.object({ kind: z.enum(['dokyu', 'tulong']).optional(), status: z.string().optional() }),
+      response: { 200: z.object({ items: z.array(MobileServiceRequest) }), ...errorResponses(400, 401, 403) },
+    },
+  }, async (req) => listMyRequests(req, req.query));
+
+  app.get('/citizen/requests/:id', {
+    schema: {
+      tags: ['requests'], operationId: 'getMyRequest', summary: 'One of my requests, with the form it was filed with', security: bearer, params: IdParams,
+      response: { 200: MobileServiceRequest.extend({ form: z.object({ steps: z.array(z.unknown()) }) }), ...errorResponses(401, 403, 404) },
+    },
+  }, async (req) => getMyRequest(req, req.params.id));
+
+  app.post('/citizen/requests/:id/cancel', {
+    schema: {
+      tags: ['requests'], operationId: 'cancelMyRequest', summary: 'Cancel my request',
+      description: 'Allowed while the status allows it (status_labels.allows_citizen_cancel: Submitted, Pending Review, Under Verification, Under Review, Resubmitted…); otherwise 409 CANNOT_CANCEL.',
+      security: bearer, params: IdParams, body: z.object({ reason: z.string().max(300).optional() }).optional(),
+      response: { 200: MobileServiceRequest, ...errorResponses(400, 401, 403, 404, 409) },
+    },
+  }, async (req) => cancelMyRequest(req, req.params.id, req.body?.reason));
+};

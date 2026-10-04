@@ -10,6 +10,7 @@ import { assertSub, requireStaff, type StaffContext } from '../access/service.ts
 import { blankService, closedReason, publishIssues, toKey, type ServiceDefinition } from './portal/service-def.ts';
 import { schemaIssues } from './schema.ts';
 import { seedDefinitions } from './seed.ts';
+import { isOpenRequest } from '../requests/dto.ts';
 
 export type Kind = 'dokyu' | 'tulong';
 export const KIND_SUBS: Record<Kind, { queue: string; home: string }> = {
@@ -85,8 +86,10 @@ export async function catalog(store: DataStore, now: Date, kind?: Kind) {
   const services = (await store.repo(C.services).all(kind ? { kind } : {})).filter((s) => s.status === 'Published' || s.status === 'Paused');
   const order = new Map(seedDefinitions().map((s, i) => [s.def.key, i]));
   services.sort((a, b) => (order.get(a.key) ?? 1e6) - (order.get(b.key) ?? 1e6) || a.created_at.localeCompare(b.created_at));
+  const open = new Map<string, number>();
+  for (const r of await store.repo(C.requests).all()) if (isOpenRequest(r)) open.set(r.service_key, (open.get(r.service_key) ?? 0) + 1);
   const items = [];
-  for (const s of services) items.push(catalogItemDto(s, (await liveDefinition(store, s))!, now));
+  for (const s of services) items.push(catalogItemDto(s, (await liveDefinition(store, s))!, now, open.get(s.key) ?? 0));
   const etag = `"${createHash('sha1').update(JSON.stringify(items)).digest('base64url')}"`;
   return { items, etag };
 }

@@ -59,6 +59,26 @@ export function registerDomainHandlers(deps: Deps, config: Config): void {
     title: 'Your verification was revoked', body: `${String(p['reason'])} ${String(p['fixes'])}`,
   }));
 
+  // ---- Requests (Sprints 13–15)
+  const requestNote = (type: string, handler: string, build: (p: Record<string, unknown>) => { kind: string; level: 'info' | 'success' | 'actionRequired' | 'warning'; title: string; body: string } | null) =>
+    events.on(type, handler, async (e) => {
+      const userId = e.payload['user_id'];
+      if (typeof userId !== 'string') return;
+      const n = build(e.payload);
+      if (!n) return;
+      await store.run((tx) => notifier.notify(tx, {
+        user_id: userId, category: 'requests', event_id: e.id, deep_link: `milagros://requests/${e.entity_id}`,
+        data: { request_id: e.entity_id ?? '', reference: String(e.payload['reference'] ?? '') }, ...n,
+      }));
+    });
+  requestNote('request.submitted', 'notify-request-submitted', (p) => ({
+    kind: 'request.submitted', level: 'info', title: p['kind'] === 'tulong' ? 'Application received' : 'Request received',
+    body: `${String(p['type_name'])} · ${String(p['reference'])}. We will let you know as it moves along.`,
+  }));
+  requestNote('request.cancelled', 'notify-request-cancelled', (p) => ({
+    kind: 'request.cancelled', level: 'info', title: 'Request cancelled', body: `${String(p['reference'])} was cancelled.`,
+  }));
+
   jobs.register('files.cleanup', async () => {
     await cleanupOrphans(deps, config.FILES_ORPHAN_HOURS);
   });

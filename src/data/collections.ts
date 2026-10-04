@@ -433,6 +433,84 @@ export const CatalogCollections = {
   serviceVersions: defineCollection<ServiceVersionRow>('service_versions', [['service_key', 'number']]),
 } as const;
 
+// ---- Requests (Sprints 13–15). Fields follow the mobile ServiceRequest JSON (models/service_request.dart), snake_case.
+
+export interface RequestHistoryEntry { status: string; at: string; remarks: string | null; actor: string; by_user_id: string | null }
+export interface RequestAttachment {
+  file_id: string;
+  requirement_label: string;
+  file_name: string;
+  category: 'image' | 'pdf' | 'docx' | 'video' | 'other';
+  size_bytes: number;
+  added_at: string;
+  /** True when the resident reused a file already on record (Master File) instead of uploading again. */
+  reused: boolean;
+  /** Set when a flagged requirement was replaced: the file it replaced. */
+  replaces_file_id: string | null;
+}
+export interface FlaggedRequirementRow { id: string; requirement_label: string; reason: string; flagged_at: string; resolved_at: string | null; flagged_by: string }
+export interface RequestReceipt {
+  type: 'gcash' | 'maya' | 'onsite' | 'free';
+  amount: string;
+  reference_number: string;
+  date_time: string;
+  resident_name: string;
+  service_name: string;
+  request_reference_number: string;
+}
+export interface RequestAppealRow { grounds: string; filed_at: string; state: 'open' | 'granted' | 'denied'; decision: string | null; decided_at: string | null; decided_by: string | null }
+export interface RequestRelease { claim_code: string; marked_at: string; released_at: string | null; released_by: string | null; released_to: string | null; pickup: string }
+
+export interface RequestRow extends Row {
+  /** Client idempotency key (unique per applicant): a replay returns the same request. */
+  client_uuid: string | null;
+  reference_no: string;
+  kind: 'dokyu' | 'tulong';
+  service_key: string;
+  /** The definition version the request was filed with (it keeps that form). */
+  service_version: number;
+  /** The portal item (access and queues). */
+  item: string;
+  type_name: string;
+  office: string;
+  handled_by: 'barangay' | 'lgu';
+  barangay: string;
+  barangay_id: string;
+  applicant_user_id: string;
+  applicant_account_id: string;
+  applicant_name: string;
+  purpose: string;
+  form_fields: Record<string, unknown>;
+  status: string;
+  status_history: RequestHistoryEntry[];
+  attachments: RequestAttachment[];
+  flagged_requirements: FlaggedRequirementRow[];
+  citizen_remarks: string | null;
+  admin_remarks: string | null;
+  rejection_guidance: string | null;
+  expected_days: string;
+  requires_payment: boolean;
+  fee: string;
+  payment_method: string | null;
+  receipt: RequestReceipt | null;
+  appeal: RequestAppealRow | null;
+  release: RequestRelease | null;
+  submitted_at: string;
+  /** Status changes that end the request (Rejected, Released, Cancelled) set this. */
+  closed_at: string | null;
+  rejected_at: string | null;
+  /** Staff member who claimed the request (Sprint 14). */
+  claimed_by_user_id: string | null;
+  claimed_by_name: string | null;
+  /** 'Mobile App' or 'Barangay Encoder' (walk-in, Sprint 14). */
+  source: 'Mobile App' | 'Barangay Encoder';
+  encoded_by_user_id: string | null;
+}
+
+export const RequestCollections = {
+  requests: defineCollection<RequestRow>('requests', [['reference_no'], ['applicant_user_id', 'client_uuid']]),
+} as const;
+
 export const C = {
   barangays: defineCollection<BarangayRow>('barangays', [['code'], ['name']]),
   offices: defineCollection<OfficeRow>('offices', [['key']]),
@@ -447,4 +525,5 @@ export const C = {
   ...ResidentCollections,
   ...VerificationCollections,
   ...CatalogCollections,
+  ...RequestCollections,
 } as const;
