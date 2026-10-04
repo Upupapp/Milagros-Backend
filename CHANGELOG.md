@@ -3,6 +3,30 @@
 API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); app-facing gaps in
 [`docs/mobile-contract-gaps.md`](docs/mobile-contract-gaps.md). This file records repository-level changes.
 
+## 1.1.1 — M2 mobile fixes and portal A2 (4 Oct 2026, branch `fix/v1.1.1-m2`)
+
+**Contract:** patch, additive (see `docs/api-changelog.md` 1.1.1). One **fix** changes a status code: an oversize upload is `413 FILE_TOO_LARGE` (was `422`; wrong type stays `422`). There are eight new operations: five staff household writes, `POST /citizen/verification/respond`, `GET /citizen/verification/files` and `POST /dev/jobs/auth-sessions-sweep`. New optional parameters and fields are additive. `docs/openapi-v1.1.0.json` is kept as a permanent baseline, and the freeze test checks both the 1.0.0 and 1.1.0 baselines.
+
+- **Mobile (affected; `docs/mobile-contract-gaps.md` row 58):**
+  - Profile PATCH is documented in snake_case, camelCase is still accepted, and snake_case wins on conflict.
+  - Handle `413 FILE_TOO_LARGE`.
+  - `Prefer not` is accepted on the profile.
+  - New `GET /citizen/verification/files`.
+  - An emergency-contact edit bumps `version`, and an ETag is sent.
+  - The sign-out body is optional.
+  - New request-more-info flow (`can_respond`, `POST /citizen/verification/respond`).
+- **Portal (affected):**
+  - Duplicates list filters and paging; households paging.
+  - Staff household create/edit and member add/edit/link/unlink/remove.
+  - `request_info` decision.
+  - `latest_verification_id` on the resident detail; `history` in the save reply.
+  - Demo residents in Tawad and Bacolod.
+- **Casing shim:** body keys are now normalised camelCase → snake_case at nested object levels too, with the same rule as the top level.
+- **Auth port:** `pruneRefreshTokens(now, spentBefore)`. **Jobs:** daily `auth.sessions.sweep` (setting `auth_sessions_sweep`).
+- **Data:** `verification_submissions.info_request` / `response` (optional). `family_members` gains `household_id` and `linked_account_id` indexes. New notification template `verification.info_requested` (13 templates). `SEX_VALUES` is the shared sex enum.
+- **Seed:** eight synthetic portal E2E residents (`MM-RES-2024-91xx`) with two households and two duplicate pairs. Demo counts change: 11 citizens, 7 open verifications.
+- **Tests:** 531 → 553.
+
 ## 1.1.0 — auth sessions and portal access (4 Oct 2026, branch `feat/v1.1-auth-session`)
 
 **Contract:** additive only (see `docs/api-changelog.md` 1.1.0). There are six new auth/session operations (`/auth/sign-in`, `/auth/otp/start`, `/auth/refresh`, `/auth/sign-out`, `DELETE /devices`, `GET /auth/methods`) and three role operations (`POST/PATCH/DELETE /staff/roles`). There are also new optional fields and parameters (`refresh_token`/`session_id` on token responses, `?include=access`, `expected_version`). `docs/openapi-v1.0.0.json` stays as the permanent 1.0.0 baseline, and the freeze test now also guards 2xx response fields.
