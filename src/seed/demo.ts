@@ -55,6 +55,57 @@ const DEMO_CITIZENS: DemoCitizen[] = [
     birthdate: '2001-02-04', sex: 'Female', civil_status: 'Single', occupation: 'Student', extra: { educational_attainment: 'Senior High School' },
     status: 'Pending Review', scenario: 'Duplicate registration of Perlita (One Person, One Account; resolved in Sprint 11)',
   },
+  // v1.1.1 (portal A2 E2E): Tawad (Barangay Secretary demo) and Tawad + Bacolod (MSWDO demo). Synthetic.
+  {
+    resident_no: 'MM-RES-2024-9101', first_name: 'Rosario', last_name: 'Villanueva', email: 'rosario.villanueva@example.com',
+    mobile: '09179009101', barangay: 'Tawad', purok: 'Purok 1', address: 'Purok 1, Barangay Tawad, Milagros, Masbate',
+    birthdate: '1985-03-14', sex: 'Female', civil_status: 'Married', occupation: 'Teacher', extra: { educational_attainment: 'College' },
+    emergency: { name: 'Danilo Villanueva', relationship: 'Husband', number: '09179009102' },
+    status: 'Approved', scenario: 'Tawad: verified resident heading a household (spouse linked, one child)',
+  },
+  {
+    resident_no: 'MM-RES-2024-9102', first_name: 'Danilo', last_name: 'Villanueva', email: 'danilo.villanueva@example.com',
+    mobile: '09179009102', barangay: 'Tawad', purok: 'Purok 1', address: 'Purok 1, Barangay Tawad, Milagros, Masbate',
+    birthdate: '1983-11-02', sex: 'Male', civil_status: 'Married', occupation: 'Farmer', extra: { educational_attainment: 'High School' },
+    status: 'Pending Review', scenario: 'Tawad: verification pending; linked member of the Villanueva household',
+  },
+  {
+    resident_no: 'MM-RES-2024-9103', first_name: 'Jocelyn', last_name: 'Ramos', email: 'jocelyn.ramos@example.com',
+    mobile: '09179009103', barangay: 'Tawad', purok: 'Purok 3', address: 'Purok 3, Barangay Tawad, Milagros, Masbate',
+    birthdate: '1995-07-21', sex: 'Female', civil_status: 'Single', occupation: 'Vendor', extra: { educational_attainment: 'High School' },
+    status: 'Approved', scenario: 'Tawad: verified; the first account of a duplicate pair',
+  },
+  {
+    resident_no: 'MM-RES-2024-9103-DUP', first_name: 'Jocelyn', last_name: 'Ramos', email: 'jocelyn.ramos.dup@example.com',
+    mobile: '09179009113', barangay: 'Tawad', purok: 'Purok 3', address: 'Purok 3, Barangay Tawad, Milagros, Masbate',
+    birthdate: '1995-07-21', sex: 'Female', civil_status: 'Single', occupation: 'Vendor', extra: { educational_attainment: 'High School' },
+    status: 'Pending Review', scenario: 'Tawad: second sign-up of Jocelyn Ramos (duplicate pair)',
+  },
+  {
+    resident_no: 'MM-RES-2024-9111', first_name: 'Teodoro', last_name: 'Manalo', email: 'teodoro.manalo@example.com',
+    mobile: '09179009111', barangay: 'Bacolod', purok: 'Purok 2', address: 'Purok 2, Barangay Bacolod, Milagros, Masbate',
+    birthdate: '1970-01-30', sex: 'Male', civil_status: 'Widowed', occupation: 'Fisherman', extra: { educational_attainment: 'Elementary' },
+    emergency: { name: 'Liza Manalo', relationship: 'Daughter', number: '09179009112' },
+    status: 'Approved', scenario: 'Bacolod: verified resident heading a household (daughter linked, senior mother)',
+  },
+  {
+    resident_no: 'MM-RES-2024-9112', first_name: 'Liza', last_name: 'Manalo', email: 'liza.manalo@example.com',
+    mobile: '09179009112', barangay: 'Bacolod', purok: 'Purok 2', address: 'Purok 2, Barangay Bacolod, Milagros, Masbate',
+    birthdate: '1998-09-09', sex: 'Female', civil_status: 'Single', occupation: 'Student', extra: { educational_attainment: 'College' },
+    status: 'Pending Review', scenario: 'Bacolod: verification pending; linked member of the Manalo household',
+  },
+  {
+    resident_no: 'MM-RES-2024-9113', first_name: 'Armando', last_name: 'Cruz', email: 'armando.cruz@example.com',
+    mobile: '09179009121', barangay: 'Bacolod', purok: 'Purok 4', address: 'Purok 4, Barangay Bacolod, Milagros, Masbate',
+    birthdate: '1988-05-05', sex: 'Male', civil_status: 'Married', occupation: 'Driver', extra: { educational_attainment: 'High School' },
+    status: 'Approved', scenario: 'Bacolod: verified; the first account of a duplicate pair',
+  },
+  {
+    resident_no: 'MM-RES-2024-9113-DUP', first_name: 'Armando', last_name: 'Cruz', email: 'armando.cruz.dup@example.com',
+    mobile: '09179009131', barangay: 'Bacolod', purok: 'Purok 4', address: 'Purok 4, Barangay Bacolod, Milagros, Masbate',
+    birthdate: '1988-05-05', sex: 'Male', civil_status: 'Married', occupation: 'Driver', extra: { educational_attainment: 'High School' },
+    status: 'Pending Review', scenario: 'Bacolod: second sign-up of Armando Cruz (duplicate pair)',
+  },
 ];
 
 const staffEmail = (personId: string) => `${personId}@milagros-admin.test`;
