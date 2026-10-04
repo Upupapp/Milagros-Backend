@@ -10,7 +10,7 @@ import { requireCitizen } from '../../plugins/auth.ts';
 import { inScope } from '../access/engine.ts';
 import { assertCan, assertInScope, assertSub, requireStaff, type StaffContext } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
-import { saveChange } from '../audit/no-change.ts';
+import { assertVersion, saveChange } from '../audit/no-change.ts';
 import { retentionRules, RETENTION_RECORDS, type RetentionRule } from '../directory/service.ts';
 import { fullName } from '../identity/service.ts';
 import { FAQ_SEED } from './faq-seed.ts';
@@ -121,7 +121,7 @@ export async function closeProblem(req: FastifyRequest, id: string) {
 }
 
 // ================================================================ FAQ
-const faqDto = (f: FaqRow) => ({ id: f.id, section: f.section, question: f.question, answer: f.answer, status: f.status, sort: f.sort, edited_by: f.edited_by, updated_at: f.updated_at });
+const faqDto = (f: FaqRow) => ({ id: f.id, section: f.section, question: f.question, answer: f.answer, status: f.status, sort: f.sort, edited_by: f.edited_by, updated_at: f.updated_at, version: f.version });
 export async function publicFaq(deps: Deps, q: { q?: string | undefined }) {
   let rows = (await deps.store.repo(C.faq).all({ status: 'Published' })).sort((a, b) => a.sort - b.sort);
   if (q.q) { const n = q.q.toLowerCase(); rows = rows.filter((f) => f.question.toLowerCase().includes(n) || f.answer.toLowerCase().includes(n)); }
@@ -149,7 +149,8 @@ export async function createFaq(req: FastifyRequest, body: { section: string; qu
     return faqDto(row);
   });
 }
-export async function updateFaq(req: FastifyRequest, id: string, patch: Partial<Pick<FaqRow, 'section' | 'question' | 'answer' | 'status' | 'sort'>>) {
+export async function updateFaq(req: FastifyRequest, id: string, input: Partial<Pick<FaqRow, 'section' | 'question' | 'answer' | 'status' | 'sort'>> & { expected_version?: number | undefined }) {
+  const { expected_version, ...patch } = input;
   const ctx = await staff(req, 'Help & FAQ', 'Reply');
   const { store } = req.server.deps;
   return store.run(async (tx) => {
@@ -157,18 +158,20 @@ export async function updateFaq(req: FastifyRequest, id: string, patch: Partial<
     if (!f) throw new AppError(404, 'NOT_FOUND', `No FAQ entry "${id}"`);
     const clean = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined).map(([k, v]) => [k, typeof v === 'string' ? v.trim() : v])) as Partial<FaqRow>;
     const { saved } = await saveChange(tx, req, tx.repo(C.faq), f, clean, {
+      expectedVersion: expected_version,
       meta: { edited_by: ctx.actor.name },
       audit: (saved) => ({ action: 'faq.update', entity: 'faq', entity_id: f.id, before: faqDto(f), after: faqDto(saved) }),
     });
     return faqDto(saved);
   });
 }
-export async function deleteFaq(req: FastifyRequest, id: string) {
+export async function deleteFaq(req: FastifyRequest, id: string, expectedVersion?: number | undefined) {
   await staff(req, 'Help & FAQ', 'Reply');
   const { store } = req.server.deps;
   return store.run(async (tx) => {
     const f = await tx.repo(C.faq).get(id);
     if (!f) throw new AppError(404, 'NOT_FOUND', `No FAQ entry "${id}"`);
+    assertVersion('faq', f, expectedVersion);
     await tx.repo(C.faq).delete(f.id);
     await appendAudit(tx, req, { action: 'faq.delete', entity: 'faq', entity_id: f.id, before: faqDto(f), after: null });
     return { deleted: true as const };

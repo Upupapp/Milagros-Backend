@@ -2,6 +2,7 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { PROBLEM_CATEGORIES } from '../../data/collections.ts';
 import { errorResponses } from '../../lib/errors.ts';
+import { ExpectedVersion, ExpectedVersionQuery } from '../../lib/http-schemas.ts';
 import {
   closeProblem, createFaq, createPrivacyRequest, deleteFaq, movePrivacyRequest, myPrivacyRequests, myProblems, publicFaq, replyProblem,
   staffFaq, staffPrivacyRequest, staffPrivacyRequests, staffProblem, staffProblems, submitProblem, updateFaq,
@@ -16,7 +17,7 @@ const Report = z.object({
   replies: z.array(Reply), created_at: z.string(), closed_at: z.string().nullable(),
 }).meta({ id: 'ProblemReport' });
 const StaffReport = Report.extend({ name: z.string(), barangay: z.string(), about: z.string(), app_version: z.string().nullable() }).meta({ id: 'StaffProblemReport' });
-const Faq = z.object({ id: z.string(), section: z.string(), question: z.string(), answer: z.string(), status: z.enum(['Published', 'Draft']), sort: z.number().int(), edited_by: z.string().nullable(), updated_at: z.string() }).meta({ id: 'FaqEntry' });
+const Faq = z.object({ id: z.string(), section: z.string(), question: z.string(), answer: z.string(), status: z.enum(['Published', 'Draft']), sort: z.number().int(), edited_by: z.string().nullable(), updated_at: z.string(), version: z.number().int() }).meta({ id: 'FaqEntry' });
 const PStatus = z.enum(['Pending Review', 'Under Verification', 'Released', 'Rejected']);
 const Erasure = z.object({ erased: z.record(z.string(), z.number()), kept: z.array(z.object({ record: z.string(), label: z.string(), count: z.number().int(), reason: z.string() })), profile_anonymised: z.boolean() });
 const Privacy = z.object({
@@ -71,8 +72,8 @@ export const supportRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get('/staff/faq', { schema: { tags, operationId: 'staffListFaq', summary: 'All FAQ entries, drafts included', security: bearer, response: { 200: z.object({ counts: z.record(z.string(), z.number()), items: z.array(Faq) }), ...errorResponses(401, 403) } } }, async (req) => staffFaq(req));
   const FaqBody = z.object({ section: z.string().trim().min(2).max(60), question: z.string().trim().min(5).max(200), answer: z.string().trim().min(5).max(4000), status: z.enum(['Published', 'Draft']).optional(), sort: z.number().int().min(0).max(100000).optional() });
   app.post('/staff/faq', { schema: { tags, operationId: 'createFaq', summary: 'Add a question (Reply)', security: bearer, body: FaqBody, response: { 201: Faq, ...errorResponses(400, 401, 403) } } }, async (req, reply) => reply.code(201).send(await createFaq(req, req.body)));
-  app.patch('/staff/faq/:id', { schema: { tags, operationId: 'updateFaq', summary: 'Edit, publish or unpublish a question (Reply)', security: bearer, params: Params, body: FaqBody.partial(), response: { 200: Faq, ...errorResponses(400, 401, 403, 404, 409) } } }, async (req) => updateFaq(req, req.params.id, req.body));
-  app.delete('/staff/faq/:id', { schema: { tags, operationId: 'deleteFaq', summary: 'Remove a question (Reply)', security: bearer, params: Params, response: { 200: z.object({ deleted: z.literal(true) }), ...errorResponses(401, 403, 404) } } }, async (req) => deleteFaq(req, req.params.id));
+  app.patch('/staff/faq/:id', { schema: { tags, operationId: 'updateFaq', summary: 'Edit, publish or unpublish a question (Reply)', security: bearer, params: Params, body: FaqBody.partial().extend({ expected_version: ExpectedVersion }), response: { 200: Faq, ...errorResponses(400, 401, 403, 404, 409) } } }, async (req) => updateFaq(req, req.params.id, req.body));
+  app.delete('/staff/faq/:id', { schema: { tags, operationId: 'deleteFaq', summary: 'Remove a question (Reply)', security: bearer, params: Params, querystring: ExpectedVersionQuery, response: { 200: z.object({ deleted: z.literal(true) }), ...errorResponses(401, 403, 404, 409) } } }, async (req) => deleteFaq(req, req.params.id, req.query.expected_version));
 
   app.get('/staff/privacy-requests', {
     schema: { tags, operationId: 'staffListPrivacyRequests', summary: 'Privacy requests in my barangays (RA 10173)', security: bearer, querystring: z.object({ status: PStatus.optional() }), response: { 200: z.object({ note: z.string(), counts: z.record(z.string(), z.number()), items: z.array(StaffPrivacy) }), ...errorResponses(400, 401, 403) } },

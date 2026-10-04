@@ -7,7 +7,7 @@ import { AppError } from '../../lib/errors.ts';
 import type { CollectionSpec, DataStore, NewRow, Row } from '../../ports/repository.ts';
 import { assertCan, assertSub, requireStaff } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
-import { changedOnly, markNoChange, saveChange } from '../audit/no-change.ts';
+import { assertVersion, changedOnly, markNoChange, saveChange } from '../audit/no-change.ts';
 import { publicFilePath } from '../appcontent/service.ts';
 import { attachFile } from '../files/service.ts';
 import { BARANGAYS } from '../reference/data.ts';
@@ -32,6 +32,14 @@ export async function listRows<T extends Row & { sort?: number }>(req: FastifyRe
   const rows = await req.server.deps.store.repo(c.spec).all();
   return { items: rows.sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0)) };
 }
+/** v1.1.5: one office (id or key) or official, for the portal's edit forms. */
+export async function getRow<T extends Row>(req: FastifyRequest, c: CrudSpec<T>, id: string) {
+  await staffFor(req, DIR_TAB, c.sub, 'View');
+  const repo = req.server.deps.store.repo(c.spec);
+  const r = (await repo.get(id)) ?? (c.unique ? await repo.findOne({ [c.unique]: id } as Partial<T>) : null);
+  if (!r) throw new AppError(404, 'NOT_FOUND', `No ${c.label} "${id}"`);
+  return r;
+}
 export async function createRow<T extends Row>(req: FastifyRequest, c: CrudSpec<T>, data: Record<string, unknown>) {
   await staffFor(req, DIR_TAB, c.sub, 'Edit');
   return req.server.deps.store.run(async (tx) => {
@@ -43,24 +51,27 @@ export async function createRow<T extends Row>(req: FastifyRequest, c: CrudSpec<
     return row;
   });
 }
-export async function updateRow<T extends Row>(req: FastifyRequest, c: CrudSpec<T>, id: string, patch: Record<string, unknown>) {
+export async function updateRow<T extends Row>(req: FastifyRequest, c: CrudSpec<T>, id: string, input: Record<string, unknown>) {
   await staffFor(req, DIR_TAB, c.sub, 'Edit');
+  const { expected_version, ...patch } = input as Record<string, unknown> & { expected_version?: number };
   return req.server.deps.store.run(async (tx) => {
     const repo = tx.repo(c.spec);
     const r = (await repo.get(id)) ?? (c.unique ? await repo.findOne({ [c.unique]: id } as Partial<T>) : null);
     if (!r) throw new AppError(404, 'NOT_FOUND', `No ${c.label} "${id}"`);
+    assertVersion(c.entity, r, expected_version);
     const diff = changedOnly(r, definedOnly(patch) as Partial<T>);
     if (c.photoField && typeof diff[c.photoField as keyof T] === 'string') await attachFile(tx, patch[c.photoField] as string, { entity: c.entity, entity_id: r.id }, { purposes: ['portrait'], field: c.photoField });
     const { saved } = await saveChange(tx, req, repo, r, diff, { audit: (saved) => ({ action: `${c.entity}.update`, entity: c.entity, entity_id: r.id, before: r, after: saved }) });
     return saved;
   });
 }
-export async function deleteRow<T extends Row>(req: FastifyRequest, c: CrudSpec<T>, id: string) {
+export async function deleteRow<T extends Row>(req: FastifyRequest, c: CrudSpec<T>, id: string, expectedVersion?: number | undefined) {
   await staffFor(req, DIR_TAB, c.sub, 'Edit');
   return req.server.deps.store.run(async (tx) => {
     const repo = tx.repo(c.spec);
     const r = (await repo.get(id)) ?? (c.unique ? await repo.findOne({ [c.unique]: id } as Partial<T>) : null);
     if (!r) throw new AppError(404, 'NOT_FOUND', `No ${c.label} "${id}"`);
+    assertVersion(c.entity, r, expectedVersion);
     await repo.delete(r.id);
     await appendAudit(tx, req, { action: `${c.entity}.delete`, entity: c.entity, entity_id: r.id, before: r, after: null });
     return { deleted: true as const };
@@ -79,13 +90,24 @@ function summary(rows: OfficeHoursRow[]): string {
   const span = `${open[0]!.day.slice(0, 3)}–${open.at(-1)!.day.slice(0, 3)}`;
   return same ? `${span} · ${fmt(open[0]!.open!)} – ${fmt(open[0]!.close!)}` : open.map((r) => `${r.day.slice(0, 3)} ${fmt(r.open!)}–${fmt(r.close!)}`).join(', ');
 }
+/**
+ * v1.1.5: a week's version is the sum of its seven day rows' versions; every real change raises it, a no-op does not.
+ * PUT takes it back as `expected_version`.
+ */
+const weekVersion = (rows: OfficeHoursRow[]) => rows.reduce((n, r) => n + r.version, 0);
 export async function getHours(req: FastifyRequest) {
   await staffFor(req, DIR_TAB, 'Office hours', 'View');
   const rows = await req.server.deps.store.repo(C.officeHours).all();
-  const of = (s: OfficeHoursRow['schedule']) => rows.filter((r) => r.schedule === s).sort((a, b) => a.sort - b.sort).map(hoursDto);
-  return { standard: of('standard'), five_day: of('five_day') };
+  const of = (s: OfficeHoursRow['schedule']) => rows.filter((r) => r.schedule === s).sort((a, b) => a.sort - b.sort);
+  return { standard: of('standard').map(hoursDto), five_day: of('five_day').map(hoursDto), versions: { standard: weekVersion(of('standard')), five_day: weekVersion(of('five_day')) } };
 }
-export async function putHours(req: FastifyRequest, schedule: OfficeHoursRow['schedule'], days: { day: (typeof DAYS)[number]; open: string | null; close: string | null }[]) {
+/** v1.1.5: one week of hours with its version. */
+export async function getWeek(req: FastifyRequest, schedule: OfficeHoursRow['schedule']) {
+  await staffFor(req, DIR_TAB, 'Office hours', 'View');
+  const rows = (await req.server.deps.store.repo(C.officeHours).all({ schedule })).sort((a, b) => a.sort - b.sort);
+  return { schedule, days: rows.map(hoursDto), version: weekVersion(rows) };
+}
+export async function putHours(req: FastifyRequest, schedule: OfficeHoursRow['schedule'], days: { day: (typeof DAYS)[number]; open: string | null; close: string | null }[], expectedVersion?: number | undefined) {
   await staffFor(req, DIR_TAB, 'Office hours', 'Edit');
   if (new Set(days.map((d) => d.day)).size !== 7) throw new AppError(400, 'VALIDATION_FAILED', 'Send all seven days once each', { field: 'days' });
   for (const d of days) {
@@ -95,33 +117,44 @@ export async function putHours(req: FastifyRequest, schedule: OfficeHoursRow['sc
   return req.server.deps.store.run(async (tx) => {
     const repo = tx.repo(C.officeHours);
     const rows = await repo.all({ schedule });
+    assertVersion('office_hours', { id: schedule, version: weekVersion(rows) }, expectedVersion);
     const before = rows.map(hoursDto);
     // v1.1.2: the same seven days again → no-op (no audit row).
     if (rows.length === 7 && days.every((d) => rows.some((r) => r.day === d.day && r.open === d.open && r.close === d.close))) {
       markNoChange(req);
-      return { schedule, days: [...rows].sort((a, b) => a.sort - b.sort).map(hoursDto) };
+      return { schedule, days: [...rows].sort((a, b) => a.sort - b.sort).map(hoursDto), version: weekVersion(rows) };
     }
     for (const d of days) {
       const r = await repo.findOne({ schedule, day: d.day });
       if (r) await repo.update(r.id, { open: d.open, close: d.close });
       else await repo.insert({ schedule, day: d.day, open: d.open, close: d.close, sort: DAYS.indexOf(d.day) });
     }
-    const after = (await repo.all({ schedule })).sort((a, b) => a.sort - b.sort).map(hoursDto);
+    const saved = (await repo.all({ schedule })).sort((a, b) => a.sort - b.sort);
+    const after = saved.map(hoursDto);
     await appendAudit(tx, req, { action: 'office_hours.update', entity: 'office_hours', entity_id: schedule, before, after });
-    return { schedule, days: after };
+    return { schedule, days: after, version: weekVersion(saved) };
   });
 }
 export async function listHalls(req: FastifyRequest) {
   await staffFor(req, DIR_TAB, 'Barangay halls', 'View');
   return { items: (await req.server.deps.store.repo(C.barangayHalls).all()).sort((a, b) => a.barangay.localeCompare(b.barangay)) };
 }
-export async function updateHall(req: FastifyRequest, barangay: string, patch: Partial<Pick<BarangayHallRow, 'hall_name' | 'address' | 'captain' | 'contact' | 'hours_note' | 'shown'>>) {
+/** v1.1.5: one barangay hall (id or barangay name). */
+export async function getHall(req: FastifyRequest, barangay: string) {
+  await staffFor(req, DIR_TAB, 'Barangay halls', 'View');
+  const r = (await req.server.deps.store.repo(C.barangayHalls).all()).find((h) => h.id === barangay || h.barangay.toLowerCase() === barangay.toLowerCase());
+  if (!r) throw new AppError(404, 'NOT_FOUND', `No barangay hall for "${barangay}"`);
+  return r;
+}
+export async function updateHall(req: FastifyRequest, barangay: string, input: Partial<Pick<BarangayHallRow, 'hall_name' | 'address' | 'captain' | 'contact' | 'hours_note' | 'shown'>> & { expected_version?: number | undefined }) {
   await staffFor(req, DIR_TAB, 'Barangay halls', 'Edit');
+  const { expected_version, ...patch } = input;
   return req.server.deps.store.run(async (tx) => {
     const all = await tx.repo(C.barangayHalls).all();
     const r = all.find((h) => h.id === barangay || h.barangay.toLowerCase() === barangay.toLowerCase());
     if (!r) throw new AppError(404, 'NOT_FOUND', `No barangay hall for "${barangay}"`);
     const { saved } = await saveChange(tx, req, tx.repo(C.barangayHalls), r, definedOnly(patch) as Partial<BarangayHallRow>, {
+      expectedVersion: expected_version,
       audit: (saved) => ({ action: 'barangay_hall.update', entity: 'barangay_hall', entity_id: r.id, before: r, after: saved }),
     });
     return saved;
@@ -153,7 +186,7 @@ export const RETENTION_RECORDS: Record<string, string> = {
   resident_profiles: 'Resident profiles', verification_documents: 'Verification documents', document_requests: 'Document requests', assistance_applications: 'Assistance applications',
   incident_reports: 'Incident reports', payments: 'Payments', audit_log: 'Audit log',
 };
-export interface RetentionRule { record: string; label: string; keep_days: number | null; action: 'archive' | 'delete' | 'keep'; basis: string | null; status: 'To be set' | 'Set'; set_by: string | null; set_at: string | null }
+export interface RetentionRule { record: string; label: string; keep_days: number | null; action: 'archive' | 'delete' | 'keep'; basis: string | null; status: 'To be set' | 'Set'; set_by: string | null; set_at: string | null; /** v1.1.5 (absent on rules set before it). */ version?: number }
 interface Branding { app_name: string; brand_line: string; primary_color: string; seal_file_id: string | null; seal_approved: boolean }
 const DEFAULT_BRANDING: Branding = { app_name: 'Milagros', brand_line: 'Munisipalidad ng Milagros, Masbate', primary_color: '#1D4ED8', seal_file_id: null, seal_approved: false };
 
@@ -211,10 +244,12 @@ export async function putBranding(req: FastifyRequest, patch: Partial<Omit<Brand
 export async function getRetention(req: FastifyRequest) {
   await staffFor(req, SET_TAB, 'Data retention', 'View');
   const rules = await retentionRules(req.server.deps.store);
-  return { note: 'These periods are a legal decision for the LGU (RA 10173, NPC and NAP schedules). Nothing is deleted until a period is set.', items: Object.keys(RETENTION_RECORDS).map((k) => rules[k] ?? blankRule(k)), last_sweep: await setting<{ at: string; files_expired: number; deleted: Record<string, number>; skipped: string[] } | null>(req.server.deps.store, 'retention_sweep', null) };
+  return { note: 'These periods are a legal decision for the LGU (RA 10173, NPC and NAP schedules). Nothing is deleted until a period is set.', items: Object.keys(RETENTION_RECORDS).map((k) => ruleOf(rules, k)), last_sweep: await setting<{ at: string; files_expired: number; deleted: Record<string, number>; skipped: string[] } | null>(req.server.deps.store, 'retention_sweep', null) };
 }
-const blankRule = (k: string): RetentionRule => ({ record: k, label: RETENTION_RECORDS[k]!, keep_days: null, action: 'keep', basis: null, status: 'To be set', set_by: null, set_at: null });
-export async function putRetention(req: FastifyRequest, record: string, body: { keep_days: number | null; action: 'archive' | 'delete' | 'keep'; basis: string }) {
+const blankRule = (k: string): RetentionRule => ({ record: k, label: RETENTION_RECORDS[k]!, keep_days: null, action: 'keep', basis: null, status: 'To be set', set_by: null, set_at: null, version: 0 });
+/** v1.1.5: each rule carries a version (0 = never set; a rule set before 1.1.5 reads as 1). */
+const ruleOf = (rules: Record<string, RetentionRule>, k: string): RetentionRule => { const r = rules[k]; return r ? { ...r, version: r.version ?? 1 } : blankRule(k); };
+export async function putRetention(req: FastifyRequest, record: string, body: { keep_days: number | null; action: 'archive' | 'delete' | 'keep'; basis: string; expected_version?: number | undefined }) {
   const ctx = await staffFor(req, SET_TAB, 'Data retention', 'Edit');
   if (!RETENTION_RECORDS[record]) throw new AppError(404, 'NOT_FOUND', `Unknown record "${record}"; use one of ${Object.keys(RETENTION_RECORDS).join(', ')}`);
   if (body.basis.trim().length < 5) throw new AppError(400, 'BASIS_REQUIRED', 'Cite the legal basis or LGU decision (at least 5 characters)', { field: 'basis' });
@@ -222,11 +257,13 @@ export async function putRetention(req: FastifyRequest, record: string, body: { 
   if (record === 'audit_log' && body.action === 'delete') throw new AppError(400, 'VALIDATION_FAILED', 'Audit entries are never deleted; archive them instead', { field: 'action' });
   const { store, clock } = req.server.deps;
   const rules = await retentionRules(store);
-  const had = rules[record];
+  const cur = ruleOf(rules, record);
+  assertVersion('retention_rule', { id: record, version: cur.version ?? 0 }, body.expected_version);
+  const had = rules[record] ? cur : undefined;
   const keep = body.action === 'keep' ? null : body.keep_days;
   // v1.1.2: the rule already reads like this → no-op (set_by/set_at stay as they were).
   if (had && had.status === 'Set' && had.keep_days === keep && had.action === body.action && had.basis === body.basis.trim()) { markNoChange(req); return had; }
-  const rule: RetentionRule = { record, label: RETENTION_RECORDS[record]!, keep_days: body.action === 'keep' ? null : body.keep_days, action: body.action, basis: body.basis.trim(), status: 'Set', set_by: ctx.actor.name, set_at: clock.now().toISOString() };
+  const rule: RetentionRule = { record, label: RETENTION_RECORDS[record]!, keep_days: body.action === 'keep' ? null : body.keep_days, action: body.action, basis: body.basis.trim(), status: 'Set', set_by: ctx.actor.name, set_at: clock.now().toISOString(), version: (cur.version ?? 0) + 1 };
   await putSetting(req, 'retention', { ...rules, [record]: rule }, rules[record] ?? null);
   return rule;
 }
