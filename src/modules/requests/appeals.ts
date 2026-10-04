@@ -6,7 +6,7 @@ import { C, type RequestAppealRow, type RequestRow } from '../../data/collection
 import { AppError } from '../../lib/errors.ts';
 import { requireCitizen } from '../../plugins/auth.ts';
 import { can } from '../access/engine.ts';
-import { assertSub, requireStaff, scopeList } from '../access/service.ts';
+import { assertInScope, assertSub, requireStaff, scopeList } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { definitionAt } from '../catalog/service.ts';
 import { manilaDate } from '../../lib/time.ts';
@@ -171,6 +171,8 @@ interface PickupQuery { kind: Kind; status?: 'waiting' | 'released' | 'all' | un
 export async function pickupList(req: FastifyRequest, q: PickupQuery, brgy: string | undefined) {
   const { person } = await requireStaff(req);
   assertSub(person, q.kind, PICKUP_SUBS[q.kind]);
+  // v1.1.4: a barangay outside your scope → 403 OUT_OF_SCOPE (was an empty list), like payments and payouts.
+  if (brgy) assertInScope(person, q.kind, brgy);
   const waiting = q.kind === 'dokyu' ? ['Mark to Release'] : ['Approved', 'Mark to Release'];
   const want = q.status ?? 'waiting';
   const statuses = want === 'waiting' ? waiting : want === 'released' ? ['Released'] : [...waiting, 'Released'];

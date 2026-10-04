@@ -79,7 +79,8 @@ export async function putProgramWindow(req: FastifyRequest, key: string, body: W
     // skipped, so a stale first edit went through). `expected_version` is accepted as an alias of `version`.
     const expected = body.expected_version ?? body.version;
     const current = existing?.version ?? 0;
-    if (expected !== undefined && expected !== current) throw new AppError(409, 'STALE', 'Someone else changed this window; reload it', { version: current });
+    // v1.1.4 fix: 409 VERSION_CONFLICT (was STALE) like every other versioned write; details carry expected/actual (and `version`, as before).
+    if (expected !== undefined && expected !== current) throw new AppError(409, 'VERSION_CONFLICT', 'Someone else changed this window; reload it', { expected, actual: current, version: current });
     const patch: Partial<ProgramWindowRow> = {};
     if (body.reset) Object.assign(patch, { window_override: null, eligibility_override: null });
     if (w) patch.window_override = { mode: w.mode, from: w.mode === 'dates' ? w.from : '', to: w.mode === 'dates' ? w.to : '', slots: w.slots };

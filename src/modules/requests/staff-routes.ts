@@ -90,13 +90,13 @@ export const staffRequestRoutes: FastifyPluginAsyncZod = async (app) => {
         'Under Review → Resubmitted (Process) or Under Review (flag another); Approved → Mark to Release (Process); Mark to Release → Released (Release); any of these → Rejected (Approve).',
         '409 ILLEGAL_TRANSITION for any other move; 403 MISSING_ACTION "Needs the X action on <item>"; 403 WRONG_LEVEL for barangay staff on a municipal service;',
         '409 STEP_BLOCKED when the portal would block it (every requirement received before Approved; paid before Mark to Release). Rejected needs `reason` (≥10 chars) and takes `guidance`; Under Review needs `requirement` and `reason` (≥5).',
-        'Mark to Release issues the claim code (sent to the resident, never shown to staff). Released needs `released_to` and pickup verification: the `claim_code` (422 CLAIM_CODE_MISMATCH / CLAIM_CODE_EXPIRED), or an ID check with `id_type` and `last4` (v1.1.3; exactly the last 4 digits). A full ID number anywhere (last4, remarks, released_to) is 400 FULL_ID_NOT_ALLOWED. Deprecated: `id_checked: true` with remarks (≥10 chars, no ID number) is still accepted.',
+        'Mark to Release issues the claim code (sent to the resident, never shown to staff). Released needs `released_to` and pickup verification: the `claim_code` (422 CLAIM_CODE_MISMATCH / CLAIM_CODE_EXPIRED), or an ID check with `id_type` and `last4` (v1.1.3; exactly the last 4 digits). A full ID number anywhere (last4, remarks, released_to) is 400 FULL_ID_NOT_ALLOWED. Deprecated: `id_checked: true` with remarks (≥10 chars, no ID number) is still accepted until v1.2.0, which removes it.',
         'Appeals: a rejection within 30 days can be recorded (to Under Review, `grounds`); an open appeal is granted (to Under Verification) or denied (to Rejected, final) with `reason`, by someone other than the person who rejected it.',
       ].join(' '),
       security: bearer, params: IdParams,
       body: z.object({
         to: z.string().min(1), remarks: z.string().max(1000).optional(), reason: z.string().max(1000).optional(), guidance: z.string().max(1000).optional(),
-        requirement: z.string().optional(), released_to: z.string().max(200).optional(), claim_code: z.string().max(40).optional(), id_checked: z.boolean().optional().meta({ deprecated: true, description: 'Deprecated (v1.1.3): send id_type + last4 instead' }),
+        requirement: z.string().optional(), released_to: z.string().max(200).optional(), claim_code: z.string().max(40).optional(), id_checked: z.boolean().optional().meta({ deprecated: true, description: 'Deprecated since v1.1.3; will be removed in v1.2.0. Send `id_type` + `last4` instead (a full ID number is 400 FULL_ID_NOT_ALLOWED).' }),
         id_type: z.enum(RELEASE_ID_TYPE_KEYS).optional().meta({ description: 'v1.1.3: the ID the claimant showed (no claim code)' }),
         last4: z.string().max(40).optional().meta({ description: 'v1.1.3: the last 4 digits of that ID only; a full number is 400 FULL_ID_NOT_ALLOWED' }),
         grounds: z.string().max(2000).optional(), version: z.number().int().optional(),
@@ -181,7 +181,7 @@ export const staffRequestRoutes: FastifyPluginAsyncZod = async (app) => {
     preHandler: staffOnly,
     schema: {
       tags: ['requests'], operationId: 'listPickup', summary: 'Release & pickup (Dokyu) or Payouts (Tulong)',
-      description: 'Needs the "Release & pickup" sub (dokyu) or "Payouts" (tulong). `status`: waiting (default: Mark to Release; Tulong also Approved), released, all. Release with POST /staff/requests/{id}/transition {to: "Released", released_to, claim_code}.',
+      description: 'Needs the "Release & pickup" sub (dokyu) or "Payouts" (tulong). `status`: waiting (default: Mark to Release; Tulong also Approved), released, all. v1.1.4: `barangay`/`barangay_id` outside your scope → 403 OUT_OF_SCOPE (was an empty list), as on payments and payouts. Release with POST /staff/requests/{id}/transition {to: "Released", released_to, claim_code}.',
       security: bearer,
       querystring: z.object({
         kind: z.enum(['dokyu', 'tulong']), status: z.enum(['waiting', 'released', 'all']).optional(), barangay: z.string().optional(), barangay_id: z.uuid().optional(),

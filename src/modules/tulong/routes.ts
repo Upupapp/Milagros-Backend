@@ -41,7 +41,7 @@ export const tulongRoutes: FastifyPluginAsyncZod = async (app) => {
       tags: ['tulong'], operationId: 'putProgramWindow', summary: 'Edit a program\'s window/eligibility, or close/reopen it (Approve on the program)',
       description: 'Applies to the live version without a new version (forms stay pinned). `open: false` needs a `reason`; `open: true` or a new window clears an auto-close. `reset: true` drops the overrides.',
       security: bearer, params: z.object({ key: z.string().min(1) }),
-      body: z.object({ window: WindowSpec.optional(), eligibility: EligibilitySpec.optional(), open: z.boolean().optional(), reason: z.string().trim().max(300).optional(), reset: z.boolean().optional(), version: z.number().int().optional().meta({ description: 'The window `version` you last read (0 for a program never edited); 409 STALE if it moved on. v1.1.2: 0 is checked too' }), expected_version: z.number().int().min(0).optional().meta({ description: 'v1.1.2: alias of `version` (repo-wide name); wins if both are sent' }) }),
+      body: z.object({ window: WindowSpec.optional(), eligibility: EligibilitySpec.optional(), open: z.boolean().optional(), reason: z.string().trim().max(300).optional(), reset: z.boolean().optional(), version: z.number().int().optional().meta({ description: 'The window `version` you last read (0 for a program never edited); 409 VERSION_CONFLICT if it moved on (v1.1.4; was STALE), details `expected`, `actual`. v1.1.2: 0 is checked too' }), expected_version: z.number().int().min(0).optional().meta({ description: 'v1.1.2: alias of `version` (repo-wide name); wins if both are sent' }) }),
       response: { 200: Program, ...errorResponses(400, 401, 403, 404, 409) },
     },
   }, async (req) => putProgramWindow(req, req.params.key, req.body));
@@ -75,7 +75,7 @@ export const tulongRoutes: FastifyPluginAsyncZod = async (app) => {
       description: 'Needs Release on the program. Cash needs `amount_centavos`; Goods/Service take a `description`. Same release checks as the transition to Released.',
       security: bearer,
       body: z.object({
-        request_id: z.string().min(1), released_to: z.string().trim().min(3).max(200), claim_code: z.string().max(20).optional(), id_checked: z.boolean().optional().meta({ deprecated: true, description: 'Deprecated (v1.1.3): send id_type + last4 instead' }), remarks: z.string().max(500).optional(),
+        request_id: z.string().min(1), released_to: z.string().trim().min(3).max(200), claim_code: z.string().max(20).optional(), id_checked: z.boolean().optional().meta({ deprecated: true, description: 'Deprecated since v1.1.3; will be removed in v1.2.0. Send `id_type` + `last4` instead (a full ID number is 400 FULL_ID_NOT_ALLOWED).' }), remarks: z.string().max(500).optional(),
         id_type: z.enum(RELEASE_ID_TYPE_KEYS).optional().meta({ description: 'v1.1.3: the ID the claimant showed (no claim code)' }), last4: z.string().max(40).optional().meta({ description: 'v1.1.3: the last 4 digits only; a full number is 400 FULL_ID_NOT_ALLOWED' }),
         form: z.enum(['Cash', 'Goods', 'Service']).optional(), amount_centavos: z.number().int().positive().max(100_000_000).optional(), description: z.string().trim().max(500).optional(),
       }),
