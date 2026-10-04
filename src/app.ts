@@ -27,6 +27,8 @@ import { contentRoutes } from './modules/content/routes.ts';
 import { appContentRoutes } from './modules/appcontent/routes.ts';
 import { directoryRoutes } from './modules/directory/routes.ts';
 import { notificationRoutes } from './modules/notifications/routes.ts';
+import { supportRoutes } from './modules/support/routes.ts';
+import { seedFaq } from './modules/support/service.ts';
 import { seedTemplates } from './modules/notifications/service.ts';
 import { seedDirectory } from './modules/directory/service.ts';
 import { seedAppContent } from './modules/appcontent/service.ts';
@@ -99,6 +101,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
   await seedAppContent(deps.store);
   await seedDirectory(deps.store);
   await seedTemplates(deps.store);
+  await seedFaq(deps.store);
   const devEnabled = config.AUTH_PROVIDER === 'mock' && config.NODE_ENV !== 'production';
   if (devEnabled && (config.SEED_DEMO_ON_BOOT ?? config.NODE_ENV === 'development')) {
     await seedDemoUsers(deps.store, deps.auth);
@@ -144,6 +147,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
       await api.register(appContentRoutes);
       await api.register(directoryRoutes);
       await api.register(notificationRoutes);
+      await api.register(supportRoutes);
       await api.register(paymentWebhookRoutes);
       if (devEnabled) await api.register(devRoutes);
       if (devEnabled) await api.register(paymentDevRoutes);

@@ -84,6 +84,7 @@ export async function registerOpenApi(app: FastifyInstance): Promise<void> {
         { name: 'app-content', description: 'App content CMS (S23): home banners, tab posters, welcome screens, app texts; Edit vs Publish; GET /app-content with ETag' },
         { name: 'directory', description: 'Directory (S24): offices and heads, elected officials, office hours, barangay halls' },
         { name: 'settings', description: 'System settings (S24): barangays and status labels (read-only), branding, data retention' },
+        { name: 'support', description: 'Support and privacy (S26): problem reports, Help & FAQ, RA 10173 privacy requests (data copy zip, retention-aware deletion)' },
         { name: 'notifications', description: 'Notifications (S25): inbox, preferences (Emergency always on), quiet hours, templates, scoped broadcasts, delivery log (mock channel)' },
         { name: 'files', description: 'Uploads (local disk now), signed short-lived URLs' },
         { name: 'dev', description: 'Local-only helpers (mock auth). Absent outside AUTH_PROVIDER=mock / production.' },

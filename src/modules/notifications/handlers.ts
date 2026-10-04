@@ -9,6 +9,7 @@ import { expireStale } from '../payments/service.ts';
 import { autoCloseWindows } from '../tulong/service.ts';
 import { notifyAdvisory } from '../sakuna/service.ts';
 import { fanOut, remindEvents, sendBroadcast } from './service.ts';
+import { buildExport, eraseResident } from '../support/service.ts';
 
 /** Domain event → notification wiring, plus recurring jobs. Later sprints add their handlers here. */
 export function registerDomainHandlers(deps: Deps, config: Config): void {
@@ -231,4 +232,12 @@ export function registerDomainHandlers(deps: Deps, config: Config): void {
     await remindEvents(deps);
   });
   jobs.every('events.remind', 3600_000);
+
+  // ---- Privacy requests (Sprint 26)
+  jobs.register('privacy.export', async (p) => {
+    await buildExport(deps, String(p['privacy_request_id']));
+  });
+  jobs.register('privacy.erase', async (p) => {
+    await eraseResident(deps, String(p['privacy_request_id']));
+  });
 }

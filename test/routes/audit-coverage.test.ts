@@ -85,6 +85,17 @@ const scheduledBroadcast = async ({ app, sa }: Ctx) => {
   return r.json().id as string;
 };
 
+const anyAccount = async (app: FastifyInstance) => (await app.deps.store.repo(C.residentAccounts).all())[0]!;
+const problem = async ({ app }: Ctx, status: 'New' | 'Replied') => {
+  const a = await anyAccount(app);
+  return (await app.deps.store.repo(C.problemReports).insert({ ref: `PR-AUDIT-${randomUUID()}`, client_uuid: randomUUID(), user_id: a.user_id, account_id: a.id, name: 'Audit', barangay: a.barangay, category: 'Other', screen: null, text: 'Audit report text', app_version: null, status, closed_at: null })).id;
+};
+const faqEntry = async ({ app }: Ctx) => (await app.deps.store.repo(C.faq).insert({ section: 'Audit', question: 'Audit question?', answer: 'Audit answer', status: 'Draft', sort: 9999, edited_by: null })).id;
+const privacy = async ({ app }: Ctx, status: 'Pending Review' | 'Under Verification') => {
+  const a = await anyAccount(app);
+  return (await app.deps.store.repo(C.privacyRequests).insert({ ref: `DP-AUDIT-${randomUUID()}`, user_id: a.user_id, account_id: a.id, name: 'Audit', barangay: a.barangay, type: 'correct', details: 'Audit correction details', status, handled_by: null, handled_by_user_id: null, due_at: '2030-01-01T00:00:00.000Z', history: [], export_file_id: null, erasure: null, completed_at: null })).id;
+};
+
 const CASES: Record<string, Case> = {
   'POST /staff/users': async () => ({ method: 'POST', url: '/staff/users', payload: { name: 'Audit admin', email: 'audit@milagros-admin.test' } }),
   'PATCH /staff/users/{id}': async () => ({ method: 'PATCH', url: '/staff/users/tawad1', payload: { role_title: 'Secretary' } }),
@@ -248,6 +259,14 @@ const CASES: Record<string, Case> = {
   'PATCH /staff/notification-templates/{key}': async () => ({ method: 'PATCH', url: '/staff/notification-templates/request.released', payload: { body: '{body} Thank you.' } }),
   'POST /staff/broadcasts': async () => ({ method: 'POST', url: '/staff/broadcasts', payload: { title: 'Audit broadcast', body: 'Audit broadcast body', audience_barangays: ['Bacolod'] } }),
   'POST /staff/broadcasts/{id}/cancel': async (c) => ({ method: 'POST', url: `/staff/broadcasts/${await scheduledBroadcast(c)}/cancel` }),
+  'POST /staff/problem-reports/{id}/reply': async (c) => ({ method: 'POST', url: `/staff/problem-reports/${await problem(c, 'New')}/reply`, payload: { text: 'Audit coverage reply text' } }),
+  'POST /staff/problem-reports/{id}/close': async (c) => ({ method: 'POST', url: `/staff/problem-reports/${await problem(c, 'Replied')}/close` }),
+  'POST /staff/faq': async () => ({ method: 'POST', url: '/staff/faq', payload: { section: 'Audit', question: 'Audit question?', answer: 'Audit answer' } }),
+  'PATCH /staff/faq/{id}': async (c) => ({ method: 'PATCH', url: `/staff/faq/${await faqEntry(c)}`, payload: { status: 'Published' } }),
+  'DELETE /staff/faq/{id}': async (c) => ({ method: 'DELETE', url: `/staff/faq/${await faqEntry(c)}` }),
+  'POST /staff/privacy-requests/{id}/verify': async (c) => ({ method: 'POST', url: `/staff/privacy-requests/${await privacy(c, 'Pending Review')}/verify`, payload: { note: 'Audit identity check' } }),
+  'POST /staff/privacy-requests/{id}/complete': async (c) => ({ method: 'POST', url: `/staff/privacy-requests/${await privacy(c, 'Under Verification')}/complete`, payload: { note: 'Audit completion note' } }),
+  'POST /staff/privacy-requests/{id}/decline': async (c) => ({ method: 'POST', url: `/staff/privacy-requests/${await privacy(c, 'Under Verification')}/decline`, payload: { note: 'Audit decline reason' } }),
 };
 export { CASES as AUDIT_CASES };
 

@@ -187,7 +187,7 @@ export const AuditCollections = {
 
 export type FilePurpose =
   | 'id_scan' | 'selfie' | 'profile_photo' | 'requirement' | 'wallet_front' | 'wallet_back' | 'signature' | 'incident_photo'
-  | 'post_media' | 'banner' | 'poster' | 'portrait' | 'service_source' | 'output_document';
+  | 'post_media' | 'banner' | 'poster' | 'portrait' | 'service_source' | 'output_document' | 'privacy_export';
 
 export interface FileRow extends Row {
   owner_user_id: string;
@@ -979,6 +979,51 @@ export const RequestCollections = {
   requests: defineCollection<RequestRow>('requests', [['reference_no'], ['applicant_user_id', 'client_uuid']]),
 } as const;
 
+// ---- Support and privacy (Sprint 26)
+export const PROBLEM_CATEGORIES = ['App issue', 'Account', 'Dokyu', 'Tulong', 'Emergency', 'Other'] as const;
+export interface ProblemReportRow extends Row {
+  ref: string;
+  client_uuid: string;
+  user_id: string;
+  account_id: string;
+  name: string;
+  barangay: string;
+  category: (typeof PROBLEM_CATEGORIES)[number];
+  screen: string | null;
+  text: string;
+  app_version: string | null;
+  status: 'New' | 'Replied' | 'Closed';
+  closed_at: string | null;
+}
+export interface ProblemReplyRow extends Row { report_id: string; by: string; by_user_id: string; text: string }
+export interface FaqRow extends Row { section: string; question: string; answer: string; status: 'Published' | 'Draft'; sort: number; edited_by: string | null }
+export type PrivacyType = 'access' | 'correct' | 'delete';
+export type PrivacyStatus = 'Pending Review' | 'Under Verification' | 'Released' | 'Rejected';
+export interface PrivacyErasure { erased: Record<string, number>; kept: Array<{ record: string; label: string; count: number; reason: string }>; profile_anonymised: boolean }
+export interface PrivacyRequestRow extends Row {
+  ref: string;
+  user_id: string;
+  account_id: string;
+  name: string;
+  barangay: string;
+  type: PrivacyType;
+  details: string | null;
+  status: PrivacyStatus;
+  handled_by: string | null;
+  handled_by_user_id: string | null;
+  due_at: string;
+  history: Array<{ status: PrivacyStatus; by: string; at: string; note: string | null }>;
+  export_file_id: string | null;
+  erasure: PrivacyErasure | null;
+  completed_at: string | null;
+}
+export const SupportCollections = {
+  problemReports: defineCollection<ProblemReportRow>('problem_reports', [['ref'], ['user_id', 'client_uuid']]),
+  problemReplies: defineCollection<ProblemReplyRow>('problem_report_replies'),
+  faq: defineCollection<FaqRow>('faq_entries'),
+  privacyRequests: defineCollection<PrivacyRequestRow>('privacy_requests', [['ref']]),
+} as const;
+
 export const C = {
   barangays: defineCollection<BarangayRow>('barangays', [['code'], ['name']]),
   offices: defineCollection<OfficeRow>('offices', [['key']]),
@@ -999,6 +1044,7 @@ export const C = {
   ...AppContentCollections,
   ...DirectoryCollections,
   ...NotificationCollections,
+  ...SupportCollections,
   ...VerificationCollections,
   ...CatalogCollections,
   ...RequestCollections,

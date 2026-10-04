@@ -1,0 +1,431 @@
+import { createHash } from 'node:crypto';
+import type { FastifyRequest } from 'fastify';
+import { C, type FaqRow, type PrivacyErasure, type PrivacyRequestRow, type PrivacyStatus, type PrivacyType, type ProblemReplyRow, type ProblemReportRow, PROBLEM_CATEGORIES } from '../../data/collections.ts';
+import type { Deps } from '../../container.ts';
+import { AppError } from '../../lib/errors.ts';
+import { zip } from '../../lib/zip.ts';
+import type { RepositoryFactory } from '../../ports/repository.ts';
+import { requireCitizen } from '../../plugins/auth.ts';
+import { inScope } from '../access/engine.ts';
+import { assertCan, assertInScope, assertSub, requireStaff, type StaffContext } from '../access/service.ts';
+import { appendAudit } from '../audit/audit.ts';
+import { retentionRules, RETENTION_RECORDS, type RetentionRule } from '../directory/service.ts';
+import { fullName } from '../identity/service.ts';
+import { FAQ_SEED } from './faq-seed.ts';
+
+export const TAB = 'support';
+/** Days the LGU gives itself to answer a privacy request. A placeholder until a DPO is named (open decision). */
+export const PRIVACY_DUE_DAYS = 30;
+const DAY = 86_400_000;
+
+async function staff(req: FastifyRequest, sub: string, action: 'View' | 'Reply' | 'Close') {
+  const ctx = await requireStaff(req);
+  assertSub(ctx.person, TAB, sub);
+  if (action !== 'View') assertCan(ctx.person, TAB, sub, action);
+  return ctx;
+}
+
+// ================================================================ problem reports
+const REPORT_LABEL: Record<ProblemReportRow['status'], string> = { New: 'Sent', Replied: 'Replied', Closed: 'Closed' };
+const replyDto = (r: ProblemReplyRow) => ({ id: r.id, by: r.by, text: r.text, at: r.created_at });
+const reportDto = (r: ProblemReportRow, replies: ProblemReplyRow[]) => ({
+  id: r.id, ref: r.ref, category: r.category, screen: r.screen, text: r.text, status: r.status, status_label: REPORT_LABEL[r.status],
+  replies: replies.sort((a, b) => a.created_at.localeCompare(b.created_at)).map(replyDto), created_at: r.created_at, closed_at: r.closed_at,
+});
+const staffReportDto = (r: ProblemReportRow, replies: ProblemReplyRow[]) => ({ ...reportDto(r, replies), name: r.name, barangay: r.barangay, about: r.screen ? `${r.category} · ${r.screen}` : r.category, app_version: r.app_version });
+const repliesFor = async (tx: RepositoryFactory, id: string) => tx.repo(C.problemReplies).all({ report_id: id });
+
+export async function submitProblem(req: FastifyRequest, body: { client_uuid: string; category: ProblemReportRow['category']; screen?: string | null | undefined; text: string; app_version?: string | undefined }) {
+  const { user, account } = await requireCitizen(req);
+  const { store, refs } = req.server.deps;
+  const prior = await store.repo(C.problemReports).findOne({ user_id: user.id, client_uuid: body.client_uuid });
+  if (prior) return { created: false, dto: reportDto(prior, await repliesFor(store, prior.id)) };
+  const ref = await refs.next('PR');
+  try {
+    return await store.run(async (tx) => {
+      const row = await tx.repo(C.problemReports).insert({
+        ref, client_uuid: body.client_uuid, user_id: user.id, account_id: account.id, name: fullName(account), barangay: account.barangay,
+        category: body.category, screen: body.screen?.trim() || null, text: body.text.trim(), app_version: body.app_version ?? null, status: 'New', closed_at: null,
+      });
+      return { created: true, dto: reportDto(row, []) };
+    });
+  } catch (e) {
+    const again = await store.repo(C.problemReports).findOne({ user_id: user.id, client_uuid: body.client_uuid });
+    if (again) return { created: false, dto: reportDto(again, await repliesFor(store, again.id)) };
+    throw e;
+  }
+}
+export async function myProblems(req: FastifyRequest) {
+  const { user } = await requireCitizen(req);
+  const { store } = req.server.deps;
+  const rows = (await store.repo(C.problemReports).all({ user_id: user.id })).sort((a, b) => b.created_at.localeCompare(a.created_at));
+  return { items: await Promise.all(rows.map(async (r) => reportDto(r, await repliesFor(store, r.id)))) };
+}
+
+export async function staffProblems(req: FastifyRequest, q: { status?: ProblemReportRow['status'] | undefined; barangay?: string | undefined }) {
+  const ctx = await staff(req, 'Problem reports', 'View');
+  const { store } = req.server.deps;
+  let rows = (await store.repo(C.problemReports).all()).filter((r) => inScope(ctx.person, TAB, r.barangay));
+  if (q.status) rows = rows.filter((r) => r.status === q.status);
+  if (q.barangay) rows = rows.filter((r) => r.barangay === q.barangay);
+  const all = (await store.repo(C.problemReports).all()).filter((r) => inScope(ctx.person, TAB, r.barangay));
+  rows.sort((a, b) => b.created_at.localeCompare(a.created_at));
+  return {
+    counts: { New: all.filter((r) => r.status === 'New').length, Replied: all.filter((r) => r.status === 'Replied').length, Closed: all.filter((r) => r.status === 'Closed').length },
+    items: await Promise.all(rows.map(async (r) => staffReportDto(r, await repliesFor(store, r.id)))),
+  };
+}
+async function reportFor(tx: RepositoryFactory, ctx: StaffContext, id: string) {
+  const r = (await tx.repo(C.problemReports).get(id)) ?? (await tx.repo(C.problemReports).findOne({ ref: id }));
+  if (!r) throw new AppError(404, 'NOT_FOUND', `No problem report "${id}"`);
+  assertInScope(ctx.person, TAB, r.barangay);
+  return r;
+}
+export async function staffProblem(req: FastifyRequest, id: string) {
+  const ctx = await staff(req, 'Problem reports', 'View');
+  const { store } = req.server.deps;
+  const r = await reportFor(store, ctx, id);
+  return staffReportDto(r, await repliesFor(store, r.id));
+}
+export async function replyProblem(req: FastifyRequest, id: string, text: string) {
+  const ctx = await staff(req, 'Problem reports', 'Reply');
+  const { store, notifier } = req.server.deps;
+  return store.run(async (tx) => {
+    const r = await reportFor(tx, ctx, id);
+    if (r.status === 'Closed') throw new AppError(409, 'REPORT_CLOSED', 'This report is closed');
+    await tx.repo(C.problemReplies).insert({ report_id: r.id, by: ctx.actor.name, by_user_id: ctx.user.id, text: text.trim() });
+    const saved = r.status === 'Replied' ? r : await tx.repo(C.problemReports).update(r.id, { status: 'Replied' }, r.version);
+    // "A reply appears in their Alerts inbox" (portal Problem reports page).
+    await notifier.notify(tx, {
+      user_id: r.user_id, category: 'account', kind: 'support.replied', level: 'info', title: 'Reply to your problem report', body: `${r.ref}: ${text.trim().slice(0, 200)}`,
+      deep_link: `milagros://support/reports/${r.id}`, data: { report_id: r.id, ref: r.ref }, dedupe_key: `support-reply:${r.id}:${(await repliesFor(tx, r.id)).length}`,
+    });
+    await appendAudit(tx, req, { action: 'problem_report.reply', entity: 'problem_report', entity_id: r.id, before: { status: r.status }, after: { status: saved.status, reply: text.trim() } });
+    return staffReportDto(saved, await repliesFor(tx, r.id));
+  });
+}
+export async function closeProblem(req: FastifyRequest, id: string) {
+  const ctx = await staff(req, 'Problem reports', 'Close');
+  const { store, clock } = req.server.deps;
+  return store.run(async (tx) => {
+    const r = await reportFor(tx, ctx, id);
+    if (r.status !== 'Replied') throw new AppError(409, 'INVALID_TRANSITION', r.status === 'New' ? 'Reply to the resident before closing' : 'This report is already closed', { from: r.status, to: 'Closed' });
+    const saved = await tx.repo(C.problemReports).update(r.id, { status: 'Closed', closed_at: clock.now().toISOString() }, r.version);
+    await appendAudit(tx, req, { action: 'problem_report.close', entity: 'problem_report', entity_id: r.id, before: { status: r.status }, after: { status: 'Closed' } });
+    return staffReportDto(saved, await repliesFor(tx, r.id));
+  });
+}
+
+// ================================================================ FAQ
+const faqDto = (f: FaqRow) => ({ id: f.id, section: f.section, question: f.question, answer: f.answer, status: f.status, sort: f.sort, edited_by: f.edited_by, updated_at: f.updated_at });
+export async function publicFaq(deps: Deps, q: { q?: string | undefined }) {
+  let rows = (await deps.store.repo(C.faq).all({ status: 'Published' })).sort((a, b) => a.sort - b.sort);
+  if (q.q) { const n = q.q.toLowerCase(); rows = rows.filter((f) => f.question.toLowerCase().includes(n) || f.answer.toLowerCase().includes(n)); }
+  const sections: Array<{ section: string; items: Array<{ id: string; question: string; answer: string }> }> = [];
+  for (const f of rows) {
+    let s = sections.find((x) => x.section === f.section);
+    if (!s) sections.push((s = { section: f.section, items: [] }));
+    s.items.push({ id: f.id, question: f.question, answer: f.answer });
+  }
+  return { sections };
+}
+export async function staffFaq(req: FastifyRequest) {
+  await staff(req, 'Help & FAQ', 'View');
+  const rows = (await req.server.deps.store.repo(C.faq).all()).sort((a, b) => a.sort - b.sort);
+  return { counts: { published: rows.filter((f) => f.status === 'Published').length, drafts: rows.filter((f) => f.status === 'Draft').length, sections: new Set(rows.map((f) => f.section)).size }, items: rows.map(faqDto) };
+}
+/** FAQ edits use the tab's Reply action (the portal has View / Reply / Close on Support). */
+export async function createFaq(req: FastifyRequest, body: { section: string; question: string; answer: string; status?: FaqRow['status'] | undefined; sort?: number | undefined }) {
+  const ctx = await staff(req, 'Help & FAQ', 'Reply');
+  const { store } = req.server.deps;
+  return store.run(async (tx) => {
+    const max = Math.max(0, ...(await tx.repo(C.faq).all()).map((f) => f.sort));
+    const row = await tx.repo(C.faq).insert({ section: body.section.trim(), question: body.question.trim(), answer: body.answer.trim(), status: body.status ?? 'Draft', sort: body.sort ?? max + 10, edited_by: ctx.actor.name });
+    await appendAudit(tx, req, { action: 'faq.create', entity: 'faq', entity_id: row.id, before: null, after: faqDto(row) });
+    return faqDto(row);
+  });
+}
+export async function updateFaq(req: FastifyRequest, id: string, patch: Partial<Pick<FaqRow, 'section' | 'question' | 'answer' | 'status' | 'sort'>>) {
+  const ctx = await staff(req, 'Help & FAQ', 'Reply');
+  const { store } = req.server.deps;
+  return store.run(async (tx) => {
+    const f = await tx.repo(C.faq).get(id);
+    if (!f) throw new AppError(404, 'NOT_FOUND', `No FAQ entry "${id}"`);
+    const clean = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined).map(([k, v]) => [k, typeof v === 'string' ? v.trim() : v])) as Partial<FaqRow>;
+    const saved = await tx.repo(C.faq).update(f.id, { ...clean, edited_by: ctx.actor.name }, f.version);
+    await appendAudit(tx, req, { action: 'faq.update', entity: 'faq', entity_id: f.id, before: faqDto(f), after: faqDto(saved) });
+    return faqDto(saved);
+  });
+}
+export async function deleteFaq(req: FastifyRequest, id: string) {
+  await staff(req, 'Help & FAQ', 'Reply');
+  const { store } = req.server.deps;
+  return store.run(async (tx) => {
+    const f = await tx.repo(C.faq).get(id);
+    if (!f) throw new AppError(404, 'NOT_FOUND', `No FAQ entry "${id}"`);
+    await tx.repo(C.faq).delete(f.id);
+    await appendAudit(tx, req, { action: 'faq.delete', entity: 'faq', entity_id: f.id, before: faqDto(f), after: null });
+    return { deleted: true as const };
+  });
+}
+export async function seedFaq(store: Deps['store']) {
+  return store.run(async (tx) => {
+    if ((await tx.repo(C.faq).count()) > 0) return { inserted: 0 };
+    let sort = 0;
+    for (const [section, question, answer] of FAQ_SEED) await tx.repo(C.faq).insert({ section, question, answer, status: 'Published', sort: (sort += 10), edited_by: null });
+    return { inserted: FAQ_SEED.length };
+  });
+}
+
+// ================================================================ privacy requests (RA 10173)
+export const PRIVACY_TYPE_LABEL: Record<PrivacyType, string> = { access: 'Copy of my data', correct: 'Correct my data', delete: 'Delete my account and data' };
+const RESIDENT_PRIVACY_LABEL: Record<PrivacyStatus, string> = { 'Pending Review': 'Received', 'Under Verification': 'Checking your identity', Released: 'Completed', Rejected: 'Declined' };
+const privacyDto = (r: PrivacyRequestRow) => ({
+  id: r.id, ref: r.ref, type: r.type, type_label: PRIVACY_TYPE_LABEL[r.type], details: r.details, status: r.status, status_label: RESIDENT_PRIVACY_LABEL[r.status],
+  due_at: r.due_at, export_file_id: r.export_file_id, erasure: r.erasure, history: r.history, created_at: r.created_at, completed_at: r.completed_at,
+});
+const staffPrivacyDto = (r: PrivacyRequestRow, now: Date) => ({ ...privacyDto(r), name: r.name, barangay: r.barangay, handled_by: r.handled_by ?? 'Unassigned', overdue: !r.completed_at && new Date(r.due_at).getTime() < now.getTime() });
+
+export async function createPrivacyRequest(req: FastifyRequest, body: { type: PrivacyType; details?: string | null | undefined }) {
+  const { user, account } = await requireCitizen(req);
+  const { store, refs, clock, notifier } = req.server.deps;
+  const details = body.details?.trim() || null;
+  if (body.type === 'correct' && (!details || details.length < 10)) throw new AppError(400, 'VALIDATION_FAILED', 'Say what should be corrected (at least 10 characters)', { field: 'details' });
+  const open = (await store.repo(C.privacyRequests).all({ user_id: user.id, type: body.type })).find((r) => r.status === 'Pending Review' || r.status === 'Under Verification');
+  if (open) throw new AppError(409, 'PRIVACY_REQUEST_OPEN', `You already have an open request of this kind (${open.ref})`, { ref: open.ref, id: open.id });
+  const ref = await refs.next('DP');
+  return store.run(async (tx) => {
+    const now = clock.now();
+    const row = await tx.repo(C.privacyRequests).insert({
+      ref, user_id: user.id, account_id: account.id, name: fullName(account), barangay: account.barangay, type: body.type, details, status: 'Pending Review',
+      handled_by: null, handled_by_user_id: null, due_at: new Date(now.getTime() + PRIVACY_DUE_DAYS * DAY).toISOString(),
+      history: [{ status: 'Pending Review', by: fullName(account), at: now.toISOString(), note: null }], export_file_id: null, erasure: null, completed_at: null,
+    });
+    await notifier.notify(tx, { user_id: user.id, category: 'account', kind: 'privacy.received', level: 'info', title: 'Privacy request received', body: `${ref}: ${PRIVACY_TYPE_LABEL[body.type]}. The municipality will confirm your identity first.`, deep_link: `milagros://privacy/${row.id}`, data: { privacy_request_id: row.id, ref }, dedupe_key: `privacy:${row.id}:received` });
+    return privacyDto(row);
+  });
+}
+export async function myPrivacyRequests(req: FastifyRequest) {
+  const { user } = await requireCitizen(req);
+  const rows = await req.server.deps.store.repo(C.privacyRequests).all({ user_id: user.id });
+  return { items: rows.sort((a, b) => b.created_at.localeCompare(a.created_at)).map(privacyDto) };
+}
+
+export async function staffPrivacyRequests(req: FastifyRequest, q: { status?: PrivacyStatus | undefined }) {
+  const ctx = await staff(req, 'Privacy requests', 'View');
+  const { store, clock } = req.server.deps;
+  const all = (await store.repo(C.privacyRequests).all()).filter((r) => inScope(ctx.person, TAB, r.barangay));
+  const rows = (q.status ? all.filter((r) => r.status === q.status) : all).sort((a, b) => b.created_at.localeCompare(a.created_at));
+  return {
+    note: 'Requests under the Data Privacy Act of 2012 (RA 10173). The LGU needs a Data Protection Officer to own these; none is named yet.',
+    counts: { open: all.filter((r) => !r.completed_at).length, completed: all.filter((r) => r.status === 'Released').length, access: all.filter((r) => r.type === 'access').length, delete: all.filter((r) => r.type === 'delete').length },
+    items: rows.map((r) => staffPrivacyDto(r, clock.now())),
+  };
+}
+async function privacyFor(tx: RepositoryFactory, ctx: StaffContext, id: string) {
+  const r = (await tx.repo(C.privacyRequests).get(id)) ?? (await tx.repo(C.privacyRequests).findOne({ ref: id }));
+  if (!r) throw new AppError(404, 'NOT_FOUND', `No privacy request "${id}"`);
+  assertInScope(ctx.person, TAB, r.barangay);
+  return r;
+}
+export async function staffPrivacyRequest(req: FastifyRequest, id: string) {
+  const ctx = await staff(req, 'Privacy requests', 'View');
+  return staffPrivacyDto(await privacyFor(req.server.deps.store, ctx, id), req.server.deps.clock.now());
+}
+
+const PRIVACY_NEXT: Record<'verify' | 'complete' | 'decline', { from: PrivacyStatus; to: PrivacyStatus; action: 'Reply' | 'Close' }> = {
+  verify: { from: 'Pending Review', to: 'Under Verification', action: 'Reply' },
+  complete: { from: 'Under Verification', to: 'Released', action: 'Close' },
+  decline: { from: 'Under Verification', to: 'Rejected', action: 'Close' },
+};
+/** Pending Review → (identity confirmed) Under Verification → Released (done) | Rejected (declined, with a reason). */
+export async function movePrivacyRequest(req: FastifyRequest, id: string, step: keyof typeof PRIVACY_NEXT, note: string) {
+  const t = PRIVACY_NEXT[step];
+  const ctx = await staff(req, 'Privacy requests', t.action);
+  const { store, clock, jobs, notifier } = req.server.deps;
+  return store.run(async (tx) => {
+    const r = await privacyFor(tx, ctx, id);
+    if (r.status !== t.from) throw new AppError(409, 'INVALID_TRANSITION', `A ${r.status} request cannot be moved to ${t.to}`, { from: r.status, to: t.to });
+    const at = clock.now().toISOString();
+    const done = t.to === 'Released' || t.to === 'Rejected';
+    const saved = await tx.repo(C.privacyRequests).update(r.id, {
+      status: t.to, handled_by: ctx.actor.name, handled_by_user_id: ctx.user.id, completed_at: done ? at : null,
+      history: [...r.history, { status: t.to, by: ctx.actor.name, at, note: note.trim() }],
+    }, r.version);
+    if (t.to === 'Released' && r.type === 'access') await jobs.enqueue('privacy.export', { privacy_request_id: r.id }, { key: `privacy-export:${r.id}`, tx });
+    if (t.to === 'Released' && r.type === 'delete') await jobs.enqueue('privacy.erase', { privacy_request_id: r.id }, { key: `privacy-erase:${r.id}`, tx });
+    const body = t.to === 'Under Verification' ? `${r.ref}: your identity is confirmed and the request is being worked on.`
+      : t.to === 'Rejected' ? `${r.ref} was declined: ${note.trim()}`
+      : r.type === 'access' ? `${r.ref}: your data copy is being prepared. You will get another notice when it is ready.`
+      : r.type === 'delete' ? `${r.ref}: your account is being closed. Records the law requires us to keep are kept until their period ends.`
+      : `${r.ref}: ${note.trim()}`;
+    await notifier.notify(tx, { user_id: r.user_id, category: 'account', kind: 'privacy.updated', level: t.to === 'Rejected' ? 'warning' : 'info', title: 'Privacy request update', body, deep_link: `milagros://privacy/${r.id}`, data: { privacy_request_id: r.id, ref: r.ref, status: t.to }, dedupe_key: `privacy:${r.id}:${t.to}` });
+    await appendAudit(tx, req, { action: `privacy_request.${step}`, entity: 'privacy_request', entity_id: r.id, before: { status: r.status }, after: { status: t.to, note: note.trim() } });
+    return staffPrivacyDto(saved, clock.now());
+  });
+}
+
+// ---------------------------------------------------------------- export (access)
+const SECRET_KEYS = /(_enc|password|secret|hash|token_version|auth_uid|^key$|^strokes$)/;
+function clean<T extends object>(row: T): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(row).filter(([k]) => !SECRET_KEYS.test(k)).map(([k, v]) => [k, k === 'push_token' && typeof v === 'string' ? `…${v.slice(-4)}` : v]));
+}
+/** Everything the system holds about the resident, as JSON files in a zip (secrets and encrypted values left out). */
+export async function collectResidentData(tx: RepositoryFactory, userId: string, accountId: string) {
+  const byUser = async <K extends keyof typeof C>(k: K, field = 'user_id') => (await tx.repo(C[k] as never as typeof C.devices).all()).filter((r) => (r as unknown as Record<string, unknown>)[field] === userId).map(clean);
+  const byAccount = async <K extends keyof typeof C>(k: K, field = 'account_id') => (await tx.repo(C[k] as never as typeof C.devices).all()).filter((r) => (r as unknown as Record<string, unknown>)[field] === accountId).map(clean);
+  const user = await tx.repo(C.users).get(userId);
+  const account = await tx.repo(C.residentAccounts).get(accountId);
+  const reports = await tx.repo(C.problemReports).all({ user_id: userId });
+  const replies = (await tx.repo(C.problemReplies).all()).filter((r) => reports.some((p) => p.id === r.report_id));
+  const files = (await tx.repo(C.files).all()).filter((f) => !f.deleted_at && (f.owner_user_id === userId || f.subject_user_id === userId) && f.purpose !== 'privacy_export');
+  return {
+    'account.json': { user: user ? clean(user) : null, resident_account: account ? clean(account) : null },
+    'profile.json': { individual: await byAccount('individuals'), emergency_contacts: await byAccount('emergencyContacts'), households: await byAccount('households', 'owner_account_id'), families: await byAccount('families', 'owner_account_id'), profile_changes: await byAccount('profileChanges') },
+    'verification.json': await byAccount('verificationSubmissions'),
+    'requests.json': await byUser('requests', 'applicant_user_id'),
+    'payments.json': await byAccount('payments'),
+    'incident-reports.json': await byUser('incidents'),
+    'ids.json': { resident_id: await byAccount('residentIds'), wallet: await byAccount('walletIds'), signature: await byAccount('signatures') },
+    'master-file.json': await byAccount('masterFile'),
+    'notifications.json': { inbox: await byUser('notifications'), preferences: await byUser('notificationPreferences'), devices: await byUser('devices') },
+    'community.json': { comments: await byUser('postComments'), likes: await byUser('postLikes'), saves: await byUser('postSaves'), event_interests: await byUser('eventInterests') },
+    'support.json': { problem_reports: reports.map(clean), replies: replies.map(clean), privacy_requests: (await tx.repo(C.privacyRequests).all({ user_id: userId })).map(clean) },
+    'files.json': files.map(clean),
+  };
+}
+export async function buildExport(deps: Deps, id: string) {
+  const { store, clock, storage, ids, notifier } = deps;
+  const r = await store.repo(C.privacyRequests).get(id);
+  if (!r || r.type !== 'access' || r.status !== 'Released' || r.export_file_id) return;
+  const now = clock.now();
+  const data = await collectResidentData(store, r.user_id, r.account_id);
+  const readme = [
+    `Milagros, Masbate: copy of your data (${r.ref})`,
+    `Prepared ${now.toISOString()} under the Data Privacy Act of 2012 (RA 10173).`,
+    'Each .json file holds one part of your records. Encrypted ID numbers, passwords and internal keys are not included;',
+    'uploaded pictures and documents are listed in files.json and can be opened in the app.',
+  ].join('\n');
+  const bytes = zip([{ name: 'README.txt', data: readme }, ...Object.entries(data).map(([name, v]) => ({ name, data: JSON.stringify(v, null, 2) }))], now);
+  const fileId = ids.uuid();
+  const key = `${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, '0')}/${fileId}.zip`;
+  await store.run(async (tx) => {
+    const fresh = (await tx.repo(C.privacyRequests).get(id))!;
+    if (fresh.export_file_id) return;
+    await tx.repo(C.files).insert({
+      id: fileId, owner_user_id: r.user_id, subject_user_id: r.user_id, barangay: r.barangay, barangay_id: null, purpose: 'privacy_export', key, mime: 'application/zip', size: bytes.length,
+      sha256: createHash('sha256').update(bytes).digest('hex'), width: null, height: null, original_name: `milagros-data-${r.ref}.zip`, scan_status: 'skipped',
+      attached_to: { entity: 'privacy_request', entity_id: r.id }, retention_until: new Date(now.getTime() + PRIVACY_DUE_DAYS * DAY).toISOString(), deleted_at: null,
+    });
+    await storage.put(key, bytes);
+    await tx.repo(C.privacyRequests).update(r.id, { export_file_id: fileId });
+    await notifier.notify(tx, { user_id: r.user_id, category: 'account', kind: 'privacy.export_ready', level: 'success', title: 'Your data copy is ready', body: `${r.ref}: download it from the app within ${PRIVACY_DUE_DAYS} days.`, deep_link: `milagros://privacy/${r.id}`, data: { privacy_request_id: r.id, file_id: fileId }, dedupe_key: `privacy:${r.id}:export` });
+  });
+}
+
+// ---------------------------------------------------------------- erasure (delete), retention-aware
+type Decision = { erase: true } | { erase: false; reason: string };
+export function retentionDecision(rule: RetentionRule | undefined, createdAt: string, now: Date): Decision {
+  if (!rule || rule.status !== 'Set') return { erase: false, reason: 'Retention period not set yet: nothing is deleted until the LGU sets it' };
+  if (rule.action === 'keep' || rule.keep_days === null) return { erase: false, reason: `Kept by the retention rule${rule.basis ? ` (${rule.basis})` : ''}` };
+  const until = new Date(new Date(createdAt).getTime() + rule.keep_days * DAY);
+  if (now.getTime() < until.getTime()) return { erase: false, reason: `Kept until ${until.toISOString().slice(0, 10)} under the retention rule` };
+  if (rule.action === 'archive') return { erase: false, reason: 'Archived under the retention rule (not deleted)' };
+  return { erase: true };
+}
+
+/**
+ * Closes the account and erases what the resident gave by consent (devices, inbox, preferences, community activity,
+ * wallet, signature, master file). Records under a retention rule (requests, payments, verification, incident
+ * reports, the profile they hang on) are erased only when their period has passed and the rule says delete;
+ * otherwise they are kept and the reason is recorded. The audit log is never erased by a privacy request.
+ */
+export async function eraseResident(deps: Deps, id: string) {
+  const { store, clock } = deps;
+  const rules = await retentionRules(store);
+  await store.run(async (tx) => {
+    const r = await tx.repo(C.privacyRequests).get(id);
+    if (!r || r.type !== 'delete' || r.status !== 'Released' || r.erasure) return;
+    const now = clock.now();
+    const erased: Record<string, number> = {};
+    const kept = new Map<string, { record: string; label: string; count: number; reason: string }>();
+    const fileIds = new Set<string>();
+    const bump = (k: string, n = 1) => { if (n) erased[k] = (erased[k] ?? 0) + n; };
+    const keep = (record: string, reason: string, n = 1) => {
+      const k = `${record}|${reason}`;
+      const cur = kept.get(k) ?? { record, label: RETENTION_RECORDS[record] ?? record, count: 0, reason };
+      cur.count += n;
+      kept.set(k, cur);
+    };
+    const wipe = async (coll: typeof C.devices, rows: Array<{ id: string }>, name: string, files: string[] = []) => {
+      for (const row of rows) {
+        for (const f of files) { const v = (row as unknown as Record<string, unknown>)[f]; if (typeof v === 'string') fileIds.add(v); }
+        await tx.repo(coll).delete(row.id);
+      }
+      bump(name, rows.length);
+    };
+    const u = r.user_id;
+    const a = r.account_id;
+    // Consent-based data: always erased.
+    await wipe(C.devices, await tx.repo(C.devices).all({ user_id: u }), 'devices');
+    await wipe(C.notificationPreferences as never, await tx.repo(C.notificationPreferences).all({ user_id: u }), 'notification_preferences');
+    await wipe(C.notifications as never, await tx.repo(C.notifications).all({ user_id: u }), 'notifications');
+    await wipe(C.postLikes as never, await tx.repo(C.postLikes).all({ user_id: u }), 'post_likes');
+    await wipe(C.postSaves as never, await tx.repo(C.postSaves).all({ user_id: u }), 'post_saves');
+    await wipe(C.postViewers as never, await tx.repo(C.postViewers).all({ user_id: u }), 'post_viewers');
+    await wipe(C.eventInterests as never, await tx.repo(C.eventInterests).all({ user_id: u }), 'event_interests');
+    await wipe(C.postComments as never, await tx.repo(C.postComments).all({ user_id: u }), 'post_comments');
+    await wipe(C.walletIds as never, await tx.repo(C.walletIds).all({ account_id: a }), 'wallet_ids', ['front_file_id', 'back_file_id']);
+    await wipe(C.signatures as never, await tx.repo(C.signatures).all({ account_id: a }), 'signatures', ['file_id']);
+    await wipe(C.masterFile as never, await tx.repo(C.masterFile).all({ account_id: a }), 'master_file_documents', ['file_id']);
+    await wipe(C.emergencyContacts as never, await tx.repo(C.emergencyContacts).all({ account_id: a }), 'emergency_contacts');
+    // Records under retention rules.
+    const groups: Array<[string, typeof C.devices, Array<{ id: string; created_at: string }>, string[]]> = [
+      ['verification_documents', C.verificationSubmissions as never, await tx.repo(C.verificationSubmissions).all({ account_id: a }), ['id_scan_file_id', 'selfie_file_id']],
+      ['document_requests', C.requests as never, (await tx.repo(C.requests).all({ applicant_user_id: u })).filter((x) => x.kind === 'dokyu'), []],
+      ['assistance_applications', C.requests as never, (await tx.repo(C.requests).all({ applicant_user_id: u })).filter((x) => x.kind === 'tulong'), []],
+      ['payments', C.payments as never, await tx.repo(C.payments).all({ account_id: a }), []],
+      ['incident_reports', C.incidents as never, await tx.repo(C.incidents).all({ user_id: u }), ['photo_file_id']],
+    ];
+    let anyKept = false;
+    for (const [record, coll, rows, files] of groups) {
+      const del: typeof rows = [];
+      for (const row of rows) {
+        const d = retentionDecision(rules[record], row.created_at, now);
+        if (d.erase) del.push(row);
+        else { keep(record, d.reason); anyKept = true; }
+      }
+      await wipe(coll, del, record, files);
+    }
+    // The profile stays while anything else is kept (those records name the resident).
+    const account = (await tx.repo(C.residentAccounts).get(a))!;
+    const pd = retentionDecision(rules['resident_profiles'], account.created_at, now);
+    let anonymised = false;
+    if (anyKept) keep('resident_profiles', 'Needed while the records above are kept');
+    else if (!pd.erase) keep('resident_profiles', pd.reason);
+    else {
+      await tx.repo(C.residentAccounts).update(a, { first_name: 'Deleted', middle_name: null, last_name: 'Resident', suffix: null, birthdate: null, sex: null, email: null, mobile: null, purok: null, address: null, civil_status: null, occupation: null });
+      await wipe(C.individuals as never, await tx.repo(C.individuals).all({ account_id: a }), 'individuals');
+      const user = await tx.repo(C.users).get(u);
+      if (user) {
+        await tx.repo(C.users).update(u, { email: null, mobile: null, display_name: 'Deleted resident' });
+        const ident = await tx.repo(C.mockIdentities).get(user.auth_uid);
+        if (ident) await tx.repo(C.mockIdentities).update(ident.id, { email: null, mobile: null, password_hash: null });
+      }
+      anonymised = true;
+      bump('resident_profiles');
+    }
+    keep('audit_log', 'Accountability record: never erased by a privacy request', 0);
+    // Files of erased records are soft-deleted (the cleanup job removes the bytes).
+    for (const fid of fileIds) { const f = await tx.repo(C.files).get(fid); if (f && !f.deleted_at) await tx.repo(C.files).update(fid, { deleted_at: now.toISOString() }); }
+    bump('files', fileIds.size);
+    // Sign-in is closed in every case.
+    const user = await tx.repo(C.users).get(u);
+    if (user) await tx.repo(C.users).update(u, { disabled_at: now.toISOString(), token_version: user.token_version + 1 });
+    await tx.repo(C.residentAccounts).update(a, { blocked: true });
+    const erasure: PrivacyErasure = { erased, kept: [...kept.values()], profile_anonymised: anonymised };
+    await tx.repo(C.privacyRequests).update(r.id, { erasure });
+  });
+}
+
+export { PROBLEM_CATEGORIES };
