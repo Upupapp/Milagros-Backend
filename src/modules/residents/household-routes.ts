@@ -20,7 +20,7 @@ const text = (max = 200) => z.string().trim().max(max).nullable().optional();
 /** Nested objects: camelCase keys are accepted and normalized to snake_case (decision 4). */
 const snakeObject = <T extends z.ZodType>(schema: T) => z.preprocess((v) => (v && typeof v === 'object' && !Array.isArray(v) ? normalizeAnswerKeys(v as Record<string, unknown>) : v), schema);
 
-export const RELATIONSHIPS = ['Spouse', 'Son', 'Daughter', 'Father', 'Mother', 'Parent', 'Sibling', 'Grandchild', 'Other Relative', 'Non-Relative'] as const;
+const RELATIONSHIPS = ['Spouse', 'Son', 'Daughter', 'Father', 'Mother', 'Parent', 'Sibling', 'Grandchild', 'Other Relative', 'Non-Relative'] as const;
 
 const HouseholdFields = z.object({
   sitio_purok: text(100), complete_address: text(300), housing_ownership: opt(OPTIONS.housingOwnership), housing_type: opt(OPTIONS.housingType),

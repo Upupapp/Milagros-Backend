@@ -14,4 +14,3 @@ export function createDataStore(config: Pick<Config, 'DATA_ADAPTER' | 'DATA_DIR'
   }
 }
 
-export { FileStore, MemoryEngine };

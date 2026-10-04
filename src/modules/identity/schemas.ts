@@ -1,7 +1,6 @@
 import { z } from 'zod';
-import { errorResponses } from '../../lib/errors.ts';
 
-export const Capabilities = z
+const Capabilities = z
   .object({
     dokyu: z.boolean(),
     tulong: z.boolean(),
@@ -96,4 +95,3 @@ export const Device = z
   .object({ id: z.string(), push_token: z.string(), platform: z.enum(['android', 'ios', 'web']), app_version: z.string().nullable(), last_seen_at: z.string() })
   .meta({ id: 'Device' });
 
-export const authErrors = errorResponses(401, 403);

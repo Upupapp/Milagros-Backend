@@ -3,7 +3,7 @@ import { normalizeDefinitionKeys } from './keys.ts';
 import { DEFAULT_REJECTION_REASONS, type FormStep, type ServiceDefinition } from './portal/service-def.ts';
 
 /** One mobile CatalogItem as JSON (src/seed/mobile-catalog.json, generated from mock_catalog.dart). */
-export interface MobileCatalogItem {
+interface MobileCatalogItem {
   key: string;
   name: string;
   office: string;
@@ -92,7 +92,7 @@ export function uniqueLabels(steps: FormStep[]): FormStep[] {
 }
 
 /** Builds a schema-valid definition from an app CatalogItem. Status: Published for the 30 portal items, Draft otherwise. */
-export function definitionFromMobile(kind: 'dokyu' | 'tulong', m: MobileCatalogItem): ServiceDefinition {
+function definitionFromMobile(kind: 'dokyu' | 'tulong', m: MobileCatalogItem): ServiceDefinition {
   const mapped = PORTAL_ITEM[m.key];
   const barangay = m.office === 'Barangay Hall' || mapped?.group === 'Barangay';
   // Residents never pay for Tulong (decision 5): the app's ₱100 on Social Pension is dropped.

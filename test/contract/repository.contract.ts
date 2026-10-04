@@ -24,8 +24,8 @@ export interface Widget extends Row {
 }
 export const Widgets = defineCollection<Widget>('contract_widgets', [['sku'], ['name', 'owner']]);
 /** Same rows with declared secondary indexes: every query must answer exactly as on the unindexed collection. */
-export const IndexedWidgets = defineCollection<Widget>('contract_indexed_widgets', [['sku'], ['name', 'owner']], { indexes: [['owner']], sorted: ['name'] });
-export const Notes = defineCollection<Row & { widget_id: string; text: string }>('contract_notes');
+const IndexedWidgets = defineCollection<Widget>('contract_indexed_widgets', [['sku'], ['name', 'owner']], { indexes: [['owner']], sorted: ['name'] });
+const Notes = defineCollection<Row & { widget_id: string; text: string }>('contract_notes');
 
 export type OpenStore = (clock: ManualClock, ids: SequentialIdGen) => Promise<DataStore> | DataStore;
 

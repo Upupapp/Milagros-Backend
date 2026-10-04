@@ -11,7 +11,7 @@ import { checkFileSignature, signFileUrl } from './signing.ts';
 const bearer = [{ bearerAuth: [] }];
 const tags = ['files'];
 const Purpose = z.enum(FILE_PURPOSES as [FilePurpose, ...FilePurpose[]]);
-export const FileDto = z
+const FileDto = z
   .object({
     id: z.string(), purpose: Purpose, mime: z.string().meta({ example: 'image/jpeg' }), size: z.number().int(), sha256: z.string(),
     width: z.number().int().nullable(), height: z.number().int().nullable(), original_name: z.string().nullable(),

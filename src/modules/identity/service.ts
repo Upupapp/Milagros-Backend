@@ -17,7 +17,7 @@ export function fullName(a: Pick<ResidentAccountRow, 'first_name' | 'middle_name
   return [a.first_name, a.middle_name, a.last_name, a.suffix].filter(Boolean).join(' ');
 }
 
-export function toAccountDto(a: ResidentAccountRow): z.output<typeof ResidentAccount> {
+function toAccountDto(a: ResidentAccountRow): z.output<typeof ResidentAccount> {
   return {
     id: a.id,
     resident_no: a.resident_no,

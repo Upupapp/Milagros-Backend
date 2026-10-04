@@ -24,7 +24,7 @@ export const PICKUP_SUBS: Record<Kind, string> = { dokyu: 'Release & pickup', tu
 const TICKABLE = new Set(['Submitted', 'Pending Review', 'Resubmitted', 'Under Verification', 'Under Review']);
 
 /** The name written into history and audit: the real actor, also while viewing as someone. */
-export const actorName = (ctx: StaffContext) => ctx.actor.name;
+const actorName = (ctx: StaffContext) => ctx.actor.name;
 
 /**
  * A service the municipal office handles is not worked by barangay staff, who can still follow it
@@ -37,8 +37,8 @@ export function wrongLevel(p: Person, r: Pick<RequestRow, 'handled_by'>): boolea
 export interface StepView extends Step { danger: boolean; allowed: boolean; blocked: string }
 
 const openFlags = (r: RequestRow) => r.flagged_requirements.filter((f) => !f.resolved_at);
-export const needsFee = (r: RequestRow) => r.requires_payment && isAssessedFee(r.fee) && !r.fee_assessed;
-export const isPaid = (r: RequestRow) => !r.requires_payment || r.receipt !== null;
+const needsFee = (r: RequestRow) => r.requires_payment && isAssessedFee(r.fee) && !r.fee_assessed;
+const isPaid = (r: RequestRow) => !r.requires_payment || r.receipt !== null;
 
 /** Why a step cannot be taken yet ('' when it can), as the portal shows it. */
 function blockedReason(r: RequestRow, def: ServiceDefinition, s: Step, optional: string[]): string {
@@ -52,12 +52,12 @@ function blockedReason(r: RequestRow, def: ServiceDefinition, s: Step, optional:
 }
 
 /** Extra steps owned by later modules (appeals, Sprint 15) are plugged in here. */
-export interface StepCtx { actor: string; actorUserId: string; now: Date }
-export type StepSource = (p: Person, r: RequestRow, ctx: StepCtx) => StepView[] | null;
+interface StepCtx { actor: string; actorUserId: string; now: Date }
+type StepSource = (p: Person, r: RequestRow, ctx: StepCtx) => StepView[] | null;
 const stepSources: StepSource[] = [];
 export function addStepSource(s: StepSource) { stepSources.push(s); }
 
-export function stepsFor(p: Person, r: RequestRow, def: ServiceDefinition, ctx: StepCtx, optional: string[] = []): StepView[] {
+function stepsFor(p: Person, r: RequestRow, def: ServiceDefinition, ctx: StepCtx, optional: string[] = []): StepView[] {
   for (const src of stepSources) {
     const out = src(p, r, ctx);
     if (out) return out;
@@ -66,7 +66,7 @@ export function stepsFor(p: Person, r: RequestRow, def: ServiceDefinition, ctx: 
   return nextSteps(r.kind, r.status).map((s) => ({ ...s, danger: s.danger ?? false, allowed: !level && can(p, r.kind, r.item, s.action), blocked: blockedReason(r, def, s, optional) }));
 }
 
-export async function findRequest(tx: RepositoryFactory, id: string): Promise<RequestRow> {
+async function findRequest(tx: RepositoryFactory, id: string): Promise<RequestRow> {
   const repo = tx.repo(C.requests);
   const r = (await repo.get(id)) ?? (await repo.findOne({ reference_no: id }));
   if (!r) throw new AppError(404, 'NOT_FOUND', `No request "${id}"`);
@@ -89,7 +89,7 @@ export function assertWork(p: Person, r: RequestRow, action: string) {
   if (!can(p, r.kind, r.item, action)) throw denyMissingAction(r.kind, r.item, action);
 }
 
-export function queueRow(p: Person, r: RequestRow) {
+function queueRow(p: Person, r: RequestRow) {
   return {
     id: r.id, reference_no: r.reference_no, kind: r.kind, service_key: r.service_key, item: r.item, type_name: r.type_name,
     applicant_name: r.applicant_name, applicant_account_id: r.applicant_account_id, barangay: r.barangay, barangay_id: r.barangay_id,
@@ -99,7 +99,7 @@ export function queueRow(p: Person, r: RequestRow) {
   };
 }
 
-export interface QueueQuery { kind: Kind; status?: string | undefined; item?: string | undefined; q?: string | undefined; mine?: boolean | undefined; source?: string | undefined; cursor?: string | undefined; limit: number }
+interface QueueQuery { kind: Kind; status?: string | undefined; item?: string | undefined; q?: string | undefined; mine?: boolean | undefined; source?: string | undefined; cursor?: string | undefined; limit: number }
 
 export async function staffQueue(req: FastifyRequest, q: QueueQuery, brgy: string | undefined) {
   const { person, user } = await requireStaff(req);
@@ -168,7 +168,7 @@ export async function staffRequestDetail(req: FastifyRequest, id: string) {
 export interface TransitionInput { to: string; payout?: { form?: 'Cash' | 'Goods' | 'Service' | undefined; amount_centavos?: number | null | undefined; description?: string | undefined } | undefined; remarks?: string | undefined; reason?: string | undefined; guidance?: string | undefined; requirement?: string | undefined; released_to?: string | undefined; claim_code?: string | undefined; id_checked?: boolean | undefined; grounds?: string | undefined; version?: number | undefined }
 
 /** Extra handling for a target status, owned by later modules (release, Sprint 15). Returns the patch and remarks. */
-export type TransitionHook = (tx: RepositoryFactory, r: RequestRow, body: TransitionInput, at: string, ctx: StaffContext, req: FastifyRequest) => Promise<{ patch: Partial<RequestRow>; remarks?: string } | null>;
+type TransitionHook = (tx: RepositoryFactory, r: RequestRow, body: TransitionInput, at: string, ctx: StaffContext, req: FastifyRequest) => Promise<{ patch: Partial<RequestRow>; remarks?: string } | null>;
 const hooks: TransitionHook[] = [];
 export function addTransitionHook(h: TransitionHook) { hooks.push(h); }
 
@@ -181,7 +181,7 @@ export async function transitionRequest(req: FastifyRequest, id: string, body: T
 }
 
 /** Hooks that run after a transition is written, inside the same unit of work (Sprint 18: Tulong payouts). Return extra audit fields. */
-export type AfterTransitionHook = (tx: RepositoryFactory, before: RequestRow, after: RequestRow, body: TransitionInput, ctx: StaffContext, req: FastifyRequest) => Promise<Record<string, unknown> | null>;
+type AfterTransitionHook = (tx: RepositoryFactory, before: RequestRow, after: RequestRow, body: TransitionInput, ctx: StaffContext, req: FastifyRequest) => Promise<Record<string, unknown> | null>;
 const afterHooks: AfterTransitionHook[] = [];
 export function addAfterTransitionHook(h: AfterTransitionHook) { afterHooks.push(h); }
 
@@ -341,7 +341,7 @@ export async function claimRequest(req: FastifyRequest, id: string, claim: boole
   });
 }
 
-export interface WalkInInput {
+interface WalkInInput {
   resident_id: string;
   service_key: string;
   purpose?: string | undefined;

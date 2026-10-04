@@ -2,14 +2,14 @@ import { C, type OutboxEventRow } from '../../data/collections.ts';
 import type { JobQueue } from '../../ports/jobs.ts';
 import type { DataStore, RepositoryFactory } from '../../ports/repository.ts';
 
-export interface DomainEvent {
+interface DomainEvent {
   type: string;
   entity: string;
   entity_id: string | null;
   payload?: Record<string, unknown>;
 }
 
-export type EventHandler = (event: OutboxEventRow) => Promise<void>;
+type EventHandler = (event: OutboxEventRow) => Promise<void>;
 
 /**
  * Transactional outbox. `emit` writes the event in the caller's unit of work, so an event exists only if the change

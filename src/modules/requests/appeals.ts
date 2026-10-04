@@ -44,7 +44,7 @@ export async function reissueClaimCode(req: FastifyRequest, id: string) {
 }
 
 /** Why a rejected request cannot be appealed now ('' when it can). */
-export function appealBlock(r: RequestRow, now: Date): string {
+function appealBlock(r: RequestRow, now: Date): string {
   if (r.status !== 'Rejected') return 'Only a rejected request can be appealed.';
   if (r.appeal) return r.appeal.state === 'denied' ? 'The appeal was denied, so this decision is final.' : 'This request was already appealed once.';
   const last = appealDeadline(r);
@@ -152,7 +152,7 @@ export async function fileMyAppeal(req: FastifyRequest, id: string, grounds: str
   });
 }
 
-export interface PickupQuery { kind: Kind; status?: 'waiting' | 'released' | 'all' | undefined; q?: string | undefined }
+interface PickupQuery { kind: Kind; status?: 'waiting' | 'released' | 'all' | undefined; q?: string | undefined }
 
 /** Release & pickup (Dokyu: marked for release) and Payouts (Tulong: approved or marked); newest marked first. */
 export async function pickupList(req: FastifyRequest, q: PickupQuery, brgy: string | undefined) {

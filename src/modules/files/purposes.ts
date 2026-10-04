@@ -14,7 +14,7 @@ export const MIME = {
 const IMAGES = [MIME.jpeg, MIME.png, MIME.webp];
 const MB = 1024 * 1024;
 
-export interface PurposeRule {
+interface PurposeRule {
   mimes: string[];
   maxBytes: number;
   /** Who may upload it. */

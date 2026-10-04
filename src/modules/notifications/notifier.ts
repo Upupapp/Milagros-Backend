@@ -29,14 +29,14 @@ export const DEFAULT_QUIET = { enabled: false, start: '22:00', end: '06:00' };
 /** Opt-in channels: when off, nothing is written to the inbox either (they are fan-outs, not records). */
 const OPT_IN: PrefChannel[] = ['balita', 'events'];
 
-export function prefChannel(category: NotificationCategory, level: NotificationLevel): PrefChannel {
+function prefChannel(category: NotificationCategory, level: NotificationLevel): PrefChannel {
   if (category === 'advisories') return level === 'urgent' ? 'emergency_advisories' : 'general_advisories';
   return category;
 }
 
 const toMin = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
 /** When quiet hours are on and `now` falls inside them, the instant they end; otherwise null. */
-export function quietUntil(q: NotificationPreferenceRow['quiet_hours'], now: Date): Date | null {
+function quietUntil(q: NotificationPreferenceRow['quiet_hours'], now: Date): Date | null {
   if (!q.enabled) return null;
   const n = manilaMinutes(now);
   const s = toMin(q.start);
@@ -48,13 +48,13 @@ export function quietUntil(q: NotificationPreferenceRow['quiet_hours'], now: Dat
 }
 
 /** `{name}` placeholders: {title} and {body} are the built-in wording, other names come from `data`. */
-export function render(template: string, vars: Record<string, string>): string {
+function render(template: string, vars: Record<string, string>): string {
   return template.replace(/\{([a-z_]+)\}/g, (_m, k: string) => vars[k] ?? '').replace(/\s+/g, ' ').trim();
 }
 
 /** The FCM HTTP v1 message a real push would send (the mock channel records exactly this). */
 /** `quiet`: inside the resident's quiet hours the push still arrives, without sound (the app's "sound only"). */
-export function fcmMessage(n: NotificationRow, token: string, quiet = false): PushMessage {
+function fcmMessage(n: NotificationRow, token: string, quiet = false): PushMessage {
   return {
     transport: 'push',
     to: token,

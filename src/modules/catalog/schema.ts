@@ -17,7 +17,7 @@ const ajv = new Ajv2020({ allErrors: true, strict: false });
 const validatePortal = ajv.compile<ServiceDefinition>(PORTAL_SCHEMA);
 const validate = validatePortal;
 
-export interface SchemaIssue { path: string; message: string }
+interface SchemaIssue { path: string; message: string }
 const issues = (errors: ErrorObject[] | null | undefined): SchemaIssue[] =>
   (errors ?? []).map((e) => ({ path: e.instancePath || '/', message: e.message ?? 'invalid' }));
 

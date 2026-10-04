@@ -59,7 +59,7 @@ declare module 'fastify' {
   }
 }
 
-export interface BuildAppOptions {
+interface BuildAppOptions {
   config: Config;
   logger?: FastifyServerOptions['logger'];
   /** Swap ports (tests pass a ManualClock, SequentialIdGen or a pre-built store). */

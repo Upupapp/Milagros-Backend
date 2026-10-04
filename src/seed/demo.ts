@@ -12,7 +12,7 @@ import type { DataStore } from '../ports/repository.ts';
  * - Staff: the Admin Portal's role-named sample people (core/access.ts PEOPLE), with @milagros-admin.test emails.
  * Every demo password is "demo". Mock auth only.
  */
-export interface DemoCitizen {
+interface DemoCitizen {
   resident_no: string;
   first_name: string;
   last_name: string;
@@ -34,7 +34,7 @@ export interface DemoCitizen {
   id_type?: string;
 }
 
-export const DEMO_CITIZENS: DemoCitizen[] = [
+const DEMO_CITIZENS: DemoCitizen[] = [
   {
     resident_no: 'MM-RES-2024-9001', first_name: 'Nicanor', last_name: 'Sarmiento', email: 'nicanor.sarmiento@example.com',
     mobile: '09180009001', barangay: 'Jamorawon', purok: 'Purok 2', address: 'Purok 2, Barangay Jamorawon, Milagros, Masbate',
@@ -57,7 +57,7 @@ export const DEMO_CITIZENS: DemoCitizen[] = [
   },
 ];
 
-export const staffEmail = (personId: string) => `${personId}@milagros-admin.test`;
+const staffEmail = (personId: string) => `${personId}@milagros-admin.test`;
 
 /** Idempotent: skips any demo identity that already exists. */
 export async function seedDemoUsers(store: DataStore, auth: AuthProvider) {

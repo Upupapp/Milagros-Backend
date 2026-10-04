@@ -11,8 +11,7 @@ import { manilaDate } from '../../lib/time.ts';
 import { resolveBarangayRef } from '../reference/barangay-ref.ts';
 import { DEFAULT_CHANNELS, DEFAULT_QUIET, type NewNotification } from './notifier.ts';
 
-export const TAB = 'notifications';
-const CHANNELS: NotificationCategory[] = ['requests', 'balita', 'events', 'advisories', 'account'];
+const TAB = 'notifications';
 
 // ---------------------------------------------------------------- inbox
 const itemDto = (n: NotificationRow) => ({
@@ -266,7 +265,7 @@ export async function remindEvents(deps: Deps) {
 // ---------------------------------------------------------------- seed
 const tpl = (key: string, name: string, when: string): NewRow<NotificationTemplateRow> => ({ key, name, when, title: '{title}', body: '{body}', status: 'Active', edited_by: null });
 /** The portal's 12 templates, mapped to the kinds the server sends. Wording defaults to the built-in text. */
-export const TEMPLATE_SEED: NewRow<NotificationTemplateRow>[] = [
+const TEMPLATE_SEED: NewRow<NotificationTemplateRow>[] = [
   tpl('verification.approved', 'Verification approved', 'A resident is verified'),
   tpl('verification.rejected', 'Verification rejected', 'A verification is rejected'),
   tpl('request.submitted', 'Request received', 'A request is submitted'),
@@ -287,4 +286,3 @@ export async function seedTemplates(store: Deps['store']) {
     return { inserted: n };
   });
 }
-export { CHANNELS };

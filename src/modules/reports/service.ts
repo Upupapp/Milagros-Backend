@@ -15,7 +15,7 @@ import { nextSteps } from '../requests/portal/workflow.ts';
 import { wrongLevel } from '../requests/staff.ts';
 import { didYouMean, highlight, index, search, type Entry } from './search-text.ts';
 
-export const TAB = 'dashboard';
+const TAB = 'dashboard';
 const PENDING_VERIFICATION: VerificationStatus[] = ['Pending Review', 'Resubmitted'];
 const kinds = ['dokyu', 'tulong'] as const;
 
@@ -89,7 +89,7 @@ export async function dashboard(req: FastifyRequest) {
 }
 
 // ================================================================ My work queue
-export interface WorkItem { kind: string; id: string; ref: string; title: string; who: string | null; barangay: string | null; status: string; since: string; action: string; link: string }
+interface WorkItem { kind: string; id: string; ref: string; title: string; who: string | null; barangay: string | null; status: string; since: string; action: string; link: string }
 /** Records waiting on an action this person holds, oldest first. Reads only open records (indexed by status). */
 export async function workQueue(req: FastifyRequest, q: { limit?: number | undefined }) {
   const { person, user } = await requireStaff(req);

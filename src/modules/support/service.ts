@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
-import { C, type FaqRow, type PrivacyErasure, type PrivacyRequestRow, type PrivacyStatus, type PrivacyType, type ProblemReplyRow, type ProblemReportRow, PROBLEM_CATEGORIES } from '../../data/collections.ts';
+import { C, type FaqRow, type PrivacyErasure, type PrivacyRequestRow, type PrivacyStatus, type PrivacyType, type ProblemReplyRow, type ProblemReportRow } from '../../data/collections.ts';
 import type { Deps } from '../../container.ts';
 import { AppError } from '../../lib/errors.ts';
 import { zip } from '../../lib/zip.ts';
@@ -13,9 +13,9 @@ import { retentionRules, RETENTION_RECORDS, type RetentionRule } from '../direct
 import { fullName } from '../identity/service.ts';
 import { FAQ_SEED } from './faq-seed.ts';
 
-export const TAB = 'support';
+const TAB = 'support';
 /** Days the LGU gives itself to answer a privacy request. A placeholder until a DPO is named (open decision). */
-export const PRIVACY_DUE_DAYS = 30;
+const PRIVACY_DUE_DAYS = 30;
 const DAY = 86_400_000;
 
 async function staff(req: FastifyRequest, sub: string, action: 'View' | 'Reply' | 'Close') {
@@ -178,7 +178,7 @@ export async function seedFaq(store: Deps['store']) {
 }
 
 // ================================================================ privacy requests (RA 10173)
-export const PRIVACY_TYPE_LABEL: Record<PrivacyType, string> = { access: 'Copy of my data', correct: 'Correct my data', delete: 'Delete my account and data' };
+const PRIVACY_TYPE_LABEL: Record<PrivacyType, string> = { access: 'Copy of my data', correct: 'Correct my data', delete: 'Delete my account and data' };
 const RESIDENT_PRIVACY_LABEL: Record<PrivacyStatus, string> = { 'Pending Review': 'Received', 'Under Verification': 'Checking your identity', Released: 'Completed', Rejected: 'Declined' };
 const privacyDto = (r: PrivacyRequestRow) => ({
   id: r.id, ref: r.ref, type: r.type, type_label: PRIVACY_TYPE_LABEL[r.type], details: r.details, status: r.status, status_label: RESIDENT_PRIVACY_LABEL[r.status],
@@ -271,7 +271,7 @@ function clean<T extends object>(row: T): Record<string, unknown> {
   return Object.fromEntries(Object.entries(row).filter(([k]) => !SECRET_KEYS.test(k)).map(([k, v]) => [k, k === 'push_token' && typeof v === 'string' ? `…${v.slice(-4)}` : v]));
 }
 /** Everything the system holds about the resident, as JSON files in a zip (secrets and encrypted values left out). */
-export async function collectResidentData(tx: RepositoryFactory, userId: string, accountId: string) {
+async function collectResidentData(tx: RepositoryFactory, userId: string, accountId: string) {
   const byUser = async <K extends keyof typeof C>(k: K, field = 'user_id') => (await tx.repo(C[k] as never as typeof C.devices).all()).filter((r) => (r as unknown as Record<string, unknown>)[field] === userId).map(clean);
   const byAccount = async <K extends keyof typeof C>(k: K, field = 'account_id') => (await tx.repo(C[k] as never as typeof C.devices).all()).filter((r) => (r as unknown as Record<string, unknown>)[field] === accountId).map(clean);
   const user = await tx.repo(C.users).get(userId);
@@ -428,4 +428,3 @@ export async function eraseResident(deps: Deps, id: string) {
   });
 }
 
-export { PROBLEM_CATEGORIES };

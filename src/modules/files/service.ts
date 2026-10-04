@@ -9,7 +9,7 @@ import { requireStaff } from '../access/service.ts';
 import { processImage } from './image.ts';
 import { EXT, MIME, PURPOSES, sniffMime } from './purposes.ts';
 
-export interface Uploader {
+interface Uploader {
   user: UserRow;
   account: ResidentAccountRow | null;
 }

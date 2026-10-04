@@ -11,7 +11,7 @@ import { assessFee, claimRequest, fileWalkIn, recordPayment, staffQueue, staffRe
 const bearer = [{ bearerAuth: [] }];
 const IdParams = z.object({ id: z.string().min(1).meta({ description: 'Request id or reference number' }) });
 
-export const StaffQueueRow = z.object({
+const StaffQueueRow = z.object({
   id: z.string(), reference_no: z.string(), kind: z.enum(['dokyu', 'tulong']), service_key: z.string(), item: z.string(), type_name: z.string(),
   applicant_name: z.string(), applicant_account_id: z.string(), barangay: z.string(), barangay_id: z.string(), status: z.string(),
   stage: z.number().int().meta({ description: 'Timeline position (portal stageOf): 0 Submitted … 4 Released, -1 off the timeline' }),
@@ -24,7 +24,7 @@ export const StaffQueueRow = z.object({
 
 const Step = z.object({ label: z.string(), action: z.string(), to: z.string(), danger: z.boolean(), allowed: z.boolean(), blocked: z.string() }).meta({ id: 'WorkflowStep' });
 
-export const StaffRequestDetail = StaffQueueRow.extend({
+const StaffRequestDetail = StaffQueueRow.extend({
   request: MobileServiceRequest,
   answers: z.array(z.object({ step: z.string(), key: z.string(), label: z.string(), value: z.unknown() })),
   requirements: z.array(z.object({

@@ -18,7 +18,7 @@ export interface Entry {
   scope?: string;
 }
 
-export interface Hit extends Entry {
+interface Hit extends Entry {
   score: number;
 }
 

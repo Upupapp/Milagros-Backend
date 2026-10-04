@@ -3,7 +3,7 @@ import type { RepositoryFactory } from '../../ports/repository.ts';
 import { C } from '../../data/collections.ts';
 import { CLASSES, CLASS_LABELS, type ClassLabel } from './options.ts';
 
-export const EMPTY_HOUSEHOLD: HouseholdInfo = {
+const EMPTY_HOUSEHOLD: HouseholdInfo = {
   sitio_purok: null, complete_address: null, housing_ownership: null, housing_type: null, number_of_rooms: null,
   water_source: null, toilet_facility: null, electricity_source: null, has_internet_access: null, monthly_income: null,
 };

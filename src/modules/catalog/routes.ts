@@ -21,7 +21,7 @@ const FormSpec = z.object({ steps: z.array(z.object({ label: z.string(), descrip
 const Definition = z.record(z.string(), z.unknown())
   .meta({ id: 'ServiceDefinition', description: "The portal's service definition (docs/service-builder/service-definition.schema.json); validated server-side with Ajv" });
 
-export const CatalogItem = z.object({
+const CatalogItem = z.object({
   key: z.string(), mobile_key: z.string().nullable().meta({ description: 'The key the mobile app used before keys were made snake_case/prefixed (e.g. mcro_live_birth); still accepted on input' }),
   kind: KIND, name: z.string(), office: z.string(), fee: z.string(), days: z.string(),
   requirements: z.array(z.string()),

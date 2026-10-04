@@ -20,7 +20,7 @@ import {
 
 const NAME_FIELDS = ['first_name', 'middle_name', 'last_name', 'suffix'] as const;
 
-export type IndividualPatch = Partial<Omit<IndividualRow, 'id' | 'version' | 'created_at' | 'updated_at' | 'account_id' | 'user_id' | 'household'>> & {
+type IndividualPatch = Partial<Omit<IndividualRow, 'id' | 'version' | 'created_at' | 'updated_at' | 'account_id' | 'user_id' | 'household'>> & {
   household?: Partial<IndividualRow['household']>;
 };
 
@@ -78,7 +78,7 @@ export async function citizenProfile(req: FastifyRequest) {
   return profileDto(fresh, ind, await store.repo(C.emergencyContacts).findOne({ account_id: account.id }), clock.now());
 }
 
-export function profileDto(account: ResidentAccountRow, ind: IndividualRow, emergency: Parameters<typeof emergencyDto>[0], now: Date) {
+function profileDto(account: ResidentAccountRow, ind: IndividualRow, emergency: Parameters<typeof emergencyDto>[0], now: Date) {
   const verified = accessLevelOf(account.status) === 'Verified';
   const e = emergencyDto(emergency);
   return {
@@ -100,7 +100,7 @@ export function profileDto(account: ResidentAccountRow, ind: IndividualRow, emer
   };
 }
 
-export interface CitizenProfilePatch {
+interface CitizenProfilePatch {
   personal?: IndividualPatch & { barangay_id?: string };
   familyName?: string;
   household?: IndividualPatch['household'];
@@ -214,7 +214,7 @@ export async function findResident(tx: RepositoryFactory, id: string): Promise<R
   return a;
 }
 
-export interface StaffResidentPatch {
+interface StaffResidentPatch {
   birthdate?: string | null;
   sex?: string | null;
   civilStatus?: string | null;

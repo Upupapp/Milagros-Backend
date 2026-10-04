@@ -22,4 +22,3 @@ function mockSecret(config: Config): string {
   return localSecret(config, config.AUTH_MOCK_SECRET, '.auth-secret');
 }
 
-export { MockAuthProvider, NoAuthProvider };

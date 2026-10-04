@@ -9,10 +9,10 @@ import { publicFilePath } from '../appcontent/service.ts';
 import { attachFile } from '../files/service.ts';
 import { BARANGAYS } from '../reference/data.ts';
 
-export const DIR_TAB = 'directory';
-export const SET_TAB = 'settings';
+const DIR_TAB = 'directory';
+const SET_TAB = 'settings';
 export const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'] as const;
-export const LOCATION = 'Municipal Government Center, Bacolod, Milagros, Masbate';
+const LOCATION = 'Municipal Government Center, Bacolod, Milagros, Masbate';
 
 async function staffFor(req: FastifyRequest, tab: string, sub: string, action: 'View' | 'Edit') {
   const ctx = await requireStaff(req);
@@ -22,7 +22,7 @@ async function staffFor(req: FastifyRequest, tab: string, sub: string, action: '
 }
 
 // ---------------------------------------------------------------- generic directory CRUD (Edit on the sub)
-export interface CrudSpec<T extends Row> { spec: CollectionSpec<T>; sub: string; entity: string; label: string; photoField?: keyof T & string; unique?: keyof T & string }
+interface CrudSpec<T extends Row> { spec: CollectionSpec<T>; sub: string; entity: string; label: string; photoField?: keyof T & string; unique?: keyof T & string }
 const clean = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
 
 export async function listRows<T extends Row & { sort?: number }>(req: FastifyRequest, c: CrudSpec<T>) {
@@ -145,15 +145,15 @@ export const RETENTION_RECORDS: Record<string, string> = {
   incident_reports: 'Incident reports', payments: 'Payments', audit_log: 'Audit log',
 };
 export interface RetentionRule { record: string; label: string; keep_days: number | null; action: 'archive' | 'delete' | 'keep'; basis: string | null; status: 'To be set' | 'Set'; set_by: string | null; set_at: string | null }
-export interface Branding { app_name: string; brand_line: string; primary_color: string; seal_file_id: string | null; seal_approved: boolean }
-export const DEFAULT_BRANDING: Branding = { app_name: 'Milagros', brand_line: 'Munisipalidad ng Milagros, Masbate', primary_color: '#1D4ED8', seal_file_id: null, seal_approved: false };
+interface Branding { app_name: string; brand_line: string; primary_color: string; seal_file_id: string | null; seal_approved: boolean }
+const DEFAULT_BRANDING: Branding = { app_name: 'Milagros', brand_line: 'Munisipalidad ng Milagros, Masbate', primary_color: '#1D4ED8', seal_file_id: null, seal_approved: false };
 
 async function setting<T>(store: DataStore, key: string, fallback: T): Promise<T> {
   const r = await store.repo(C.systemSettings).findOne({ key });
   return (r?.value as T | undefined) ?? fallback;
 }
 export const retentionRules = (store: DataStore) => setting<Record<string, RetentionRule>>(store, 'retention', {});
-export const branding = (store: DataStore) => setting<Branding>(store, 'branding', DEFAULT_BRANDING);
+const branding = (store: DataStore) => setting<Branding>(store, 'branding', DEFAULT_BRANDING);
 
 export async function settingsBarangays(req: FastifyRequest) {
   await staffFor(req, SET_TAB, 'Barangays', 'View');
@@ -221,7 +221,7 @@ export async function putRetention(req: FastifyRequest, record: string, body: { 
 const office = (key: string, name: string, subtitle: string, sort: number, o: Partial<DirectoryOfficeRow> = {}): NewRow<DirectoryOfficeRow> => ({
   key, name, subtitle, head_name: null, head_title: null, head_photo_file_id: null, handles_heading: 'WHAT THEY HANDLE', handles: [], five_days: false, location: LOCATION, phone: null, email: null, shown: true, sort, ...o,
 });
-export const OFFICE_DIRECTORY_SEED: NewRow<DirectoryOfficeRow>[] = [
+const OFFICE_DIRECTORY_SEED: NewRow<DirectoryOfficeRow>[] = [
   office('mayors-office', "Mayor's Office", 'Hon. Natividad Isabel R. Magbalon · Municipal Mayor', 0, { head_name: 'Hon. Natividad Isabel R. Magbalon', head_title: 'Municipal Mayor' }),
   office('vice-mayor', 'Vice Mayor & Sangguniang Bayan', 'Hon. Oscar P. Alba, Jr. · Municipal Vice Mayor', 1, { head_name: 'Hon. Oscar P. Alba, Jr.', head_title: 'Municipal Vice Mayor · Presiding Officer', handles_heading: 'SANGGUNIANG BAYAN MEMBERS' }),
   office('civil-registrar', 'Municipal Civil Registrar', 'Birth, marriage and death records', 2, { handles: ['Birth records', 'Marriage records', 'Death records', 'Delayed registration', 'Certified copies'] }),
@@ -232,7 +232,7 @@ export const OFFICE_DIRECTORY_SEED: NewRow<DirectoryOfficeRow>[] = [
 ];
 const SOURCE = 'App directory (discovery_catalog.dart), as listed by the LGU';
 const official = (name: string, position: string, kind: OfficialRow['kind'], sort: number): NewRow<OfficialRow> => ({ name, position, kind, photo_file_id: null, term: null, source: SOURCE, shown: true, sort });
-export const OFFICIALS_SEED: NewRow<OfficialRow>[] = [
+const OFFICIALS_SEED: NewRow<OfficialRow>[] = [
   official('Hon. Natividad Isabel R. Magbalon', 'Municipal Mayor', 'executive', 0),
   official('Hon. Oscar P. Alba, Jr.', 'Municipal Vice Mayor · Presiding Officer', 'executive', 1),
   ...['Hon. Joseleo Tan', 'Hon. Larry P. Dorongon', 'Hon. Leopoldo D. Garra III', 'Hon. Jemmery B. Madrilejos', 'Hon. Jenil M. Rosero', 'Hon. Allen Alba', 'Hon. Ivan Jose R. Magbalon', 'Hon. Jose Johnson A. Victoria']
@@ -241,7 +241,7 @@ export const OFFICIALS_SEED: NewRow<OfficialRow>[] = [
   official('Hon. Irvin Mathew G. Magbalon', 'SK Federation President (ex officio)', 'ex_officio', 31),
 ];
 /** LGU Abiso Publiko, 30 Sep 2026: 4-day week (Mon–Thu 7–6) from 28 Sep 2026; MHO, MSWDO and MDRRMO stay on 5 days (Mon–Fri 8–5). */
-export const HOURS_SEED: NewRow<OfficeHoursRow>[] = DAYS.flatMap((day, i) => [
+const HOURS_SEED: NewRow<OfficeHoursRow>[] = DAYS.flatMap((day, i) => [
   { schedule: 'standard' as const, day, open: i < 4 ? '07:00' : null, close: i < 4 ? '18:00' : null, sort: i },
   { schedule: 'five_day' as const, day, open: i < 5 ? '08:00' : null, close: i < 5 ? '17:00' : null, sort: i },
 ]);

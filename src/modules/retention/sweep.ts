@@ -4,7 +4,7 @@ import { DONE_STATUSES } from '../requests/dto.ts';
 import { retentionRules } from '../directory/service.ts';
 import { retentionDecision } from '../support/service.ts';
 
-export interface SweepResult { at: string; files_expired: number; deleted: Record<string, number>; skipped: string[] }
+interface SweepResult { at: string; files_expired: number; deleted: Record<string, number>; skipped: string[] }
 
 /**
  * Daily retention sweep (Sprint 28).

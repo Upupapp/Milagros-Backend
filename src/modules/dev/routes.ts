@@ -284,7 +284,7 @@ export const devRoutes: FastifyPluginAsyncZod = async (app) => {
 };
 
 const UNIT: Record<string, number> = { ms: 1, s: 1000, m: 60_000, h: 3600_000, d: 86_400_000 };
-export function parseDuration(s: string): number {
+function parseDuration(s: string): number {
   const m = /^(\d+)(ms|s|m|h|d)$/.exec(s);
   if (!m) throw new AppError(400, 'VALIDATION_FAILED', 'bad duration');
   return Number(m[1]) * UNIT[m[2]!]!;

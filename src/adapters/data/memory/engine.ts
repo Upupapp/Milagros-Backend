@@ -18,8 +18,6 @@ import {
   type Row,
 } from '../../../ports/repository.ts';
 
-export { InvalidCursorError };
-
 const clone = <T>(v: T): T => structuredClone(v);
 const MAX_LIMIT = 500;
 

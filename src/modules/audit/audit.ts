@@ -9,7 +9,7 @@ declare module 'fastify' {
   }
 }
 
-export interface AuditEntry {
+interface AuditEntry {
   action: string;
   entity: string;
   entity_id: string | null;
@@ -51,7 +51,7 @@ export async function appendAudit(tx: RepositoryFactory, req: FastifyRequest, en
 const WRITE = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 /** True for routes whose successful writes must leave exactly one audit row. */
-export function isAuditedStaffWrite(method: string, url: string, prefix: string): boolean {
+function isAuditedStaffWrite(method: string, url: string, prefix: string): boolean {
   return WRITE.has(method) && url.startsWith(`${prefix}/staff/`);
 }
 

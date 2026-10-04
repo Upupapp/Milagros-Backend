@@ -66,7 +66,7 @@ export async function optionalAt(tx: RepositoryFactory, key: string, version: nu
 }
 
 /** Each requirement with whether it must be given (decision 7: mandatory unless marked optional). */
-export const requirementsDetail = (def: Pick<ServiceDefinition, 'requirements'>, optional: string[]) =>
+const requirementsDetail = (def: Pick<ServiceDefinition, 'requirements'>, optional: string[]) =>
   def.requirements.map((label) => ({ label, mandatory: !optional.includes(label) }));
 
 /** Residents never pay for Tulong (decision 5): a Tulong definition carries no fee. */
@@ -85,7 +85,7 @@ export async function liveDefinition(tx: RepositoryFactory, svc: ServiceRow): Pr
 }
 
 /** The mobile CatalogItem JSON (+ the definition's extra fields) for one published or paused service. */
-export function catalogItemDto(svc: ServiceRow, def: ServiceDefinition, now: Date, slotsTaken = 0, optional: string[] = [], win: ProgramWindowRow | null = null) {
+function catalogItemDto(svc: ServiceRow, def: ServiceDefinition, now: Date, slotsTaken = 0, optional: string[] = [], win: ProgramWindowRow | null = null) {
   const reason = windowReason(def, win, manilaDate(now), slotsTaken);
   return {
     key: def.key, mobile_key: mobileServiceKey(def.key), kind: def.kind, name: def.name, office: def.office, fee: def.fee, days: def.days,
@@ -136,7 +136,7 @@ async function requireService(tx: RepositoryFactory, ctx: StaffContext, key: str
   return s;
 }
 
-export async function staffServiceDto(tx: RepositoryFactory, s: ServiceRow, p: Person) {
+async function staffServiceDto(tx: RepositoryFactory, s: ServiceRow, p: Person) {
   const live = await liveDefinition(tx, s);
   const draft = s.draft_version !== null ? await definitionAt(tx, s.key, s.draft_version) : null;
   const versions = (await tx.repo(C.serviceVersions).all({ service_key: s.key })).sort((a, b) => a.number - b.number)
@@ -306,7 +306,7 @@ const MOVES: Record<string, { from: ServiceStatus[]; to: ServiceStatus }> = {
   archive: { from: ['Published', 'Paused'], to: 'Archived' },
   restore: { from: ['Archived'], to: 'Published' },
 };
-export type StatusMove = keyof typeof MOVES;
+type StatusMove = keyof typeof MOVES;
 
 /** Pause, resume, archive, restore. Never touches anyone's access (portal ServiceStore.setStatus). */
 export async function moveService(req: FastifyRequest, key: string, move: StatusMove) {
@@ -352,7 +352,7 @@ export async function copyService(req: FastifyRequest, key: string) {
 }
 
 /** Hook for Sprint 13: whether any request was filed for the service (then it can only be archived). */
-export type HasRequests = (tx: RepositoryFactory, key: string) => Promise<boolean>;
+type HasRequests = (tx: RepositoryFactory, key: string) => Promise<boolean>;
 let hasRequests: HasRequests = async () => false;
 export function setHasRequests(fn: HasRequests) { hasRequests = fn; }
 

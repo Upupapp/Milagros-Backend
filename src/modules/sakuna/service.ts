@@ -10,15 +10,15 @@ import { attachFile } from '../files/service.ts';
 import { fullName } from '../identity/service.ts';
 import { resolveBarangayRef } from '../reference/barangay-ref.ts';
 
-export const TAB = 'sakuna';
-export const SUB = { incidents: 'Incident reports', hotlines: 'Hotlines', centres: 'Evacuation centres', advisories: 'Advisories & alerts' } as const;
+const TAB = 'sakuna';
+const SUB = { incidents: 'Incident reports', hotlines: 'Hotlines', centres: 'Evacuation centres', advisories: 'Advisories & alerts' } as const;
 
 /** Mobile incident_report_screen kinds (key → label). */
 export const INCIDENT_TYPES: Record<string, string> = {
   flood: 'Flooding', fire: 'Fire', landslide: 'Landslide', medical: 'Medical emergency', road: 'Road accident', other: 'Other concern',
 };
 /** What the resident app shows for each portal status (mobile request timelines say "Submitted" for a new report). */
-export const RESIDENT_LABEL: Record<IncidentStatus, string> = { New: 'Submitted', Acknowledged: 'Acknowledged', Closed: 'Closed' };
+const RESIDENT_LABEL: Record<IncidentStatus, string> = { New: 'Submitted', Acknowledged: 'Acknowledged', Closed: 'Closed' };
 const NEXT: Record<IncidentStatus, IncidentStatus[]> = { New: ['Acknowledged', 'Closed'], Acknowledged: ['Closed'], Closed: [] };
 
 function typeKey(input: string): string {
@@ -29,7 +29,7 @@ function typeKey(input: string): string {
 }
 
 // ---------------------------------------------------------------- incidents (citizen)
-export interface IncidentInput {
+interface IncidentInput {
   client_uuid: string; type: string; title?: string | undefined; severity?: 'low' | 'medium' | 'high' | undefined;
   barangay?: string | undefined; barangay_id?: string | undefined; sitio?: string | undefined; landmark?: string | undefined;
   description: string; lat?: number | undefined; lng?: number | undefined; photo_file_id?: string | undefined; source?: 'Mobile App' | 'Citizen Portal' | undefined;
@@ -43,7 +43,7 @@ export function citizenIncidentDto(r: IncidentRow) {
     history: r.history.map((h) => ({ status: h.status, status_label: RESIDENT_LABEL[h.status], at: h.at, remarks: h.remarks })),
   };
 }
-export function staffIncidentDto(r: IncidentRow) {
+function staffIncidentDto(r: IncidentRow) {
   return { ...citizenIncidentDto(r), reporter_name: r.reporter_name, reporter_mobile: r.reporter_mobile, account_id: r.account_id, source: r.source, history: r.history, version: r.version };
 }
 
@@ -140,7 +140,7 @@ export async function transitionIncident(req: FastifyRequest, id: string, body: 
 }
 
 // ---------------------------------------------------------------- hotlines
-export const hotlineDto = (h: HotlineRow) => ({ id: h.id, name: h.name, office: h.office, number: h.number, kind: h.kind, source: h.source, shown: h.shown, sort: h.sort, updated_at: h.updated_at });
+const hotlineDto = (h: HotlineRow) => ({ id: h.id, name: h.name, office: h.office, number: h.number, kind: h.kind, source: h.source, shown: h.shown, sort: h.sort, updated_at: h.updated_at });
 const publicHotline = (h: HotlineRow) => ({ id: h.id, name: h.name, office: h.office, number: h.number!, kind: h.kind, source: h.source });
 
 export async function publicHotlines(store: DataStore) {
@@ -148,7 +148,7 @@ export async function publicHotlines(store: DataStore) {
   return { items: rows.map(publicHotline), notice: 'Life in danger? Call 911. Municipal numbers are as published by the LGU.' };
 }
 
-export interface HotlineInput { name?: string | undefined; office?: string | undefined; number?: string | null | undefined; kind?: 'emergency' | 'municipal' | undefined; source?: string | undefined; shown?: boolean | undefined; sort?: number | undefined }
+interface HotlineInput { name?: string | undefined; office?: string | undefined; number?: string | null | undefined; kind?: 'emergency' | 'municipal' | undefined; source?: string | undefined; shown?: boolean | undefined; sort?: number | undefined }
 function checkHotline(h: Pick<HotlineRow, 'number' | 'shown' | 'source'>) {
   if (h.shown && !h.number) throw new AppError(400, 'VALIDATION_FAILED', 'A hotline without a number cannot be shown', { field: 'shown' });
   if (h.source.trim().length < 5) throw new AppError(400, 'SOURCE_REQUIRED', 'Hotlines are LGU-sourced only: say where the number is published (at least 5 characters)', { field: 'source' });
@@ -204,7 +204,7 @@ export async function deleteHotline(req: FastifyRequest, id: string) {
 }
 
 // ---------------------------------------------------------------- evacuation centres
-export const centreDto = (e: EvacuationCentreRow) => ({
+const centreDto = (e: EvacuationCentreRow) => ({
   id: e.id, name: e.name, barangay: e.barangay, total_capacity: e.total_capacity, current_occupancy: e.current_occupancy,
   available: Math.max(0, e.total_capacity - e.current_occupancy), services: e.services, amenities: e.amenities, contact_number: e.contact_number,
   status: e.status, lat: e.lat, lng: e.lng, is_sample: e.is_sample, updated_at: e.updated_at,
@@ -222,7 +222,7 @@ export async function staffCentres(req: FastifyRequest) {
   return { items: rows.sort((a, b) => a.name.localeCompare(b.name)).map(centreDto) };
 }
 
-export interface CentreInput {
+interface CentreInput {
   name?: string | undefined; barangay?: string | undefined; total_capacity?: number | undefined; current_occupancy?: number | undefined; services?: string[] | undefined;
   amenities?: string[] | undefined; contact_number?: string | null | undefined; status?: EvacuationCentreRow['status'] | undefined; lat?: number | null | undefined; lng?: number | null | undefined;
 }
@@ -286,7 +286,7 @@ export async function deleteCentre(req: FastifyRequest, id: string) {
 }
 
 // ---------------------------------------------------------------- advisories
-export const advisoryDto = (a: AdvisoryRow) => ({
+const advisoryDto = (a: AdvisoryRow) => ({
   id: a.id, title: a.title, body: a.body, level: a.level, audience_barangays: a.audience_barangays, audience: a.audience_barangays.length ? a.audience_barangays.join(', ') : 'All barangays',
   status: a.status, published_at: a.published_at, expires_at: a.expires_at, created_at: a.created_at, updated_at: a.updated_at,
 });
@@ -320,7 +320,7 @@ export async function staffAdvisories(req: FastifyRequest, q: { status?: Advisor
   return { items: rows.sort((a, b) => b.created_at.localeCompare(a.created_at)).map(staffAdvisoryDto) };
 }
 
-export interface AdvisoryInput { title?: string | undefined; body?: string | undefined; level?: AdvisoryRow['level'] | undefined; audience_barangays?: string[] | undefined; expires_at?: string | null | undefined }
+interface AdvisoryInput { title?: string | undefined; body?: string | undefined; level?: AdvisoryRow['level'] | undefined; audience_barangays?: string[] | undefined; expires_at?: string | null | undefined }
 
 export async function createAdvisory(req: FastifyRequest, input: AdvisoryInput & { title: string; body: string }) {
   const ctx = await staffFor(req, SUB.advisories, 'Publish');
@@ -399,13 +399,13 @@ export async function notifyAdvisory(store: DataStore, audience: (tx: Repository
 
 // ---------------------------------------------------------------- seed
 /** Portal hotlines seed: only 911 has a number until the LGU publishes theirs (milagrosmasbate.gov.ph contact page). */
-export const HOTLINE_SEED: NewRow<HotlineRow>[] = [
+const HOTLINE_SEED: NewRow<HotlineRow>[] = [
   { name: 'National emergency hotline', office: 'National', number: '911', kind: 'emergency', source: 'National Emergency Hotline (EO 56, s. 2018)', shown: true, sort: 0 },
   { name: 'MDRRMO Milagros', office: 'Municipal Disaster Risk Reduction Management Office', number: null, kind: 'municipal', source: 'As published by the LGU (milagrosmasbate.gov.ph contact page)', shown: false, sort: 10 },
   { name: 'LGU main line', office: 'Office of the Mayor', number: null, kind: 'municipal', source: 'As published by the LGU (milagrosmasbate.gov.ph contact page)', shown: false, sort: 20 },
 ];
 /** Mobile mock_catalog.dart centres: samples until MDRRMO lists the real ones. */
-export const CENTRE_SEED: NewRow<EvacuationCentreRow>[] = [
+const CENTRE_SEED: NewRow<EvacuationCentreRow>[] = [
   { name: 'Poblacion East Covered Court', barangay: 'Poblacion East', total_capacity: 300, current_occupancy: 0, services: ['Shelter', 'Relief goods'], amenities: ['Toilets', 'Water'], contact_number: null, status: 'Standby', lat: null, lng: null, is_sample: true },
   { name: 'Tawad Elementary School', barangay: 'Tawad', total_capacity: 180, current_occupancy: 0, services: ['Shelter'], amenities: ['Toilets', 'Classrooms'], contact_number: null, status: 'Standby', lat: null, lng: null, is_sample: true },
   { name: 'San Antonio Barangay Hall', barangay: 'San Antonio', total_capacity: 120, current_occupancy: 0, services: ['Shelter', 'First aid'], amenities: ['Toilets'], contact_number: null, status: 'Standby', lat: null, lng: null, is_sample: true },

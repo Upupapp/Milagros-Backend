@@ -27,7 +27,7 @@ export function windowReason(def: ServiceDefinition, row: ProgramWindowRow | nul
   return '';
 }
 
-export type WindowStatus = 'Open' | 'Closed' | 'Opening soon' | 'Full';
+type WindowStatus = 'Open' | 'Closed' | 'Opening soon' | 'Full';
 export function windowStatus(def: ServiceDefinition, row: ProgramWindowRow | null, today: string, taken: number): WindowStatus {
   if (def.window.mode === 'dates' && def.window.from && today < def.window.from && def.status === 'Published' && !row?.closed) return 'Opening soon';
   if (def.window.slots !== null && taken >= def.window.slots && def.status === 'Published') return 'Full';

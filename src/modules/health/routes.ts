@@ -10,7 +10,7 @@ const Ready = z
   })
   .meta({ id: 'HealthReady' });
 
-export type ReadinessCheck = () => Promise<boolean> | boolean;
+type ReadinessCheck = () => Promise<boolean> | boolean;
 
 export const healthRoutes: FastifyPluginAsyncZod<{ checks?: Record<string, ReadinessCheck> }> = async (app, opts) => {
   app.get(

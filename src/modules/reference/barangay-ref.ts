@@ -18,7 +18,7 @@ export function uuidV5(name: string, namespace = NAMESPACE): string {
 /** Stable barangay id: same in every seed, every environment (and a Postgres import later). */
 export const barangayId = (code: string) => uuidV5(`barangay:${code}`);
 
-export interface BarangayInput {
+interface BarangayInput {
   /** Name, code or alternate name (e.g. "Taisan"). */
   barangay?: string | undefined;
   /** Stable id from GET /barangays. */

@@ -57,7 +57,7 @@ function tabAtoms(tabs: Record<string, TabGrant>): Set<string> {
   return s;
 }
 
-export interface AccessDiff {
+interface AccessDiff {
   added: string[];
   removed: string[];
 }

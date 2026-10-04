@@ -115,7 +115,7 @@ export const pdfLibRenderer: OutputRenderer = {
 };
 
 /** Why a request has no output yet ('' when it has one). */
-export function outputBlock(r: RequestRow): string {
+function outputBlock(r: RequestRow): string {
   if (r.kind !== 'dokyu') return 'Tulong assistance has no output document.';
   if (r.status !== 'Released') return `The document is available once it is released (now ${r.status}).`;
   return '';

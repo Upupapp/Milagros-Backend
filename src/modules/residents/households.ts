@@ -5,7 +5,7 @@ import type { RepositoryFactory } from '../../ports/repository.ts';
 import { ensureIndividual, toMobileHousehold } from './profile.ts';
 
 /** The app caps nothing; a sane bound keeps one household from growing without limit (documented). */
-export const MAX_MEMBERS = 30;
+const MAX_MEMBERS = 30;
 
 /**
  * Households and families (Sprint 10). The resident who encodes the household heads its family; the household row is

@@ -29,7 +29,7 @@ export const VERIFY_REJECTIONS: { reason: string; fixes: string }[] = [
 ];
 
 /** The six review checks (portal verify-review.ts), in review order. */
-export const VERIFY_CHECKS: { key: (typeof VERIFY_CHECK_KEYS)[number]; step: string; label: string }[] = [
+const VERIFY_CHECKS: { key: (typeof VERIFY_CHECK_KEYS)[number]; step: string; label: string }[] = [
   { key: 'details', step: 'Personal details', label: "The details are complete and read like a real person's" },
   { key: 'id_photo', step: 'Valid ID', label: 'The photo is sharp, with all four corners in view' },
   { key: 'id_matches', step: 'Valid ID', label: 'The name and birth date on the ID match what was typed' },
@@ -48,7 +48,7 @@ async function submissionsOf(tx: RepositoryFactory, accountId: string) {
   return rows.sort((a, b) => a.attempt - b.attempt);
 }
 
-export function submissionDto(s: VerificationSubmissionRow) {
+function submissionDto(s: VerificationSubmissionRow) {
   return {
     id: s.id, attempt: s.attempt, status: s.status, id_type: s.id_type, id_scan_file_id: s.id_scan_file_id, selfie_file_id: s.selfie_file_id,
     submitted_at: s.submitted_at, decided_at: s.decided_at, decided_by: s.decided_by_name, checks: s.checks,
@@ -180,7 +180,7 @@ export async function verificationDetail(req: FastifyRequest, id: string) {
   };
 }
 
-export type Decision =
+type Decision =
   | { decision: 'approve'; checks: VerifyChecks }
   | { decision: 'reject'; reason: string; fixes: string; checks?: Partial<VerifyChecks> | undefined };
 

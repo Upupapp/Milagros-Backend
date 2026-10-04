@@ -8,24 +8,24 @@ import { DEMO_PASSWORD } from '../../adapters/auth/mock/mock-auth.ts';
 import { PEOPLE } from './portal/people.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { resolveBarangayRef } from '../reference/barangay-ref.ts';
-import { can, TABS, type Person, type TabGrant } from './engine.ts';
+import { can, type Person, type TabGrant } from './engine.ts';
 import { accessDiff, applyRoleTo, normaliseGrantTree } from './grants.ts';
 import { denyMissingAction, loadPerson, requireStaff, type StaffContext } from './service.ts';
 import type { Scope } from './portal/types.ts';
 
 /** Access-control rules from the portal's docs/ACCESS_MODEL.md, enforced on the server. */
 
-export const canGrant = (p: Person) => can(p, 'access', 'Permissions', 'Grant');
-export const canRevoke = (p: Person) => can(p, 'access', 'Permissions', 'Revoke');
+const canGrant = (p: Person) => can(p, 'access', 'Permissions', 'Grant');
+const canRevoke = (p: Person) => can(p, 'access', 'Permissions', 'Revoke');
 
-export function needGrant(ctx: StaffContext) {
+function needGrant(ctx: StaffContext) {
   if (!canGrant(ctx.person)) throw denyMissingAction('access', 'Permissions', 'Grant');
 }
-export function needRevoke(ctx: StaffContext) {
+function needRevoke(ctx: StaffContext) {
   if (!canRevoke(ctx.person)) throw denyMissingAction('access', 'Permissions', 'Revoke');
 }
 
-export interface Target {
+interface Target {
   profile: StaffProfileRow;
   user: UserRow;
   person: Person;
@@ -41,14 +41,14 @@ export async function findTarget(tx: RepositoryFactory, id: string): Promise<Tar
 }
 
 /** Nobody edits their own access (nor, while viewing as someone, that person's); the Super Admin cannot be edited. */
-export function assertEditable(ctx: StaffContext, t: Target) {
+function assertEditable(ctx: StaffContext, t: Target) {
   if (t.profile.super_admin) throw new AppError(403, 'SUPER_ADMIN_IMMUTABLE', 'The Super Admin always has everything and cannot be edited');
   if (t.profile.person_id === ctx.actor.id || t.profile.person_id === ctx.person.id) {
     throw new AppError(403, 'SELF_EDIT', 'Nobody edits their own access');
   }
 }
 
-export async function normaliseScope(tx: RepositoryFactory, scope: Scope | undefined, fallback: Scope = 'lgu'): Promise<Scope> {
+async function normaliseScope(tx: RepositoryFactory, scope: Scope | undefined, fallback: Scope = 'lgu'): Promise<Scope> {
   if (scope === undefined) return fallback;
   if (scope === 'lgu') return 'lgu';
   const names: string[] = [];
@@ -61,7 +61,7 @@ export async function normaliseScope(tx: RepositoryFactory, scope: Scope | undef
   return names;
 }
 
-export async function writePerson(tx: RepositoryFactory, t: Target, next: Person, expectedVersion?: number): Promise<StaffProfileRow> {
+async function writePerson(tx: RepositoryFactory, t: Target, next: Person, expectedVersion?: number): Promise<StaffProfileRow> {
   const profile = await tx.repo(C.staffProfiles).update(
     t.profile.id,
     { display_name: next.name, role_title: next.role, role_key: next.roleKey ?? null, scope: structuredClone(next.scope) },
@@ -79,7 +79,7 @@ export async function writePerson(tx: RepositoryFactory, t: Target, next: Person
 }
 
 /** Applies Grant/Revoke to a proposed change: giving needs Grant, taking away needs Revoke. */
-export function assertMayChange(ctx: StaffContext, before: { scope: Scope; tabs: Record<string, TabGrant> }, after: { scope: Scope; tabs: Record<string, TabGrant> }) {
+function assertMayChange(ctx: StaffContext, before: { scope: Scope; tabs: Record<string, TabGrant> }, after: { scope: Scope; tabs: Record<string, TabGrant> }) {
   const diff = accessDiff(before, after);
   if (diff.added.length) needGrant(ctx);
   if (diff.removed.length) needRevoke(ctx);
@@ -220,4 +220,3 @@ export async function resetSampleAccess(req: FastifyRequest) {
   });
 }
 
-export const TAB_COUNT = TABS.length;

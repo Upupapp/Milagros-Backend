@@ -12,7 +12,7 @@ type OpenApiDoc = { components?: { schemas?: Record<string, unknown>; securitySc
  * The zod transform emits an input and an output variant of every registered schema; keep only the ones a path
  * actually references (transitively), and only security schemes some operation uses, so the spec lints clean.
  */
-export function pruneUnusedComponents<T extends OpenApiDoc>(doc: T): T {
+function pruneUnusedComponents<T extends OpenApiDoc>(doc: T): T {
   const schemas = doc.components?.schemas;
   if (schemas) {
     for (;;) {

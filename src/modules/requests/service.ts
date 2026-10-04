@@ -11,7 +11,7 @@ import { accessLevelOf, hasCapability } from '../identity/access-level.ts';
 import { fullName } from '../identity/service.ts';
 import { STATUS_LABELS } from '../reference/data.ts';
 import { ageOn, ensureIndividual } from '../residents/profile.ts';
-import { attachmentFrom, isOpenRequest, toMobileRequest } from './dto.ts';
+import { attachmentFrom, toMobileRequest } from './dto.ts';
 import type { ReferenceSequences } from '../reference/sequences.ts';
 import { validateAnswers } from './form.ts';
 import { parseFee } from '../catalog/seed.ts';
@@ -27,7 +27,7 @@ const RECEIVED = new Set(['Approved', 'Mark to Release', 'Released']);
 const REAPPLY = new Set(['Rejected', 'Cancelled']);
 
 export interface AttachmentInput { requirement: string; file_id: string; reuse?: boolean | undefined }
-export interface SubmitInput {
+interface SubmitInput {
   client_uuid: string;
   service_key: string;
   service_version?: number | undefined;
@@ -39,10 +39,6 @@ export interface SubmitInput {
 }
 
 /** Requests the service currently holds a slot for (portal closedReason: open requests count against `window.slots`). */
-export async function openRequestsFor(tx: RepositoryFactory, key: string) {
-  return (await tx.repo(C.requests).all({ service_key: key })).filter(isOpenRequest).length;
-}
-
 export async function liveServiceFor(tx: RepositoryFactory, key: string): Promise<{ svc: ServiceRow; def: ServiceDefinition }> {
   const svc = await tx.repo(C.services).findOne({ key: canonicalServiceKey(key) });
   const def = svc ? await liveDefinition(tx, svc) : null;
@@ -65,7 +61,7 @@ async function assertEligible(tx: RepositoryFactory, def: ServiceDefinition, acc
 }
 
 /** Attaches uploads (purpose requirement) or reuses a file already on the resident's record (Master File). */
-export async function collectAttachments(
+async function collectAttachments(
   tx: RepositoryFactory, def: ServiceDefinition, inputs: AttachmentInput[], requestId: string, ownerUserId: string, at: string,
 ): Promise<RequestAttachment[]> {
   const out: RequestAttachment[] = [];
@@ -105,7 +101,7 @@ export async function checkFiling(tx: RepositoryFactory, def: ServiceDefinition,
 /** A fee the office puts an amount on per request: "Assessed by the office" (portal) or a variable app fee ("₱500.00 and up …"). */
 export const isAssessedFee = (fee: string) => fee === 'Assessed by the office' || parseFee(fee).amount === null;
 
-export interface NewRequest {
+interface NewRequest {
   svc: ServiceRow;
   def: ServiceDefinition;
   account: ResidentAccountRow;

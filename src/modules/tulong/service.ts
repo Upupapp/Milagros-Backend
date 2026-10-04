@@ -55,7 +55,7 @@ export async function getProgramWindow(req: FastifyRequest, key: string) {
   return programDto(store, svc, def, clock.now());
 }
 
-export interface WindowInput { window?: Window | undefined; eligibility?: Eligibility | undefined; open?: boolean | undefined; reason?: string | undefined; reset?: boolean | undefined; version?: number | undefined }
+interface WindowInput { window?: Window | undefined; eligibility?: Eligibility | undefined; open?: boolean | undefined; reason?: string | undefined; reset?: boolean | undefined; version?: number | undefined }
 
 /** Edits a program's window/eligibility (Approve on the program, as editing the service), or closes/reopens it. */
 export async function putProgramWindow(req: FastifyRequest, key: string, body: WindowInput) {
@@ -113,7 +113,7 @@ export async function autoCloseWindows(deps: Deps): Promise<string[]> {
 
 // ---- Payouts
 
-export function payoutDto(p: TulongPayoutRow) {
+function payoutDto(p: TulongPayoutRow) {
   return {
     id: p.id, request_id: p.request_id, request_reference: p.request_ref, service_key: p.service_key, item: p.item, barangay: p.barangay,
     form: p.form, amount_centavos: p.amount_centavos, amount: p.amount_centavos === null ? null : pesos(p.amount_centavos), description: p.description,
@@ -156,7 +156,7 @@ export async function listPayouts(req: FastifyRequest, q: { status?: string | un
   };
 }
 
-export interface PayoutInput { request_id: string; released_to: string; claim_code?: string | undefined; id_checked?: boolean | undefined; remarks?: string | undefined; form?: 'Cash' | 'Goods' | 'Service' | undefined; amount_centavos?: number | undefined; description?: string | undefined }
+interface PayoutInput { request_id: string; released_to: string; claim_code?: string | undefined; id_checked?: boolean | undefined; remarks?: string | undefined; form?: 'Cash' | 'Goods' | 'Service' | undefined; amount_centavos?: number | undefined; description?: string | undefined }
 
 /** Records a payout: releases the approved application (claim code or ID check, as S15) and writes the payout, one audit row. */
 export async function recordPayout(req: FastifyRequest, body: PayoutInput) {

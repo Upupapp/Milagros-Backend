@@ -3,9 +3,9 @@ import { buildApp } from '../src/app.ts';
 import { parseConfig, type ConfigInput } from '../src/config/env.ts';
 import type { DepOverrides } from '../src/container.ts';
 
-export const TEST_SECRET = 'test-secret-test-secret-test-secret-0123';
+const TEST_SECRET = 'test-secret-test-secret-test-secret-0123';
 
-export function testConfig(overrides: ConfigInput = {}) {
+function testConfig(overrides: ConfigInput = {}) {
   return parseConfig({ NODE_ENV: 'test', DATA_ADAPTER: 'memory', LOG_LEVEL: 'silent', AUTH_MOCK_SECRET: TEST_SECRET, STORAGE: 'memory', FILES_URL_SECRET: TEST_SECRET, SEED_DEMO_REQUESTS: 'false', ...overrides });
 }
 

@@ -6,10 +6,10 @@ import type { UnitOfWork } from '../../ports/repository.ts';
  * Server-assigned reference kinds: Dokyu, Tulong (assistance), Sakuna (incident), payments, resident numbers.
  * The kind is the counter key; the printed format is config-driven (REF_FORMAT_*), e.g. `PAY-{YYYY}-{####}`.
  */
-export const REFERENCE_PREFIXES = ['DR', 'AR', 'IR', 'PAY', 'MM-RES', 'PR', 'DP'] as const;
-export type ReferencePrefix = (typeof REFERENCE_PREFIXES)[number];
+const REFERENCE_PREFIXES = ['DR', 'AR', 'IR', 'PAY', 'MM-RES', 'PR', 'DP'] as const;
+type ReferencePrefix = (typeof REFERENCE_PREFIXES)[number];
 
-export type ReferenceFormats = Record<ReferencePrefix, string>;
+type ReferenceFormats = Record<ReferencePrefix, string>;
 
 export const DEFAULT_REFERENCE_FORMATS: ReferenceFormats = {
   DR: 'DR-{YYYY}-{####}',

@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
 /** Minimal HS256 JWT (mock auth only). No dependency, no algorithm negotiation: only HS256 is accepted. */
-export type JwtClaims = Record<string, unknown> & { sub: string; iat: number; exp: number };
+type JwtClaims = Record<string, unknown> & { sub: string; iat: number; exp: number };
 
 const b64 = (b: Buffer | string) => Buffer.from(b).toString('base64url');
 const HEADER = b64(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));

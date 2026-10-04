@@ -7,9 +7,9 @@ import { assertCan, assertSub, requireStaff } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { attachFile } from '../files/service.ts';
 
-export const TAB = 'app-content';
-export interface KindSpec { sub: string; label: string; purpose: FilePurpose; fixed: boolean; keyOf: (data: Record<string, unknown>, existing: number) => string }
-export const KINDS: Record<AppContentKind, KindSpec> = {
+const TAB = 'app-content';
+interface KindSpec { sub: string; label: string; purpose: FilePurpose; fixed: boolean; keyOf: (data: Record<string, unknown>, existing: number) => string }
+const KINDS: Record<AppContentKind, KindSpec> = {
   banner: { sub: 'Home banners', label: 'Home banner', purpose: 'banner', fixed: false, keyOf: (_d, n) => String(n + 1) },
   poster: { sub: 'Tab pop-up posters', label: 'Tab poster', purpose: 'poster', fixed: false, keyOf: (d) => String(d['tab']) },
   welcome: { sub: 'Welcome screens', label: 'Welcome screen', purpose: 'banner', fixed: true, keyOf: (d) => String(d['n']) },
@@ -186,7 +186,7 @@ export async function isPubliclyVisible(tx: RepositoryFactory, file: { id: strin
 const seedRow = (kind: AppContentKind, key: string, sort: number, live: Record<string, unknown>): NewRow<AppContentRow> => ({
   kind, key, live, draft: null, status: 'Live', sort, edited_by: 'Seed', edited_at: null, published_by: 'Seed', published_at: '2026-10-03T00:00:00.000Z',
 });
-export const APP_CONTENT_SEED: NewRow<AppContentRow>[] = [
+const APP_CONTENT_SEED: NewRow<AppContentRow>[] = [
   seedRow('banner', '1', 0, { alt: 'The MILAGROS letters landmark', caption: 'The MILAGROS letters landmark', photo_file_id: null, link: null }),
   seedRow('banner', '2', 1, { alt: 'Hamos sa Milagros, with the Mayor and the Government Center', caption: 'Hamos sa Milagros! with the Mayor', photo_file_id: null, link: null }),
   seedRow('banner', '3', 2, { alt: 'Aerial view of Park Naton and the Municipal Government Center', caption: 'Park Naton and the Municipal Government Center', photo_file_id: null, link: null }),

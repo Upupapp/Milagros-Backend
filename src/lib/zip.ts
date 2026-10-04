@@ -10,7 +10,7 @@ const TABLE = (() => {
   }
   return t;
 })();
-export function crc32(b: Buffer): number {
+function crc32(b: Buffer): number {
   let c = 0xffffffff;
   for (let i = 0; i < b.length; i++) c = TABLE[(c ^ b[i]!) & 0xff]! ^ (c >>> 8);
   return (c ^ 0xffffffff) >>> 0;

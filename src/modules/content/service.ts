@@ -13,8 +13,8 @@ import { publicFilePath } from '../appcontent/service.ts';
 import { fullName } from '../identity/service.ts';
 import { resolveBarangayRef } from '../reference/barangay-ref.ts';
 
-export const TAB = 'balita';
-export const SUB = { posts: 'Balita posts', events: 'Events', categories: 'Categories & tags' } as const;
+const TAB = 'balita';
+const SUB = { posts: 'Balita posts', events: 'Events', categories: 'Categories & tags' } as const;
 export const POST_KINDS = ['Abiso', 'Programa', 'Barangay'] as const;
 const LGU = 'Milagros, Masbate LGU';
 
@@ -67,7 +67,7 @@ async function staffFor(req: FastifyRequest, sub: string, action: 'View' | 'Writ
 }
 
 // ---------------------------------------------------------------- categories
-export const categoryDto = (c: PostCategoryRow) => ({ id: c.id, key: c.key, name: c.name, used_for: c.used_for, status: c.status, sort: c.sort });
+const categoryDto = (c: PostCategoryRow) => ({ id: c.id, key: c.key, name: c.name, used_for: c.used_for, status: c.status, sort: c.sort });
 export async function publicCategories(store: DataStore) {
   return { items: (await store.repo(C.postCategories).all({ status: 'Active' })).sort((a, b) => a.sort - b.sort).map((c) => ({ key: c.key, name: c.name })) };
 }
@@ -251,7 +251,7 @@ export async function staffPosts(req: FastifyRequest, q: { status?: ContentStatu
   if (q.q) { const n = q.q.toLowerCase(); rows = rows.filter((r) => r.title.toLowerCase().includes(n) || r.body.toLowerCase().includes(n)); }
   return { items: rows.sort((a, b) => b.updated_at.localeCompare(a.updated_at)).map(staffPostDto), counts };
 }
-export interface PostInput {
+interface PostInput {
   kind?: PostRow['kind'] | undefined; title?: string | undefined; body?: string | undefined; official?: string | undefined; author?: string | undefined;
   barangay?: string | null | undefined; category?: string | null | undefined; media?: { file_id: string; type?: 'image' | 'video' | undefined }[] | undefined;
 }
@@ -433,7 +433,7 @@ const staffEventDto = (e: EventRow) => ({
   category: e.category_key, summary: e.summary, agenda: e.agenda, image_file_id: e.image_file_id, barangay: e.barangay, is_free: e.is_free, ended_detail: e.ended_detail,
   status: e.status, published_at: e.published_at, published_by: e.published_by, created_by: e.created_by, is_sample: e.is_sample, created_at: e.created_at, updated_at: e.updated_at, version: e.version,
 });
-export interface EventInput {
+interface EventInput {
   title?: string | undefined; starts_on?: string | undefined; ends_on?: string | null | undefined; date_label?: string | undefined; time_label?: string | undefined; venue?: string | undefined;
   where_note?: string | null | undefined; category?: string | null | undefined; summary?: string | null | undefined; agenda?: string[] | undefined; image_file_id?: string | null | undefined;
   barangay?: string | null | undefined; is_free?: boolean | undefined; ended_detail?: string | null | undefined;
@@ -526,7 +526,7 @@ export async function deleteEvent(req: FastifyRequest, id: string) {
 
 // ---------------------------------------------------------------- seed
 /** Portal "Categories & tags" (the app's "Fiesta" events map to Festival). */
-export const CATEGORY_SEED: NewRow<PostCategoryRow>[] = [
+const CATEGORY_SEED: NewRow<PostCategoryRow>[] = [
   { key: 'notice', name: 'Notice', used_for: 'Abiso and office announcements', status: 'Active', sort: 0 },
   { key: 'festival', name: 'Festival', used_for: 'Pagdangan and fiesta events', status: 'Active', sort: 1 },
   { key: 'community', name: 'Community', used_for: 'Bazaars, clean-ups, gatherings', status: 'Active', sort: 2 },
@@ -538,7 +538,7 @@ const samplePost = (title: string, kind: PostRow['kind'], body: string, category
   kind, title, body, official: LGU, author: LGU, barangay: null, category_key: category, media: [], status: 'Published', published_at, published_by: 'Seed', created_by: 'Seed', is_sample: true, ...extra,
 });
 /** Sample posts from the app's mock_catalog.dart (titles as there; bodies shortened). */
-export const POST_SEED: NewRow<PostRow>[] = [
+const POST_SEED: NewRow<PostRow>[] = [
   samplePost('New LGU Milagros ambulance for residents', 'Abiso', 'Joint project of the Municipal Mayor with community partners.', 'notice', '2026-09-28T01:00:00.000Z'),
   samplePost('LGU Milagros joins the International Coastal Cleanup 2026', 'Abiso', 'Volunteers cleaned the Poblacion East and West coast.', 'environment', '2026-09-20T01:00:00.000Z'),
   samplePost('Milagros Fiesta Bazaar, bukas na!', 'Programa', 'The Fiesta Bazaar is open at the Municipal Coliseum.', 'community', '2026-09-25T01:00:00.000Z'),
@@ -550,7 +550,7 @@ const sampleEvent = (title: string, starts_on: string, ends_on: string | null, d
   ended_detail: null, status: 'Published', published_at: '2026-09-01T00:00:00.000Z', published_by: 'Seed', created_by: 'Seed', is_sample: true, ...extra,
 });
 /** Sample events from the app's mock_catalog.dart. */
-export const EVENT_SEED: NewRow<EventRow>[] = [
+const EVENT_SEED: NewRow<EventRow>[] = [
   sampleEvent('Milagros Fiesta Bazaar', '2026-09-26', '2026-09-27', 'Sep 26–27, 2026', 'Whole day', 'Municipal Coliseum, Municipal Government Center, Bacolod', 'community'),
   sampleEvent('Eye & Hearing Screening', '2026-10-07', null, 'Oct 7, 2026', '8:00 AM', 'Milagros Municipal Covered Court, Baclay, Bacolod', 'health'),
   sampleEvent('International Coastal Cleanup 2026 — Poblacion East and West', '2026-09-19', null, 'Sat, Sep 19, 2026', 'Morning', 'Poblacion East and West coast, Milagros', 'environment', { barangay: 'Poblacion East' }),

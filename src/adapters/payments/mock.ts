@@ -3,7 +3,7 @@ import { manilaDate } from '../../lib/time.ts';
 import type { Checkout, OnlineMethod, PaymentProvider, ProviderEvent, SettlementLine } from '../../ports/payments.ts';
 import { WebhookSignatureError } from '../../ports/payments.ts';
 
-export const MOCK_SIGNATURE_HEADER = 'x-mock-signature';
+const MOCK_SIGNATURE_HEADER = 'x-mock-signature';
 /** Signed webhooks older than this are refused (replay window). */
 const TOLERANCE_MS = 5 * 60_000;
 

@@ -51,7 +51,7 @@ export interface Deps {
 
 export type DepOverrides = Partial<Pick<Deps, 'clock' | 'ids' | 'store' | 'auth' | 'storage' | 'channel' | 'outputs' | 'payments' | 'idSigner'>>;
 
-export interface DepHooks {
+interface DepHooks {
   onOtp?: (phone: string, code: string) => void;
   log?: { error: (o: object, m: string) => void };
 }
@@ -76,6 +76,6 @@ export function createDeps(config: Config, overrides: DepOverrides = {}, hooks: 
   };
 }
 
-export function referenceFormats(config: Config) {
+function referenceFormats(config: Config) {
   return { DR: config.REF_FORMAT_DR, AR: config.REF_FORMAT_AR, IR: config.REF_FORMAT_IR, PAY: config.REF_FORMAT_PAY, 'MM-RES': config.REF_FORMAT_RESIDENT };
 }

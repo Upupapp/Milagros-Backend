@@ -8,7 +8,7 @@ const b64u = (b: Buffer | string) => Buffer.from(b).toString('base64url');
 const TYP = 'milagros-id+jws';
 
 /** Compact JWS (EdDSA / Ed25519) over a minimal payload. */
-export class Ed25519IdSigner implements IdSigner {
+class Ed25519IdSigner implements IdSigner {
   readonly kid: string;
   private readonly pub: KeyObject;
 

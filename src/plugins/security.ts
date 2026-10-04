@@ -8,7 +8,7 @@ import { AppError } from '../lib/errors.ts';
  * Limits are in-process fixed windows (one minute, by the injected clock); behind several instances a shared
  * store (Redis / Cloud Armor) replaces them at deploy (plug-in checklist).
  */
-export type RouteClass = 'auth' | 'upload' | 'write' | 'read' | 'exempt';
+type RouteClass = 'auth' | 'upload' | 'write' | 'read' | 'exempt';
 
 const AUTH_PATHS = [/\/dev\/auth\//, /\/auth\/otp/, /\/citizen\/register$/, /\/auth\/sign-in/];
 export function routeClass(method: string, url: string): RouteClass {
@@ -20,7 +20,7 @@ export function routeClass(method: string, url: string): RouteClass {
   return 'write';
 }
 
-export class RateLimiter {
+class RateLimiter {
   private readonly windows = new Map<string, { start: number; count: number }>();
   constructor(private readonly clock: Clock, private readonly limits: Record<Exclude<RouteClass, 'exempt'>, number>) {}
   /** Counts a hit; returns the limit, remaining, and seconds until the window resets. */

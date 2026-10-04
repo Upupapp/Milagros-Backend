@@ -22,7 +22,7 @@ export const DEMO_REQUESTS: DemoRequest[] = [
   { id: 'demo-tulong-financial', reference: 'SAMPLE-TUL-0005', service: 'tulong_financial', purpose: 'Social case study assistance', status: 'Approved', actor: 'Municipal Social Welfare and Development Office Staff', remarks: 'Your Financial Assistance request has been approved.' },
   { id: 'demo-tulong-educational', reference: 'SAMPLE-TUL-0006', service: 'tulong_educational', purpose: 'Tuition and allowance support', status: 'Rejected', actor: 'Office of the Municipal Mayor Staff', remarks: EDU_REASON, adminRemarks: EDU_REASON, guidance: 'Upload an updated school document and submit a new Educational Assistance application.' },
 ];
-export const DEMO_REQUEST_OWNER = 'perlita.quiambao@example.com';
+const DEMO_REQUEST_OWNER = 'perlita.quiambao@example.com';
 
 export async function seedDemoRequests(store: DataStore, clock: Clock): Promise<number> {
   const user = await store.repo(C.users).findOne({ email: DEMO_REQUEST_OWNER });

@@ -7,7 +7,7 @@ import { bearer, multipart, signIn } from './helpers.ts';
 
 export type H = Record<string, string>;
 export const staff = (id: string) => `${id}@milagros-admin.test`;
-export const ALL_CHECKS = { details: true, id_photo: true, id_matches: true, face: true, residency: true, no_duplicate: true };
+const ALL_CHECKS = { details: true, id_photo: true, id_matches: true, face: true, residency: true, no_duplicate: true };
 
 export const caller = (app: FastifyInstance) => (method: string, url: string, headers: H = {}, payload?: unknown) =>
   app.inject({ method: method as 'GET', url: `/api/v1${url}`, headers, ...(payload === undefined ? {} : { payload: payload as object }) });

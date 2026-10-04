@@ -43,7 +43,7 @@ async function nextRef(tx: RepositoryFactory): Promise<string> {
  * Blocking keys: two accounts can only match under some rule if they share at least one key, because every rule
  * needs an equal name+birthdate, mobile or email. So candidates come from key buckets, never from all pairs.
  */
-export function blockingKeys(a: ResidentAccountRow): string[] {
+function blockingKeys(a: ResidentAccountRow): string[] {
   const keys: string[] = [];
   if (norm(a.first_name) !== '' && a.birthdate) keys.push(`nb:${nameKey(a)}|${a.birthdate}`);
   const m = digits(a.mobile);
@@ -53,7 +53,7 @@ export function blockingKeys(a: ResidentAccountRow): string[] {
 }
 
 /** Key → accounts, in the order given. */
-export class BlockIndex {
+class BlockIndex {
   private readonly buckets = new Map<string, ResidentAccountRow[]>();
   private readonly pos = new Map<string, number>();
   constructor(accounts: ResidentAccountRow[]) {

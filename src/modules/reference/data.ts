@@ -7,7 +7,7 @@
  */
 import { OFFICES } from '../access/portal/roles.ts';
 
-export interface BarangaySeed {
+interface BarangaySeed {
   code: string;
   name: string;
   alt_name: string | null;
@@ -24,7 +24,7 @@ const BARANGAY_ROWS: [string, number, string | null][] = [
   ['Tinaclipan', 1165, 'Bato'],
 ];
 
-export const slugify = (s: string) => s.toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const slugify = (s: string) => s.toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
 export const BARANGAYS: BarangaySeed[] = BARANGAY_ROWS.map(([name, population_2020, alt_name]) => ({
   code: slugify(name),
@@ -36,7 +36,7 @@ export const BARANGAYS: BarangaySeed[] = BARANGAY_ROWS.map(([name, population_20
 export const MUNICIPALITY = { name: 'Milagros', province: 'Masbate', population_2020: 57538, area_km2: 565.3 } as const;
 
 export type StatusKind = 'request' | 'account';
-export interface StatusSeed {
+interface StatusSeed {
   key: string;
   label: string;
   kind: StatusKind;
@@ -78,7 +78,7 @@ export const STATUS = Object.fromEntries(STATUS_LABELS.map((s) => [s.key, s.labe
   string
 >;
 
-export interface OfficeSeed {
+interface OfficeSeed {
   key: string;
   name: string;
   head_title: string;

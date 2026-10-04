@@ -7,7 +7,7 @@ import { itemsOf } from './portal/people.ts';
 import type { Person, TabGrant } from './portal/types.ts';
 
 export { itemsOf, tabByKey, TABS, TAB_ITEMS };
-export type { Person, Tab, TabGrant };
+export type { Person, TabGrant };
 
 /** Any action also gives View; removing View removes everything. */
 export function toggleAction(current: string[], action: string): string[] {
@@ -51,7 +51,7 @@ export function visibleBarangays(p: Person, tab?: Tab): string[] | null {
 }
 
 /** Tabs whose lists are also narrowed to the items a person can View (Dokyu, Tulong, Digital ID). */
-export const ITEM_SCOPED_TABS = new Set(Object.keys(TAB_ITEMS));
+const ITEM_SCOPED_TABS = new Set(Object.keys(TAB_ITEMS));
 
 /** Items of a tab the person can View; `null` means all (super admin, or a tab without items). */
 export function visibleItems(p: Person, tabKey: string): string[] | null {

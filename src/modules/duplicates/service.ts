@@ -13,7 +13,7 @@ import { isOpen, VERIFY_REJECTIONS } from '../verification/service.ts';
 
 const SUB = 'Duplicate accounts';
 const DUPLICATE_REASON = VERIFY_REJECTIONS.find((r) => r.reason.startsWith('Duplicate'))!;
-export const maskMobile = (m: string | null) => (m && m.length >= 4 ? `09XX XXX ${m.slice(-4)}` : '');
+const maskMobile = (m: string | null) => (m && m.length >= 4 ? `09XX XXX ${m.slice(-4)}` : '');
 
 /**
  * Same person (portal settleDuplicate): the second sign-up is kept but blocked, so it can never be verified; an open

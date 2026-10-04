@@ -1,0 +1,23 @@
+{
+  "$schema": "https://unpkg.com/knip@5/schema.json",
+  "entry": [
+    "src/server.ts",
+    "scripts/*.{ts,mjs}",
+    "test/**/*.test.ts",
+    "bench/*.ts",
+    "load/*.js"
+  ],
+  "project": [
+    "src/**/*.ts",
+    "scripts/**/*.{ts,mjs}",
+    "test/**/*.ts",
+    "bench/**/*.ts"
+  ],
+  "ignoreDependencies": [
+    "pino-pretty",
+    "k6"
+  ],
+  "ignore": [
+    "src/modules/**/portal/**"
+  ]
+}

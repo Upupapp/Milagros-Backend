@@ -15,11 +15,11 @@ import { isOpenRequest } from '../requests/dto.ts';
 import { receiptFor } from '../requests/service.ts';
 import { feeCentavos, insertPayment, pesos } from './rows.ts';
 
-export const ONLINE: readonly OnlineMethod[] = ['GCash', 'Maya'];
+const ONLINE: readonly OnlineMethod[] = ['GCash', 'Maya'];
 const isOnline = (m: string): m is OnlineMethod => (ONLINE as readonly string[]).includes(m);
 const assessed = (r: RequestRow) => r.fee === 'Assessed by the office' || !/\d/.test(r.fee);
 
-export function paymentDto(p: PaymentRow) {
+function paymentDto(p: PaymentRow) {
   return {
     id: p.id, ref: p.ref, request_id: p.request_id, request_reference: p.request_ref, method: p.method, provider: p.provider,
     amount_centavos: p.amount_centavos, amount: pesos(p.amount_centavos), currency: p.currency, status: p.status,
@@ -28,7 +28,7 @@ export function paymentDto(p: PaymentRow) {
   };
 }
 
-export function staffPaymentDto(p: PaymentRow) {
+function staffPaymentDto(p: PaymentRow) {
   return {
     ...paymentDto(p), barangay: p.barangay, item: p.item, provider_ref: p.provider_ref, recorded_by_user_id: p.recorded_by_user_id,
     refunds: p.refunds, reconciliation_id: p.reconciliation_id, events: p.events, version: p.version,

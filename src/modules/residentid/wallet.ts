@@ -10,7 +10,7 @@ import { attachFile } from '../files/service.ts';
 import { fullName } from '../identity/service.ts';
 
 /** The app's 14 wallet types (models/government_id_type.dart) and the portal item each is granted on. */
-export const WALLET_TYPES: Record<string, { label: string; item: string }> = {
+const WALLET_TYPES: Record<string, { label: string; item: string }> = {
   philsys: { label: 'PhilSys National ID', item: 'PhilSys' }, drivers_license: { label: "Driver's License", item: "Driver's License" },
   philhealth: { label: 'PhilHealth ID', item: 'PhilHealth' }, tin: { label: 'TIN ID', item: 'TIN' }, prc: { label: 'PRC ID', item: 'PRC' },
   senior: { label: 'Senior Citizen ID', item: 'Senior Citizen' }, pwd: { label: 'PWD ID', item: 'PWD' }, nbi: { label: 'NBI Clearance', item: 'NBI Clearance' },
@@ -21,7 +21,7 @@ export const WALLET_TYPES: Record<string, { label: string; item: string }> = {
 const normNumber = (s: string) => s.toUpperCase().replace(/[\s-]/g, '');
 const masked = (last4: string) => `•••• ${last4}`;
 
-export interface WalletInput {
+interface WalletInput {
   type_key?: string | undefined; id_number?: string | undefined; name_on_id?: string | undefined; expires_on?: string | null | undefined;
   front_file_id?: string | null | undefined; back_file_id?: string | null | undefined; primary?: boolean | undefined;
   holder?: Record<string, string | null> | undefined; extra?: Record<string, string> | undefined;

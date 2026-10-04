@@ -17,12 +17,12 @@ import type { Clock } from '../../../ports/clock.ts';
 import type { IdGen } from '../../../ports/idgen.ts';
 import { UniqueViolationError, type DataStore } from '../../../ports/repository.ts';
 
-export const MOCK_ISSUER = 'milagros-mock-auth';
+const MOCK_ISSUER = 'milagros-mock-auth';
 export const DEMO_PASSWORD = 'demo';
-export const OTP_TTL_S = 300;
-export const OTP_MAX_ATTEMPTS = 5;
+const OTP_TTL_S = 300;
+const OTP_MAX_ATTEMPTS = 5;
 
-export interface MockAuthOptions {
+interface MockAuthOptions {
   /** The code every mock OTP challenge accepts. */
   otpCode: string;
   /** Where the "SMS" goes (the server log). */

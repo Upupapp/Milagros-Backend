@@ -64,7 +64,7 @@ export function denyMissingAction(tab: string, item: string, action: string): Ap
   return new AppError(403, 'MISSING_ACTION', `Needs the ${action} action on ${item}`, { tab, item, action });
 }
 
-export function assertTab(p: Person, tab: string): void {
+function assertTab(p: Person, tab: string): void {
   if (!canOpenTab(p, tab)) throw new AppError(403, 'NO_ACCESS', `No access to the ${tabByKey(tab)?.label ?? tab} tab`, { tab });
 }
 

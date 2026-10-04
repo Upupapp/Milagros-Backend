@@ -12,14 +12,13 @@ import { manilaDate } from '../../lib/time.ts';
 import { accessLevelOf } from '../identity/access-level.ts';
 import { fullName } from '../identity/service.ts';
 
-export const ITEM = 'Milagros Resident ID';
-export const REISSUE_YEARS = [1, 3, 5] as const;
+const ITEM = 'Milagros Resident ID';
 /** Portal id-issue.ts WHY_ACTIVE, plus renewal of an expired card. */
-export const REISSUE_REASONS = ['A detail on the card was corrected', 'The resident changed phones', 'The ID expired', 'The card was lost or damaged'];
-export const QR_DEMO_NOTICE = 'DEMO ONLY - NOT A VALID GOVERNMENT ID';
+const REISSUE_REASONS = ['A detail on the card was corrected', 'The resident changed phones', 'The ID expired', 'The card was lost or damaged'];
+const QR_DEMO_NOTICE = 'DEMO ONLY - NOT A VALID GOVERNMENT ID';
 
 /** Portal id-template-store FIELDS: locked ones are always shown. */
-export const TEMPLATE_FIELDS = [
+const TEMPLATE_FIELDS = [
   { key: 'name', label: 'Full name', locked: true, on: true }, { key: 'photo', label: 'Photo', locked: true, on: true },
   { key: 'number', label: 'Resident ID number', locked: true, on: true }, { key: 'barangay', label: 'Barangay', locked: false, on: true },
   { key: 'until', label: 'Valid until', locked: false, on: true }, { key: 'qr', label: 'QR code', locked: false, on: true },
@@ -28,7 +27,7 @@ export const TEMPLATE_FIELDS = [
 
 const addYears = (day: string, years: number) => `${Number(day.slice(0, 4)) + years}${day.slice(4)}`.replace(/-02-29$/, '-02-28');
 
-export type CardStatus = 'Active' | 'Suspended' | 'Expired';
+type CardStatus = 'Active' | 'Suspended' | 'Expired';
 export function cardStatus(row: Pick<ResidentIdRow, 'status' | 'valid_until'>, today: string): CardStatus {
   if (row.status === 'Suspended') return 'Suspended';
   return row.valid_until < today ? 'Expired' : 'Active';
@@ -110,7 +109,7 @@ export async function myResidentId(req: FastifyRequest) {
 
 // ---- Staff
 
-export function staffIdDto(r: ResidentIdRow, holder: string, today: string) {
+function staffIdDto(r: ResidentIdRow, holder: string, today: string) {
   return {
     id: r.id, number: r.number, holder_name: holder, account_id: r.account_id, barangay: r.barangay, status: cardStatus(r, today), stored_status: r.status,
     issued_at: r.issued_at, valid_until: r.valid_until, generation: r.generation, suspended_reason: r.suspended_reason, suspended_at: r.suspended_at,

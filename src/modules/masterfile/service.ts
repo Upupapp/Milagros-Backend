@@ -9,7 +9,7 @@ import { documentTypeFor, isNotResidentUploaded } from './doc-types.ts';
 const REUSABLE = ['requirement', 'id_scan'];
 
 /** The mobile MasterFileDocument JSON (attachment in the mobile Attachment shape). */
-export function toMobileMasterFile(d: MasterFileRow, f: FileRow | null) {
+function toMobileMasterFile(d: MasterFileRow, f: FileRow | null) {
   return {
     id: d.id, documentType: d.document_type, label: d.label, uploadedAt: d.uploaded_at, origin: d.origin, serviceName: d.service_name,
     attachment: {
@@ -20,7 +20,7 @@ export function toMobileMasterFile(d: MasterFileRow, f: FileRow | null) {
 }
 
 /** saveOrUpdate: one entry per (account, document type); a newer copy replaces the entry in place (mobile MasterFileService). */
-export async function saveOrUpdate(
+async function saveOrUpdate(
   tx: RepositoryFactory,
   o: { account_id: string; user_id: string; label: string; document_type?: string; file: FileRow; origin: string; service_name: string | null; at: string },
 ): Promise<MasterFileRow> {
