@@ -1,0 +1,21 @@
+{
+ "residents": 5000,
+ "requests": 10000,
+ "notifications": 20000,
+ "delivery_log": 20000,
+ "audit_log": 20000,
+ "seed_ms": 9354,
+ "dashboard_ms": 183.6,
+ "work_queue_ms": 143,
+ "search_ms": 355.2,
+ "delivery_log_ms": 30.6,
+ "single_audit_write_ms": 3,
+ "broadcast_send_ms": 14670,
+ "broadcast_list_ms": 41,
+ "broadcast_recipients": 5003,
+ "broadcast_largest_unit_of_work": 5003,
+ "broadcast_units_of_work": 1,
+ "duplicate_scan_accounts": 3000,
+ "duplicate_scan_ms": 9537,
+ "duplicate_pairs_flagged": 60
+}

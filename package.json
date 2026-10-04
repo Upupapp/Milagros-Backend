@@ -21,7 +21,8 @@
     "check": "npm run typecheck && npm run lint && npm test && npm run lint:openapi",
     "prepare": "node scripts/install-hooks.mjs",
     "postman:export": "tsx scripts/export-postman.ts",
-    "openapi:freeze": "npm run openapi:export && node -e \"require('fs').copyFileSync('build/openapi.json','docs/openapi-v1.json')\""
+    "openapi:freeze": "npm run openapi:export && node -e \"require('fs').copyFileSync('build/openapi.json','docs/openapi-v1.json')\"",
+    "bench": "tsx bench/hot-paths.ts"
   },
   "dependencies": {
     "@fastify/cors": "^11.3.0",
