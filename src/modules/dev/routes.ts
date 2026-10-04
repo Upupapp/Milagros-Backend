@@ -208,7 +208,7 @@ export const devRoutes: FastifyPluginAsyncZod = async (app) => {
 
   const Sent = z.object({
     id: z.string(), at: z.string(), notification_id: z.string().nullable(), user_id: z.string().nullable(), device_id: z.string().nullable(),
-    transport: z.enum(['push', 'sms', 'email']), to: z.string().nullable(), status: z.enum(['sent', 'failed', 'no_device']), error: z.string().nullable(),
+    transport: z.enum(['push', 'sms', 'email']), to: z.string().nullable(), status: z.enum(['sent', 'failed', 'no_device', 'muted', 'paused']), error: z.string().nullable(),
     provider: z.string(), payload: z.unknown().meta({ description: 'The FCM v1 `message` a real push would have carried' }),
   });
 

@@ -11,7 +11,7 @@ export interface PushMessage {
     notification: { title: string; body: string };
     data: Record<string, string>;
     android: { priority: 'high' | 'normal'; notification: { channel_id: string } };
-    apns: { payload: { aps: { sound: string; 'thread-id': string } } };
+    apns: { payload: { aps: { sound?: string; 'thread-id': string } } };
   };
 }
 export interface TextMessage {

@@ -262,6 +262,8 @@ export interface NotificationRow extends Row {
   data: Record<string, string>;
   event_id: string | null;
   read_at: string | null;
+  /** Optional explicit dedupe key (unique per user), for job-made notices such as event reminders and broadcasts. */
+  dedupe_key?: string | null;
 }
 
 export interface DeliveryLogRow extends Row {
@@ -271,7 +273,8 @@ export interface DeliveryLogRow extends Row {
   transport: 'push' | 'sms' | 'email';
   /** Where it would have gone (push token, mobile, email). */
   to: string | null;
-  status: 'sent' | 'failed' | 'no_device';
+  /** muted: the resident turned the channel off; paused: the staff template is paused. Neither is pushed. */
+  status: 'sent' | 'failed' | 'no_device' | 'muted' | 'paused';
   error: string | null;
   /** Exactly what a real provider call would carry (FCM v1 message for push). */
   payload: unknown;
@@ -281,7 +284,7 @@ export interface DeliveryLogRow extends Row {
 export const EventCollections = {
   outboxEvents: defineCollection<OutboxEventRow>('outbox_events'),
   jobs: defineCollection<JobRow>('jobs', [['key']]),
-  notifications: defineCollection<NotificationRow>('notifications', [['event_id', 'user_id', 'kind']]),
+  notifications: defineCollection<NotificationRow>('notifications', [['event_id', 'user_id', 'kind'], ['user_id', 'dedupe_key']]),
   deliveryLog: defineCollection<DeliveryLogRow>('delivery_log'),
 } as const;
 
@@ -759,6 +762,23 @@ export const DirectoryCollections = {
   barangayHalls: defineCollection<BarangayHallRow>('barangay_halls', [['barangay']]),
 } as const;
 
+export type PrefChannel = 'requests' | 'balita' | 'events' | 'general_advisories' | 'emergency_advisories' | 'account';
+export interface NotificationPreferenceRow extends Row {
+  user_id: string;
+  channels: Record<PrefChannel, boolean>;
+  quiet_hours: { enabled: boolean; start: string; end: string };
+}
+export interface NotificationTemplateRow extends Row { key: string; name: string; when: string; title: string; body: string; status: 'Active' | 'Paused'; edited_by: string | null }
+export interface BroadcastRow extends Row {
+  title: string; body: string; category: 'advisories' | 'events' | 'balita'; level: 'info' | 'warning'; audience_barangays: string[];
+  status: 'Scheduled' | 'Sent' | 'Cancelled'; scheduled_at: string; sent_at: string | null; recipients: number; created_by: string; created_by_user_id: string;
+}
+export const NotificationCollections = {
+  notificationPreferences: defineCollection<NotificationPreferenceRow>('notification_preferences', [['user_id']]),
+  notificationTemplates: defineCollection<NotificationTemplateRow>('notification_templates', [['key']]),
+  broadcasts: defineCollection<BroadcastRow>('broadcasts'),
+} as const;
+
 export const TulongCollections = {
   programWindows: defineCollection<ProgramWindowRow>('program_windows', [['service_key']]),
   tulongPayouts: defineCollection<TulongPayoutRow>('tulong_payouts', [['request_id']]),
@@ -978,6 +998,7 @@ export const C = {
   ...ContentCollections,
   ...AppContentCollections,
   ...DirectoryCollections,
+  ...NotificationCollections,
   ...VerificationCollections,
   ...CatalogCollections,
   ...RequestCollections,

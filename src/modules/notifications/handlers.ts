@@ -8,6 +8,7 @@ import { rememberRequestFiles } from '../masterfile/service.ts';
 import { expireStale } from '../payments/service.ts';
 import { autoCloseWindows } from '../tulong/service.ts';
 import { notifyAdvisory } from '../sakuna/service.ts';
+import { fanOut, remindEvents, sendBroadcast } from './service.ts';
 
 /** Domain event → notification wiring, plus recurring jobs. Later sprints add their handlers here. */
 export function registerDomainHandlers(deps: Deps, config: Config): void {
@@ -202,10 +203,32 @@ export function registerDomainHandlers(deps: Deps, config: Config): void {
   events.on('advisory.published', 'notify-advisory-audience', async (e) => {
     const advisoryId = e.entity_id;
     if (!advisoryId) return;
-    const level = e.payload['level'] === 'danger' || e.payload['level'] === 'warning' ? 'warning' : 'info';
+    // Danger advisories are Emergency: always delivered, never held by quiet hours (S25).
+    const level = e.payload['level'] === 'danger' ? 'urgent' : e.payload['level'] === 'warning' ? 'warning' : 'info';
     await notifyAdvisory(store, (tx, userId) => notifier.notify(tx, {
       user_id: userId, category: 'advisories', kind: 'advisory.published', level, event_id: e.id, title: String(e.payload['title']),
       body: 'A new advisory from the LGU. Open it for details.', deep_link: `milagros://advisories/${advisoryId}`, data: { advisory_id: advisoryId },
     }), advisoryId);
   });
+
+  // ---- Notifications (Sprint 25): broadcasts, opt-in Balita/Events, event reminders
+  jobs.register('broadcast.send', async (p) => {
+    await sendBroadcast(deps, String(p['broadcast_id']));
+  });
+  events.on('post.published', 'notify-balita-optin', async (e) => {
+    await fanOut(deps, {
+      category: 'balita', kind: 'post.published', title: 'New in Balita', body: String(e.payload['title']), deep_link: `milagros://balita/${e.entity_id}`,
+      barangay: typeof e.payload['barangay'] === 'string' ? e.payload['barangay'] : null, event_id: e.id, data: { post_id: String(e.entity_id) },
+    });
+  });
+  events.on('event.published', 'notify-events-optin', async (e) => {
+    await fanOut(deps, {
+      category: 'events', kind: 'event.published', title: 'New event', body: String(e.payload['title']), deep_link: `milagros://events/${e.entity_id}`,
+      barangay: typeof e.payload['barangay'] === 'string' ? e.payload['barangay'] : null, event_id: e.id, data: { event_id: String(e.entity_id) },
+    });
+  });
+  jobs.register('events.remind', async () => {
+    await remindEvents(deps);
+  });
+  jobs.every('events.remind', 3600_000);
 }

@@ -1,4 +1,4 @@
-import { C, type NotificationCategory, type NotificationLevel, type NotificationRow } from '../../data/collections.ts';
+import { C, type NotificationCategory, type NotificationLevel, type NotificationPreferenceRow, type NotificationRow, type PrefChannel } from '../../data/collections.ts';
 import type { Clock } from '../../ports/clock.ts';
 import type { JobQueue } from '../../ports/jobs.ts';
 import type { NotificationChannel, PushMessage } from '../../ports/notify.ts';
@@ -14,28 +14,68 @@ export interface NewNotification {
   deep_link?: string | null;
   data?: Record<string, string>;
   event_id?: string | null;
+  /** Explicit dedupe key (unique per user), for notices not tied to one outbox event (reminders, broadcasts). */
+  dedupe_key?: string | null;
+  /** The resident asked for this one (e.g. marked an event Interested), so an off opt-in channel does not drop or mute it. */
+  requested?: boolean;
 }
 
 const HIGH: NotificationCategory[] = ['requests', 'advisories', 'account'];
 
+/** Mobile notification preferences. Balita and Events are opt-in; Emergency advisories are always on. */
+export const DEFAULT_CHANNELS: Record<PrefChannel, boolean> = { requests: true, balita: false, events: false, general_advisories: true, emergency_advisories: true, account: true };
+export const DEFAULT_QUIET = { enabled: false, start: '22:00', end: '06:00' };
+/** Opt-in channels: when off, nothing is written to the inbox either (they are fan-outs, not records). */
+const OPT_IN: PrefChannel[] = ['balita', 'events'];
+
+export function prefChannel(category: NotificationCategory, level: NotificationLevel): PrefChannel {
+  if (category === 'advisories') return level === 'urgent' ? 'emergency_advisories' : 'general_advisories';
+  return category;
+}
+
+/** Minutes since Manila midnight. */
+const manilaMinutes = (d: Date) => { const m = new Date(d.getTime() + 8 * 3600_000); return m.getUTCHours() * 60 + m.getUTCMinutes(); };
+const toMin = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
+/** When quiet hours are on and `now` falls inside them, the instant they end; otherwise null. */
+export function quietUntil(q: NotificationPreferenceRow['quiet_hours'], now: Date): Date | null {
+  if (!q.enabled) return null;
+  const n = manilaMinutes(now);
+  const s = toMin(q.start);
+  const e = toMin(q.end);
+  const inside = s <= e ? n >= s && n < e : n >= s || n < e;
+  if (!inside) return null;
+  const wait = (e - n + 1440) % 1440;
+  return new Date(Math.floor(now.getTime() / 60_000) * 60_000 + wait * 60_000);
+}
+
+/** `{name}` placeholders: {title} and {body} are the built-in wording, other names come from `data`. */
+export function render(template: string, vars: Record<string, string>): string {
+  return template.replace(/\{([a-z_]+)\}/g, (_m, k: string) => vars[k] ?? '').replace(/\s+/g, ' ').trim();
+}
+
 /** The FCM HTTP v1 message a real push would send (the mock channel records exactly this). */
-export function fcmMessage(n: NotificationRow, token: string): PushMessage {
+/** `quiet`: inside the resident's quiet hours the push still arrives, without sound (the app's "sound only"). */
+export function fcmMessage(n: NotificationRow, token: string, quiet = false): PushMessage {
   return {
     transport: 'push',
     to: token,
     message: {
       token,
       notification: { title: n.title, body: n.body },
-      data: { notification_id: n.id, kind: n.kind, level: n.level, category: n.category, ...(n.deep_link ? { deep_link: n.deep_link } : {}), ...n.data },
-      android: { priority: HIGH.includes(n.category) ? 'high' : 'normal', notification: { channel_id: n.category } },
-      apns: { payload: { aps: { sound: 'default', 'thread-id': n.category } } },
+      data: { notification_id: n.id, kind: n.kind, level: n.level, category: n.category, ...(n.deep_link ? { deep_link: n.deep_link } : {}), ...n.data, ...(quiet ? { quiet: 'true' } : {}) },
+      android: { priority: HIGH.includes(n.category) || n.level === 'urgent' ? 'high' : 'normal', notification: { channel_id: n.level === 'urgent' ? 'emergency' : n.category, ...(quiet ? { default_sound: false, notification_priority: 'PRIORITY_LOW' } : {}) } },
+      apns: { payload: { aps: { ...(quiet ? {} : { sound: 'default' }), 'thread-id': n.category, ...(n.level === 'urgent' ? { 'interruption-level': 'time-sensitive' } : {}) } } },
     },
   };
 }
 
 /**
- * Writes the in-app notification and queues its push in the caller's unit of work. Idempotent per
- * (event, user, kind), so a retried event handler never notifies twice.
+ * Writes the in-app notification and queues its push in the caller's unit of work.
+ * - Idempotent per (event, user, kind) and per (user, dedupe_key), so a retried handler or job never notifies twice.
+ * - Preferences (S25): an opt-in channel that is off writes nothing; another channel that is off keeps the inbox
+ *   item but does not push ("muted"). Emergency (`urgent`) always goes through.
+ * - Templates (S25): an Active template for the kind rewrites title/body; a Paused one stops the push.
+ * - Quiet hours (S25): the push goes out silently (no sound) while they last; urgent always rings.
  */
 export class Notifier {
   constructor(
@@ -44,34 +84,62 @@ export class Notifier {
     private readonly channel: NotificationChannel,
     private readonly clock: Clock,
   ) {
-    jobs.register('notify.push', (p) => this.push(String(p['notification_id'])));
+    jobs.register('notify.push', (p) => this.push(String(p['notification_id']), typeof p['suppress'] === 'string' ? (p['suppress'] as 'muted' | 'paused') : null, p['quiet'] === true));
   }
 
-  async notify(tx: RepositoryFactory, input: NewNotification): Promise<NotificationRow> {
+  async notify(tx: RepositoryFactory, input: NewNotification): Promise<NotificationRow | null> {
     const repo = tx.repo(C.notifications);
     if (input.event_id) {
       const existing = await repo.findOne({ event_id: input.event_id, user_id: input.user_id, kind: input.kind });
       if (existing) return existing;
     }
+    if (input.dedupe_key) {
+      const existing = await repo.findOne({ user_id: input.user_id, dedupe_key: input.dedupe_key });
+      if (existing) return existing;
+    }
+    const pref = await tx.repo(C.notificationPreferences).findOne({ user_id: input.user_id });
+    const channels = { ...DEFAULT_CHANNELS, ...(pref?.channels ?? {}), emergency_advisories: true };
+    const ch = prefChannel(input.category, input.level);
+    const urgent = input.level === 'urgent';
+    const asked = input.requested === true && OPT_IN.includes(ch);
+    if (!urgent && !asked && !channels[ch] && OPT_IN.includes(ch)) return null;
+    let title = input.title;
+    let body = input.body;
+    let suppress: 'muted' | 'paused' | null = !urgent && !asked && !channels[ch] ? 'muted' : null;
+    const tpl = await tx.repo(C.notificationTemplates).findOne({ key: input.kind });
+    if (tpl) {
+      const vars = { ...(input.data ?? {}), title: input.title, body: input.body };
+      title = render(tpl.title, vars) || input.title;
+      body = render(tpl.body, vars) || input.body;
+      if (tpl.status === 'Paused' && !urgent) suppress ??= 'paused';
+    }
     let row: NotificationRow;
     try {
       row = await repo.insert({
-        user_id: input.user_id, category: input.category, kind: input.kind, level: input.level, title: input.title, body: input.body,
-        deep_link: input.deep_link ?? null, data: input.data ?? {}, event_id: input.event_id ?? null, read_at: null,
+        user_id: input.user_id, category: input.category, kind: input.kind, level: input.level, title, body,
+        deep_link: input.deep_link ?? null, data: input.data ?? {}, event_id: input.event_id ?? null, read_at: null, dedupe_key: input.dedupe_key ?? null,
       });
     } catch (err) {
-      if (err instanceof UniqueViolationError && input.event_id) return (await repo.findOne({ event_id: input.event_id, user_id: input.user_id, kind: input.kind }))!;
+      if (err instanceof UniqueViolationError) {
+        const again = input.event_id ? await repo.findOne({ event_id: input.event_id, user_id: input.user_id, kind: input.kind }) : input.dedupe_key ? await repo.findOne({ user_id: input.user_id, dedupe_key: input.dedupe_key }) : null;
+        if (again) return again;
+      }
       throw err;
     }
-    await this.jobs.enqueue('notify.push', { notification_id: row.id }, { key: `push:${row.id}`, tx });
+    const quiet = !urgent && !suppress && pref ? quietUntil(pref.quiet_hours, this.clock.now()) !== null : false;
+    await this.jobs.enqueue('notify.push', { notification_id: row.id, ...(suppress ? { suppress } : {}), ...(quiet ? { quiet: true } : {}) }, { key: `push:${row.id}`, tx });
     return row;
   }
 
   /** Sends to every device of the user that has not had it yet (a retry never double-sends). */
-  private async push(notificationId: string): Promise<void> {
+  private async push(notificationId: string, suppress: 'muted' | 'paused' | null, quiet = false): Promise<void> {
     const n = await this.store.repo(C.notifications).get(notificationId);
     if (!n) return;
     const log = this.store.repo(C.deliveryLog);
+    if (suppress) {
+      await log.insert({ notification_id: n.id, user_id: n.user_id, device_id: null, transport: 'push', to: null, status: suppress, error: null, payload: null, provider: this.channel.kind });
+      return;
+    }
     const devices = await this.store.repo(C.devices).all({ user_id: n.user_id });
     if (devices.length === 0) {
       await log.insert({ notification_id: n.id, user_id: n.user_id, device_id: null, transport: 'push', to: null, status: 'no_device', error: null, payload: null, provider: this.channel.kind });
@@ -81,7 +149,7 @@ export class Notifier {
     let failure: Error | null = null;
     for (const d of devices) {
       if (done.has(d.id)) continue;
-      const msg = fcmMessage(n, d.push_token);
+      const msg = fcmMessage(n, d.push_token, quiet);
       try {
         await this.channel.send(msg);
         await log.insert({ notification_id: n.id, user_id: n.user_id, device_id: d.id, transport: 'push', to: d.push_token, status: 'sent', error: null, payload: msg.message, provider: this.channel.kind });
@@ -90,7 +158,6 @@ export class Notifier {
         await log.insert({ notification_id: n.id, user_id: n.user_id, device_id: d.id, transport: 'push', to: d.push_token, status: 'failed', error: failure.message, payload: msg.message, provider: this.channel.kind });
       }
     }
-    void this.clock;
     if (failure) throw failure;
   }
 }

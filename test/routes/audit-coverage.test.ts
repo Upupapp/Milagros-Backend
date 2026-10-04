@@ -80,6 +80,11 @@ const dirOffice = ({ app }: Ctx) => app.deps.store.run(async (tx) => { dirN += 1
 const dirOfficial = ({ app }: Ctx) => app.deps.store.run(async (tx) => (await tx.repo(C.officials).insert({ name: 'Audit official', position: 'SB', kind: 'sb_member', photo_file_id: null, term: null, source: 'Audit source', shown: true, sort: 99 })).id);
 const WEEK = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].map((day, i) => ({ day, open: i < 4 ? '07:00' : null, close: i < 4 ? '18:00' : null }));
 
+const scheduledBroadcast = async ({ app, sa }: Ctx) => {
+  const r = await app.inject({ method: 'POST', url: '/api/v1/staff/broadcasts', headers: sa, payload: { title: 'Audit broadcast', body: 'Audit broadcast body', audience_barangays: ['Tawad'], scheduled_at: new Date(app.deps.clock.now().getTime() + 86_400_000).toISOString() } });
+  return r.json().id as string;
+};
+
 const CASES: Record<string, Case> = {
   'POST /staff/users': async () => ({ method: 'POST', url: '/staff/users', payload: { name: 'Audit admin', email: 'audit@milagros-admin.test' } }),
   'PATCH /staff/users/{id}': async () => ({ method: 'PATCH', url: '/staff/users/tawad1', payload: { role_title: 'Secretary' } }),
@@ -240,6 +245,9 @@ const CASES: Record<string, Case> = {
   'PATCH /staff/directory/halls/{id}': async () => ({ method: 'PATCH', url: '/staff/directory/halls/Bacolod', payload: { captain: 'Audit captain' } }),
   'PUT /staff/settings/branding': async () => ({ method: 'PUT', url: '/staff/settings/branding', payload: { brand_line: 'Audit brand line' } }),
   'PUT /staff/settings/retention/{record}': async () => ({ method: 'PUT', url: '/staff/settings/retention/incident_reports', payload: { keep_days: 1825, action: 'archive', basis: 'Audit coverage basis' } }),
+  'PATCH /staff/notification-templates/{key}': async () => ({ method: 'PATCH', url: '/staff/notification-templates/request.released', payload: { body: '{body} Thank you.' } }),
+  'POST /staff/broadcasts': async () => ({ method: 'POST', url: '/staff/broadcasts', payload: { title: 'Audit broadcast', body: 'Audit broadcast body', audience_barangays: ['Bacolod'] } }),
+  'POST /staff/broadcasts/{id}/cancel': async (c) => ({ method: 'POST', url: `/staff/broadcasts/${await scheduledBroadcast(c)}/cancel` }),
 };
 export { CASES as AUDIT_CASES };
 

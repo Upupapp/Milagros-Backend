@@ -130,7 +130,7 @@ describe('transactional outbox', () => {
     await store.repo(C.devices).insert({ user_id: 'u1', push_token: 'a', platform: 'android', app_version: null, last_seen_at: 'x' });
     await store.repo(C.devices).insert({ user_id: 'u1', push_token: 'b', platform: 'android', app_version: null, last_seen_at: 'x' });
     channel.failNext(1);
-    await store.run((tx) => notifier.notify(tx, { user_id: 'u1', category: 'balita', kind: 'k', level: 'info', title: 't', body: 'b' }));
+    await store.run((tx) => notifier.notify(tx, { user_id: 'u1', category: 'account', kind: 'k', level: 'info', title: 't', body: 'b' }));
     await bg.drain();
     assert.equal(channel.sent.length, 1);
     clock.advance(1000);
@@ -151,7 +151,7 @@ describe('transactional outbox', () => {
       message: {
         token: 'fcm-token-1',
         notification: { title: 'Approved', body: 'Your Cedula is approved' },
-        data: { notification_id: n.id, kind: 'request.approved', level: 'success', category: 'requests', deep_link: 'milagros://requests/1', request_id: 'r1' },
+        data: { notification_id: n!.id, kind: 'request.approved', level: 'success', category: 'requests', deep_link: 'milagros://requests/1', request_id: 'r1' },
         android: { priority: 'high', notification: { channel_id: 'requests' } },
         apns: { payload: { aps: { sound: 'default', 'thread-id': 'requests' } } },
       },
