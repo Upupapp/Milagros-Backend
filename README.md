@@ -3,8 +3,8 @@
 Node.js backend for the **Milagros, Masbate** citizen app ([`Upupapp/Milagros-Mobile`](https://github.com/Upupapp/Milagros-Mobile))
 and its admin portal ([`Upupapp/Milagros-Admin-Portal`](https://github.com/Upupapp/Milagros-Admin-Portal)).
 
-**Status: planning only.** This repo holds the roadmap and no code yet. The full plan (codebase review, architecture,
-entities, API surface, sprints, open questions) is in [`docs/backend-sprint-plan.md`](docs/backend-sprint-plan.md).
+**Status: core sprints in progress (local only).** The full plan (codebase review, architecture, entities, API surface,
+sprints, open questions) is in [`docs/backend-sprint-plan.md`](docs/backend-sprint-plan.md). Repo rules: [`AGENTS.md`](AGENTS.md).
 
 ## Ground rules
 
@@ -71,12 +71,24 @@ Nothing here starts until Paul approves each item. Each one is a new adapter or 
 | L6 | **Real payments** | PayMongo / Maya Business / Xendit adapter, live webhooks, reconciliation import | LGU merchant account + Treasurer rules |
 | L7 | **Production launch** | Separate prod env and keys, security review, load test, remove demo controls from both clients, go-live runbook | Paul's go-live approval + LGU approvals (seal, QR, DPO, retention) |
 
-## Planned local run (from Sprint 1)
+## Local run
+
+Node 20.19+ (24 recommended, see `.nvmrc`). No network access is needed at runtime.
 
 ```sh
-npm install
-cp .env.example .env.local
-npm run seed
-npm run dev        # http://localhost:3000 · /docs · /openapi.json
-npm run check      # typecheck + tests + OpenAPI lint
+npm install                 # also installs the pre-push hook (.githooks/pre-push → npm run check)
+cp .env.example .env.local  # optional; defaults are the local adapters
+npm run dev                 # http://localhost:3000/api/v1 · /docs (Swagger UI) · /openapi.json
+npm run dev:lan             # same, bound to 0.0.0.0 so a phone on the same Wi-Fi can reach it; prints the LAN URL
+npm run check               # typecheck + ESLint + node:test (fastify.inject) + Redocly OpenAPI lint
 ```
+
+| Script | What it does |
+|---|---|
+| `dev` / `dev:lan` | `tsx watch src/server.ts` (`--lan` binds 0.0.0.0) |
+| `start` | run once without watch |
+| `typecheck` | `tsc --noEmit` |
+| `lint` | ESLint (typescript-eslint) |
+| `test [filter]` | node's built-in test runner over `test/**/*.test.ts` |
+| `lint:openapi` | exports `build/openapi.json` from the route schemas and runs `redocly lint` |
+| `check` | all of the above; the pre-push gate |

@@ -1,0 +1,4 @@
+#!/bin/sh
+# Local quality gate (there is no CI / GitHub Actions). Blocks a push unless `npm run check` is green.
+echo "pre-push: npm run check"
+npm run check || { echo "pre-push: check failed, push blocked"; exit 1; }

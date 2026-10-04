@@ -1,0 +1,9 @@
+extends:
+  - recommended
+rules:
+  # Local dev server only; there is no hosted environment yet.
+  no-server-example.com: off
+  no-empty-servers: error
+  # Enforced by test/routes/openapi.test.ts instead (health probes have no 4xx by design).
+  operation-4xx-response: off
+  security-defined: off

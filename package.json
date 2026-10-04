@@ -1,0 +1,40 @@
+{
+  "name": "milagros-backend",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local-first Node.js backend for the Milagros, Masbate citizen app and admin portal",
+  "type": "module",
+  "engines": {
+    "node": ">=20.19"
+  },
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "dev:lan": "tsx watch src/server.ts --lan",
+    "start": "tsx src/server.ts",
+    "typecheck": "tsc --noEmit -p .",
+    "lint": "eslint .",
+    "test": "node scripts/run-tests.mjs",
+    "openapi:export": "tsx scripts/export-openapi.ts",
+    "lint:openapi": "npm run openapi:export && redocly lint build/openapi.json --format=stylish",
+    "check": "npm run typecheck && npm run lint && npm test && npm run lint:openapi",
+    "prepare": "node scripts/install-hooks.mjs"
+  },
+  "dependencies": {
+    "@fastify/cors": "^11.3.0",
+    "@fastify/swagger": "^9.9.1",
+    "@fastify/swagger-ui": "^6.1.1",
+    "fastify": "^5.12.5",
+    "fastify-type-provider-zod": "^7.0.0",
+    "zod": "^4.6.5"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@redocly/cli": "^2.57.0",
+    "@types/node": "^20.19.43",
+    "eslint": "^10.12.0",
+    "pino-pretty": "^13.1.3",
+    "tsx": "^4.23.15",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.71.0"
+  }
+}
