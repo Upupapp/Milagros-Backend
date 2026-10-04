@@ -209,4 +209,19 @@ describe('v1.1.6', () => {
       } finally { await app2.close(); }
     });
   });
+  describe('5. progress on the broadcast create reply', () => {
+    it('create (now or scheduled) and cancel replies carry progress in the GET /staff/broadcasts/:id shape', async () => {
+      const keys = ['status', 'total', 'sent', 'skipped', 'failed', 'pending', 'chunks_total', 'chunks_done', 'chunks_failed', 'percent'];
+      const now = await call('POST', '/staff/broadcasts', sa, { title: 'Now', body: 'Synthetic send-now test.', audience_barangays: ['Tawad'] });
+      assert.equal(now.statusCode, 201, now.body);
+      assert.deepEqual(Object.keys(now.json().progress), keys);
+      assert.equal(now.json().progress.status, 'queued');
+      const detail = (await call('GET', `/staff/broadcasts/${now.json().id}`, sa)).json();
+      assert.deepEqual(Object.keys(detail.progress), keys);
+      const later = (await call('POST', '/staff/broadcasts', sa, { title: 'Later', body: 'Synthetic scheduled test.', audience_barangays: ['Tawad'], scheduled_at: new Date(Date.now() + 3600_000).toISOString() })).json();
+      assert.deepEqual(later.progress, (await call('GET', `/staff/broadcasts/${later.id}`, sa)).json().progress);
+      const cancelled = (await call('POST', `/staff/broadcasts/${later.id}/cancel`, sa)).json();
+      assert.equal(cancelled.progress.status, 'cancelled');
+    });
+  });
 });

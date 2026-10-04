@@ -67,7 +67,7 @@ export const notificationRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post('/staff/broadcasts', {
     schema: {
       tags, operationId: 'createBroadcast', summary: 'Send or schedule a broadcast (Send; audience within my scope)', security: bearer,
-      description: 'Empty `audience_barangays` = whole LGU (LGU-wide staff only). Emergency alerts go through Sakuna advisories, not broadcasts.',
+      description: 'Empty `audience_barangays` = whole LGU (LGU-wide staff only). Emergency alerts go through Sakuna advisories, not broadcasts. The reply carries `progress` in the same shape as `GET /staff/broadcasts/:id` (`queued` until the send job splits the audience; since 1.1.5), so the portal can start polling from it.',
       body: z.object({ title: z.string().trim().min(3).max(120), body: z.string().trim().min(3).max(1000), category: z.enum(['advisories', 'events', 'balita']).optional(), level: z.enum(['info', 'warning']).optional(), audience_barangays: z.array(z.string().min(1)).max(27).optional(), scheduled_at: z.iso.datetime().optional() }),
       response: { 201: Broadcast, ...errorResponses(400, 401, 403) },
     },
