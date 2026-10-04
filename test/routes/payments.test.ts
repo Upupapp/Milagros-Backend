@@ -54,7 +54,7 @@ describe('payments (Sprint 17)', () => {
     assert.equal(intent.statusCode, 201, intent.body);
     const p = intent.json().payment;
     assert.deepEqual([p.status, p.amount_centavos, p.amount, p.method], ['pending', 5000, '₱50.00', 'GCash']);
-    assert.match(p.checkout_url, /\/dev\/payments\/checkout\/mock_/);
+    assert.match(p.checkout_url, /\/dev\/payment-checkouts\/mock_/);
     // Resuming returns the same checkout.
     const again = await call('POST', `/citizen/payments/${req.id}/intent`, perlita, { method: 'GCash' });
     assert.deepEqual([again.statusCode, again.json().payment.id, again.json().replay], [200, p.id, true]);

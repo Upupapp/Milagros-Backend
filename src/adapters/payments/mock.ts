@@ -22,7 +22,7 @@ export class MockPaymentProvider implements PaymentProvider {
   async createCheckout(input: { payment_ref: string; amount_centavos: number; method: OnlineMethod; description: string; expires_at: string }): Promise<Checkout> {
     const provider_ref = `mock_${randomUUID()}`;
     this.checkouts.set(provider_ref, { amount_centavos: input.amount_centavos, method: input.method });
-    return { provider_ref, checkout_url: `${this.baseUrl}/dev/payments/checkout/${provider_ref}`, expires_at: input.expires_at };
+    return { provider_ref, checkout_url: `${this.baseUrl}/dev/payment-checkouts/${provider_ref}`, expires_at: input.expires_at };
   }
 
   sign(body: string, t: number): string {

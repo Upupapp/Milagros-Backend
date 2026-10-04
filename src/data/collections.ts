@@ -484,6 +484,48 @@ export interface ReconciliationRow extends Row {
   discrepancies: { provider_ref: string | null; payment_ref: string | null; kind: 'missing_at_provider' | 'missing_here' | 'amount_mismatch'; ours: number | null; theirs: number | null }[];
 }
 
+// ---- Tulong windows and payouts (Sprint 18)
+
+export interface ProgramWindowRow extends Row {
+  service_key: string;
+  /** Overrides the published definition's window/eligibility without a new version (forms stay pinned); null = as published. */
+  window_override: { mode: 'always' | 'dates'; from: string; to: string; slots: number | null } | null;
+  eligibility_override: { minAge: number | null; maxAge: number | null; barangays: string[]; oncePer: 'none' | 'year' | 'ever' } | null;
+  /** Closed by staff (until reopened). */
+  closed: boolean;
+  closed_reason: string | null;
+  /** When the window filled up or passed its closing date (the auto-close job / the last slot). */
+  auto_closed_at: string | null;
+  /** Bumped by every slot claim: the optimistic-concurrency guard that makes the last slot go to exactly one filing. */
+  claims: number;
+  updated_by: string | null;
+}
+
+export interface TulongPayoutRow extends Row {
+  request_id: string;
+  request_ref: string;
+  service_key: string;
+  item: string;
+  barangay: string;
+  barangay_id: string;
+  account_id: string;
+  user_id: string;
+  form: 'Cash' | 'Goods' | 'Service';
+  /** Cash in integer centavos; null for goods/services or when the program sets no amount. */
+  amount_centavos: number | null;
+  description: string | null;
+  released_to: string;
+  method: 'claim_code' | 'id_checked' | null;
+  by: string;
+  by_user_id: string;
+  paid_at: string;
+}
+
+export const TulongCollections = {
+  programWindows: defineCollection<ProgramWindowRow>('program_windows', [['service_key']]),
+  tulongPayouts: defineCollection<TulongPayoutRow>('tulong_payouts', [['request_id']]),
+} as const;
+
 export const PaymentCollections = {
   payments: defineCollection<PaymentRow>('payments', [['ref'], ['provider_ref']]),
   paymentWebhookEvents: defineCollection<PaymentWebhookEventRow>('payment_webhook_events', [['provider', 'event_id']]),
@@ -692,6 +734,7 @@ export const C = {
   ...EventCollections,
   ...ResidentCollections,
   ...PaymentCollections,
+  ...TulongCollections,
   ...VerificationCollections,
   ...CatalogCollections,
   ...RequestCollections,

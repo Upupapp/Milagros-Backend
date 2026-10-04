@@ -114,7 +114,7 @@ export const paymentWebhookRoutes: FastifyPluginAsyncZod = async (app) => {
 
 /** Dev only: the mock gateway's checkout page and a button-press equivalent that sends a signed webhook. */
 export const paymentDevRoutes: FastifyPluginAsyncZod = async (app) => {
-  app.get('/dev/payments/checkout/:providerRef', {
+  app.get('/dev/payment-checkouts/:providerRef', {
     schema: {
       tags: ['dev'], operationId: 'devMockCheckout', summary: 'Mock gateway checkout page (dev)', params: z.object({ providerRef: z.string().min(1) }),
       response: { 200: z.object({ provider_ref: z.string(), payment_ref: z.string(), amount: z.string(), status: z.string(), simulate: z.string() }), ...errorResponses(404) },

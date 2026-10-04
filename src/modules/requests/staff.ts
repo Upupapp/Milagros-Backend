@@ -165,7 +165,7 @@ export async function staffRequestDetail(req: FastifyRequest, id: string) {
   return staffDetailDto(store, ctx, r, clock.now());
 }
 
-export interface TransitionInput { to: string; remarks?: string | undefined; reason?: string | undefined; guidance?: string | undefined; requirement?: string | undefined; released_to?: string | undefined; claim_code?: string | undefined; id_checked?: boolean | undefined; grounds?: string | undefined; version?: number | undefined }
+export interface TransitionInput { to: string; payout?: { form?: 'Cash' | 'Goods' | 'Service' | undefined; amount_centavos?: number | null | undefined; description?: string | undefined } | undefined; remarks?: string | undefined; reason?: string | undefined; guidance?: string | undefined; requirement?: string | undefined; released_to?: string | undefined; claim_code?: string | undefined; id_checked?: boolean | undefined; grounds?: string | undefined; version?: number | undefined }
 
 /** Extra handling for a target status, owned by later modules (release, Sprint 15). Returns the patch and remarks. */
 export type TransitionHook = (tx: RepositoryFactory, r: RequestRow, body: TransitionInput, at: string, ctx: StaffContext, req: FastifyRequest) => Promise<{ patch: Partial<RequestRow>; remarks?: string } | null>;
@@ -177,8 +177,18 @@ const STATUS_EVENT = 'request.status_changed';
 /** Moves a request one step along the portal workflow (nextSteps). Illegal → 409, missing action → 403, blocked → 409. */
 export async function transitionRequest(req: FastifyRequest, id: string, body: TransitionInput) {
   const ctx = await requireStaff(req);
-  const { store, clock, events } = req.server.deps;
-  return store.run(async (tx) => {
+  return req.server.deps.store.run(async (tx) => (await transitionIn(tx, req, ctx, id, body)).dto);
+}
+
+/** Hooks that run after a transition is written, inside the same unit of work (Sprint 18: Tulong payouts). Return extra audit fields. */
+export type AfterTransitionHook = (tx: RepositoryFactory, before: RequestRow, after: RequestRow, body: TransitionInput, ctx: StaffContext, req: FastifyRequest) => Promise<Record<string, unknown> | null>;
+const afterHooks: AfterTransitionHook[] = [];
+export function addAfterTransitionHook(h: AfterTransitionHook) { afterHooks.push(h); }
+
+/** The transition inside the caller's unit of work (one audit row). */
+export async function transitionIn(tx: RepositoryFactory, req: FastifyRequest, ctx: StaffContext, id: string, body: TransitionInput) {
+  const { clock, events } = req.server.deps;
+  {
     const r = await requestForStaff(tx, ctx.person, id);
     if (body.version !== undefined && body.version !== r.version) throw new AppError(409, 'STALE', 'Someone else changed this request; reload it', { version: r.version });
     const def = await definitionAt(tx, r.service_key, r.service_version);
@@ -235,10 +245,12 @@ export async function transitionRequest(req: FastifyRequest, id: string, body: T
     const release = updated.status === 'Released' && updated.release
       ? { released_by: updated.release.released_by, released_to: updated.release.released_to, method: updated.release.method, id_checked: updated.release.method === 'id_checked' }
       : undefined;
-    await appendAudit(tx, req, { action: 'request.transition', entity: 'request', entity_id: r.id, before: { status: r.status }, after: { status: body.to, remarks: remarks || null, ...(release ? { release } : {}) } });
+    let extra: Record<string, unknown> = {};
+    for (const h of afterHooks) extra = { ...extra, ...((await h(tx, r, updated, body, ctx, req)) ?? {}) };
+    await appendAudit(tx, req, { action: 'request.transition', entity: 'request', entity_id: r.id, before: { status: r.status }, after: { status: body.to, remarks: remarks || null, ...(release ? { release } : {}), ...extra } });
     await events.emit(tx, { type: STATUS_EVENT, entity: 'request', entity_id: r.id, payload: statusPayload(updated, remarks) }, { actor_user_id: ctx.user.id, request_id: req.id });
-    return staffDetailDto(tx, ctx, updated, now);
-  });
+    return { row: updated, dto: await staffDetailDto(tx, ctx, updated, now) };
+  }
 }
 
 export function statusPayload(r: RequestRow, remarks: string) {

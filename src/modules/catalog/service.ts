@@ -1,17 +1,17 @@
 import { createHash } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
-import { C, type ServiceRow, type ServiceStatus } from '../../data/collections.ts';
+import { C, type ProgramWindowRow, type ServiceRow, type ServiceStatus } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
 import type { DataStore, RepositoryFactory } from '../../ports/repository.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { can, type Person } from '../access/engine.ts';
 import { subSlug } from '../access/portal/nav.ts';
 import { assertSub, requireStaff, type StaffContext } from '../access/service.ts';
-import { blankService, closedReason, publishIssues, toKey, type ServiceDefinition } from './portal/service-def.ts';
+import { blankService, publishIssues, toKey, type ServiceDefinition } from './portal/service-def.ts';
 import { schemaIssues } from './schema.ts';
 import { canonicalServiceKey, mobileServiceKey, normalizeDefinitionKeys } from './keys.ts';
 import { isOptionalRequirement, seedDefinitions } from './seed.ts';
-import { isOpenRequest } from '../requests/dto.ts';
+import { SLOT_FREE, applyOverride, windowReason, windowRowFor } from '../tulong/windows.ts';
 
 export type Kind = 'dokyu' | 'tulong';
 export const KIND_SUBS: Record<Kind, { queue: string; home: string }> = {
@@ -79,12 +79,14 @@ function assertTulongFree(def: ServiceDefinition) {
 /** The definition residents see, with the live status applied. Null when never published. */
 export async function liveDefinition(tx: RepositoryFactory, svc: ServiceRow): Promise<ServiceDefinition | null> {
   if (svc.published_version === null) return null;
-  return { ...(await definitionAt(tx, svc.key, svc.published_version)), status: svc.status, version: svc.published_version };
+  const def = { ...(await definitionAt(tx, svc.key, svc.published_version)), status: svc.status, version: svc.published_version };
+  // Sprint 18: staff edit a program's window and eligibility without a new version.
+  return applyOverride(def, await windowRowFor(tx, svc.key));
 }
 
 /** The mobile CatalogItem JSON (+ the definition's extra fields) for one published or paused service. */
-export function catalogItemDto(svc: ServiceRow, def: ServiceDefinition, now: Date, openRequests = 0, optional: string[] = []) {
-  const reason = closedReason(def, manilaDate(now), openRequests);
+export function catalogItemDto(svc: ServiceRow, def: ServiceDefinition, now: Date, slotsTaken = 0, optional: string[] = [], win: ProgramWindowRow | null = null) {
+  const reason = windowReason(def, win, manilaDate(now), slotsTaken);
   return {
     key: def.key, mobile_key: mobileServiceKey(def.key), kind: def.kind, name: def.name, office: def.office, fee: def.fee, days: def.days,
     requirements: def.requirements, requirements_detail: requirementsDetail(def, optional), process: def.process,
@@ -106,10 +108,12 @@ export async function catalog(store: DataStore, now: Date, kind?: Kind) {
   const services = (await store.repo(C.services).all(kind ? { kind } : {})).filter((s) => s.status === 'Published' || s.status === 'Paused');
   const order = new Map(seedDefinitions().map((s, i) => [s.def.key, i]));
   services.sort((a, b) => (order.get(a.key) ?? 1e6) - (order.get(b.key) ?? 1e6) || a.created_at.localeCompare(b.created_at));
-  const open = new Map<string, number>();
-  for (const r of await store.repo(C.requests).all()) if (isOpenRequest(r)) open.set(r.service_key, (open.get(r.service_key) ?? 0) + 1);
+  // Slots are held by every filing that was not cancelled or rejected (Sprint 18).
+  const taken = new Map<string, number>();
+  for (const r of await store.repo(C.requests).all()) if (!SLOT_FREE.has(r.status)) taken.set(r.service_key, (taken.get(r.service_key) ?? 0) + 1);
+  const wins = new Map((await store.repo(C.programWindows).all()).map((w) => [w.service_key, w]));
   const items = [];
-  for (const s of services) items.push(catalogItemDto(s, (await liveDefinition(store, s))!, now, open.get(s.key) ?? 0, await optionalAt(store, s.key, s.published_version!)));
+  for (const s of services) items.push(catalogItemDto(s, (await liveDefinition(store, s))!, now, taken.get(s.key) ?? 0, await optionalAt(store, s.key, s.published_version!), wins.get(s.key) ?? null));
   const etag = `"${createHash('sha1').update(JSON.stringify(items)).digest('base64url')}"`;
   return { items, etag };
 }

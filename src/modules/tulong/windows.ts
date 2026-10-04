@@ -1,0 +1,55 @@
+import { C, type ProgramWindowRow } from '../../data/collections.ts';
+import { AppError } from '../../lib/errors.ts';
+import type { RepositoryFactory } from '../../ports/repository.ts';
+import { VersionConflictError } from '../../ports/repository.ts';
+import { closedReason, type ServiceDefinition } from '../catalog/portal/service-def.ts';
+
+/** Statuses that give a slot back. Everything else (open, approved, released, completed) holds one: slots are beneficiaries. */
+export const SLOT_FREE = new Set(['Cancelled', 'Rejected']);
+
+export const windowRowFor = (tx: RepositoryFactory, key: string) => tx.repo(C.programWindows).findOne({ service_key: key });
+
+export async function slotsTaken(tx: RepositoryFactory, key: string): Promise<number> {
+  return (await tx.repo(C.requests).all({ service_key: key })).filter((r) => !SLOT_FREE.has(r.status)).length;
+}
+
+/** The published definition with the staff window/eligibility override applied (forms stay pinned to the version). */
+export function applyOverride(def: ServiceDefinition, row: ProgramWindowRow | null): ServiceDefinition {
+  if (!row) return def;
+  return { ...def, window: row.window_override ?? def.window, eligibility: row.eligibility_override ?? def.eligibility };
+}
+
+/** Why the service takes no filings now ('' when it does): the portal rules plus a staff close. */
+export function windowReason(def: ServiceDefinition, row: ProgramWindowRow | null, today: string, taken: number): string {
+  const base = closedReason(def, today, taken);
+  if (base) return base;
+  if (row?.closed) return row.closed_reason ? `Applications are closed: ${row.closed_reason}` : 'Applications are closed.';
+  return '';
+}
+
+export type WindowStatus = 'Open' | 'Closed' | 'Opening soon' | 'Full';
+export function windowStatus(def: ServiceDefinition, row: ProgramWindowRow | null, today: string, taken: number): WindowStatus {
+  if (def.window.mode === 'dates' && def.window.from && today < def.window.from && def.status === 'Published' && !row?.closed) return 'Opening soon';
+  if (def.window.slots !== null && taken >= def.window.slots && def.status === 'Published') return 'Full';
+  return windowReason(def, row, today, taken) ? 'Closed' : 'Open';
+}
+
+/**
+ * Takes a slot for a filing, inside the filing's unit of work. With slots, the window row's version is the guard: two
+ * filings that both saw the last free slot race on the same row version and exactly one commits (the other gets 409).
+ */
+export async function claimSlot(tx: RepositoryFactory, def: ServiceDefinition, at: string): Promise<void> {
+  if (def.window.slots === null) return;
+  const repo = tx.repo(C.programWindows);
+  const row = (await repo.findOne({ service_key: def.key })) ?? (await repo.insert({
+    service_key: def.key, window_override: null, eligibility_override: null, closed: false, closed_reason: null, auto_closed_at: null, claims: 0, updated_by: null,
+  }));
+  const taken = await slotsTaken(tx, def.key);
+  if (taken >= def.window.slots) throw new AppError(409, 'SERVICE_CLOSED', `All ${def.window.slots} slots are taken.`);
+  try {
+    await repo.update(row.id, { claims: row.claims + 1, ...(taken + 1 >= def.window.slots ? { auto_closed_at: at } : {}) }, row.version);
+  } catch (e) {
+    if (e instanceof VersionConflictError) throw new AppError(409, 'SLOT_TAKEN', 'Someone else just took the last slot. Try again later.');
+    throw e;
+  }
+}

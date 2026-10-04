@@ -91,6 +91,22 @@ const CASES: Record<string, Case> = {
     const p = await c.app.deps.store.repo(C.payments).findOne({ request_id: id });
     return { method: 'POST', url: `/staff/payments/${p!.id}/refund`, payload: { reason: 'Audit coverage refund' } };
   },
+  'PUT /staff/programs/{key}/window': async () => ({ method: 'PUT', url: '/staff/programs/tulong_tupad/window', payload: { open: false, reason: 'Audit coverage close' } }),
+  'POST /staff/payouts': async (c) => {
+    const resident = await residentFor(c.app);
+    const filed = await c.app.inject({ method: 'POST', url: '/api/v1/staff/requests/walk-in', headers: c.sa, payload: { service_key: 'tulong_medical', resident_id: resident } });
+    if (filed.statusCode !== 201) throw new Error(filed.body);
+    const id = filed.json().id as string;
+    const go = (url: string, payload: unknown) => c.app.inject({ method: 'POST', url: `/api/v1/staff/requests/${id}/${url}`, headers: c.sa, payload: payload as object });
+    await go('transition', { to: 'Under Verification' });
+    const detail = await c.app.inject({ method: 'GET', url: `/api/v1/staff/requests/${id}`, headers: c.sa });
+    for (const q of detail.json().requirements) await go('requirements', { requirement: q.label, received: true });
+    for (const to of ['Approved', 'Mark to Release']) {
+      const r = await go('transition', { to });
+      if (r.statusCode !== 200) throw new Error(r.body);
+    }
+    return { method: 'POST', url: '/staff/payouts', payload: { request_id: id, released_to: 'Audit Walkin', amount_centavos: 100000, id_checked: true, remarks: 'Valid ID checked at the counter' } };
+  },
   'POST /staff/reconciliation': async () => ({ method: 'POST', url: '/staff/reconciliation', payload: { date: '2020-01-01' } }),
   'POST /staff/requests/{id}/claim': async (c) => ({ method: 'POST', url: `/staff/requests/${await walkIn(c)}/claim`, payload: {} }),
   'POST /staff/duplicates/{id}/resolve': async (c) => ({ method: 'POST', url: `/staff/duplicates/${await pair(c, false)}/resolve`, payload: { decision: 'different' } }),

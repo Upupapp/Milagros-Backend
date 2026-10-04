@@ -3,7 +3,7 @@ import { C, type RequestAttachment, type RequestReceipt, type RequestRow, type R
 import { AppError } from '../../lib/errors.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { requireCitizen } from '../../plugins/auth.ts';
-import { closedReason, ineligibleReason, type ServiceDefinition } from '../catalog/portal/service-def.ts';
+import { ineligibleReason, type ServiceDefinition } from '../catalog/portal/service-def.ts';
 import { definitionAt, liveDefinition, manilaDate, setHasRequests } from '../catalog/service.ts';
 import { attachFile } from '../files/service.ts';
 import { accessLevelOf, hasCapability } from '../identity/access-level.ts';
@@ -16,6 +16,7 @@ import { validateAnswers } from './form.ts';
 import { parseFee } from '../catalog/seed.ts';
 import { canonicalServiceKey } from '../catalog/keys.ts';
 import { insertPayment } from '../payments/rows.ts';
+import { claimSlot, slotsTaken, windowReason, windowRowFor } from '../tulong/windows.ts';
 
 setHasRequests(async (tx, key) => (await tx.repo(C.requests).count({ service_key: key })) > 0);
 
@@ -90,12 +91,13 @@ export function receiptFor(r: Pick<RequestRow, 'requires_payment' | 'fee' | 'app
 
 /** Checks shared by app submissions and walk-ins: window/slots, eligibility, answers. Returns the validated answers. */
 export async function checkFiling(tx: RepositoryFactory, def: ServiceDefinition, account: ResidentAccountRow, formFields: Record<string, unknown>, now: Date) {
-  const closed = closedReason(def, manilaDate(now), await openRequestsFor(tx, def.key));
+  const closed = windowReason(def, await windowRowFor(tx, def.key), manilaDate(now), await slotsTaken(tx, def.key));
   if (closed) throw new AppError(409, 'SERVICE_CLOSED', closed);
   const ind = await ensureIndividual(tx, account);
   await assertEligible(tx, def, account, ind.birthdate, now);
   const { answers, errors } = validateAnswers(def, formFields, now);
   if (Object.keys(errors).length) throw new AppError(400, 'FORM_INVALID', 'Some answers need attention', { fields: errors });
+  await claimSlot(tx, def, now.toISOString());
   return answers;
 }
 

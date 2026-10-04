@@ -6,6 +6,7 @@ import { accessLevelOf } from '../identity/access-level.ts';
 import { matchAccount, scanAll } from '../duplicates/matcher.ts';
 import { rememberRequestFiles } from '../masterfile/service.ts';
 import { expireStale } from '../payments/service.ts';
+import { autoCloseWindows } from '../tulong/service.ts';
 
 /** Domain event → notification wiring, plus recurring jobs. Later sprints add their handlers here. */
 export function registerDomainHandlers(deps: Deps, config: Config): void {
@@ -177,4 +178,10 @@ export function registerDomainHandlers(deps: Deps, config: Config): void {
     await expireStale(deps);
   });
   jobs.every('payments.expire', 5 * 60_000);
+
+  // ---- Tulong windows (Sprint 18)
+  jobs.register('programs.autoclose', async () => {
+    await autoCloseWindows(deps);
+  });
+  jobs.every('programs.autoclose', 3600_000);
 }
