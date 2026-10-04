@@ -22,7 +22,7 @@ API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); 
   - Broadcast `progress` (per-chunk counters) on the list and the new `GET /staff/broadcasts/:id`; a chunk failing for good is counted and the broadcast completes.
 - **Config:** `PUBLIC_BASE_URL` (optional). `.env.example` also lists `IMAGE_ASPECT_TOLERANCE`.
 - **Lib:** `src/lib/public-url.ts` (`publicOrigin`, `absoluteUrl`); `feeView` in `src/modules/requests/dto.ts`.
-- **Tests:** 621 → 633.
+- **Tests:** 621 → 641.
 
 ## 1.1.4 — portal follow-ups (4 Oct 2026, branch `fix/v1.1.4`)
 
