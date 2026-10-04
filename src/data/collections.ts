@@ -559,7 +559,27 @@ export interface IdScanRow extends Row {
 
 export interface IdTemplateRow extends Row { key: string; fields: Record<string, boolean>; updated_by: string | null }
 
+export interface WalletIdRow extends Row {
+  account_id: string;
+  user_id: string;
+  barangay: string;
+  type_key: string;
+  /** AES-GCM sealed; never returned to staff. */
+  id_number_enc: string;
+  last4: string;
+  name_on_id: string;
+  expires_on: string | null;
+  front_file_id: string | null;
+  back_file_id: string | null;
+  primary: boolean;
+  holder: Record<string, string | null>;
+  extra: Record<string, string>;
+}
+export interface SignatureRow extends Row { account_id: string; user_id: string; strokes: number[][][] | null; file_id: string | null }
+
 export const IdCollections = {
+  walletIds: defineCollection<WalletIdRow>('wallet_ids', [['account_id', 'type_key']]),
+  signatures: defineCollection<SignatureRow>('signatures', [['account_id']]),
   residentIds: defineCollection<ResidentIdRow>('resident_ids', [['account_id'], ['number']]),
   idScans: defineCollection<IdScanRow>('id_scans'),
   idTemplates: defineCollection<IdTemplateRow>('id_templates', [['key']]),

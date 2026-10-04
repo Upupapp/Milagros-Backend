@@ -294,3 +294,21 @@ export async function putTemplate(req: FastifyRequest, fields: Record<string, bo
     return { key: 'resident-id', fields: await template(tx) };
   });
 }
+
+/** Issues a card by hand for a verified resident who has none (verification normally issues it). */
+export async function issueManually(req: FastifyRequest, residentId: string) {
+  const ctx = await requireStaff(req);
+  assertSub(ctx.person, 'digital-id', 'Resident IDs');
+  assertCan(ctx.person, 'digital-id', ITEM, 'Issue');
+  const { store, clock } = req.server.deps;
+  return store.run(async (tx) => {
+    const { findResident } = await import('../residents/service.ts');
+    const account = await findResident(tx, residentId);
+    assertInScope(ctx.person, 'digital-id', account.barangay);
+    if (accessLevelOf(account.status) !== 'Verified') throw new AppError(409, 'NOT_VERIFIED', 'Only a verified resident gets a Resident ID');
+    if (await tx.repo(C.residentIds).findOne({ account_id: account.id })) throw new AppError(409, 'ALREADY_ISSUED', 'This resident already has a Resident ID; reissue it instead');
+    const row = await issueOnVerification(tx, account, clock.now().toISOString(), req.server.config.RESIDENT_ID_YEARS);
+    await appendAudit(tx, req, { action: 'resident_id.issue', entity: 'resident_id', entity_id: row.id, before: null, after: { number: row.number, valid_until: row.valid_until } });
+    return staffIdDto(row, fullName(account), manilaDate(clock.now()));
+  });
+}

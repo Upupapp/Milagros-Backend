@@ -124,6 +124,14 @@ const CASES: Record<string, Case> = {
   },
   'POST /staff/id-scans/verify': async () => ({ method: 'POST', url: '/staff/id-scans/verify', payload: { qr: 'not-a-qr', location: 'Audit desk' } }),
   'PUT /staff/id-templates': async () => ({ method: 'PUT', url: '/staff/id-templates', payload: { fields: { birthday: true } } }),
+  'POST /staff/resident-ids/issue': async (c) => {
+    const no = await idHolder(c);
+    await c.app.deps.store.run(async (tx) => {
+      const row = await tx.repo(C.residentIds).findOne({ number: no });
+      await tx.repo(C.residentIds).delete(row!.id);
+    });
+    return { method: 'POST', url: '/staff/resident-ids/issue', payload: { resident_id: no } };
+  },
   'POST /staff/reconciliation': async () => ({ method: 'POST', url: '/staff/reconciliation', payload: { date: '2020-01-01' } }),
   'POST /staff/requests/{id}/claim': async (c) => ({ method: 'POST', url: `/staff/requests/${await walkIn(c)}/claim`, payload: {} }),
   'POST /staff/duplicates/{id}/resolve': async (c) => ({ method: 'POST', url: `/staff/duplicates/${await pair(c, false)}/resolve`, payload: { decision: 'different' } }),

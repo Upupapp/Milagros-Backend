@@ -44,6 +44,8 @@ export const ConfigSchema = z.object({
   ID_SIGNING_KEY: z.string().min(40).optional(),
   /** The app keeps its "DEMO ONLY" QR notice until the LGU approves the signed QR (LGU / Paul decision). */
   ID_QR_APPROVED: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
+  /** Wallet ID numbers are sealed with AES-256-GCM under this secret (≥32 chars). Unset: generated into DATA_DIR (file) or per process. */
+  WALLET_ENC_KEY: z.string().min(32).optional(),
   SEED_DEMO_REQUESTS: z.enum(['true', 'false']).default('true').transform((v) => v === 'true'),
   AUTH_TOKEN_TTL_S: z.coerce.number().int().min(60).max(30 * 86400).default(12 * 3600),
   /** `local` = files on disk under UPLOADS_DIR. `memory` = in-process (tests). Object storage comes later (infra phase). */

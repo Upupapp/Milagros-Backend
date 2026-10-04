@@ -2,7 +2,8 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { errorResponses } from '../../lib/errors.ts';
 import { staffGuard } from '../access/service.ts';
-import { getId, getTemplate, listIds, listScans, myResidentId, putTemplate, reissueId, setSuspended, verifyScan } from './service.ts';
+import { addWalletId, myWallet, mySignature, putSignature, removeSignature, removeWalletId, updateWalletId, walletTypeList, walletTypeStats } from './wallet.ts';
+import { issueManually, getId, getTemplate, listIds, listScans, myResidentId, putTemplate, reissueId, setSuspended, verifyScan } from './service.ts';
 
 const bearer = [{ bearerAuth: [] }];
 const Status = z.enum(['Active', 'Suspended', 'Expired']);
@@ -53,6 +54,13 @@ export const residentIdRoutes: FastifyPluginAsyncZod = async (app) => {
     schema: { tags: ['digital-id'], operationId: 'getResidentId', summary: 'One Resident ID (id or number)', security: bearer, params: Params, response: { 200: StaffId, ...errorResponses(401, 403, 404) } },
   }, async (req) => getId(req, req.params.id));
 
+  app.post('/staff/resident-ids/issue', {
+    schema: {
+      tags: ['digital-id'], operationId: 'issueResidentId', summary: 'Issue a Resident ID by hand (Issue; verification normally issues it)', security: bearer,
+      body: z.object({ resident_id: z.string().min(1) }), response: { 201: StaffId, ...errorResponses(400, 401, 403, 404, 409) },
+    },
+  }, async (req, reply) => reply.code(201).send(await issueManually(req, req.body.resident_id)));
+
   app.post('/staff/resident-ids/:id/reissue', {
     schema: {
       tags: ['digital-id'], operationId: 'reissueResidentId', summary: 'Issue the Resident ID again for 1, 3 or 5 years (Issue)',
@@ -95,6 +103,72 @@ export const residentIdRoutes: FastifyPluginAsyncZod = async (app) => {
       },
     },
   }, async (req) => listScans(req, req.query));
+
+  const Wallet = z.object({
+    id: z.string(), typeKey: z.string(), idNumber: z.string(), nameOnId: z.string(), expiresOn: z.string().nullable(), frontPhoto: z.null(), backPhoto: z.null(),
+    addedAt: z.string(), primary: z.boolean(), holder: z.record(z.string(), z.string().nullable()), extra: z.record(z.string(), z.string()),
+    label: z.string(), last4: z.string(), front_file_id: z.string().nullable(), back_file_id: z.string().nullable(), verified: z.literal(false),
+  }).meta({ id: 'WalletId', description: 'The mobile WalletId JSON. Photos: fetch /files/{front_file_id}. Self-added, never verified by the agency.' });
+  const WalletBody = {
+    id_number: z.string().max(40), name_on_id: z.string().trim().min(1).max(200), expires_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+    front_file_id: z.uuid().nullable().optional(), back_file_id: z.uuid().nullable().optional(), primary: z.boolean().optional(),
+    holder: z.record(z.string(), z.string().max(200).nullable()).optional(), extra: z.record(z.string(), z.string().max(200)).optional(),
+  };
+  const Signature = z.object({ strokes: z.array(z.array(z.array(z.number()))).nullable(), file_id: z.string().nullable(), updated_at: z.string().nullable() }).meta({ id: 'Signature' });
+
+  app.get('/citizen/wallet', {
+    schema: { tags: ['digital-id'], operationId: 'getMyWallet', summary: 'My government ID wallet (primary first)', security: bearer, response: { 200: z.object({ items: z.array(Wallet) }), ...errorResponses(401, 403) } },
+  }, async (req) => myWallet(req));
+  app.post('/citizen/wallet', {
+    schema: {
+      tags: ['digital-id'], operationId: 'addWalletId', summary: 'Add a government ID (one per type; the first is primary)', security: bearer,
+      body: z.object({ type_key: z.string().min(1).max(40), ...WalletBody }), response: { 201: Wallet, ...errorResponses(400, 401, 403, 409) },
+    },
+  }, async (req, reply) => reply.code(201).send(await addWalletId(req, req.body)));
+  app.patch('/citizen/wallet/:id', {
+    schema: {
+      tags: ['digital-id'], operationId: 'updateWalletId', summary: 'Edit a wallet ID (replaced photos are deleted)', security: bearer, params: Params,
+      body: z.object({ ...WalletBody, id_number: WalletBody.id_number.optional(), name_on_id: WalletBody.name_on_id.optional() }), response: { 200: Wallet, ...errorResponses(400, 401, 403, 404, 409) },
+    },
+  }, async (req) => updateWalletId(req, req.params.id, req.body));
+  app.delete('/citizen/wallet/:id', {
+    schema: {
+      tags: ['digital-id'], operationId: 'removeWalletId', summary: 'Remove a wallet ID and delete its photos', security: bearer, params: Params,
+      response: { 200: z.object({ id: z.string(), deleted: z.literal(true), files_deleted: z.number().int() }), ...errorResponses(401, 403, 404) },
+    },
+  }, async (req) => removeWalletId(req, req.params.id));
+  app.get('/citizen/signature', {
+    schema: { tags: ['digital-id'], operationId: 'getMySignature', summary: 'My signature', security: bearer, response: { 200: Signature, ...errorResponses(401, 403) } },
+  }, async (req) => mySignature(req));
+  app.put('/citizen/signature', {
+    schema: {
+      tags: ['digital-id'], operationId: 'putMySignature', summary: 'Save my signature (normalised strokes, or an uploaded PNG)', security: bearer,
+      body: z.object({ strokes: z.array(z.array(z.array(z.number()).max(2)).max(2000)).max(100).optional(), file_id: z.uuid().optional() }), response: { 200: Signature, ...errorResponses(400, 401, 403) },
+    },
+  }, async (req) => putSignature(req, req.body));
+  app.delete('/citizen/signature', {
+    schema: { tags: ['digital-id'], operationId: 'removeMySignature', summary: 'Delete my signature', security: bearer, response: { 200: z.object({ deleted: z.literal(true) }), ...errorResponses(401, 403) } },
+  }, async (req) => removeSignature(req));
+
+  app.get('/staff/wallet-types', {
+    preHandler: staffGuard({ tab: 'digital-id', sub: 'Government ID wallet' }),
+    schema: { tags: ['digital-id'], operationId: 'listWalletTypes', summary: 'Wallet ID types I may view, with counts (scoped)', security: bearer, response: { 200: z.object({ items: z.array(z.object({ type_key: z.string(), label: z.string(), item: z.string(), count: z.number().int() })) }), ...errorResponses(401, 403) } },
+  }, async (req) => walletTypeList(req));
+  app.get('/staff/wallet-types/:key', {
+    preHandler: staffGuard({ tab: 'digital-id', sub: 'Government ID wallet' }),
+    schema: {
+      tags: ['digital-id'], operationId: 'getWalletTypeStats', summary: 'One wallet type: counts and holders with masked numbers (scoped; View on the type)', security: bearer,
+      params: z.object({ key: z.string().min(1) }),
+      response: {
+        200: z.object({
+          type_key: z.string(), label: z.string(), item: z.string(), count: z.number().int(), expired: z.number().int(), expiring_soon: z.number().int(),
+          by_barangay: z.array(z.object({ barangay: z.string(), count: z.number().int() })),
+          holders: z.array(z.object({ resident_no: z.string().nullable(), name: z.string().nullable(), barangay: z.string(), number: z.string(), expires_on: z.string().nullable(), primary: z.boolean(), has_photos: z.boolean() })),
+        }),
+        ...errorResponses(401, 403, 404),
+      },
+    },
+  }, async (req) => walletTypeStats(req, req.params.key));
 
   app.get('/staff/id-templates', {
     preHandler: staffGuard({ tab: 'digital-id', sub: 'ID card templates' }),

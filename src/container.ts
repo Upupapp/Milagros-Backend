@@ -21,6 +21,8 @@ import type { PaymentProvider } from './ports/payments.ts';
 import { MockPaymentProvider } from './adapters/payments/mock.ts';
 import type { IdSigner } from './ports/id-signer.ts';
 import { createIdSigner } from './adapters/idsign/ed25519.ts';
+import type { FieldCipher } from './ports/field-cipher.ts';
+import { AesGcmCipher } from './adapters/crypto/aes-gcm.ts';
 
 /** Everything routes depend on, as ports. Real adapters (Postgres, Firebase, …) are swapped in here later. */
 export interface Deps {
@@ -43,6 +45,8 @@ export interface Deps {
   payments: PaymentProvider;
   /** Resident ID QR signer (local Ed25519 dev key now; the LGU's managed key later). */
   idSigner: IdSigner;
+  /** Field encryption for wallet ID numbers (local AES-GCM key now). */
+  cipher: FieldCipher;
 }
 
 export type DepOverrides = Partial<Pick<Deps, 'clock' | 'ids' | 'store' | 'auth' | 'storage' | 'channel' | 'outputs' | 'payments' | 'idSigner'>>;
@@ -67,7 +71,7 @@ export function createDeps(config: Config, overrides: DepOverrides = {}, hooks: 
   const background = new Background(events, jobs, clock, hooks.log);
   const payments = overrides.payments ?? new MockPaymentProvider(localSecret(config, config.PAYMENTS_WEBHOOK_SECRET, '.payments-secret'), '/api/v1');
   return {
-    deps: { clock, ids, store, refs: new ReferenceSequences(store, clock, referenceFormats(config)), auth, storage, secrets, jobs, events, channel, notifier, background, outputs: overrides.outputs ?? pdfLibRenderer, payments, idSigner: overrides.idSigner ?? createIdSigner(config) },
+    deps: { clock, ids, store, refs: new ReferenceSequences(store, clock, referenceFormats(config)), auth, storage, secrets, jobs, events, channel, notifier, background, outputs: overrides.outputs ?? pdfLibRenderer, payments, idSigner: overrides.idSigner ?? createIdSigner(config), cipher: new AesGcmCipher(localSecret(config, config.WALLET_ENC_KEY, '.wallet-key')) },
     owned: { store: !overrides.store },
   };
 }
