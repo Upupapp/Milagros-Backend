@@ -174,6 +174,9 @@ export async function submitRequest(req: FastifyRequest, body: SubmitInput): Pro
     const now = clock.now();
     const answers = await checkFiling(tx, def, account, body.form_fields ?? {}, now);
     const requiresPayment = def.kind === 'dokyu' && def.payment.required;
+    // v1.1.5 fix: Onsite is never settled at filing (spec: staff record counter payments). It waits as a pending counter
+    // payment, and the receipt is issued when staff record it (POST /staff/requests/:id/payment or …/payments/:id/mark-paid).
+    // PAYMENT_CONFIRM_ON_SUBMIT still settles GCash/Maya at once (the app's simulated payment).
     let method: string | null = null;
     if (requiresPayment) {
       if (!body.payment_method || !def.payment.methods.includes(body.payment_method)) throw new AppError(400, 'PAYMENT_METHOD_REQUIRED', `Choose how to pay: ${def.payment.methods.join(', ')}`, { methods: def.payment.methods });
@@ -181,7 +184,7 @@ export async function submitRequest(req: FastifyRequest, body: SubmitInput): Pro
     }
     const row = await createRequest(tx, refs, {
       svc, def, account, answers, client_uuid: body.client_uuid, purpose: (body.purpose ?? '').trim(), citizen_remarks: body.citizen_remarks?.trim() || null,
-      attachments: body.attachments ?? [], attachOwner: user.id, method, payNow: req.server.config.PAYMENT_CONFIRM_ON_SUBMIT && !(requiresPayment && isAssessedFee(def.fee)), source: 'Mobile App', encodedBy: null,
+      attachments: body.attachments ?? [], attachOwner: user.id, method, payNow: req.server.config.PAYMENT_CONFIRM_ON_SUBMIT && method !== 'Onsite' && !(requiresPayment && isAssessedFee(def.fee)), source: 'Mobile App', encodedBy: null,
       history: { actor: 'Citizen', remarks: 'Request submitted via mobile app.', by_user_id: user.id }, at: now.toISOString(),
     });
     await events.emit(tx, { type: 'request.submitted', entity: 'request', entity_id: row.id, payload: { user_id: user.id, reference: row.reference_no, type_name: def.name, kind: def.kind } }, { actor_user_id: user.id, request_id: req.id });
