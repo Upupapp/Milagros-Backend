@@ -53,6 +53,14 @@ npm run reset                  # wipe ./data and reseed
   - Verification has `decision: "request_info"` (`reason` + `message`). It closes the submission as `Rejected` with `info_request` set. The resident's reply comes back as a `Resubmitted` attempt with `response`.
   - The resident detail has `latest_verification_id`. `PATCH /staff/residents/:id` returns `history`.
   - Demo residents for E2E: `MM-RES-2024-9101..9113(-DUP)` in Tawad and Bacolod (`tawad1`, `mswdo2`).
+- **v1.1.2 (A3):**
+  - **No-op edits:** any staff `PATCH`/`PUT` whose body changes nothing (including `{}`) returns `200` with the current record, no `version` bump and no audit row. Treat it as success. A stale `expected_version` is still `409`.
+  - **Walk-in form:** `GET /staff/services/:key` also works for staff who have Process on that service (queue page) but not the Services/Programs catalogue page. The reply has `access: "walk_in"`, the live form only (`draft: null`, `can_manage: false`). Catalogue staff get `access: "catalogue"`.
+  - **Catalogue versions:** `StaffService` and list items have `version`. Send it as `expected_version` on `PUT /staff/services/:key/draft` (body) and on publish, pause, resume, archive, restore and `DELETE` (query). A mismatch is `409 VERSION_CONFLICT`. It is optional, as before.
+  - **Program windows:** `PUT` a window with `version` (or `expected_version`) `0` when it has never been saved. `0` is now checked like any other version (`409 STALE` on mismatch).
+  - **Residents:** list rows have `info_requested` and `has_open_duplicate`. The detail adds `info_request` (same shape as the citizen `info_request`), `duplicate_status` (`open`/`settled`/null) and `duplicate_id`.
+  - **Requests:** `GET /staff/requests?appeal=open|decided|any|none`. Without `status`, an appeal filter searches all statuses.
+  - **Money:** `GET /staff/payments` takes `barangay` (403 outside scope), `limit` and `cursor` (`total`, `next_cursor`). `GET /staff/payouts` takes `barangay`, `q`, `limit` and `cursor`. `GET /staff/pickup` takes `limit` and `cursor`. `POST /staff/reconciliation/notes {date, provider_ref|payment_ref, note}` annotates a discrepancy (shown as `note` on the discrepancy).
 - `GET /staff/me` returns the grants tree and scope that the portal's `core/access.ts` uses. Every list is already filtered to the person's barangays and items, so do not filter again client-side.
 - Each portal page has a staff route under `/staff/...`, and the operation summary names the action it needs (for example "(Publish)"). A missing action returns `403 NO_ACCESS` / `MISSING_ACTION`, and an out-of-scope barangay `403 OUT_OF_SCOPE`.
 - Every staff write is audited (`GET /staff/audit-log`). View-as (`POST /staff/view-as/:id`) applies the viewed person's access, but audit rows name the real actor.

@@ -3,6 +3,24 @@
 API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); app-facing gaps in
 [`docs/mobile-contract-gaps.md`](docs/mobile-contract-gaps.md). This file records repository-level changes.
 
+## 1.1.2 — portal A3 (4 Oct 2026, branch `fix/v1.1.2-a3`)
+
+**Contract:** patch, additive (see `docs/api-changelog.md` 1.1.2). One new operation (`POST /staff/reconciliation/notes`); everything else is new optional parameters and fields, plus fixes. `docs/openapi-v1.1.1.json` is kept as a permanent baseline, and the freeze test checks the 1.0.0, 1.1.0 and 1.1.1 baselines.
+
+- **Mobile:** not affected.
+- **Portal (affected):**
+  - Walk-in form: `GET /staff/services/:key` for staff with Process on the item (`access: "walk_in"`).
+  - **Fix:** no-op staff edits return `200` with no version bump and no audit row (was `500` on the household member PATCH, and empty audit rows or version bumps elsewhere). Shared helper `src/modules/audit/no-change.ts`; the audit invariant allows zero rows on a marked no-op.
+  - **Fix:** `PATCH /staff/directory/officials/:id` no longer resets omitted fields to their defaults.
+  - Resident list/detail: `info_requested`, `has_open_duplicate`, `info_request`, `duplicate_status`, `duplicate_id`.
+  - `GET /staff/requests?appeal=`.
+  - Catalogue writes take `expected_version`; `StaffService.version`, `access`.
+  - **Fix:** program window `version: 0` is checked on the first save; a no-op window PUT writes nothing.
+  - Payments `barangay` filter and paging; payouts `barangay`/`q`/paging; pickup paging; reconciliation discrepancy notes.
+- **Lib:** `optionalPageAfterId` (opt-in cursor paging).
+- **Data:** `reconciliations.notes` (optional; one note per discrepancy, keyed by provider_ref, else payment_ref).
+- **Tests:** 553 → TESTCOUNT. `audit-coverage.test.ts` now also replays every staff PATCH/PUT with the same body and with `{}` and expects a no-op (no audit row, same `version`) or a `400`.
+
 ## 1.1.1 — M2 mobile fixes and portal A2 (4 Oct 2026, branch `fix/v1.1.1-m2`)
 
 **Contract:** patch, additive (see `docs/api-changelog.md` 1.1.1). One **fix** changes a status code: an oversize upload is `413 FILE_TOO_LARGE` (was `422`; wrong type stays `422`). There are eight new operations: five staff household writes, `POST /citizen/verification/respond`, `GET /citizen/verification/files` and `POST /dev/jobs/auth-sessions-sweep`. New optional parameters and fields are additive. `docs/openapi-v1.1.0.json` is kept as a permanent baseline, and the freeze test checks both the 1.0.0 and 1.1.0 baselines.

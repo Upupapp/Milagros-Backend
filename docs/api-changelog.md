@@ -2,6 +2,22 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## 1.1.2 (4 Oct 2026): portal A3 (patch, additive)
+
+Patch on 1.1.1. `docs/openapi-v1.1.1.json` is kept as a third permanent baseline (next to 1.0.0 and 1.1.0), and `api-freeze.test.ts` checks the live API against all three. `docs/openapi-v1.json` is now the 1.1.2 snapshot (287 operations, up from 286). Mobile is not affected.
+
+| # | Change | Details |
+|---|---|---|
+| 1 | Walk-in form access | `GET /staff/services/:key` also answers staff who lack the catalogue page but have the request queue page and **Process** on the item (scope rules unchanged; a Barangay role still cannot load an LGU-handled service). Those callers get `access: "walk_in"`, the live (published) form, `draft: null`, `draft_version: null`, `can_manage: false`. Catalogue staff get `access: "catalogue"`. Staff with no View on the item still get `404`. |
+| 2 | **Fix:** no-op staff edits | Every staff `PATCH`/`PUT` whose body changes nothing returns `200` with the current record: no `version` bump, no audit row. Previously some (e.g. `PATCH /staff/households/:id/members/:memberId`) returned `500` from the audit invariant, and others wrote an empty audit row or bumped the version. One shared helper (`src/modules/audit/no-change.ts`). A stale `expected_version` still returns `409`. **Fix:** `PATCH /staff/directory/officials/:id` no longer resets omitted `photo_file_id`, `term`, `shown` and `sort` to defaults. |
+| 3 | Resident flags | `GET /staff/residents` rows (`ResidentListItem`) add `info_requested` and `has_open_duplicate`. `GET /staff/residents/:id` adds `info_requested`, `info_request` (`VerificationInfoRequest`, same shape as the citizen one, or null), `has_open_duplicate`, `duplicate_status` (`open`/`settled`/null) and `duplicate_id`. |
+| 4 | Appeal filter | `GET /staff/requests?appeal=open\|decided\|any\|none`. When `appeal` is given without `status`, all statuses are searched. |
+| 5 | Catalogue `expected_version` | `StaffService` and catalogue list items add `version`. Optional `expected_version` on `PUT /staff/services/:key/draft` (body) and as a query parameter on `POST …/publish`, `…/pause`, `…/resume`, `…/archive`, `…/restore` and `DELETE /staff/services/:key`. Mismatch: `409 VERSION_CONFLICT`. |
+| 6 | **Fix:** program window version 0 | `PUT` program window: `version` (or the new alias `expected_version`) `0` is now checked on the first save; it used to skip the check. Mismatch stays `409 STALE`. An unchanged window is a no-op. Swept for the same falsy-zero skip: none left. |
+| 7 | Payments barangay | `GET /staff/payments` adds `barangay` / `barangay_id` (`403 OUT_OF_SCOPE` outside scope, `400` unknown). |
+| 8 | Money lists | `GET /staff/payments` adds opt-in `limit` + `cursor` and `total`, `next_cursor`. `GET /staff/payouts` adds `barangay` / `barangay_id` (scope-checked), `q`, `limit` + `cursor`, `total`, `next_cursor`. `GET /staff/pickup` adds `limit` + `cursor` and `next_cursor`. Without `limit`/`cursor` the full list comes back as before. |
+| 9 | Reconciliation notes | New `POST /staff/reconciliation/notes {date, provider_ref? \| payment_ref?, note}` (`noteReconciliationDiscrepancy`; Reconcile, LGU-wide). Errors: `409 NOT_RECONCILED`, `404` unknown discrepancy, `400` no ref. Each discrepancy in `GET /staff/reconciliation` gains `note {text, by, at} \| null`. Audited as `payment.reconcile_note`. |
+
 ## 1.1.1 (4 Oct 2026): M2 mobile fixes and portal A2 (patch, additive)
 
 Patch on 1.1.0. `docs/openapi-v1.1.0.json` is kept as a second permanent baseline next to `openapi-v1.0.0.json`, and `api-freeze.test.ts` checks the live API against both. `docs/openapi-v1.json` is now the 1.1.1 snapshot (286 operations, up from 278). The only behaviour change that is not purely additive is the oversize-upload status code, a **fix** (below). The freeze tooling did not need a fix exception: `413` was added and `422` stays documented on `POST /files` for wrong types.
