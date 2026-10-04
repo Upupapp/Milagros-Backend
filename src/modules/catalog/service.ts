@@ -1,10 +1,13 @@
+import { isDeepStrictEqual } from 'node:util';
 import { createHash } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
 import { C, type ProgramWindowRow, type ServiceRow, type ServiceStatus } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
 import type { DataStore, RepositoryFactory } from '../../ports/repository.ts';
 import { appendAudit } from '../audit/audit.ts';
-import { can, type Person } from '../access/engine.ts';
+import { assertVersion, markNoChange } from '../audit/no-change.ts';
+import { roleByKey } from '../access/portal/roles.ts';
+import { can, canOpenSub, type Person } from '../access/engine.ts';
 import { subSlug } from '../access/portal/nav.ts';
 import { assertSub, requireStaff, type StaffContext } from '../access/service.ts';
 import { blankService, publishIssues, toKey, type ServiceDefinition } from './portal/service-def.ts';
@@ -129,25 +132,42 @@ function assertManage(ctx: StaffContext, s: ServiceRow) {
   if (!canManage(ctx.person, s)) throw new AppError(403, 'MISSING_ACTION', `Needs the Approve action on ${s.item}`, { tab: s.kind, item: s.item, action: 'Approve' });
 }
 
-async function requireService(tx: RepositoryFactory, ctx: StaffContext, key: string) {
+async function requireService(tx: RepositoryFactory, ctx: StaffContext, key: string, expectedVersion?: number) {
   const s = await tx.repo(C.services).findOne({ key: canonicalServiceKey(key) });
   if (!s || !canSee(ctx.person, s)) throw new AppError(404, 'NOT_FOUND', `No service "${key}"`);
   assertSub(ctx.person, s.kind, KIND_SUBS[s.kind as Kind].home);
+  // v1.1.2: catalogue writes take the service `version` they last read (0 is checked too; 409 VERSION_CONFLICT).
+  assertVersion(C.services.name, s, expectedVersion);
   return s;
 }
 
-async function staffServiceDto(tx: RepositoryFactory, s: ServiceRow, p: Person) {
+/**
+ * v1.1.2 walk-in access to one service's form: staff without the catalogue page who may file walk-ins for it, i.e.
+ * the queue page (Request queue / Applications) and Process on the service's item, for a live service at their level
+ * (a Barangay role cannot file for a service the municipal office handles). Mirrors POST /staff/requests/walk-in.
+ */
+function walkInAccess(p: Person, s: ServiceRow, live: ServiceDefinition | null): boolean {
+  if (!live || s.status === 'Archived') return false;
+  if (!canOpenSub(p, s.kind, subSlug(KIND_SUBS[s.kind as Kind].queue))) return false;
+  if (!can(p, s.kind, s.item, 'Process')) return false;
+  return !(live.handledBy === 'lgu' && !p.superAdmin && roleByKey(p.roleKey ?? '')?.group === 'Barangay');
+}
+
+async function staffServiceDto(tx: RepositoryFactory, s: ServiceRow, p: Person, access: 'catalogue' | 'walk_in' = 'catalogue') {
   const live = await liveDefinition(tx, s);
   const draft = s.draft_version !== null ? await definitionAt(tx, s.key, s.draft_version) : null;
   const versions = (await tx.repo(C.serviceVersions).all({ service_key: s.key })).sort((a, b) => a.number - b.number)
     .map((v) => ({ version: v.number, published_at: v.published_at, published_by: v.published_by }));
+  const walkIn = access === 'walk_in';
   return {
-    key: s.key, kind: s.kind, item: s.item, status: s.status, published_version: s.published_version, draft_version: s.draft_version, icon: s.icon,
+    key: s.key, kind: s.kind, item: s.item, status: s.status, published_version: s.published_version, draft_version: walkIn ? null : s.draft_version, icon: s.icon,
     live: live as unknown as Record<string, unknown> | null,
-    draft: draft ? ({ ...draft, status: s.status === 'Draft' ? 'Draft' : draft.status } as unknown as Record<string, unknown>) : null,
+    draft: draft && !walkIn ? ({ ...draft, status: s.status === 'Draft' ? 'Draft' : draft.status } as unknown as Record<string, unknown>) : null,
     versions,
-    optional_requirements: await optionalAt(tx, s.key, s.draft_version ?? s.published_version ?? 1),
-    can_manage: canManage(p, s),
+    optional_requirements: await optionalAt(tx, s.key, walkIn ? (s.published_version ?? 1) : (s.draft_version ?? s.published_version ?? 1)),
+    can_manage: !walkIn && canManage(p, s),
+    version: s.version,
+    access,
   };
 }
 
@@ -160,7 +180,7 @@ export async function listStaffServices(req: FastifyRequest, kind: Kind, status?
   const out = [];
   for (const s of rows) {
     const d = (await liveDefinition(store, s)) ?? (await definitionAt(store, s.key, s.draft_version!));
-    out.push({ key: s.key, kind: s.kind, item: s.item, name: d.name, group: d.group, office: d.office, fee: d.fee, days: d.days, status: s.status, published_version: s.published_version, has_draft: s.draft_version !== null, can_manage: canManage(ctx.person, s) });
+    out.push({ key: s.key, kind: s.kind, item: s.item, name: d.name, group: d.group, office: d.office, fee: d.fee, days: d.days, status: s.status, published_version: s.published_version, has_draft: s.draft_version !== null, can_manage: canManage(ctx.person, s), version: s.version });
   }
   return { items: out, can_add: canAdd(ctx.person, kind) };
 }
@@ -168,6 +188,11 @@ export async function listStaffServices(req: FastifyRequest, kind: Kind, status?
 export async function getStaffService(req: FastifyRequest, key: string) {
   const ctx = await requireStaff(req);
   const { store } = req.server.deps;
+  const s = await store.repo(C.services).findOne({ key: canonicalServiceKey(key) });
+  // v1.1.2: without the catalogue page, staff who can file walk-ins for this service still load its live form.
+  if (s && !canOpenSub(ctx.person, s.kind, subSlug(KIND_SUBS[s.kind as Kind].home)) && walkInAccess(ctx.person, s, await liveDefinition(store, s))) {
+    return staffServiceDto(store, s, ctx.person, 'walk_in');
+  }
   return staffServiceDto(store, await requireService(store, ctx, key), ctx.person);
 }
 
@@ -230,11 +255,11 @@ export async function createService(req: FastifyRequest, kind: Kind, input: Reco
 }
 
 /** Saves the draft: the first version of a new service, or the next version of a live one (residents keep seeing the live one). */
-export async function saveDraft(req: FastifyRequest, key: string, input: Record<string, unknown>, optional?: string[]) {
+export async function saveDraft(req: FastifyRequest, key: string, input: Record<string, unknown>, optional?: string[], expectedVersion?: number) {
   const ctx = await requireStaff(req);
   const { store } = req.server.deps;
   return store.run(async (tx) => {
-    const svc = await requireService(tx, ctx, key);
+    const svc = await requireService(tx, ctx, key, expectedVersion);
     assertManage(ctx, svc);
     if (svc.status === 'Archived') throw new AppError(409, 'INVALID_SERVICE_STATUS', 'Restore the service before changing it');
     const base = svc.draft_version !== null ? await definitionAt(tx, key, svc.draft_version) : (await liveDefinition(tx, svc))!;
@@ -244,6 +269,12 @@ export async function saveDraft(req: FastifyRequest, key: string, input: Record<
     const optionalList = optionalFor(def, optional, await optionalAt(tx, svc.key, baseVersion));
     if (def.name !== base.name && (await nameTaken(tx, svc.kind, def.name, key))) throw new AppError(409, 'NAME_TAKEN', `"${def.name}" is already in use in ${svc.kind}`);
     assertSchema(def);
+    // v1.1.2: the same definition and optional requirements again → no-op (no new draft, no version bump, no audit row).
+    const comparable = (d: ServiceDefinition) => ({ ...d, version: 0, status: '', history: [] });
+    if (isDeepStrictEqual(comparable(def), comparable(base)) && isDeepStrictEqual(optionalList, await optionalAt(tx, svc.key, baseVersion))) {
+      markNoChange(req);
+      return staffServiceDto(tx, svc, ctx.person);
+    }
     const existing = await tx.repo(C.serviceVersions).findOne({ service_key: svc.key, number: version });
     if (existing) await tx.repo(C.serviceVersions).update(existing.id, { definition: def as unknown as Record<string, unknown>, optional_requirements: optionalList });
     else await tx.repo(C.serviceVersions).insert({ service_key: svc.key, number: version, definition: def as unknown as Record<string, unknown>, published_at: null, published_by: null, optional_requirements: optionalList });
@@ -273,11 +304,11 @@ async function syncGrants(tx: RepositoryFactory, svc: ServiceRow, staff: Service
   return now.map((g) => g.personId);
 }
 
-export async function publishService(req: FastifyRequest, key: string) {
+export async function publishService(req: FastifyRequest, key: string, expectedVersion?: number) {
   const ctx = await requireStaff(req);
   const { store, clock, events } = req.server.deps;
   return store.run(async (tx) => {
-    const svc = await requireService(tx, ctx, key);
+    const svc = await requireService(tx, ctx, key, expectedVersion);
     assertManage(ctx, svc);
     if (svc.draft_version === null) throw new AppError(409, 'NOTHING_TO_PUBLISH', 'There is no saved draft to publish');
     const draft = await definitionAt(tx, key, svc.draft_version);
@@ -309,11 +340,11 @@ const MOVES: Record<string, { from: ServiceStatus[]; to: ServiceStatus }> = {
 type StatusMove = keyof typeof MOVES;
 
 /** Pause, resume, archive, restore. Never touches anyone's access (portal ServiceStore.setStatus). */
-export async function moveService(req: FastifyRequest, key: string, move: StatusMove) {
+export async function moveService(req: FastifyRequest, key: string, move: StatusMove, expectedVersion?: number) {
   const ctx = await requireStaff(req);
   const { store } = req.server.deps;
   return store.run(async (tx) => {
-    const svc = await requireService(tx, ctx, key);
+    const svc = await requireService(tx, ctx, key, expectedVersion);
     assertManage(ctx, svc);
     const m = MOVES[move]!;
     if (!m.from.includes(svc.status)) throw new AppError(409, 'INVALID_SERVICE_STATUS', `Cannot ${move} a service that is ${svc.status}`, { status: svc.status });
@@ -357,11 +388,11 @@ let hasRequests: HasRequests = async () => false;
 export function setHasRequests(fn: HasRequests) { hasRequests = fn; }
 
 /** Deletes a draft that was never published, or an archived service without requests. Nobody keeps access to it. */
-export async function deleteService(req: FastifyRequest, key: string) {
+export async function deleteService(req: FastifyRequest, key: string, expectedVersion?: number) {
   const ctx = await requireStaff(req);
   const { store } = req.server.deps;
   await store.run(async (tx) => {
-    const svc = await requireService(tx, ctx, key);
+    const svc = await requireService(tx, ctx, key, expectedVersion);
     assertManage(ctx, svc);
     if (svc.status !== 'Draft' && svc.status !== 'Archived') throw new AppError(409, 'INVALID_SERVICE_STATUS', 'Only a draft or an archived service can be deleted');
     if (await hasRequests(tx, key)) throw new AppError(409, 'HAS_REQUESTS', 'A service with requests cannot be deleted, only archived');

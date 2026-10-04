@@ -6,9 +6,11 @@ import type { RepositoryFactory } from '../../ports/repository.ts';
 import { can } from '../access/engine.ts';
 import { assertInScope, assertSub, requireStaff, scopeList } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
+import { changedOnly, markNoChange } from '../audit/no-change.ts';
 import type { ServiceDefinition } from '../catalog/portal/service-def.ts';
 import { definitionAt, liveDefinition } from '../catalog/service.ts';
 import { manilaDate } from '../../lib/time.ts';
+import { optionalPageAfterId } from '../../lib/pagination.ts';
 import { addAfterTransitionHook, transitionIn, type TransitionInput } from '../requests/staff.ts';
 import { pesos } from '../payments/rows.ts';
 import { slotsTaken, windowReason, windowRowFor, windowStatus } from './windows.ts';
@@ -55,7 +57,7 @@ export async function getProgramWindow(req: FastifyRequest, key: string) {
   return programDto(store, svc, def, clock.now());
 }
 
-interface WindowInput { window?: Window | undefined; eligibility?: Eligibility | undefined; open?: boolean | undefined; reason?: string | undefined; reset?: boolean | undefined; version?: number | undefined }
+interface WindowInput { window?: Window | undefined; eligibility?: Eligibility | undefined; open?: boolean | undefined; reason?: string | undefined; reset?: boolean | undefined; version?: number | undefined; expected_version?: number | undefined }
 
 /** Edits a program's window/eligibility (Approve on the program, as editing the service), or closes/reopens it. */
 export async function putProgramWindow(req: FastifyRequest, key: string, body: WindowInput) {
@@ -71,9 +73,13 @@ export async function putProgramWindow(req: FastifyRequest, key: string, body: W
     if (e && e.minAge !== null && e.maxAge !== null && e.minAge > e.maxAge) throw new AppError(400, 'ELIGIBILITY_INVALID', 'The minimum age is above the maximum age', { field: 'eligibility' });
     if (body.open === false && (body.reason?.trim().length ?? 0) < 5) throw new AppError(400, 'REASON_REQUIRED', 'Say why applications are closed (at least 5 characters)', { field: 'reason' });
     const repo = tx.repo(C.programWindows);
-    const row = (await repo.findOne({ service_key: key })) ?? (await repo.insert({ service_key: key, window_override: null, eligibility_override: null, closed: false, closed_reason: null, auto_closed_at: null, claims: 0, updated_by: null }));
-    if (body.version !== undefined && body.version !== 0 && body.version !== row.version) throw new AppError(409, 'STALE', 'Someone else changed this window; reload it', { version: row.version });
-    const patch: Partial<ProgramWindowRow> = { updated_by: ctx.actor.name };
+    const existing = await repo.findOne({ service_key: key });
+    // v1.1.2 fix: a program with no window row reads version 0, and 0 is checked like any other version (it used to be
+    // skipped, so a stale first edit went through). `expected_version` is accepted as an alias of `version`.
+    const expected = body.expected_version ?? body.version;
+    const current = existing?.version ?? 0;
+    if (expected !== undefined && expected !== current) throw new AppError(409, 'STALE', 'Someone else changed this window; reload it', { version: current });
+    const patch: Partial<ProgramWindowRow> = {};
     if (body.reset) Object.assign(patch, { window_override: null, eligibility_override: null });
     if (w) patch.window_override = { mode: w.mode, from: w.mode === 'dates' ? w.from : '', to: w.mode === 'dates' ? w.to : '', slots: w.slots };
     if (e) patch.eligibility_override = e;
@@ -81,6 +87,14 @@ export async function putProgramWindow(req: FastifyRequest, key: string, body: W
     // Reopening or a new window clears the auto-close marker (a full or ended window can be extended).
     if (body.open === true) Object.assign(patch, { closed: false, closed_reason: null, auto_closed_at: null });
     else if (w) patch.auto_closed_at = null;
+    const blank = { window_override: null, eligibility_override: null, closed: false, closed_reason: null, auto_closed_at: null } as Partial<ProgramWindowRow>;
+    // v1.1.2: nothing differs from what is stored → no-op (no row created, no version bump, no audit row).
+    if (!Object.keys(changedOnly((existing ?? blank) as ProgramWindowRow, patch)).length) {
+      markNoChange(req);
+      return programDto(tx, svc, (await liveDefinition(tx, svc))!, clock.now());
+    }
+    patch.updated_by = ctx.actor.name;
+    const row = existing ?? (await repo.insert({ service_key: key, window_override: null, eligibility_override: null, closed: false, closed_reason: null, auto_closed_at: null, claims: 0, updated_by: null }));
     const saved = await repo.update(row.id, patch, row.version);
     const before = { window_override: row.window_override, eligibility_override: row.eligibility_override, closed: row.closed };
     const after = { window_override: saved.window_override, eligibility_override: saved.eligibility_override, closed: saved.closed, closed_reason: saved.closed_reason };
@@ -138,21 +152,31 @@ addAfterTransitionHook(async (tx, _before, after, body, ctx) => {
   return { payout: { id: p.id, form, amount_centavos: amount } };
 });
 
-export async function listPayouts(req: FastifyRequest, q: { status?: string | undefined; item?: string | undefined }) {
+export async function listPayouts(req: FastifyRequest, q: { status?: string | undefined; item?: string | undefined; barangay?: string | undefined; q?: string | undefined; cursor?: string | undefined; limit?: number | undefined }) {
   const ctx = await requireStaff(req);
   assertSub(ctx.person, 'tulong', 'Payouts');
+  // v1.1.2: one barangay (resolved by the route); outside your scope → 403 OUT_OF_SCOPE.
+  if (q.barangay) assertInScope(ctx.person, 'tulong', q.barangay);
   const { store } = req.server.deps;
   let rows = (await store.repo(C.requests).all({ kind: 'tulong' })).filter((r) => PAYOUT_STATUSES.includes(r.status));
   rows = scopeList(ctx.person, 'tulong', rows, (r) => r.barangay, (r) => r.item);
   if (q.status) rows = rows.filter((r) => r.status === q.status);
   if (q.item) rows = rows.filter((r) => r.item === q.item);
-  rows.sort((a, b) => b.updated_at.localeCompare(a.updated_at));
-  const payouts = new Map((await store.repo(C.tulongPayouts).all()).map((p) => [p.request_id, p]));
+  if (q.barangay) rows = rows.filter((r) => r.barangay === q.barangay);
+  if (q.q) {
+    const n = q.q.toLowerCase();
+    rows = rows.filter((r) => [r.reference_no, r.applicant_name, r.type_name].some((v) => v.toLowerCase().includes(n)));
+  }
+  rows.sort((a, b) => b.updated_at.localeCompare(a.updated_at) || b.id.localeCompare(a.id));
+  const page = optionalPageAfterId(rows, q.cursor, q.limit);
+  const payouts = new Map((await store.repo(C.tulongPayouts).find({ in: { request_id: page.items.map((r) => r.id) } })).map((p) => [p.request_id, p]));
   return {
-    items: rows.map((r: RequestRow) => ({
+    items: page.items.map((r: RequestRow) => ({
       request_id: r.id, reference_no: r.reference_no, applicant_name: r.applicant_name, item: r.item, barangay: r.barangay, status: r.status,
       payout: payouts.has(r.id) ? payoutDto(payouts.get(r.id)!) : null,
     })),
+    total: rows.length,
+    next_cursor: page.next_cursor,
   };
 }
 

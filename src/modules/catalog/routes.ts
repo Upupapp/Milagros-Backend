@@ -43,7 +43,13 @@ const StaffService = z.object({
   versions: z.array(z.object({ version: z.number().int(), published_at: z.string().nullable(), published_by: z.string().nullable() })),
   optional_requirements: z.array(z.string()).meta({ description: 'Of the draft if there is one, otherwise of the live version' }),
   can_manage: z.boolean(),
+  version: z.number().int().meta({ description: 'v1.1.2: the service record version; send it back as `expected_version` on catalogue writes (409 VERSION_CONFLICT if it moved)' }),
+  access: z.enum(['catalogue', 'walk_in']).meta({ description: 'v1.1.2: `walk_in` when you see this service only to file walk-ins (no catalogue page; Process on the item): live form only, no draft, no management' }),
 }).meta({ id: 'StaffService' });
+
+const ExpectedVersionQuery = z.object({
+  expected_version: z.coerce.number().int().min(0).optional().meta({ description: 'v1.1.2: the service `version` you last read; 409 VERSION_CONFLICT if it moved on' }),
+});
 
 const KeyParams = z.object({ key: z.string().min(1) });
 
@@ -85,7 +91,7 @@ export const catalogRoutes: FastifyPluginAsyncZod = async (app) => {
         200: z.object({
           items: z.array(z.object({
             key: z.string(), kind: KIND, item: z.string(), name: z.string(), group: z.string(), office: z.string(), fee: z.string(), days: z.string(),
-            status: STATUS, published_version: z.number().int().nullable(), has_draft: z.boolean(), can_manage: z.boolean(),
+            status: STATUS, published_version: z.number().int().nullable(), has_draft: z.boolean(), can_manage: z.boolean(), version: z.number().int().meta({ description: 'v1.1.2: the service record version (expected_version on writes)' }),
           })),
           can_add: z.boolean(),
         }),
@@ -95,7 +101,8 @@ export const catalogRoutes: FastifyPluginAsyncZod = async (app) => {
   }, async (req) => listStaffServices(req, req.query.kind as Kind, req.query.status));
 
   app.get('/staff/services/:key', {
-    schema: { tags: ['catalog'], operationId: 'getStaffService', summary: 'One service: live definition, pending draft, versions', security: bearer, params: KeyParams, response: { 200: StaffService, ...errorResponses(401, 403, 404) } },
+    schema: { tags: ['catalog'], operationId: 'getStaffService', summary: 'One service: live definition, pending draft, versions', security: bearer,
+      description: 'Needs the catalogue page (Services catalogue / Programs) and View on the item. v1.1.2: staff without the catalogue page who can file walk-ins for the service (queue page + Process on the item, at their level) get its live form with `access: "walk_in"` (no draft, `can_manage` false).', params: KeyParams, response: { 200: StaffService, ...errorResponses(401, 403, 404) } },
   }, async (req) => getStaffService(req, canonicalServiceKey(req.params.key)));
 
   app.post('/staff/services', {
@@ -111,25 +118,28 @@ export const catalogRoutes: FastifyPluginAsyncZod = async (app) => {
     schema: {
       tags: ['catalog'], operationId: 'saveServiceDraft', summary: 'Save the draft (next version of a live service)', security: bearer,
       description: 'Residents keep the live version until the draft is published. Requests already filed keep the version they started with.',
-      params: KeyParams, body: z.object({ definition: Definition, optional_requirements: z.array(z.string()).optional().meta({ description: 'Requirements that are not mandatory (every requirement is mandatory unless listed)' }) }), response: { 200: StaffService, ...errorResponses(400, 401, 403, 404, 409) },
+      params: KeyParams, body: z.object({
+        definition: Definition, optional_requirements: z.array(z.string()).optional().meta({ description: 'Requirements that are not mandatory (every requirement is mandatory unless listed)' }),
+        expected_version: z.number().int().min(0).optional().meta({ description: 'v1.1.2: the service `version` you last read; 409 VERSION_CONFLICT if it moved on' }),
+      }), response: { 200: StaffService, ...errorResponses(400, 401, 403, 404, 409) },
     },
-  }, async (req) => saveDraft(req, canonicalServiceKey(req.params.key), req.body.definition, req.body.optional_requirements));
+  }, async (req) => saveDraft(req, canonicalServiceKey(req.params.key), req.body.definition, req.body.optional_requirements, req.body.expected_version));
 
   app.post('/staff/services/:key/publish', {
     schema: {
       tags: ['catalog'], operationId: 'publishService', summary: 'Publish the draft',
       description: '422 PUBLISH_ISSUES lists what to fix (portal publishIssues). With Grant on Access control, staff access is set to exactly the staff step.',
-      security: bearer, params: KeyParams, response: { 200: StaffService, ...errorResponses(401, 403, 404, 409, 422) },
+      security: bearer, params: KeyParams, querystring: ExpectedVersionQuery, response: { 200: StaffService, ...errorResponses(401, 403, 404, 409, 422) },
     },
-  }, async (req) => publishService(req, canonicalServiceKey(req.params.key)));
+  }, async (req) => publishService(req, canonicalServiceKey(req.params.key), req.query.expected_version));
 
   for (const move of ['pause', 'resume', 'archive', 'restore'] as const) {
     app.post(`/staff/services/:key/${move}`, {
       schema: {
         tags: ['catalog'], operationId: `${move}Service`, summary: { pause: 'Pause new requests', resume: 'Resume a paused service', archive: 'Archive (out of the app)', restore: 'Restore an archived service' }[move],
-        security: bearer, params: KeyParams, response: { 200: StaffService, ...errorResponses(401, 403, 404, 409) },
+        security: bearer, params: KeyParams, querystring: ExpectedVersionQuery, response: { 200: StaffService, ...errorResponses(401, 403, 404, 409) },
       },
-    }, async (req) => moveService(req, canonicalServiceKey(req.params.key), move));
+    }, async (req) => moveService(req, canonicalServiceKey(req.params.key), move, req.query.expected_version));
   }
 
   app.post('/staff/services/:key/copy', {
@@ -137,9 +147,9 @@ export const catalogRoutes: FastifyPluginAsyncZod = async (app) => {
   }, async (req, reply) => reply.code(201).send(await copyService(req, canonicalServiceKey(req.params.key))));
 
   app.delete('/staff/services/:key', {
-    schema: { tags: ['catalog'], operationId: 'deleteService', summary: 'Delete a draft, or an archived service without requests', security: bearer, params: KeyParams, response: { 204: z.null(), ...errorResponses(401, 403, 404, 409) } },
+    schema: { tags: ['catalog'], operationId: 'deleteService', summary: 'Delete a draft, or an archived service without requests', security: bearer, params: KeyParams, querystring: ExpectedVersionQuery, response: { 204: z.null(), ...errorResponses(401, 403, 404, 409) } },
   }, async (req, reply) => {
-    await deleteService(req, canonicalServiceKey(req.params.key));
+    await deleteService(req, canonicalServiceKey(req.params.key), req.query.expected_version);
     return reply.code(204).send(null);
   });
 };

@@ -2,6 +2,7 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { errorResponses } from '../../lib/errors.ts';
 import { staffGuard } from '../access/service.ts';
+import { barangayFilter } from '../reference/barangay-ref.ts';
 import { getProgramWindow, listPayouts, listPrograms, putProgramWindow, recordPayout } from './service.ts';
 
 const bearer = [{ bearerAuth: [] }];
@@ -39,7 +40,7 @@ export const tulongRoutes: FastifyPluginAsyncZod = async (app) => {
       tags: ['tulong'], operationId: 'putProgramWindow', summary: 'Edit a program\'s window/eligibility, or close/reopen it (Approve on the program)',
       description: 'Applies to the live version without a new version (forms stay pinned). `open: false` needs a `reason`; `open: true` or a new window clears an auto-close. `reset: true` drops the overrides.',
       security: bearer, params: z.object({ key: z.string().min(1) }),
-      body: z.object({ window: WindowSpec.optional(), eligibility: EligibilitySpec.optional(), open: z.boolean().optional(), reason: z.string().trim().max(300).optional(), reset: z.boolean().optional(), version: z.number().int().optional() }),
+      body: z.object({ window: WindowSpec.optional(), eligibility: EligibilitySpec.optional(), open: z.boolean().optional(), reason: z.string().trim().max(300).optional(), reset: z.boolean().optional(), version: z.number().int().optional().meta({ description: 'The window `version` you last read (0 for a program never edited); 409 STALE if it moved on. v1.1.2: 0 is checked too' }), expected_version: z.number().int().min(0).optional().meta({ description: 'v1.1.2: alias of `version` (repo-wide name); wins if both are sent' }) }),
       response: { 200: Program, ...errorResponses(400, 401, 403, 404, 409) },
     },
   }, async (req) => putProgramWindow(req, req.params.key, req.body));
@@ -48,13 +49,24 @@ export const tulongRoutes: FastifyPluginAsyncZod = async (app) => {
     preHandler: staffGuard({ tab: 'tulong', sub: 'Payouts' }),
     schema: {
       tags: ['tulong'], operationId: 'listPayouts', summary: 'Approved, marked and released Tulong applications with their payouts (scoped)', security: bearer,
-      querystring: z.object({ status: z.enum(['Approved', 'Mark to Release', 'Released']).optional(), item: z.string().optional() }),
+      description: 'v1.1.2: `barangay`/`barangay_id` (403 OUT_OF_SCOPE outside your barangays), `q` (reference, applicant or program) and opt-in paging (`limit`/`cursor` → `next_cursor`); without `limit` or `cursor` the whole list comes back as before.',
+      querystring: z.object({
+        status: z.enum(['Approved', 'Mark to Release', 'Released']).optional(), item: z.string().optional(),
+        barangay: z.string().optional(), barangay_id: z.uuid().optional(), q: z.string().trim().max(100).optional(),
+        cursor: z.string().optional(), limit: z.coerce.number().int().min(1).max(200).optional(),
+      }),
       response: {
-        200: z.object({ items: z.array(z.object({ request_id: z.string(), reference_no: z.string(), applicant_name: z.string(), item: z.string(), barangay: z.string(), status: z.string(), payout: Payout.nullable() })) }),
-        ...errorResponses(401, 403),
+        200: z.object({
+          items: z.array(z.object({ request_id: z.string(), reference_no: z.string(), applicant_name: z.string(), item: z.string(), barangay: z.string(), status: z.string(), payout: Payout.nullable() })),
+          total: z.number().int().meta({ description: 'v1.1.2: the full filtered count' }), next_cursor: z.string().nullable().meta({ description: 'v1.1.2: null on the last page (always null without paging)' }),
+        }),
+        ...errorResponses(400, 401, 403),
       },
     },
-  }, async (req) => listPayouts(req, req.query));
+  }, async (req) => {
+    const { barangay, barangay_id, ...q } = req.query;
+    return listPayouts(req, { ...q, barangay: await barangayFilter(app.deps.store, { barangay, barangay_id }) });
+  });
 
   app.post('/staff/payouts', {
     schema: {
