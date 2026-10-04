@@ -1,0 +1,54 @@
+import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
+import { z } from 'zod';
+import { EXPORT_DATASETS } from '../../data/collections.ts';
+import { errorResponses } from '../../lib/errors.ts';
+import { createExport, dashboard, getExport, myExports, staffSearch, workQueue } from './service.ts';
+
+const bearer = [{ bearerAuth: [] }];
+const tags = ['reports'];
+const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'YYYY-MM-DD');
+const Export = z.object({
+  id: z.string(), dataset: z.enum(EXPORT_DATASETS), filters: z.object({ status: z.string().nullable(), barangay: z.string().nullable(), from: z.string().nullable(), to: z.string().nullable() }),
+  status: z.enum(['Queued', 'Ready', 'Failed']), rows: z.number().int(), file_id: z.string().nullable(), error: z.string().nullable(), requested_by: z.string(), created_at: z.string(), updated_at: z.string(),
+}).meta({ id: 'StaffExport' });
+const WorkItem = z.object({ kind: z.string(), id: z.string(), ref: z.string(), title: z.string(), who: z.string().nullable(), barangay: z.string().nullable(), status: z.string(), since: z.string(), action: z.string(), link: z.string() }).meta({ id: 'WorkItem' });
+
+export const reportRoutes: FastifyPluginAsyncZod = async (app) => {
+  app.get('/staff/dashboard', {
+    schema: {
+      tags, operationId: 'getDashboard', summary: 'Scoped counts for the tabs I can open (Overview)', security: bearer,
+      response: { 200: z.object({ generated_at: z.string(), figures: z.literal('live'), note: z.string(), scope: z.array(z.string()).nullable(), cards: z.array(z.object({ tab: z.string(), key: z.string(), label: z.string(), value: z.number() })) }), ...errorResponses(401, 403) },
+    },
+  }, async (req) => dashboard(req));
+  app.get('/staff/work-queue', {
+    schema: {
+      tags, operationId: 'getWorkQueue', summary: 'Records waiting on an action I hold, oldest first (My work queue)', security: bearer,
+      querystring: z.object({ limit: z.coerce.number().int().min(1).max(500).optional() }),
+      response: { 200: z.object({ total: z.number().int(), counts: z.record(z.string(), z.number()), items: z.array(WorkItem) }), ...errorResponses(400, 401, 403) },
+    },
+  }, async (req) => workQueue(req, req.query));
+  app.get('/staff/search', {
+    schema: {
+      tags, operationId: 'staffSearch', summary: 'Search pages, residents, requests, services and posts I can open', security: bearer,
+      description: 'Same matching as the portal (every word must match; Filipino/English synonyms; one or two typos forgiven in longer words). Records outside my scope or items are never returned.',
+      querystring: z.object({ q: z.string().trim().min(1).max(100), limit: z.coerce.number().int().min(1).max(100).optional() }),
+      response: {
+        200: z.object({
+          query: z.string(), total: z.number().int(), did_you_mean: z.string(),
+          items: z.array(z.object({ type: z.enum(['page', 'record', 'person', 'barangay', 'service', 'action']), title: z.string(), subtitle: z.string(), icon: z.string(), link: z.string(), open: z.string().nullable(), score: z.number(), highlight: z.array(z.object({ text: z.string(), hit: z.boolean() })) })),
+        }),
+        ...errorResponses(400, 401, 403),
+      },
+    },
+  }, async (req) => staffSearch(req, req.query));
+  app.post('/staff/exports', {
+    schema: {
+      tags, operationId: 'createExport', summary: 'Queue a CSV export (Reports & exports, Export action; audited)', security: bearer,
+      description: 'Rows are limited to my scope at the time I ask. The file is readable only by me, via `GET /files/:id/url`, for 7 days.',
+      body: z.object({ dataset: z.enum(EXPORT_DATASETS), status: z.string().max(40).optional(), barangay: z.string().optional(), from: Day.optional(), to: Day.optional() }),
+      response: { 202: Export, ...errorResponses(400, 401, 403) },
+    },
+  }, async (req, reply) => reply.code(202).send(await createExport(req, req.body)));
+  app.get('/staff/exports', { schema: { tags, operationId: 'listMyExports', summary: 'My exports', security: bearer, response: { 200: z.object({ items: z.array(Export) }), ...errorResponses(401, 403) } } }, async (req) => myExports(req));
+  app.get('/staff/exports/:id', { schema: { tags, operationId: 'getExport', summary: 'One of my exports', security: bearer, params: z.object({ id: z.string().min(1) }), response: { 200: Export, ...errorResponses(401, 403, 404) } } }, async (req) => getExport(req, req.params.id));
+};

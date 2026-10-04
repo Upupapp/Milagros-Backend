@@ -28,6 +28,7 @@ import { appContentRoutes } from './modules/appcontent/routes.ts';
 import { directoryRoutes } from './modules/directory/routes.ts';
 import { notificationRoutes } from './modules/notifications/routes.ts';
 import { supportRoutes } from './modules/support/routes.ts';
+import { reportRoutes } from './modules/reports/routes.ts';
 import { seedFaq } from './modules/support/service.ts';
 import { seedTemplates } from './modules/notifications/service.ts';
 import { seedDirectory } from './modules/directory/service.ts';
@@ -148,6 +149,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
       await api.register(directoryRoutes);
       await api.register(notificationRoutes);
       await api.register(supportRoutes);
+      await api.register(reportRoutes);
       await api.register(paymentWebhookRoutes);
       if (devEnabled) await api.register(devRoutes);
       if (devEnabled) await api.register(paymentDevRoutes);

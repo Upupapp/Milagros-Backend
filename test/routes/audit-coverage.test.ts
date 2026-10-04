@@ -267,6 +267,7 @@ const CASES: Record<string, Case> = {
   'POST /staff/privacy-requests/{id}/verify': async (c) => ({ method: 'POST', url: `/staff/privacy-requests/${await privacy(c, 'Pending Review')}/verify`, payload: { note: 'Audit identity check' } }),
   'POST /staff/privacy-requests/{id}/complete': async (c) => ({ method: 'POST', url: `/staff/privacy-requests/${await privacy(c, 'Under Verification')}/complete`, payload: { note: 'Audit completion note' } }),
   'POST /staff/privacy-requests/{id}/decline': async (c) => ({ method: 'POST', url: `/staff/privacy-requests/${await privacy(c, 'Under Verification')}/decline`, payload: { note: 'Audit decline reason' } }),
+  'POST /staff/exports': async () => ({ method: 'POST', url: '/staff/exports', payload: { dataset: 'incidents' } }),
 };
 export { CASES as AUDIT_CASES };
 

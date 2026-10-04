@@ -187,7 +187,7 @@ export const AuditCollections = {
 
 export type FilePurpose =
   | 'id_scan' | 'selfie' | 'profile_photo' | 'requirement' | 'wallet_front' | 'wallet_back' | 'signature' | 'incident_photo'
-  | 'post_media' | 'banner' | 'poster' | 'portrait' | 'service_source' | 'output_document' | 'privacy_export';
+  | 'post_media' | 'banner' | 'poster' | 'portrait' | 'service_source' | 'output_document' | 'privacy_export' | 'staff_export';
 
 export interface FileRow extends Row {
   owner_user_id: string;
@@ -1024,6 +1024,25 @@ export const SupportCollections = {
   privacyRequests: defineCollection<PrivacyRequestRow>('privacy_requests', [['ref']]),
 } as const;
 
+// ---- Reports (Sprint 27)
+export const EXPORT_DATASETS = ['residents', 'requests', 'payments', 'incidents', 'problem_reports'] as const;
+export type ExportDataset = (typeof EXPORT_DATASETS)[number];
+export interface StaffExportRow extends Row {
+  dataset: ExportDataset;
+  filters: { status: string | null; barangay: string | null; from: string | null; to: string | null };
+  /** The requester's scope frozen at request time: barangays (null = all) and, for requests, visible items per kind. */
+  scope: { barangays: string[] | null; items: Record<string, string[] | null> };
+  status: 'Queued' | 'Ready' | 'Failed';
+  rows: number;
+  file_id: string | null;
+  error: string | null;
+  requested_by: string;
+  requested_by_user_id: string;
+}
+export const ReportCollections = {
+  staffExports: defineCollection<StaffExportRow>('staff_exports'),
+} as const;
+
 export const C = {
   barangays: defineCollection<BarangayRow>('barangays', [['code'], ['name']]),
   offices: defineCollection<OfficeRow>('offices', [['key']]),
@@ -1045,6 +1064,7 @@ export const C = {
   ...DirectoryCollections,
   ...NotificationCollections,
   ...SupportCollections,
+  ...ReportCollections,
   ...VerificationCollections,
   ...CatalogCollections,
   ...RequestCollections,
