@@ -7157,6 +7157,12 @@
               "string",
               "null"
             ]
+          },
+          "version": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "v1.1.5: 0 = never set; send it back as `expected_version`"
           }
         },
         "required": [
@@ -7167,7 +7173,8 @@
           "basis",
           "status",
           "set_by",
-          "set_at"
+          "set_at",
+          "version"
         ],
         "additionalProperties": false
       },
@@ -7351,6 +7358,11 @@
           },
           "updated_at": {
             "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
           }
         },
         "required": [
@@ -7361,9 +7373,83 @@
           "body",
           "status",
           "edited_by",
-          "updated_at"
+          "updated_at",
+          "version"
         ],
         "additionalProperties": false
+      },
+      "BroadcastProgress": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "sending",
+              "done",
+              "cancelled"
+            ]
+          },
+          "total": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "sent": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "skipped": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "failed": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "pending": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "chunks_total": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "chunks_done": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "chunks_failed": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "percent": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "status",
+          "total",
+          "sent",
+          "skipped",
+          "failed",
+          "pending",
+          "chunks_total",
+          "chunks_done",
+          "chunks_failed",
+          "percent"
+        ],
+        "additionalProperties": false,
+        "description": "v1.1.5: fan-out progress from counters written per chunk (cheap to poll). `total` residents picked; `sent` inbox notices written; `skipped` opted out of the channel; `failed` residents in chunks that failed for good. When done, sent + skipped + failed = total. Push delivery per device is `delivery`."
       },
       "Broadcast": {
         "type": "object",
@@ -7437,6 +7523,9 @@
             "additionalProperties": {
               "type": "number"
             }
+          },
+          "progress": {
+            "$ref": "#/components/schemas/BroadcastProgress"
           }
         },
         "required": [
@@ -7453,7 +7542,8 @@
           "recipients",
           "created_by",
           "created_at",
-          "delivery"
+          "delivery",
+          "progress"
         ],
         "additionalProperties": false
       },
@@ -7693,6 +7783,11 @@
           },
           "updated_at": {
             "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
           }
         },
         "required": [
@@ -7703,7 +7798,8 @@
           "status",
           "sort",
           "edited_by",
-          "updated_at"
+          "updated_at",
+          "version"
         ],
         "additionalProperties": false
       },
@@ -36129,6 +36225,71 @@
       }
     },
     "/api/v1/staff/directory/offices/{id}": {
+      "get": {
+        "operationId": "staffGetOffice",
+        "summary": "One office (id or key)",
+        "tags": [
+          "directory"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffDirectoryOffice"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
       "patch": {
         "operationId": "updateOffice",
         "summary": "Edit an office (Edit; id or key)",
@@ -36229,6 +36390,12 @@
                     "type": "integer",
                     "minimum": 0,
                     "maximum": 1000
+                  },
+                  "expected_version": {
+                    "description": "v1.1.3: the `version` you last read; 409 VERSION_CONFLICT if the record moved on (0 is checked too)",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
                   }
                 }
               }
@@ -36323,6 +36490,17 @@
         "parameters": [
           {
             "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "in": "query",
+            "name": "expected_version",
+            "required": false,
+            "description": "v1.1.3: the `version` you last read; 409 VERSION_CONFLICT if the record moved on (0 is checked too)"
+          },
+          {
+            "schema": {
               "type": "string",
               "minLength": 1
             },
@@ -36380,6 +36558,16 @@
             }
           },
           "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
             "description": "Default Response",
             "content": {
               "application/json": {
@@ -36585,6 +36773,71 @@
       }
     },
     "/api/v1/staff/directory/officials/{id}": {
+      "get": {
+        "operationId": "staffGetOfficial",
+        "summary": "One elected official",
+        "tags": [
+          "directory"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffOfficial"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
       "patch": {
         "operationId": "updateOfficial",
         "summary": "Edit an official (Edit)",
@@ -36645,6 +36898,12 @@
                     "type": "integer",
                     "minimum": 0,
                     "maximum": 1000
+                  },
+                  "expected_version": {
+                    "description": "v1.1.3: the `version` you last read; 409 VERSION_CONFLICT if the record moved on (0 is checked too)",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
                   }
                 }
               }
@@ -36739,6 +36998,17 @@
         "parameters": [
           {
             "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "in": "query",
+            "name": "expected_version",
+            "required": false,
+            "description": "v1.1.3: the `version` you last read; 409 VERSION_CONFLICT if the record moved on (0 is checked too)"
+          },
+          {
+            "schema": {
               "type": "string",
               "minLength": 1
             },
@@ -36796,6 +37066,16 @@
             }
           },
           "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
             "description": "Default Response",
             "content": {
               "application/json": {
@@ -36901,11 +37181,33 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "versions": {
+                      "type": "object",
+                      "properties": {
+                        "standard": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "five_day": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "standard",
+                        "five_day"
+                      ],
+                      "additionalProperties": false,
+                      "description": "v1.1.5: per-week version for `expected_version` on PUT"
                     }
                   },
                   "required": [
                     "standard",
-                    "five_day"
+                    "five_day",
+                    "versions"
                   ],
                   "additionalProperties": false
                 }
@@ -36936,6 +37238,117 @@
       }
     },
     "/api/v1/staff/directory/hours/{schedule}": {
+      "get": {
+        "operationId": "staffGetOfficeWeek",
+        "summary": "One week of office hours with its version",
+        "tags": [
+          "directory"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "standard",
+                "five_day"
+              ]
+            },
+            "in": "path",
+            "name": "schedule",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schedule": {
+                      "type": "string"
+                    },
+                    "days": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "day": {
+                            "type": "string"
+                          },
+                          "open": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "close": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "closed": {
+                            "type": "boolean"
+                          },
+                          "label": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "day",
+                          "open",
+                          "close",
+                          "closed",
+                          "label"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "schedule",
+                    "days",
+                    "version"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
       "put": {
         "operationId": "putOfficeHours",
         "summary": "Replace a week of office hours (Edit)",
@@ -36997,6 +37410,12 @@
                         "close"
                       ]
                     }
+                  },
+                  "expected_version": {
+                    "description": "v1.1.3: the `version` you last read; 409 VERSION_CONFLICT if the record moved on (0 is checked too)",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
                   }
                 },
                 "required": [
@@ -37072,11 +37491,17 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
                     }
                   },
                   "required": [
                     "schedule",
-                    "days"
+                    "days",
+                    "version"
                   ],
                   "additionalProperties": false
                 }
@@ -37104,6 +37529,16 @@
             }
           },
           "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
             "description": "Default Response",
             "content": {
               "application/json": {
@@ -37175,6 +37610,71 @@
       }
     },
     "/api/v1/staff/directory/halls/{id}": {
+      "get": {
+        "operationId": "staffGetBarangayHall",
+        "summary": "One barangay hall (id or barangay name)",
+        "tags": [
+          "directory"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffBarangayHall"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
       "patch": {
         "operationId": "updateBarangayHall",
         "summary": "Edit a barangay hall (Edit; id or barangay name)",
@@ -37239,6 +37739,12 @@
                   },
                   "shown": {
                     "type": "boolean"
+                  },
+                  "expected_version": {
+                    "description": "v1.1.3: the `version` you last read; 409 VERSION_CONFLICT if the record moved on (0 is checked too)",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
                   }
                 }
               }
@@ -37748,6 +38254,12 @@
                   "basis": {
                     "type": "string",
                     "maxLength": 300
+                  },
+                  "expected_version": {
+                    "description": "v1.1.3: the `version` you last read; 409 VERSION_CONFLICT if the record moved on (0 is checked too)",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
                   }
                 },
                 "required": [
@@ -37817,6 +38329,16 @@
             }
           },
           "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
             "description": "Default Response",
             "content": {
               "application/json": {
@@ -38403,6 +38925,12 @@
                       "Active",
                       "Paused"
                     ]
+                  },
+                  "expected_version": {
+                    "description": "v1.1.3: the `version` you last read; 409 VERSION_CONFLICT if the record moved on (0 is checked too)",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
                   }
                 }
               }
@@ -38644,6 +39172,73 @@
             }
           },
           "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff/broadcasts/{id}": {
+      "get": {
+        "operationId": "getBroadcast",
+        "summary": "One broadcast with delivery counts and fan-out progress (poll while sending)",
+        "tags": [
+          "notifications"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Broadcast"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
             "description": "Default Response",
             "content": {
               "application/json": {
@@ -39907,6 +40502,12 @@
                     "type": "integer",
                     "minimum": 0,
                     "maximum": 100000
+                  },
+                  "expected_version": {
+                    "description": "v1.1.3: the `version` you last read; 409 VERSION_CONFLICT if the record moved on (0 is checked too)",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
                   }
                 }
               }
@@ -40001,6 +40602,17 @@
         "parameters": [
           {
             "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "in": "query",
+            "name": "expected_version",
+            "required": false,
+            "description": "v1.1.3: the `version` you last read; 409 VERSION_CONFLICT if the record moved on (0 is checked too)"
+          },
+          {
+            "schema": {
               "type": "string",
               "minLength": 1
             },
@@ -40058,6 +40670,16 @@
             }
           },
           "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
             "description": "Default Response",
             "content": {
               "application/json": {
