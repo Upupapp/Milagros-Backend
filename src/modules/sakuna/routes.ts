@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { errorResponses } from '../../lib/errors.ts';
 import { ExpectedVersion, ExpectedVersionQuery, lowercaseBodyFields, NextCursor, PageQuery } from '../../lib/http-schemas.ts';
 import {
-  archiveAdvisory, createAdvisory, staffAdvisory, staffCentre, staffHotline, createCentre, createHotline, deleteCentre, deleteHotline, getIncident, INCIDENT_TYPES, listIncidents, myIncidents, publicAdvisories,
+  advisoryAudienceCount, archiveAdvisory, createAdvisory, staffAdvisory, staffCentre, staffHotline, createCentre, createHotline, deleteCentre, deleteHotline, getIncident, INCIDENT_TYPES, listIncidents, myIncidents, publicAdvisories,
   publicCentres, publicHotlines, publishAdvisory, reportIncident, staffAdvisories, staffCentres, staffHotlines, transitionIncident, updateAdvisory, updateCentre, updateHotline,
 } from './service.ts';
 
@@ -154,6 +154,21 @@ export const sakunaRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get('/staff/advisories', {
     schema: { tags, operationId: 'staffListAdvisories', summary: 'Advisories (drafts included) for my barangays', security: bearer, querystring: z.object({ status: AStatus.optional(), ...PageQuery }), response: { 200: z.object({ items: z.array(StaffAdvisory), next_cursor: NextCursor }), ...errorResponses(400, 401, 403) } },
   }, async (req) => staffAdvisories(req, req.query));
+  app.get('/staff/advisories/audience-count', {
+    preValidation: async (req) => { const q = req.query as Record<string, unknown>; if (typeof q['level'] === 'string') q['level'] = q['level'].trim().toLowerCase(); },
+    schema: {
+      tags, operationId: 'staffAdvisoryAudienceCount', summary: 'How many residents an advisory would reach (v1.1.4; preview for the publish confirm)',
+      description: '`barangays`: comma-separated names or ids; empty = all barangays (LGU-wide staff only; others 403 OUT_OF_SCOPE). `level` defaults to `info` (any casing). Everyone gets the inbox notice; `push_recipients` excludes residents who turned General advisories off, unless `level` is `danger` (Emergency, always on). `devices` counts registered push devices of those recipients. A Paused template holds non-emergency pushes.',
+      security: bearer, querystring: z.object({ level: Level.optional(), barangays: z.string().max(2000).optional() }),
+      response: {
+        200: z.object({
+          level: Level, emergency: z.boolean(), audience_barangays: z.array(z.string()), audience: z.string(), residents: z.number().int(), inbox: z.number().int(),
+          push_recipients: z.number().int(), devices: z.number().int(), muted: z.number().int(), template_paused: z.boolean(),
+        }).meta({ id: 'AdvisoryAudienceCount' }),
+        ...errorResponses(400, 401, 403),
+      },
+    },
+  }, async (req) => advisoryAudienceCount(req, req.query));
   app.get('/staff/advisories/:id', {
     schema: { tags, operationId: 'staffGetAdvisory', summary: 'One advisory (v1.1.3; addressed to all or to one of my barangays)', security: bearer, params: Params, response: { 200: StaffAdvisory, ...errorResponses(401, 403, 404) } },
   }, async (req) => staffAdvisory(req, req.params.id));

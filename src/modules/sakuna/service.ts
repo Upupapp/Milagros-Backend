@@ -363,6 +363,36 @@ export async function staffAdvisory(req: FastifyRequest, id: string) {
   return staffAdvisoryDto(a);
 }
 
+/**
+ * v1.1.4: how many residents an advisory would reach, before it is sent. Same audience rule as the publish fan-out
+ * (accounts in the barangays, or the whole LGU, that are not blocked) and the same delivery rules as the notifier:
+ * every resident gets the inbox notice; a push goes to those who have not turned General advisories off, except
+ * `danger`, which is Emergency (always on, the locked channel) and is pushed to everyone. A Paused template holds
+ * non-emergency pushes. Reads are column projections on indexed keys (accounts by barangay, preferences by their unique
+ * user_id, devices by user_id): no row bodies are loaded.
+ */
+export async function advisoryAudienceCount(req: FastifyRequest, q: { level?: AdvisoryRow['level'] | undefined; barangays?: string | undefined }) {
+  const ctx = await staffFor(req, SUB.advisories, 'View');
+  const { store } = req.server.deps;
+  const names = (q.barangays ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+  const audience = await audienceFor(store, ctx, names);
+  const level = q.level ?? 'info';
+  const emergency = level === 'danger';
+  const accounts = (await store.repo(C.residentAccounts).project(audience.length ? { in: { barangay: audience } } : {}, ['user_id', 'blocked'])).filter((a) => !a.blocked);
+  const userIds = accounts.map((a) => a.user_id);
+  const prefs = userIds.length ? await store.repo(C.notificationPreferences).project({ in: { user_id: userIds } }, ['user_id', 'channels']) : [];
+  const muted = new Set(prefs.filter((p) => p.channels?.['general_advisories'] === false).map((p) => p.user_id));
+  const tpl = await store.repo(C.notificationTemplates).findOne({ key: 'advisory.published' });
+  const paused = !emergency && tpl?.status === 'Paused';
+  const pushTo = paused ? [] : emergency ? userIds : userIds.filter((u) => !muted.has(u));
+  const devices = pushTo.length ? await store.repo(C.devices).project({ in: { user_id: pushTo } }, ['user_id']) : [];
+  return {
+    level, emergency, audience_barangays: audience, audience: audience.length ? audience.join(', ') : 'All barangays',
+    residents: userIds.length, inbox: userIds.length, push_recipients: pushTo.length, devices: devices.length,
+    muted: emergency ? 0 : userIds.filter((u) => muted.has(u)).length, template_paused: tpl?.status === 'Paused',
+  };
+}
+
 interface AdvisoryInput { title?: string | undefined; body?: string | undefined; level?: AdvisoryRow['level'] | undefined; audience_barangays?: string[] | undefined; expires_at?: string | null | undefined }
 
 export async function createAdvisory(req: FastifyRequest, input: AdvisoryInput & { title: string; body: string }) {
