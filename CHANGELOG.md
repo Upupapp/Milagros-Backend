@@ -3,6 +3,22 @@
 API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); app-facing gaps in
 [`docs/mobile-contract-gaps.md`](docs/mobile-contract-gaps.md). This file records repository-level changes.
 
+## 1.1.4 — portal follow-ups (4 Oct 2026, branch `fix/v1.1.4`)
+
+**Contract:** patch (see `docs/api-changelog.md` 1.1.4). One new operation, `GET /staff/advisories/audience-count` (297 operations). `docs/openapi-v1.1.3.json` is kept as a permanent baseline (the freeze test checks 1.0.0, 1.1.0, 1.1.1, 1.1.2, 1.1.3). Nothing from 1.1.3 is removed or renamed (`photo {live, draft}` and `welcome_screen` stay).
+
+- **Portal (affected):**
+  - **Fix:** `GET /staff/pickup?barangay=` outside scope → `403 OUT_OF_SCOPE` (was an empty list).
+  - **Fix:** program window conflicts → `409 VERSION_CONFLICT` (was `STALE`), `details.expected`/`actual`.
+  - `id_checked` deprecated in the OpenAPI; removed in 1.2.0.
+  - **Fix:** unpublished post media and event images are readable only by Balita staff and the uploader.
+  - Upload aspect ratios (`422 IMAGE_ASPECT_RATIO`): banner 16:9, poster 3:4, welcome_screen 9:19.5; `welcome` upload alias; attach-time check for files of another purpose.
+  - Advisory audience count for the publish confirm.
+- **Mobile:** nothing to change (row 60).
+- **Config:** `IMAGE_ASPECT_TOLERANCE` (default `0.03`).
+- **Lib:** `checkAspect`, `PURPOSE_ALIASES`, `UPLOAD_PURPOSES`, `canonicalPurpose` in `src/modules/files/purposes.ts`.
+- **Tests:** 609 → 621.
+
 ## 1.1.3 — portal A4 (4 Oct 2026, branch `fix/v1.1.3-a4`)
 
 **Contract:** patch, additive (see `docs/api-changelog.md` 1.1.3). Nine new single-record GETs (296 operations). Everything else is optional inputs and additive fields. `docs/openapi-v1.1.2.json` is kept as a permanent baseline (the freeze test checks 1.0.0, 1.1.0, 1.1.1, 1.1.2).
