@@ -117,6 +117,48 @@ export const IdentityCollections = {
   mockOtpChallenges: defineCollection<MockOtpChallengeRow>('mock_otp_challenges'),
 } as const;
 
+// ---- Staff access (Sprint 4). Shapes mirror the Admin Portal access model (core/access.ts).
+
+export interface StaffProfileRow extends Row {
+  user_id: string;
+  /** The portal's Person.id ('sa', 'mswdo2', …) for demo staff; generated for new admins. */
+  person_id: string;
+  display_name: string;
+  role_title: string;
+  /** The role last applied (core/roles.ts key); access may have been adjusted since. */
+  role_key: string | null;
+  super_admin: boolean;
+  /** 'lgu' or chosen barangay names (the portal's Scope). */
+  scope: 'lgu' | string[];
+}
+
+/** One row per (staff, tab): the portal's TabGrant. */
+export interface StaffGrantRow extends Row {
+  staff_id: string;
+  tab: string;
+  subs: string[];
+  items: Record<string, string[]>;
+}
+
+export interface RoleRow extends Row {
+  key: string;
+  title: string;
+  office: string;
+  group: string;
+  level: 'Head' | 'Staff' | 'Elected';
+  basis: string;
+  listed: boolean;
+  scope: 'lgu' | 'barangay';
+  note: string | null;
+  grant: Record<string, { subs: string[]; items: Record<string, string[]> }>;
+}
+
+export const AccessCollections = {
+  staffProfiles: defineCollection<StaffProfileRow>('staff_profiles', [['user_id'], ['person_id']]),
+  staffGrants: defineCollection<StaffGrantRow>('staff_grants', [['staff_id', 'tab']]),
+  roles: defineCollection<RoleRow>('roles', [['key']]),
+} as const;
+
 export const C = {
   barangays: defineCollection<BarangayRow>('barangays', [['code'], ['name']]),
   offices: defineCollection<OfficeRow>('offices', [['key']]),
@@ -124,4 +166,5 @@ export const C = {
   systemSettings: defineCollection<SystemSettingRow>('system_settings', [['key']]),
   referenceSequences: defineCollection<ReferenceSequenceRow>('reference_sequences', [['prefix', 'year']]),
   ...IdentityCollections,
+  ...AccessCollections,
 } as const;

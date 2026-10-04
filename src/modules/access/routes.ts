@@ -1,0 +1,64 @@
+import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
+import { z } from 'zod';
+import { errorResponses } from '../../lib/errors.ts';
+import { sidebar } from './engine.ts';
+import { requireStaff } from './service.ts';
+
+export const TabGrantSchema = z.object({ subs: z.array(z.string()), items: z.record(z.string(), z.array(z.string())) }).meta({ id: 'TabGrant' });
+export const ScopeSchema = z.union([z.literal('lgu'), z.array(z.string())]).meta({ id: 'Scope', description: "'lgu' or barangay names" });
+export const PersonSchema = z
+  .object({
+    id: z.string().meta({ example: 'mswdo2' }),
+    name: z.string(),
+    role: z.string(),
+    roleKey: z.string().optional(),
+    superAdmin: z.boolean(),
+    scope: ScopeSchema,
+    tabs: z.record(z.string(), TabGrantSchema),
+  })
+  .meta({ id: 'Person', description: "The Admin Portal's Person shape (core/access.ts)" });
+
+const SidebarTab = z.object({
+  key: z.string(),
+  label: z.string(),
+  cluster: z.string(),
+  lgu_only: z.boolean(),
+  actions: z.array(z.string()),
+  subs: z.array(z.object({ label: z.string(), slug: z.string() })),
+  visible_barangays: z.array(z.string()).nullable().meta({ description: 'null = all 27' }),
+});
+
+const StaffMe = z
+  .object({
+    person: PersonSchema,
+    sidebar: z.array(SidebarTab),
+    viewing_as: z.object({ person_id: z.string(), name: z.string() }).nullable(),
+    actor: z.object({ person_id: z.string(), name: z.string() }),
+  })
+  .meta({ id: 'StaffMe', description: 'Access of the person that applies (the viewed-as person during view-as).' });
+
+export const accessRoutes: FastifyPluginAsyncZod = async (app) => {
+  app.get(
+    '/staff/me',
+    {
+      schema: {
+        tags: ['access'],
+        operationId: 'getStaffMe',
+        summary: 'My staff access: Person (grants tree, scope) and sidebar',
+        description: 'Super Admins may send `X-View-As: <person id>` to see the portal as someone else (logged, Sprint 5).',
+        security: [{ bearerAuth: [] }],
+        headers: z.object({ 'x-view-as': z.string().optional() }),
+        response: { 200: StaffMe, ...errorResponses(401, 403, 404) },
+      },
+    },
+    async (req) => {
+      const ctx = await requireStaff(req);
+      return {
+        person: ctx.person,
+        sidebar: sidebar(ctx.person),
+        viewing_as: ctx.viewingAs ? { person_id: ctx.viewingAs.person_id, name: ctx.viewingAs.display_name } : null,
+        actor: { person_id: ctx.actor.id, name: ctx.actor.name },
+      };
+    },
+  );
+};

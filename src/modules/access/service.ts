@@ -1,0 +1,110 @@
+import type { FastifyRequest, preHandlerAsyncHookHandler } from 'fastify';
+import { C, type StaffProfileRow, type UserRow } from '../../data/collections.ts';
+import { AppError } from '../../lib/errors.ts';
+import type { RepositoryFactory } from '../../ports/repository.ts';
+import { requireUser } from '../../plugins/auth.ts';
+import { can, canOpenSub, canOpenTab, inScope, tabByKey, visibleBarangays, visibleItems, type Person } from './engine.ts';
+import { subSlug } from './portal/nav.ts';
+
+export interface StaffContext {
+  /** The signed-in user (the real actor, also while viewing as someone). */
+  user: UserRow;
+  profile: StaffProfileRow;
+  /** The person whose access applies (the viewed-as person during view-as, Sprint 5). */
+  person: Person;
+  /** The signed-in person (differs from `person` only during view-as). */
+  actor: Person;
+  /** Profile of the viewed-as person, or null. */
+  viewingAs: StaffProfileRow | null;
+}
+
+declare module 'fastify' {
+  interface FastifyRequest {
+    staffCtx?: StaffContext;
+  }
+}
+
+export async function loadPerson(tx: RepositoryFactory, profile: StaffProfileRow): Promise<Person> {
+  const grants = await tx.repo(C.staffGrants).all({ staff_id: profile.id });
+  return {
+    id: profile.person_id,
+    name: profile.display_name,
+    role: profile.role_title,
+    ...(profile.role_key ? { roleKey: profile.role_key } : {}),
+    superAdmin: profile.super_admin,
+    scope: profile.scope,
+    tabs: profile.super_admin ? {} : Object.fromEntries(grants.map((g) => [g.tab, { subs: g.subs, items: g.items }])),
+  };
+}
+
+/** Resolves the staff context (memoised per request). Citizens and unregistered identities get 403. */
+export async function requireStaff(req: FastifyRequest): Promise<StaffContext> {
+  if (req.staffCtx) return req.staffCtx;
+  const user = requireUser(req);
+  if (user.kind !== 'staff') throw new AppError(403, 'STAFF_ONLY', 'This route is for LGU staff');
+  const store = req.server.deps.store;
+  const profile = await store.repo(C.staffProfiles).findOne({ user_id: user.id });
+  if (!profile) throw new AppError(403, 'NO_ACCESS', 'No staff profile for this user');
+  const actor = await loadPerson(store, profile);
+  let person = actor;
+  let viewingAs: StaffProfileRow | null = null;
+  const header = req.headers['x-view-as'];
+  if (typeof header === 'string' && header.length > 0 && header !== profile.person_id) {
+    // Only the Super Admin may view the portal as someone else; it is logged under the real actor (audit, Sprint 5).
+    if (!profile.super_admin) throw new AppError(403, 'VIEW_AS_FORBIDDEN', 'Only the Super Admin can view as another person');
+    viewingAs = await store.repo(C.staffProfiles).findOne({ person_id: header });
+    if (!viewingAs) throw new AppError(404, 'NOT_FOUND', `No staff person "${header}"`);
+    person = await loadPerson(store, viewingAs);
+  }
+  req.staffCtx = { user, profile, person, actor, viewingAs };
+  return req.staffCtx;
+}
+
+export function denyMissingAction(tab: string, item: string, action: string): AppError {
+  return new AppError(403, 'MISSING_ACTION', `Needs the ${action} action on ${item}`, { tab, item, action });
+}
+
+export function assertTab(p: Person, tab: string): void {
+  if (!canOpenTab(p, tab)) throw new AppError(403, 'NO_ACCESS', `No access to the ${tabByKey(tab)?.label ?? tab} tab`, { tab });
+}
+
+export function assertSub(p: Person, tab: string, subLabel: string): void {
+  assertTab(p, tab);
+  if (!canOpenSub(p, tab, subSlug(subLabel))) throw new AppError(403, 'NO_ACCESS', `No access to ${subLabel}`, { tab, sub: subLabel });
+}
+
+export function assertCan(p: Person, tab: string, item: string, action: string): void {
+  if (!can(p, tab, item, action)) throw denyMissingAction(tab, item, action);
+}
+
+/** A record in a barangay the person cannot see "does not open": 403 OUT_OF_SCOPE. LGU-only tabs ignore scope. */
+export function assertInScope(p: Person, tab: string, barangay: string | null | undefined): void {
+  if (!inScope(p, tab, barangay)) throw new AppError(403, 'OUT_OF_SCOPE', 'This record is outside your barangays', { tab, barangay });
+}
+
+/** Narrows a list to the person's barangays (and, on Dokyu/Tulong/Digital ID, to items they can View). */
+export function scopeList<T>(p: Person, tab: string, rows: T[], barangayOf: (r: T) => string | null, itemOf?: (r: T) => string | null): T[] {
+  const brgys = visibleBarangays(p, tabByKey(tab));
+  const items = itemOf ? visibleItems(p, tab) : null;
+  return rows.filter((r) => {
+    if (brgys !== null) {
+      const b = barangayOf(r);
+      if (!b || !brgys.includes(b)) return false;
+    }
+    if (items !== null && itemOf) {
+      const i = itemOf(r);
+      if (!i || !items.includes(i)) return false;
+    }
+    return true;
+  });
+}
+
+/** Route guard: `{ preHandler: staffGuard({ tab: 'access', sub: 'Audit log', item: 'Audit log', action: 'View' }) }`. */
+export function staffGuard(rule: { tab: string; sub?: string; item?: string; action?: string }): preHandlerAsyncHookHandler {
+  return async (req) => {
+    const ctx = await requireStaff(req);
+    if (rule.sub) assertSub(ctx.person, rule.tab, rule.sub);
+    else assertTab(ctx.person, rule.tab);
+    if (rule.item && rule.action) assertCan(ctx.person, rule.tab, rule.item, rule.action);
+  };
+}

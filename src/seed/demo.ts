@@ -82,10 +82,17 @@ export async function seedDemoUsers(store: DataStore, auth: AuthProvider) {
     if (await auth.findIdentity(email)) continue;
     await store.run(async (tx) => {
       const identity = await auth.createIdentity({ email, phone: null, password: DEMO_PASSWORD, displayName: p.name });
-      await tx.repo(C.users).insert({
+      const user = await tx.repo(C.users).insert({
         auth_uid: identity.uid, kind: 'staff', email, mobile: null, display_name: p.name,
         person_id: p.id, disabled_at: null, token_version: 0, demo: true,
       });
+      const profile = await tx.repo(C.staffProfiles).insert({
+        user_id: user.id, person_id: p.id, display_name: p.name, role_title: p.role, role_key: p.roleKey ?? null,
+        super_admin: p.superAdmin, scope: structuredClone(p.scope),
+      });
+      for (const [tab, g] of Object.entries(p.tabs)) {
+        await tx.repo(C.staffGrants).insert({ staff_id: profile.id, tab, subs: [...g.subs], items: structuredClone(g.items) });
+      }
     });
     staff++;
   }

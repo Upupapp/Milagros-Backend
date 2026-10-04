@@ -1,6 +1,7 @@
 import { C } from '../data/collections.ts';
 import { BARANGAYS, OFFICE_SEEDS, STATUS_LABELS, SYSTEM_SETTINGS } from '../modules/reference/data.ts';
 import { barangayId } from '../modules/reference/barangay-ref.ts';
+import { ROLES } from '../modules/access/portal/roles.ts';
 import type { DataStore, Row, CollectionSpec, NewRow, RepositoryFactory } from '../ports/repository.ts';
 
 /** Upsert by natural key: inserts what is missing, updates what drifted, never duplicates. Idempotent. */
@@ -28,6 +29,15 @@ export async function seedReference(store: DataStore) {
     barangays: await upsert(tx, C.barangays, 'code', BARANGAYS.map((b) => ({ ...b, id: barangayId(b.code), hall_address: null }))),
     offices: await upsert(tx, C.offices, 'key', OFFICE_SEEDS),
     status_labels: await upsert(tx, C.statusLabels, 'key', STATUS_LABELS.map((s, sort) => ({ ...s, sort }))),
+    roles: await upsert(
+      tx,
+      C.roles,
+      'key',
+      ROLES.map((r) => ({
+        key: r.key, title: r.title, office: r.office, group: r.group, level: r.level, basis: r.basis,
+        listed: r.listed, scope: r.scope, note: r.note ?? null, grant: structuredClone(r.grant),
+      })),
+    ),
     system_settings: await upsert(tx, C.systemSettings, 'key', Object.entries(SYSTEM_SETTINGS).map(([key, value]) => ({ key, value }))),
   }));
 }

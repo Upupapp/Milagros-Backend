@@ -54,6 +54,7 @@ export async function registerOpenApi(app: FastifyInstance): Promise<void> {
         { name: 'health', description: 'Liveness and readiness' },
         { name: 'reference', description: 'Barangays, status labels and other reference data' },
         { name: 'identity', description: 'Registration, /auth/me and devices' },
+        { name: 'access', description: 'Staff access (Admin Portal model): /staff/me, users, roles, grants, audit log' },
         { name: 'dev', description: 'Local-only helpers (mock auth). Absent outside AUTH_PROVIDER=mock / production.' },
       ],
       components: {

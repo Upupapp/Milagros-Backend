@@ -6,6 +6,7 @@ import type { Config } from './config/env.ts';
 import { createDeps, type DepOverrides, type Deps } from './container.ts';
 import { referenceRoutes } from './modules/reference/routes.ts';
 import { seedReference } from './seed/reference.ts';
+import { accessRoutes } from './modules/access/routes.ts';
 import { devRoutes } from './modules/dev/routes.ts';
 import { healthRoutes } from './modules/health/routes.ts';
 import { identityRoutes } from './modules/identity/routes.ts';
@@ -71,6 +72,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
       await api.register(healthRoutes, { checks: { config: () => true, data: () => deps.store.ready() } });
       await api.register(referenceRoutes);
       await api.register(identityRoutes);
+      await api.register(accessRoutes);
       if (devEnabled) await api.register(devRoutes);
     },
     { prefix: API_PREFIX },
