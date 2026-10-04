@@ -79,6 +79,9 @@ export const RegisterResponse = z
     token: z.string().nullable().meta({ description: 'Mock auth: a session token for the new identity; null when you registered with a Bearer token' }),
     token_type: z.literal('Bearer'),
     expires_at: z.string().nullable(),
+    refresh_token: z.string().nullable().optional().meta({ description: 'v1.1: single-use refresh token for POST /auth/refresh (null when you registered with a Bearer token)' }),
+    refresh_expires_at: z.string().nullable().optional(),
+    session_id: z.string().nullable().optional(),
     me: Me,
   })
   .meta({ id: 'RegisterResponse' });
@@ -95,3 +98,68 @@ export const Device = z
   .object({ id: z.string(), push_token: z.string(), platform: z.enum(['android', 'ios', 'web']), app_version: z.string().nullable(), last_seen_at: z.string() })
   .meta({ id: 'Device' });
 
+
+// ---------------------------------------------------------------- v1.1 sessions
+export const SessionUser = z
+  .object({ id: z.string(), kind: z.enum(['citizen', 'staff']), display_name: z.string(), person_id: z.string().nullable() })
+  .nullable()
+  .meta({ description: 'null when the identity has not registered an account yet (call POST /citizen/register with the token)' });
+
+/** Fields every token-issuing response carries (v1.1). */
+export const sessionFields = {
+  token: z.string().meta({ description: 'Access token: send as `Authorization: Bearer <token>`' }),
+  token_type: z.literal('Bearer'),
+  expires_at: z.string().meta({ description: 'Access token expiry (ISO UTC); refresh shortly before it' }),
+  refresh_token: z.string().nullable().meta({ description: 'Single-use: POST /auth/refresh returns a new one each time. Store it securely (Keychain / Keystore). null if the provider refreshes on the client' }),
+  refresh_expires_at: z.string().nullable().meta({ description: 'Refresh token expiry; the session ends if it is not refreshed before this' }),
+  session_id: z.string().nullable().meta({ description: 'This sign-in session (stays the same across refreshes)' }),
+};
+
+export const AuthSession = z.object({ ...sessionFields, user: SessionUser }).meta({ id: 'AuthSession' });
+
+export const SignInBody = z
+  .discriminatedUnion('method', [
+    z.object({
+      method: z.literal('password'),
+      identifier: z.string().trim().min(3).max(254).meta({ description: 'Email or PH mobile', example: 'perlita.quiambao@example.com' }),
+      password: z.string().min(1).max(128),
+    }),
+    z.object({
+      method: z.literal('otp'),
+      challenge_id: z.string().min(1).meta({ description: 'From POST /auth/otp/start' }),
+      code: z.string().regex(/^\d{6}$/),
+    }),
+  ])
+  .meta({ id: 'SignInRequest' });
+
+export const SignInResponse = AuthSession.extend({
+  identity_created: z.boolean().meta({ description: 'True when this OTP sign-in created the identity (register next)' }),
+}).meta({ id: 'SignInResponse' });
+
+export const OtpStartBody = z.object({ phone: z.string().trim().min(10).max(20).meta({ example: '0919 000 9002' }) }).meta({ id: 'OtpStartRequest' });
+export const OtpStartResponse = z
+  .object({
+    challenge_id: z.string(),
+    phone: z.string().meta({ description: 'Normalised (09XXXXXXXXX)' }),
+    expires_at: z.string(),
+    dev_code: z.string().nullable().meta({ description: 'Mock auth only (never in production): the code that was "sent"' }),
+  })
+  .meta({ id: 'OtpStartResponse' });
+
+export const RefreshBody = z.object({ refresh_token: z.string().min(16).max(512) }).meta({ id: 'RefreshRequest' });
+
+export const SignOutBody = z
+  .object({
+    refresh_token: z.string().min(16).max(512).optional().meta({ description: 'Identifies the session when the access token is expired or missing' }),
+    all: z.boolean().optional().meta({ description: 'Sign out every session of this account (needs a valid access token)' }),
+  })
+  .meta({ id: 'SignOutRequest' });
+
+export const SignOutResponse = z
+  .object({
+    signed_out: z.enum(['session', 'all', 'none']).meta({ description: '`none`: nothing valid identified a session (already signed out); safe to treat as success' }),
+    devices_removed: z.number().int().min(0),
+  })
+  .meta({ id: 'SignOutResponse' });
+
+export const DeviceUnregisterBody = z.object({ push_token: z.string().min(8).max(4096) }).meta({ id: 'DeviceUnregisterRequest' });

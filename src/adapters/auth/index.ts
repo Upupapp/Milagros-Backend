@@ -14,7 +14,7 @@ export function createAuthProvider(
   onOtp?: (phone: string, code: string) => void,
 ): AuthProvider {
   if (config.AUTH_PROVIDER === 'none') return new NoAuthProvider();
-  return new MockAuthProvider(store, clock, ids, mockSecret(config), config.AUTH_TOKEN_TTL_S, { otpCode: config.AUTH_MOCK_OTP_CODE, onOtp });
+  return new MockAuthProvider(store, clock, ids, mockSecret(config), config.AUTH_TOKEN_TTL_S, { refreshTtlSeconds: config.AUTH_REFRESH_TTL_S, otpCode: config.AUTH_MOCK_OTP_CODE, onOtp });
 }
 
 /** The HS256 key: AUTH_MOCK_SECRET, else DATA_DIR/.auth-secret (file adapter), else per process. */

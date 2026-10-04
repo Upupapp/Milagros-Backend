@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from 'node:crypto';
 import { JwtError, signJwt, verifyJwt } from '../../../lib/jwt.ts';
 import { hashPassword, verifyPassword } from '../../../lib/password.ts';
 import { C, type MockIdentityRow } from '../../../data/collections.ts';
@@ -15,13 +16,15 @@ import {
 } from '../../../ports/auth.ts';
 import type { Clock } from '../../../ports/clock.ts';
 import type { IdGen } from '../../../ports/idgen.ts';
-import { UniqueViolationError, type DataStore } from '../../../ports/repository.ts';
+import { UniqueViolationError, type DataStore, type RepositoryFactory } from '../../../ports/repository.ts';
 
 const MOCK_ISSUER = 'milagros-mock-auth';
 const OTP_TTL_S = 300;
 const OTP_MAX_ATTEMPTS = 5;
 
 interface MockAuthOptions {
+  /** Lifetime of a refresh token (v1.1). Default 30 days. */
+  refreshTtlSeconds?: number;
   /** The code every mock OTP challenge accepts. */
   otpCode: string;
   /** Where the "SMS" goes (the server log). */
@@ -87,7 +90,13 @@ export class MockAuthProvider implements AuthProvider {
       if (claims.iss !== MOCK_ISSUER) throw new JwtError('malformed');
       const row = await this.identities.get(claims.sub);
       if (!row) throw new AuthError('INVALID_TOKEN', 'Unknown identity');
-      return { identity: toIdentity(row), tokenVersion: typeof claims.tv === 'number' ? claims.tv : 0, expiresAt: new Date(claims.exp * 1000) };
+      return {
+        identity: toIdentity(row),
+        tokenVersion: typeof claims.tv === 'number' ? claims.tv : 0,
+        expiresAt: new Date(claims.exp * 1000),
+        sessionId: typeof claims.sid === 'string' ? claims.sid : null,
+        tokenId: typeof claims.jti === 'string' ? claims.jti : null,
+      };
     } catch (err) {
       if (err instanceof AuthError) throw err;
       if (err instanceof JwtError && err.reason === 'expired') throw new AuthError('TOKEN_EXPIRED', 'Token expired');
@@ -128,11 +137,68 @@ export class MockAuthProvider implements AuthProvider {
     return this.issueToken(identity, tokenVersion ? await tokenVersion(identity) : 0);
   }
 
+  /** A new sign-in session: access token + first refresh token. */
   async issueToken(identity: Identity, tokenVersion: number): Promise<IssuedToken> {
-    const iat = Math.floor(this.clock.now().getTime() / 1000);
+    return this.store.run((tx) => this.mint(tx, identity, tokenVersion, this.ids.uuid()));
+  }
+
+  /**
+   * Rotation: the refresh token is single-use. Spent → REFRESH_REUSED and the whole session's refresh tokens are
+   * revoked (a copy is in someone else's hands). Revoked session or a later token_version → REFRESH_REVOKED.
+   */
+  async refresh(refreshToken: string, tokenVersion?: TokenVersionLookup): Promise<IssuedToken> {
+    const hash = sha256(refreshToken);
+    const found = await this.store.repo(C.mockRefreshTokens).findOne({ token_hash: hash });
+    if (!found) throw new AuthError('REFRESH_INVALID', 'Unknown refresh token; sign in again');
+    const identityRow = await this.identities.get(found.identity_id);
+    if (!identityRow) throw new AuthError('REFRESH_INVALID', 'Unknown identity; sign in again');
+    const identity = toIdentity(identityRow);
+    const tv = tokenVersion ? await tokenVersion(identity) : found.token_version;
+    const result = await this.store.run(async (tx) => {
+      const tokens = tx.repo(C.mockRefreshTokens);
+      const row = (await tokens.get(found.id))!;
+      const now = this.clock.now();
+      if (row.revoked_at) return { error: new AuthError('REFRESH_REVOKED', 'This session was signed out; sign in again') };
+      if (row.used_at) {
+        for (const t of await tokens.all({ session_id: row.session_id })) if (!t.revoked_at) await tokens.update(t.id, { revoked_at: now.toISOString() });
+        return { error: new AuthError('REFRESH_REUSED', 'This refresh token was already used; the session is closed. Sign in again', row.session_id) };
+      }
+      if (new Date(row.expires_at) <= now) return { error: new AuthError('REFRESH_EXPIRED', 'The session expired; sign in again') };
+      if (tv !== row.token_version) return { error: new AuthError('REFRESH_REVOKED', 'Signed out everywhere; sign in again') };
+      await tokens.update(row.id, { used_at: now.toISOString() });
+      return { issued: await this.mint(tx, identity, tv, row.session_id) };
+    });
+    if ('error' in result) throw result.error;
+    return result.issued;
+  }
+
+  async sessionOfRefreshToken(refreshToken: string): Promise<{ sessionId: string; identity: Identity } | null> {
+    const row = await this.store.repo(C.mockRefreshTokens).findOne({ token_hash: sha256(refreshToken) });
+    if (!row || row.revoked_at || new Date(row.expires_at) <= this.clock.now()) return null;
+    const ident = await this.identities.get(row.identity_id);
+    return ident ? { sessionId: row.session_id, identity: toIdentity(ident) } : null;
+  }
+
+  async revokeSession(sessionId: string): Promise<void> {
+    await this.store.run(async (tx) => {
+      const tokens = tx.repo(C.mockRefreshTokens);
+      const now = this.clock.now().toISOString();
+      for (const t of await tokens.all({ session_id: sessionId })) if (!t.revoked_at) await tokens.update(t.id, { revoked_at: now });
+    });
+  }
+
+  private async mint(tx: RepositoryFactory, identity: Identity, tokenVersion: number, sessionId: string): Promise<IssuedToken> {
+    const nowMs = this.clock.now().getTime();
+    const iat = Math.floor(nowMs / 1000);
     const exp = iat + this.ttlSeconds;
-    const token = signJwt({ iss: MOCK_ISSUER, sub: identity.uid, iat, exp, tv: tokenVersion, jti: this.ids.uuid() }, this.secret);
-    return { token, expiresAt: new Date(exp * 1000), identity };
+    const token = signJwt({ iss: MOCK_ISSUER, sub: identity.uid, iat, exp, tv: tokenVersion, sid: sessionId, jti: this.ids.uuid() }, this.secret);
+    const refreshToken = `mrt_${randomBytes(32).toString('base64url')}`;
+    const refreshExpiresAt = new Date(nowMs + (this.options.refreshTtlSeconds ?? 30 * 86400) * 1000);
+    await tx.repo(C.mockRefreshTokens).insert({
+      token_hash: sha256(refreshToken), session_id: sessionId, identity_id: identity.uid, token_version: tokenVersion,
+      expires_at: refreshExpiresAt.toISOString(), used_at: null, revoked_at: null,
+    });
+    return { token, expiresAt: new Date(exp * 1000), identity, refreshToken, refreshExpiresAt, sessionId };
   }
 
   private async lookup(identifier: string): Promise<MockIdentityRow | null> {
@@ -168,7 +234,16 @@ export class NoAuthProvider implements AuthProvider {
   async findIdentity(): Promise<Identity | null> {
     return null;
   }
+  async refresh(): Promise<IssuedToken> {
+    throw new AuthError('NOT_SUPPORTED', 'No auth provider configured');
+  }
+  async sessionOfRefreshToken(): Promise<null> {
+    return null;
+  }
+  async revokeSession(): Promise<void> {}
 }
+
+const sha256 = (s: string) => createHash('sha256').update(s, 'utf8').digest('hex');
 
 function toIdentity(row: MockIdentityRow): Identity {
   return { uid: row.id, email: row.email, phone: row.mobile };

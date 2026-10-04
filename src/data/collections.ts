@@ -92,6 +92,8 @@ interface DeviceRow extends Row {
   platform: DevicePlatform;
   app_version: string | null;
   last_seen_at: string;
+  /** v1.1: the sign-in session that registered it; dropped when that session is revoked. Older rows: absent. */
+  session_id?: string | null;
 }
 
 export interface MockIdentityRow extends Row {
@@ -100,6 +102,29 @@ export interface MockIdentityRow extends Row {
   /** null for identities created by phone OTP. */
   password_hash: string | null;
   display_name: string;
+}
+
+/** Mock auth (v1.1): one row per refresh token; only the SHA-256 of the token is stored. */
+interface MockRefreshTokenRow extends Row {
+  token_hash: string;
+  session_id: string;
+  identity_id: string;
+  /** users.token_version when issued; a later bump (sign out everywhere, disable) makes it unusable. */
+  token_version: number;
+  expires_at: string;
+  used_at: string | null;
+  revoked_at: string | null;
+}
+
+/**
+ * Revoked sign-in sessions (v1.1), provider-neutral: the auth guard refuses any token whose session (or, for older
+ * tokens, `jti:<token id>`) is listed. `id` is that key. Rows can be pruned after `expires_at`.
+ */
+export interface AuthRevocationRow extends Row {
+  /** null when revoked by refresh-token reuse (the presenter is not trusted to name the owner). */
+  auth_uid: string | null;
+  reason: 'sign_out' | 'refresh_reuse';
+  expires_at: string;
 }
 
 interface MockOtpChallengeRow extends Row {
@@ -112,7 +137,9 @@ interface MockOtpChallengeRow extends Row {
 const IdentityCollections = {
   users: defineCollection<UserRow>('users', [['auth_uid'], ['email'], ['mobile']]),
   residentAccounts: defineCollection<ResidentAccountRow>('resident_accounts', [['user_id'], ['resident_no']], { indexes: [['barangay'], ['status'], ['birthdate'], ['mobile'], ['email']] }),
-  devices: defineCollection<DeviceRow>('devices', [['push_token']], { indexes: [['user_id']] }),
+  devices: defineCollection<DeviceRow>('devices', [['push_token']], { indexes: [['user_id'], ['session_id']] }),
+  authRevocations: defineCollection<AuthRevocationRow>('auth_revocations'),
+  mockRefreshTokens: defineCollection<MockRefreshTokenRow>('mock_refresh_tokens', [['token_hash']], { indexes: [['session_id']] }),
   mockIdentities: defineCollection<MockIdentityRow>('mock_identities', [['email'], ['mobile']]),
   mockOtpChallenges: defineCollection<MockOtpChallengeRow>('mock_otp_challenges'),
 } as const;

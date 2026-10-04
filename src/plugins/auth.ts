@@ -3,18 +3,28 @@ import { C, type ResidentAccountRow, type UserRow } from '../data/collections.ts
 import { AppError, rethrowAuthError } from '../lib/errors.ts';
 import type { Identity } from '../ports/auth.ts';
 import { hasCapability } from '../modules/identity/access-level.ts';
+import { isSessionRevoked, sessionKeyOf } from '../modules/identity/sessions.ts';
 import type { Capability } from '../modules/reference/data.ts';
 
 export interface AuthContext {
   identity: Identity;
   /** null when the identity exists but has not registered an account yet (Firebase-style sign-up). */
   user: UserRow | null;
+  /** v1.1: the token's session (revocation key) and expiry; absent for contexts built outside the guard. */
+  session?: { key: string | null; expiresAt: Date };
 }
 
 declare module 'fastify' {
   interface FastifyRequest {
     /** null = guest (no Authorization header). */
     auth: AuthContext | null;
+  }
+  interface FastifyContextConfig {
+    /**
+     * v1.1: on this route a bad, expired or revoked token makes the caller a guest instead of a 401 (sign-in,
+     * refresh, sign-out, unregistering a device: things a client must be able to do with a stale token).
+     */
+    lenientAuth?: boolean;
   }
 }
 
@@ -29,22 +39,33 @@ export function registerAuth(app: FastifyInstance): void {
   app.addHook('onRequest', async (req) => {
     const header = req.headers.authorization;
     if (!header) return;
-    const m = BEARER.exec(header);
-    if (!m) throw new AppError(401, 'INVALID_TOKEN', 'Authorization must be "Bearer <token>"');
-    const { auth, store } = app.deps;
-    let verified;
     try {
-      verified = await auth.verifyToken(m[1]!);
+      req.auth = await authenticate(app, header);
     } catch (err) {
-      rethrowAuthError(err, 401);
+      if (req.routeOptions.config.lenientAuth && (err instanceof AppError && err.statusCode === 401)) return;
+      throw err;
     }
-    const user = await store.repo(C.users).findOne({ auth_uid: verified.identity.uid });
-    if (user) {
-      if (user.disabled_at) throw new AppError(401, 'ACCOUNT_DISABLED', 'This account is disabled');
-      if (verified.tokenVersion !== user.token_version) throw new AppError(401, 'TOKEN_REVOKED', 'Token was revoked; sign in again');
-    }
-    req.auth = { identity: verified.identity, user };
   });
+}
+
+async function authenticate(app: FastifyInstance, header: string): Promise<AuthContext> {
+  const m = BEARER.exec(header);
+  if (!m) throw new AppError(401, 'INVALID_TOKEN', 'Authorization must be "Bearer <token>"');
+  const { auth, store } = app.deps;
+  let verified;
+  try {
+    verified = await auth.verifyToken(m[1]!);
+  } catch (err) {
+    rethrowAuthError(err, 401);
+  }
+  const key = sessionKeyOf(verified);
+  if (key && (await isSessionRevoked(store, key))) throw new AppError(401, 'SESSION_REVOKED', 'This session was signed out; sign in again');
+  const user = await store.repo(C.users).findOne({ auth_uid: verified.identity.uid });
+  if (user) {
+    if (user.disabled_at) throw new AppError(401, 'ACCOUNT_DISABLED', 'This account is disabled');
+    if (verified.tokenVersion !== user.token_version) throw new AppError(401, 'TOKEN_REVOKED', 'Token was revoked; sign in again');
+  }
+  return { identity: verified.identity, user, session: { key, expiresAt: verified.expiresAt } };
 }
 
 export function requireUser(req: FastifyRequest): UserRow {

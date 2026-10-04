@@ -15,6 +15,14 @@ export interface VerifiedToken {
   /** Token version claim; a mismatch with users.token_version means the token was revoked. */
   tokenVersion: number;
   expiresAt: Date;
+  /**
+   * The sign-in session this token belongs to (v1.1). Survives refreshes; revoking it signs out that device only.
+   * Mock: the `sid` claim. Firebase (later): `${uid}:${auth_time}` (auth_time is fixed per sign-in, kept across refreshes).
+   * null for tokens minted before v1.1; those are revoked by `tokenId` instead.
+   */
+  sessionId: string | null;
+  /** Unique id of this token (`jti`), or null if the provider has none. */
+  tokenId: string | null;
 }
 
 export interface NewIdentity {
@@ -29,6 +37,10 @@ export interface IssuedToken {
   token: string;
   expiresAt: Date;
   identity: Identity;
+  /** v1.1: opaque, single-use refresh token for POST /auth/refresh (null if the provider refreshes on the client). */
+  refreshToken: string | null;
+  refreshExpiresAt: Date | null;
+  sessionId: string | null;
 }
 
 /** A pending phone OTP. `devCode` is set only by the mock provider (never by a real one). */
@@ -67,6 +79,16 @@ export interface AuthProvider {
   /** Mock only: mint a token for an existing identity (after register). */
   issueToken(identity: Identity, tokenVersion: number): Promise<IssuedToken>;
   findIdentity(identifier: string): Promise<Identity | null>;
+  /**
+   * v1.1: exchange a refresh token for a new access token in the same session. The mock rotates: the presented
+   * refresh token is spent and a new one returned; presenting a spent one again is treated as theft (REFRESH_REUSED,
+   * with `sessionId` on the error so the caller can revoke that session). Firebase later: securetoken exchange.
+   */
+  refresh(refreshToken: string, tokenVersion?: TokenVersionLookup): Promise<IssuedToken>;
+  /** v1.1: the session a refresh token belongs to, if the token is known and unexpired (sign-out without a valid access token). */
+  sessionOfRefreshToken(refreshToken: string): Promise<{ sessionId: string; identity: Identity } | null>;
+  /** v1.1: make the session's refresh tokens unusable (the app also denylists its access tokens). Firebase later: revokeRefreshTokens(uid). */
+  revokeSession(sessionId: string): Promise<void>;
 }
 
 export type AuthErrorCode =
@@ -78,12 +100,18 @@ export type AuthErrorCode =
   | 'INVALID_PHONE'
   | 'OTP_INVALID'
   | 'OTP_EXPIRED'
-  | 'OTP_TOO_MANY_ATTEMPTS';
+  | 'OTP_TOO_MANY_ATTEMPTS'
+  | 'REFRESH_INVALID'
+  | 'REFRESH_EXPIRED'
+  | 'REFRESH_REUSED'
+  | 'REFRESH_REVOKED';
 
 export class AuthError extends Error {
   constructor(
     public readonly code: AuthErrorCode,
     message: string,
+    /** Set on REFRESH_REUSED: the session the stolen token belongs to. */
+    public readonly sessionId: string | null = null,
   ) {
     super(message);
     this.name = 'AuthError';

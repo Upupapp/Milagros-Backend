@@ -1,3 +1,4 @@
+import { revokeAllSessions } from '../identity/sessions.ts';
 import { createHash } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
 import { C, type FaqRow, type PrivacyErasure, type PrivacyRequestRow, type PrivacyStatus, type PrivacyType, type ProblemReplyRow, type ProblemReportRow } from '../../data/collections.ts';
@@ -423,7 +424,7 @@ export async function eraseResident(deps: Deps, id: string) {
     bump('files', fileIds.size);
     // Sign-in is closed in every case.
     const user = await tx.repo(C.users).get(u);
-    if (user) await tx.repo(C.users).update(u, { disabled_at: now.toISOString(), token_version: user.token_version + 1 });
+    if (user) await revokeAllSessions(tx, user, { disabled_at: now.toISOString() });
     await tx.repo(C.residentAccounts).update(a, { blocked: true });
     const erasure: PrivacyErasure = { erased, kept: [...kept.values()], profile_anonymised: anonymised };
     await tx.repo(C.privacyRequests).update(r.id, { erasure });

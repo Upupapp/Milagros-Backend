@@ -6,7 +6,9 @@ import { DEMO_PASSWORD } from '../../ports/auth.ts';
 import { PEOPLE } from '../access/portal/people.ts';
 import { TABS } from '../access/portal/nav.ts';
 import { accessLevelOf } from '../identity/access-level.ts';
-import { fullName } from '../identity/service.ts';
+import { fullName, sessionDto } from '../identity/service.ts';
+import { sessionFields } from '../identity/schemas.ts';
+import { tokenVersionLookup } from '../identity/sessions.ts';
 import { cleanupOrphans } from '../files/service.ts';
 import { isAdjustable } from '../../ports/clock.ts';
 
@@ -22,6 +24,9 @@ const SignInResponse = z
     token: z.string(),
     token_type: z.literal('Bearer'),
     expires_at: z.string(),
+    refresh_token: sessionFields.refresh_token.optional(),
+    refresh_expires_at: sessionFields.refresh_expires_at.optional(),
+    session_id: sessionFields.session_id.optional(),
     user: z
       .object({ id: z.string(), kind: z.enum(['citizen', 'staff']), display_name: z.string(), person_id: z.string().nullable() })
       .nullable()
@@ -64,11 +69,7 @@ const DemoUsers = z
  */
 export const devRoutes: FastifyPluginAsyncZod = async (app) => {
   const { auth, store } = app.deps;
-  const tokenVersionOf = async (identity: { uid: string }) => {
-    const u = await store.repo(C.users).findOne({ auth_uid: identity.uid });
-    if (u?.disabled_at) throw new AppError(401, 'ACCOUNT_DISABLED', 'This account is disabled');
-    return u?.token_version ?? 0;
-  };
+  const tokenVersionOf = tokenVersionLookup(store);
 
   app.post(
     '/dev/auth/sign-in',
@@ -87,9 +88,7 @@ export const devRoutes: FastifyPluginAsyncZod = async (app) => {
         const issued = await auth.signIn(req.body.identifier, req.body.password, tokenVersionOf);
         const user = await store.repo(C.users).findOne({ auth_uid: issued.identity.uid });
         return {
-          token: issued.token,
-          token_type: 'Bearer' as const,
-          expires_at: issued.expiresAt.toISOString(),
+          ...sessionDto(issued),
           user: user ? { id: user.id, kind: user.kind, display_name: user.display_name, person_id: user.person_id } : null,
         };
       } catch (err) {
@@ -141,9 +140,7 @@ export const devRoutes: FastifyPluginAsyncZod = async (app) => {
         const issued = await auth.verifyPhoneOtp(req.body.challenge_id, req.body.code, tokenVersionOf);
         const user = await store.repo(C.users).findOne({ auth_uid: issued.identity.uid });
         return {
-          token: issued.token,
-          token_type: 'Bearer' as const,
-          expires_at: issued.expiresAt.toISOString(),
+          ...sessionDto(issued),
           user: user ? { id: user.id, kind: user.kind, display_name: user.display_name, person_id: user.person_id } : null,
           identity_created: issued.created,
         };

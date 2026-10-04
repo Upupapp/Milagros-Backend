@@ -11,7 +11,7 @@ import { buildTestApp } from '../helpers.ts';
  * After an additive change: `npm run openapi:freeze` and add a changelog line.
  */
 type Schema = { $ref?: string; properties?: Record<string, Schema>; required?: string[]; anyOf?: Schema[] };
-type Op = { operationId?: string; responses?: Record<string, unknown>; parameters?: Array<{ name: string; in: string; required?: boolean }>; requestBody?: { content?: Record<string, { schema?: Schema }> } };
+type Op = { operationId?: string; responses?: Record<string, { content?: Record<string, { schema?: Schema }> }>; parameters?: Array<{ name: string; in: string; required?: boolean }>; requestBody?: { content?: Record<string, { schema?: Schema }> } };
 type Doc = { info: { version: string }; paths: Record<string, Record<string, Op>>; components?: { schemas?: Record<string, Schema> } };
 const METHODS = ['get', 'post', 'put', 'patch', 'delete'];
 
@@ -27,10 +27,61 @@ const bodyRequired = (doc: Doc, op: Op): string[] => {
   return s?.required ?? [];
 };
 
+/** Top-level properties of each 2xx JSON response (refs and anyOf branches resolved one level). */
+const responseProps = (doc: Doc, op: Op): Map<string, Set<string>> => {
+  const out = new Map<string, Set<string>>();
+  for (const [code, r] of Object.entries(op.responses ?? {})) {
+    if (!code.startsWith('2')) continue;
+    let s = r.content?.['application/json']?.schema;
+    if (s?.$ref) s = doc.components?.schemas?.[s.$ref.split('/').pop()!];
+    const branches = s?.anyOf ?? (s ? [s] : []);
+    const props = new Set<string>();
+    for (let b of branches) {
+      if (b.$ref) b = doc.components?.schemas?.[b.$ref.split('/').pop()!] ?? b;
+      for (const k of Object.keys(b.properties ?? {})) props.add(k);
+    }
+    out.set(code, props);
+  }
+  return out;
+};
+
+const load = (name: string) => JSON.parse(readFileSync(new URL(`../../docs/${name}`, import.meta.url), 'utf8')) as Doc;
+
+/**
+ * v1.1 (additive) keeps the original 1.0.0 snapshot (docs/openapi-v1.0.0.json) as a permanent baseline: the live API
+ * must still satisfy it, whatever later minor versions add. docs/openapi-v1.json is the latest frozen 1.x.
+ */
+describe('API v1.0.0 baseline stays intact', () => {
+  let app: FastifyInstance;
+  let live: Doc;
+  const base = load('openapi-v1.0.0.json');
+  before(async () => {
+    app = await buildTestApp();
+    live = app.swagger() as unknown as Doc;
+  });
+  after(async () => app.close());
+
+  it('keeps every 1.0.0 operation, operationId, status code and response field; no input became required', () => {
+    const now = ops(live);
+    const problems: string[] = [];
+    for (const [key, op] of ops(base)) {
+      const cur = now.get(key);
+      if (!cur) { problems.push(`${key} was removed`); continue; }
+      if (cur.operationId !== op.operationId) problems.push(`${key} operationId changed`);
+      for (const code of Object.keys(op.responses ?? {})) if (!(code in (cur.responses ?? {}))) problems.push(`${key} no longer documents ${code}`);
+      const was = new Set(bodyRequired(base, op));
+      for (const f of bodyRequired(live, cur)) if (!was.has(f)) problems.push(`${key} body field "${f}" became required`);
+      const liveProps = responseProps(live, cur);
+      for (const [code, props] of responseProps(base, op)) for (const p of props) if (!liveProps.get(code)?.has(p)) problems.push(`${key} ${code} lost response field "${p}"`);
+    }
+    assert.deepEqual(problems, []);
+  });
+});
+
 describe('API v1 freeze', () => {
   let app: FastifyInstance;
   let live: Doc;
-  const frozen = JSON.parse(readFileSync(new URL('../../docs/openapi-v1.json', import.meta.url), 'utf8')) as Doc;
+  const frozen = load('openapi-v1.json');
   before(async () => {
     app = await buildTestApp();
     live = app.swagger() as unknown as Doc;

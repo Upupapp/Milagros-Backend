@@ -1,3 +1,4 @@
+import { revokeAllSessions } from '../identity/sessions.ts';
 import { isDeepStrictEqual } from 'node:util';
 import type { FastifyRequest } from 'fastify';
 import { C, type StaffProfileRow, type UserRow } from '../../data/collections.ts';
@@ -175,8 +176,8 @@ export async function patchStaffUser(req: FastifyRequest, id: string, body: { na
       profile = await tx.repo(C.staffProfiles).update(t.profile.id, {}, body.expected_version);
     }
     if (body.disabled === true && !user.disabled_at) {
-      // Disabling revokes every token issued so far.
-      user = await tx.repo(C.users).update(user.id, { disabled_at: clock.now().toISOString(), token_version: user.token_version + 1 });
+      // Disabling revokes every token and session issued so far, and drops their devices.
+      user = await revokeAllSessions(tx, user, { disabled_at: clock.now().toISOString() });
     } else if (body.disabled === false && user.disabled_at) {
       user = await tx.repo(C.users).update(user.id, { disabled_at: null });
     }
@@ -196,7 +197,7 @@ export async function removeStaffUser(req: FastifyRequest, id: string) {
     assertEditable(ctx, t);
     for (const g of await tx.repo(C.staffGrants).all({ staff_id: t.profile.id })) await tx.repo(C.staffGrants).delete(g.id);
     await tx.repo(C.staffProfiles).delete(t.profile.id);
-    await tx.repo(C.users).update(t.user.id, { disabled_at: t.user.disabled_at ?? clock.now().toISOString(), token_version: t.user.token_version + 1 });
+    await revokeAllSessions(tx, t.user, { disabled_at: t.user.disabled_at ?? clock.now().toISOString() });
     await appendAudit(tx, req, { action: 'staff_user.remove', entity: 'staff_user', entity_id: t.profile.person_id, before: t.person, after: null });
   });
 }

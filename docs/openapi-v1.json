@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Milagros Backend API",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "description": "Local-first API for the Milagros, Masbate citizen app and admin portal. Core sprints run on local adapters only (in-memory / JSON-file data, mock auth, local disk storage, mock notifications and payments). Synthetic data only.",
     "license": {
       "name": "Proprietary",
@@ -63,28 +63,6 @@
           }
         ],
         "description": "'lgu' or barangay names"
-      },
-      "DevSignInRequestInput": {
-        "type": "object",
-        "properties": {
-          "identifier": {
-            "type": "string",
-            "minLength": 3,
-            "maxLength": 254,
-            "description": "Email or mobile",
-            "example": "perlita.quiambao@example.com"
-          },
-          "password": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "example": "demo"
-          }
-        },
-        "required": [
-          "identifier",
-          "password"
-        ]
       },
       "RegisterRequestInput": {
         "type": "object",
@@ -197,6 +175,136 @@
         "required": [
           "push_token",
           "platform"
+        ]
+      },
+      "SignInRequestInput": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "method": {
+                "type": "string",
+                "const": "password"
+              },
+              "identifier": {
+                "type": "string",
+                "minLength": 3,
+                "maxLength": 254,
+                "description": "Email or PH mobile",
+                "example": "perlita.quiambao@example.com"
+              },
+              "password": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              }
+            },
+            "required": [
+              "method",
+              "identifier",
+              "password"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "method": {
+                "type": "string",
+                "const": "otp"
+              },
+              "challenge_id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "From POST /auth/otp/start"
+              },
+              "code": {
+                "type": "string",
+                "pattern": "^\\d{6}$"
+              }
+            },
+            "required": [
+              "method",
+              "challenge_id",
+              "code"
+            ]
+          }
+        ]
+      },
+      "OtpStartRequestInput": {
+        "type": "object",
+        "properties": {
+          "phone": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 20,
+            "example": "0919 000 9002"
+          }
+        },
+        "required": [
+          "phone"
+        ]
+      },
+      "RefreshRequestInput": {
+        "type": "object",
+        "properties": {
+          "refresh_token": {
+            "type": "string",
+            "minLength": 16,
+            "maxLength": 512
+          }
+        },
+        "required": [
+          "refresh_token"
+        ]
+      },
+      "SignOutRequestInput": {
+        "type": "object",
+        "properties": {
+          "refresh_token": {
+            "description": "Identifies the session when the access token is expired or missing",
+            "type": "string",
+            "minLength": 16,
+            "maxLength": 512
+          },
+          "all": {
+            "description": "Sign out every session of this account (needs a valid access token)",
+            "type": "boolean"
+          }
+        }
+      },
+      "DeviceUnregisterRequestInput": {
+        "type": "object",
+        "properties": {
+          "push_token": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 4096
+          }
+        },
+        "required": [
+          "push_token"
+        ]
+      },
+      "DevSignInRequestInput": {
+        "type": "object",
+        "properties": {
+          "identifier": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 254,
+            "description": "Email or mobile",
+            "example": "perlita.quiambao@example.com"
+          },
+          "password": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "example": "demo"
+          }
+        },
+        "required": [
+          "identifier",
+          "password"
         ]
       },
       "VerifyChecksInput": {
@@ -992,270 +1100,6 @@
         ],
         "additionalProperties": false
       },
-      "DevSignInResponse": {
-        "type": "object",
-        "properties": {
-          "token": {
-            "type": "string"
-          },
-          "token_type": {
-            "type": "string",
-            "const": "Bearer"
-          },
-          "expires_at": {
-            "type": "string"
-          },
-          "user": {
-            "anyOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "string"
-                  },
-                  "kind": {
-                    "type": "string",
-                    "enum": [
-                      "citizen",
-                      "staff"
-                    ]
-                  },
-                  "display_name": {
-                    "type": "string"
-                  },
-                  "person_id": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  }
-                },
-                "required": [
-                  "id",
-                  "kind",
-                  "display_name",
-                  "person_id"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "null when the identity has not registered an account yet"
-          }
-        },
-        "required": [
-          "token",
-          "token_type",
-          "expires_at",
-          "user"
-        ],
-        "additionalProperties": false
-      },
-      "DevUsers": {
-        "type": "object",
-        "properties": {
-          "password": {
-            "type": "string"
-          },
-          "citizens": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "resident_no": {
-                  "type": "string"
-                },
-                "name": {
-                  "type": "string"
-                },
-                "email": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "mobile": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "barangay": {
-                  "type": "string"
-                },
-                "status": {
-                  "type": "string"
-                },
-                "access_level": {
-                  "type": "string",
-                  "enum": [
-                    "Unverified",
-                    "Verified"
-                  ]
-                },
-                "scenario": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                }
-              },
-              "required": [
-                "resident_no",
-                "name",
-                "email",
-                "mobile",
-                "barangay",
-                "status",
-                "access_level",
-                "scenario"
-              ],
-              "additionalProperties": false
-            }
-          },
-          "staff": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "person_id": {
-                  "type": "string"
-                },
-                "name": {
-                  "type": "string"
-                },
-                "role": {
-                  "type": "string"
-                },
-                "email": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "super_admin": {
-                  "type": "boolean"
-                },
-                "scope": {
-                  "anyOf": [
-                    {
-                      "type": "string",
-                      "const": "lgu"
-                    },
-                    {
-                      "type": "array",
-                      "items": {
-                        "type": "string"
-                      }
-                    }
-                  ]
-                },
-                "tabs": {
-                  "type": "integer",
-                  "minimum": -9007199254740991,
-                  "maximum": 9007199254740991,
-                  "description": "Tabs granted, of 14"
-                }
-              },
-              "required": [
-                "person_id",
-                "name",
-                "role",
-                "email",
-                "super_admin",
-                "scope",
-                "tabs"
-              ],
-              "additionalProperties": false
-            }
-          }
-        },
-        "required": [
-          "password",
-          "citizens",
-          "staff"
-        ],
-        "additionalProperties": false,
-        "description": "The demo accounts, like the Admin Portal sign-in picker. Synthetic only."
-      },
-      "HealthLive": {
-        "type": "object",
-        "properties": {
-          "status": {
-            "type": "string",
-            "const": "ok"
-          },
-          "uptime_s": {
-            "type": "number"
-          }
-        },
-        "required": [
-          "status",
-          "uptime_s"
-        ],
-        "additionalProperties": false
-      },
-      "HealthReady": {
-        "type": "object",
-        "properties": {
-          "status": {
-            "type": "string",
-            "enum": [
-              "ok",
-              "degraded"
-            ]
-          },
-          "checks": {
-            "type": "object",
-            "propertyNames": {
-              "type": "string"
-            },
-            "additionalProperties": {
-              "type": "string",
-              "enum": [
-                "ok",
-                "fail"
-              ]
-            }
-          },
-          "adapters": {
-            "type": "object",
-            "properties": {
-              "data": {
-                "type": "string"
-              },
-              "auth": {
-                "type": "string"
-              },
-              "storage": {
-                "type": "string"
-              },
-              "notify": {
-                "type": "string"
-              },
-              "payments": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "data",
-              "auth",
-              "storage",
-              "notify",
-              "payments"
-            ],
-            "additionalProperties": false
-          }
-        },
-        "required": [
-          "status",
-          "checks",
-          "adapters"
-        ],
-        "additionalProperties": false
-      },
       "Capabilities": {
         "type": "object",
         "properties": {
@@ -1573,6 +1417,25 @@
               "null"
             ]
           },
+          "refresh_token": {
+            "description": "v1.1: single-use refresh token for POST /auth/refresh (null when you registered with a Bearer token)",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "refresh_expires_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "session_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "me": {
             "$ref": "#/components/schemas/AuthMe"
           }
@@ -1618,6 +1481,551 @@
           "platform",
           "app_version",
           "last_seen_at"
+        ],
+        "additionalProperties": false
+      },
+      "AuthSession": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "Access token: send as `Authorization: Bearer <token>`"
+          },
+          "token_type": {
+            "type": "string",
+            "const": "Bearer"
+          },
+          "expires_at": {
+            "type": "string",
+            "description": "Access token expiry (ISO UTC); refresh shortly before it"
+          },
+          "refresh_token": {
+            "description": "Single-use: POST /auth/refresh returns a new one each time. Store it securely (Keychain / Keystore). null if the provider refreshes on the client",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "refresh_expires_at": {
+            "description": "Refresh token expiry; the session ends if it is not refreshed before this",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "session_id": {
+            "description": "This sign-in session (stays the same across refreshes)",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "user": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "citizen",
+                      "staff"
+                    ]
+                  },
+                  "display_name": {
+                    "type": "string"
+                  },
+                  "person_id": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "kind",
+                  "display_name",
+                  "person_id"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null when the identity has not registered an account yet (call POST /citizen/register with the token)"
+          }
+        },
+        "required": [
+          "token",
+          "token_type",
+          "expires_at",
+          "refresh_token",
+          "refresh_expires_at",
+          "session_id",
+          "user"
+        ],
+        "additionalProperties": false
+      },
+      "SignInResponse": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "Access token: send as `Authorization: Bearer <token>`"
+          },
+          "token_type": {
+            "type": "string",
+            "const": "Bearer"
+          },
+          "expires_at": {
+            "type": "string",
+            "description": "Access token expiry (ISO UTC); refresh shortly before it"
+          },
+          "refresh_token": {
+            "description": "Single-use: POST /auth/refresh returns a new one each time. Store it securely (Keychain / Keystore). null if the provider refreshes on the client",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "refresh_expires_at": {
+            "description": "Refresh token expiry; the session ends if it is not refreshed before this",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "session_id": {
+            "description": "This sign-in session (stays the same across refreshes)",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "user": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "citizen",
+                      "staff"
+                    ]
+                  },
+                  "display_name": {
+                    "type": "string"
+                  },
+                  "person_id": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "kind",
+                  "display_name",
+                  "person_id"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null when the identity has not registered an account yet (call POST /citizen/register with the token)"
+          },
+          "identity_created": {
+            "type": "boolean",
+            "description": "True when this OTP sign-in created the identity (register next)"
+          }
+        },
+        "required": [
+          "token",
+          "token_type",
+          "expires_at",
+          "refresh_token",
+          "refresh_expires_at",
+          "session_id",
+          "user",
+          "identity_created"
+        ],
+        "additionalProperties": false
+      },
+      "OtpStartResponse": {
+        "type": "object",
+        "properties": {
+          "challenge_id": {
+            "type": "string"
+          },
+          "phone": {
+            "type": "string",
+            "description": "Normalised (09XXXXXXXXX)"
+          },
+          "expires_at": {
+            "type": "string"
+          },
+          "dev_code": {
+            "description": "Mock auth only (never in production): the code that was \"sent\"",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "challenge_id",
+          "phone",
+          "expires_at",
+          "dev_code"
+        ],
+        "additionalProperties": false
+      },
+      "SignOutResponse": {
+        "type": "object",
+        "properties": {
+          "signed_out": {
+            "type": "string",
+            "enum": [
+              "session",
+              "all",
+              "none"
+            ],
+            "description": "`none`: nothing valid identified a session (already signed out); safe to treat as success"
+          },
+          "devices_removed": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "signed_out",
+          "devices_removed"
+        ],
+        "additionalProperties": false
+      },
+      "DevSignInResponse": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string"
+          },
+          "token_type": {
+            "type": "string",
+            "const": "Bearer"
+          },
+          "expires_at": {
+            "type": "string"
+          },
+          "refresh_token": {
+            "description": "Single-use: POST /auth/refresh returns a new one each time. Store it securely (Keychain / Keystore). null if the provider refreshes on the client",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "refresh_expires_at": {
+            "description": "Refresh token expiry; the session ends if it is not refreshed before this",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "session_id": {
+            "description": "This sign-in session (stays the same across refreshes)",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "user": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "citizen",
+                      "staff"
+                    ]
+                  },
+                  "display_name": {
+                    "type": "string"
+                  },
+                  "person_id": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "kind",
+                  "display_name",
+                  "person_id"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null when the identity has not registered an account yet"
+          }
+        },
+        "required": [
+          "token",
+          "token_type",
+          "expires_at",
+          "user"
+        ],
+        "additionalProperties": false
+      },
+      "DevUsers": {
+        "type": "object",
+        "properties": {
+          "password": {
+            "type": "string"
+          },
+          "citizens": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "resident_no": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "email": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "mobile": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "barangay": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "access_level": {
+                  "type": "string",
+                  "enum": [
+                    "Unverified",
+                    "Verified"
+                  ]
+                },
+                "scenario": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "resident_no",
+                "name",
+                "email",
+                "mobile",
+                "barangay",
+                "status",
+                "access_level",
+                "scenario"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "staff": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "person_id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "role": {
+                  "type": "string"
+                },
+                "email": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "super_admin": {
+                  "type": "boolean"
+                },
+                "scope": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "const": "lgu"
+                    },
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  ]
+                },
+                "tabs": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991,
+                  "description": "Tabs granted, of 14"
+                }
+              },
+              "required": [
+                "person_id",
+                "name",
+                "role",
+                "email",
+                "super_admin",
+                "scope",
+                "tabs"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "password",
+          "citizens",
+          "staff"
+        ],
+        "additionalProperties": false,
+        "description": "The demo accounts, like the Admin Portal sign-in picker. Synthetic only."
+      },
+      "HealthLive": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "ok"
+          },
+          "uptime_s": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "status",
+          "uptime_s"
+        ],
+        "additionalProperties": false
+      },
+      "HealthReady": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "degraded"
+            ]
+          },
+          "checks": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "string",
+              "enum": [
+                "ok",
+                "fail"
+              ]
+            }
+          },
+          "adapters": {
+            "type": "object",
+            "properties": {
+              "data": {
+                "type": "string"
+              },
+              "auth": {
+                "type": "string"
+              },
+              "storage": {
+                "type": "string"
+              },
+              "notify": {
+                "type": "string"
+              },
+              "payments": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "data",
+              "auth",
+              "storage",
+              "notify",
+              "payments"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "status",
+          "checks",
+          "adapters"
+        ],
+        "additionalProperties": false
+      },
+      "AuthMethods": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": [
+              "mock",
+              "none"
+            ]
+          },
+          "password": {
+            "type": "boolean"
+          },
+          "phone_otp": {
+            "type": "boolean"
+          },
+          "refresh": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "provider",
+          "password",
+          "phone_otp",
+          "refresh"
         ],
         "additionalProperties": false
       },
@@ -1720,6 +2128,129 @@
           "created_at"
         ],
         "additionalProperties": false
+      },
+      "ResidentRecord": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "residentNo": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "barangay": {
+            "type": "string"
+          },
+          "barangayId": {
+            "type": "string"
+          },
+          "purok": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string"
+          },
+          "birthdate": {
+            "type": "string"
+          },
+          "age": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sex": {
+            "type": "string"
+          },
+          "civilStatus": {
+            "type": "string"
+          },
+          "mobile": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "occupation": {
+            "type": "string"
+          },
+          "education": {
+            "type": "string"
+          },
+          "classes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "joined": {
+            "type": "string"
+          },
+          "completeness": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "Verified",
+              "Unverified",
+              "Rejected"
+            ]
+          },
+          "queue": {
+            "type": "string",
+            "description": "Stored canonical status label"
+          },
+          "blocked": {
+            "type": "boolean"
+          },
+          "source": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "id",
+          "residentNo",
+          "name",
+          "barangay",
+          "barangayId",
+          "purok",
+          "address",
+          "birthdate",
+          "age",
+          "sex",
+          "civilStatus",
+          "mobile",
+          "email",
+          "occupation",
+          "education",
+          "classes",
+          "joined",
+          "completeness",
+          "status",
+          "queue",
+          "blocked",
+          "source",
+          "version"
+        ],
+        "additionalProperties": false,
+        "description": "The portal's ResidentRecord (core/resident-store.ts), from live data"
       },
       "MobileIndividual": {
         "type": "object",
@@ -2158,129 +2689,6 @@
           "version"
         ],
         "additionalProperties": false
-      },
-      "ResidentRecord": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "residentNo": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "barangay": {
-            "type": "string"
-          },
-          "barangayId": {
-            "type": "string"
-          },
-          "purok": {
-            "type": "string"
-          },
-          "address": {
-            "type": "string"
-          },
-          "birthdate": {
-            "type": "string"
-          },
-          "age": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "sex": {
-            "type": "string"
-          },
-          "civilStatus": {
-            "type": "string"
-          },
-          "mobile": {
-            "type": "string"
-          },
-          "email": {
-            "type": "string"
-          },
-          "occupation": {
-            "type": "string"
-          },
-          "education": {
-            "type": "string"
-          },
-          "classes": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "joined": {
-            "type": "string"
-          },
-          "completeness": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "Verified",
-              "Unverified",
-              "Rejected"
-            ]
-          },
-          "queue": {
-            "type": "string",
-            "description": "Stored canonical status label"
-          },
-          "blocked": {
-            "type": "boolean"
-          },
-          "source": {
-            "type": "string"
-          },
-          "version": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          }
-        },
-        "required": [
-          "id",
-          "residentNo",
-          "name",
-          "barangay",
-          "barangayId",
-          "purok",
-          "address",
-          "birthdate",
-          "age",
-          "sex",
-          "civilStatus",
-          "mobile",
-          "email",
-          "occupation",
-          "education",
-          "classes",
-          "joined",
-          "completeness",
-          "status",
-          "queue",
-          "blocked",
-          "source",
-          "version"
-        ],
-        "additionalProperties": false,
-        "description": "The portal's ResidentRecord (core/resident-store.ts), from live data"
       },
       "ResidentDetail": {
         "type": "object",
@@ -9701,6 +10109,27 @@
           "expires_at": {
             "type": "string"
           },
+          "refresh_token": {
+            "description": "Single-use: POST /auth/refresh returns a new one each time. Store it securely (Keychain / Keystore). null if the provider refreshes on the client",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "refresh_expires_at": {
+            "description": "Refresh token expiry; the session ends if it is not refreshed before this",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "session_id": {
+            "description": "This sign-in session (stays the same across refreshes)",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "user": {
             "anyOf": [
               {
@@ -9976,7 +10405,7 @@
         "tags": [
           "identity"
         ],
-        "description": "Upsert by push token. Stored only: the mock notification channel (Sprint 7) records what a push would carry.",
+        "description": "Upsert by push token. Stored only: the mock notification channel (Sprint 7) records what a push would carry. v1.1: the device is tied to the calling session and is unregistered when that session signs out (or the account signs out everywhere / is disabled).",
         "requestBody": {
           "required": true,
           "content": {
@@ -10044,6 +10473,49 @@
             }
           }
         }
+      },
+      "delete": {
+        "operationId": "unregisterDeviceByToken",
+        "summary": "Unregister a device by its push token; no valid session needed (v1.1)",
+        "tags": [
+          "identity"
+        ],
+        "description": "For sign-out flows and expired sessions: send the push token the device registered with. Works with no Bearer, or an expired/revoked one. Always 204 (unknown tokens included). Rate-limited per push token and per IP (auth class).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceUnregisterRequestInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Unregistered (or was not registered)"
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/devices/{id}": {
@@ -10094,6 +10566,303 @@
             }
           },
           "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/methods": {
+      "get": {
+        "operationId": "getAuthMethods",
+        "summary": "Which sign-in methods this server runs (v1.1)",
+        "tags": [
+          "identity"
+        ],
+        "description": "`provider` is the configured AuthProvider. `password` / `phone_otp` true means POST /auth/sign-in accepts that method; false means the client SDK runs it.",
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthMethods"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/otp/start": {
+      "post": {
+        "operationId": "startOtp",
+        "summary": "Phone OTP: send a code (v1.1, production route)",
+        "tags": [
+          "identity"
+        ],
+        "description": "Rate-limited per phone number and per IP. With mock auth the code is returned as `dev_code` (mock auth is refused in production).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OtpStartRequestInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OtpStartResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/sign-in": {
+      "post": {
+        "operationId": "signIn",
+        "summary": "Sign in: email/mobile + password, or phone OTP → session (v1.1, production route)",
+        "tags": [
+          "identity"
+        ],
+        "description": "Starts a new session: an access token plus a single-use refresh token. `method: \"password\"` takes `identifier` (email or PH mobile) and `password`; `method: \"otp\"` takes the `challenge_id` from POST /auth/otp/start and the 6-digit `code` (first use of a number creates the identity; register next). Wrong credentials are 401 INVALID_CREDENTIALS (no hint whether the account exists). The /dev/auth/* routes stay for local tooling.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignInRequestInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/refresh": {
+      "post": {
+        "operationId": "refreshSession",
+        "summary": "Exchange a refresh token for a new access token (v1.1)",
+        "tags": [
+          "identity"
+        ],
+        "description": "Rotation: the refresh token you send is spent and the response carries a new one — always store the newest. The session (`session_id`) stays the same. 401 codes: `REFRESH_INVALID` (unknown), `REFRESH_EXPIRED`, `REFRESH_REVOKED` (signed out, or signed out everywhere), `REFRESH_REUSED` (an already-spent token: the session is closed, as the token may have been copied), `ACCOUNT_DISABLED`. On any of these, sign in again. Send one refresh at a time per session. No Bearer needed (an expired one is ignored).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefreshRequestInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthSession"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/sign-out": {
+      "post": {
+        "operationId": "signOut",
+        "summary": "Sign out this session (or every session with all: true) (v1.1)",
+        "tags": [
+          "identity"
+        ],
+        "description": "Revokes only the current session: its access tokens stop working (401 SESSION_REVOKED), its refresh token too, and devices registered with it are unregistered. Other phones stay signed in. The session is taken from the Bearer token, or from `refresh_token` when the access token has expired. `all: true` signs out every session of the account (needs a valid Bearer) and unregisters all its devices. Nothing valid to revoke → 200 `signed_out: \"none\"` (already signed out).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/SignOutRequestInput"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignOutResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
             "description": "Default Response",
             "content": {
               "application/json": {

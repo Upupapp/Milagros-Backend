@@ -1,0 +1,162 @@
+import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
+import { z } from 'zod';
+import { C } from '../../data/collections.ts';
+import { AppError, errorResponses, rethrowAuthError } from '../../lib/errors.ts';
+import { AuthError } from '../../ports/auth.ts';
+import { AuthSession, DeviceUnregisterBody, OtpStartBody, OtpStartResponse, RefreshBody, SignInBody, SignInResponse, SignOutBody, SignOutResponse } from './schemas.ts';
+import { sessionDto } from './service.ts';
+import { revokeAllSessions, revokeSession, tokenVersionLookup } from './sessions.ts';
+
+const z204 = z.null().meta({ description: 'Unregistered (or was not registered)' });
+const AuthMethodsResponse = z
+  .object({ provider: z.enum(['mock', 'none']), password: z.boolean(), phone_otp: z.boolean(), refresh: z.boolean() })
+  .meta({ id: 'AuthMethods' });
+
+const tags = ['identity'];
+/** Token optional: a stale token must not stop a client from signing in, refreshing, signing out or unregistering. */
+const lenient = { lenientAuth: true };
+
+/**
+ * v1.1 sign-in sessions. Provider-neutral: every call goes through the AuthProvider port (mock password/OTP now; with
+ * Firebase the client SDK signs in and the provider's ID token is the Bearer, so /auth/sign-in and /auth/otp/start
+ * answer 501 NOT_SUPPORTED for methods the provider runs on the client — see `GET /auth/methods`).
+ */
+export const sessionRoutes: FastifyPluginAsyncZod = async (app) => {
+  const { auth, store } = app.deps;
+  const tokenVersionOf = tokenVersionLookup(store);
+  const userOf = async (uid: string) => {
+    const u = await store.repo(C.users).findOne({ auth_uid: uid });
+    return u ? { id: u.id, kind: u.kind, display_name: u.display_name, person_id: u.person_id } : null;
+  };
+  const needMethod = (ok: boolean, what: string) => {
+    if (!ok) throw new AppError(501, 'NOT_SUPPORTED', `${what} runs in the auth provider's client SDK; send its ID token as the Bearer`);
+  };
+
+  app.get('/auth/methods', {
+    schema: {
+      tags, operationId: 'getAuthMethods', summary: 'Which sign-in methods this server runs (v1.1)',
+      description: '`provider` is the configured AuthProvider. `password` / `phone_otp` true means POST /auth/sign-in accepts that method; false means the client SDK runs it.',
+      response: { 200: AuthMethodsResponse },
+    },
+  }, async () => ({ provider: auth.kind, password: auth.methods.password, phone_otp: auth.methods.phoneOtp, refresh: auth.kind !== 'none' }));
+
+  app.post('/auth/otp/start', {
+    config: lenient,
+    schema: {
+      tags, operationId: 'startOtp', summary: 'Phone OTP: send a code (v1.1, production route)',
+      description: 'Rate-limited per phone number and per IP. With mock auth the code is returned as `dev_code` (mock auth is refused in production).',
+      body: OtpStartBody,
+      response: { 200: OtpStartResponse, ...errorResponses(400, 429, 501) },
+    },
+  }, async (req) => {
+    needMethod(auth.methods.phoneOtp, 'Phone OTP');
+    try {
+      const ch = await auth.startPhoneOtp(req.body.phone);
+      return { challenge_id: ch.challengeId, phone: ch.phone, expires_at: ch.expiresAt.toISOString(), dev_code: auth.kind === 'mock' ? ch.devCode : null };
+    } catch (err) {
+      rethrowAuthError(err, 400);
+    }
+  });
+
+  app.post('/auth/sign-in', {
+    config: lenient,
+    schema: {
+      tags, operationId: 'signIn', summary: 'Sign in: email/mobile + password, or phone OTP → session (v1.1, production route)',
+      description:
+        'Starts a new session: an access token plus a single-use refresh token. `method: "password"` takes `identifier` (email or PH mobile) and `password`; ' +
+        '`method: "otp"` takes the `challenge_id` from POST /auth/otp/start and the 6-digit `code` (first use of a number creates the identity; register next). ' +
+        'Wrong credentials are 401 INVALID_CREDENTIALS (no hint whether the account exists). The /dev/auth/* routes stay for local tooling.',
+      body: SignInBody,
+      response: { 200: SignInResponse, ...errorResponses(400, 401, 429, 501) },
+    },
+  }, async (req) => {
+    const body = req.body;
+    try {
+      if (body.method === 'password') {
+        needMethod(auth.methods.password, 'Password sign-in');
+        const issued = await auth.signIn(body.identifier, body.password, tokenVersionOf);
+        return { ...sessionDto(issued), user: await userOf(issued.identity.uid), identity_created: false };
+      }
+      needMethod(auth.methods.phoneOtp, 'Phone OTP');
+      const issued = await auth.verifyPhoneOtp(body.challenge_id, body.code, tokenVersionOf);
+      return { ...sessionDto(issued), user: await userOf(issued.identity.uid), identity_created: issued.created };
+    } catch (err) {
+      rethrowAuthError(err, 401);
+    }
+  });
+
+  app.post('/auth/refresh', {
+    config: lenient,
+    schema: {
+      tags, operationId: 'refreshSession', summary: 'Exchange a refresh token for a new access token (v1.1)',
+      description:
+        'Rotation: the refresh token you send is spent and the response carries a new one — always store the newest. ' +
+        'The session (`session_id`) stays the same. 401 codes: `REFRESH_INVALID` (unknown), `REFRESH_EXPIRED`, `REFRESH_REVOKED` (signed out, or signed out everywhere), ' +
+        '`REFRESH_REUSED` (an already-spent token: the session is closed, as the token may have been copied), `ACCOUNT_DISABLED`. On any of these, sign in again. ' +
+        'Send one refresh at a time per session. No Bearer needed (an expired one is ignored).',
+      body: RefreshBody,
+      response: { 200: AuthSession, ...errorResponses(400, 401, 429, 501) },
+    },
+  }, async (req) => {
+    try {
+      const issued = await auth.refresh(req.body.refresh_token, tokenVersionOf);
+      return { ...sessionDto(issued), user: await userOf(issued.identity.uid) };
+    } catch (err) {
+      if (err instanceof AuthError && err.code === 'REFRESH_REUSED' && err.sessionId) {
+        await revokeSession(app.deps, err.sessionId, null, 'refresh_reuse');
+      }
+      if (err instanceof AuthError && err.code === 'NOT_SUPPORTED') throw new AppError(501, 'NOT_SUPPORTED', err.message);
+      rethrowAuthError(err, 401);
+    }
+  });
+
+  app.post('/auth/sign-out', {
+    config: lenient,
+    schema: {
+      tags, operationId: 'signOut', summary: 'Sign out this session (or every session with all: true) (v1.1)',
+      description:
+        'Revokes only the current session: its access tokens stop working (401 SESSION_REVOKED), its refresh token too, and devices registered with it are unregistered. ' +
+        'Other phones stay signed in. The session is taken from the Bearer token, or from `refresh_token` when the access token has expired. ' +
+        '`all: true` signs out every session of the account (needs a valid Bearer) and unregisters all its devices. ' +
+        'Nothing valid to revoke → 200 `signed_out: "none"` (already signed out).',
+      body: SignOutBody.nullish(),
+      response: { 200: SignOutResponse, ...errorResponses(400, 401, 429) },
+    },
+  }, async (req) => {
+    const body = req.body ?? {};
+    if (body.all) {
+      const user = req.auth?.user;
+      if (!user) throw new AppError(401, 'UNAUTHORIZED', 'Signing out everywhere needs a valid access token');
+      const before = (await store.repo(C.devices).all({ user_id: user.id })).length;
+      await store.run((tx) => revokeAllSessions(tx, user));
+      if (req.auth?.session?.key) await revokeSession(app.deps, req.auth.session.key, user.auth_uid, 'sign_out', req.auth.session.expiresAt);
+      return { signed_out: 'all' as const, devices_removed: before };
+    }
+    if (req.auth?.session?.key) {
+      const r = await revokeSession(app.deps, req.auth.session.key, req.auth.identity.uid, 'sign_out', req.auth.session.expiresAt);
+      return { signed_out: 'session' as const, ...r };
+    }
+    if (body.refresh_token) {
+      const s = await auth.sessionOfRefreshToken(body.refresh_token);
+      if (s) return { signed_out: 'session' as const, ...(await revokeSession(app.deps, s.sessionId, s.identity.uid, 'sign_out')) };
+    }
+    return { signed_out: 'none' as const, devices_removed: 0 };
+  });
+
+  app.delete('/devices', {
+    config: lenient,
+    schema: {
+      tags, operationId: 'unregisterDeviceByToken', summary: 'Unregister a device by its push token; no valid session needed (v1.1)',
+      description:
+        'For sign-out flows and expired sessions: send the push token the device registered with. Works with no Bearer, or an expired/revoked one. ' +
+        'Always 204 (unknown tokens included). Rate-limited per push token and per IP (auth class).',
+      body: DeviceUnregisterBody,
+      response: { 204: z204, ...errorResponses(400, 429) },
+    },
+  }, async (req, reply) => {
+    const devices = store.repo(C.devices);
+    const d = await devices.findOne({ push_token: req.body.push_token });
+    if (d) await devices.delete(d.id);
+    return reply.code(204).send(null);
+  });
+};

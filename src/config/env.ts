@@ -49,6 +49,8 @@ export const ConfigSchema = z.object({
   WALLET_ENC_KEY: z.string().min(32).optional(),
   SEED_DEMO_REQUESTS: z.enum(['true', 'false']).default('true').transform((v) => v === 'true'),
   AUTH_TOKEN_TTL_S: z.coerce.number().int().min(60).max(30 * 86400).default(12 * 3600),
+  /** v1.1: lifetime of a mock refresh token (sliding: each refresh issues a new one). */
+  AUTH_REFRESH_TTL_S: z.coerce.number().int().min(300).max(365 * 86400).default(30 * 86400),
   /** `local` = files on disk under UPLOADS_DIR. `memory` = in-process (tests). Object storage comes later (infra phase). */
   STORAGE: z.enum(['local', 'memory']).default('local'),
   UPLOADS_DIR: z.string().min(1).default('./uploads'),
@@ -72,7 +74,10 @@ export const ConfigSchema = z.object({
   CLAIM_CODE_DAYS: z.coerce.number().int().min(1).max(365).default(30),
   /** Rate limits (Sprint 28): per client (user, else IP) per minute, by route class. Unset RATE_LIMIT: on, except NODE_ENV=test. */
   RATE_LIMIT: z.enum(['on', 'off']).optional(),
+  /** Auth routes: per identifier (normalised email/mobile, OTP challenge, refresh token, push token) per minute. */
   RATE_LIMIT_AUTH_PER_MIN: z.coerce.number().int().min(1).max(10000).default(10),
+  /** v1.1: auth routes, per IP per minute across all identifiers (shared barangay Wi-Fi), the ceiling against spraying. */
+  RATE_LIMIT_AUTH_IP_PER_MIN: z.coerce.number().int().min(1).max(100000).default(120),
   RATE_LIMIT_UPLOAD_PER_MIN: z.coerce.number().int().min(1).max(10000).default(30),
   RATE_LIMIT_WRITE_PER_MIN: z.coerce.number().int().min(1).max(100000).default(120),
   RATE_LIMIT_READ_PER_MIN: z.coerce.number().int().min(1).max(100000).default(600),

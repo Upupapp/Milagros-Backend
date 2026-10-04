@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { AppError, errorResponses } from '../../lib/errors.ts';
 import { requireUser } from '../../plugins/auth.ts';
 import { Device, DeviceBody, Me, RegisterBody, RegisterResponse } from './schemas.ts';
-import { IdentityService } from './service.ts';
+import { IdentityService, sessionDto } from './service.ts';
 
 const bearer = [{ bearerAuth: [] }];
 
@@ -62,7 +62,8 @@ export const identityRoutes: FastifyPluginAsyncZod = async (app) => {
     },
     async (req, reply) => {
       const { me, issued } = await service.register(req.body, req.auth);
-      return reply.code(201).send({ token: issued?.token ?? null, token_type: 'Bearer' as const, expires_at: issued?.expiresAt.toISOString() ?? null, me });
+      if (!issued) return reply.code(201).send({ token: null, token_type: 'Bearer' as const, expires_at: null, refresh_token: null, refresh_expires_at: null, session_id: req.auth?.session?.key ?? null, me });
+      return reply.code(201).send({ ...sessionDto(issued), me });
     },
   );
 
@@ -73,7 +74,9 @@ export const identityRoutes: FastifyPluginAsyncZod = async (app) => {
         tags: ['identity'],
         operationId: 'registerDevice',
         summary: 'Register this device for notifications',
-        description: 'Upsert by push token. Stored only: the mock notification channel (Sprint 7) records what a push would carry.',
+        description:
+          'Upsert by push token. Stored only: the mock notification channel (Sprint 7) records what a push would carry. ' +
+          'v1.1: the device is tied to the calling session and is unregistered when that session signs out (or the account signs out everywhere / is disabled).',
         security: bearer,
         body: DeviceBody,
         response: { 200: Device, 201: Device, ...errorResponses(400, 401, 403) },
@@ -81,7 +84,7 @@ export const identityRoutes: FastifyPluginAsyncZod = async (app) => {
     },
     async (req, reply) => {
       const user = requireUser(req);
-      const { device, created } = await service.upsertDevice(user, req.body);
+      const { device, created } = await service.upsertDevice(user, req.body, req.auth?.session?.key ?? null);
       const { id, push_token, platform, app_version, last_seen_at } = device;
       return reply.code(created ? 201 : 200).send({ id, push_token, platform, app_version, last_seen_at });
     },

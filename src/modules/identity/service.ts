@@ -42,6 +42,18 @@ function toAccountDto(a: ResidentAccountRow): z.output<typeof ResidentAccount> {
   };
 }
 
+/** The token fields of every sign-in / refresh / register response (v1.1 adds the refresh token and session). */
+export function sessionDto(issued: IssuedToken) {
+  return {
+    token: issued.token,
+    token_type: 'Bearer' as const,
+    expires_at: issued.expiresAt.toISOString(),
+    refresh_token: issued.refreshToken,
+    refresh_expires_at: issued.refreshExpiresAt?.toISOString() ?? null,
+    session_id: issued.sessionId,
+  };
+}
+
 export class IdentityService {
   constructor(private readonly deps: Deps) {}
 
@@ -158,12 +170,12 @@ export class IdentityService {
     }
   }
 
-  async upsertDevice(user: UserRow, input: { push_token: string; platform: 'android' | 'ios' | 'web'; app_version?: string | undefined }) {
+  async upsertDevice(user: UserRow, input: { push_token: string; platform: 'android' | 'ios' | 'web'; app_version?: string | undefined }, sessionKey: string | null = null) {
     const now = this.deps.clock.now().toISOString();
     return this.deps.store.run(async (tx) => {
       const devices = tx.repo(C.devices);
       const existing = await devices.findOne({ push_token: input.push_token });
-      const data = { user_id: user.id, push_token: input.push_token, platform: input.platform, app_version: input.app_version ?? null, last_seen_at: now };
+      const data = { user_id: user.id, push_token: input.push_token, platform: input.platform, app_version: input.app_version ?? null, last_seen_at: now, session_id: sessionKey };
       // A token moves with the phone: signing in as someone else on the same device re-points it.
       if (existing) return { device: await devices.update(existing.id, data), created: false };
       return { device: await devices.insert(data), created: true };
