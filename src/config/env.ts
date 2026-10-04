@@ -58,6 +58,8 @@ export const ConfigSchema = z.object({
   FILES_URL_SECRET: z.string().min(32).optional(),
   /** Lifetime of a signed file URL. */
   FILES_URL_TTL_S: z.coerce.number().int().min(10).max(86400).default(300),
+  /** v1.1.4: allowed deviation from a purpose's aspect ratio (banner 16:9, poster 3:4, welcome_screen 9:19.5), as a fraction: 0.03 = ±3%. */
+  IMAGE_ASPECT_TOLERANCE: z.coerce.number().min(0).max(0.5).default(0.03),
   /** Uploads never attached to a record are removed after this many hours (orphan cleanup). */
   FILES_ORPHAN_HOURS: z.coerce.number().int().min(1).max(24 * 90).default(24),
   NOTIFY: z.enum(['mock']).default('mock'),

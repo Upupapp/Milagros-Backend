@@ -9,6 +9,7 @@ import { assertCan, assertSub, requireStaff } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, markNoChange } from '../audit/no-change.ts';
 import { attachFile, signedFileUrl } from '../files/service.ts';
+import { checkAspect, PURPOSES } from '../files/purposes.ts';
 import { optionalPageAfterId } from '../../lib/pagination.ts';
 
 const TAB = 'app-content';
@@ -97,10 +98,21 @@ export async function getContent(req: FastifyRequest, kind: AppContentKind, id: 
   return staffDto(req, await rowOf(req.server.deps.store, kind, id));
 }
 
-async function attachPhoto(tx: RepositoryFactory, kind: AppContentKind, rowId: string, data: Record<string, unknown>) {
+/**
+ * Attaches the picture. Any app content purpose is accepted on any kind, as before (a welcome screen may still use a
+ * `banner` upload). v1.1.4: a file uploaded under another purpose is checked against the target kind's aspect ratio
+ * here (422 IMAGE_ASPECT_RATIO, details.field photo_file_id), since its upload was only checked against its own purpose.
+ */
+async function attachPhoto(req: FastifyRequest, tx: RepositoryFactory, kind: AppContentKind, rowId: string, data: Record<string, unknown>) {
   const f = data['photo_file_id'];
-  const purposes = [...new Set<FilePurpose>([KINDS[kind].purpose, 'banner', 'poster'])];
-  if (typeof f === 'string') await attachFile(tx, f, { entity: 'app_content', entity_id: rowId }, { purposes, field: 'photo_file_id' });
+  if (typeof f !== 'string') return;
+  const target = KINDS[kind].purpose;
+  const purposes = [...new Set<FilePurpose>([target, 'banner', 'poster'])];
+  const file = await attachFile(tx, f, { entity: 'app_content', entity_id: rowId }, { purposes, field: 'photo_file_id' });
+  const aspect = PURPOSES[target].aspect;
+  if (aspect && kind !== 'text' && file.purpose !== target) {
+    checkAspect(aspect, file.width, file.height, req.server.config.IMAGE_ASPECT_TOLERANCE, { purpose: target, field: 'photo_file_id', file_purpose: file.purpose });
+  }
 }
 
 /** New item: saved as a draft only (Edit); residents see nothing until Publish. */
@@ -116,7 +128,7 @@ export async function createContent(req: FastifyRequest, kind: AppContentKind, d
       kind, key, live: null, draft: data, status: 'Draft', sort: typeof data['sort'] === 'number' ? (data['sort'] as number) : existing.length, edited_by: ctx.actor.name,
       edited_at: clock.now().toISOString(), published_by: null, published_at: null,
     });
-    await attachPhoto(tx, kind, row.id, data);
+    await attachPhoto(req, tx, kind, row.id, data);
     await appendAudit(tx, req, { action: `app_content.${kind}.create`, entity: 'app_content', entity_id: row.id, before: null, after: { key, draft: data } });
     return staffDto(req, row);
   });
@@ -135,7 +147,7 @@ export async function editContent(req: FastifyRequest, kind: AppContentKind, id:
     if (KINDS[kind].keyOf(draft, 0) !== r.key && kind !== 'banner') throw new AppError(400, 'VALIDATION_FAILED', 'The key fields (tab, screen number, where/language) cannot change; create a new item', { field: kind === 'poster' ? 'tab' : 'key' });
     // v1.1.2: nothing to change (the draft, or the live copy when there is no draft, already reads like this) → no-op.
     if (isDeepStrictEqual(draft, base)) { markNoChange(req); return staffDto(req, r); }
-    await attachPhoto(tx, kind, r.id, patch);
+    await attachPhoto(req, tx, kind, r.id, patch);
     const saved = await tx.repo(C.appContent).update(r.id, { draft, edited_by: ctx.actor.name, edited_at: clock.now().toISOString() }, r.version);
     await appendAudit(tx, req, { action: `app_content.${kind}.edit`, entity: 'app_content', entity_id: r.id, before: { draft: r.draft }, after: { draft } });
     return staffDto(req, saved);

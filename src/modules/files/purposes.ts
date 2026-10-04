@@ -1,4 +1,5 @@
 import type { FilePurpose } from '../../data/collections.ts';
+import { AppError } from '../../lib/errors.ts';
 
 export const MIME = {
   jpeg: 'image/jpeg',
@@ -23,6 +24,8 @@ interface PurposeRule {
   staffTabs: string[];
   /** Public app content: any signed-in user may read it. */
   public: boolean;
+  /** v1.1.4: required aspect ratio (width:height), checked after normalisation within IMAGE_ASPECT_TOLERANCE. */
+  aspect?: { w: number; h: number; label: string };
 }
 
 /** Per-purpose allowlist (plan S6). Images are downscaled to 1200 px and stripped of EXIF/metadata on upload. */
@@ -36,10 +39,10 @@ export const PURPOSES: Record<FilePurpose, PurposeRule> = {
   signature: { mimes: [MIME.png, MIME.jpeg], maxBytes: 1 * MB, uploaders: ['citizen'], staffTabs: ['digital-id', 'residents'], public: false },
   incident_photo: { mimes: IMAGES, maxBytes: 10 * MB, uploaders: ['citizen'], staffTabs: ['sakuna'], public: false },
   post_media: { mimes: [...IMAGES, MIME.mp4], maxBytes: 50 * MB, uploaders: ['staff'], staffTabs: ['balita'], public: true },
-  banner: { mimes: IMAGES, maxBytes: 10 * MB, uploaders: ['staff'], staffTabs: ['app-content'], public: true },
-  poster: { mimes: IMAGES, maxBytes: 10 * MB, uploaders: ['staff'], staffTabs: ['app-content'], public: true },
-  /** v1.1.3: welcome screen pictures (they used the banner purpose, which is still accepted). */
-  welcome_screen: { mimes: IMAGES, maxBytes: 10 * MB, uploaders: ['staff'], staffTabs: ['app-content'], public: true },
+  banner: { mimes: IMAGES, maxBytes: 10 * MB, uploaders: ['staff'], staffTabs: ['app-content'], public: true, aspect: { w: 16, h: 9, label: '16:9' } },
+  poster: { mimes: IMAGES, maxBytes: 10 * MB, uploaders: ['staff'], staffTabs: ['app-content'], public: true, aspect: { w: 3, h: 4, label: '3:4' } },
+  /** v1.1.3: welcome screen pictures (they used the banner purpose, which is still accepted). v1.1.4: `welcome` is an upload alias. */
+  welcome_screen: { mimes: IMAGES, maxBytes: 10 * MB, uploaders: ['staff'], staffTabs: ['app-content'], public: true, aspect: { w: 9, h: 19.5, label: '9:19.5' } },
   portrait: { mimes: IMAGES, maxBytes: 10 * MB, uploaders: ['staff'], staffTabs: ['directory'], public: true },
   service_source: { mimes: [MIME.pdf, MIME.docx], maxBytes: 10 * MB, uploaders: ['staff'], staffTabs: ['dokyu', 'tulong'], public: false },
   output_document: { mimes: [MIME.pdf], maxBytes: 10 * MB, uploaders: ['staff'], staffTabs: ['dokyu', 'tulong'], public: false },
@@ -50,6 +53,11 @@ export const PURPOSES: Record<FilePurpose, PurposeRule> = {
 };
 
 export const FILE_PURPOSES = Object.keys(PURPOSES) as FilePurpose[];
+/** v1.1.4: upload-only purpose aliases. `welcome` is stored (and returned) as `welcome_screen`. */
+export const PURPOSE_ALIASES = { welcome: 'welcome_screen' } as const satisfies Record<string, FilePurpose>;
+/** Every value POST /files accepts as `purpose` (canonical purposes plus aliases). */
+export const UPLOAD_PURPOSES = [...FILE_PURPOSES, ...Object.keys(PURPOSE_ALIASES)] as [string, ...string[]];
+export const canonicalPurpose = (p: string): FilePurpose => (PURPOSE_ALIASES as Record<string, FilePurpose>)[p] ?? (p as FilePurpose);
 export const MAX_UPLOAD_BYTES = Math.max(...Object.values(PURPOSES).map((p) => p.maxBytes));
 export const IMAGE_MAX_EDGE = 1200;
 
@@ -69,4 +77,19 @@ export function sniffMime(b: Buffer): string | null {
     if (head.includes('word/') || head.includes('[Content_Types].xml')) return MIME.docx;
   }
   return null;
+}
+
+/**
+ * v1.1.4: 422 IMAGE_ASPECT_RATIO when `width`×`height` is off `aspect` by more than `tolerance` (relative, e.g. 0.03 =
+ * ±3%). Used at upload (against the purpose) and when app content attaches a file to another kind (against the target).
+ */
+export function checkAspect(aspect: { w: number; h: number; label: string }, width: number | null, height: number | null, tolerance: number, details: Record<string, unknown> = {}): void {
+  if (!width || !height) return;
+  const expected = aspect.w / aspect.h;
+  const actual = width / height;
+  if (Math.abs(actual / expected - 1) <= tolerance) return;
+  const r = (x: number) => Math.round(x * 1000) / 1000;
+  throw new AppError(422, 'IMAGE_ASPECT_RATIO', `This picture must be ${aspect.label} (width:height, within ±${r(tolerance * 100)}%); it is ${width}×${height}`, {
+    ...details, expected: aspect.label, expected_ratio: r(expected), actual_ratio: r(actual), width, height, tolerance,
+  });
 }

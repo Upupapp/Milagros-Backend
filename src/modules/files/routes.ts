@@ -4,13 +4,15 @@ import { C, type FilePurpose } from '../../data/collections.ts';
 import { AppError, errorResponses } from '../../lib/errors.ts';
 import { requireUser } from '../../plugins/auth.ts';
 import { registerMultipartBody } from '../../plugins/openapi.ts';
-import { FILE_PURPOSES, MAX_UPLOAD_BYTES, PURPOSES } from './purposes.ts';
+import { canonicalPurpose, FILE_PURPOSES, MAX_UPLOAD_BYTES, PURPOSES, UPLOAD_PURPOSES } from './purposes.ts';
 import { assertCanRead, fileDto, signedFileUrl, storeUpload, tooLarge } from './service.ts';
 import { checkFileSignature } from './signing.ts';
 
 const bearer = [{ bearerAuth: [] }];
 const tags = ['files'];
 const Purpose = z.enum(FILE_PURPOSES as [FilePurpose, ...FilePurpose[]]);
+/** v1.1.4: what POST /files accepts (adds the `welcome` alias of `welcome_screen`). */
+const UploadPurpose = z.enum(UPLOAD_PURPOSES);
 const FileDto = z
   .object({
     id: z.string(), purpose: Purpose, mime: z.string().meta({ example: 'image/jpeg' }), size: z.number().int(), sha256: z.string(),
@@ -24,7 +26,7 @@ registerMultipartBody('uploadFile', {
   type: 'object',
   required: ['file'],
   properties: {
-    purpose: { type: 'string', enum: FILE_PURPOSES, description: 'Required here or as ?purpose= (send it before the file part)' },
+    purpose: { type: 'string', enum: UPLOAD_PURPOSES, description: 'Required here or as ?purpose= (send it before the file part). v1.1.4: `welcome` is an alias of `welcome_screen` (stored and returned as `welcome_screen`).' },
     file: { type: 'string', format: 'binary', description: 'One file; type is sniffed from the bytes' },
   },
 });
@@ -38,16 +40,17 @@ export const fileRoutes: FastifyPluginAsyncZod = async (app) => {
       description:
         'Per-purpose allowlist: ' + FILE_PURPOSES.map((p) => `\`${p}\` ≤${PURPOSES[p].maxBytes / 1048576} MB`).join(', ') + '. ' +
         'The type is sniffed from the bytes; a type not allowed for the purpose → 422 FILE_TYPE_NOT_ALLOWED; a file over the purpose limit (or over the multipart limit) → 413 FILE_TOO_LARGE with `details.max_bytes` (v1.1.1; was 422). Images are ' +
-        'downscaled to fit 1200 px and stripped of EXIF. The file stays an orphan until a record uses it and is removed after FILES_ORPHAN_HOURS.',
+        'downscaled to fit 1200 px and stripped of EXIF. v1.1.4: `banner` must be 16:9, `poster` 3:4 and `welcome_screen` (alias `welcome`) 9:19.5 (width:height, measured after ' +
+        'normalisation, within ±IMAGE_ASPECT_TOLERANCE, default 3%) → otherwise 422 IMAGE_ASPECT_RATIO with `details.expected`, `expected_ratio`, `actual_ratio`, `width`, `height`, `tolerance`. The file stays an orphan until a record uses it and is removed after FILES_ORPHAN_HOURS.',
       security: bearer,
-      querystring: z.object({ purpose: Purpose.optional() }),
+      querystring: z.object({ purpose: UploadPurpose.optional() }),
       response: { 201: FileDto, ...errorResponses(400, 401, 403, 413, 422) },
     },
   }, async (req, reply) => {
     const user = requireUser(req);
     const account = user.kind === 'citizen' ? await store.repo(C.residentAccounts).findOne({ user_id: user.id }) : null;
     if (!req.isMultipart()) throw new AppError(400, 'NOT_MULTIPART', 'Send multipart/form-data with a "file" part');
-    const queryPurpose = req.query.purpose;
+    const queryPurpose = req.query.purpose ? canonicalPurpose(req.query.purpose) : undefined;
     const limit = queryPurpose ? PURPOSES[queryPurpose].maxBytes : MAX_UPLOAD_BYTES;
     let part;
     try {
@@ -58,10 +61,10 @@ export const fileRoutes: FastifyPluginAsyncZod = async (app) => {
     }
     if (!part) throw new AppError(400, 'FILE_MISSING', 'No "file" part');
     const fieldPurpose = (part.fields['purpose'] as { value?: unknown } | undefined)?.value;
-    const parsed = Purpose.safeParse(queryPurpose ?? fieldPurpose);
+    const parsed = Purpose.safeParse(queryPurpose ?? (typeof fieldPurpose === 'string' ? canonicalPurpose(fieldPurpose) : fieldPurpose));
     if (!parsed.success) {
       part.file.resume();
-      throw new AppError(400, 'UNKNOWN_PURPOSE', `purpose must be one of ${FILE_PURPOSES.join(', ')}`);
+      throw new AppError(400, 'UNKNOWN_PURPOSE', `purpose must be one of ${UPLOAD_PURPOSES.join(', ')}`);
     }
     let buf: Buffer;
     try {
@@ -70,7 +73,7 @@ export const fileRoutes: FastifyPluginAsyncZod = async (app) => {
       if ((err as { code?: string }).code === 'FST_REQ_FILE_TOO_LARGE') throw tooLarge(parsed.data, PURPOSES[parsed.data].maxBytes);
       throw err;
     }
-    const row = await storeUpload(app.deps, { user, account }, parsed.data, buf, part.filename || null);
+    const row = await storeUpload(app.deps, { user, account }, parsed.data, buf, part.filename || null, { aspectTolerance: app.config.IMAGE_ASPECT_TOLERANCE });
     return reply.code(201).send(fileDto(row));
   });
 
