@@ -5,7 +5,8 @@ import fixture from '../fixtures/app-status-labels.json' with { type: 'json' };
 import { MemoryEngine } from '../../src/adapters/data/memory/engine.ts';
 import { C } from '../../src/data/collections.ts';
 import { BARANGAYS, OFFICE_SEEDS, STATUS_LABELS } from '../../src/modules/reference/data.ts';
-import { REFERENCE_PATTERN, ReferenceSequences, formatReference } from '../../src/modules/reference/sequences.ts';
+import { DEFAULT_REFERENCE_FORMATS, ReferenceSequences, formatReference, referencePattern, validateReferenceFormat } from '../../src/modules/reference/sequences.ts';
+import { ConfigError, parseConfig } from '../../src/config/env.ts';
 import { ManualClock, manilaYear } from '../../src/ports/clock.ts';
 import { SequentialIdGen } from '../../src/ports/idgen.ts';
 import { seedReference } from '../../src/seed/reference.ts';
@@ -53,9 +54,10 @@ describe('reference data', () => {
 
 describe('reference sequences', () => {
   it('formats DR-/AR-/IR-/PAY-YYYY-#### and grows past 9999', () => {
-    assert.equal(formatReference('DR', 2026, 7), 'DR-2026-0007');
-    assert.equal(formatReference('PAY', 2026, 12345), 'PAY-2026-12345');
-    assert.match('MM-RES-2026-0001', REFERENCE_PATTERN);
+    assert.equal(formatReference(DEFAULT_REFERENCE_FORMATS.DR, 2026, 7), 'DR-2026-0007');
+    assert.equal(formatReference(DEFAULT_REFERENCE_FORMATS.PAY, 2026, 12345), 'PAY-2026-12345');
+    assert.match('MM-RES-2026-0001', referencePattern(DEFAULT_REFERENCE_FORMATS['MM-RES']));
+    assert.doesNotMatch('MM-RES-26-0001', referencePattern(DEFAULT_REFERENCE_FORMATS['MM-RES']));
   });
 
   it('uses the Manila calendar year (UTC+8) and restarts each year', async () => {
@@ -67,6 +69,19 @@ describe('reference sequences', () => {
     assert.equal(await refs.next('DR'), 'DR-2026-0001');
     clock.set('2026-12-31T16:00:00Z'); // midnight 1 Jan 2027 in Manila
     assert.equal(await refs.next('DR'), 'DR-2027-0001');
+  });
+
+  it('formats are config-driven (e.g. a different payment format) and validated', async () => {
+    const clock = new ManualClock('2026-10-04T01:00:00Z');
+    const store = new MemoryEngine(clock, new SequentialIdGen());
+    const refs = new ReferenceSequences(store, clock, { PAY: 'OR{YYYY}{######}' });
+    assert.equal(await refs.next('PAY'), 'OR2026000001');
+    assert.equal(await refs.next('DR'), 'DR-2026-0001', 'others keep their default');
+    assert.equal(validateReferenceFormat('PAY-{####}'), 'must contain {YYYY}');
+    assert.match(String(validateReferenceFormat('PAY-{YYYY}')), /counter/);
+    assert.throws(() => new ReferenceSequences(store, clock, { DR: 'DR-{####}' }));
+    assert.equal(parseConfig({}).REF_FORMAT_PAY, 'PAY-{YYYY}-{####}');
+    assert.throws(() => parseConfig({ REF_FORMAT_PAY: 'PAY-{####}' }), ConfigError);
   });
 
   it('rejects an unknown prefix', () => {

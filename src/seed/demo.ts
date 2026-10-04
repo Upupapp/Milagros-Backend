@@ -1,6 +1,7 @@
 import { C, type ResidentAccountRow, type Sex } from '../data/collections.ts';
 import { DEMO_PASSWORD } from '../adapters/auth/mock/mock-auth.ts';
 import { PEOPLE } from '../modules/access/portal/people.ts';
+import { resolveBarangayRef } from '../modules/reference/barangay-ref.ts';
 import type { AuthProvider } from '../ports/auth.ts';
 import type { DataStore } from '../ports/repository.ts';
 
@@ -67,7 +68,8 @@ export async function seedDemoUsers(store: DataStore, auth: AuthProvider) {
       });
       const account: Omit<ResidentAccountRow, 'id' | 'version' | 'created_at' | 'updated_at'> = {
         user_id: user.id, resident_no: c.resident_no, first_name: c.first_name, middle_name: null, last_name: c.last_name, suffix: null,
-        birthdate: c.birthdate, sex: c.sex, email: c.email, mobile: c.mobile, barangay: c.barangay, purok: c.purok, address: c.address,
+        birthdate: c.birthdate, sex: c.sex, email: c.email, mobile: c.mobile, barangay: c.barangay,
+        barangay_id: (await resolveBarangayRef(tx, { barangay: c.barangay })).id, purok: c.purok, address: c.address,
         civil_status: c.civil_status, occupation: c.occupation, status: c.status, profile_completeness: c.profile_completeness,
         blocked: false, terms_accepted_at: null, demo_scenario: c.scenario,
       };

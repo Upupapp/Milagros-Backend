@@ -18,10 +18,18 @@ export interface Deps {
 
 export type DepOverrides = Partial<Pick<Deps, 'clock' | 'ids' | 'store' | 'auth'>>;
 
-export function createDeps(config: Config, overrides: DepOverrides = {}): { deps: Deps; owned: { store: boolean } } {
+export interface DepHooks {
+  onOtp?: (phone: string, code: string) => void;
+}
+
+export function createDeps(config: Config, overrides: DepOverrides = {}, hooks: DepHooks = {}): { deps: Deps; owned: { store: boolean } } {
   const clock = overrides.clock ?? systemClock;
   const ids = overrides.ids ?? randomIdGen;
   const store = overrides.store ?? createDataStore(config, clock, ids);
-  const auth = overrides.auth ?? createAuthProvider(config, store, clock, ids);
-  return { deps: { clock, ids, store, refs: new ReferenceSequences(store, clock), auth }, owned: { store: !overrides.store } };
+  const auth = overrides.auth ?? createAuthProvider(config, store, clock, ids, hooks.onOtp);
+  return { deps: { clock, ids, store, refs: new ReferenceSequences(store, clock, referenceFormats(config)), auth }, owned: { store: !overrides.store } };
+}
+
+export function referenceFormats(config: Config) {
+  return { DR: config.REF_FORMAT_DR, AR: config.REF_FORMAT_AR, IR: config.REF_FORMAT_IR, PAY: config.REF_FORMAT_PAY, 'MM-RES': config.REF_FORMAT_RESIDENT };
 }

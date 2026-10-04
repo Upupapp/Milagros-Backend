@@ -1,5 +1,6 @@
 import { C } from '../data/collections.ts';
 import { BARANGAYS, OFFICE_SEEDS, STATUS_LABELS, SYSTEM_SETTINGS } from '../modules/reference/data.ts';
+import { barangayId } from '../modules/reference/barangay-ref.ts';
 import type { DataStore, Row, CollectionSpec, NewRow, RepositoryFactory } from '../ports/repository.ts';
 
 /** Upsert by natural key: inserts what is missing, updates what drifted, never duplicates. Idempotent. */
@@ -12,8 +13,9 @@ async function upsert<T extends Row, K extends keyof T & string>(tx: RepositoryF
     if (!existing) {
       await repo.insert(data);
       inserted++;
-    } else if (Object.entries(data).some(([k, v]) => JSON.stringify((existing as Record<string, unknown>)[k]) !== JSON.stringify(v))) {
-      await repo.update(existing.id, data as never);
+    } else if (Object.entries(data).filter(([k]) => k !== 'id').some(([k, v]) => JSON.stringify((existing as Record<string, unknown>)[k]) !== JSON.stringify(v))) {
+      const { id: _id, ...rest } = data as NewRow<T> & { id?: string };
+      await repo.update(existing.id, rest as never);
       updated++;
     }
   }
@@ -23,7 +25,7 @@ async function upsert<T extends Row, K extends keyof T & string>(tx: RepositoryF
 /** Reference data every environment needs (barangays, offices, status labels, settings). Safe to run on every boot. */
 export async function seedReference(store: DataStore) {
   return store.run(async (tx) => ({
-    barangays: await upsert(tx, C.barangays, 'code', BARANGAYS.map((b) => ({ ...b, hall_address: null }))),
+    barangays: await upsert(tx, C.barangays, 'code', BARANGAYS.map((b) => ({ ...b, id: barangayId(b.code), hall_address: null }))),
     offices: await upsert(tx, C.offices, 'key', OFFICE_SEEDS),
     status_labels: await upsert(tx, C.statusLabels, 'key', STATUS_LABELS.map((s, sort) => ({ ...s, sort }))),
     system_settings: await upsert(tx, C.systemSettings, 'key', Object.entries(SYSTEM_SETTINGS).map(([key, value]) => ({ key, value }))),

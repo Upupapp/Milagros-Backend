@@ -63,6 +63,11 @@ const DemoUsers = z
  */
 export const devRoutes: FastifyPluginAsyncZod = async (app) => {
   const { auth, store } = app.deps;
+  const tokenVersionOf = async (identity: { uid: string }) => {
+    const u = await store.repo(C.users).findOne({ auth_uid: identity.uid });
+    if (u?.disabled_at) throw new AppError(401, 'ACCOUNT_DISABLED', 'This account is disabled');
+    return u?.token_version ?? 0;
+  };
 
   app.post(
     '/dev/auth/sign-in',
@@ -78,17 +83,70 @@ export const devRoutes: FastifyPluginAsyncZod = async (app) => {
     },
     async (req) => {
       try {
-        const issued = await auth.signIn(req.body.identifier, req.body.password, async (identity) => {
-          const u = await store.repo(C.users).findOne({ auth_uid: identity.uid });
-          if (u?.disabled_at) throw new AppError(401, 'ACCOUNT_DISABLED', 'This account is disabled');
-          return u?.token_version ?? 0;
-        });
+        const issued = await auth.signIn(req.body.identifier, req.body.password, tokenVersionOf);
         const user = await store.repo(C.users).findOne({ auth_uid: issued.identity.uid });
         return {
           token: issued.token,
           token_type: 'Bearer' as const,
           expires_at: issued.expiresAt.toISOString(),
           user: user ? { id: user.id, kind: user.kind, display_name: user.display_name, person_id: user.person_id } : null,
+        };
+      } catch (err) {
+        if (err instanceof AuthError) throw new AppError(401, err.code, err.message);
+        throw err;
+      }
+    },
+  );
+
+
+  app.post(
+    '/dev/auth/otp/start',
+    {
+      schema: {
+        tags: ['dev'],
+        operationId: 'devOtpStart',
+        summary: 'Mock phone OTP: request a code',
+        description: 'The mock "sends" the code to the server log and returns it as `dev_code`. Firebase phone auth replaces this on the client later.',
+        body: z.object({ phone: z.string().trim().min(10).max(20).meta({ example: '0919 000 9002' }) }).meta({ id: 'DevOtpStartRequest' }),
+        response: {
+          200: z.object({ challenge_id: z.string(), phone: z.string(), expires_at: z.string(), dev_code: z.string().nullable() }).meta({ id: 'DevOtpStartResponse' }),
+          ...errorResponses(400),
+        },
+      },
+    },
+    async (req) => {
+      try {
+        const ch = await auth.startPhoneOtp(req.body.phone);
+        return { challenge_id: ch.challengeId, phone: ch.phone, expires_at: ch.expiresAt.toISOString(), dev_code: ch.devCode };
+      } catch (err) {
+        if (err instanceof AuthError) throw new AppError(400, err.code, err.message);
+        throw err;
+      }
+    },
+  );
+
+  app.post(
+    '/dev/auth/otp/verify',
+    {
+      schema: {
+        tags: ['dev'],
+        operationId: 'devOtpVerify',
+        summary: 'Mock phone OTP: exchange the code for a Bearer token',
+        description: 'First use of a number creates the identity (registered: false until POST /citizen/register with the token).',
+        body: z.object({ challenge_id: z.string().min(1), code: z.string().regex(/^\d{6}$/) }).meta({ id: 'DevOtpVerifyRequest' }),
+        response: { 200: SignInResponse.extend({ identity_created: z.boolean() }).meta({ id: 'DevOtpVerifyResponse' }), ...errorResponses(400, 401) },
+      },
+    },
+    async (req) => {
+      try {
+        const issued = await auth.verifyPhoneOtp(req.body.challenge_id, req.body.code, tokenVersionOf);
+        const user = await store.repo(C.users).findOne({ auth_uid: issued.identity.uid });
+        return {
+          token: issued.token,
+          token_type: 'Bearer' as const,
+          expires_at: issued.expiresAt.toISOString(),
+          user: user ? { id: user.id, kind: user.kind, display_name: user.display_name, person_id: user.person_id } : null,
+          identity_created: issued.created,
         };
       } catch (err) {
         if (err instanceof AuthError) throw new AppError(401, err.code, err.message);

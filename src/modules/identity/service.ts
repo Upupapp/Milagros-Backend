@@ -5,6 +5,7 @@ import { UniqueViolationError } from '../../ports/repository.ts';
 import type { Deps } from '../../container.ts';
 import type { AuthContext } from '../../plugins/auth.ts';
 import { STATUS } from '../reference/data.ts';
+import { resolveBarangayRef } from '../reference/barangay-ref.ts';
 import { accessLevelOf, capabilitiesFor, type Capabilities } from './access-level.ts';
 import type { z } from 'zod';
 import type { Me, RegisterBody, ResidentAccount } from './schemas.ts';
@@ -40,6 +41,7 @@ export function toAccountDto(a: ResidentAccountRow): z.output<typeof ResidentAcc
     email: a.email,
     mobile: a.mobile,
     barangay: a.barangay,
+    barangay_id: a.barangay_id,
     purok: a.purok,
     address: a.address,
     civil_status: a.civil_status,
@@ -96,9 +98,12 @@ export class IdentityService {
     const mobile = normalizeMobile(body.mobile);
     if (!mobile) throw new AppError(400, 'VALIDATION_FAILED', 'Mobile must be a PH mobile number (11 digits starting 09)', { field: 'mobile' });
     const email = body.email ? normalizeEmail(body.email) : null;
-    const barangay = await this.resolveBarangay(body.barangay);
-
     if (auth?.user) throw new AppError(409, 'ALREADY_REGISTERED', 'This identity already has an account');
+    const brgy = await resolveBarangayRef(store, { barangay: body.barangay, barangay_id: body.barangay_id });
+    if (auth?.identity.phone && auth.identity.phone !== mobile) {
+      throw new AppError(400, 'VALIDATION_FAILED', 'mobile must match the signed-in phone number', { field: 'mobile' });
+    }
+
     if (!auth && provider.kind !== 'mock') throw new AppError(401, 'UNAUTHORIZED', 'Sign in with the auth provider first');
     if (!auth && !body.password) throw new AppError(400, 'VALIDATION_FAILED', 'password is required when registering without a token', { field: 'password' });
 
@@ -135,7 +140,8 @@ export class IdentityService {
           sex: body.sex,
           email,
           mobile,
-          barangay,
+          barangay: brgy.name,
+          barangay_id: brgy.id,
           purok: body.purok ?? null,
           address: body.address ?? null,
           civil_status: null,
@@ -156,15 +162,6 @@ export class IdentityService {
       if (err instanceof UniqueViolationError) throw new AppError(409, 'ACCOUNT_EXISTS', 'An account with these details already exists', { fields: err.fields });
       throw err;
     }
-  }
-
-  async resolveBarangay(input: string): Promise<string> {
-    const repo = this.deps.store.repo(C.barangays);
-    const needle = input.trim().toLowerCase();
-    const all = await repo.all();
-    const hit = all.find((b) => b.name.toLowerCase() === needle || b.code === needle || b.alt_name?.toLowerCase() === needle);
-    if (!hit) throw new AppError(400, 'VALIDATION_FAILED', `Unknown barangay "${input}"; use one of the 27 (GET /api/v1/barangays)`, { field: 'barangay' });
-    return hit.name;
   }
 
   async upsertDevice(user: UserRow, input: { push_token: string; platform: 'android' | 'ios' | 'web'; app_version?: string | undefined }) {

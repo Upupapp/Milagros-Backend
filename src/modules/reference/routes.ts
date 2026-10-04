@@ -5,6 +5,7 @@ import { CITIZEN_CAPABILITY_REQUIREMENTS, MUNICIPALITY } from './data.ts';
 
 const Barangay = z
   .object({
+    id: z.string().meta({ description: 'Stable barangay_id (same in every seed); accepted wherever a barangay name is', example: '5d4c…' }),
     code: z.string().meta({ example: 'poblacion-east' }),
     name: z.string().meta({ example: 'Poblacion East' }),
     alt_name: z.string().nullable().meta({ description: 'Alternate name given by PhilAtlas, e.g. Taisan for Calumpang' }),
@@ -67,7 +68,7 @@ export const referenceRoutes: FastifyPluginAsyncZod = async (app) => {
       rows.sort((a, b) => a.name.localeCompare(b.name));
       return {
         municipality: { ...MUNICIPALITY },
-        items: rows.map(({ code, name, alt_name, population_2020, hall_address }) => ({ code, name, alt_name, population_2020, hall_address })),
+        items: rows.map(({ id, code, name, alt_name, population_2020, hall_address }) => ({ id, code, name, alt_name, population_2020, hall_address })),
       };
     },
   );

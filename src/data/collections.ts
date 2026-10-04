@@ -70,6 +70,8 @@ export interface ResidentAccountRow extends Row {
   mobile: string | null;
   /** Canonical barangay name (one of the 27); the scope key shared with the Admin Portal. */
   barangay: string;
+  /** Stable alias of `barangay` (barangays.id, deterministic across seeds). */
+  barangay_id: string;
   purok: string | null;
   address: string | null;
   civil_status: string | null;
@@ -95,8 +97,16 @@ export interface DeviceRow extends Row {
 export interface MockIdentityRow extends Row {
   email: string | null;
   mobile: string | null;
-  password_hash: string;
+  /** null for identities created by phone OTP. */
+  password_hash: string | null;
   display_name: string;
+}
+
+export interface MockOtpChallengeRow extends Row {
+  mobile: string;
+  expires_at: string;
+  attempts: number;
+  consumed_at: string | null;
 }
 
 export const IdentityCollections = {
@@ -104,6 +114,7 @@ export const IdentityCollections = {
   residentAccounts: defineCollection<ResidentAccountRow>('resident_accounts', [['user_id'], ['resident_no']]),
   devices: defineCollection<DeviceRow>('devices', [['push_token']]),
   mockIdentities: defineCollection<MockIdentityRow>('mock_identities', [['email'], ['mobile']]),
+  mockOtpChallenges: defineCollection<MockOtpChallengeRow>('mock_otp_challenges'),
 } as const;
 
 export const C = {

@@ -46,7 +46,10 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
   app.decorate('config', config);
-  const { deps, owned } = createDeps(config, opts.deps);
+  const { deps, owned } = createDeps(config, opts.deps, {
+    // The mock "SMS": the code goes to the server log (dev only; a real provider never exposes it).
+    onOtp: (phone, code) => app.log.info({ phone: phone.slice(0, 4) + '***' + phone.slice(-2) }, `mock OTP code ${code}`),
+  });
   app.decorate('deps', deps);
   if (owned.store) app.addHook('onClose', async () => deps.store.close());
   // Reference data is idempotent and needed everywhere (barangays, statuses, offices, settings).

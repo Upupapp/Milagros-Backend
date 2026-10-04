@@ -8,9 +8,15 @@ import type { IdGen } from '../../ports/idgen.ts';
 import type { DataStore } from '../../ports/repository.ts';
 import { MockAuthProvider, NoAuthProvider } from './mock/mock-auth.ts';
 
-export function createAuthProvider(config: Config, store: DataStore, clock: Clock, ids: IdGen): AuthProvider {
+export function createAuthProvider(
+  config: Config,
+  store: DataStore,
+  clock: Clock,
+  ids: IdGen,
+  onOtp?: (phone: string, code: string) => void,
+): AuthProvider {
   if (config.AUTH_PROVIDER === 'none') return new NoAuthProvider();
-  return new MockAuthProvider(store, clock, ids, mockSecret(config), config.AUTH_TOKEN_TTL_S);
+  return new MockAuthProvider(store, clock, ids, mockSecret(config), config.AUTH_TOKEN_TTL_S, { otpCode: config.AUTH_MOCK_OTP_CODE, onOtp });
 }
 
 /**

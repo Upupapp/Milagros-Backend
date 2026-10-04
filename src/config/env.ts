@@ -1,5 +1,12 @@
 import { existsSync } from 'node:fs';
 import { z } from 'zod';
+import { DEFAULT_REFERENCE_FORMATS, validateReferenceFormat } from '../modules/reference/sequences.ts';
+
+const refFormat = (def: string) =>
+  z
+    .string()
+    .default(def)
+    .refine((f) => validateReferenceFormat(f) === null, { message: 'reference format needs {YYYY} and one {#…#}' });
 
 /**
  * Validated configuration. Every adapter is local in the core sprints: there is no real database,
@@ -26,6 +33,14 @@ export const ConfigSchema = z.object({
   STORAGE: z.enum(['local']).default('local'),
   NOTIFY: z.enum(['mock']).default('mock'),
   PAYMENTS: z.enum(['mock']).default('mock'),
+  /** Reference number formats (Aryhan, 4 Oct 2026: config-driven; PAY-YYYY-#### for now). */
+  REF_FORMAT_DR: refFormat(DEFAULT_REFERENCE_FORMATS.DR),
+  REF_FORMAT_AR: refFormat(DEFAULT_REFERENCE_FORMATS.AR),
+  REF_FORMAT_IR: refFormat(DEFAULT_REFERENCE_FORMATS.IR),
+  REF_FORMAT_PAY: refFormat(DEFAULT_REFERENCE_FORMATS.PAY),
+  REF_FORMAT_RESIDENT: refFormat(DEFAULT_REFERENCE_FORMATS['MM-RES']),
+  /** Mock phone OTP: the code every challenge accepts (also logged). Mock auth only. */
+  AUTH_MOCK_OTP_CODE: z.string().regex(/^\d{6}$/).default('123456'),
 }).superRefine((c, ctx) => {
   // Mock auth is not security: it must never run in production (plan §5 risk). There is no real provider yet.
   if (c.NODE_ENV === 'production' && c.AUTH_PROVIDER === 'mock') {

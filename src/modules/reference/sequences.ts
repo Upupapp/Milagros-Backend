@@ -2,25 +2,64 @@ import { C } from '../../data/collections.ts';
 import { manilaYear, type Clock } from '../../ports/clock.ts';
 import type { UnitOfWork } from '../../ports/repository.ts';
 
-/** Server-assigned reference prefixes: Dokyu, Tulong (assistance), Sakuna (incident), payments, resident numbers. */
+/**
+ * Server-assigned reference kinds: Dokyu, Tulong (assistance), Sakuna (incident), payments, resident numbers.
+ * The kind is the counter key; the printed format is config-driven (REF_FORMAT_*), e.g. `PAY-{YYYY}-{####}`.
+ */
 export const REFERENCE_PREFIXES = ['DR', 'AR', 'IR', 'PAY', 'MM-RES'] as const;
 export type ReferencePrefix = (typeof REFERENCE_PREFIXES)[number];
 
-export const REFERENCE_PATTERN = /^(DR|AR|IR|PAY|MM-RES)-(\d{4})-(\d{4,})$/;
+export type ReferenceFormats = Record<ReferencePrefix, string>;
 
-export function formatReference(prefix: ReferencePrefix, year: number, n: number): string {
-  return `${prefix}-${year}-${String(n).padStart(4, '0')}`;
+export const DEFAULT_REFERENCE_FORMATS: ReferenceFormats = {
+  DR: 'DR-{YYYY}-{####}',
+  AR: 'AR-{YYYY}-{####}',
+  IR: 'IR-{YYYY}-{####}',
+  PAY: 'PAY-{YYYY}-{####}',
+  'MM-RES': 'MM-RES-{YYYY}-{####}',
+};
+
+const TOKEN = /\{(#+)\}/;
+
+/** A format must contain `{YYYY}` (counters restart each Manila year) and one `{#…#}` (minimum digits). */
+export function validateReferenceFormat(format: string): string | null {
+  if (!format.includes('{YYYY}')) return 'must contain {YYYY}';
+  const m = format.match(/\{#+\}/g);
+  if (!m || m.length !== 1) return 'must contain exactly one {#…#} counter';
+  if (/[{}]/.test(format.replace('{YYYY}', '').replace(TOKEN, ''))) return 'unknown {token}';
+  return null;
+}
+
+export function formatReference(format: string, year: number, n: number): string {
+  return format.replace('{YYYY}', String(year)).replace(TOKEN, (_all, hashes: string) => String(n).padStart(hashes.length, '0'));
+}
+
+/** A regex matching references printed with `format` (for validation and tests). */
+export function referencePattern(format: string): RegExp {
+  const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const [before, after] = format.split(TOKEN.exec(format)![0]) as [string, string];
+  const part = (s: string) => esc(s).replace(esc('{YYYY}'), '\\d{4}');
+  const digits = TOKEN.exec(format)![1]!.length;
+  return new RegExp(`^${part(before)}\\d{${digits},}${part(after)}$`);
 }
 
 /**
- * Gapless per-(prefix, Manila year) counters: `DR-2026-0001`, `DR-2026-0002`, … Runs inside the caller's unit of
- * work when there is one, so a failed submission does not burn a number.
+ * Gapless per-(kind, Manila year) counters. Runs inside the caller's unit of work when there is one, so a failed
+ * submission does not burn a number.
  */
 export class ReferenceSequences {
+  readonly formats: ReferenceFormats;
   constructor(
     private readonly uow: UnitOfWork,
     private readonly clock: Clock,
-  ) {}
+    formats: Partial<ReferenceFormats> = {},
+  ) {
+    this.formats = { ...DEFAULT_REFERENCE_FORMATS, ...formats };
+    for (const [k, f] of Object.entries(this.formats)) {
+      const err = validateReferenceFormat(f);
+      if (err) throw new Error(`reference format for ${k} ${err}: ${f}`);
+    }
+  }
 
   next(prefix: ReferencePrefix): Promise<string> {
     if (!REFERENCE_PREFIXES.includes(prefix)) throw new Error(`unknown reference prefix ${prefix}`);
@@ -30,10 +69,10 @@ export class ReferenceSequences {
       const row = await seqs.findOne({ prefix, year });
       if (!row) {
         await seqs.insert({ prefix, year, next_val: 2 });
-        return formatReference(prefix, year, 1);
+        return formatReference(this.formats[prefix], year, 1);
       }
       await seqs.update(row.id, { next_val: row.next_val + 1 }, row.version);
-      return formatReference(prefix, year, row.next_val);
+      return formatReference(this.formats[prefix], year, row.next_val);
     });
   }
 }

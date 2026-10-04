@@ -20,7 +20,8 @@ export interface VerifiedToken {
 export interface NewIdentity {
   email: string | null;
   phone: string | null;
-  password: string;
+  /** null for identities created by phone OTP (no password). */
+  password: string | null;
   displayName: string;
 }
 
@@ -30,20 +31,54 @@ export interface IssuedToken {
   identity: Identity;
 }
 
+/** A pending phone OTP. `devCode` is set only by the mock provider (never by a real one). */
+export interface OtpChallenge {
+  challengeId: string;
+  phone: string;
+  expiresAt: Date;
+  devCode: string | null;
+}
+
+/**
+ * Sign-in methods a provider supports. Neutral on purpose (Aryhan, 4 Oct 2026): email/mobile + password and phone OTP
+ * are both first-class. With Firebase the client SDK runs either flow and the backend only verifies the ID token;
+ * the mock runs them server-side behind the same interface.
+ */
+export interface AuthMethods {
+  password: boolean;
+  phoneOtp: boolean;
+}
+
+export type TokenVersionLookup = (identity: Identity) => Promise<number>;
+
 export interface AuthProvider {
   readonly kind: 'mock' | 'none';
+  readonly methods: AuthMethods;
+  /** Mock only: send (log) a one-time code to a PH mobile number. */
+  startPhoneOtp(phone: string): Promise<OtpChallenge>;
+  /** Mock only: check the code; creates the identity on first use of a number (as Firebase phone auth does). */
+  verifyPhoneOtp(challengeId: string, code: string, tokenVersion?: TokenVersionLookup): Promise<IssuedToken & { created: boolean }>;
   /** Bearer token → identity. Throws AuthError (INVALID_TOKEN / TOKEN_EXPIRED). */
   verifyToken(token: string): Promise<VerifiedToken>;
   /** Mock only: create a sign-in identity (with Firebase the client SDK does this). Joins the caller's unit of work. */
   createIdentity(input: NewIdentity): Promise<Identity>;
   /** Mock only: email-or-mobile + password → token. */
-  signIn(identifier: string, password: string, tokenVersion?: (identity: Identity) => Promise<number>): Promise<IssuedToken>;
+  signIn(identifier: string, password: string, tokenVersion?: TokenVersionLookup): Promise<IssuedToken>;
   /** Mock only: mint a token for an existing identity (after register). */
   issueToken(identity: Identity, tokenVersion: number): Promise<IssuedToken>;
   findIdentity(identifier: string): Promise<Identity | null>;
 }
 
-export type AuthErrorCode = 'INVALID_TOKEN' | 'TOKEN_EXPIRED' | 'INVALID_CREDENTIALS' | 'IDENTITY_EXISTS' | 'NOT_SUPPORTED';
+export type AuthErrorCode =
+  | 'INVALID_TOKEN'
+  | 'TOKEN_EXPIRED'
+  | 'INVALID_CREDENTIALS'
+  | 'IDENTITY_EXISTS'
+  | 'NOT_SUPPORTED'
+  | 'INVALID_PHONE'
+  | 'OTP_INVALID'
+  | 'OTP_EXPIRED'
+  | 'OTP_TOO_MANY_ATTEMPTS';
 
 export class AuthError extends Error {
   constructor(

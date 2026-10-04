@@ -6,6 +6,7 @@ import { after, before, describe, it } from 'node:test';
 import type { FastifyInstance } from 'fastify';
 import fixture from '../fixtures/app-status-labels.json' with { type: 'json' };
 import { buildTestApp } from '../helpers.ts';
+import { barangayId } from '../../src/modules/reference/barangay-ref.ts';
 
 describe('reference routes', () => {
   let app: FastifyInstance;
@@ -23,6 +24,9 @@ describe('reference routes', () => {
     const total = body.items.reduce((n: number, b: { population_2020: number }) => n + b.population_2020, 0);
     assert.equal(total, 57538, 'barangay populations add up to the municipal total');
     const calumpang = body.items.find((b: { name: string }) => b.name === 'Calumpang');
+    assert.match(calumpang.id, /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/, 'UUID v5');
+    assert.equal(calumpang.id, barangayId('calumpang'), 'stable across seeds');
+    delete calumpang.id;
     assert.deepEqual(calumpang, { code: 'calumpang', name: 'Calumpang', alt_name: 'Taisan', population_2020: 1954, hall_address: null });
   });
 

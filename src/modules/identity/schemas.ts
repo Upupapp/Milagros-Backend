@@ -25,6 +25,7 @@ export const ResidentAccount = z
     email: z.string().nullable(),
     mobile: z.string().nullable().meta({ example: '09190009002' }),
     barangay: z.string().meta({ example: 'Matanglad' }),
+    barangay_id: z.string(),
     purok: z.string().nullable(),
     address: z.string().nullable(),
     civil_status: z.string().nullable(),
@@ -60,7 +61,8 @@ export const RegisterBody = z
     sex: z.enum(['Male', 'Female', 'Prefer not']),
     mobile: z.string().trim().min(10).max(20).meta({ description: 'PH mobile, 11 digits starting 09 (spaces and +63 accepted)', example: '0917 123 4567' }),
     email: z.email().max(254).optional(),
-    barangay: z.string().trim().min(1).meta({ description: 'Barangay name or code (one of the 27)', example: 'Tawad' }),
+    barangay: z.string().trim().min(1).optional().meta({ description: 'Barangay name, code or alternate name (one of the 27). Send this or barangay_id.', example: 'Tawad' }),
+    barangay_id: z.string().min(1).optional().meta({ description: 'Stable id from GET /barangays (alias of barangay)' }),
     purok: z.string().trim().max(80).optional(),
     address: z.string().trim().max(240).optional(),
     password: z
