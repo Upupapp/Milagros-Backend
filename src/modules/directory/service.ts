@@ -1,0 +1,267 @@
+import { createHash } from 'node:crypto';
+import type { FastifyRequest } from 'fastify';
+import { C, type BarangayHallRow, type DirectoryOfficeRow, type OfficeHoursRow, type OfficialRow } from '../../data/collections.ts';
+import { AppError } from '../../lib/errors.ts';
+import type { CollectionSpec, DataStore, NewRow, Row } from '../../ports/repository.ts';
+import { assertCan, assertSub, requireStaff } from '../access/service.ts';
+import { appendAudit } from '../audit/audit.ts';
+import { publicFilePath } from '../appcontent/service.ts';
+import { attachFile } from '../files/service.ts';
+import { BARANGAYS } from '../reference/data.ts';
+
+export const DIR_TAB = 'directory';
+export const SET_TAB = 'settings';
+export const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'] as const;
+export const LOCATION = 'Municipal Government Center, Bacolod, Milagros, Masbate';
+
+async function staffFor(req: FastifyRequest, tab: string, sub: string, action: 'View' | 'Edit') {
+  const ctx = await requireStaff(req);
+  assertSub(ctx.person, tab, sub);
+  if (action === 'Edit') assertCan(ctx.person, tab, sub, 'Edit');
+  return ctx;
+}
+
+// ---------------------------------------------------------------- generic directory CRUD (Edit on the sub)
+export interface CrudSpec<T extends Row> { spec: CollectionSpec<T>; sub: string; entity: string; label: string; photoField?: keyof T & string; unique?: keyof T & string }
+const clean = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
+
+export async function listRows<T extends Row & { sort?: number }>(req: FastifyRequest, c: CrudSpec<T>) {
+  await staffFor(req, DIR_TAB, c.sub, 'View');
+  const rows = await req.server.deps.store.repo(c.spec).all();
+  return { items: rows.sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0)) };
+}
+export async function createRow<T extends Row>(req: FastifyRequest, c: CrudSpec<T>, data: Record<string, unknown>) {
+  await staffFor(req, DIR_TAB, c.sub, 'Edit');
+  return req.server.deps.store.run(async (tx) => {
+    const repo = tx.repo(c.spec);
+    if (c.unique && (await repo.findOne({ [c.unique]: data[c.unique] } as Partial<T>))) throw new AppError(409, 'DUPLICATE', `A ${c.label} with that ${c.unique} exists`);
+    const row = await repo.insert(clean(data) as NewRow<T>);
+    if (c.photoField && typeof data[c.photoField] === 'string') await attachFile(tx, data[c.photoField] as string, { entity: c.entity, entity_id: row.id }, { purposes: ['portrait'], field: c.photoField });
+    await appendAudit(tx, req, { action: `${c.entity}.create`, entity: c.entity, entity_id: row.id, before: null, after: row });
+    return row;
+  });
+}
+export async function updateRow<T extends Row>(req: FastifyRequest, c: CrudSpec<T>, id: string, patch: Record<string, unknown>) {
+  await staffFor(req, DIR_TAB, c.sub, 'Edit');
+  return req.server.deps.store.run(async (tx) => {
+    const repo = tx.repo(c.spec);
+    const r = (await repo.get(id)) ?? (c.unique ? await repo.findOne({ [c.unique]: id } as Partial<T>) : null);
+    if (!r) throw new AppError(404, 'NOT_FOUND', `No ${c.label} "${id}"`);
+    if (c.photoField && typeof patch[c.photoField] === 'string') await attachFile(tx, patch[c.photoField] as string, { entity: c.entity, entity_id: r.id }, { purposes: ['portrait'], field: c.photoField });
+    const saved = await repo.update(r.id, clean(patch) as Partial<T>, r.version);
+    await appendAudit(tx, req, { action: `${c.entity}.update`, entity: c.entity, entity_id: r.id, before: r, after: saved });
+    return saved;
+  });
+}
+export async function deleteRow<T extends Row>(req: FastifyRequest, c: CrudSpec<T>, id: string) {
+  await staffFor(req, DIR_TAB, c.sub, 'Edit');
+  return req.server.deps.store.run(async (tx) => {
+    const repo = tx.repo(c.spec);
+    const r = (await repo.get(id)) ?? (c.unique ? await repo.findOne({ [c.unique]: id } as Partial<T>) : null);
+    if (!r) throw new AppError(404, 'NOT_FOUND', `No ${c.label} "${id}"`);
+    await repo.delete(r.id);
+    await appendAudit(tx, req, { action: `${c.entity}.delete`, entity: c.entity, entity_id: r.id, before: r, after: null });
+    return { deleted: true as const };
+  });
+}
+export const OFFICES: CrudSpec<DirectoryOfficeRow> = { spec: C.directoryOffices, sub: 'Offices & heads', entity: 'directory_office', label: 'office', photoField: 'head_photo_file_id', unique: 'key' };
+export const OFFICIALS: CrudSpec<OfficialRow> = { spec: C.officials, sub: 'Elected officials', entity: 'official', label: 'official', photoField: 'photo_file_id' };
+
+// ---------------------------------------------------------------- hours & halls
+const fmt = (t: string) => { const [h, m] = t.split(':').map(Number); const ap = h! >= 12 ? 'PM' : 'AM'; return `${((h! + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${ap}`; };
+const hoursDto = (r: OfficeHoursRow) => ({ day: r.day, open: r.open, close: r.close, closed: r.open === null, label: r.open && r.close ? `${fmt(r.open)} – ${fmt(r.close)}` : 'No office hours' });
+function summary(rows: OfficeHoursRow[]): string {
+  const open = rows.filter((r) => r.open).sort((a, b) => a.sort - b.sort);
+  if (!open.length) return 'No office hours';
+  const same = open.every((r) => r.open === open[0]!.open && r.close === open[0]!.close);
+  const span = `${open[0]!.day.slice(0, 3)}–${open.at(-1)!.day.slice(0, 3)}`;
+  return same ? `${span} · ${fmt(open[0]!.open!)} – ${fmt(open[0]!.close!)}` : open.map((r) => `${r.day.slice(0, 3)} ${fmt(r.open!)}–${fmt(r.close!)}`).join(', ');
+}
+export async function getHours(req: FastifyRequest) {
+  await staffFor(req, DIR_TAB, 'Office hours', 'View');
+  const rows = await req.server.deps.store.repo(C.officeHours).all();
+  const of = (s: OfficeHoursRow['schedule']) => rows.filter((r) => r.schedule === s).sort((a, b) => a.sort - b.sort).map(hoursDto);
+  return { standard: of('standard'), five_day: of('five_day') };
+}
+export async function putHours(req: FastifyRequest, schedule: OfficeHoursRow['schedule'], days: { day: (typeof DAYS)[number]; open: string | null; close: string | null }[]) {
+  await staffFor(req, DIR_TAB, 'Office hours', 'Edit');
+  if (new Set(days.map((d) => d.day)).size !== 7) throw new AppError(400, 'VALIDATION_FAILED', 'Send all seven days once each', { field: 'days' });
+  for (const d of days) {
+    if ((d.open === null) !== (d.close === null)) throw new AppError(400, 'VALIDATION_FAILED', `${d.day}: send both open and close, or neither (closed)`, { field: 'days' });
+    if (d.open && d.close && d.close <= d.open) throw new AppError(400, 'VALIDATION_FAILED', `${d.day}: close must be after open`, { field: 'days' });
+  }
+  return req.server.deps.store.run(async (tx) => {
+    const repo = tx.repo(C.officeHours);
+    const before = (await repo.all({ schedule })).map(hoursDto);
+    for (const d of days) {
+      const r = await repo.findOne({ schedule, day: d.day });
+      if (r) await repo.update(r.id, { open: d.open, close: d.close });
+      else await repo.insert({ schedule, day: d.day, open: d.open, close: d.close, sort: DAYS.indexOf(d.day) });
+    }
+    const after = (await repo.all({ schedule })).sort((a, b) => a.sort - b.sort).map(hoursDto);
+    await appendAudit(tx, req, { action: 'office_hours.update', entity: 'office_hours', entity_id: schedule, before, after });
+    return { schedule, days: after };
+  });
+}
+export async function listHalls(req: FastifyRequest) {
+  await staffFor(req, DIR_TAB, 'Barangay halls', 'View');
+  return { items: (await req.server.deps.store.repo(C.barangayHalls).all()).sort((a, b) => a.barangay.localeCompare(b.barangay)) };
+}
+export async function updateHall(req: FastifyRequest, barangay: string, patch: Partial<Pick<BarangayHallRow, 'hall_name' | 'address' | 'captain' | 'contact' | 'hours_note' | 'shown'>>) {
+  await staffFor(req, DIR_TAB, 'Barangay halls', 'Edit');
+  return req.server.deps.store.run(async (tx) => {
+    const all = await tx.repo(C.barangayHalls).all();
+    const r = all.find((h) => h.id === barangay || h.barangay.toLowerCase() === barangay.toLowerCase());
+    if (!r) throw new AppError(404, 'NOT_FOUND', `No barangay hall for "${barangay}"`);
+    const saved = await tx.repo(C.barangayHalls).update(r.id, clean(patch) as Partial<BarangayHallRow>, r.version);
+    await appendAudit(tx, req, { action: 'barangay_hall.update', entity: 'barangay_hall', entity_id: r.id, before: r, after: saved });
+    return saved;
+  });
+}
+
+// ---------------------------------------------------------------- public directory
+export async function directory(store: DataStore) {
+  const [offices, officials, hours, halls] = await Promise.all([store.repo(C.directoryOffices).all(), store.repo(C.officials).all(), store.repo(C.officeHours).all(), store.repo(C.barangayHalls).all()]);
+  const sched = (s: OfficeHoursRow['schedule']) => hours.filter((r) => r.schedule === s).sort((a, b) => a.sort - b.sort);
+  const std = summary(sched('standard'));
+  const five = summary(sched('five_day'));
+  const body = {
+    location: LOCATION,
+    hours: { standard: sched('standard').map(hoursDto), five_day: sched('five_day').map(hoursDto), standard_label: std, five_day_label: five },
+    offices: offices.filter((o) => o.shown).sort((a, b) => a.sort - b.sort).map((o) => ({
+      id: o.key, name: o.name, subtitle: o.subtitle, headName: o.head_name, headTitle: o.head_title, headPhoto: o.head_photo_file_id ? publicFilePath(o.head_photo_file_id) : null,
+      handlesHeading: o.handles_heading, handles: o.handles, fiveDays: o.five_days, hours: o.five_days ? five : std, location: o.location, phone: o.phone, email: o.email,
+    })),
+    officials: officials.filter((o) => o.shown).sort((a, b) => a.sort - b.sort).map((o) => ({ id: o.id, name: o.name, position: o.position, kind: o.kind, term: o.term, photo: o.photo_file_id ? publicFilePath(o.photo_file_id) : null })),
+    barangay_halls: halls.filter((h) => h.shown).sort((a, b) => a.barangay.localeCompare(b.barangay)).map((h) => ({ barangay: h.barangay, name: h.hall_name, address: h.address, captain: h.captain, contact: h.contact, hours: h.hours_note })),
+  };
+  const etag = `"${createHash('sha1').update(JSON.stringify(body)).digest('base64url').slice(0, 27)}"`;
+  return { body, etag };
+}
+
+// ---------------------------------------------------------------- settings
+export const RETENTION_RECORDS: Record<string, string> = {
+  resident_profiles: 'Resident profiles', verification_documents: 'Verification documents', document_requests: 'Document requests', assistance_applications: 'Assistance applications',
+  incident_reports: 'Incident reports', payments: 'Payments', audit_log: 'Audit log',
+};
+export interface RetentionRule { record: string; label: string; keep_days: number | null; action: 'archive' | 'delete' | 'keep'; basis: string | null; status: 'To be set' | 'Set'; set_by: string | null; set_at: string | null }
+export interface Branding { app_name: string; brand_line: string; primary_color: string; seal_file_id: string | null; seal_approved: boolean }
+export const DEFAULT_BRANDING: Branding = { app_name: 'Milagros', brand_line: 'Munisipalidad ng Milagros, Masbate', primary_color: '#1D4ED8', seal_file_id: null, seal_approved: false };
+
+async function setting<T>(store: DataStore, key: string, fallback: T): Promise<T> {
+  const r = await store.repo(C.systemSettings).findOne({ key });
+  return (r?.value as T | undefined) ?? fallback;
+}
+export const retentionRules = (store: DataStore) => setting<Record<string, RetentionRule>>(store, 'retention', {});
+export const branding = (store: DataStore) => setting<Branding>(store, 'branding', DEFAULT_BRANDING);
+
+export async function settingsBarangays(req: FastifyRequest) {
+  await staffFor(req, SET_TAB, 'Barangays', 'View');
+  const { store } = req.server.deps;
+  const [brgys, accounts, profiles] = await Promise.all([store.repo(C.barangays).all(), store.repo(C.residentAccounts).all(), store.repo(C.staffProfiles).all()]);
+  return {
+    editable: false, note: 'The 27 barangays (PSA 2020) are fixed reference data; names and codes cannot change here.',
+    items: brgys.sort((a, b) => a.name.localeCompare(b.name)).map((b) => ({
+      id: b.id, code: b.code, name: b.name, alt_name: b.alt_name, population_2020: b.population_2020,
+      residents: accounts.filter((a) => a.barangay === b.name).length, scoped_staff: profiles.filter((p) => Array.isArray(p.scope) && p.scope.includes(b.name)).length,
+    })),
+  };
+}
+export async function settingsStatusLabels(req: FastifyRequest) {
+  await staffFor(req, SET_TAB, 'Status labels', 'View');
+  const rows = (await req.server.deps.store.repo(C.statusLabels).all()).sort((a, b) => a.sort - b.sort);
+  return { editable: false, note: 'New labels cannot be invented here; the app checks this list.', items: rows.map(({ key, label, kind, is_done, allows_citizen_cancel }) => ({ key, label, kind, is_done, allows_citizen_cancel })) };
+}
+export async function getBranding(req: FastifyRequest) {
+  await staffFor(req, SET_TAB, 'Branding', 'View');
+  return branding(req.server.deps.store);
+}
+async function putSetting(req: FastifyRequest, key: string, value: unknown, before: unknown) {
+  const { store } = req.server.deps;
+  return store.run(async (tx) => {
+    const repo = tx.repo(C.systemSettings);
+    const r = await repo.findOne({ key });
+    if (r) await repo.update(r.id, { value });
+    else await repo.insert({ key, value });
+    await appendAudit(tx, req, { action: `settings.${key}.update`, entity: 'system_setting', entity_id: key, before, after: value });
+    return value;
+  });
+}
+export async function putBranding(req: FastifyRequest, patch: Partial<Omit<Branding, 'seal_approved'>>) {
+  await staffFor(req, SET_TAB, 'Branding', 'Edit');
+  const { store } = req.server.deps;
+  const cur = await branding(store);
+  const next: Branding = { ...cur, ...(clean(patch) as Partial<Branding>) };
+  if (patch.seal_file_id && patch.seal_file_id !== cur.seal_file_id) {
+    await store.run((tx) => attachFile(tx, patch.seal_file_id!, { entity: 'branding', entity_id: 'seal' }, { purposes: ['portrait', 'banner'], field: 'seal_file_id' }));
+  }
+  next.seal_approved = req.server.config.OUTPUT_SEAL_APPROVED;
+  return putSetting(req, 'branding', next, cur) as Promise<Branding>;
+}
+export async function getRetention(req: FastifyRequest) {
+  await staffFor(req, SET_TAB, 'Data retention', 'View');
+  const rules = await retentionRules(req.server.deps.store);
+  return { note: 'These periods are a legal decision for the LGU (RA 10173, NPC and NAP schedules). Nothing is deleted until a period is set.', items: Object.keys(RETENTION_RECORDS).map((k) => rules[k] ?? blankRule(k)) };
+}
+const blankRule = (k: string): RetentionRule => ({ record: k, label: RETENTION_RECORDS[k]!, keep_days: null, action: 'keep', basis: null, status: 'To be set', set_by: null, set_at: null });
+export async function putRetention(req: FastifyRequest, record: string, body: { keep_days: number | null; action: 'archive' | 'delete' | 'keep'; basis: string }) {
+  const ctx = await staffFor(req, SET_TAB, 'Data retention', 'Edit');
+  if (!RETENTION_RECORDS[record]) throw new AppError(404, 'NOT_FOUND', `Unknown record "${record}"; use one of ${Object.keys(RETENTION_RECORDS).join(', ')}`);
+  if (body.basis.trim().length < 5) throw new AppError(400, 'BASIS_REQUIRED', 'Cite the legal basis or LGU decision (at least 5 characters)', { field: 'basis' });
+  if (body.action !== 'keep' && body.keep_days === null) throw new AppError(400, 'VALIDATION_FAILED', 'Archive or delete needs keep_days', { field: 'keep_days' });
+  if (record === 'audit_log' && body.action === 'delete') throw new AppError(400, 'VALIDATION_FAILED', 'Audit entries are never deleted; archive them instead', { field: 'action' });
+  const { store, clock } = req.server.deps;
+  const rules = await retentionRules(store);
+  const rule: RetentionRule = { record, label: RETENTION_RECORDS[record]!, keep_days: body.action === 'keep' ? null : body.keep_days, action: body.action, basis: body.basis.trim(), status: 'Set', set_by: ctx.actor.name, set_at: clock.now().toISOString() };
+  await putSetting(req, 'retention', { ...rules, [record]: rule }, rules[record] ?? null);
+  return rule;
+}
+
+// ---------------------------------------------------------------- seed (app discovery_catalog.dart + portal Directory pages)
+const office = (key: string, name: string, subtitle: string, sort: number, o: Partial<DirectoryOfficeRow> = {}): NewRow<DirectoryOfficeRow> => ({
+  key, name, subtitle, head_name: null, head_title: null, head_photo_file_id: null, handles_heading: 'WHAT THEY HANDLE', handles: [], five_days: false, location: LOCATION, phone: null, email: null, shown: true, sort, ...o,
+});
+export const OFFICE_DIRECTORY_SEED: NewRow<DirectoryOfficeRow>[] = [
+  office('mayors-office', "Mayor's Office", 'Hon. Natividad Isabel R. Magbalon · Municipal Mayor', 0, { head_name: 'Hon. Natividad Isabel R. Magbalon', head_title: 'Municipal Mayor' }),
+  office('vice-mayor', 'Vice Mayor & Sangguniang Bayan', 'Hon. Oscar P. Alba, Jr. · Municipal Vice Mayor', 1, { head_name: 'Hon. Oscar P. Alba, Jr.', head_title: 'Municipal Vice Mayor · Presiding Officer', handles_heading: 'SANGGUNIANG BAYAN MEMBERS' }),
+  office('civil-registrar', 'Municipal Civil Registrar', 'Birth, marriage and death records', 2, { handles: ['Birth records', 'Marriage records', 'Death records', 'Delayed registration', 'Certified copies'] }),
+  office('mswdo', 'MSWDO', 'Social welfare · Tulong assistance programs', 3, { head_name: 'Ruth R. Sia', head_title: 'Head, MSWDO', five_days: true, handles: ['AICS assistance', 'Social Pension', 'Solo Parent ID', 'PWD ID', 'Case assessment'] }),
+  office('mdrrmo', 'MDRRMO', 'Disaster risk reduction and preparedness', 4, { head_name: 'Engr. Rommel R. Magbalon', head_title: 'Head, MDRRMO', five_days: true }),
+  office('mho', 'Municipal Health Office', 'Rural health services and the RHU', 5, { head_name: 'Irene Grace G. Calucin', head_title: 'Municipal Health Officer', five_days: true, handles: ['Consultations', 'Immunization', 'Health certificates'] }),
+  office('treasurer', "Treasurer's Office", 'Payments, cedula and tax clearances', 6),
+];
+const SOURCE = 'App directory (discovery_catalog.dart), as listed by the LGU';
+const official = (name: string, position: string, kind: OfficialRow['kind'], sort: number): NewRow<OfficialRow> => ({ name, position, kind, photo_file_id: null, term: null, source: SOURCE, shown: true, sort });
+export const OFFICIALS_SEED: NewRow<OfficialRow>[] = [
+  official('Hon. Natividad Isabel R. Magbalon', 'Municipal Mayor', 'executive', 0),
+  official('Hon. Oscar P. Alba, Jr.', 'Municipal Vice Mayor · Presiding Officer', 'executive', 1),
+  ...['Hon. Joseleo Tan', 'Hon. Larry P. Dorongon', 'Hon. Leopoldo D. Garra III', 'Hon. Jemmery B. Madrilejos', 'Hon. Jenil M. Rosero', 'Hon. Allen Alba', 'Hon. Ivan Jose R. Magbalon', 'Hon. Jose Johnson A. Victoria']
+    .map((n, i) => official(n, 'Sangguniang Bayan Member', 'sb_member', 10 + i)),
+  official('Hon. Ruth M. Beluso', 'ABC President (ex officio)', 'ex_officio', 30),
+  official('Hon. Irvin Mathew G. Magbalon', 'SK Federation President (ex officio)', 'ex_officio', 31),
+];
+/** LGU Abiso Publiko, 30 Sep 2026: 4-day week (Mon–Thu 7–6) from 28 Sep 2026; MHO, MSWDO and MDRRMO stay on 5 days (Mon–Fri 8–5). */
+export const HOURS_SEED: NewRow<OfficeHoursRow>[] = DAYS.flatMap((day, i) => [
+  { schedule: 'standard' as const, day, open: i < 4 ? '07:00' : null, close: i < 4 ? '18:00' : null, sort: i },
+  { schedule: 'five_day' as const, day, open: i < 5 ? '08:00' : null, close: i < 5 ? '17:00' : null, sort: i },
+]);
+
+/** Seeds each directory collection only when empty (staff edits survive restarts); halls fill any missing barangay. */
+export async function seedDirectory(store: DataStore) {
+  return store.run(async (tx) => {
+    const out = { offices: 0, officials: 0, hours: 0, halls: 0, settings: 0 };
+    if ((await tx.repo(C.directoryOffices).count()) === 0) for (const r of OFFICE_DIRECTORY_SEED) { await tx.repo(C.directoryOffices).insert(structuredClone(r)); out.offices++; }
+    if ((await tx.repo(C.officials).count()) === 0) for (const r of OFFICIALS_SEED) { await tx.repo(C.officials).insert(structuredClone(r)); out.officials++; }
+    if ((await tx.repo(C.officeHours).count()) === 0) for (const r of HOURS_SEED) { await tx.repo(C.officeHours).insert(structuredClone(r)); out.hours++; }
+    const halls = new Set((await tx.repo(C.barangayHalls).all()).map((h) => h.barangay));
+    for (const { name } of BARANGAYS) {
+      if (halls.has(name)) continue;
+      await tx.repo(C.barangayHalls).insert({ barangay: name, hall_name: `Barangay ${name} hall`, address: null, captain: null, contact: null, hours_note: null, shown: true });
+      out.halls++;
+    }
+    for (const [key, value] of [['branding', DEFAULT_BRANDING], ['retention', {}]] as const) {
+      if (!(await tx.repo(C.systemSettings).findOne({ key }))) { await tx.repo(C.systemSettings).insert({ key, value: structuredClone(value) }); out.settings++; }
+    }
+    return out;
+  });
+}

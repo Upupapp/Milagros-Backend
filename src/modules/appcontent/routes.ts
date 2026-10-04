@@ -36,7 +36,7 @@ export const appContentRoutes: FastifyPluginAsyncZod = async (app) => {
       response: {
         200: z.object({
           version: z.string(), banners: z.array(z.record(z.string(), z.unknown())), posters: z.array(z.record(z.string(), z.unknown())), welcome_screens: z.array(z.record(z.string(), z.unknown())),
-          texts: z.record(z.string(), z.record(z.string(), z.string())), published_at: z.string().nullable(),
+          texts: z.record(z.string(), z.record(z.string(), z.string())), branding: z.record(z.string(), z.unknown()).nullable(), published_at: z.string().nullable(),
         }).meta({ id: 'AppContent' }),
         304: z.null().meta({ description: 'Not modified' }),
         ...errorResponses(400),

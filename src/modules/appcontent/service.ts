@@ -39,7 +39,9 @@ export async function bundle(store: DataStore) {
     (texts[where] ??= {})[String(r.live!['lang'])] = String(r.live!['text']);
   }
   const published_at = rows.reduce<string | null>((m, r) => (r.published_at && (!m || r.published_at > m) ? r.published_at : m), null);
-  const body = { banners: of('banner'), posters: of('poster'), welcome_screens: of('welcome'), texts, published_at };
+  const brand = ((await store.repo(C.systemSettings).findOne({ key: 'branding' }))?.value ?? null) as Record<string, unknown> | null;
+  const branding = brand ? { app_name: brand['app_name'], brand_line: brand['brand_line'], primary_color: brand['primary_color'], seal_url: brand['seal_approved'] && typeof brand['seal_file_id'] === 'string' ? publicFilePath(brand['seal_file_id']) : null } : null;
+  const body = { banners: of('banner'), posters: of('poster'), welcome_screens: of('welcome'), texts, branding, published_at };
   const etag = `"${createHash('sha1').update(JSON.stringify(body)).digest('base64url').slice(0, 27)}"`;
   return { body: { version: etag.slice(1, 13), ...body }, etag };
 }
@@ -171,6 +173,12 @@ export async function isPubliclyVisible(tx: RepositoryFactory, file: { id: strin
   }
   if (a.entity === 'post') return (await tx.repo(C.posts).get(a.entity_id))?.status === 'Published';
   if (a.entity === 'event') return (await tx.repo(C.calendarEvents).get(a.entity_id))?.status === 'Published';
+  if (a.entity === 'directory_office') return (await tx.repo(C.directoryOffices).get(a.entity_id))?.head_photo_file_id === file.id;
+  if (a.entity === 'official') return (await tx.repo(C.officials).get(a.entity_id))?.photo_file_id === file.id;
+  if (a.entity === 'branding') {
+    const v = (await tx.repo(C.systemSettings).findOne({ key: 'branding' }))?.value as Record<string, unknown> | undefined;
+    return !!v && v['seal_approved'] === true && v['seal_file_id'] === file.id;
+  }
   return false;
 }
 

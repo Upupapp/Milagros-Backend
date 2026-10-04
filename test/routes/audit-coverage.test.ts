@@ -74,6 +74,12 @@ const acRow = ({ app }: Ctx, kind: 'banner' | 'poster' | 'text', status: 'Draft'
   return (await tx.repo(C.appContent).insert({ kind, key: kind === 'text' ? `audit_${acN}:English` : `audit-${acN}`, live, draft: draft ? { ...(live ?? {}), alt: 'Audit draft', where: `audit_${acN}`, lang: 'English', text: 'Draft', tab: `audit-${acN}`, title: 'Draft' } : null, status, sort: 99, edited_by: null, edited_at: null, published_by: null, published_at: null })).id;
 });
 
+/** Directory fixtures (S24). */
+let dirN = 0;
+const dirOffice = ({ app }: Ctx) => app.deps.store.run(async (tx) => { dirN += 1; return (await tx.repo(C.directoryOffices).insert({ key: `audit-${dirN}`, name: 'Audit office', subtitle: '', head_name: null, head_title: null, head_photo_file_id: null, handles_heading: 'X', handles: [], five_days: false, location: 'Hall', phone: null, email: null, shown: true, sort: 99 })).id; });
+const dirOfficial = ({ app }: Ctx) => app.deps.store.run(async (tx) => (await tx.repo(C.officials).insert({ name: 'Audit official', position: 'SB', kind: 'sb_member', photo_file_id: null, term: null, source: 'Audit source', shown: true, sort: 99 })).id);
+const WEEK = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].map((day, i) => ({ day, open: i < 4 ? '07:00' : null, close: i < 4 ? '18:00' : null }));
+
 const CASES: Record<string, Case> = {
   'POST /staff/users': async () => ({ method: 'POST', url: '/staff/users', payload: { name: 'Audit admin', email: 'audit@milagros-admin.test' } }),
   'PATCH /staff/users/{id}': async () => ({ method: 'PATCH', url: '/staff/users/tawad1', payload: { role_title: 'Secretary' } }),
@@ -224,6 +230,16 @@ const CASES: Record<string, Case> = {
   'PATCH /staff/welcome-screens/{id}': async () => ({ method: 'PATCH', url: '/staff/welcome-screens/3', payload: { line_b: 'Together, we rise!' } }),
   'POST /staff/welcome-screens/{id}/publish': async (c) => { await c.app.inject({ method: 'PATCH', url: '/api/v1/staff/welcome-screens/1', headers: c.sa, payload: { line_b: 'One Milagros!' } }); return { method: 'POST', url: '/staff/welcome-screens/1/publish' }; },
   'POST /staff/welcome-screens/{id}/discard': async (c) => { await c.app.inject({ method: 'PATCH', url: '/api/v1/staff/welcome-screens/2', headers: c.sa, payload: { line_b: 'Draft' } }); return { method: 'POST', url: '/staff/welcome-screens/2/discard' }; },
+  'POST /staff/directory/offices': async () => ({ method: 'POST', url: '/staff/directory/offices', payload: { key: 'audit-office', name: 'Audit office' } }),
+  'PATCH /staff/directory/offices/{id}': async (c) => ({ method: 'PATCH', url: `/staff/directory/offices/${await dirOffice(c)}`, payload: { phone: '0917 000 0000' } }),
+  'DELETE /staff/directory/offices/{id}': async (c) => ({ method: 'DELETE', url: `/staff/directory/offices/${await dirOffice(c)}` }),
+  'POST /staff/directory/officials': async () => ({ method: 'POST', url: '/staff/directory/officials', payload: { name: 'Audit official', position: 'SB Member', kind: 'sb_member', source: 'Audit source' } }),
+  'PATCH /staff/directory/officials/{id}': async (c) => ({ method: 'PATCH', url: `/staff/directory/officials/${await dirOfficial(c)}`, payload: { term: '2025-2028' } }),
+  'DELETE /staff/directory/officials/{id}': async (c) => ({ method: 'DELETE', url: `/staff/directory/officials/${await dirOfficial(c)}` }),
+  'PUT /staff/directory/hours/{schedule}': async () => ({ method: 'PUT', url: '/staff/directory/hours/standard', payload: { days: WEEK } }),
+  'PATCH /staff/directory/halls/{id}': async () => ({ method: 'PATCH', url: '/staff/directory/halls/Bacolod', payload: { captain: 'Audit captain' } }),
+  'PUT /staff/settings/branding': async () => ({ method: 'PUT', url: '/staff/settings/branding', payload: { brand_line: 'Audit brand line' } }),
+  'PUT /staff/settings/retention/{record}': async () => ({ method: 'PUT', url: '/staff/settings/retention/incident_reports', payload: { keep_days: 1825, action: 'archive', basis: 'Audit coverage basis' } }),
 };
 export { CASES as AUDIT_CASES };
 

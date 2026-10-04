@@ -82,6 +82,8 @@ export async function registerOpenApi(app: FastifyInstance): Promise<void> {
         { name: 'sakuna', description: 'Sakuna (S21): incident reports (IR refs), hotlines, evacuation centres, advisories' },
         { name: 'balita', description: 'Balita and Events (S22): posts, categories, events, likes, comments (moderation), saves, views, interests' },
         { name: 'app-content', description: 'App content CMS (S23): home banners, tab posters, welcome screens, app texts; Edit vs Publish; GET /app-content with ETag' },
+        { name: 'directory', description: 'Directory (S24): offices and heads, elected officials, office hours, barangay halls' },
+        { name: 'settings', description: 'System settings (S24): barangays and status labels (read-only), branding, data retention' },
         { name: 'files', description: 'Uploads (local disk now), signed short-lived URLs' },
         { name: 'dev', description: 'Local-only helpers (mock auth). Absent outside AUTH_PROVIDER=mock / production.' },
       ],

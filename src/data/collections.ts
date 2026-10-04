@@ -743,6 +743,22 @@ export const AppContentCollections = {
   appContent: defineCollection<AppContentRow>('app_content', [['kind', 'key']]),
 } as const;
 
+export interface DirectoryOfficeRow extends Row {
+  key: string; name: string; subtitle: string; head_name: string | null; head_title: string | null; head_photo_file_id: string | null;
+  handles_heading: string; handles: string[]; five_days: boolean; location: string; phone: string | null; email: string | null; shown: boolean; sort: number;
+}
+export interface OfficialRow extends Row {
+  name: string; position: string; kind: 'executive' | 'sb_member' | 'ex_officio'; photo_file_id: string | null; term: string | null; source: string; shown: boolean; sort: number;
+}
+export interface OfficeHoursRow extends Row { schedule: 'standard' | 'five_day'; day: string; open: string | null; close: string | null; sort: number }
+export interface BarangayHallRow extends Row { barangay: string; hall_name: string; address: string | null; captain: string | null; contact: string | null; hours_note: string | null; shown: boolean }
+export const DirectoryCollections = {
+  directoryOffices: defineCollection<DirectoryOfficeRow>('directory_offices', [['key']]),
+  officials: defineCollection<OfficialRow>('officials'),
+  officeHours: defineCollection<OfficeHoursRow>('office_hours', [['schedule', 'day']]),
+  barangayHalls: defineCollection<BarangayHallRow>('barangay_halls', [['barangay']]),
+} as const;
+
 export const TulongCollections = {
   programWindows: defineCollection<ProgramWindowRow>('program_windows', [['service_key']]),
   tulongPayouts: defineCollection<TulongPayoutRow>('tulong_payouts', [['request_id']]),
@@ -961,6 +977,7 @@ export const C = {
   ...SakunaCollections,
   ...ContentCollections,
   ...AppContentCollections,
+  ...DirectoryCollections,
   ...VerificationCollections,
   ...CatalogCollections,
   ...RequestCollections,
