@@ -79,6 +79,7 @@ export async function registerOpenApi(app: FastifyInstance): Promise<void> {
         { name: 'digital-id', description: 'Resident ID (S19): auto-issue, reissue, suspend, signed QR (JWS), scan log, card template' },
         { name: 'tulong', description: 'Tulong windows, slots, eligibility (S18) and payouts' },
         { name: 'payments', description: 'Payments (S17): online checkout via the mock gateway, signed webhooks, receipts, counter payments, refunds, reconciliation' },
+        { name: 'sakuna', description: 'Sakuna (S21): incident reports (IR refs), hotlines, evacuation centres, advisories' },
         { name: 'files', description: 'Uploads (local disk now), signed short-lived URLs' },
         { name: 'dev', description: 'Local-only helpers (mock auth). Absent outside AUTH_PROVIDER=mock / production.' },
       ],

@@ -7,6 +7,7 @@ import { matchAccount, scanAll } from '../duplicates/matcher.ts';
 import { rememberRequestFiles } from '../masterfile/service.ts';
 import { expireStale } from '../payments/service.ts';
 import { autoCloseWindows } from '../tulong/service.ts';
+import { notifyAdvisory } from '../sakuna/service.ts';
 
 /** Domain event → notification wiring, plus recurring jobs. Later sprints add their handlers here. */
 export function registerDomainHandlers(deps: Deps, config: Config): void {
@@ -184,4 +185,27 @@ export function registerDomainHandlers(deps: Deps, config: Config): void {
     await autoCloseWindows(deps);
   });
   jobs.every('programs.autoclose', 3600_000);
+
+  // ---- Sakuna (Sprint 21)
+  events.on('incident.status_changed', 'notify-incident-status', async (e) => {
+    const userId = e.payload['user_id'];
+    if (typeof userId !== 'string') return;
+    const ref = String(e.payload['ref']);
+    const closed = e.payload['status'] === 'Closed';
+    await store.run((tx) => notifier.notify(tx, {
+      user_id: userId, category: 'advisories', kind: 'incident.status_changed', level: closed ? 'success' : 'info', event_id: e.id,
+      title: closed ? 'Incident report closed' : 'MDRRMO acknowledged your report',
+      body: closed ? `${ref} was closed: ${String(e.payload['remarks'] ?? '')}`.trim() : `MDRRMO has seen ${ref} and is responding.`,
+      deep_link: `milagros://incidents/${ref}`, data: { ref, status: String(e.payload['status_label']) },
+    }));
+  });
+  events.on('advisory.published', 'notify-advisory-audience', async (e) => {
+    const advisoryId = e.entity_id;
+    if (!advisoryId) return;
+    const level = e.payload['level'] === 'danger' || e.payload['level'] === 'warning' ? 'warning' : 'info';
+    await notifyAdvisory(store, (tx, userId) => notifier.notify(tx, {
+      user_id: userId, category: 'advisories', kind: 'advisory.published', level, event_id: e.id, title: String(e.payload['title']),
+      body: 'A new advisory from the LGU. Open it for details.', deep_link: `milagros://advisories/${advisoryId}`, data: { advisory_id: advisoryId },
+    }), advisoryId);
+  });
 }

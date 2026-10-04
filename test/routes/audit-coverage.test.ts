@@ -1,6 +1,7 @@
 // Every staff write route leaves exactly one audit row. Each staff write in /openapi.json must have a case here;
 // the onSend invariant (500 AUDIT_INVARIANT outside production) also guards every other test.
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { after, before, describe, it } from 'node:test';
 import type { FastifyInstance } from 'fastify';
 import { C } from '../../src/data/collections.ts';
@@ -45,6 +46,17 @@ async function pair({ app }: Ctx, settled: boolean): Promise<string> {
   }));
   return row.id;
 }
+
+/** Sakuna fixtures (S21): an incident from the unverified demo citizen, and rows inserted directly. */
+async function incident({ app }: Ctx): Promise<string> {
+  const h = bearer(await signIn(app, 'nicanor.sarmiento@example.com'));
+  const r = await app.inject({ method: 'POST', url: '/api/v1/citizen/incidents', headers: h, payload: { client_uuid: randomUUID(), type: 'flood', description: 'Audit coverage flood report' } });
+  if (r.statusCode !== 201) throw new Error(r.body);
+  return r.json().id as string;
+}
+const hotline = ({ app }: Ctx) => app.deps.store.run(async (tx) => (await tx.repo(C.hotlines).insert({ name: `Audit line ${randomUUID()}`, office: 'MDRRMO', number: '0917 000 0009', kind: 'municipal', source: 'Audit coverage memo', shown: false, sort: 50 })).id);
+const centre = ({ app }: Ctx) => app.deps.store.run(async (tx) => (await tx.repo(C.evacuationCentres).insert({ name: `Audit centre ${randomUUID()}`, barangay: 'Tawad', total_capacity: 10, current_occupancy: 0, services: [], amenities: [], contact_number: null, status: 'Standby', lat: null, lng: null, is_sample: false })).id);
+const advisory = ({ app }: Ctx, status: 'Draft' | 'Published' = 'Draft') => app.deps.store.run(async (tx) => (await tx.repo(C.advisories).insert({ title: 'Audit advisory', body: 'Audit coverage advisory body', level: 'info', audience_barangays: ['Tawad'], status, created_by: 'Audit', published_at: null, published_by: null, expires_at: null, notified: 0 })).id);
 
 const CASES: Record<string, Case> = {
   'POST /staff/users': async () => ({ method: 'POST', url: '/staff/users', payload: { name: 'Audit admin', email: 'audit@milagros-admin.test' } }),
@@ -151,6 +163,17 @@ const CASES: Record<string, Case> = {
     await c.app.inject({ method: 'POST', url: `/api/v1/staff/requests/${id}/claim`, headers: c.sa, payload: {} });
     return { method: 'POST', url: `/staff/requests/${id}/unclaim`, payload: {} };
   },
+  'POST /staff/incidents/{id}/transition': async (c) => ({ method: 'POST', url: `/staff/incidents/${await incident(c)}/transition`, payload: { to: 'Acknowledged' } }),
+  'POST /staff/hotlines': async () => ({ method: 'POST', url: '/staff/hotlines', payload: { name: 'Audit hotline', office: 'MDRRMO', source: 'Audit coverage memo' } }),
+  'PATCH /staff/hotlines/{id}': async (c) => ({ method: 'PATCH', url: `/staff/hotlines/${await hotline(c)}`, payload: { shown: true } }),
+  'DELETE /staff/hotlines/{id}': async (c) => ({ method: 'DELETE', url: `/staff/hotlines/${await hotline(c)}` }),
+  'POST /staff/evacuation-centres': async () => ({ method: 'POST', url: '/staff/evacuation-centres', payload: { name: 'Audit gym', barangay: 'Tawad', total_capacity: 50 } }),
+  'PATCH /staff/evacuation-centres/{id}': async (c) => ({ method: 'PATCH', url: `/staff/evacuation-centres/${await centre(c)}`, payload: { current_occupancy: 3 } }),
+  'DELETE /staff/evacuation-centres/{id}': async (c) => ({ method: 'DELETE', url: `/staff/evacuation-centres/${await centre(c)}` }),
+  'POST /staff/advisories': async () => ({ method: 'POST', url: '/staff/advisories', payload: { title: 'Audit advisory', body: 'Audit coverage advisory body', audience_barangays: ['Tawad'] } }),
+  'PATCH /staff/advisories/{id}': async (c) => ({ method: 'PATCH', url: `/staff/advisories/${await advisory(c)}`, payload: { title: 'Audit advisory 2' } }),
+  'POST /staff/advisories/{id}/publish': async (c) => ({ method: 'POST', url: `/staff/advisories/${await advisory(c)}/publish` }),
+  'POST /staff/advisories/{id}/archive': async (c) => ({ method: 'POST', url: `/staff/advisories/${await advisory(c, 'Published')}/archive` }),
 };
 export { CASES as AUDIT_CASES };
 

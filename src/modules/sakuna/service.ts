@@ -1,0 +1,425 @@
+import type { FastifyRequest } from 'fastify';
+import { C, type AdvisoryRow, type EvacuationCentreRow, type HotlineRow, type IncidentRow, type IncidentStatus } from '../../data/collections.ts';
+import { AppError } from '../../lib/errors.ts';
+import type { DataStore, NewRow, RepositoryFactory } from '../../ports/repository.ts';
+import { requireCapability } from '../../plugins/auth.ts';
+import { can } from '../access/engine.ts';
+import { assertCan, assertInScope, assertSub, requireStaff, scopeList, type StaffContext } from '../access/service.ts';
+import { appendAudit } from '../audit/audit.ts';
+import { attachFile } from '../files/service.ts';
+import { fullName } from '../identity/service.ts';
+import { resolveBarangayRef } from '../reference/barangay-ref.ts';
+
+export const TAB = 'sakuna';
+export const SUB = { incidents: 'Incident reports', hotlines: 'Hotlines', centres: 'Evacuation centres', advisories: 'Advisories & alerts' } as const;
+
+/** Mobile incident_report_screen kinds (key → label). */
+export const INCIDENT_TYPES: Record<string, string> = {
+  flood: 'Flooding', fire: 'Fire', landslide: 'Landslide', medical: 'Medical emergency', road: 'Road accident', other: 'Other concern',
+};
+/** What the resident app shows for each portal status (mobile request timelines say "Submitted" for a new report). */
+export const RESIDENT_LABEL: Record<IncidentStatus, string> = { New: 'Submitted', Acknowledged: 'Acknowledged', Closed: 'Closed' };
+const NEXT: Record<IncidentStatus, IncidentStatus[]> = { New: ['Acknowledged', 'Closed'], Acknowledged: ['Closed'], Closed: [] };
+
+function typeKey(input: string): string {
+  const v = input.trim().toLowerCase();
+  const hit = Object.entries(INCIDENT_TYPES).find(([k, label]) => k === v || label.toLowerCase() === v);
+  if (!hit) throw new AppError(400, 'VALIDATION_FAILED', `Unknown incident type "${input}"; use one of ${Object.keys(INCIDENT_TYPES).join(', ')}`, { field: 'type' });
+  return hit[0];
+}
+
+// ---------------------------------------------------------------- incidents (citizen)
+export interface IncidentInput {
+  client_uuid: string; type: string; title?: string | undefined; severity?: 'low' | 'medium' | 'high' | undefined;
+  barangay?: string | undefined; barangay_id?: string | undefined; sitio?: string | undefined; landmark?: string | undefined;
+  description: string; lat?: number | undefined; lng?: number | undefined; photo_file_id?: string | undefined; source?: 'Mobile App' | 'Citizen Portal' | undefined;
+}
+
+export function citizenIncidentDto(r: IncidentRow) {
+  return {
+    id: r.id, ref: r.ref, client_uuid: r.client_uuid, type_key: r.type_key, type: r.type, title: r.title, severity: r.severity, barangay: r.barangay, sitio: r.sitio,
+    description: r.description, lat: r.lat, lng: r.lng, photo_file_id: r.photo_file_id, status: r.status, status_label: RESIDENT_LABEL[r.status], office: 'MDRRMO',
+    submitted_at: r.created_at, updated_at: r.updated_at,
+    history: r.history.map((h) => ({ status: h.status, status_label: RESIDENT_LABEL[h.status], at: h.at, remarks: h.remarks })),
+  };
+}
+export function staffIncidentDto(r: IncidentRow) {
+  return { ...citizenIncidentDto(r), reporter_name: r.reporter_name, reporter_mobile: r.reporter_mobile, account_id: r.account_id, source: r.source, history: r.history, version: r.version };
+}
+
+export async function reportIncident(req: FastifyRequest, input: IncidentInput): Promise<{ created: boolean; dto: ReturnType<typeof citizenIncidentDto> }> {
+  const { user, account } = await requireCapability(req, 'sakuna_incident');
+  const { store, refs, clock, events } = req.server.deps;
+  const prior = await store.repo(C.incidents).findOne({ user_id: user.id, client_uuid: input.client_uuid });
+  if (prior) return { created: false, dto: citizenIncidentDto(prior) };
+  if ((input.lat === undefined) !== (input.lng === undefined)) throw new AppError(400, 'VALIDATION_FAILED', 'Send both lat and lng, or neither', { field: input.lat === undefined ? 'lat' : 'lng' });
+  const key = typeKey(input.type);
+  const description = input.description.trim();
+  if (description.length < 10) throw new AppError(400, 'VALIDATION_FAILED', 'Describe what happened (at least 10 characters)', { field: 'description' });
+  const ref = await refs.next('IR');
+  try {
+    return await store.run(async (tx) => {
+      const b = input.barangay === undefined && input.barangay_id === undefined
+        ? await resolveBarangayRef(tx, { barangay_id: account.barangay_id })
+        : await resolveBarangayRef(tx, { barangay: input.barangay, barangay_id: input.barangay_id });
+      const at = clock.now().toISOString();
+      const row = await tx.repo(C.incidents).insert({
+        ref, client_uuid: input.client_uuid, user_id: user.id, account_id: account.id, reporter_name: fullName(account), reporter_mobile: account.mobile,
+        type_key: key, type: INCIDENT_TYPES[key]!, title: input.title?.trim() || INCIDENT_TYPES[key]!, severity: input.severity ?? null,
+        barangay: b.name, sitio: (input.sitio ?? input.landmark)?.trim() || null, description, lat: input.lat ?? null, lng: input.lng ?? null,
+        photo_file_id: input.photo_file_id ?? null, status: 'New', source: input.source ?? 'Mobile App',
+        history: [{ status: 'New', by: fullName(account), at, remarks: null }],
+      });
+      if (input.photo_file_id) {
+        const f = await attachFile(tx, input.photo_file_id, { entity: 'incident', entity_id: row.id }, { purposes: ['incident_photo'], ownerUserId: user.id, field: 'photo_file_id' });
+        // The report's barangay is the scope key, so MDRRMO / barangay staff there can open the photo.
+        await tx.repo(C.files).update(f.id, { barangay: b.name, barangay_id: b.id });
+      }
+      await events.emit(tx, { type: 'incident.reported', entity: 'incident', entity_id: row.id, payload: { user_id: user.id, ref, barangay: b.name, type: row.type } }, { actor_user_id: user.id, request_id: req.id });
+      return { created: true, dto: citizenIncidentDto(row) };
+    });
+  } catch (e) {
+    // Two replays racing: the unique (user_id, client_uuid) key lets one win; return it.
+    const again = await store.repo(C.incidents).findOne({ user_id: user.id, client_uuid: input.client_uuid });
+    if (again) return { created: false, dto: citizenIncidentDto(again) };
+    throw e;
+  }
+}
+
+export async function myIncidents(req: FastifyRequest) {
+  const { user } = await requireCapability(req, 'sakuna_incident');
+  const rows = await req.server.deps.store.repo(C.incidents).all({ user_id: user.id });
+  return { items: rows.sort((a, b) => b.created_at.localeCompare(a.created_at)).map(citizenIncidentDto) };
+}
+
+// ---------------------------------------------------------------- incidents (staff)
+async function incidentForStaff(tx: RepositoryFactory, ctx: StaffContext, id: string) {
+  const repo = tx.repo(C.incidents);
+  const r = (await repo.get(id)) ?? (await repo.findOne({ ref: id }));
+  if (!r) throw new AppError(404, 'NOT_FOUND', `No incident report "${id}"`);
+  assertInScope(ctx.person, TAB, r.barangay);
+  return r;
+}
+
+export async function listIncidents(req: FastifyRequest, q: { status?: IncidentStatus | undefined; barangay?: string | undefined; type?: string | undefined; q?: string | undefined }) {
+  const ctx = await requireStaff(req);
+  assertSub(ctx.person, TAB, SUB.incidents);
+  let rows = scopeList(ctx.person, TAB, await req.server.deps.store.repo(C.incidents).all(), (r) => r.barangay);
+  const counts = { New: 0, Acknowledged: 0, Closed: 0 };
+  for (const r of rows) counts[r.status]++;
+  if (q.status) rows = rows.filter((r) => r.status === q.status);
+  if (q.barangay) rows = rows.filter((r) => r.barangay.toLowerCase() === q.barangay!.toLowerCase());
+  if (q.type) { const k = typeKey(q.type); rows = rows.filter((r) => r.type_key === k); }
+  if (q.q) { const n = q.q.toLowerCase(); rows = rows.filter((r) => [r.ref, r.title, r.description, r.reporter_name, r.sitio ?? ''].some((v) => v.toLowerCase().includes(n))); }
+  return { items: rows.sort((a, b) => b.created_at.localeCompare(a.created_at)).map(staffIncidentDto), counts };
+}
+
+export async function getIncident(req: FastifyRequest, id: string) {
+  const ctx = await requireStaff(req);
+  assertSub(ctx.person, TAB, SUB.incidents);
+  return staffIncidentDto(await incidentForStaff(req.server.deps.store, ctx, id));
+}
+
+export async function transitionIncident(req: FastifyRequest, id: string, body: { to: IncidentStatus; remarks?: string | undefined; version?: number | undefined }) {
+  const ctx = await requireStaff(req);
+  assertSub(ctx.person, TAB, SUB.incidents);
+  assertCan(ctx.person, TAB, SUB.incidents, 'Respond');
+  const { store, clock, events } = req.server.deps;
+  return store.run(async (tx) => {
+    const r = await incidentForStaff(tx, ctx, id);
+    if (body.version !== undefined && body.version !== r.version) throw new AppError(409, 'VERSION_CONFLICT', 'Someone else updated this report; reload it');
+    if (!NEXT[r.status].includes(body.to)) throw new AppError(409, 'INVALID_TRANSITION', `A ${r.status} report cannot move to ${body.to}`, { from: r.status, to: body.to, allowed: NEXT[r.status] });
+    const remarks = body.remarks?.trim() || null;
+    if (body.to === 'Closed' && (!remarks || remarks.length < 5)) throw new AppError(400, 'REMARKS_REQUIRED', 'Say how the report was resolved (at least 5 characters)', { field: 'remarks' });
+    const at = clock.now().toISOString();
+    const updated = await tx.repo(C.incidents).update(r.id, { status: body.to, history: [...r.history, { status: body.to, by: ctx.actor.name, at, remarks }] }, r.version);
+    await appendAudit(tx, req, { action: 'incident.transition', entity: 'incident', entity_id: r.id, before: { status: r.status }, after: { status: updated.status, remarks } });
+    await events.emit(tx, { type: 'incident.status_changed', entity: 'incident', entity_id: r.id, payload: { user_id: r.user_id, ref: r.ref, status: updated.status, status_label: RESIDENT_LABEL[updated.status], remarks } }, { actor_user_id: ctx.user.id, request_id: req.id });
+    return staffIncidentDto(updated);
+  });
+}
+
+// ---------------------------------------------------------------- hotlines
+export const hotlineDto = (h: HotlineRow) => ({ id: h.id, name: h.name, office: h.office, number: h.number, kind: h.kind, source: h.source, shown: h.shown, sort: h.sort, updated_at: h.updated_at });
+const publicHotline = (h: HotlineRow) => ({ id: h.id, name: h.name, office: h.office, number: h.number!, kind: h.kind, source: h.source });
+
+export async function publicHotlines(store: DataStore) {
+  const rows = (await store.repo(C.hotlines).all()).filter((h) => h.shown && h.number).sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name));
+  return { items: rows.map(publicHotline), notice: 'Life in danger? Call 911. Municipal numbers are as published by the LGU.' };
+}
+
+export interface HotlineInput { name?: string | undefined; office?: string | undefined; number?: string | null | undefined; kind?: 'emergency' | 'municipal' | undefined; source?: string | undefined; shown?: boolean | undefined; sort?: number | undefined }
+function checkHotline(h: Pick<HotlineRow, 'number' | 'shown' | 'source'>) {
+  if (h.shown && !h.number) throw new AppError(400, 'VALIDATION_FAILED', 'A hotline without a number cannot be shown', { field: 'shown' });
+  if (h.source.trim().length < 5) throw new AppError(400, 'SOURCE_REQUIRED', 'Hotlines are LGU-sourced only: say where the number is published (at least 5 characters)', { field: 'source' });
+}
+
+async function staffFor(req: FastifyRequest, sub: string, action: string) {
+  const ctx = await requireStaff(req);
+  assertSub(ctx.person, TAB, sub);
+  if (action !== 'View') assertCan(ctx.person, TAB, sub, action);
+  return ctx;
+}
+
+export async function staffHotlines(req: FastifyRequest) {
+  await staffFor(req, SUB.hotlines, 'View');
+  const rows = (await req.server.deps.store.repo(C.hotlines).all()).sort((a, b) => a.sort - b.sort);
+  return { items: rows.map(hotlineDto) };
+}
+
+export async function createHotline(req: FastifyRequest, input: Required<Pick<HotlineInput, 'name' | 'office' | 'source'>> & HotlineInput) {
+  await staffFor(req, SUB.hotlines, 'Publish');
+  return req.server.deps.store.run(async (tx) => {
+    const row: NewRow<HotlineRow> = { name: input.name.trim(), office: input.office.trim(), number: input.number ?? null, kind: input.kind ?? 'municipal', source: input.source.trim(), shown: input.shown ?? false, sort: input.sort ?? 100 };
+    checkHotline(row);
+    const saved = await tx.repo(C.hotlines).insert(row);
+    await appendAudit(tx, req, { action: 'hotline.create', entity: 'hotline', entity_id: saved.id, before: null, after: hotlineDto(saved) });
+    return hotlineDto(saved);
+  });
+}
+
+export async function updateHotline(req: FastifyRequest, id: string, input: HotlineInput) {
+  await staffFor(req, SUB.hotlines, 'Publish');
+  return req.server.deps.store.run(async (tx) => {
+    const h = await tx.repo(C.hotlines).get(id);
+    if (!h) throw new AppError(404, 'NOT_FOUND', `No hotline "${id}"`);
+    const patch = Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined)) as Partial<HotlineRow>;
+    checkHotline({ ...h, ...patch });
+    const saved = await tx.repo(C.hotlines).update(h.id, patch, h.version);
+    await appendAudit(tx, req, { action: 'hotline.update', entity: 'hotline', entity_id: h.id, before: hotlineDto(h), after: hotlineDto(saved) });
+    return hotlineDto(saved);
+  });
+}
+
+export async function deleteHotline(req: FastifyRequest, id: string) {
+  await staffFor(req, SUB.hotlines, 'Publish');
+  return req.server.deps.store.run(async (tx) => {
+    const h = await tx.repo(C.hotlines).get(id);
+    if (!h) throw new AppError(404, 'NOT_FOUND', `No hotline "${id}"`);
+    if (h.kind === 'emergency' && h.number === '911') throw new AppError(409, 'PROTECTED', 'The national 911 line cannot be removed');
+    await tx.repo(C.hotlines).delete(h.id);
+    await appendAudit(tx, req, { action: 'hotline.delete', entity: 'hotline', entity_id: h.id, before: hotlineDto(h), after: null });
+    return { deleted: true as const };
+  });
+}
+
+// ---------------------------------------------------------------- evacuation centres
+export const centreDto = (e: EvacuationCentreRow) => ({
+  id: e.id, name: e.name, barangay: e.barangay, total_capacity: e.total_capacity, current_occupancy: e.current_occupancy,
+  available: Math.max(0, e.total_capacity - e.current_occupancy), services: e.services, amenities: e.amenities, contact_number: e.contact_number,
+  status: e.status, lat: e.lat, lng: e.lng, is_sample: e.is_sample, updated_at: e.updated_at,
+});
+
+export async function publicCentres(store: DataStore, q: { barangay?: string | undefined }) {
+  let rows = await store.repo(C.evacuationCentres).all();
+  if (q.barangay) rows = rows.filter((r) => r.barangay.toLowerCase() === q.barangay!.toLowerCase());
+  return { items: rows.sort((a, b) => a.name.localeCompare(b.name)).map(centreDto) };
+}
+
+export async function staffCentres(req: FastifyRequest) {
+  const ctx = await staffFor(req, SUB.centres, 'View');
+  const rows = scopeList(ctx.person, TAB, await req.server.deps.store.repo(C.evacuationCentres).all(), (r) => r.barangay);
+  return { items: rows.sort((a, b) => a.name.localeCompare(b.name)).map(centreDto) };
+}
+
+export interface CentreInput {
+  name?: string | undefined; barangay?: string | undefined; total_capacity?: number | undefined; current_occupancy?: number | undefined; services?: string[] | undefined;
+  amenities?: string[] | undefined; contact_number?: string | null | undefined; status?: EvacuationCentreRow['status'] | undefined; lat?: number | null | undefined; lng?: number | null | undefined;
+}
+function checkCentre(e: Pick<EvacuationCentreRow, 'total_capacity' | 'current_occupancy'>) {
+  if (e.current_occupancy > e.total_capacity) throw new AppError(400, 'VALIDATION_FAILED', 'Occupancy cannot exceed capacity', { field: 'current_occupancy' });
+}
+
+export async function createCentre(req: FastifyRequest, input: CentreInput & { name: string; barangay: string; total_capacity: number }) {
+  const ctx = await staffFor(req, SUB.centres, 'Publish');
+  return req.server.deps.store.run(async (tx) => {
+    const b = await resolveBarangayRef(tx, { barangay: input.barangay });
+    assertInScope(ctx.person, TAB, b.name);
+    const row: NewRow<EvacuationCentreRow> = {
+      name: input.name.trim(), barangay: b.name, total_capacity: input.total_capacity, current_occupancy: input.current_occupancy ?? 0, services: input.services ?? [],
+      amenities: input.amenities ?? [], contact_number: input.contact_number ?? null, status: input.status ?? 'Standby', lat: input.lat ?? null, lng: input.lng ?? null, is_sample: false,
+    };
+    checkCentre(row);
+    if (await tx.repo(C.evacuationCentres).findOne({ name: row.name })) throw new AppError(409, 'DUPLICATE', `An evacuation centre named "${row.name}" exists`);
+    const saved = await tx.repo(C.evacuationCentres).insert(row);
+    await appendAudit(tx, req, { action: 'evacuation_centre.create', entity: 'evacuation_centre', entity_id: saved.id, before: null, after: centreDto(saved) });
+    return centreDto(saved);
+  });
+}
+
+/**
+ * Edits a centre. Occupancy and status alone are field updates during an emergency (Respond); anything else is a
+ * listing change (Publish). Editing a sample row makes it LGU data (`is_sample` false).
+ */
+export async function updateCentre(req: FastifyRequest, id: string, input: CentreInput) {
+  const ctx = await requireStaff(req);
+  assertSub(ctx.person, TAB, SUB.centres);
+  const fieldOnly = Object.entries(input).every(([k, v]) => v === undefined || k === 'current_occupancy' || k === 'status');
+  const action = fieldOnly && can(ctx.person, TAB, SUB.centres, 'Respond') ? 'Respond' : 'Publish';
+  assertCan(ctx.person, TAB, SUB.centres, action);
+  return req.server.deps.store.run(async (tx) => {
+    const e = await tx.repo(C.evacuationCentres).get(id);
+    if (!e) throw new AppError(404, 'NOT_FOUND', `No evacuation centre "${id}"`);
+    assertInScope(ctx.person, TAB, e.barangay);
+    const patch = Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined)) as Partial<EvacuationCentreRow>;
+    if (input.barangay) { const b = await resolveBarangayRef(tx, { barangay: input.barangay }); assertInScope(ctx.person, TAB, b.name); patch.barangay = b.name; }
+    if (patch.name && patch.name !== e.name && (await tx.repo(C.evacuationCentres).findOne({ name: patch.name }))) throw new AppError(409, 'DUPLICATE', `An evacuation centre named "${patch.name}" exists`);
+    if (action === 'Publish') patch.is_sample = false;
+    checkCentre({ ...e, ...patch });
+    const saved = await tx.repo(C.evacuationCentres).update(e.id, patch, e.version);
+    await appendAudit(tx, req, { action: 'evacuation_centre.update', entity: 'evacuation_centre', entity_id: e.id, before: centreDto(e), after: centreDto(saved) });
+    return centreDto(saved);
+  });
+}
+
+export async function deleteCentre(req: FastifyRequest, id: string) {
+  const ctx = await staffFor(req, SUB.centres, 'Publish');
+  return req.server.deps.store.run(async (tx) => {
+    const e = await tx.repo(C.evacuationCentres).get(id);
+    if (!e) throw new AppError(404, 'NOT_FOUND', `No evacuation centre "${id}"`);
+    assertInScope(ctx.person, TAB, e.barangay);
+    if (e.current_occupancy > 0) throw new AppError(409, 'CENTRE_OCCUPIED', 'Set occupancy to 0 before removing a centre');
+    await tx.repo(C.evacuationCentres).delete(e.id);
+    await appendAudit(tx, req, { action: 'evacuation_centre.delete', entity: 'evacuation_centre', entity_id: e.id, before: centreDto(e), after: null });
+    return { deleted: true as const };
+  });
+}
+
+// ---------------------------------------------------------------- advisories
+export const advisoryDto = (a: AdvisoryRow) => ({
+  id: a.id, title: a.title, body: a.body, level: a.level, audience_barangays: a.audience_barangays, audience: a.audience_barangays.length ? a.audience_barangays.join(', ') : 'All barangays',
+  status: a.status, published_at: a.published_at, expires_at: a.expires_at, created_at: a.created_at, updated_at: a.updated_at,
+});
+const staffAdvisoryDto = (a: AdvisoryRow) => ({ ...advisoryDto(a), created_by: a.created_by, published_by: a.published_by, notified: a.notified, version: a.version });
+
+export async function publicAdvisories(store: DataStore, now: Date, q: { barangay?: string | undefined }) {
+  const iso = now.toISOString();
+  let rows = (await store.repo(C.advisories).all({ status: 'Published' })).filter((a) => !a.expires_at || a.expires_at > iso);
+  if (q.barangay) {
+    const b = await resolveBarangayRef(store, { barangay: q.barangay });
+    rows = rows.filter((a) => a.audience_barangays.length === 0 || a.audience_barangays.includes(b.name));
+  }
+  return { items: rows.sort((a, b) => (b.published_at ?? '').localeCompare(a.published_at ?? '')).map(advisoryDto) };
+}
+
+/** A barangay-scoped author may only address their barangays (and not the whole municipality). */
+async function audienceFor(tx: RepositoryFactory, ctx: StaffContext, names: string[]): Promise<string[]> {
+  const out: string[] = [];
+  for (const n of names) out.push((await resolveBarangayRef(tx, { barangay: n }, 'audience_barangays')).name);
+  const uniq = [...new Set(out)];
+  if (uniq.length === 0) {
+    if (ctx.person.scope !== 'lgu' && !ctx.person.superAdmin) throw new AppError(403, 'OUT_OF_SCOPE', 'Choose your barangays: only LGU-wide staff can address every barangay', { field: 'audience_barangays' });
+  } else for (const b of uniq) assertInScope(ctx.person, TAB, b);
+  return uniq;
+}
+
+export async function staffAdvisories(req: FastifyRequest, q: { status?: AdvisoryRow['status'] | undefined }) {
+  const ctx = await staffFor(req, SUB.advisories, 'View');
+  let rows = (await req.server.deps.store.repo(C.advisories).all()).filter((a) => a.audience_barangays.length === 0 || a.audience_barangays.some((b) => scopeList(ctx.person, TAB, [b], (x) => x).length > 0));
+  if (q.status) rows = rows.filter((a) => a.status === q.status);
+  return { items: rows.sort((a, b) => b.created_at.localeCompare(a.created_at)).map(staffAdvisoryDto) };
+}
+
+export interface AdvisoryInput { title?: string | undefined; body?: string | undefined; level?: AdvisoryRow['level'] | undefined; audience_barangays?: string[] | undefined; expires_at?: string | null | undefined }
+
+export async function createAdvisory(req: FastifyRequest, input: AdvisoryInput & { title: string; body: string }) {
+  const ctx = await staffFor(req, SUB.advisories, 'Publish');
+  return req.server.deps.store.run(async (tx) => {
+    const saved = await tx.repo(C.advisories).insert({
+      title: input.title.trim(), body: input.body.trim(), level: input.level ?? 'info', audience_barangays: await audienceFor(tx, ctx, input.audience_barangays ?? []),
+      status: 'Draft', created_by: ctx.actor.name, published_at: null, published_by: null, expires_at: input.expires_at ?? null, notified: 0,
+    });
+    await appendAudit(tx, req, { action: 'advisory.create', entity: 'advisory', entity_id: saved.id, before: null, after: advisoryDto(saved) });
+    return staffAdvisoryDto(saved);
+  });
+}
+
+async function advisoryForStaff(tx: RepositoryFactory, ctx: StaffContext, id: string) {
+  const a = await tx.repo(C.advisories).get(id);
+  if (!a) throw new AppError(404, 'NOT_FOUND', `No advisory "${id}"`);
+  await audienceFor(tx, ctx, a.audience_barangays);
+  return a;
+}
+
+export async function updateAdvisory(req: FastifyRequest, id: string, input: AdvisoryInput) {
+  const ctx = await staffFor(req, SUB.advisories, 'Publish');
+  return req.server.deps.store.run(async (tx) => {
+    const a = await advisoryForStaff(tx, ctx, id);
+    if (a.status !== 'Draft') throw new AppError(409, 'NOT_DRAFT', 'Only a draft can be edited; archive it and write a new one');
+    const patch: Partial<AdvisoryRow> = {};
+    if (input.title !== undefined) patch.title = input.title.trim();
+    if (input.body !== undefined) patch.body = input.body.trim();
+    if (input.level !== undefined) patch.level = input.level;
+    if (input.expires_at !== undefined) patch.expires_at = input.expires_at;
+    if (input.audience_barangays !== undefined) patch.audience_barangays = await audienceFor(tx, ctx, input.audience_barangays);
+    const saved = await tx.repo(C.advisories).update(a.id, patch, a.version);
+    await appendAudit(tx, req, { action: 'advisory.update', entity: 'advisory', entity_id: a.id, before: advisoryDto(a), after: advisoryDto(saved) });
+    return staffAdvisoryDto(saved);
+  });
+}
+
+export async function publishAdvisory(req: FastifyRequest, id: string) {
+  const ctx = await staffFor(req, SUB.advisories, 'Publish');
+  const { store, clock, events } = req.server.deps;
+  return store.run(async (tx) => {
+    const a = await advisoryForStaff(tx, ctx, id);
+    if (a.status !== 'Draft') throw new AppError(409, 'NOT_DRAFT', `This advisory is already ${a.status}`);
+    const at = clock.now().toISOString();
+    if (a.expires_at && a.expires_at <= at) throw new AppError(400, 'VALIDATION_FAILED', 'expires_at is in the past', { field: 'expires_at' });
+    const saved = await tx.repo(C.advisories).update(a.id, { status: 'Published', published_at: at, published_by: ctx.actor.name }, a.version);
+    await appendAudit(tx, req, { action: 'advisory.publish', entity: 'advisory', entity_id: a.id, before: { status: a.status }, after: { status: 'Published', audience: saved.audience_barangays } });
+    await events.emit(tx, { type: 'advisory.published', entity: 'advisory', entity_id: a.id, payload: { title: a.title, level: a.level, audience_barangays: a.audience_barangays } }, { actor_user_id: ctx.user.id, request_id: req.id });
+    return staffAdvisoryDto(saved);
+  });
+}
+
+export async function archiveAdvisory(req: FastifyRequest, id: string) {
+  const ctx = await staffFor(req, SUB.advisories, 'Publish');
+  return req.server.deps.store.run(async (tx) => {
+    const a = await advisoryForStaff(tx, ctx, id);
+    if (a.status === 'Archived') throw new AppError(409, 'ALREADY_ARCHIVED', 'This advisory is already archived');
+    const saved = await tx.repo(C.advisories).update(a.id, { status: 'Archived' }, a.version);
+    await appendAudit(tx, req, { action: 'advisory.archive', entity: 'advisory', entity_id: a.id, before: { status: a.status }, after: { status: 'Archived' } });
+    return staffAdvisoryDto(saved);
+  });
+}
+
+/** Notifies every resident account in the audience (whole LGU when empty). Runs from the outbox handler. */
+export async function notifyAdvisory(store: DataStore, notify: (tx: RepositoryFactory, userId: string) => Promise<unknown>, advisoryId: string) {
+  return store.run(async (tx) => {
+    const a = await tx.repo(C.advisories).get(advisoryId);
+    if (!a || a.status !== 'Published') return 0;
+    const accounts = (await tx.repo(C.residentAccounts).all()).filter((r) => !r.blocked && (a.audience_barangays.length === 0 || a.audience_barangays.includes(r.barangay)));
+    for (const r of accounts) await notify(tx, r.user_id);
+    await tx.repo(C.advisories).update(a.id, { notified: accounts.length });
+    return accounts.length;
+  });
+}
+
+// ---------------------------------------------------------------- seed
+/** Portal hotlines seed: only 911 has a number until the LGU publishes theirs (milagrosmasbate.gov.ph contact page). */
+export const HOTLINE_SEED: NewRow<HotlineRow>[] = [
+  { name: 'National emergency hotline', office: 'National', number: '911', kind: 'emergency', source: 'National Emergency Hotline (EO 56, s. 2018)', shown: true, sort: 0 },
+  { name: 'MDRRMO Milagros', office: 'Municipal Disaster Risk Reduction Management Office', number: null, kind: 'municipal', source: 'As published by the LGU (milagrosmasbate.gov.ph contact page)', shown: false, sort: 10 },
+  { name: 'LGU main line', office: 'Office of the Mayor', number: null, kind: 'municipal', source: 'As published by the LGU (milagrosmasbate.gov.ph contact page)', shown: false, sort: 20 },
+];
+/** Mobile mock_catalog.dart centres: samples until MDRRMO lists the real ones. */
+export const CENTRE_SEED: NewRow<EvacuationCentreRow>[] = [
+  { name: 'Poblacion East Covered Court', barangay: 'Poblacion East', total_capacity: 300, current_occupancy: 0, services: ['Shelter', 'Relief goods'], amenities: ['Toilets', 'Water'], contact_number: null, status: 'Standby', lat: null, lng: null, is_sample: true },
+  { name: 'Tawad Elementary School', barangay: 'Tawad', total_capacity: 180, current_occupancy: 0, services: ['Shelter'], amenities: ['Toilets', 'Classrooms'], contact_number: null, status: 'Standby', lat: null, lng: null, is_sample: true },
+  { name: 'San Antonio Barangay Hall', barangay: 'San Antonio', total_capacity: 120, current_occupancy: 0, services: ['Shelter', 'First aid'], amenities: ['Toilets'], contact_number: null, status: 'Standby', lat: null, lng: null, is_sample: true },
+];
+
+/** Seeds hotlines and sample centres once (only into empty collections, so staff edits survive restarts). */
+export async function seedSakuna(store: DataStore) {
+  return store.run(async (tx) => {
+    let hotlines = 0;
+    let centres = 0;
+    if ((await tx.repo(C.hotlines).all()).length === 0) for (const h of HOTLINE_SEED) { await tx.repo(C.hotlines).insert(structuredClone(h)); hotlines++; }
+    if ((await tx.repo(C.evacuationCentres).all()).length === 0) {
+      const names = new Set((await tx.repo(C.barangays).all()).map((b) => b.name));
+      for (const e of CENTRE_SEED) if (names.has(e.barangay)) { await tx.repo(C.evacuationCentres).insert(structuredClone(e)); centres++; }
+    }
+    return { hotlines, centres };
+  });
+}

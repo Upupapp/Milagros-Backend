@@ -22,6 +22,8 @@ import { masterFileRoutes } from './modules/masterfile/routes.ts';
 import { tulongRoutes } from './modules/tulong/routes.ts';
 import { residentIdRoutes } from './modules/residentid/routes.ts';
 import { backfillResidentIds } from './modules/residentid/service.ts';
+import { sakunaRoutes } from './modules/sakuna/routes.ts';
+import { seedSakuna } from './modules/sakuna/service.ts';
 import { paymentDevRoutes, paymentRoutes, paymentWebhookRoutes } from './modules/payments/routes.ts';
 import { verificationRoutes } from './modules/verification/routes.ts';
 import { catalogRoutes } from './modules/catalog/routes.ts';
@@ -84,6 +86,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
   // Reference data is idempotent and needed everywhere (barangays, statuses, offices, settings).
   await seedReference(deps.store);
   await seedCatalog(deps.store);
+  await seedSakuna(deps.store);
   const devEnabled = config.AUTH_PROVIDER === 'mock' && config.NODE_ENV !== 'production';
   if (devEnabled && (config.SEED_DEMO_ON_BOOT ?? config.NODE_ENV === 'development')) {
     await seedDemoUsers(deps.store, deps.auth);
@@ -123,6 +126,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
       await api.register(paymentRoutes);
       await api.register(tulongRoutes);
       await api.register(residentIdRoutes);
+      await api.register(sakunaRoutes);
       await api.register(paymentWebhookRoutes);
       if (devEnabled) await api.register(devRoutes);
       if (devEnabled) await api.register(paymentDevRoutes);

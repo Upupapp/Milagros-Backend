@@ -585,6 +585,76 @@ export const IdCollections = {
   idTemplates: defineCollection<IdTemplateRow>('id_templates', [['key']]),
 } as const;
 
+export type IncidentStatus = 'New' | 'Acknowledged' | 'Closed';
+export interface IncidentRow extends Row {
+  ref: string;
+  /** Client idempotency key (unique per reporter): a replay returns the same report. */
+  client_uuid: string;
+  user_id: string;
+  account_id: string;
+  reporter_name: string;
+  reporter_mobile: string | null;
+  type_key: string;
+  type: string;
+  title: string;
+  severity: 'low' | 'medium' | 'high' | null;
+  barangay: string;
+  sitio: string | null;
+  description: string;
+  lat: number | null;
+  lng: number | null;
+  photo_file_id: string | null;
+  status: IncidentStatus;
+  source: 'Mobile App' | 'Citizen Portal';
+  history: { status: IncidentStatus; by: string; at: string; remarks: string | null }[];
+}
+export interface HotlineRow extends Row {
+  name: string;
+  office: string;
+  /** Null until the LGU publishes the number (then `shown` may be turned on). */
+  number: string | null;
+  kind: 'emergency' | 'municipal';
+  /** Where the number comes from (LGU-sourced only: an LGU page, memo or the national 911 law). */
+  source: string;
+  shown: boolean;
+  sort: number;
+}
+export interface EvacuationCentreRow extends Row {
+  name: string;
+  barangay: string;
+  total_capacity: number;
+  current_occupancy: number;
+  services: string[];
+  amenities: string[];
+  contact_number: string | null;
+  status: 'Standby' | 'Open' | 'Full' | 'Closed';
+  lat: number | null;
+  lng: number | null;
+  /** True for placeholders copied from the mobile mock catalog: not LGU data yet. */
+  is_sample: boolean;
+}
+export type AdvisoryStatus = 'Draft' | 'Published' | 'Archived';
+export interface AdvisoryRow extends Row {
+  title: string;
+  body: string;
+  level: 'info' | 'warning' | 'danger';
+  /** Empty = the whole municipality. */
+  audience_barangays: string[];
+  status: AdvisoryStatus;
+  created_by: string;
+  published_at: string | null;
+  published_by: string | null;
+  expires_at: string | null;
+  notified: number;
+}
+
+export const SakunaCollections = {
+  incidents: defineCollection<IncidentRow>('incidents', [['ref'], ['user_id', 'client_uuid']]),
+  hotlines: defineCollection<HotlineRow>('hotlines'),
+  evacuationCentres: defineCollection<EvacuationCentreRow>('evacuation_centres', [['name']]),
+  advisories: defineCollection<AdvisoryRow>('advisories'),
+} as const;
+
 export const TulongCollections = {
   programWindows: defineCollection<ProgramWindowRow>('program_windows', [['service_key']]),
   tulongPayouts: defineCollection<TulongPayoutRow>('tulong_payouts', [['request_id']]),
@@ -800,6 +870,7 @@ export const C = {
   ...PaymentCollections,
   ...TulongCollections,
   ...IdCollections,
+  ...SakunaCollections,
   ...VerificationCollections,
   ...CatalogCollections,
   ...RequestCollections,
