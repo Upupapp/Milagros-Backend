@@ -69,6 +69,18 @@ const clientOf = (req: FastifyRequest) => (req.auth?.user ? `u:${req.auth.user.i
 /** Auth class: the identifier in the body; without one, the user or IP. */
 const authClientOf = (req: FastifyRequest) => { const id = authIdentifierOf(req.body); return id ? `id:${id}` : clientOf(req); };
 
+/** The signed file bytes route (GET /files/:id/raw?exp&sig), which carries its own access control. */
+const SIGNED_FILE_PATH = /\/files\/[^/]+\/raw$/;
+
+/** The page origin behind a request: Origin, else the Referer's origin; null when the browser sent neither. */
+export function requesterOrigin(req: FastifyRequest): string | null {
+  const o = req.headers.origin;
+  if (typeof o === 'string' && o !== '') return o; // "null" (opaque origin) is never allowed
+  const ref = req.headers.referer;
+  if (typeof ref !== 'string' || ref === '') return null;
+  try { return new URL(ref).origin; } catch { return null; }
+}
+
 export function registerSecurity(app: FastifyInstance, config: Config, clock: Clock): void {
   const enabled = (config.RATE_LIMIT ?? (config.NODE_ENV === 'test' ? 'off' : 'on')) === 'on';
   const limiter = new RateLimiter(clock, {
@@ -93,15 +105,30 @@ export function registerSecurity(app: FastifyInstance, config: Config, clock: Cl
       }
     });
   }
+  const allowedOrigins = new Set(config.CORS_ORIGINS);
+  const frameAncestors = config.CORS_ORIGINS.length ? config.CORS_ORIGINS.join(' ') : "'none'";
   app.addHook('onSend', async (req, reply, payload) => {
     const path = req.url.split('?')[0]!;
+    const signedBytes = SIGNED_FILE_PATH.test(path);
     reply.header('x-content-type-options', 'nosniff');
     reply.header('referrer-policy', 'no-referrer');
-    reply.header('x-frame-options', 'DENY');
+    if (!signedBytes) reply.header('x-frame-options', 'DENY');
     reply.header('permissions-policy', 'camera=(), microphone=(), geolocation=()');
-    // Public pictures are shown by the portal and the app from another origin; everything else stays same-site.
-    reply.header('cross-origin-resource-policy', /\/public-files\//.test(path) ? 'cross-origin' : 'same-site');
-    if (!path.startsWith('/docs')) reply.header('content-security-policy', "default-src 'none'; frame-ancestors 'none'; base-uri 'none'");
+    if (signedBytes) {
+      // v1.1.5 (portal A5): signed file bytes are loaded by the portal from another site (<img>, fetch, download,
+      // PDF preview). The HMAC + short expiry in the URL is the access control, so CORP must not be same-site here.
+      // A request that names an origin outside CORS_ORIGINS (Origin, else Referer) keeps same-site, so the browser
+      // refuses to hand the bytes to that page; CORS (fetch) is answered for CORS_ORIGINS only by @fastify/cors.
+      const requester = requesterOrigin(req);
+      const allowed = requester === null || allowedOrigins.has(requester);
+      reply.header('cross-origin-resource-policy', allowed ? 'cross-origin' : 'same-site');
+      reply.header('vary', 'Origin, Referer');
+      reply.header('content-security-policy', `default-src 'none'; frame-ancestors ${frameAncestors}; base-uri 'none'`);
+    } else {
+      // Public pictures are shown by the portal and the app from another origin; everything else stays same-site.
+      reply.header('cross-origin-resource-policy', /\/public-files\//.test(path) ? 'cross-origin' : 'same-site');
+    }
+    if (!path.startsWith('/docs') && !signedBytes) reply.header('content-security-policy', "default-src 'none'; frame-ancestors 'none'; base-uri 'none'");
     if (config.NODE_ENV === 'production') reply.header('strict-transport-security', 'max-age=31536000; includeSubDomains');
     // Personal data must not sit in shared caches: anything sent with a token, or without its own policy, is no-store.
     if (!reply.hasHeader('cache-control') || req.headers.authorization) reply.header('cache-control', 'no-store');
