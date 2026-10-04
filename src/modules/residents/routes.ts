@@ -1,14 +1,15 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import type { FastifyReply } from 'fastify';
 import { z } from 'zod';
-import { C, type ResidentAccountRow } from '../../data/collections.ts';
+import { C, type ResidentAccountRow, type VerificationSubmissionRow } from '../../data/collections.ts';
+import type { RepositoryFactory } from '../../ports/repository.ts';
 import { AppError, errorResponses } from '../../lib/errors.ts';
 import { normalizeMobile } from '../../ports/auth.ts';
 import { assertInScope, requireStaff, scopeList, staffGuard } from '../access/service.ts';
 import { fullName } from '../identity/service.ts';
 import { barangayFilter } from '../reference/barangay-ref.ts';
 import { CLASS_LABELS, OPTIONS } from './options.ts';
-import { ResidentRecord } from './schemas.ts';
+import { InfoRequest, ResidentRecord } from './schemas.ts';
 import { completeness, emergencyDto, ensureIndividual, photoState, toMobileHousehold } from './profile.ts';
 import {
   citizenProfile, findResident, patchCitizenProfile, portalStatus, residentRecord, setCitizenPhoto, staffPatchResident, transferResident,
@@ -94,7 +95,18 @@ const ProfilePatchBody = z.object({
 
 const HistoryEntry = z.object({ what: z.string(), by: z.string(), at: z.string(), field: z.string(), old: z.unknown(), new: z.unknown() }).meta({ id: 'ResidentHistoryEntry', description: 'One profile change, newest first' });
 
+/** v1.1.2: compact flags on registry rows (and on the detail). */
+const RowFlags = {
+  info_requested: z.boolean().meta({ description: 'v1.1.2: staff asked this resident for more information and the resident has not answered yet (the detail has the full `info_request`)' }),
+  has_open_duplicate: z.boolean().meta({ description: 'v1.1.2: the account is in an open duplicate-accounts pair (GET /staff/duplicates)' }),
+};
+const ResidentListItem = ResidentRecord.extend(RowFlags).meta({ id: 'ResidentListItem', description: 'A registry row: ResidentRecord plus the v1.1.2 flags' });
+
 const ResidentDetail = ResidentRecord.extend({
+  ...RowFlags,
+  info_request: InfoRequest.nullable().meta({ description: 'v1.1.2: the open request for more information (null when none is waiting; same shape as the citizen side)' }),
+  duplicate_status: z.enum(['open', 'settled']).nullable().meta({ description: 'v1.1.2: `open` if the account is in an open duplicate pair, `settled` if its pairs were all decided, null if it was never flagged' }),
+  duplicate_id: z.string().nullable().meta({ description: 'v1.1.2: the open pair (else the latest settled one); open it with GET /staff/duplicates/{id}' }),
   completenessSections: Completeness,
   emergency: z.object({ name: z.string(), relationship: z.string(), phone: z.string() }),
   household: MobileHousehold.extend({ familyName: z.string() }),
@@ -126,6 +138,33 @@ function personalToRow(p: z.output<typeof PersonalPatch>) {
 function householdToRow(h: z.output<typeof HouseholdPatch>) {
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(h)) if (v !== undefined) out[k] = v === '' ? null : v;
+  return out;
+}
+
+/**
+ * v1.1.2 flags for staff views: the open info request (the latest submission is a Rejected one with `info_request`
+ * and the account is not blocked, as on the citizen side) and the duplicate-pair state of each account.
+ */
+async function residentFlags(tx: RepositoryFactory, accounts: ResidentAccountRow[]) {
+  const ids = accounts.map((a) => a.id);
+  const subs = ids.length ? await tx.repo(C.verificationSubmissions).find({ in: { account_id: ids } }) : [];
+  const latest = new Map<string, VerificationSubmissionRow>();
+  for (const s of subs) {
+    const cur = latest.get(s.account_id);
+    if (!cur || s.attempt > cur.attempt || (s.attempt === cur.attempt && s.created_at > cur.created_at)) latest.set(s.account_id, s);
+  }
+  const pairs = ids.length ? [
+    ...(await tx.repo(C.duplicateCandidates).find({ in: { a_account_id: ids } })),
+    ...(await tx.repo(C.duplicateCandidates).find({ in: { b_account_id: ids } })),
+  ] : [];
+  const out = new Map<string, { info_request: NonNullable<VerificationSubmissionRow['info_request']> | null; duplicate_status: 'open' | 'settled' | null; duplicate_id: string | null }>();
+  for (const a of accounts) {
+    const l = latest.get(a.id);
+    const info = l && l.status === 'Rejected' && l.info_request && !a.blocked ? (l.info_request ?? null) : null;
+    const mine = pairs.filter((d) => d.a_account_id === a.id || d.b_account_id === a.id).sort((x, y) => y.created_at.localeCompare(x.created_at));
+    const open = mine.find((d) => d.status === 'open');
+    out.set(a.id, { info_request: info, duplicate_status: open ? 'open' : mine.length ? 'settled' : null, duplicate_id: (open ?? mine[0])?.id ?? null });
+  }
   return out;
 }
 
@@ -193,7 +232,7 @@ export const residentRoutes: FastifyPluginAsyncZod = async (app) => {
         barangay: z.string().optional(), barangay_id: z.uuid().optional(), status: z.string().optional(), q: z.string().trim().max(100).optional(),
         cursor: z.string().optional(), limit: z.coerce.number().int().min(1).max(200).default(50),
       }),
-      response: { 200: z.object({ items: z.array(ResidentRecord), total: z.number().int(), next_cursor: z.string().nullable() }), ...errorResponses(400, 401, 403) },
+      response: { 200: z.object({ items: z.array(ResidentListItem), total: z.number().int(), next_cursor: z.string().nullable() }), ...errorResponses(400, 401, 403) },
     },
   }, async (req) => {
     const ctx = await requireStaff(req);
@@ -216,7 +255,11 @@ export const residentRoutes: FastifyPluginAsyncZod = async (app) => {
     }
     const page = accounts.slice(start, start + q.limit);
     const items = [];
-    for (const a of page) items.push(residentRecord(a, await store.run((tx) => ensureIndividual(tx, a)), clock.now()));
+    const flags = await residentFlags(store, page);
+    for (const a of page) {
+      const f = flags.get(a.id)!;
+      items.push({ ...residentRecord(a, await store.run((tx) => ensureIndividual(tx, a)), clock.now()), info_requested: f.info_request !== null, has_open_duplicate: f.duplicate_status === 'open' });
+    }
     const more = start + q.limit < accounts.length;
     return { items, total: accounts.length, next_cursor: more && page.length ? Buffer.from(page[page.length - 1]!.id).toString('base64url') : null };
   });
@@ -234,6 +277,7 @@ export const residentRoutes: FastifyPluginAsyncZod = async (app) => {
     assertInScope(ctx.person, 'residents', a.barangay);
     const ind = await store.run((tx) => ensureIndividual(tx, a));
     const e = emergencyDto(await store.repo(C.emergencyContacts).findOne({ account_id: a.id }));
+    const f = (await residentFlags(store, [a])).get(a.id)!;
     const latest = (await store.repo(C.verificationSubmissions).all({ account_id: a.id })).sort((x, y) => y.attempt - x.attempt || y.created_at.localeCompare(x.created_at))[0];
     return {
       ...residentRecord(a, ind, clock.now()),
@@ -244,6 +288,11 @@ export const residentRoutes: FastifyPluginAsyncZod = async (app) => {
       photo: photoState(ind, clock.now()),
       history: await historyOf(a.id),
       latest_verification_id: latest?.id ?? null,
+      info_requested: f.info_request !== null,
+      has_open_duplicate: f.duplicate_status === 'open',
+      info_request: f.info_request,
+      duplicate_status: f.duplicate_status,
+      duplicate_id: f.duplicate_id,
     };
   });
 

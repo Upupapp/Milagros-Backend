@@ -100,19 +100,24 @@ function queueRow(p: Person, r: RequestRow) {
   };
 }
 
-interface QueueQuery { kind: Kind; status?: string | undefined; item?: string | undefined; q?: string | undefined; mine?: boolean | undefined; source?: string | undefined; cursor?: string | undefined; limit: number }
+interface QueueQuery { kind: Kind; status?: string | undefined; item?: string | undefined; q?: string | undefined; mine?: boolean | undefined; source?: string | undefined; appeal?: 'open' | 'decided' | 'any' | 'none' | undefined; cursor?: string | undefined; limit: number }
 
 export async function staffQueue(req: FastifyRequest, q: QueueQuery, brgy: string | undefined) {
   const { person, user } = await requireStaff(req);
   assertSub(person, q.kind, KIND_SUBS[q.kind].queue);
   let rows = scopeList(person, q.kind, await req.server.deps.store.repo(C.requests).all({ kind: q.kind }), (r) => r.barangay, (r) => r.item);
-  const status = q.status ?? 'open';
+  // v1.1.2: with an `appeal` filter and no `status`, every status is searched (a denied appeal is a closed request).
+  const status = q.status ?? (q.appeal ? 'all' : 'open');
   if (status === 'open') rows = rows.filter(isOpenRequest);
   else if (status !== 'all') rows = rows.filter((r) => r.status === status);
   if (brgy) rows = rows.filter((r) => r.barangay === brgy);
   if (q.item) rows = rows.filter((r) => r.item === q.item);
   if (q.source) rows = rows.filter((r) => r.source === q.source);
   if (q.mine) rows = rows.filter((r) => r.claimed_by_user_id === user.id);
+  if (q.appeal === 'open') rows = rows.filter((r) => r.appeal?.state === 'open');
+  else if (q.appeal === 'decided') rows = rows.filter((r) => r.appeal?.state === 'granted' || r.appeal?.state === 'denied');
+  else if (q.appeal === 'any') rows = rows.filter((r) => r.appeal !== null && r.appeal !== undefined);
+  else if (q.appeal === 'none') rows = rows.filter((r) => !r.appeal);
   if (q.q) {
     const needle = q.q.toLowerCase();
     rows = rows.filter((r) => [r.reference_no, r.applicant_name, r.type_name].some((v) => v.toLowerCase().includes(needle)));

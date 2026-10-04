@@ -1,5 +1,6 @@
 import { randomInt } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
+import { optionalPageAfterId } from '../../lib/pagination.ts';
 import { C, type RequestAppealRow, type RequestRow } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
 import { requireCitizen } from '../../plugins/auth.ts';
@@ -152,7 +153,7 @@ export async function fileMyAppeal(req: FastifyRequest, id: string, grounds: str
   });
 }
 
-interface PickupQuery { kind: Kind; status?: 'waiting' | 'released' | 'all' | undefined; q?: string | undefined }
+interface PickupQuery { kind: Kind; status?: 'waiting' | 'released' | 'all' | undefined; q?: string | undefined; cursor?: string | undefined; limit?: number | undefined }
 
 /** Release & pickup (Dokyu: marked for release) and Payouts (Tulong: approved or marked); newest marked first. */
 export async function pickupList(req: FastifyRequest, q: PickupQuery, brgy: string | undefined) {
@@ -169,9 +170,11 @@ export async function pickupList(req: FastifyRequest, q: PickupQuery, brgy: stri
     rows = rows.filter((r) => [r.reference_no, r.applicant_name, r.type_name].some((v) => v.toLowerCase().includes(n)));
   }
   const since = (r: RequestRow) => r.release?.released_at ?? r.release?.marked_at ?? r.status_history.at(-1)?.at ?? r.submitted_at;
-  rows.sort((a, b) => since(b).localeCompare(since(a)));
+  rows.sort((a, b) => since(b).localeCompare(since(a)) || b.id.localeCompare(a.id));
+  const page = optionalPageAfterId(rows, q.cursor, q.limit);
   return {
-    items: rows.map((r) => ({
+    next_cursor: page.next_cursor,
+    items: page.items.map((r) => ({
       id: r.id, reference_no: r.reference_no, kind: r.kind, item: r.item, type_name: r.type_name, applicant_name: r.applicant_name, barangay: r.barangay,
       barangay_id: r.barangay_id, status: r.status, pickup: r.release?.pickup ?? null, since: since(r), released_to: r.release?.released_to ?? null,
       released_by: r.release?.released_by ?? null, can_release: r.status === 'Mark to Release' && !wrongLevel(person, r) && can(person, r.kind, r.item, 'Release'),

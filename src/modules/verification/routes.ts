@@ -4,7 +4,7 @@ import { VERIFY_CHECK_KEYS } from '../../data/collections.ts';
 import { errorResponses } from '../../lib/errors.ts';
 import { staffGuard } from '../access/service.ts';
 import { barangayFilter } from '../reference/barangay-ref.ts';
-import { ResidentRecord } from '../residents/schemas.ts';
+import { InfoRequest, ResidentRecord } from '../residents/schemas.ts';
 import {
   ID_TYPES, citizenVerification, citizenVerificationFiles, decideVerification, respondToInfoRequest, revokeVerification, submitVerification, verificationDetail, verificationQueue,
 } from './service.ts';
@@ -15,7 +15,6 @@ const STATUSES = ['Pending Review', 'Resubmitted', 'Approved', 'Rejected', 'Revo
 const Checks = z.object(Object.fromEntries(VERIFY_CHECK_KEYS.map((k) => [k, z.boolean()])) as Record<(typeof VERIFY_CHECK_KEYS)[number], z.ZodBoolean>)
   .meta({ id: 'VerifyChecks', description: 'The six review checks (portal verify-review.ts): details, ID photo, ID matches, face, residency, no duplicate' });
 const Rejection = z.object({ reason: z.string(), fixes: z.string(), when: z.string() });
-const InfoRequest = z.object({ reason: z.string(), message: z.string(), requested_at: z.string(), requested_by: z.string() }).meta({ id: 'VerificationInfoRequest' });
 
 const Submission = z.object({
   id: z.string(), attempt: z.number().int(), status: z.enum(STATUSES), id_type: z.string(),

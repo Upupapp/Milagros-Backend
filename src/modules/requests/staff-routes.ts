@@ -59,6 +59,7 @@ export const staffRequestRoutes: FastifyPluginAsyncZod = async (app) => {
       querystring: z.object({
         kind: z.enum(['dokyu', 'tulong']), status: z.string().optional(), barangay: z.string().optional(), barangay_id: z.uuid().optional(),
         item: z.string().optional(), source: z.enum(['Mobile App', 'Barangay Encoder']).optional(), mine: z.stringbool().optional(),
+        appeal: z.enum(['open', 'decided', 'any', 'none']).optional().meta({ description: 'v1.1.2: `open` (an appeal waiting for a decision), `decided` (granted or denied), `any` (ever appealed), `none` (never appealed). Without `status`, all statuses are searched' }),
         q: z.string().trim().max(100).optional(), cursor: z.string().optional(), limit: z.coerce.number().int().min(1).max(200).default(50),
       }),
       response: { 200: z.object({ items: z.array(StaffQueueRow), total: z.number().int(), next_cursor: z.string().nullable() }), ...errorResponses(400, 401, 403) },
@@ -180,9 +181,12 @@ export const staffRequestRoutes: FastifyPluginAsyncZod = async (app) => {
       querystring: z.object({
         kind: z.enum(['dokyu', 'tulong']), status: z.enum(['waiting', 'released', 'all']).optional(), barangay: z.string().optional(), barangay_id: z.uuid().optional(),
         q: z.string().trim().max(100).optional(),
+        cursor: z.string().optional().meta({ description: 'v1.1.2: opt-in paging (pass the reply\'s `next_cursor`)' }),
+        limit: z.coerce.number().int().min(1).max(200).optional().meta({ description: 'v1.1.2: opt-in paging; without `limit` or `cursor` the whole list comes back as before' }),
       }),
       response: {
         200: z.object({
+          next_cursor: z.string().nullable().meta({ description: 'v1.1.2: null on the last page (always null without paging)' }),
           items: z.array(z.object({
             id: z.string(), reference_no: z.string(), kind: z.enum(['dokyu', 'tulong']), item: z.string(), type_name: z.string(), applicant_name: z.string(),
             barangay: z.string(), barangay_id: z.string(), status: z.string(), pickup: z.string().nullable(), since: z.string(),

@@ -8,3 +8,6 @@ export const ResidentRecord = z.object({
   status: z.enum(['Verified', 'Unverified', 'Rejected']), queue: z.string().meta({ description: 'Stored canonical status label' }),
   blocked: z.boolean(), source: z.string(), version: z.number().int(),
 }).meta({ id: 'ResidentRecord', description: "The portal's ResidentRecord (core/resident-store.ts), from live data" });
+
+/** What staff asked the resident to send (v1.1.1 request for more information; GET /citizen/verification and v1.1.2 staff resident views). */
+export const InfoRequest = z.object({ reason: z.string(), message: z.string(), requested_at: z.string(), requested_by: z.string() }).meta({ id: 'VerificationInfoRequest' });
