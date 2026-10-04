@@ -1,8 +1,9 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { errorResponses } from '../../lib/errors.ts';
+import { ExpectedVersion, ExpectedVersionQuery, lowercaseBodyFields, NextCursor, PageQuery } from '../../lib/http-schemas.ts';
 import {
-  archiveAdvisory, createAdvisory, createCentre, createHotline, deleteCentre, deleteHotline, getIncident, INCIDENT_TYPES, listIncidents, myIncidents, publicAdvisories,
+  archiveAdvisory, createAdvisory, staffAdvisory, staffCentre, staffHotline, createCentre, createHotline, deleteCentre, deleteHotline, getIncident, INCIDENT_TYPES, listIncidents, myIncidents, publicAdvisories,
   publicCentres, publicHotlines, publishAdvisory, reportIncident, staffAdvisories, staffCentres, staffHotlines, transitionIncident, updateAdvisory, updateCentre, updateHotline,
 } from './service.ts';
 
@@ -21,13 +22,13 @@ const StaffIncident = CitizenIncident.extend({
   reporter_name: z.string(), reporter_mobile: z.string().nullable(), account_id: z.string(), source: z.string(), version: z.number().int(),
   history: z.array(z.object({ status: IStatus, by: z.string(), at: z.string(), remarks: z.string().nullable() })),
 }).meta({ id: 'StaffIncident' });
-const Hotline = z.object({ id: z.string(), name: z.string(), office: z.string(), number: z.string().nullable(), kind: z.enum(['emergency', 'municipal']), source: z.string(), shown: z.boolean(), sort: z.number(), updated_at: z.string() }).meta({ id: 'StaffHotline' });
+const Hotline = z.object({ id: z.string(), name: z.string(), office: z.string(), number: z.string().nullable(), kind: z.enum(['emergency', 'municipal']), source: z.string(), shown: z.boolean(), sort: z.number(), updated_at: z.string(), version: z.number().int().meta({ description: 'v1.1.3' }) }).meta({ id: 'StaffHotline' });
 const PublicHotline = z.object({ id: z.string(), name: z.string(), office: z.string(), number: z.string(), kind: z.enum(['emergency', 'municipal']), source: z.string() }).meta({ id: 'Hotline' });
 const CStatus = z.enum(['Standby', 'Open', 'Full', 'Closed']);
 const Centre = z.object({
   id: z.string(), name: z.string(), barangay: z.string(), total_capacity: z.number().int(), current_occupancy: z.number().int(), available: z.number().int(),
   services: z.array(z.string()), amenities: z.array(z.string()), contact_number: z.string().nullable(), status: CStatus, lat: z.number().nullable(), lng: z.number().nullable(),
-  is_sample: z.boolean(), updated_at: z.string(),
+  is_sample: z.boolean(), updated_at: z.string(), version: z.number().int().meta({ description: 'v1.1.3: send it back as `expected_version` on staff edits' }),
 }).meta({ id: 'EvacuationCentre' });
 const Level = z.enum(['info', 'warning', 'danger']);
 const AStatus = z.enum(['Draft', 'Published', 'Archived']);
@@ -51,9 +52,10 @@ const Deleted = z.object({ deleted: z.literal(true) });
 export const sakunaRoutes: FastifyPluginAsyncZod = async (app) => {
   // ---- citizen incidents
   app.post('/citizen/incidents', {
+    preValidation: lowercaseBodyFields('severity'),
     schema: {
       tags, operationId: 'reportIncident', summary: 'Report an incident to MDRRMO (any registered resident, Unverified included)',
-      description: `Idempotent on \`client_uuid\` (a replay returns the same report with 200). \`type\` is a key or label: ${Object.entries(INCIDENT_TYPES).map(([k, v]) => `${k} (${v})`).join(', ')}. \`barangay\` defaults to the reporter's; \`landmark\` is an alias of \`sitio\`. \`photo_file_id\` is an \`incident_photo\` upload. Send \`lat\` and \`lng\` together. Residents see \`status_label\` (New → "Submitted").`,
+      description: `Idempotent on \`client_uuid\` (a replay returns the same report with 200). \`type\` is a key or label: ${Object.entries(INCIDENT_TYPES).map(([k, v]) => `${k} (${v})`).join(', ')}. \`barangay\` defaults to the reporter's; \`landmark\` is an alias of \`sitio\`. \`photo_file_id\` is an \`incident_photo\` upload. Send \`lat\` and \`lng\` together. Residents see \`status_label\` (New → "Submitted"). \`severity\` is lowercase; any casing is accepted (v1.1.3).`,
       security: bearer,
       body: z.object({
         client_uuid: z.uuid(), type: z.string().min(1).max(40), title: z.string().trim().max(140).optional(), severity: Severity.optional(), barangay: z.string().min(1).optional(),
@@ -112,49 +114,64 @@ export const sakunaRoutes: FastifyPluginAsyncZod = async (app) => {
   }, async (req) => transitionIncident(req, req.params.id, req.body));
 
   // ---- staff hotlines
-  app.get('/staff/hotlines', { schema: { tags, operationId: 'staffListHotlines', summary: 'All hotlines, hidden ones included', security: bearer, response: { 200: z.object({ items: z.array(Hotline) }), ...errorResponses(401, 403) } } }, async (req) => staffHotlines(req));
+  app.get('/staff/hotlines', {
+    schema: { tags, operationId: 'staffListHotlines', summary: 'All hotlines, hidden ones included', security: bearer, querystring: z.object(PageQuery), response: { 200: z.object({ items: z.array(Hotline), next_cursor: NextCursor }), ...errorResponses(400, 401, 403) } },
+  }, async (req) => staffHotlines(req, req.query));
+  app.get('/staff/hotlines/:id', {
+    schema: { tags, operationId: 'staffGetHotline', summary: 'One hotline (v1.1.3)', security: bearer, params: Params, response: { 200: Hotline, ...errorResponses(401, 403, 404) } },
+  }, async (req) => staffHotline(req, req.params.id));
   app.post('/staff/hotlines', {
     schema: { tags, operationId: 'createHotline', summary: 'Add a hotline (Publish; `source` required)', security: bearer, body: HotlineBody, response: { 201: Hotline, ...errorResponses(400, 401, 403) } },
   }, async (req, reply) => reply.code(201).send(await createHotline(req, req.body)));
   app.patch('/staff/hotlines/:id', {
-    schema: { tags, operationId: 'updateHotline', summary: 'Edit a hotline (Publish)', security: bearer, params: Params, body: HotlineBody.partial(), response: { 200: Hotline, ...errorResponses(400, 401, 403, 404, 409) } },
+    schema: { tags, operationId: 'updateHotline', summary: 'Edit a hotline (Publish)', security: bearer, params: Params, body: HotlineBody.partial().extend({ expected_version: ExpectedVersion }), response: { 200: Hotline, ...errorResponses(400, 401, 403, 404, 409) } },
   }, async (req) => updateHotline(req, req.params.id, req.body));
   app.delete('/staff/hotlines/:id', {
-    schema: { tags, operationId: 'deleteHotline', summary: 'Remove a hotline (Publish; 911 is protected)', security: bearer, params: Params, response: { 200: Deleted, ...errorResponses(401, 403, 404, 409) } },
-  }, async (req) => deleteHotline(req, req.params.id));
+    schema: { tags, operationId: 'deleteHotline', summary: 'Remove a hotline (Publish; 911 is protected)', security: bearer, params: Params, querystring: ExpectedVersionQuery, response: { 200: Deleted, ...errorResponses(401, 403, 404, 409) } },
+  }, async (req) => deleteHotline(req, req.params.id, req.query.expected_version));
 
   // ---- staff evacuation centres
-  app.get('/staff/evacuation-centres', { schema: { tags, operationId: 'staffListEvacuationCentres', summary: 'Evacuation centres in my barangays', security: bearer, response: { 200: z.object({ items: z.array(Centre) }), ...errorResponses(401, 403) } } }, async (req) => staffCentres(req));
+  app.get('/staff/evacuation-centres', {
+    schema: { tags, operationId: 'staffListEvacuationCentres', summary: 'Evacuation centres in my barangays', security: bearer, querystring: z.object(PageQuery), response: { 200: z.object({ items: z.array(Centre), next_cursor: NextCursor }), ...errorResponses(400, 401, 403) } },
+  }, async (req) => staffCentres(req, req.query));
+  app.get('/staff/evacuation-centres/:id', {
+    schema: { tags, operationId: 'staffGetEvacuationCentre', summary: 'One evacuation centre in my barangays (v1.1.3)', security: bearer, params: Params, response: { 200: Centre, ...errorResponses(401, 403, 404) } },
+  }, async (req) => staffCentre(req, req.params.id));
   app.post('/staff/evacuation-centres', {
     schema: { tags, operationId: 'createEvacuationCentre', summary: 'Add an evacuation centre (Publish)', security: bearer, body: CentreBody, response: { 201: Centre, ...errorResponses(400, 401, 403, 409) } },
   }, async (req, reply) => reply.code(201).send(await createCentre(req, req.body)));
   app.patch('/staff/evacuation-centres/:id', {
     schema: {
-      tags, operationId: 'updateEvacuationCentre', summary: 'Edit a centre (occupancy/status: Respond; anything else: Publish)', security: bearer, params: Params, body: CentreBody.partial(),
+      tags, operationId: 'updateEvacuationCentre', summary: 'Edit a centre (occupancy/status: Respond; anything else: Publish)', security: bearer, params: Params, body: CentreBody.partial().extend({ expected_version: ExpectedVersion }),
       response: { 200: Centre, ...errorResponses(400, 401, 403, 404, 409) },
     },
   }, async (req) => updateCentre(req, req.params.id, req.body));
   app.delete('/staff/evacuation-centres/:id', {
-    schema: { tags, operationId: 'deleteEvacuationCentre', summary: 'Remove an empty centre (Publish)', security: bearer, params: Params, response: { 200: Deleted, ...errorResponses(401, 403, 404, 409) } },
-  }, async (req) => deleteCentre(req, req.params.id));
+    schema: { tags, operationId: 'deleteEvacuationCentre', summary: 'Remove an empty centre (Publish)', security: bearer, params: Params, querystring: ExpectedVersionQuery, response: { 200: Deleted, ...errorResponses(401, 403, 404, 409) } },
+  }, async (req) => deleteCentre(req, req.params.id, req.query.expected_version));
 
   // ---- staff advisories
   app.get('/staff/advisories', {
-    schema: { tags, operationId: 'staffListAdvisories', summary: 'Advisories (drafts included) for my barangays', security: bearer, querystring: z.object({ status: AStatus.optional() }), response: { 200: z.object({ items: z.array(StaffAdvisory) }), ...errorResponses(401, 403) } },
+    schema: { tags, operationId: 'staffListAdvisories', summary: 'Advisories (drafts included) for my barangays', security: bearer, querystring: z.object({ status: AStatus.optional(), ...PageQuery }), response: { 200: z.object({ items: z.array(StaffAdvisory), next_cursor: NextCursor }), ...errorResponses(400, 401, 403) } },
   }, async (req) => staffAdvisories(req, req.query));
+  app.get('/staff/advisories/:id', {
+    schema: { tags, operationId: 'staffGetAdvisory', summary: 'One advisory (v1.1.3; addressed to all or to one of my barangays)', security: bearer, params: Params, response: { 200: StaffAdvisory, ...errorResponses(401, 403, 404) } },
+  }, async (req) => staffAdvisory(req, req.params.id));
   app.post('/staff/advisories', {
+    preValidation: lowercaseBodyFields('level'),
     schema: {
-      tags, operationId: 'createAdvisory', summary: 'Draft an advisory (Publish)', description: 'Empty `audience_barangays` = all barangays (LGU-wide staff only).', security: bearer, body: AdvisoryBody,
+      tags, operationId: 'createAdvisory', summary: 'Draft an advisory (Publish)', description: 'Empty `audience_barangays` = all barangays (LGU-wide staff only). `level` is lowercase; any casing is accepted (v1.1.3).', security: bearer, body: AdvisoryBody,
       response: { 201: StaffAdvisory, ...errorResponses(400, 401, 403) },
     },
   }, async (req, reply) => reply.code(201).send(await createAdvisory(req, req.body)));
   app.patch('/staff/advisories/:id', {
-    schema: { tags, operationId: 'updateAdvisory', summary: 'Edit a draft advisory (Publish)', security: bearer, params: Params, body: AdvisoryBody.partial(), response: { 200: StaffAdvisory, ...errorResponses(400, 401, 403, 404, 409) } },
+    preValidation: lowercaseBodyFields('level'),
+    schema: { tags, operationId: 'updateAdvisory', summary: 'Edit a draft advisory (Publish)', security: bearer, params: Params, body: AdvisoryBody.partial().extend({ expected_version: ExpectedVersion }), response: { 200: StaffAdvisory, ...errorResponses(400, 401, 403, 404, 409) } },
   }, async (req) => updateAdvisory(req, req.params.id, req.body));
   app.post('/staff/advisories/:id/publish', {
-    schema: { tags, operationId: 'publishAdvisory', summary: 'Publish: shows it and notifies residents in the audience (Publish)', security: bearer, params: Params, response: { 200: StaffAdvisory, ...errorResponses(400, 401, 403, 404, 409) } },
-  }, async (req) => publishAdvisory(req, req.params.id));
+    schema: { tags, operationId: 'publishAdvisory', summary: 'Publish: shows it and notifies residents in the audience (Publish)', security: bearer, params: Params, querystring: ExpectedVersionQuery, response: { 200: StaffAdvisory, ...errorResponses(400, 401, 403, 404, 409) } },
+  }, async (req) => publishAdvisory(req, req.params.id, req.query.expected_version));
   app.post('/staff/advisories/:id/archive', {
-    schema: { tags, operationId: 'archiveAdvisory', summary: 'Take an advisory down (Publish)', security: bearer, params: Params, response: { 200: StaffAdvisory, ...errorResponses(401, 403, 404, 409) } },
-  }, async (req) => archiveAdvisory(req, req.params.id));
+    schema: { tags, operationId: 'archiveAdvisory', summary: 'Take an advisory down (Publish)', security: bearer, params: Params, querystring: ExpectedVersionQuery, response: { 200: StaffAdvisory, ...errorResponses(401, 403, 404, 409) } },
+  }, async (req) => archiveAdvisory(req, req.params.id, req.query.expected_version));
 };

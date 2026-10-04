@@ -1,3 +1,4 @@
+import { RELEASE_ID_TYPE_KEYS } from '../requests/id-check.ts';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { errorResponses } from '../../lib/errors.ts';
@@ -74,7 +75,8 @@ export const tulongRoutes: FastifyPluginAsyncZod = async (app) => {
       description: 'Needs Release on the program. Cash needs `amount_centavos`; Goods/Service take a `description`. Same release checks as the transition to Released.',
       security: bearer,
       body: z.object({
-        request_id: z.string().min(1), released_to: z.string().trim().min(3).max(200), claim_code: z.string().max(20).optional(), id_checked: z.boolean().optional(), remarks: z.string().max(500).optional(),
+        request_id: z.string().min(1), released_to: z.string().trim().min(3).max(200), claim_code: z.string().max(20).optional(), id_checked: z.boolean().optional().meta({ deprecated: true, description: 'Deprecated (v1.1.3): send id_type + last4 instead' }), remarks: z.string().max(500).optional(),
+        id_type: z.enum(RELEASE_ID_TYPE_KEYS).optional().meta({ description: 'v1.1.3: the ID the claimant showed (no claim code)' }), last4: z.string().max(40).optional().meta({ description: 'v1.1.3: the last 4 digits only; a full number is 400 FULL_ID_NOT_ALLOWED' }),
         form: z.enum(['Cash', 'Goods', 'Service']).optional(), amount_centavos: z.number().int().positive().max(100_000_000).optional(), description: z.string().trim().max(500).optional(),
       }),
       response: { 201: z.object({ payout: Payout, request: z.record(z.string(), z.unknown()) }), ...errorResponses(400, 401, 403, 404, 409, 422) },

@@ -38,6 +38,8 @@ export const PURPOSES: Record<FilePurpose, PurposeRule> = {
   post_media: { mimes: [...IMAGES, MIME.mp4], maxBytes: 50 * MB, uploaders: ['staff'], staffTabs: ['balita'], public: true },
   banner: { mimes: IMAGES, maxBytes: 10 * MB, uploaders: ['staff'], staffTabs: ['app-content'], public: true },
   poster: { mimes: IMAGES, maxBytes: 10 * MB, uploaders: ['staff'], staffTabs: ['app-content'], public: true },
+  /** v1.1.3: welcome screen pictures (they used the banner purpose, which is still accepted). */
+  welcome_screen: { mimes: IMAGES, maxBytes: 10 * MB, uploaders: ['staff'], staffTabs: ['app-content'], public: true },
   portrait: { mimes: IMAGES, maxBytes: 10 * MB, uploaders: ['staff'], staffTabs: ['directory'], public: true },
   service_source: { mimes: [MIME.pdf, MIME.docx], maxBytes: 10 * MB, uploaders: ['staff'], staffTabs: ['dokyu', 'tulong'], public: false },
   output_document: { mimes: [MIME.pdf], maxBytes: 10 * MB, uploaders: ['staff'], staffTabs: ['dokyu', 'tulong'], public: false },

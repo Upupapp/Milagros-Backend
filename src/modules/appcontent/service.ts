@@ -7,15 +7,16 @@ import { AppError } from '../../lib/errors.ts';
 import type { DataStore, NewRow, RepositoryFactory } from '../../ports/repository.ts';
 import { assertCan, assertSub, requireStaff } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
-import { markNoChange } from '../audit/no-change.ts';
-import { attachFile } from '../files/service.ts';
+import { assertVersion, markNoChange } from '../audit/no-change.ts';
+import { attachFile, signedFileUrl } from '../files/service.ts';
+import { optionalPageAfterId } from '../../lib/pagination.ts';
 
 const TAB = 'app-content';
 interface KindSpec { sub: string; label: string; purpose: FilePurpose; fixed: boolean; keyOf: (data: Record<string, unknown>, existing: number) => string }
 const KINDS: Record<AppContentKind, KindSpec> = {
   banner: { sub: 'Home banners', label: 'Home banner', purpose: 'banner', fixed: false, keyOf: (_d, n) => String(n + 1) },
   poster: { sub: 'Tab pop-up posters', label: 'Tab poster', purpose: 'poster', fixed: false, keyOf: (d) => String(d['tab']) },
-  welcome: { sub: 'Welcome screens', label: 'Welcome screen', purpose: 'banner', fixed: true, keyOf: (d) => String(d['n']) },
+  welcome: { sub: 'Welcome screens', label: 'Welcome screen', purpose: 'welcome_screen', fixed: true, keyOf: (d) => String(d['n']) },
   text: { sub: 'App text & labels', label: 'App text', purpose: 'banner', fixed: false, keyOf: (d) => `${String(d['where'])}:${String(d['lang'])}` },
 };
 /** Tabs that may carry a pop-up poster. Emergency/Sakuna never has one, so nothing covers the 911 line. */
@@ -50,10 +51,26 @@ export async function bundle(store: DataStore) {
 }
 
 // ---------------------------------------------------------------- staff
-const staffDto = (r: AppContentRow) => ({
+const photoOf = (data: Record<string, unknown> | null) => (data && typeof data['photo_file_id'] === 'string' ? (data['photo_file_id'] as string) : null);
+/**
+ * v1.1.3 picture links for the portal: the live picture of a live item is its token-free public path (what the app
+ * shows); a hidden item's live picture and any draft picture get a short-lived signed URL (FILES_URL_TTL_S), because
+ * they are not public until published.
+ */
+function photos(req: FastifyRequest, r: AppContentRow) {
+  const live = photoOf(r.live);
+  const draft = photoOf(r.draft);
+  const signed = (id: string) => { const u = signedFileUrl(req, id); return { url: u.url, expires_at: u.expires_at }; };
+  return {
+    live: live ? { file_id: live, ...(r.status === 'Live' ? { url: publicFilePath(live), expires_at: null } : signed(live)) } : null,
+    draft: draft ? { file_id: draft, ...signed(draft) } : null,
+  };
+}
+const rowDto = (r: AppContentRow) => ({
   id: r.id, kind: r.kind, key: r.key, live: r.live, draft: r.draft, status: r.status, sort: r.sort, has_unpublished: r.draft !== null,
   edited_by: r.edited_by, edited_at: r.edited_at, published_by: r.published_by, published_at: r.published_at, version: r.version,
 });
+const staffDto = (req: FastifyRequest, r: AppContentRow) => ({ ...rowDto(r), photo: r.kind === 'text' ? null : photos(req, r) });
 async function staffFor(req: FastifyRequest, kind: AppContentKind, action: 'View' | 'Edit' | 'Publish') {
   const ctx = await requireStaff(req);
   assertSub(ctx.person, TAB, KINDS[kind].sub);
@@ -67,15 +84,23 @@ async function rowOf(tx: RepositoryFactory, kind: AppContentKind, id: string) {
   return r;
 }
 
-export async function listContent(req: FastifyRequest, kind: AppContentKind) {
+export async function listContent(req: FastifyRequest, kind: AppContentKind, q: { limit?: number | undefined; cursor?: string | undefined } = {}) {
   await staffFor(req, kind, 'View');
   const rows = await req.server.deps.store.repo(C.appContent).all({ kind });
-  return { items: rows.sort((a, b) => a.sort - b.sort || a.key.localeCompare(b.key)).map(staffDto) };
+  const page = optionalPageAfterId(rows.sort((a, b) => a.sort - b.sort || a.key.localeCompare(b.key)), q.cursor, q.limit);
+  return { items: page.items.map((r) => staffDto(req, r)), next_cursor: page.next_cursor };
+}
+
+/** v1.1.3: one item by id or key (same access as the list). */
+export async function getContent(req: FastifyRequest, kind: AppContentKind, id: string) {
+  await staffFor(req, kind, 'View');
+  return staffDto(req, await rowOf(req.server.deps.store, kind, id));
 }
 
 async function attachPhoto(tx: RepositoryFactory, kind: AppContentKind, rowId: string, data: Record<string, unknown>) {
   const f = data['photo_file_id'];
-  if (typeof f === 'string') await attachFile(tx, f, { entity: 'app_content', entity_id: rowId }, { purposes: [KINDS[kind].purpose, 'banner', 'poster'], field: 'photo_file_id' });
+  const purposes = [...new Set<FilePurpose>([KINDS[kind].purpose, 'banner', 'poster'])];
+  if (typeof f === 'string') await attachFile(tx, f, { entity: 'app_content', entity_id: rowId }, { purposes, field: 'photo_file_id' });
 }
 
 /** New item: saved as a draft only (Edit); residents see nothing until Publish. */
@@ -93,46 +118,50 @@ export async function createContent(req: FastifyRequest, kind: AppContentKind, d
     });
     await attachPhoto(tx, kind, row.id, data);
     await appendAudit(tx, req, { action: `app_content.${kind}.create`, entity: 'app_content', entity_id: row.id, before: null, after: { key, draft: data } });
-    return staffDto(row);
+    return staffDto(req, row);
   });
 }
 
 /** Edit: changes go to the draft (merged over the current draft or live copy). */
-export async function editContent(req: FastifyRequest, kind: AppContentKind, id: string, patch: Record<string, unknown>) {
+export async function editContent(req: FastifyRequest, kind: AppContentKind, id: string, body: Record<string, unknown>) {
   const ctx = await staffFor(req, kind, 'Edit');
   const { store, clock } = req.server.deps;
+  const { expected_version: expected, ...patch } = body;
   return store.run(async (tx) => {
     const r = await rowOf(tx, kind, id);
+    assertVersion('app_content', r, expected as number | undefined);
     const base = r.draft ?? r.live ?? {};
     const draft = { ...base, ...definedOnly(patch) };
     if (KINDS[kind].keyOf(draft, 0) !== r.key && kind !== 'banner') throw new AppError(400, 'VALIDATION_FAILED', 'The key fields (tab, screen number, where/language) cannot change; create a new item', { field: kind === 'poster' ? 'tab' : 'key' });
     // v1.1.2: nothing to change (the draft, or the live copy when there is no draft, already reads like this) → no-op.
-    if (isDeepStrictEqual(draft, base)) { markNoChange(req); return staffDto(r); }
+    if (isDeepStrictEqual(draft, base)) { markNoChange(req); return staffDto(req, r); }
     await attachPhoto(tx, kind, r.id, patch);
     const saved = await tx.repo(C.appContent).update(r.id, { draft, edited_by: ctx.actor.name, edited_at: clock.now().toISOString() }, r.version);
     await appendAudit(tx, req, { action: `app_content.${kind}.edit`, entity: 'app_content', entity_id: r.id, before: { draft: r.draft }, after: { draft } });
-    return staffDto(saved);
+    return staffDto(req, saved);
   });
 }
 
-export async function discardDraft(req: FastifyRequest, kind: AppContentKind, id: string) {
+export async function discardDraft(req: FastifyRequest, kind: AppContentKind, id: string, expectedVersion?: number) {
   await staffFor(req, kind, 'Edit');
   return req.server.deps.store.run(async (tx) => {
     const r = await rowOf(tx, kind, id);
+    assertVersion('app_content', r, expectedVersion);
     if (!r.draft) throw new AppError(409, 'NO_DRAFT', 'There are no unpublished changes');
     if (!r.live) throw new AppError(409, 'NEVER_PUBLISHED', 'This item was never published; delete it instead');
     const saved = await tx.repo(C.appContent).update(r.id, { draft: null }, r.version);
     await appendAudit(tx, req, { action: `app_content.${kind}.discard`, entity: 'app_content', entity_id: r.id, before: { draft: r.draft }, after: { draft: null } });
-    return staffDto(saved);
+    return staffDto(req, saved);
   });
 }
 
 /** Publish: the draft becomes live (or, with no draft, a hidden item is shown again). */
-export async function publishContent(req: FastifyRequest, kind: AppContentKind, id: string) {
+export async function publishContent(req: FastifyRequest, kind: AppContentKind, id: string, expectedVersion?: number) {
   const ctx = await staffFor(req, kind, 'Publish');
   const { store, clock, events } = req.server.deps;
   return store.run(async (tx) => {
     const r = await rowOf(tx, kind, id);
+    assertVersion('app_content', r, expectedVersion);
     if (!r.draft && r.status === 'Live') throw new AppError(409, 'NOTHING_TO_PUBLISH', 'There are no unpublished changes');
     const live = r.draft ?? r.live;
     if (!live) throw new AppError(409, 'NOTHING_TO_PUBLISH', 'There is nothing to publish');
@@ -140,52 +169,37 @@ export async function publishContent(req: FastifyRequest, kind: AppContentKind, 
     const saved = await tx.repo(C.appContent).update(r.id, { live, draft: null, status: 'Live', published_by: ctx.actor.name, published_at: at }, r.version);
     await appendAudit(tx, req, { action: `app_content.${kind}.publish`, entity: 'app_content', entity_id: r.id, before: { live: r.live, status: r.status }, after: { live, status: 'Live' } });
     await events.emit(tx, { type: 'app_content.published', entity: 'app_content', entity_id: r.id, payload: { kind, key: r.key } }, { actor_user_id: ctx.user.id, request_id: req.id });
-    return staffDto(saved);
+    return staffDto(req, saved);
   });
 }
 
 /** Hide takes a live item off the app at once (Publish). Show it again with publish. */
-export async function hideContent(req: FastifyRequest, kind: AppContentKind, id: string) {
+export async function hideContent(req: FastifyRequest, kind: AppContentKind, id: string, expectedVersion?: number) {
   await staffFor(req, kind, 'Publish');
   return req.server.deps.store.run(async (tx) => {
     const r = await rowOf(tx, kind, id);
+    assertVersion('app_content', r, expectedVersion);
     if (KINDS[kind].fixed) throw new AppError(409, 'FIXED_SET', 'Welcome screens are always shown; edit them instead');
     if (r.status !== 'Live') throw new AppError(409, 'NOT_LIVE', 'Only a live item can be hidden');
     const saved = await tx.repo(C.appContent).update(r.id, { status: 'Hidden' }, r.version);
     await appendAudit(tx, req, { action: `app_content.${kind}.hide`, entity: 'app_content', entity_id: r.id, before: { status: r.status }, after: { status: 'Hidden' } });
-    return staffDto(saved);
+    return staffDto(req, saved);
   });
 }
 
-export async function deleteContent(req: FastifyRequest, kind: AppContentKind, id: string) {
+export async function deleteContent(req: FastifyRequest, kind: AppContentKind, id: string, expectedVersion?: number) {
   await staffFor(req, kind, 'Publish');
   return req.server.deps.store.run(async (tx) => {
     const r = await rowOf(tx, kind, id);
+    assertVersion('app_content', r, expectedVersion);
     if (KINDS[kind].fixed) throw new AppError(409, 'FIXED_SET', 'Welcome screens cannot be deleted');
     await tx.repo(C.appContent).delete(r.id);
-    await appendAudit(tx, req, { action: `app_content.${kind}.delete`, entity: 'app_content', entity_id: r.id, before: staffDto(r), after: null });
+    await appendAudit(tx, req, { action: `app_content.${kind}.delete`, entity: 'app_content', entity_id: r.id, before: rowDto(r), after: null });
     return { deleted: true as const };
   });
 }
 
-/** True when a public-purpose file is part of something residents can already see. */
-export async function isPubliclyVisible(tx: RepositoryFactory, file: { id: string; attached_to: { entity: string; entity_id: string } | null }): Promise<boolean> {
-  const a = file.attached_to;
-  if (!a) return false;
-  if (a.entity === 'app_content') {
-    const r = await tx.repo(C.appContent).get(a.entity_id);
-    return !!r && r.status === 'Live' && r.live?.['photo_file_id'] === file.id;
-  }
-  if (a.entity === 'post') return (await tx.repo(C.posts).get(a.entity_id))?.status === 'Published';
-  if (a.entity === 'event') return (await tx.repo(C.calendarEvents).get(a.entity_id))?.status === 'Published';
-  if (a.entity === 'directory_office') return (await tx.repo(C.directoryOffices).get(a.entity_id))?.head_photo_file_id === file.id;
-  if (a.entity === 'official') return (await tx.repo(C.officials).get(a.entity_id))?.photo_file_id === file.id;
-  if (a.entity === 'branding') {
-    const v = (await tx.repo(C.systemSettings).findOne({ key: 'branding' }))?.value as Record<string, unknown> | undefined;
-    return !!v && v['seal_approved'] === true && v['seal_file_id'] === file.id;
-  }
-  return false;
-}
+export { isPubliclyVisible } from '../files/visibility.ts';
 
 // ---------------------------------------------------------------- seed (portal App content pages + app milagros_promotion.dart)
 const seedRow = (kind: AppContentKind, key: string, sort: number, live: Record<string, unknown>): NewRow<AppContentRow> => ({

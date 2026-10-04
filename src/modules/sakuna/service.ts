@@ -7,7 +7,8 @@ import { requireCapability } from '../../plugins/auth.ts';
 import { can } from '../access/engine.ts';
 import { assertAudienceInScope, assertCan, assertInScope, assertSub, requireStaff, scopeList, type StaffContext } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
-import { saveChange } from '../audit/no-change.ts';
+import { assertVersion, saveChange } from '../audit/no-change.ts';
+import { optionalPageAfterId } from '../../lib/pagination.ts';
 import { attachFile } from '../files/service.ts';
 import { fullName } from '../identity/service.ts';
 import { resolveBarangayRef } from '../reference/barangay-ref.ts';
@@ -143,7 +144,7 @@ export async function transitionIncident(req: FastifyRequest, id: string, body: 
 }
 
 // ---------------------------------------------------------------- hotlines
-const hotlineDto = (h: HotlineRow) => ({ id: h.id, name: h.name, office: h.office, number: h.number, kind: h.kind, source: h.source, shown: h.shown, sort: h.sort, updated_at: h.updated_at });
+const hotlineDto = (h: HotlineRow) => ({ id: h.id, name: h.name, office: h.office, number: h.number, kind: h.kind, source: h.source, shown: h.shown, sort: h.sort, updated_at: h.updated_at, version: h.version });
 const publicHotline = (h: HotlineRow) => ({ id: h.id, name: h.name, office: h.office, number: h.number!, kind: h.kind, source: h.source });
 
 export async function publicHotlines(store: DataStore) {
@@ -164,10 +165,21 @@ async function staffFor(req: FastifyRequest, sub: string, action: string) {
   return ctx;
 }
 
-export async function staffHotlines(req: FastifyRequest) {
+type Page = { limit?: number | undefined; cursor?: string | undefined };
+
+export async function staffHotlines(req: FastifyRequest, q: Page = {}) {
   await staffFor(req, SUB.hotlines, 'View');
   const rows = (await req.server.deps.store.repo(C.hotlines).all()).sort((a, b) => a.sort - b.sort);
-  return { items: rows.map(hotlineDto) };
+  const page = optionalPageAfterId(rows, q.cursor, q.limit);
+  return { items: page.items.map(hotlineDto), next_cursor: page.next_cursor };
+}
+
+/** v1.1.3: one hotline (same access as the list). */
+export async function staffHotline(req: FastifyRequest, id: string) {
+  await staffFor(req, SUB.hotlines, 'View');
+  const h = await req.server.deps.store.repo(C.hotlines).get(id);
+  if (!h) throw new AppError(404, 'NOT_FOUND', `No hotline "${id}"`);
+  return hotlineDto(h);
 }
 
 export async function createHotline(req: FastifyRequest, input: Required<Pick<HotlineInput, 'name' | 'office' | 'source'>> & HotlineInput) {
@@ -181,12 +193,14 @@ export async function createHotline(req: FastifyRequest, input: Required<Pick<Ho
   });
 }
 
-export async function updateHotline(req: FastifyRequest, id: string, input: HotlineInput) {
+export async function updateHotline(req: FastifyRequest, id: string, input: HotlineInput & { expected_version?: number | undefined }) {
   await staffFor(req, SUB.hotlines, 'Publish');
   return req.server.deps.store.run(async (tx) => {
     const h = await tx.repo(C.hotlines).get(id);
     if (!h) throw new AppError(404, 'NOT_FOUND', `No hotline "${id}"`);
-    const patch = definedOnly(input) as Partial<HotlineRow>;
+    const { expected_version, ...fields } = input;
+    assertVersion('hotline', h, expected_version);
+    const patch = definedOnly(fields) as Partial<HotlineRow>;
     checkHotline({ ...h, ...patch });
     const { saved } = await saveChange(tx, req, tx.repo(C.hotlines), h, patch, {
       audit: (saved) => ({ action: 'hotline.update', entity: 'hotline', entity_id: h.id, before: hotlineDto(h), after: hotlineDto(saved) }),
@@ -195,11 +209,12 @@ export async function updateHotline(req: FastifyRequest, id: string, input: Hotl
   });
 }
 
-export async function deleteHotline(req: FastifyRequest, id: string) {
+export async function deleteHotline(req: FastifyRequest, id: string, expectedVersion?: number) {
   await staffFor(req, SUB.hotlines, 'Publish');
   return req.server.deps.store.run(async (tx) => {
     const h = await tx.repo(C.hotlines).get(id);
     if (!h) throw new AppError(404, 'NOT_FOUND', `No hotline "${id}"`);
+    assertVersion('hotline', h, expectedVersion);
     if (h.kind === 'emergency' && h.number === '911') throw new AppError(409, 'PROTECTED', 'The national 911 line cannot be removed');
     await tx.repo(C.hotlines).delete(h.id);
     await appendAudit(tx, req, { action: 'hotline.delete', entity: 'hotline', entity_id: h.id, before: hotlineDto(h), after: null });
@@ -211,7 +226,7 @@ export async function deleteHotline(req: FastifyRequest, id: string) {
 const centreDto = (e: EvacuationCentreRow) => ({
   id: e.id, name: e.name, barangay: e.barangay, total_capacity: e.total_capacity, current_occupancy: e.current_occupancy,
   available: Math.max(0, e.total_capacity - e.current_occupancy), services: e.services, amenities: e.amenities, contact_number: e.contact_number,
-  status: e.status, lat: e.lat, lng: e.lng, is_sample: e.is_sample, updated_at: e.updated_at,
+  status: e.status, lat: e.lat, lng: e.lng, is_sample: e.is_sample, updated_at: e.updated_at, version: e.version,
 });
 
 export async function publicCentres(store: DataStore, q: { barangay?: string | undefined }) {
@@ -220,10 +235,20 @@ export async function publicCentres(store: DataStore, q: { barangay?: string | u
   return { items: rows.sort((a, b) => a.name.localeCompare(b.name)).map(centreDto) };
 }
 
-export async function staffCentres(req: FastifyRequest) {
+export async function staffCentres(req: FastifyRequest, q: Page = {}) {
   const ctx = await staffFor(req, SUB.centres, 'View');
-  const rows = scopeList(ctx.person, TAB, await req.server.deps.store.repo(C.evacuationCentres).all(), (r) => r.barangay);
-  return { items: rows.sort((a, b) => a.name.localeCompare(b.name)).map(centreDto) };
+  const rows = scopeList(ctx.person, TAB, await req.server.deps.store.repo(C.evacuationCentres).all(), (r) => r.barangay).sort((a, b) => a.name.localeCompare(b.name));
+  const page = optionalPageAfterId(rows, q.cursor, q.limit);
+  return { items: page.items.map(centreDto), next_cursor: page.next_cursor };
+}
+
+/** v1.1.3: one centre (the centre's barangay must be in scope). */
+export async function staffCentre(req: FastifyRequest, id: string) {
+  const ctx = await staffFor(req, SUB.centres, 'View');
+  const e = await req.server.deps.store.repo(C.evacuationCentres).get(id);
+  if (!e) throw new AppError(404, 'NOT_FOUND', `No evacuation centre "${id}"`);
+  assertInScope(ctx.person, TAB, e.barangay);
+  return centreDto(e);
 }
 
 interface CentreInput {
@@ -255,7 +280,8 @@ export async function createCentre(req: FastifyRequest, input: CentreInput & { n
  * Edits a centre. Occupancy and status alone are field updates during an emergency (Respond); anything else is a
  * listing change (Publish). Editing a sample row makes it LGU data (`is_sample` false).
  */
-export async function updateCentre(req: FastifyRequest, id: string, input: CentreInput) {
+export async function updateCentre(req: FastifyRequest, id: string, body: CentreInput & { expected_version?: number | undefined }) {
+  const { expected_version, ...input } = body;
   const ctx = await requireStaff(req);
   assertSub(ctx.person, TAB, SUB.centres);
   const fieldOnly = Object.entries(input).every(([k, v]) => v === undefined || k === 'current_occupancy' || k === 'status');
@@ -265,6 +291,7 @@ export async function updateCentre(req: FastifyRequest, id: string, input: Centr
     const e = await tx.repo(C.evacuationCentres).get(id);
     if (!e) throw new AppError(404, 'NOT_FOUND', `No evacuation centre "${id}"`);
     assertInScope(ctx.person, TAB, e.barangay);
+    assertVersion('evacuation_centre', e, expected_version);
     const patch = definedOnly(input) as Partial<EvacuationCentreRow>;
     if (input.barangay) { const b = await resolveBarangayRef(tx, { barangay: input.barangay }); assertInScope(ctx.person, TAB, b.name); patch.barangay = b.name; }
     if (patch.name && patch.name !== e.name && (await tx.repo(C.evacuationCentres).findOne({ name: patch.name }))) throw new AppError(409, 'DUPLICATE', `An evacuation centre named "${patch.name}" exists`);
@@ -277,12 +304,13 @@ export async function updateCentre(req: FastifyRequest, id: string, input: Centr
   });
 }
 
-export async function deleteCentre(req: FastifyRequest, id: string) {
+export async function deleteCentre(req: FastifyRequest, id: string, expectedVersion?: number) {
   const ctx = await staffFor(req, SUB.centres, 'Publish');
   return req.server.deps.store.run(async (tx) => {
     const e = await tx.repo(C.evacuationCentres).get(id);
     if (!e) throw new AppError(404, 'NOT_FOUND', `No evacuation centre "${id}"`);
     assertInScope(ctx.person, TAB, e.barangay);
+    assertVersion('evacuation_centre', e, expectedVersion);
     if (e.current_occupancy > 0) throw new AppError(409, 'CENTRE_OCCUPIED', 'Set occupancy to 0 before removing a centre');
     await tx.repo(C.evacuationCentres).delete(e.id);
     await appendAudit(tx, req, { action: 'evacuation_centre.delete', entity: 'evacuation_centre', entity_id: e.id, before: centreDto(e), after: null });
@@ -316,11 +344,23 @@ async function audienceFor(tx: RepositoryFactory, ctx: StaffContext, names: stri
   return uniq;
 }
 
-export async function staffAdvisories(req: FastifyRequest, q: { status?: AdvisoryRow['status'] | undefined }) {
+const advisoryVisible = (ctx: StaffContext, a: AdvisoryRow) => a.audience_barangays.length === 0 || a.audience_barangays.some((b) => scopeList(ctx.person, TAB, [b], (x) => x).length > 0);
+
+export async function staffAdvisories(req: FastifyRequest, q: { status?: AdvisoryRow['status'] | undefined } & Page) {
   const ctx = await staffFor(req, SUB.advisories, 'View');
-  let rows = (await req.server.deps.store.repo(C.advisories).all()).filter((a) => a.audience_barangays.length === 0 || a.audience_barangays.some((b) => scopeList(ctx.person, TAB, [b], (x) => x).length > 0));
+  let rows = (await req.server.deps.store.repo(C.advisories).all()).filter((a) => advisoryVisible(ctx, a));
   if (q.status) rows = rows.filter((a) => a.status === q.status);
-  return { items: rows.sort((a, b) => b.created_at.localeCompare(a.created_at)).map(staffAdvisoryDto) };
+  const page = optionalPageAfterId(rows.sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id)), q.cursor, q.limit);
+  return { items: page.items.map(staffAdvisoryDto), next_cursor: page.next_cursor };
+}
+
+/** v1.1.3: one advisory, visible on the same terms as the list (addressed to all, or to one of my barangays). */
+export async function staffAdvisory(req: FastifyRequest, id: string) {
+  const ctx = await staffFor(req, SUB.advisories, 'View');
+  const a = await req.server.deps.store.repo(C.advisories).get(id);
+  if (!a) throw new AppError(404, 'NOT_FOUND', `No advisory "${id}"`);
+  if (!advisoryVisible(ctx, a)) throw new AppError(403, 'OUT_OF_SCOPE', 'This advisory is addressed to barangays outside your scope');
+  return staffAdvisoryDto(a);
 }
 
 interface AdvisoryInput { title?: string | undefined; body?: string | undefined; level?: AdvisoryRow['level'] | undefined; audience_barangays?: string[] | undefined; expires_at?: string | null | undefined }
@@ -344,10 +384,11 @@ async function advisoryForStaff(tx: RepositoryFactory, ctx: StaffContext, id: st
   return a;
 }
 
-export async function updateAdvisory(req: FastifyRequest, id: string, input: AdvisoryInput) {
+export async function updateAdvisory(req: FastifyRequest, id: string, input: AdvisoryInput & { expected_version?: number | undefined }) {
   const ctx = await staffFor(req, SUB.advisories, 'Publish');
   return req.server.deps.store.run(async (tx) => {
     const a = await advisoryForStaff(tx, ctx, id);
+    assertVersion('advisory', a, input.expected_version);
     if (a.status !== 'Draft') throw new AppError(409, 'NOT_DRAFT', 'Only a draft can be edited; archive it and write a new one');
     const patch: Partial<AdvisoryRow> = {};
     if (input.title !== undefined) patch.title = input.title.trim();
@@ -362,11 +403,12 @@ export async function updateAdvisory(req: FastifyRequest, id: string, input: Adv
   });
 }
 
-export async function publishAdvisory(req: FastifyRequest, id: string) {
+export async function publishAdvisory(req: FastifyRequest, id: string, expectedVersion?: number) {
   const ctx = await staffFor(req, SUB.advisories, 'Publish');
   const { store, clock, events } = req.server.deps;
   return store.run(async (tx) => {
     const a = await advisoryForStaff(tx, ctx, id);
+    assertVersion('advisory', a, expectedVersion);
     if (a.status !== 'Draft') throw new AppError(409, 'NOT_DRAFT', `This advisory is already ${a.status}`);
     const at = clock.now().toISOString();
     if (a.expires_at && a.expires_at <= at) throw new AppError(400, 'VALIDATION_FAILED', 'expires_at is in the past', { field: 'expires_at' });
@@ -377,10 +419,11 @@ export async function publishAdvisory(req: FastifyRequest, id: string) {
   });
 }
 
-export async function archiveAdvisory(req: FastifyRequest, id: string) {
+export async function archiveAdvisory(req: FastifyRequest, id: string, expectedVersion?: number) {
   const ctx = await staffFor(req, SUB.advisories, 'Publish');
   return req.server.deps.store.run(async (tx) => {
     const a = await advisoryForStaff(tx, ctx, id);
+    assertVersion('advisory', a, expectedVersion);
     if (a.status === 'Archived') throw new AppError(409, 'ALREADY_ARCHIVED', 'This advisory is already archived');
     const saved = await tx.repo(C.advisories).update(a.id, { status: 'Archived' }, a.version);
     await appendAudit(tx, req, { action: 'advisory.archive', entity: 'advisory', entity_id: a.id, before: { status: a.status }, after: { status: 'Archived' } });

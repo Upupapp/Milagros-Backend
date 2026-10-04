@@ -1,3 +1,4 @@
+import { RELEASE_ID_TYPE_KEYS } from './id-check.ts';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { errorResponses } from '../../lib/errors.ts';
@@ -42,6 +43,8 @@ const StaffRequestDetail = StaffQueueRow.extend({
   release: z.object({
     expires_at: z.string().nullable(), marked_at: z.string(), released_at: z.string().nullable(), released_by: z.string().nullable(), released_to: z.string().nullable(), pickup: z.string(),
     method: z.enum(['claim_code', 'id_checked']).nullable(),
+    id_check: z.object({ id_type: z.string(), last4: z.string(), label: z.string() }).nullable().optional()
+      .meta({ description: 'v1.1.3: the ID checked at release (type and last 4 digits only); null for a claim code or a legacy free-text check' }),
   }).nullable().meta({ description: 'The claim code is not shown to staff: the resident presents it at pickup' }),
   rejection: z.object({ reason: z.string().nullable(), guidance: z.string().nullable(), rejected_at: z.string().nullable() }).nullable(),
 }).meta({ id: 'StaffRequestDetail' });
@@ -87,13 +90,15 @@ export const staffRequestRoutes: FastifyPluginAsyncZod = async (app) => {
         'Under Review → Resubmitted (Process) or Under Review (flag another); Approved → Mark to Release (Process); Mark to Release → Released (Release); any of these → Rejected (Approve).',
         '409 ILLEGAL_TRANSITION for any other move; 403 MISSING_ACTION "Needs the X action on <item>"; 403 WRONG_LEVEL for barangay staff on a municipal service;',
         '409 STEP_BLOCKED when the portal would block it (every requirement received before Approved; paid before Mark to Release). Rejected needs `reason` (≥10 chars) and takes `guidance`; Under Review needs `requirement` and `reason` (≥5).',
-        'Mark to Release issues the claim code (sent to the resident, never shown to staff). Released needs `released_to` and the `claim_code` (422 CLAIM_CODE_MISMATCH), or `id_checked: true` with remarks.',
+        'Mark to Release issues the claim code (sent to the resident, never shown to staff). Released needs `released_to` and pickup verification: the `claim_code` (422 CLAIM_CODE_MISMATCH / CLAIM_CODE_EXPIRED), or an ID check with `id_type` and `last4` (v1.1.3; exactly the last 4 digits). A full ID number anywhere (last4, remarks, released_to) is 400 FULL_ID_NOT_ALLOWED. Deprecated: `id_checked: true` with remarks (≥10 chars, no ID number) is still accepted.',
         'Appeals: a rejection within 30 days can be recorded (to Under Review, `grounds`); an open appeal is granted (to Under Verification) or denied (to Rejected, final) with `reason`, by someone other than the person who rejected it.',
       ].join(' '),
       security: bearer, params: IdParams,
       body: z.object({
         to: z.string().min(1), remarks: z.string().max(1000).optional(), reason: z.string().max(1000).optional(), guidance: z.string().max(1000).optional(),
-        requirement: z.string().optional(), released_to: z.string().max(200).optional(), claim_code: z.string().max(40).optional(), id_checked: z.boolean().optional(),
+        requirement: z.string().optional(), released_to: z.string().max(200).optional(), claim_code: z.string().max(40).optional(), id_checked: z.boolean().optional().meta({ deprecated: true, description: 'Deprecated (v1.1.3): send id_type + last4 instead' }),
+        id_type: z.enum(RELEASE_ID_TYPE_KEYS).optional().meta({ description: 'v1.1.3: the ID the claimant showed (no claim code)' }),
+        last4: z.string().max(40).optional().meta({ description: 'v1.1.3: the last 4 digits of that ID only; a full number is 400 FULL_ID_NOT_ALLOWED' }),
         grounds: z.string().max(2000).optional(), version: z.number().int().optional(),
       }),
       response: { 200: StaffRequestDetail, ...errorResponses(400, 401, 403, 404, 409) },

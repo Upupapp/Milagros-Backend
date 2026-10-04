@@ -1,6 +1,7 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { errorResponses } from '../../lib/errors.ts';
+import { ExpectedVersion, ExpectedVersionQuery, NextCursor, PageQuery } from '../../lib/http-schemas.ts';
 import { staffGuard } from '../access/service.ts';
 import { addWalletId, myWallet, mySignature, putSignature, removeSignature, removeWalletId, updateWalletId, walletTypeList, walletTypeStats } from './wallet.ts';
 import { issueManually, getId, getTemplate, listIds, listScans, myResidentId, putTemplate, reissueId, setSuspended, verifyScan } from './service.ts';
@@ -44,8 +45,8 @@ export const residentIdRoutes: FastifyPluginAsyncZod = async (app) => {
     preHandler: staffGuard({ tab: 'digital-id', sub: 'Resident IDs' }),
     schema: {
       tags: ['digital-id'], operationId: 'listResidentIds', summary: 'Resident IDs in my barangays', security: bearer,
-      querystring: z.object({ status: Status.optional(), barangay: z.string().optional(), q: z.string().max(100).optional() }),
-      response: { 200: z.object({ items: z.array(StaffId), counts: z.object({ Active: z.number().int(), Suspended: z.number().int(), Expired: z.number().int() }) }), ...errorResponses(401, 403) },
+      querystring: z.object({ status: Status.optional(), barangay: z.string().optional(), q: z.string().max(100).optional(), ...PageQuery }),
+      response: { 200: z.object({ items: z.array(StaffId), counts: z.object({ Active: z.number().int(), Suspended: z.number().int(), Expired: z.number().int() }), next_cursor: NextCursor }), ...errorResponses(400, 401, 403) },
     },
   }, async (req) => listIds(req, req.query));
 
@@ -65,7 +66,7 @@ export const residentIdRoutes: FastifyPluginAsyncZod = async (app) => {
     schema: {
       tags: ['digital-id'], operationId: 'reissueResidentId', summary: 'Issue the Resident ID again for 1, 3 or 5 years (Issue)',
       description: 'The old QR stops working at once ("Replaced"). A suspended ID is refused: reinstate it first.',
-      security: bearer, params: Params, body: z.object({ years: z.union([z.literal(1), z.literal(3), z.literal(5)]), reason: z.string().min(1).max(200) }),
+      security: bearer, params: Params, body: z.object({ years: z.union([z.literal(1), z.literal(3), z.literal(5)]), reason: z.string().min(1).max(200), expected_version: ExpectedVersion }),
       response: { 200: StaffId, ...errorResponses(400, 401, 403, 404, 409) },
     },
   }, async (req) => reissueId(req, req.params.id, req.body));
@@ -73,13 +74,13 @@ export const residentIdRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post('/staff/resident-ids/:id/suspend', {
     schema: {
       tags: ['digital-id'], operationId: 'suspendResidentId', summary: 'Suspend a Resident ID (Suspend)', security: bearer, params: Params,
-      body: z.object({ reason: z.string().max(500) }), response: { 200: StaffId, ...errorResponses(400, 401, 403, 404, 409) },
+      body: z.object({ reason: z.string().max(500), expected_version: ExpectedVersion }), response: { 200: StaffId, ...errorResponses(400, 401, 403, 404, 409) },
     },
-  }, async (req) => setSuspended(req, req.params.id, true, req.body.reason));
+  }, async (req) => setSuspended(req, req.params.id, true, req.body.reason, req.body.expected_version));
 
   app.post('/staff/resident-ids/:id/reinstate', {
-    schema: { tags: ['digital-id'], operationId: 'reinstateResidentId', summary: 'Reinstate a suspended Resident ID (Suspend)', security: bearer, params: Params, response: { 200: StaffId, ...errorResponses(401, 403, 404, 409) } },
-  }, async (req) => setSuspended(req, req.params.id, false));
+    schema: { tags: ['digital-id'], operationId: 'reinstateResidentId', summary: 'Reinstate a suspended Resident ID (Suspend)', security: bearer, params: Params, querystring: ExpectedVersionQuery, response: { 200: StaffId, ...errorResponses(401, 403, 404, 409) } },
+  }, async (req) => setSuspended(req, req.params.id, false, undefined, req.query.expected_version));
 
   app.post('/staff/id-scans/verify', {
     schema: {

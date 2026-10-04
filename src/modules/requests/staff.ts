@@ -1,3 +1,4 @@
+import { idCheckLabel, type IdCheck, type ReleaseIdType } from './id-check.ts';
 import { pageAfterId } from '../../lib/pagination.ts';
 import { randomUUID } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
@@ -152,7 +153,7 @@ export async function staffDetailDto(tx: RepositoryFactory, ctx: StaffContext, r
     missing_actions: [...new Set(steps.filter((s) => !s.allowed).map((s) => s.action))],
     wrong_level: wrongLevel(ctx.person, r),
     appeal: r.appeal,
-    release: r.release ? { expires_at: r.release.expires_at, marked_at: r.release.marked_at, released_at: r.release.released_at, released_by: r.release.released_by, released_to: r.release.released_to, pickup: r.release.pickup, method: r.release.method } : null,
+    release: r.release ? { expires_at: r.release.expires_at, marked_at: r.release.marked_at, released_at: r.release.released_at, released_by: r.release.released_by, released_to: r.release.released_to, pickup: r.release.pickup, method: r.release.method, id_check: r.release.id_check ? { ...r.release.id_check, label: idCheckLabel(r.release.id_check as IdCheck) } : null } : null,
     rejection: r.status === 'Rejected' ? { reason: r.admin_remarks, guidance: r.rejection_guidance, rejected_at: r.rejected_at } : null,
   };
 }
@@ -164,7 +165,7 @@ export async function staffRequestDetail(req: FastifyRequest, id: string) {
   return staffDetailDto(store, ctx, r, clock.now());
 }
 
-export interface TransitionInput { to: string; payout?: { form?: 'Cash' | 'Goods' | 'Service' | undefined; amount_centavos?: number | null | undefined; description?: string | undefined } | undefined; remarks?: string | undefined; reason?: string | undefined; guidance?: string | undefined; requirement?: string | undefined; released_to?: string | undefined; claim_code?: string | undefined; id_checked?: boolean | undefined; grounds?: string | undefined; version?: number | undefined }
+export interface TransitionInput { to: string; payout?: { form?: 'Cash' | 'Goods' | 'Service' | undefined; amount_centavos?: number | null | undefined; description?: string | undefined } | undefined; remarks?: string | undefined; reason?: string | undefined; guidance?: string | undefined; requirement?: string | undefined; released_to?: string | undefined; claim_code?: string | undefined; id_checked?: boolean | undefined; id_type?: ReleaseIdType | undefined; last4?: string | undefined; grounds?: string | undefined; version?: number | undefined }
 
 /** Extra handling for a target status, owned by later modules (release, Sprint 15). Returns the patch and remarks. */
 type TransitionHook = (tx: RepositoryFactory, r: RequestRow, body: TransitionInput, at: string, ctx: StaffContext, req: FastifyRequest) => Promise<{ patch: Partial<RequestRow>; remarks?: string } | null>;

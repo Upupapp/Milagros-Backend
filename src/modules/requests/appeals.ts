@@ -1,3 +1,4 @@
+import { assertNoFullId, idCheckLabel, parseIdCheck, type IdCheck } from './id-check.ts';
 import { randomInt } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
 import { optionalPageAfterId } from '../../lib/pagination.ts';
@@ -113,20 +114,31 @@ addTransitionHook(async (tx, r, body, at, ctx, req) => {
     if (to.length < 3) throw new AppError(400, 'RELEASED_TO_REQUIRED', 'Name the person who received it (at least 3 characters)', { field: 'released_to' });
     const release = r.release;
     if (!release) throw new AppError(409, 'NOT_MARKED', 'Mark it for release first');
+    // Pickup verification (S15): the claim code, or an ID check. v1.1.3: the ID check is structured (id_type + last4) and
+    // no full ID number is stored anywhere (released_to, remarks, last4 → 400 FULL_ID_NOT_ALLOWED).
+    assertNoFullId('released_to', to);
+    const remarks = (body.remarks ?? '').trim();
     let method: 'claim_code' | 'id_checked';
+    let idCheck: IdCheck | null = null;
     if (body.claim_code) {
       if (normCode(body.claim_code) !== normCode(release.claim_code)) throw new AppError(422, 'CLAIM_CODE_MISMATCH', 'That claim code does not match this request');
       if (release.expires_at && at > release.expires_at) throw new AppError(422, 'CLAIM_CODE_EXPIRED', 'That claim code has expired: reissue it, or release with an ID check', { expired_at: release.expires_at });
       method = 'claim_code';
-    } else if (body.id_checked && (body.remarks ?? '').trim().length >= MIN_TEXT) {
-      // No code: the officer checked a valid ID and says so (audited).
+    } else if (body.id_type !== undefined || body.last4 !== undefined) {
+      idCheck = parseIdCheck(body.id_type, body.last4);
+      assertNoFullId('remarks', remarks);
+      method = 'id_checked';
+    } else if (body.id_checked && remarks.length >= MIN_TEXT) {
+      // Deprecated (v1.1.3): the free-text check is still accepted for older portals, without any full ID number.
+      assertNoFullId('remarks', remarks);
       method = 'id_checked';
     } else {
-      throw new AppError(400, 'CLAIM_CODE_REQUIRED', `Enter the resident's claim code, or confirm you checked a valid ID (id_checked) and say which in remarks (at least ${MIN_TEXT} characters)`, { field: 'claim_code' });
+      throw new AppError(400, 'CLAIM_CODE_REQUIRED', "Enter the resident's claim code, or record the ID you checked: id_type and the last 4 digits (last4)", { field: 'claim_code' });
     }
+    const how = idCheck ? `no claim code; ${idCheckLabel(idCheck)}${remarks ? `; ${remarks}` : ''}` : `no claim code; ${remarks}`;
     return {
-      patch: { release: { ...release, released_at: at, released_by: actor, released_to: to, method }, closed_at: at },
-      remarks: `Released to ${to}${method === 'id_checked' ? ` (no claim code; ${(body.remarks ?? '').trim()})` : ''}.`,
+      patch: { release: { ...release, released_at: at, released_by: actor, released_to: to, method, id_check: idCheck }, closed_at: at },
+      remarks: `Released to ${to}${method === 'id_checked' ? ` (${how})` : ''}.`,
     };
   }
   return null;

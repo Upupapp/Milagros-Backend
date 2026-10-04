@@ -9,7 +9,8 @@ import type { DataStore, NewRow, RepositoryFactory } from '../../ports/repositor
 import { requireCitizen } from '../../plugins/auth.ts';
 import { assertCan, assertSub, requireStaff } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
-import { saveChange } from '../audit/no-change.ts';
+import { assertVersion, saveChange } from '../audit/no-change.ts';
+import { optionalPageAfterId } from '../../lib/pagination.ts';
 import { manilaDate } from '../../lib/time.ts';
 import { attachFile } from '../files/service.ts';
 import { publicFilePath } from '../appcontent/service.ts';
@@ -232,14 +233,21 @@ const staffPostDto = (p: PostRow) => ({
   id: p.id, kind: p.kind, title: p.title, body: p.body, official: p.official, author: p.author, barangay: p.barangay, category: p.category_key, media: p.media, status: p.status,
   published_at: p.published_at, published_by: p.published_by, created_by: p.created_by, is_sample: p.is_sample, created_at: p.created_at, updated_at: p.updated_at, version: p.version,
 });
-export async function staffPosts(req: FastifyRequest, q: { status?: ContentStatus | undefined; q?: string | undefined }) {
+type Page = { limit?: number | undefined; cursor?: string | undefined };
+export async function staffPosts(req: FastifyRequest, q: { status?: ContentStatus | undefined; q?: string | undefined } & Page) {
   await staffFor(req, SUB.posts, 'View');
   let rows = await req.server.deps.store.repo(C.posts).all();
   const counts = { Draft: 0, Published: 0, Archived: 0 };
   for (const r of rows) counts[r.status]++;
   if (q.status) rows = rows.filter((r) => r.status === q.status);
   if (q.q) { const n = q.q.toLowerCase(); rows = rows.filter((r) => r.title.toLowerCase().includes(n) || r.body.toLowerCase().includes(n)); }
-  return { items: rows.sort((a, b) => b.updated_at.localeCompare(a.updated_at)).map(staffPostDto), counts };
+  const page = optionalPageAfterId(rows.sort((a, b) => b.updated_at.localeCompare(a.updated_at) || b.id.localeCompare(a.id)), q.cursor, q.limit);
+  return { items: page.items.map(staffPostDto), counts, next_cursor: page.next_cursor };
+}
+/** v1.1.3: one post, drafts and archive included (same access as the list). */
+export async function staffGetPost(req: FastifyRequest, id: string) {
+  await staffFor(req, SUB.posts, 'View');
+  return staffPostDto(await staffPost(req.server.deps.store, id));
 }
 interface PostInput {
   kind?: PostRow['kind'] | undefined; title?: string | undefined; body?: string | undefined; official?: string | undefined; author?: string | undefined;
@@ -273,10 +281,11 @@ async function staffPost(tx: RepositoryFactory, id: string) {
   return p;
 }
 /** Drafts need Write; changing a live post needs Publish (it changes what residents see at once). */
-export async function updatePost(req: FastifyRequest, id: string, input: PostInput) {
+export async function updatePost(req: FastifyRequest, id: string, input: PostInput & { expected_version?: number | undefined }) {
   const ctx = await staffFor(req, SUB.posts, 'Write');
   return req.server.deps.store.run(async (tx) => {
     const p = await staffPost(tx, id);
+    assertVersion('post', p, input.expected_version);
     if (p.status === 'Archived') throw new AppError(409, 'ARCHIVED', 'An archived post cannot be edited');
     if (p.status === 'Published') assertCan(ctx.person, TAB, SUB.posts, 'Publish');
     const patch: Partial<PostRow> = {};
@@ -291,11 +300,12 @@ export async function updatePost(req: FastifyRequest, id: string, input: PostInp
     return staffPostDto(saved);
   });
 }
-export async function setPostStatus(req: FastifyRequest, id: string, to: 'Published' | 'Archived') {
+export async function setPostStatus(req: FastifyRequest, id: string, to: 'Published' | 'Archived', expectedVersion?: number) {
   const ctx = await staffFor(req, SUB.posts, 'Publish');
   const { store, clock, events } = req.server.deps;
   return store.run(async (tx) => {
     const p = await staffPost(tx, id);
+    assertVersion('post', p, expectedVersion);
     if (p.status === to) throw new AppError(409, 'INVALID_TRANSITION', `This post is already ${to}`);
     if (to === 'Published' && p.status !== 'Draft') throw new AppError(409, 'INVALID_TRANSITION', 'Only a draft can be published; archived posts stay archived');
     const at = clock.now().toISOString();
@@ -306,10 +316,11 @@ export async function setPostStatus(req: FastifyRequest, id: string, to: 'Publis
     return staffPostDto(saved);
   });
 }
-export async function deletePost(req: FastifyRequest, id: string) {
+export async function deletePost(req: FastifyRequest, id: string, expectedVersion?: number) {
   await staffFor(req, SUB.posts, 'Write');
   return req.server.deps.store.run(async (tx) => {
     const p = await staffPost(tx, id);
+    assertVersion('post', p, expectedVersion);
     if (p.status !== 'Draft') throw new AppError(409, 'NOT_DRAFT', 'Only a draft can be deleted; archive a published post');
     await tx.repo(C.posts).delete(p.id);
     for (const m of p.media) await tx.repo(C.files).update(m.file_id, { attached_to: null });
@@ -434,13 +445,22 @@ const defaultLabel = (d: string) => `${MONTHS[Number(d.slice(5, 7)) - 1]} ${Numb
 function checkDates(e: Pick<EventRow, 'starts_on' | 'ends_on'>) {
   if (e.ends_on && e.ends_on < e.starts_on) throw new AppError(400, 'VALIDATION_FAILED', 'ends_on is before starts_on', { field: 'ends_on' });
 }
-export async function staffEvents(req: FastifyRequest, q: { status?: ContentStatus | undefined }) {
+export async function staffEvents(req: FastifyRequest, q: { status?: ContentStatus | undefined } & Page) {
   await staffFor(req, SUB.events, 'View');
   const { store } = req.server.deps;
   let rows = await store.repo(C.calendarEvents).all();
   if (q.status) rows = rows.filter((e) => e.status === q.status);
   const { counts } = await eventCounts(store, null);
-  return { items: rows.sort((a, b) => b.starts_on.localeCompare(a.starts_on)).map((e) => ({ ...staffEventDto(e), interested: counts.get(e.id) ?? 0 })) };
+  const page = optionalPageAfterId(rows.sort((a, b) => b.starts_on.localeCompare(a.starts_on) || b.id.localeCompare(a.id)), q.cursor, q.limit);
+  return { items: page.items.map((e) => ({ ...staffEventDto(e), interested: counts.get(e.id) ?? 0 })), next_cursor: page.next_cursor };
+}
+/** v1.1.3: one event, drafts and archive included (same access as the list). */
+export async function staffGetEvent(req: FastifyRequest, id: string) {
+  await staffFor(req, SUB.events, 'View');
+  const { store } = req.server.deps;
+  const e = await staffEvent(store, id);
+  const { counts } = await eventCounts(store, null);
+  return { ...staffEventDto(e), interested: counts.get(e.id) ?? 0 };
 }
 export async function createEvent(req: FastifyRequest, input: EventInput & { title: string; starts_on: string; venue: string }) {
   const ctx = await staffFor(req, SUB.events, 'Write');
@@ -466,10 +486,11 @@ async function staffEvent(tx: RepositoryFactory, id: string) {
   if (!e) throw new AppError(404, 'NOT_FOUND', `No event "${id}"`);
   return e;
 }
-export async function updateEvent(req: FastifyRequest, id: string, input: EventInput) {
+export async function updateEvent(req: FastifyRequest, id: string, input: EventInput & { expected_version?: number | undefined }) {
   const ctx = await staffFor(req, SUB.events, 'Write');
   return req.server.deps.store.run(async (tx) => {
     const e = await staffEvent(tx, id);
+    assertVersion('event', e, input.expected_version);
     if (e.status === 'Archived') throw new AppError(409, 'ARCHIVED', 'An archived event cannot be edited');
     if (e.status === 'Published') assertCan(ctx.person, TAB, SUB.events, 'Publish');
     const patch: Partial<EventRow> = {};
@@ -490,11 +511,12 @@ export async function updateEvent(req: FastifyRequest, id: string, input: EventI
     return staffEventDto(saved);
   });
 }
-export async function setEventStatus(req: FastifyRequest, id: string, to: 'Published' | 'Archived') {
+export async function setEventStatus(req: FastifyRequest, id: string, to: 'Published' | 'Archived', expectedVersion?: number) {
   const ctx = await staffFor(req, SUB.events, 'Publish');
   const { store, clock, events } = req.server.deps;
   return store.run(async (tx) => {
     const e = await staffEvent(tx, id);
+    assertVersion('event', e, expectedVersion);
     if (e.status === to) throw new AppError(409, 'INVALID_TRANSITION', `This event is already ${to}`);
     if (to === 'Published' && e.status !== 'Draft') throw new AppError(409, 'INVALID_TRANSITION', 'Only a draft can be published');
     const patch: Partial<EventRow> = to === 'Published' ? { status: to, published_at: clock.now().toISOString(), published_by: ctx.actor.name } : { status: to };
@@ -504,10 +526,11 @@ export async function setEventStatus(req: FastifyRequest, id: string, to: 'Publi
     return staffEventDto(saved);
   });
 }
-export async function deleteEvent(req: FastifyRequest, id: string) {
+export async function deleteEvent(req: FastifyRequest, id: string, expectedVersion?: number) {
   await staffFor(req, SUB.events, 'Write');
   return req.server.deps.store.run(async (tx) => {
     const e = await staffEvent(tx, id);
+    assertVersion('event', e, expectedVersion);
     if (e.status !== 'Draft') throw new AppError(409, 'NOT_DRAFT', 'Only a draft can be deleted; archive a published event');
     await tx.repo(C.calendarEvents).delete(e.id);
     if (e.image_file_id) await tx.repo(C.files).update(e.image_file_id, { attached_to: null });

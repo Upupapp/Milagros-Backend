@@ -220,7 +220,7 @@ const AuditCollections = {
 
 export type FilePurpose =
   | 'id_scan' | 'selfie' | 'profile_photo' | 'requirement' | 'wallet_front' | 'wallet_back' | 'signature' | 'incident_photo'
-  | 'post_media' | 'banner' | 'poster' | 'portrait' | 'service_source' | 'output_document' | 'privacy_export' | 'staff_export';
+  | 'post_media' | 'banner' | 'poster' | 'welcome_screen' | 'portrait' | 'service_source' | 'output_document' | 'privacy_export' | 'staff_export';
 
 export interface FileRow extends Row {
   owner_user_id: string;
@@ -970,6 +970,8 @@ export interface RequestRelease {
   pickup: string;
   /** How the claimant was checked at release. */
   method: 'claim_code' | 'id_checked' | null;
+  /** v1.1.3: the structured ID check (type + last 4 digits only; never a full number). Null for a claim code or a legacy check. */
+  id_check?: { id_type: string; last4: string } | null;
   /** The claim code stops working after this (CLAIM_CODE_DAYS); staff reissue it, or release with an ID check. */
   expires_at: string | null;
 }

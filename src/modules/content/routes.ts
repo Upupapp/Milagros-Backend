@@ -1,10 +1,11 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { errorResponses } from '../../lib/errors.ts';
+import { ExpectedVersion, ExpectedVersionQuery, NextCursor, PageQuery } from '../../lib/http-schemas.ts';
 import {
   addComment, createCategory, createEvent, createPost, deleteEvent, deleteMyComment, deletePost, feed, getEvent, getPost, listComments, listEvents, moderateComment,
   POST_KINDS, publicCategories, recordView, setEventStatus, setInterest, setLike, setPostStatus, setSave, staffCategories, staffComments, staffEvents, staffPosts,
-  updateCategory, updateEvent, updatePost,
+  staffGetEvent, staffGetPost, updateCategory, updateEvent, updatePost,
 } from './service.ts';
 
 const bearer = [{ bearerAuth: [] }];
@@ -105,14 +106,15 @@ export const contentRoutes: FastifyPluginAsyncZod = async (app) => {
 
   // ---- staff: posts
   app.get('/staff/posts', {
-    schema: { tags, operationId: 'staffListPosts', summary: 'All posts (drafts and archive included)', security: bearer, querystring: z.object({ status: Status.optional(), q: z.string().max(100).optional() }),
-      response: { 200: z.object({ items: z.array(StaffPost), counts: z.object({ Draft: z.number().int(), Published: z.number().int(), Archived: z.number().int() }) }), ...errorResponses(401, 403) } },
+    schema: { tags, operationId: 'staffListPosts', summary: 'All posts (drafts and archive included)', security: bearer, querystring: z.object({ status: Status.optional(), q: z.string().max(100).optional(), ...PageQuery }),
+      response: { 200: z.object({ items: z.array(StaffPost), counts: z.object({ Draft: z.number().int(), Published: z.number().int(), Archived: z.number().int() }), next_cursor: NextCursor }), ...errorResponses(400, 401, 403) } },
   }, async (req) => staffPosts(req, req.query));
+  app.get('/staff/posts/:id', { schema: { tags, operationId: 'staffGetPost', summary: 'One post, drafts and archive included (v1.1.3)', security: bearer, params: Params, response: { 200: StaffPost, ...errorResponses(401, 403, 404) } } }, async (req) => staffGetPost(req, req.params.id));
   app.post('/staff/posts', { schema: { tags, operationId: 'createPost', summary: 'Write a draft post (Write)', security: bearer, body: PostBody, response: { 201: StaffPost, ...errorResponses(400, 401, 403, 409) } } }, async (req, reply) => reply.code(201).send(await createPost(req, req.body)));
-  app.patch('/staff/posts/:id', { schema: { tags, operationId: 'updatePost', summary: 'Edit a post (Write; a live post also needs Publish)', security: bearer, params: Params, body: PostBody.partial(), response: { 200: StaffPost, ...errorResponses(400, 401, 403, 404, 409) } } }, async (req) => updatePost(req, req.params.id, req.body));
-  app.post('/staff/posts/:id/publish', { schema: { tags, operationId: 'publishPost', summary: 'Publish a draft (Publish)', security: bearer, params: Params, response: { 200: StaffPost, ...errorResponses(401, 403, 404, 409) } } }, async (req) => setPostStatus(req, req.params.id, 'Published'));
-  app.post('/staff/posts/:id/archive', { schema: { tags, operationId: 'archivePost', summary: 'Archive a post (Publish)', security: bearer, params: Params, response: { 200: StaffPost, ...errorResponses(401, 403, 404, 409) } } }, async (req) => setPostStatus(req, req.params.id, 'Archived'));
-  app.delete('/staff/posts/:id', { schema: { tags, operationId: 'deletePost', summary: 'Delete a draft (Write)', security: bearer, params: Params, response: { 200: Deleted, ...errorResponses(401, 403, 404, 409) } } }, async (req) => deletePost(req, req.params.id));
+  app.patch('/staff/posts/:id', { schema: { tags, operationId: 'updatePost', summary: 'Edit a post (Write; a live post also needs Publish)', security: bearer, params: Params, body: PostBody.partial().extend({ expected_version: ExpectedVersion }), response: { 200: StaffPost, ...errorResponses(400, 401, 403, 404, 409) } } }, async (req) => updatePost(req, req.params.id, req.body));
+  app.post('/staff/posts/:id/publish', { schema: { tags, operationId: 'publishPost', summary: 'Publish a draft (Publish)', security: bearer, params: Params, querystring: ExpectedVersionQuery, response: { 200: StaffPost, ...errorResponses(401, 403, 404, 409) } } }, async (req) => setPostStatus(req, req.params.id, 'Published', req.query.expected_version));
+  app.post('/staff/posts/:id/archive', { schema: { tags, operationId: 'archivePost', summary: 'Archive a post (Publish)', security: bearer, params: Params, querystring: ExpectedVersionQuery, response: { 200: StaffPost, ...errorResponses(401, 403, 404, 409) } } }, async (req) => setPostStatus(req, req.params.id, 'Archived', req.query.expected_version));
+  app.delete('/staff/posts/:id', { schema: { tags, operationId: 'deletePost', summary: 'Delete a draft (Write)', security: bearer, params: Params, querystring: ExpectedVersionQuery, response: { 200: Deleted, ...errorResponses(401, 403, 404, 409) } } }, async (req) => deletePost(req, req.params.id, req.query.expected_version));
 
   // ---- staff: comments
   app.get('/staff/comments', {
@@ -124,13 +126,14 @@ export const contentRoutes: FastifyPluginAsyncZod = async (app) => {
 
   // ---- staff: events
   app.get('/staff/events', {
-    schema: { tags, operationId: 'staffListEvents', summary: 'All events', security: bearer, querystring: z.object({ status: Status.optional() }), response: { 200: z.object({ items: z.array(StaffEvent.extend({ interested: z.number().int() })) }), ...errorResponses(401, 403) } },
+    schema: { tags, operationId: 'staffListEvents', summary: 'All events', security: bearer, querystring: z.object({ status: Status.optional(), ...PageQuery }), response: { 200: z.object({ items: z.array(StaffEvent.extend({ interested: z.number().int() })), next_cursor: NextCursor }), ...errorResponses(400, 401, 403) } },
   }, async (req) => staffEvents(req, req.query));
+  app.get('/staff/events/:id', { schema: { tags, operationId: 'staffGetEvent', summary: 'One event, drafts and archive included (v1.1.3)', security: bearer, params: Params, response: { 200: StaffEvent.extend({ interested: z.number().int() }), ...errorResponses(401, 403, 404) } } }, async (req) => staffGetEvent(req, req.params.id));
   app.post('/staff/events', { schema: { tags, operationId: 'createEvent', summary: 'Write a draft event (Write)', security: bearer, body: EventBody, response: { 201: StaffEvent, ...errorResponses(400, 401, 403, 409) } } }, async (req, reply) => reply.code(201).send(await createEvent(req, req.body)));
-  app.patch('/staff/events/:id', { schema: { tags, operationId: 'updateEvent', summary: 'Edit an event (Write; a live event also needs Publish)', security: bearer, params: Params, body: EventBody.partial(), response: { 200: StaffEvent, ...errorResponses(400, 401, 403, 404, 409) } } }, async (req) => updateEvent(req, req.params.id, req.body));
-  app.post('/staff/events/:id/publish', { schema: { tags, operationId: 'publishEvent', summary: 'Publish a draft event (Publish)', security: bearer, params: Params, response: { 200: StaffEvent, ...errorResponses(401, 403, 404, 409) } } }, async (req) => setEventStatus(req, req.params.id, 'Published'));
-  app.post('/staff/events/:id/archive', { schema: { tags, operationId: 'archiveEvent', summary: 'Archive an event (Publish)', security: bearer, params: Params, response: { 200: StaffEvent, ...errorResponses(401, 403, 404, 409) } } }, async (req) => setEventStatus(req, req.params.id, 'Archived'));
-  app.delete('/staff/events/:id', { schema: { tags, operationId: 'deleteEvent', summary: 'Delete a draft event (Write)', security: bearer, params: Params, response: { 200: Deleted, ...errorResponses(401, 403, 404, 409) } } }, async (req) => deleteEvent(req, req.params.id));
+  app.patch('/staff/events/:id', { schema: { tags, operationId: 'updateEvent', summary: 'Edit an event (Write; a live event also needs Publish)', security: bearer, params: Params, body: EventBody.partial().extend({ expected_version: ExpectedVersion }), response: { 200: StaffEvent, ...errorResponses(400, 401, 403, 404, 409) } } }, async (req) => updateEvent(req, req.params.id, req.body));
+  app.post('/staff/events/:id/publish', { schema: { tags, operationId: 'publishEvent', summary: 'Publish a draft event (Publish)', security: bearer, params: Params, querystring: ExpectedVersionQuery, response: { 200: StaffEvent, ...errorResponses(401, 403, 404, 409) } } }, async (req) => setEventStatus(req, req.params.id, 'Published', req.query.expected_version));
+  app.post('/staff/events/:id/archive', { schema: { tags, operationId: 'archiveEvent', summary: 'Archive an event (Publish)', security: bearer, params: Params, querystring: ExpectedVersionQuery, response: { 200: StaffEvent, ...errorResponses(401, 403, 404, 409) } } }, async (req) => setEventStatus(req, req.params.id, 'Archived', req.query.expected_version));
+  app.delete('/staff/events/:id', { schema: { tags, operationId: 'deleteEvent', summary: 'Delete a draft event (Write)', security: bearer, params: Params, querystring: ExpectedVersionQuery, response: { 200: Deleted, ...errorResponses(401, 403, 404, 409) } } }, async (req) => deleteEvent(req, req.params.id, req.query.expected_version));
 
   // ---- staff: categories
   app.get('/staff/categories', { schema: { tags, operationId: 'staffListCategories', summary: 'Categories with usage counts', security: bearer, response: { 200: z.object({ items: z.array(Category.extend({ posts: z.number().int(), events: z.number().int() })) }), ...errorResponses(401, 403) } } }, async (req) => staffCategories(req));

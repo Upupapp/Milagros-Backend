@@ -3,18 +3,22 @@ import { z } from 'zod';
 import type { AppContentKind } from '../../data/collections.ts';
 import { C } from '../../data/collections.ts';
 import { AppError, errorResponses } from '../../lib/errors.ts';
+import { ExpectedVersion, ExpectedVersionQuery, NextCursor, PageQuery } from '../../lib/http-schemas.ts';
 import { PURPOSES } from '../files/purposes.ts';
-import { bundle, createContent, deleteContent, discardDraft, editContent, hideContent, isPubliclyVisible, LANGS, listContent, POSTER_TABS, publishContent } from './service.ts';
+import { bundle, createContent, deleteContent, discardDraft, editContent, getContent, hideContent, isPubliclyVisible, LANGS, listContent, POSTER_TABS, publishContent } from './service.ts';
 
 const bearer = [{ bearerAuth: [] }];
 const tags = ['app-content'];
 const Params = z.object({ id: z.string().min(1) });
 const Photo = z.string().min(1).nullable();
 const Short = (n: number) => z.string().trim().max(n);
+const PhotoLink = z.object({ file_id: z.string(), url: z.string(), expires_at: z.string().nullable() }).meta({ id: 'AppContentPhotoLink' });
 const Item = z.object({
   id: z.string(), kind: z.enum(['banner', 'poster', 'welcome', 'text']), key: z.string(), live: z.record(z.string(), z.unknown()).nullable(), draft: z.record(z.string(), z.unknown()).nullable(),
   status: z.enum(['Draft', 'Live', 'Hidden']), sort: z.number(), has_unpublished: z.boolean(), edited_by: z.string().nullable(), edited_at: z.string().nullable(),
   published_by: z.string().nullable(), published_at: z.string().nullable(), version: z.number().int(),
+  photo: z.object({ live: PhotoLink.nullable(), draft: PhotoLink.nullable() }).nullable().optional()
+    .meta({ description: 'v1.1.3: picture links (null for app texts). Live picture of a live item: token-free public path (expires_at null). Hidden item or draft picture: short-lived signed URL.' }),
 }).meta({ id: 'AppContentItem' });
 const Deleted = z.object({ deleted: z.literal(true) });
 
@@ -67,14 +71,15 @@ export const appContentRoutes: FastifyPluginAsyncZod = async (app) => {
     const base = `/staff/${PATHS[kind]}`;
     const name = NAMES[kind];
     const Body = BODIES[kind] as z.ZodObject;
-    app.get(base, { schema: { tags, operationId: `staffList${name}s`, summary: `${name}s with live and draft copies`, security: bearer, response: { 200: z.object({ items: z.array(Item) }), ...errorResponses(401, 403) } } }, async (req) => listContent(req, kind));
+    app.get(base, { schema: { tags, operationId: `staffList${name}s`, summary: `${name}s with live and draft copies`, security: bearer, querystring: z.object(PageQuery), response: { 200: z.object({ items: z.array(Item), next_cursor: NextCursor }), ...errorResponses(400, 401, 403) } } }, async (req) => listContent(req, kind, req.query));
+    app.get(`${base}/:id`, { schema: { tags, operationId: `staffGet${name}`, summary: `One ${name} with live and draft copies (id or key; v1.1.3)`, security: bearer, params: Params, response: { 200: Item, ...errorResponses(401, 403, 404) } } }, async (req) => getContent(req, kind, req.params.id));
     if (kind !== 'welcome') {
       app.post(base, { schema: { tags, operationId: `create${name}`, summary: `New ${name} as a draft (Edit)`, security: bearer, body: Body, response: { 201: Item, ...errorResponses(400, 401, 403, 409) } } }, async (req, reply) => reply.code(201).send(await createContent(req, kind, req.body as Record<string, unknown>)));
-      app.delete(`${base}/:id`, { schema: { tags, operationId: `delete${name}`, summary: `Remove a ${name} (Publish)`, security: bearer, params: Params, response: { 200: Deleted, ...errorResponses(401, 403, 404, 409) } } }, async (req) => deleteContent(req, kind, req.params.id));
-      app.post(`${base}/:id/hide`, { schema: { tags, operationId: `hide${name}`, summary: `Take a ${name} off the app (Publish)`, security: bearer, params: Params, response: { 200: Item, ...errorResponses(401, 403, 404, 409) } } }, async (req) => hideContent(req, kind, req.params.id));
+      app.delete(`${base}/:id`, { schema: { tags, operationId: `delete${name}`, summary: `Remove a ${name} (Publish)`, security: bearer, params: Params, querystring: ExpectedVersionQuery, response: { 200: Deleted, ...errorResponses(401, 403, 404, 409) } } }, async (req) => deleteContent(req, kind, req.params.id, req.query.expected_version));
+      app.post(`${base}/:id/hide`, { schema: { tags, operationId: `hide${name}`, summary: `Take a ${name} off the app (Publish)`, security: bearer, params: Params, querystring: ExpectedVersionQuery, response: { 200: Item, ...errorResponses(401, 403, 404, 409) } } }, async (req) => hideContent(req, kind, req.params.id, req.query.expected_version));
     }
-    app.patch(`${base}/:id`, { schema: { tags, operationId: `edit${name}`, summary: `Edit the draft of a ${name} (Edit; id or key)`, security: bearer, params: Params, body: Body.partial(), response: { 200: Item, ...errorResponses(400, 401, 403, 404, 409) } } }, async (req) => editContent(req, kind, req.params.id, req.body as Record<string, unknown>));
-    app.post(`${base}/:id/publish`, { schema: { tags, operationId: `publish${name}`, summary: `Publish the draft (or show a hidden ${name}) (Publish)`, security: bearer, params: Params, response: { 200: Item, ...errorResponses(401, 403, 404, 409) } } }, async (req) => publishContent(req, kind, req.params.id));
-    app.post(`${base}/:id/discard`, { schema: { tags, operationId: `discard${name}Draft`, summary: 'Drop unpublished changes (Edit)', security: bearer, params: Params, response: { 200: Item, ...errorResponses(401, 403, 404, 409) } } }, async (req) => discardDraft(req, kind, req.params.id));
+    app.patch(`${base}/:id`, { schema: { tags, operationId: `edit${name}`, summary: `Edit the draft of a ${name} (Edit; id or key)`, security: bearer, params: Params, body: Body.partial().extend({ expected_version: ExpectedVersion }), response: { 200: Item, ...errorResponses(400, 401, 403, 404, 409) } } }, async (req) => editContent(req, kind, req.params.id, req.body as Record<string, unknown>));
+    app.post(`${base}/:id/publish`, { schema: { tags, operationId: `publish${name}`, summary: `Publish the draft (or show a hidden ${name}) (Publish)`, security: bearer, params: Params, querystring: ExpectedVersionQuery, response: { 200: Item, ...errorResponses(401, 403, 404, 409) } } }, async (req) => publishContent(req, kind, req.params.id, req.query.expected_version));
+    app.post(`${base}/:id/discard`, { schema: { tags, operationId: `discard${name}Draft`, summary: 'Drop unpublished changes (Edit)', security: bearer, params: Params, querystring: ExpectedVersionQuery, response: { 200: Item, ...errorResponses(401, 403, 404, 409) } } }, async (req) => discardDraft(req, kind, req.params.id, req.query.expected_version));
   }
 };

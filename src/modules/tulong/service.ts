@@ -1,3 +1,4 @@
+import type { ReleaseIdType } from '../requests/id-check.ts';
 import type { FastifyRequest } from 'fastify';
 import type { Deps } from '../../container.ts';
 import { C, type ProgramWindowRow, type RequestRow, type ServiceRow, type TulongPayoutRow } from '../../data/collections.ts';
@@ -180,7 +181,7 @@ export async function listPayouts(req: FastifyRequest, q: { status?: string | un
   };
 }
 
-interface PayoutInput { request_id: string; released_to: string; claim_code?: string | undefined; id_checked?: boolean | undefined; remarks?: string | undefined; form?: 'Cash' | 'Goods' | 'Service' | undefined; amount_centavos?: number | undefined; description?: string | undefined }
+interface PayoutInput { request_id: string; released_to: string; claim_code?: string | undefined; id_checked?: boolean | undefined; id_type?: ReleaseIdType | undefined; last4?: string | undefined; remarks?: string | undefined; form?: 'Cash' | 'Goods' | 'Service' | undefined; amount_centavos?: number | undefined; description?: string | undefined }
 
 /** Records a payout: releases the approved application (claim code or ID check, as S15) and writes the payout, one audit row. */
 export async function recordPayout(req: FastifyRequest, body: PayoutInput) {
@@ -197,7 +198,7 @@ export async function recordPayout(req: FastifyRequest, body: PayoutInput) {
     const form = body.form ?? def.assistance.form;
     if (form === 'Cash' && body.amount_centavos === undefined) throw new AppError(400, 'AMOUNT_REQUIRED', 'Enter the cash amount released (centavos)', { field: 'amount_centavos' });
     const input: TransitionInput = {
-      to: 'Released', released_to: body.released_to, claim_code: body.claim_code, id_checked: body.id_checked, remarks: body.remarks,
+      to: 'Released', released_to: body.released_to, claim_code: body.claim_code, id_checked: body.id_checked, id_type: body.id_type, last4: body.last4, remarks: body.remarks,
       payout: { form, amount_centavos: body.amount_centavos ?? null, description: body.description },
     };
     const { row, dto } = await transitionIn(tx, req, ctx, r.id, input);

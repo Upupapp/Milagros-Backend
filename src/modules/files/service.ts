@@ -9,6 +9,10 @@ import { requireStaff } from '../access/service.ts';
 import { processImage } from './image.ts';
 import { signFileUrl } from './signing.ts';
 import { EXT, MIME, PURPOSES, sniffMime } from './purposes.ts';
+import { isPubliclyVisible } from './visibility.ts';
+
+/** v1.1.3: app content pictures are public only once live; until then (a draft or hidden item) only app-content staff and the uploader read them. */
+const LIVE_ONLY_PUBLIC: readonly FilePurpose[] = ['banner', 'poster', 'welcome_screen'];
 
 interface Uploader {
   user: UserRow;
@@ -73,7 +77,8 @@ export function tooLarge(purpose: string | null, max: number) {
 
 /**
  * Read access: the owner or the resident it is about; staff who can open one of the purpose's tabs and whose
- * barangay scope covers the file's barangay; any signed-in user for public app content. Others → 403.
+ * barangay scope covers the file's barangay; any signed-in user for public app content (app content pictures only once
+ * live, v1.1.3). Others → 403.
  */
 export async function assertCanRead(req: FastifyRequest, file: FileRow): Promise<void> {
   if (file.deleted_at) throw new AppError(404, 'NOT_FOUND', 'File not found');
@@ -81,7 +86,7 @@ export async function assertCanRead(req: FastifyRequest, file: FileRow): Promise
   if (!user) throw new AppError(401, 'UNAUTHORIZED', 'Sign in required');
   if (file.owner_user_id === user.id || file.subject_user_id === user.id) return;
   const rule = PURPOSES[file.purpose];
-  if (rule.public) return;
+  if (rule.public && (!LIVE_ONLY_PUBLIC.includes(file.purpose) || (await isPubliclyVisible(req.server.deps.store, file)))) return;
   if (user.kind === 'staff') {
     const { person } = await requireStaff(req);
     const ok = rule.staffTabs.some((tab) => canOpenTab(person, tab) && (file.barangay === null || inScope(person, tab, file.barangay)));

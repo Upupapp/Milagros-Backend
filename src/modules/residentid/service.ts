@@ -8,7 +8,8 @@ import { requireCitizen } from '../../plugins/auth.ts';
 import { can } from '../access/engine.ts';
 import { assertCan, assertInScope, assertSub, requireStaff, scopeList, type StaffContext } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
-import { markNoChange } from '../audit/no-change.ts';
+import { optionalPageAfterId } from '../../lib/pagination.ts';
+import { assertVersion, markNoChange } from '../audit/no-change.ts';
 import { manilaDate } from '../../lib/time.ts';
 import { accessLevelOf } from '../identity/access-level.ts';
 import { fullName } from '../identity/service.ts';
@@ -132,7 +133,7 @@ async function idForStaff(tx: RepositoryFactory, ctx: StaffContext, id: string) 
   return r;
 }
 
-export async function listIds(req: FastifyRequest, q: { status?: CardStatus | undefined; barangay?: string | undefined; q?: string | undefined }) {
+export async function listIds(req: FastifyRequest, q: { status?: CardStatus | undefined; barangay?: string | undefined; q?: string | undefined; limit?: number | undefined; cursor?: string | undefined }) {
   const ctx = await requireStaff(req);
   assertSub(ctx.person, 'digital-id', 'Resident IDs');
   const { store, clock } = req.server.deps;
@@ -149,7 +150,9 @@ export async function listIds(req: FastifyRequest, q: { status?: CardStatus | un
   items.sort((a, b) => a.number.localeCompare(b.number));
   const counts = { Active: 0, Suspended: 0, Expired: 0 };
   for (const i of items) counts[i.status] += 1;
-  return { items, counts };
+  // v1.1.3: opt-in paging; counts stay over the whole filtered list.
+  const page = optionalPageAfterId(items, q.cursor, q.limit);
+  return { items: page.items, counts, next_cursor: page.next_cursor };
 }
 
 export async function getId(req: FastifyRequest, id: string) {
@@ -161,13 +164,14 @@ export async function getId(req: FastifyRequest, id: string) {
 }
 
 /** Issues the card again (1/3/5 years; the old QR stops working). Never lifts a suspension: reinstate first. */
-export async function reissueId(req: FastifyRequest, id: string, body: { years: 1 | 3 | 5; reason: string }) {
+export async function reissueId(req: FastifyRequest, id: string, body: { years: 1 | 3 | 5; reason: string; expected_version?: number | undefined }) {
   const ctx = await requireStaff(req);
   assertSub(ctx.person, 'digital-id', 'Resident IDs');
   assertCan(ctx.person, 'digital-id', ITEM, 'Issue');
   const { store, clock } = req.server.deps;
   return store.run(async (tx) => {
     const r = await idForStaff(tx, ctx, id);
+    assertVersion('resident_id', r, body.expected_version);
     if (r.status === 'Suspended') throw new AppError(409, 'ID_SUSPENDED', 'This Resident ID is suspended. Reinstate it before issuing it again.', { reason: r.suspended_reason });
     const account = await tx.repo(C.residentAccounts).require(r.account_id);
     if (accessLevelOf(account.status) !== 'Verified') throw new AppError(409, 'NOT_VERIFIED', 'Only a verified resident gets a Resident ID');
@@ -188,13 +192,14 @@ export async function reissueId(req: FastifyRequest, id: string, body: { years: 
   });
 }
 
-export async function setSuspended(req: FastifyRequest, id: string, suspend: boolean, reason?: string) {
+export async function setSuspended(req: FastifyRequest, id: string, suspend: boolean, reason?: string, expectedVersion?: number) {
   const ctx = await requireStaff(req);
   assertSub(ctx.person, 'digital-id', 'Resident IDs');
   assertCan(ctx.person, 'digital-id', ITEM, 'Suspend');
   const { store, clock, events } = req.server.deps;
   return store.run(async (tx) => {
     const r = await idForStaff(tx, ctx, id);
+    assertVersion('resident_id', r, expectedVersion);
     const at = clock.now().toISOString();
     let patch: Partial<ResidentIdRow>;
     if (suspend) {
