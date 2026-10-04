@@ -115,7 +115,8 @@ describe('Tulong windows, slots and payouts (Sprint 18)', () => {
     assert.deepEqual([ok.json().payout.form, ok.json().payout.amount, ok.json().payout.method, ok.json().request.status], ['Cash', '₱5,000.00', 'id_checked', 'Released']);
     const audits = await app.deps.store.repo(C.auditLog).all({ entity_id: id });
     assert.equal(audits.length, before + 1);
-    assert.deepEqual((audits.at(-1)!.after as { payout: { amount_centavos: number } }).payout.amount_centavos, 500000);
+    const payoutAudit = audits.find((x) => x.action === 'request.transition' && (x.after as { payout?: unknown }).payout);
+    assert.equal((payoutAudit!.after as { payout: { amount_centavos: number } }).payout.amount_centavos, 500000);
     assert.equal((await call('POST', '/staff/payouts', sa, { request_id: id, released_to: 'Again', amount_centavos: 1 })).json().error.code, 'NOT_MARKED');
     const released = (await call('GET', '/staff/payouts?status=Released', sa)).json();
     assert.equal(released.items.find((x: { request_id: string }) => x.request_id === id).payout.amount_centavos, 500000);
