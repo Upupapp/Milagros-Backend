@@ -17,7 +17,7 @@ API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); 
 - **Mobile:** nothing to change (row 59): `POST /citizen/incidents` accepts any `severity` casing, and `/evacuation-centres` items gain `version`.
 - **Lib:** `src/lib/http-schemas.ts` (`ExpectedVersion`, `ExpectedVersionQuery`, `PageQuery`, `NextCursor`, `lowercaseBodyFields`). `src/modules/requests/id-check.ts`. `isPubliclyVisible` moved to `src/modules/files/visibility.ts` (re-exported from app content).
 - **Data:** `RequestRelease.id_check` (optional). File purpose `welcome_screen`.
-- **Tests:** 595 → TESTCOUNT.
+- **Tests:** 595 → 609.
 
 ## 1.1.2 — portal A3 (4 Oct 2026, branch `fix/v1.1.2-a3`)
 
