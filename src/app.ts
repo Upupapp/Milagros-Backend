@@ -16,6 +16,7 @@ import { healthRoutes } from './modules/health/routes.ts';
 import { identityRoutes } from './modules/identity/routes.ts';
 import { fileRoutes } from './modules/files/routes.ts';
 import { residentRoutes } from './modules/residents/routes.ts';
+import { householdRoutes } from './modules/residents/household-routes.ts';
 import { verificationRoutes } from './modules/verification/routes.ts';
 import { catalogRoutes } from './modules/catalog/routes.ts';
 import { seedCatalog } from './modules/catalog/service.ts';
@@ -25,6 +26,7 @@ import { MAX_UPLOAD_BYTES } from './modules/files/purposes.ts';
 import { registerAuth } from './plugins/auth.ts';
 import { seedDemoUsers } from './seed/demo.ts';
 import { seedDemoRequests } from './seed/demo-requests.ts';
+import { seedDemoHouseholds } from './seed/demo-households.ts';
 import { registerDomainHandlers } from './modules/notifications/handlers.ts';
 import { registerErrorHandling } from './plugins/errors.ts';
 import { API_PREFIX, registerOpenApi } from './plugins/openapi.ts';
@@ -78,6 +80,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
   const devEnabled = config.AUTH_PROVIDER === 'mock' && config.NODE_ENV !== 'production';
   if (devEnabled && (config.SEED_DEMO_ON_BOOT ?? config.NODE_ENV === 'development')) {
     await seedDemoUsers(deps.store, deps.auth);
+    await seedDemoHouseholds(deps.store);
     if (config.SEED_DEMO_REQUESTS) await seedDemoRequests(deps.store, deps.clock);
   }
 
@@ -101,6 +104,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
       await api.register(accessAdminRoutes);
       await api.register(fileRoutes);
       await api.register(residentRoutes);
+      await api.register(householdRoutes);
       await api.register(verificationRoutes);
       await api.register(catalogRoutes);
       await api.register(requestRoutes);

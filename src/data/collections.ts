@@ -358,10 +358,59 @@ export interface ProfileChangeRow extends Row {
   by_label: string;
 }
 
+// ---- Households and families (Sprint 10). Mirrors the mobile Household / Family / Individual (members) models.
+
+export interface OtherFamilyRef { family_id: string; family_name: string; head_name: string; members: { name: string; relationship: string }[] }
+/** One per resident account that heads it (the mobile app's model: the citizen encodes their own household). */
+export interface HouseholdRow extends Row {
+  owner_account_id: string;
+  barangay: string;
+  barangay_id: string;
+  info: HouseholdInfo;
+  /** Other families sharing the household: acknowledged by name only (mobile SimpleFamilyRef). */
+  other_families: OtherFamilyRef[];
+  source: string;
+}
+export interface FamilyRow extends Row {
+  owner_account_id: string;
+  household_id: string;
+  barangay: string;
+  barangay_id: string;
+  family_name: string;
+  head_individual_id: string;
+  source: string;
+}
+/** A family member without (necessarily) an account of their own (mobile: hasMilagrosMasbateAccount false). */
+export interface FamilyMemberRow extends Row {
+  owner_account_id: string;
+  family_id: string;
+  household_id: string;
+  /** Display order (the app lists members in the order they were added). */
+  position: number;
+  full_name: string;
+  relationship_to_head: string;
+  sex: string | null;
+  birthdate: string | null;
+  civil_status: string | null;
+  occupation: string | null;
+  educational_attainment: string | null;
+  is_senior_citizen: boolean;
+  is_pwd: boolean;
+  is_solo_parent: boolean;
+  is_voter: boolean;
+  is_four_ps_beneficiary: boolean;
+  /** Set when the member has a resident account of their own (linked by staff or a later match). */
+  linked_account_id: string | null;
+  source: string;
+}
+
 export const ResidentCollections = {
   individuals: defineCollection<IndividualRow>('individuals', [['account_id']]),
   emergencyContacts: defineCollection<EmergencyContactRow>('emergency_contacts', [['account_id']]),
   profileChanges: defineCollection<ProfileChangeRow>('profile_changes'),
+  households: defineCollection<HouseholdRow>('households', [['owner_account_id']]),
+  families: defineCollection<FamilyRow>('families', [['owner_account_id']]),
+  familyMembers: defineCollection<FamilyMemberRow>('family_members'),
 } as const;
 
 // ---- Registration verification (Sprint 9). Mirrors the portal review (pages/verify-review.ts) and docs/RESIDENTS_AND_ID.md.

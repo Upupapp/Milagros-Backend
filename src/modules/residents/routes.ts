@@ -96,6 +96,7 @@ const ResidentDetail = ResidentRecord.extend({
   completenessSections: Completeness,
   emergency: z.object({ name: z.string(), relationship: z.string(), phone: z.string() }),
   household: MobileHousehold.extend({ familyName: z.string() }),
+  householdId: z.string().nullable().meta({ description: 'Open with GET /staff/households/{id} (null until the resident has encoded a household)' }),
   photo: PhotoState,
   history: z.array(z.object({ what: z.string(), by: z.string(), at: z.string(), field: z.string(), old: z.unknown(), new: z.unknown() })),
 }).meta({ id: 'ResidentDetail' });
@@ -236,6 +237,7 @@ export const residentRoutes: FastifyPluginAsyncZod = async (app) => {
       completenessSections: completeness(ind),
       emergency: { name: e.name, relationship: e.relationship, phone: e.number },
       household: { ...toMobileHousehold(ind), familyName: ind.family_name ?? '' },
+      householdId: (await store.repo(C.households).findOne({ owner_account_id: a.id }))?.id ?? null,
       photo: photoState(ind, clock.now()),
       history: changes.map((c) => ({ what: `${LABELS[c.field] ?? c.field} changed`, by: c.by_label, at: c.created_at, field: c.field, old: c.old_value, new: c.new_value })),
     };

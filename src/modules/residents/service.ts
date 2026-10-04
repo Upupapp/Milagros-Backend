@@ -12,6 +12,7 @@ import { accessLevelOf } from '../identity/access-level.ts';
 import { fullName } from '../identity/service.ts';
 import { resolveBarangayRef } from '../reference/barangay-ref.ts';
 import { CLASSES, type ClassLabel } from './options.ts';
+import { syncHousehold } from './households.ts';
 import {
   accountMirror, addMonths, ageOn, classesOf, completeness, emergencyDto, ensureIndividual, photoState, PHOTO_COOLDOWN_MONTHS,
   toMobileHousehold, toMobileIndividual,
@@ -24,7 +25,7 @@ export type IndividualPatch = Partial<Omit<IndividualRow, 'id' | 'version' | 'cr
 };
 
 /** Applies a patch to the individual, mirrors the account, logs one profile_changes row per changed field. */
-async function applyIndividualPatch(
+export async function applyIndividualPatch(
   tx: RepositoryFactory,
   account: ResidentAccountRow,
   ind: IndividualRow,
@@ -57,6 +58,8 @@ async function applyIndividualPatch(
   }
   const updated = await tx.repo(C.individuals).update(ind.id, next, expectedVersion);
   await tx.repo(C.residentAccounts).update(account.id, accountMirror(updated));
+  // Households (Sprint 10): the household/family rows follow the head's profile.
+  await syncHousehold(tx, updated);
   const get = (row: IndividualRow, f: string) =>
     f.startsWith('household.') ? (row.household as unknown as Record<string, unknown>)[f.slice(10)] ?? null : (row as unknown as Record<string, unknown>)[f] ?? null;
   for (const f of changed) {
