@@ -1,3 +1,4 @@
+import { definedOnly } from '../../lib/objects.ts';
 import { createHash } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
 import { C, type AppContentKind, type AppContentRow, type FilePurpose } from '../../data/collections.ts';
@@ -101,7 +102,7 @@ export async function editContent(req: FastifyRequest, kind: AppContentKind, id:
   return store.run(async (tx) => {
     const r = await rowOf(tx, kind, id);
     const base = r.draft ?? r.live ?? {};
-    const draft = { ...base, ...Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)) };
+    const draft = { ...base, ...definedOnly(patch) };
     if (KINDS[kind].keyOf(draft, 0) !== r.key && kind !== 'banner') throw new AppError(400, 'VALIDATION_FAILED', 'The key fields (tab, screen number, where/language) cannot change; create a new item', { field: kind === 'poster' ? 'tab' : 'key' });
     await attachPhoto(tx, kind, r.id, patch);
     const saved = await tx.repo(C.appContent).update(r.id, { draft, edited_by: ctx.actor.name, edited_at: clock.now().toISOString() }, r.version);

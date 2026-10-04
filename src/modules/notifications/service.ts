@@ -1,3 +1,4 @@
+import { definedOnly } from '../../lib/objects.ts';
 import { byKeyDesc, keysetPageDesc } from '../../lib/pagination.ts';
 import type { FastifyRequest } from 'fastify';
 import { C, type BroadcastRow, type DeliveryLogRow, type NotificationCategory, type NotificationRow, type NotificationTemplateRow, type PrefChannel } from '../../data/collections.ts';
@@ -6,7 +7,7 @@ import type { Deps } from '../../container.ts';
 import type { FindQuery, NewRow, RepositoryFactory } from '../../ports/repository.ts';
 import { requireUser } from '../../plugins/auth.ts';
 import { inScope } from '../access/engine.ts';
-import { assertCan, assertInScope, assertSub, requireStaff, scopeIn, type StaffContext } from '../access/service.ts';
+import { assertAudienceInScope, assertCan, assertSub, requireStaff, scopeIn, type StaffContext } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { manilaDate } from '../../lib/time.ts';
 import { resolveBarangayRef } from '../reference/barangay-ref.ts';
@@ -85,7 +86,7 @@ export async function updateTemplate(req: FastifyRequest, key: string, patch: { 
   return req.server.deps.store.run(async (tx) => {
     const t = await tx.repo(C.notificationTemplates).findOne({ key });
     if (!t) throw new AppError(404, 'NOT_FOUND', `No template "${key}"`);
-    const clean = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)) as Partial<NotificationTemplateRow>;
+    const clean = definedOnly(patch) as Partial<NotificationTemplateRow>;
     const saved = await tx.repo(C.notificationTemplates).update(t.id, { ...clean, edited_by: ctx.actor.name }, t.version);
     await appendAudit(tx, req, { action: 'notification_template.update', entity: 'notification_template', entity_id: t.id, before: tplDto(t), after: tplDto(saved) });
     return tplDto(saved);
@@ -100,8 +101,7 @@ const bcDto = (b: BroadcastRow, stats?: Record<string, number>) => ({
 });
 async function audience(tx: RepositoryFactory, ctx: StaffContext, names: string[]): Promise<string[]> {
   const out = [...new Set(await Promise.all(names.map(async (n) => (await resolveBarangayRef(tx, { barangay: n }, 'audience_barangays')).name)))];
-  if (out.length === 0 && ctx.person.scope !== 'lgu' && !ctx.person.superAdmin) throw new AppError(403, 'OUT_OF_SCOPE', 'Choose your barangays: only LGU-wide staff can send to the whole LGU', { field: 'audience_barangays' });
-  for (const b of out) assertInScope(ctx.person, TAB, b);
+  assertAudienceInScope(ctx.person, TAB, out, 'Choose your barangays: only LGU-wide staff can send to the whole LGU');
   return out;
 }
 const visible = (ctx: StaffContext, b: BroadcastRow) => b.audience_barangays.length === 0 ? ctx.person.superAdmin || ctx.person.scope === 'lgu' : b.audience_barangays.some((x) => inScope(ctx.person, TAB, x));

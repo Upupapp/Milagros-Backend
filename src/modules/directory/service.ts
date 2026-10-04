@@ -1,3 +1,4 @@
+import { definedOnly } from '../../lib/objects.ts';
 import { createHash } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
 import { C, type BarangayHallRow, type DirectoryOfficeRow, type OfficeHoursRow, type OfficialRow } from '../../data/collections.ts';
@@ -23,7 +24,6 @@ async function staffFor(req: FastifyRequest, tab: string, sub: string, action: '
 
 // ---------------------------------------------------------------- generic directory CRUD (Edit on the sub)
 interface CrudSpec<T extends Row> { spec: CollectionSpec<T>; sub: string; entity: string; label: string; photoField?: keyof T & string; unique?: keyof T & string }
-const clean = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
 
 export async function listRows<T extends Row & { sort?: number }>(req: FastifyRequest, c: CrudSpec<T>) {
   await staffFor(req, DIR_TAB, c.sub, 'View');
@@ -35,7 +35,7 @@ export async function createRow<T extends Row>(req: FastifyRequest, c: CrudSpec<
   return req.server.deps.store.run(async (tx) => {
     const repo = tx.repo(c.spec);
     if (c.unique && (await repo.findOne({ [c.unique]: data[c.unique] } as Partial<T>))) throw new AppError(409, 'DUPLICATE', `A ${c.label} with that ${c.unique} exists`);
-    const row = await repo.insert(clean(data) as NewRow<T>);
+    const row = await repo.insert(definedOnly(data) as NewRow<T>);
     if (c.photoField && typeof data[c.photoField] === 'string') await attachFile(tx, data[c.photoField] as string, { entity: c.entity, entity_id: row.id }, { purposes: ['portrait'], field: c.photoField });
     await appendAudit(tx, req, { action: `${c.entity}.create`, entity: c.entity, entity_id: row.id, before: null, after: row });
     return row;
@@ -48,7 +48,7 @@ export async function updateRow<T extends Row>(req: FastifyRequest, c: CrudSpec<
     const r = (await repo.get(id)) ?? (c.unique ? await repo.findOne({ [c.unique]: id } as Partial<T>) : null);
     if (!r) throw new AppError(404, 'NOT_FOUND', `No ${c.label} "${id}"`);
     if (c.photoField && typeof patch[c.photoField] === 'string') await attachFile(tx, patch[c.photoField] as string, { entity: c.entity, entity_id: r.id }, { purposes: ['portrait'], field: c.photoField });
-    const saved = await repo.update(r.id, clean(patch) as Partial<T>, r.version);
+    const saved = await repo.update(r.id, definedOnly(patch) as Partial<T>, r.version);
     await appendAudit(tx, req, { action: `${c.entity}.update`, entity: c.entity, entity_id: r.id, before: r, after: saved });
     return saved;
   });
@@ -113,7 +113,7 @@ export async function updateHall(req: FastifyRequest, barangay: string, patch: P
     const all = await tx.repo(C.barangayHalls).all();
     const r = all.find((h) => h.id === barangay || h.barangay.toLowerCase() === barangay.toLowerCase());
     if (!r) throw new AppError(404, 'NOT_FOUND', `No barangay hall for "${barangay}"`);
-    const saved = await tx.repo(C.barangayHalls).update(r.id, clean(patch) as Partial<BarangayHallRow>, r.version);
+    const saved = await tx.repo(C.barangayHalls).update(r.id, definedOnly(patch) as Partial<BarangayHallRow>, r.version);
     await appendAudit(tx, req, { action: 'barangay_hall.update', entity: 'barangay_hall', entity_id: r.id, before: r, after: saved });
     return saved;
   });
@@ -191,7 +191,7 @@ export async function putBranding(req: FastifyRequest, patch: Partial<Omit<Brand
   await staffFor(req, SET_TAB, 'Branding', 'Edit');
   const { store } = req.server.deps;
   const cur = await branding(store);
-  const next: Branding = { ...cur, ...(clean(patch) as Partial<Branding>) };
+  const next: Branding = { ...cur, ...(definedOnly(patch) as Partial<Branding>) };
   if (patch.seal_file_id && patch.seal_file_id !== cur.seal_file_id) {
     await store.run((tx) => attachFile(tx, patch.seal_file_id!, { entity: 'branding', entity_id: 'seal' }, { purposes: ['portrait', 'banner'], field: 'seal_file_id' }));
   }

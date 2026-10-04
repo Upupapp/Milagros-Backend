@@ -82,6 +82,18 @@ export function assertInScope(p: Person, tab: string, barangay: string | null | 
   if (!inScope(p, tab, barangay)) throw new AppError(403, 'OUT_OF_SCOPE', 'This record is outside your barangays', { tab, barangay });
 }
 
+/**
+ * Audience check for anything addressed to barangays (broadcasts, advisories): an empty list means the whole LGU,
+ * which only LGU-wide staff (or the Super Admin) may choose; otherwise every named barangay must be in scope.
+ */
+export function assertAudienceInScope(p: Person, tab: string, barangays: readonly string[], wholeLguMessage: string): void {
+  if (barangays.length === 0) {
+    if (p.scope !== 'lgu' && !p.superAdmin) throw new AppError(403, 'OUT_OF_SCOPE', wholeLguMessage, { field: 'audience_barangays' });
+    return;
+  }
+  for (const b of barangays) assertInScope(p, tab, b);
+}
+
 /** Narrows a list to the person's barangays (and, on Dokyu/Tulong/Digital ID, to items they can View). */
 export function scopeList<T>(p: Person, tab: string, rows: T[], barangayOf: (r: T) => string | null, itemOf?: (r: T) => string | null): T[] {
   const brgys = visibleBarangays(p, tabByKey(tab));

@@ -1,3 +1,4 @@
+import { definedOnly } from '../../lib/objects.ts';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
@@ -193,7 +194,7 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
     assertBirthdate(b.birthdate);
     return store.run(async (tx) => {
       const m = await myMember(tx, account.id, req.params.id);
-      const patch = Object.fromEntries(Object.entries(b).filter(([, v]) => v !== undefined)) as Partial<FamilyMemberRow>;
+      const patch = definedOnly(b) as Partial<FamilyMemberRow>;
       if (patch.full_name !== undefined || patch.birthdate !== undefined) {
         assertNotDuplicate(await membersOf(tx, m.family_id), patch.full_name ?? m.full_name, patch.birthdate !== undefined ? patch.birthdate : m.birthdate, m.id);
       }

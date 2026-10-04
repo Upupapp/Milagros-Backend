@@ -1,10 +1,11 @@
+import { definedOnly } from '../../lib/objects.ts';
 import type { FastifyRequest } from 'fastify';
 import { C, type AdvisoryRow, type EvacuationCentreRow, type HotlineRow, type IncidentRow, type IncidentStatus } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
 import { UniqueViolationError, type DataStore, type NewRow, type RepositoryFactory } from '../../ports/repository.ts';
 import { requireCapability } from '../../plugins/auth.ts';
 import { can } from '../access/engine.ts';
-import { assertCan, assertInScope, assertSub, requireStaff, scopeList, type StaffContext } from '../access/service.ts';
+import { assertAudienceInScope, assertCan, assertInScope, assertSub, requireStaff, scopeList, type StaffContext } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { attachFile } from '../files/service.ts';
 import { fullName } from '../identity/service.ts';
@@ -184,7 +185,7 @@ export async function updateHotline(req: FastifyRequest, id: string, input: Hotl
   return req.server.deps.store.run(async (tx) => {
     const h = await tx.repo(C.hotlines).get(id);
     if (!h) throw new AppError(404, 'NOT_FOUND', `No hotline "${id}"`);
-    const patch = Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined)) as Partial<HotlineRow>;
+    const patch = definedOnly(input) as Partial<HotlineRow>;
     checkHotline({ ...h, ...patch });
     const saved = await tx.repo(C.hotlines).update(h.id, patch, h.version);
     await appendAudit(tx, req, { action: 'hotline.update', entity: 'hotline', entity_id: h.id, before: hotlineDto(h), after: hotlineDto(saved) });
@@ -262,7 +263,7 @@ export async function updateCentre(req: FastifyRequest, id: string, input: Centr
     const e = await tx.repo(C.evacuationCentres).get(id);
     if (!e) throw new AppError(404, 'NOT_FOUND', `No evacuation centre "${id}"`);
     assertInScope(ctx.person, TAB, e.barangay);
-    const patch = Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined)) as Partial<EvacuationCentreRow>;
+    const patch = definedOnly(input) as Partial<EvacuationCentreRow>;
     if (input.barangay) { const b = await resolveBarangayRef(tx, { barangay: input.barangay }); assertInScope(ctx.person, TAB, b.name); patch.barangay = b.name; }
     if (patch.name && patch.name !== e.name && (await tx.repo(C.evacuationCentres).findOne({ name: patch.name }))) throw new AppError(409, 'DUPLICATE', `An evacuation centre named "${patch.name}" exists`);
     if (action === 'Publish') patch.is_sample = false;
@@ -308,9 +309,7 @@ async function audienceFor(tx: RepositoryFactory, ctx: StaffContext, names: stri
   const out: string[] = [];
   for (const n of names) out.push((await resolveBarangayRef(tx, { barangay: n }, 'audience_barangays')).name);
   const uniq = [...new Set(out)];
-  if (uniq.length === 0) {
-    if (ctx.person.scope !== 'lgu' && !ctx.person.superAdmin) throw new AppError(403, 'OUT_OF_SCOPE', 'Choose your barangays: only LGU-wide staff can address every barangay', { field: 'audience_barangays' });
-  } else for (const b of uniq) assertInScope(ctx.person, TAB, b);
+  assertAudienceInScope(ctx.person, TAB, uniq, 'Choose your barangays: only LGU-wide staff can address every barangay');
   return uniq;
 }
 

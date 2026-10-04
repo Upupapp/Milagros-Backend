@@ -1,3 +1,4 @@
+import { definedOnly } from '../../lib/objects.ts';
 import { byKeyDesc, keysetPageDesc } from '../../lib/pagination.ts';
 import type { FastifyRequest } from 'fastify';
 import {
@@ -82,7 +83,7 @@ export async function updateCategory(req: FastifyRequest, id: string, input: { n
   return req.server.deps.store.run(async (tx) => {
     const c = (await tx.repo(C.postCategories).get(id)) ?? (await tx.repo(C.postCategories).findOne({ key: id }));
     if (!c) throw new AppError(404, 'NOT_FOUND', `No category "${id}"`);
-    const patch = Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined)) as Partial<PostCategoryRow>;
+    const patch = definedOnly(input) as Partial<PostCategoryRow>;
     const saved = await tx.repo(C.postCategories).update(c.id, patch, c.version);
     await appendAudit(tx, req, { action: 'category.update', entity: 'post_category', entity_id: c.id, before: categoryDto(c), after: categoryDto(saved) });
     return categoryDto(saved);

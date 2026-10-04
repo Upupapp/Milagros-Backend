@@ -1,3 +1,4 @@
+import { definedOnly } from '../lib/objects.ts';
 import { existsSync } from 'node:fs';
 import { z } from 'zod';
 import { DEFAULT_REFERENCE_FORMATS, validateReferenceFormat } from '../modules/reference/sequences.ts';
@@ -103,9 +104,5 @@ export function parseConfig(raw: ConfigInput | NodeJS.ProcessEnv): Config {
 export function loadConfig(overrides: ConfigInput = {}): Config {
   const file = process.env.ENV_FILE ?? '.env.local';
   if (existsSync(file)) process.loadEnvFile(file);
-  return parseConfig({ ...process.env, ...stripUndefined(overrides) });
-}
-
-function stripUndefined<T extends object>(o: T): Partial<T> {
-  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
+  return parseConfig({ ...process.env, ...definedOnly(overrides) });
 }
