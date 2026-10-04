@@ -124,14 +124,24 @@ describe('v1.1.5 (M3)', () => {
   });
 
   describe('4. ERPAT', () => {
-    it('is published to citizens, free, under the MSWDO grant item "ERPAT"', async () => {
+    it('is published to citizens, free, item "ERPAT" (not in the portal TAB_ITEMS yet)', async () => {
       const cat = (await call('GET', '/catalog?kind=tulong', ben.h)).json();
       const e = cat.tulong.find((i: { key: string }) => i.key === 'tulong_erpat_registration');
       assert.ok(e, 'served');
       assert.equal(e.fee, 'Free');
       assert.equal((await call('GET', '/catalog/tulong_erpat_registration', ben.h)).statusCode, 200);
-      assert.deepEqual(roleByKey('mswdo')!.grant['tulong']!.items['ERPAT'], ['View', 'Process', 'Approve', 'Release']);
       assert.equal((await app.deps.store.repo(C.services).findOne({ key: 'tulong_erpat_registration' }))!.item, 'ERPAT');
+      // Residents can file it; the Super Admin sees it in the queue.
+      const r = await file(ben.h, {
+        service_key: 'tulong_erpat_registration',
+        form_fields: { date_of_birth: '1988-03-15', sex: 'Male', civil_status: 'Married', family_composition: 'Juan (Self), Maria (Spouse)', educational_attainment: 'College' },
+        attachments: [{ requirement: 'Valid government-issued ID', file_id: await uploadAs(app, ben.h) }, { requirement: 'Barangay Certification', file_id: await uploadAs(app, ben.h) }],
+      });
+      assert.deepEqual({ k: r.category, s: r.fee_status, p: r.requiresPayment }, { k: 'tulong', s: 'free', p: false });
+      const q = (await call('GET', '/staff/requests?kind=tulong', sa)).json();
+      assert.ok(q.items.some((x: { id: string }) => x.id === r.id));
+      // Portal gap: nav.ts (vendored verbatim from the portal) has no "ERPAT" item, so office roles do not cover it yet.
+      assert.equal(roleByKey('mswdo')!.grant['tulong']!.items['ERPAT'], undefined);
     });
     it('an existing store with the untouched seed draft is upgraded; a staff-edited draft is left alone', async () => {
       const a = await buildTestApp();

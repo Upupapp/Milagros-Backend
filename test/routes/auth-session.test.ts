@@ -27,8 +27,9 @@ describe('v1.1 production sign-in (POST /auth/sign-in, /auth/otp/start, GET /aut
   it('password sign-in starts a session with a refresh token; wrong password is INVALID_CREDENTIALS', async () => {
     const app = await buildDemoApp();
     try {
-      const methods = (await app.inject({ method: 'GET', url: '/api/v1/auth/methods' })).json();
+      const { dev_accounts: dev, ...methods } = (await app.inject({ method: 'GET', url: '/api/v1/auth/methods' })).json();
       assert.deepEqual(methods, { provider: 'mock', password: true, phone_otp: true, refresh: true });
+      assert.ok(dev.items.length > 0, 'v1.1.5: dev accounts with mock auth outside production (see v115.test.ts)');
       const s = await session(app);
       assert.ok(s.token && s.refresh_token.startsWith('mrt_') && s.session_id);
       assert.ok(new Date(s.refresh_expires_at) > new Date(s.expires_at));

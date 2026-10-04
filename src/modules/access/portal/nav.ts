@@ -60,7 +60,7 @@ export const TAB_ITEMS: Record<string, { group: string; items: string[] }[]> = {
   ],
   tulong: [
     { group: 'AICS', items: ['Medical AICS', 'Burial AICS', 'Educational AICS', 'Financial AICS', 'Food AICS'] },
-    { group: 'Social welfare', items: ['Social Pension', 'Solo Parent', 'PWD Registration', 'ERPAT'] }, // v1.1.5: ERPAT added server-side (portal nav.ts still lacks it)
+    { group: 'Social welfare', items: ['Social Pension', 'Solo Parent', 'PWD Registration'] },
     { group: 'Livelihood & skills', items: ['TUPAD', 'TESDA'] },
   ],
   'digital-id': [

@@ -57,7 +57,11 @@ export const PORTAL_ITEM: Record<string, { item: string; group: string }> = {
   tulong_pension: { item: 'Social Pension', group: 'Social welfare' },
   tulong_solo_parent: { item: 'Solo Parent', group: 'Social welfare' },
   tulong_pwd_registration: { item: 'PWD Registration', group: 'Social welfare' },
-  /** v1.1.5: ERPAT (MSWDO fathers' programme, LGU form "MSWD - ERPAT FORMS.docx") is published; it was a draft for lack of a portal item. */
+  /**
+   * v1.1.5: ERPAT (MSWDO fathers' programme, LGU form "MSWD - ERPAT FORMS.docx") is published; it was a draft for lack of a
+   * portal item. "ERPAT" is not in the portal's TAB_ITEMS yet (nav.ts is vendored verbatim), so until the portal adds it
+   * only the Super Admin, or staff granted through the service builder, can work its applications.
+   */
   tulong_erpat_registration: { item: 'ERPAT', group: 'Social welfare' },
   tulong_tupad: { item: 'TUPAD', group: 'Livelihood & skills' },
   tulong_tesda_registration: { item: 'TESDA', group: 'Livelihood & skills' },
