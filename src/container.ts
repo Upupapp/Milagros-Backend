@@ -26,9 +26,12 @@ import type { FieldCipher } from './ports/field-cipher.ts';
 import { AesGcmCipher } from './adapters/crypto/aes-gcm.ts';
 import { LocalFfmpegInspector } from './adapters/media/local-ffmpeg.ts';
 import type { MediaInspector } from './ports/media.ts';
+import type {AlertTransport} from './ports/alerts.ts';
+import {UnavailableAlertTransport} from './adapters/alerts/unavailable.ts';
 
 /** Everything routes depend on, as ports. Real adapters (Postgres, Firebase, …) are swapped in here later. */
 export interface Deps {
+  alertTransport:AlertTransport;
   media: MediaInspector;
   clock: Clock;
   ids: IdGen;
@@ -53,7 +56,7 @@ export interface Deps {
   cipher: FieldCipher;
 }
 
-export type DepOverrides = Partial<Pick<Deps, 'clock' | 'ids' | 'store' | 'auth' | 'storage' | 'channel' | 'outputs' | 'payments' | 'idSigner' | 'media'>>;
+export type DepOverrides = Partial<Pick<Deps, 'clock' | 'ids' | 'store' | 'auth' | 'storage' | 'channel' | 'outputs' | 'payments' | 'idSigner' | 'media' | 'alertTransport'>>;
 
 interface DepHooks {
   onOtp?: (phone: string, code: string) => void;
@@ -75,7 +78,7 @@ export function createDeps(config: Config, overrides: DepOverrides = {}, hooks: 
   const background = new Background(events, jobs, clock, hooks.log);
   const payments = overrides.payments ?? new MockPaymentProvider(localSecret(config, config.PAYMENTS_WEBHOOK_SECRET, '.payments-secret'), '/api/v1');
   return {
-    deps: { media:overrides.media??new LocalFfmpegInspector(),clock, ids, store, refs: new ReferenceSequences(store, clock, referenceFormats(config)), auth, storage, secrets, jobs, events, channel, notifier, background, outputs: overrides.outputs ?? pdfLibRenderer, payments, idSigner: overrides.idSigner ?? createIdSigner(config), cipher: new AesGcmCipher(localSecret(config, config.WALLET_ENC_KEY, '.wallet-key')) },
+    deps: { alertTransport:overrides.alertTransport??new UnavailableAlertTransport(),media:overrides.media??new LocalFfmpegInspector(),clock, ids, store, refs: new ReferenceSequences(store, clock, referenceFormats(config)), auth, storage, secrets, jobs, events, channel, notifier, background, outputs: overrides.outputs ?? pdfLibRenderer, payments, idSigner: overrides.idSigner ?? createIdSigner(config), cipher: new AesGcmCipher(localSecret(config, config.WALLET_ENC_KEY, '.wallet-key')) },
     owned: { store: !overrides.store },
   };
 }

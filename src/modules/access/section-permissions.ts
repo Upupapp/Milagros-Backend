@@ -23,4 +23,5 @@ export function registerSectionPermissions(): void {
   for(const action of ['Generate reports','Export reports','Edit improvements','Close improvements']) if(!sakuna.actions.includes(action))sakuna.actions.push(action);
   if(!sakuna.subs.some(s=>s.slug==='command-and-response'))sakuna.subs.push({label:'Command & response',slug:'command-and-response'});
   for(const action of ['Edit','Verify','Dispatch','Respond','Close'])if(!sakuna.actions.includes(action))sakuna.actions.push(action);
+  for(const action of ['Edit advisory','Review advisory','Approve advisory','Send advisory','Manage advisory targeting','Record outreach','Manage advisory followup'])if(!sakuna.actions.includes(action))sakuna.actions.push(action);
 }

@@ -5,6 +5,22 @@ import type { AssessmentDataType, ChecklistDataType } from '../modules/preparedn
 import type { AssessmentDataType as DamageData, EventDataType as DamageEventData } from '../modules/damage/schemas.ts';
 import type { ReportDataType, ImprovementDataType } from '../modules/executive/schemas.ts';
 import type { CaseDataType, ResourceDataType, AssignmentDataType, HandoffDataType } from '../modules/command/schemas.ts';
+import type {AlertDataType,CommunityDataType,MembershipDataType,OutreachDataType,FollowupDataType,DeliveryDataType} from '../modules/alerts/schemas.ts';
+export interface AlertRow extends Row,AlertDataType {}
+export interface AlertCommunityRow extends Row,CommunityDataType {}
+export interface AlertMembershipRow extends Row,MembershipDataType {}
+export interface AlertOutreachRow extends Row,OutreachDataType {}
+export interface AlertFollowupRow extends Row,FollowupDataType {}
+export interface AlertDeliveryRow extends Row,DeliveryDataType {}
+interface AlertAccessRow extends Row {person_id:string;office_ids:string[]}
+interface AlertTargetHistoryRow extends Row {target_id:string;kind:'community'|'membership';office_id:string;barangay_id:string;actor_user_id:string;acting_person_id:string;recorded_at:string;snapshot:AlertCommunityRow|AlertMembershipRow}
+interface AlertCommandRow extends Row {actor_user_id:string;client_uuid:string;request_hash:string;kind:string;result:unknown}
+interface AlertHistoryRow extends Row {advisory_id:string;action:string;reason:string;actor_user_id:string;acting_person_id:string;recorded_at:string;snapshot:AlertRow}
+interface AlertAreaRow extends Row {advisory_id:string;office_id:string;barangay_id:string}
+interface AlertReceiptRow extends Row {provider:'sandbox';event_id:string;payload_hash:string;delivery_id:string;attempt_id:string;provider_ref:string;state:'provider_accepted'|'provider_delivered'|'failed';occurred_at:string;recorded_at:string;error:string|null;retry_safe:boolean;applied:boolean;reason:string}
+interface AlertDeliveryHistoryRow extends Row {delivery_id:string;attempt_id:string;recorded_at:string;action:string;snapshot:AlertDeliveryRow}
+interface AlertLegacySourceRow extends Row {advisory_id:string;source:AdvisoryRow;recorded_at:string;actor_user_id:string}
+interface AlertFollowupHistoryRow extends Row {followup_id:string;advisory_id:string;recorded_at:string;actor_user_id:string;acting_person_id:string;snapshot:AlertFollowupRow}
 export interface CommandCaseRow extends Row, CaseDataType {}
 export interface CommandResourceRow extends Row, ResourceDataType {}
 export interface CommandAssignmentRow extends Row, AssignmentDataType {}
@@ -717,6 +733,7 @@ export interface EvacuationCentreRow extends Row {
 }
 export type AdvisoryStatus = 'Draft' | 'Published' | 'Archived';
 export interface AdvisoryRow extends Row {
+  alert_managed?:boolean;
   title: string;
   body: string;
   level: 'info' | 'warning' | 'danger';
@@ -1137,6 +1154,21 @@ const ReportCollections = {
 } as const;
 
 export const C = {
+  alertAdvisories:defineCollection<AlertRow>('alert_advisories',[['advisory_id']],{indexes:[['office_id'],['state']]}),
+  alertCommunities:defineCollection<AlertCommunityRow>('alert_communities',[],{indexes:[['office_id'],['barangay_id']]}),
+  alertMemberships:defineCollection<AlertMembershipRow>('alert_memberships',[['user_id']],{indexes:[['community_id']]}),
+  alertAccess:defineCollection<AlertAccessRow>('alert_office_access',[['person_id']]),
+  alertTargetHistory:defineCollection<AlertTargetHistoryRow>('alert_target_history',[],{indexes:[['target_id'],['kind'],['office_id'],['barangay_id']]}),
+  alertCommands:defineCollection<AlertCommandRow>('alert_commands',[['actor_user_id','client_uuid']]),
+  alertHistory:defineCollection<AlertHistoryRow>('alert_history',[],{indexes:[['advisory_id']]}),
+  alertAreas:defineCollection<AlertAreaRow>('alert_areas',[['advisory_id','barangay_id']],{indexes:[['office_id'],['barangay_id'],['advisory_id']]}),
+  alertOutreach:defineCollection<AlertOutreachRow>('alert_outreach',[],{indexes:[['advisory_id'],['community_id']]}),
+  alertFollowups:defineCollection<AlertFollowupRow>('alert_followups',[],{indexes:[['advisory_id'],['community_id'],['office_id']]}),
+  alertFollowupHistory:defineCollection<AlertFollowupHistoryRow>('alert_followup_history',[],{indexes:[['followup_id'],['advisory_id']]}),
+  alertDeliveries:defineCollection<AlertDeliveryRow>('alert_deliveries',[],{indexes:[['advisory_id'],['user_id'],['state']]}),
+  alertReceipts:defineCollection<AlertReceiptRow>('alert_receipts',[['provider','event_id']],{indexes:[['delivery_id']]}),
+  alertDeliveryHistory:defineCollection<AlertDeliveryHistoryRow>('alert_delivery_history',[],{indexes:[['delivery_id'],['attempt_id']]}),
+  alertLegacySources:defineCollection<AlertLegacySourceRow>('alert_legacy_sources',[['advisory_id']]),
   commandCases:defineCollection<CommandCaseRow>('command_cases',[['incident_id']],{indexes:[['owner_user_id'],['office_id'],['barangay_id'],['barangay'],['phase'],['event_id']]}),
   commandResources:defineCollection<CommandResourceRow>('command_resources',[],{indexes:[['office_id'],['kind']]}),
   commandAssignments:defineCollection<CommandAssignmentRow>('command_assignments',[],{indexes:[['incident_id'],['office_id'],['state']]}),

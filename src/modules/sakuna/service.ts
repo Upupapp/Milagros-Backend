@@ -329,7 +329,7 @@ const staffAdvisoryDto = (a: AdvisoryRow) => ({ ...advisoryDto(a), created_by: a
 
 export async function publicAdvisories(store: DataStore, now: Date, q: { barangay?: string | undefined }) {
   const iso = now.toISOString();
-  let rows = (await store.repo(C.advisories).all({ status: 'Published' })).filter((a) => !a.expires_at || a.expires_at > iso);
+  let rows = (await store.repo(C.advisories).all({ status: 'Published' })).filter((a) => !a.alert_managed&&(!a.expires_at || a.expires_at > iso));
   if (q.barangay) {
     const b = await resolveBarangayRef(store, { barangay: q.barangay });
     rows = rows.filter((a) => a.audience_barangays.length === 0 || a.audience_barangays.includes(b.name));
@@ -350,7 +350,7 @@ const advisoryVisible = (ctx: StaffContext, a: AdvisoryRow) => a.audience_barang
 
 export async function staffAdvisories(req: FastifyRequest, q: { status?: AdvisoryRow['status'] | undefined } & Page) {
   const ctx = await staffFor(req, SUB.advisories, 'View');
-  let rows = (await req.server.deps.store.repo(C.advisories).all()).filter((a) => advisoryVisible(ctx, a));
+  let rows = (await req.server.deps.store.repo(C.advisories).all()).filter((a) => !a.alert_managed&&advisoryVisible(ctx, a));
   if (q.status) rows = rows.filter((a) => a.status === q.status);
   const page = optionalPageAfterId(rows.sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id)), q.cursor, q.limit);
   return { items: page.items.map(staffAdvisoryDto), next_cursor: page.next_cursor };
@@ -361,6 +361,7 @@ export async function staffAdvisory(req: FastifyRequest, id: string) {
   const ctx = await staffFor(req, SUB.advisories, 'View');
   const a = await req.server.deps.store.repo(C.advisories).get(id);
   if (!a) throw new AppError(404, 'NOT_FOUND', `No advisory "${id}"`);
+  if(a.alert_managed)throw new AppError(409,'ALERT_ENDPOINT_REQUIRED','Use dedicated advisory actions and office/community scope');
   if (!advisoryVisible(ctx, a)) throw new AppError(403, 'OUT_OF_SCOPE', 'This advisory is addressed to barangays outside your scope');
   return staffAdvisoryDto(a);
 }
@@ -412,6 +413,7 @@ export async function createAdvisory(req: FastifyRequest, input: AdvisoryInput &
 async function advisoryForStaff(tx: RepositoryFactory, ctx: StaffContext, id: string) {
   const a = await tx.repo(C.advisories).get(id);
   if (!a) throw new AppError(404, 'NOT_FOUND', `No advisory "${id}"`);
+  if(a.alert_managed)throw new AppError(409,'ALERT_ENDPOINT_REQUIRED','Use dedicated advisory actions and office/community scope');
   await audienceFor(tx, ctx, a.audience_barangays);
   return a;
 }
@@ -468,7 +470,7 @@ export async function archiveAdvisory(req: FastifyRequest, id: string, expectedV
 export async function notifyAdvisory(store: DataStore, audience: (tx: RepositoryFactory, barangays: string[]) => Promise<string[]>, fanOut: (tx: RepositoryFactory, userIds: string[]) => Promise<unknown>, advisoryId: string) {
   return store.run(async (tx) => {
     const a = await tx.repo(C.advisories).get(advisoryId);
-    if (!a || a.status !== 'Published') return 0;
+    if (!a || a.alert_managed || a.status !== 'Published') return 0;
     const users = await audience(tx, a.audience_barangays);
     await fanOut(tx, users);
     await tx.repo(C.advisories).update(a.id, { notified: users.length });

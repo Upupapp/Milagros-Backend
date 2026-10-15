@@ -11,6 +11,7 @@ import { inScope } from '../access/engine.ts';
 import { assertCan, assertInScope, assertSub, requireStaff, type StaffContext } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { citizenDto as citizenCommandDto } from '../command/media.ts';
+import {currentMembership} from '../alerts/audience.ts';
 import { assertVersion, saveChange } from '../audit/no-change.ts';
 import { retentionRules, RETENTION_RECORDS, type RetentionRule } from '../directory/service.ts';
 import { fullName } from '../identity/service.ts';
@@ -281,7 +282,7 @@ function clean<T extends object>(row: T): Record<string, unknown> {
   return Object.fromEntries(Object.entries(row).filter(([k]) => !SECRET_KEYS.test(k)).map(([k, v]) => [k, k === 'push_token' && typeof v === 'string' ? `…${v.slice(-4)}` : v]));
 }
 /** Everything the system holds about the resident, as JSON files in a zip (secrets and encrypted values left out). */
-async function collectResidentData(tx: RepositoryFactory, userId: string, accountId: string) {
+async function collectResidentData(tx: RepositoryFactory, userId: string, accountId: string, at:Date) {
   const byUser = async <K extends keyof typeof C>(k: K, field = 'user_id') => (await tx.repo(C[k] as never as typeof C.devices).all()).filter((r) => (r as unknown as Record<string, unknown>)[field] === userId).map(clean);
   const byAccount = async <K extends keyof typeof C>(k: K, field = 'account_id') => (await tx.repo(C[k] as never as typeof C.devices).all()).filter((r) => (r as unknown as Record<string, unknown>)[field] === accountId).map(clean);
   const user = await tx.repo(C.users).get(userId);
@@ -289,6 +290,8 @@ async function collectResidentData(tx: RepositoryFactory, userId: string, accoun
   const reports = await tx.repo(C.problemReports).all({ user_id: userId });
   const replies = (await tx.repo(C.problemReplies).all()).filter((r) => reports.some((p) => p.id === r.report_id));
   const files = (await tx.repo(C.files).all()).filter((f) => !f.deleted_at && (f.owner_user_id === userId || f.subject_user_id === userId) && f.purpose !== 'privacy_export');
+  const membership=await tx.repo(C.alertMemberships).findOne({user_id:userId});const community=membership?await tx.repo(C.alertCommunities).get(membership.community_id):null;
+  const safeMembership=membership&&community?{community_id:community.id,community_name:community.name,barangay_id:community.barangay_id,active:membership.active,checked_at:membership.provenance.checked_at,expires_at:membership.provenance.expires_at,source_current:(await currentMembership(tx,membership,community,at.toISOString())).current}:null;
   return {
     'account.json': { user: user ? clean(user) : null, resident_account: account ? clean(account) : null },
     'profile.json': { individual: await byAccount('individuals'), emergency_contacts: await byAccount('emergencyContacts'), households: await byAccount('households', 'owner_account_id'), families: await byAccount('families', 'owner_account_id'), profile_changes: await byAccount('profileChanges') },
@@ -297,6 +300,7 @@ async function collectResidentData(tx: RepositoryFactory, userId: string, accoun
     'payments.json': await byAccount('payments'),
     'incident-reports.json': await byUser('incidents'),
     'command-reports.json': (await tx.repo(C.commandCases).find({where:{owner_user_id:userId}})).map(citizenCommandDto),
+    'advisory-membership.json': safeMembership,
     'ids.json': { resident_id: await byAccount('residentIds'), wallet: await byAccount('walletIds'), signature: await byAccount('signatures') },
     'master-file.json': await byAccount('masterFile'),
     'notifications.json': { inbox: await byUser('notifications'), preferences: await byUser('notificationPreferences'), devices: await byUser('devices') },
@@ -310,7 +314,7 @@ export async function buildExport(deps: Deps, id: string) {
   const r = await store.repo(C.privacyRequests).get(id);
   if (!r || r.type !== 'access' || r.status !== 'Released' || r.export_file_id) return;
   const now = clock.now();
-  const data = await collectResidentData(store, r.user_id, r.account_id);
+  const data = await store.run(tx=>collectResidentData(tx, r.user_id, r.account_id,now));
   const readme = [
     `Milagros, Masbate: copy of your data (${r.ref})`,
     `Prepared ${now.toISOString()} under the Data Privacy Act of 2012 (RA 10173).`,
@@ -399,6 +403,8 @@ export async function eraseResident(deps: Deps, id: string) {
       ['incident_reports', C.incidents as never, await tx.repo(C.incidents).all({ user_id: u }), ['photo_file_id']],
     ];
     let anyKept = false;
+    const advisoryRecords=await tx.repo(C.alertMemberships).count({user_id:u})+await tx.repo(C.alertDeliveries).count({user_id:u});
+    if(advisoryRecords){keep('advisory_accountability','Canonical membership/delivery history requires a coordinated retention policy; no complete erasure is claimed',advisoryRecords);anyKept=true;}
     for (const [record, coll, rows, files] of groups) {
       const del: typeof rows = [];
       for (const row of rows) {

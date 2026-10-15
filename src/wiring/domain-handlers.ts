@@ -14,6 +14,7 @@ import { buildExport, eraseResident } from '../modules/support/service.ts';
 import { runExport } from '../modules/reports/service.ts';
 import { retentionSweep } from '../modules/retention/sweep.ts';
 import { sweepSessions } from '../modules/identity/sessions.ts';
+import {processDelivery,recoverSending} from '../modules/alerts/delivery.ts';
 
 /**
  * Composition root for background work: domain event handlers and job registrations, wired to module services.
@@ -21,6 +22,9 @@ import { sweepSessions } from '../modules/identity/sessions.ts';
  */
 export function registerDomainHandlers(deps: Deps, config: Config): void {
   const { events, notifier, store, jobs } = deps;
+  jobs.register('alert.dispatch',p=>processDelivery(deps,String(p['delivery_id']),String(p['attempt_id'])));
+  jobs.register('alert.recover',()=>recoverSending(deps));
+  jobs.every('alert.recover',60000);
 
   events.on('account.registered', 'notify-welcome', async (e) => {
     const userId = String(e.payload['user_id']);

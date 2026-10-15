@@ -170,7 +170,7 @@ export const sakunaRoutes: FastifyPluginAsyncZod = async (app) => {
     },
   }, async (req) => advisoryAudienceCount(req, req.query));
   app.get('/staff/advisories/:id', {
-    schema: { tags, operationId: 'staffGetAdvisory', summary: 'One advisory (v1.1.3; addressed to all or to one of my barangays)', security: bearer, params: Params, response: { 200: StaffAdvisory, ...errorResponses(401, 403, 404) } },
+    schema: { tags, operationId: 'staffGetAdvisory', summary: 'One legacy advisory; managed S04 records require the dedicated endpoint', security: bearer, params: Params, response: { 200: StaffAdvisory, ...errorResponses(401, 403, 404, 409) } },
   }, async (req) => staffAdvisory(req, req.params.id));
   app.post('/staff/advisories', {
     preValidation: lowercaseBodyFields('level'),

@@ -2,6 +2,10 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## 1.6.0 (16 Oct 2026): BE-S04 canonical advisories
+
+Adds sourced communities/account membership, dedicated office/fine-action authority, canonical advisory content review/approval/publication/withdrawal/supersession/history, separate outreach/follow-up, targeted versus explicit municipality-public feeds and safe canonical notification recovery. Managed legacy IDs cannot bypass new scope. Default provider is unavailable503; explicit local sandbox tests cover attempt dedupe, unknown outcomes, safe partial retry and authenticated raw-byte receipt replay/order. No real provider delivery or native transport claim. See be-s04-integration.md; additive collections and own safe personal membership export, no shared reset/deployment.
+
 ## 1.5.0 (16 Oct 2026): BE-S03 command and response
 
 Adds account-owned canonical incident intake/tracking, scoped command triage/dispatch/response/independent closure, resource readiness and atomic people/resource allocation, actual receiver acknowledgement, legacy adoption, private original evidence and immutable history. Dedicated actions and office/event scope confer no automatic historical grants. Original-preserving command evidence purposes require bounded actual MP4 decoding; signed/bearerless reads are denied. Legacy command bypasses, retention and personal export are guarded. See be-s03-integration.md. Centre admission/stock/alerts remain unavailable; no production migration or deployment.
