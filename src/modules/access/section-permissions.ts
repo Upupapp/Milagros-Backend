@@ -19,4 +19,6 @@ export function registerSectionPermissions(): void {
   for (const action of ['Edit assessment','Submit assessment','Validate assessment','Consolidate assessments']) {
     if (!sakuna.actions.includes(action)) sakuna.actions.push(action);
   }
+  if (!sakuna.subs.some(s=>s.slug==='reports-and-executive')) sakuna.subs.push({label:'Reports & executive',slug:'reports-and-executive'});
+  for(const action of ['Generate reports','Export reports','Edit improvements','Close improvements']) if(!sakuna.actions.includes(action))sakuna.actions.push(action);
 }

@@ -10,6 +10,7 @@ import { bearer, buildDemoApp, signIn } from '../helpers.ts';
 import { verifiedCitizen } from '../request-helpers.ts';
 import { manilaDate } from '../../src/lib/time.ts';
 import { damageFixture } from '../damage-fixtures.ts';
+import { reportFixture, improvementFixture } from '../report-fixtures.ts';
 
 type Ctx = { app: FastifyInstance; sa: Record<string, string> };
 type Case = (c: Ctx) => Promise<{ method: string; url: string; payload?: unknown; headers?: Record<string, string> }>;
@@ -115,6 +116,11 @@ const freshMember = async (c: Ctx) => {
 };
 
 const CASES: Record<string, Case> = {
+  'POST /staff/disaster-reports':async({app,sa})=>{const f=await reportFixture(app,sa);return {method:'POST',url:'/staff/disaster-reports',payload:{...f.body,client_uuid:randomUUID()}};},
+  'PUT /staff/report-office-access/{personId}':async({app})=>({method:'PUT',url:'/staff/report-office-access/viewer',payload:{expected_version:(await app.deps.store.repo(C.reportAccess).findOne({person_id:'viewer'}))?.version??0,office_ids:[(await app.deps.store.repo(C.offices).find({limit:1}))[0]!.id]}}),
+  'POST /staff/report-improvements':async({app,sa})=>{const f=await improvementFixture(app,sa);return {method:'POST',url:'/staff/report-improvements',payload:{...f.createBody,client_uuid:randomUUID()}};},
+  'PATCH /staff/report-improvements/{id}':async({app,sa})=>{const f=await improvementFixture(app,sa);return {method:'PATCH',url:`/staff/report-improvements/${f.improvement.id}`,payload:{client_uuid:randomUUID(),expected_version:f.improvement.version,plan:{...f.plan,success_measure:'One revised measurable outcome'}}};},
+  'POST /staff/report-improvements/{id}/close':async({app,sa})=>{const f=await improvementFixture(app,sa);return {method:'POST',url:`/staff/report-improvements/${f.improvement.id}/close`,payload:{client_uuid:randomUUID(),expected_version:f.improvement.version,evidence:'Measured synthetic completion',attested:true}};},
   'POST /staff/damage-events': async ({app}) => ({method:'POST',url:'/staff/damage-events',payload:{client_uuid:randomUUID(),name:`Synthetic audit ${randomUUID()}`,started_on:manilaDate(app.deps.clock.now()),source:'Synthetic fixture'}}),
   'PUT /staff/damage-office-access/{personId}': async ({app}) => ({method:'PUT',url:'/staff/damage-office-access/viewer',payload:{expected_version:(await app.deps.store.repo(C.damageAccess).findOne({person_id:'viewer'}))?.version??0,office_ids:[(await app.deps.store.repo(C.offices).find({limit:1}))[0]!.id]}}),
   'POST /staff/damage-assessments': async ({app,sa}) => {
@@ -430,7 +436,7 @@ describe('no-change staff edits (v1.1.2)', () => {
       const first = await send(req.method, req.url, req.payload ?? {});
       assert.ok(first.res.statusCode < 300, `${key} first → ${first.res.statusCode} ${first.res.body}`);
       assert.equal(first.audits, 1);
-      const replayPayload = req.url.startsWith('/staff/families/') ? { ...(req.payload as object), expected_version: first.res.json().state.version } : req.url.startsWith('/staff/barangays/') ? { ...(req.payload as object), expected_version: first.res.json().assessment.version } : req.url.startsWith('/staff/damage-office-access/') ? {...(req.payload as object),expected_version:first.res.json().version} : req.payload ?? {};
+      const replayPayload = req.url.startsWith('/staff/families/') ? { ...(req.payload as object), expected_version: first.res.json().state.version } : req.url.startsWith('/staff/barangays/') ? { ...(req.payload as object), expected_version: first.res.json().assessment.version } : req.url.startsWith('/staff/damage-office-access/')||req.url.startsWith('/staff/report-office-access/') ? {...(req.payload as object),expected_version:first.res.json().version} : req.payload ?? {};
       const replay = await send(req.method, req.url, replayPayload);
       assert.equal(replay.res.statusCode, 200, `${key} replay → ${replay.res.statusCode} ${replay.res.body}`);
       assert.equal(replay.audits, 0, `${key}: a no-change edit leaves no audit row`);

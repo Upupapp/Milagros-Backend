@@ -3,6 +3,10 @@
 API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); app-facing gaps in
 [`docs/mobile-contract-gaps.md`](docs/mobile-contract-gaps.md). This file records repository-level changes.
 
+## 1.4.0 — BE-S09 frozen reports and improvements (15 Oct 2026)
+
+Adds scoped immutable disaster report snapshots, current/historical cutoff semantics, safe authenticated CSV/JSON, canonical provenance, guarded comparisons and versioned evidenced after-action plans. Missing historical/source metrics remain explicitly unavailable; no ungated operational sections or production infrastructure are introduced. See docs/be-s09-integration.md.
+
 ## 1.3.0 — BE-S08 damage and needs (15 Oct 2026)
 
 Adds isolated disaster-event references, scoped assessment lifecycle, immutable history/original evidence, explicit office/action access and current validated-only consolidation. Canonical identity coverage, unknown counts, exact PHP amounts and pending resource handoffs are explicit. See docs/be-s08-integration.md. Local adapters only; no shared reset, S07 implementation or production deployment.

@@ -2,6 +2,10 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## 1.4.0 (15 Oct 2026): BE-S09 reports
+
+Adds report context/office ACL, generation/library/snapshot/authenticated CSV+JSON/comparison/provenance and accountable improvement create/read/save/close/history. Dedicated action/office/source permissions recheck downloads; exports contain frozen allowlisted aggregate/minimal status manifests. Current and historical knowledge modes are explicit, with missing historical currentness/dependencies withheld. See be-s09-integration.md. Existing S01/S02/S08 contracts retained.
+
 ## 1.3.0 (15 Oct 2026): BE-S08 damage and needs
 
 Adds dedicated staff damage context/canonical references, disaster events, office ACL, assessment create/save/submit/validate/correction/history/original-byte routes and same-event consolidation. Adds private original-preserving damage_evidence upload purpose; generic signed URL access is denied for this purpose. No existing route is removed. See be-s08-integration.md for DTOs, errors, access and currentness semantics.

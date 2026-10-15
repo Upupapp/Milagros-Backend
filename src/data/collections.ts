@@ -3,6 +3,12 @@ import type { StatusKind } from '../modules/reference/data.ts';
 import type { VulnerabilityDataType } from '../modules/residents/vulnerability-schemas.ts';
 import type { AssessmentDataType, ChecklistDataType } from '../modules/preparedness/schemas.ts';
 import type { AssessmentDataType as DamageData, EventDataType as DamageEventData } from '../modules/damage/schemas.ts';
+import type { ReportDataType, ImprovementDataType } from '../modules/executive/schemas.ts';
+export interface DisasterReportRow extends Row, ReportDataType {}
+export interface ImprovementRow extends Row, ImprovementDataType {}
+interface ReportAccessRow extends Row {person_id:string;office_ids:string[]}
+interface ImprovementHistoryRow extends Row {improvement_id:string;event_id:string;report_id:string;office_id:string;barangay_id:string;actor_user_id:string;acting_person_id:string;action:string;recorded_at:string;snapshot:ImprovementRow}
+interface ImprovementCommandRow extends Row {actor_user_id:string;client_uuid:string;request_hash:string;result:ImprovementRow}
 export interface DamageRow extends Row, DamageData {}
 interface DamageEventRow extends Row, DamageEventData {}
 interface DamageAccessRow extends Row {person_id:string;office_ids:string[]}
@@ -211,7 +217,7 @@ export interface RoleRow extends Row {
 const AccessCollections = {
   staffProfiles: defineCollection<StaffProfileRow>('staff_profiles', [['user_id'], ['person_id']]),
   staffGrants: defineCollection<StaffGrantRow>('staff_grants', [['staff_id', 'tab']], { indexes: [['staff_id']] }),
-  roles: defineCollection<RoleRow>('roles', [['key']]),
+  roles: defineCollection<RoleRow>('roles', [['key']], {indexes:[['office']]}),
 } as const;
 
 // ---- Audit (Sprint 5). Append-only: only appendAudit() writes here; nothing updates or deletes a row.
@@ -1119,11 +1125,16 @@ const ReportCollections = {
 } as const;
 
 export const C = {
+  disasterReports:defineCollection<DisasterReportRow>('disaster_report_snapshots',[['actor_user_id','client_uuid']],{indexes:[['event_id','scope_key']]}),
+  reportAccess:defineCollection<ReportAccessRow>('report_office_access',[['person_id']]),
+  improvements:defineCollection<ImprovementRow>('report_improvements',[],{indexes:[['report_id'],['event_id'],['barangay_id'],['office_id']]}),
+  improvementHistory:defineCollection<ImprovementHistoryRow>('report_improvement_history',[],{indexes:[['improvement_id'],['event_id'],['report_id'],['office_id'],['barangay_id']],sorted:['recorded_at']}),
+  improvementCommands:defineCollection<ImprovementCommandRow>('report_improvement_commands',[['actor_user_id','client_uuid']]),
   damageEvents:defineCollection<DamageEventRow>('damage_events',[['client_uuid'],['key']]),
-  damageAssessments:defineCollection<DamageRow>('damage_assessments',[['event_id','barangay_id'],['client_uuid']],{indexes:[['event_id'],['barangay'],['office_id']]}),
+  damageAssessments:defineCollection<DamageRow>('damage_assessments',[['event_id','barangay_id'],['client_uuid']],{indexes:[['event_id'],['barangay'],['barangay_id'],['office_id']]}),
   damageAccess:defineCollection<DamageAccessRow>('damage_office_access',[['person_id']]),
   damageCommands:defineCollection<DamageCommandRow>('damage_commands',[['actor_user_id','client_uuid']]),
-  damageHistory:defineCollection<DamageHistoryRow>('damage_history',[],{indexes:[['assessment_id']]}),
+  damageHistory:defineCollection<DamageHistoryRow>('damage_history',[],{indexes:[['assessment_id']],sorted:['recorded_at']}),
   preparednessAssessments: defineCollection<AssessmentRow>('preparedness_assessments', [['barangay_id']], { indexes: [['barangay']] }),
   preparednessChecklists: defineCollection<ChecklistRow>('preparedness_checklists', [['owner_account_id']], { indexes: [['family_id'], ['household_id']] }),
   preparednessHistory: defineCollection<PreparednessHistoryRow>('preparedness_history', [], { indexes: [['entity', 'entity_id']] }),
