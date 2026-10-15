@@ -28,9 +28,11 @@ import { LocalFfmpegInspector } from './adapters/media/local-ffmpeg.ts';
 import type { MediaInspector } from './ports/media.ts';
 import type {AlertTransport} from './ports/alerts.ts';
 import {UnavailableAlertTransport} from './adapters/alerts/unavailable.ts';
+import { UnavailableEvacuationAuthority, type EvacuationAuthority } from './ports/evacuation-authority.ts';
 
 /** Everything routes depend on, as ports. Real adapters (Postgres, Firebase, …) are swapped in here later. */
 export interface Deps {
+  evacuationAuthority: EvacuationAuthority;
   alertTransport:AlertTransport;
   media: MediaInspector;
   clock: Clock;
@@ -56,7 +58,7 @@ export interface Deps {
   cipher: FieldCipher;
 }
 
-export type DepOverrides = Partial<Pick<Deps, 'clock' | 'ids' | 'store' | 'auth' | 'storage' | 'channel' | 'outputs' | 'payments' | 'idSigner' | 'media' | 'alertTransport'>>;
+export type DepOverrides = Partial<Pick<Deps, 'clock' | 'ids' | 'store' | 'auth' | 'storage' | 'channel' | 'outputs' | 'payments' | 'idSigner' | 'media' | 'alertTransport' | 'evacuationAuthority'>>;
 
 interface DepHooks {
   onOtp?: (phone: string, code: string) => void;
@@ -64,6 +66,7 @@ interface DepHooks {
 }
 
 export function createDeps(config: Config, overrides: DepOverrides = {}, hooks: DepHooks = {}): { deps: Deps; owned: { store: boolean } } {
+  if (overrides.evacuationAuthority && config.NODE_ENV !== 'test') throw new Error('Synthetic evacuation authority is test-only; no operational S05 adapter is approved');
   // Real time plus an offset, so POST /dev/clock can time-travel (tests pass a ManualClock).
   const clock = overrides.clock ?? new OffsetClock();
   const ids = overrides.ids ?? randomIdGen;
@@ -78,7 +81,7 @@ export function createDeps(config: Config, overrides: DepOverrides = {}, hooks: 
   const background = new Background(events, jobs, clock, hooks.log);
   const payments = overrides.payments ?? new MockPaymentProvider(localSecret(config, config.PAYMENTS_WEBHOOK_SECRET, '.payments-secret'), '/api/v1');
   return {
-    deps: { alertTransport:overrides.alertTransport??new UnavailableAlertTransport(),media:overrides.media??new LocalFfmpegInspector(),clock, ids, store, refs: new ReferenceSequences(store, clock, referenceFormats(config)), auth, storage, secrets, jobs, events, channel, notifier, background, outputs: overrides.outputs ?? pdfLibRenderer, payments, idSigner: overrides.idSigner ?? createIdSigner(config), cipher: new AesGcmCipher(localSecret(config, config.WALLET_ENC_KEY, '.wallet-key')) },
+    deps: { evacuationAuthority: overrides.evacuationAuthority ?? new UnavailableEvacuationAuthority(),alertTransport:overrides.alertTransport??new UnavailableAlertTransport(),media:overrides.media??new LocalFfmpegInspector(),clock, ids, store, refs: new ReferenceSequences(store, clock, referenceFormats(config)), auth, storage, secrets, jobs, events, channel, notifier, background, outputs: overrides.outputs ?? pdfLibRenderer, payments, idSigner: overrides.idSigner ?? createIdSigner(config), cipher: new AesGcmCipher(localSecret(config, config.WALLET_ENC_KEY, '.wallet-key')) },
     owned: { store: !overrides.store },
   };
 }

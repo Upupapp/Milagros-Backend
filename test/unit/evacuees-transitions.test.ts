@@ -127,6 +127,8 @@ describe('S06 independent transition foundation (not an enabled admission API)',
 
   it('unavailable authority returns503 without even accessing a repository', async () => {
     const tx = { repo: () => { throw new Error('No writes or reads should occur'); } };
+    await new UnavailableEvacuationAuthority().assertScope(tx,{actor_user_id:randomUUID(),acting_person_id:'synthetic',placements:[]});
+    await assert.rejects(new UnavailableEvacuationAuthority().assertScope(tx,{actor_user_id:randomUUID(),acting_person_id:'synthetic',placements:[a]}),e=>e instanceof AppError&&e.statusCode===503);
     await assert.rejects(new UnavailableEvacuationAuthority().apply(tx, { actor_user_id: randomUUID(), acting_person_id: 'synthetic', centre_versions: {}, family_id: family, needs_revision: 1, destinations: [a], deltas: [{ placement: a, present: 1, reserved: 0 }] }), e => e instanceof AppError && e.statusCode === 503 && e.code === 'EVAC_CENTRE_AUTHORITY_UNAVAILABLE');
   });
 });

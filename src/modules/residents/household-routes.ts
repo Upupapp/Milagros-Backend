@@ -239,7 +239,7 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
   app.delete('/citizen/family-members/:id', {
     schema: {
       tags: ['residents'], operationId: 'removeFamilyMember', summary: 'Remove a member from my family', security: bearer,
-      params: z.object({ id: z.string().min(1) }), response: { 200: z.object({ id: z.string(), deleted: z.literal(true) }), ...errorResponses(401, 403, 404) },
+      params: z.object({ id: z.string().min(1) }), response: { 200: z.object({ id: z.string(), deleted: z.literal(true) }), ...errorResponses(401, 403, 404, 409) },
     },
   }, async (req) => {
     const { account, user } = await requireCitizen(req);

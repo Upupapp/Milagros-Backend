@@ -8,17 +8,30 @@ import { AppError } from '../lib/errors.ts';
  * designed durable reservation/outbox protocol; a successful HTTP call is not an atomic local commit.
  */
 export interface EvacuationAuthority {
+  readonly kind: 'unavailable'|'test_only';
+  /** Recheck current full scope for recorded current AND historical centre references before reads/replay/paging.
+   * This is not a readiness/capacity assertion. Empty identity-only registries need no centre authority.
+   */
+  assertScope(tx: RepositoryFactory, input: { actor_user_id: string; acting_person_id: string; placements: Placement[] }): Promise<void>;
   apply(tx: RepositoryFactory, input: {
     actor_user_id: string; acting_person_id: string;
     centre_versions: Record<string, number>;
     /** Canonical current needs revision, not unchecked client accessibility booleans. */
     family_id: string; needs_revision: number;
+    /** Every active affected centre/room (including unchanged source placements) requires current full scope.
+     * Positive admission/reservation additionally needs authoritative current readiness, room capacity and
+     * accessibility/needs policy. Negative releases must not fabricate physical return or receiving acknowledgement.
+     */
     destinations: Placement[]; deltas: Delta[];
   }): Promise<void>;
 }
 
-/** Not wired into app dependencies. Deliberately cannot turn legacy/sample occupancy into admission authority. */
+/** Runtime default: deliberately cannot turn legacy/sample occupancy into admission authority. */
 export class UnavailableEvacuationAuthority implements EvacuationAuthority {
+  readonly kind = 'unavailable' as const;
+  async assertScope(_tx: RepositoryFactory, input: Parameters<EvacuationAuthority['assertScope']>[1]): Promise<void> {
+    if (input.placements.length) throw new AppError(503, 'EVAC_CENTRE_AUTHORITY_UNAVAILABLE', 'Current centre scope authority is unavailable; historical private results are withheld');
+  }
   async apply(_tx: RepositoryFactory, _input: Parameters<EvacuationAuthority['apply']>[1]): Promise<never> {
     throw new AppError(503, 'EVAC_CENTRE_AUTHORITY_UNAVAILABLE', 'S05 centre, room, capacity and accessibility authority is not available');
   }

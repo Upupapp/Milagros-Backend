@@ -1,4 +1,6 @@
-# BE-S06 internal foundation and integration contract draft
+# Historical BE-S06 foundation at9236688 — superseded
+
+This is the historical internal-only9236688 checkpoint. For the implemented API1.7.0/S06-1 contracts and current S05 operational dependency, use [be-s06-integration.md](be-s06-integration.md). Statements below about unimplemented HTTP/persistence refer exclusively to that earlier checkpoint.
 
 2026-10-16. **Not integration ready. No enabled S06 endpoints or runtime.** Accepted screen inputs: web db504dbfce29309321f503e55ecc235292fecf71; mobile 76dfff3881b144f5201a8ac247db0fb7f2cc3525. Backend baseline 6c553ed886452a6e9c5ee589395743908adb5570, isolated branch codex/be-s06-evacuees. This document describes implemented internal rules and proposed boundaries, not an API acceptance or final S06 delivery.
 

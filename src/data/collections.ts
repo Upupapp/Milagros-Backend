@@ -1,4 +1,12 @@
 import { defineCollection, type Row } from '../ports/repository.ts';
+import type { AggregateData as EvacuationData, DraftRow as EvacuationDraft, AssistanceRow as EvacuationAssistance } from '../modules/evacuees/schemas.ts';
+export interface EvacuationRow extends Row, EvacuationData {}
+interface EvacuationAccessRow extends Row { person_id: string; office_ids: string[]; receiving_centre_ids: string[] }
+interface EvacuationMemberRow extends Row { member_id: string; identity_key: string; aggregate_id: string; family_id: string; state: 'present'|'in_transit'|'departed'; centre_id: string|null; room_id: string|null }
+interface EvacuationCommandRow extends Row { actor_user_id: string; client_uuid: string; digest: string; aggregate_id: string; result: unknown }
+interface EvacuationHistoryRow extends Row { aggregate_id: string; action: string; actor_user_id: string; acting_person_id: string; snapshot: EvacuationRow; detail: {member_ids:string[];destination:string;follow_up:string;transfer_id:string|null}|null }
+interface EvacuationAssistanceHistoryRow extends Row { aggregate_id: string; assistance_id: string; snapshot: EvacuationAssistance; actor_user_id: string }
+interface EvacuationRequestRow extends Row { aggregate_id: string; owner_user_id: string; request: string; state: 'requested' }
 import type { StatusKind } from '../modules/reference/data.ts';
 import type { VulnerabilityDataType } from '../modules/residents/vulnerability-schemas.ts';
 import type { AssessmentDataType, ChecklistDataType } from '../modules/preparedness/schemas.ts';
@@ -1154,6 +1162,15 @@ const ReportCollections = {
 } as const;
 
 export const C = {
+  evacuationFamilies: defineCollection<EvacuationRow>('evacuation_families', [['family_id']], { indexes: [['office_id'],['barangay_id'],['owner_user_id']] }),
+  evacuationDrafts: defineCollection<EvacuationDraft>('evacuation_drafts', [], { indexes: [['aggregate_id'],['actor_user_id']] }),
+  evacuationMembers: defineCollection<EvacuationMemberRow>('evacuation_members', [['member_id'],['identity_key']], { indexes: [['aggregate_id'],['centre_id'],['family_id']] }),
+  evacuationCommands: defineCollection<EvacuationCommandRow>('evacuation_commands', [['actor_user_id','client_uuid']], { indexes: [['aggregate_id']] }),
+  evacuationHistory: defineCollection<EvacuationHistoryRow>('evacuation_history', [], { indexes: [['aggregate_id'],['aggregate_id','action']] }),
+  evacuationAssistance: defineCollection<EvacuationAssistance>('evacuation_assistance', [], { indexes: [['aggregate_id']] }),
+  evacuationAssistanceHistory: defineCollection<EvacuationAssistanceHistoryRow>('evacuation_assistance_history', [], { indexes: [['aggregate_id'],['assistance_id']] }),
+  evacuationRequests: defineCollection<EvacuationRequestRow>('evacuation_requests', [], { indexes: [['aggregate_id'],['owner_user_id']] }),
+  evacuationAccess: defineCollection<EvacuationAccessRow>('evacuation_office_access', [['person_id']]),
   alertAdvisories:defineCollection<AlertRow>('alert_advisories',[['advisory_id']],{indexes:[['office_id'],['state']]}),
   alertCommunities:defineCollection<AlertCommunityRow>('alert_communities',[],{indexes:[['office_id'],['barangay_id']]}),
   alertMemberships:defineCollection<AlertMembershipRow>('alert_memberships',[['user_id']],{indexes:[['community_id']]}),
