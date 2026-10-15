@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Milagros Backend API",
-    "version": "1.1.9",
+    "version": "1.2.0",
     "description": "Local-first API for the Milagros, Masbate citizen app and admin portal. Core sprints run on local adapters only (in-memory / JSON-file data, mock auth, local disk storage, mock notifications and payments). Synthetic data only.",
     "license": {
       "name": "Proprietary",
@@ -21514,6 +21514,2916 @@
             }
           },
           "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff/barangays/{id}/preparedness": {
+      "get": {
+        "operationId": "getBarangayPreparedness",
+        "summary": "Scoped assessment and five planning checks",
+        "tags": [
+          "sakuna"
+        ],
+        "description": "Dedicated Sakuna / Barangay preparedness sub-function + View. PATCH requires Edit; validation/publication additionally requires Publish. Planning checks never assert operational resource availability.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "assessment": {
+                      "type": "object",
+                      "properties": {
+                        "hazard": {
+                          "type": "string",
+                          "maxLength": 200
+                        },
+                        "risk": {
+                          "type": "string",
+                          "enum": [
+                            "high",
+                            "moderate",
+                            "low",
+                            "unassessed"
+                          ]
+                        },
+                        "source": {
+                          "type": "string",
+                          "maxLength": 1000
+                        },
+                        "assessed_on": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "method": {
+                          "type": "string",
+                          "maxLength": 1000
+                        },
+                        "expires_on": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "exposed_households": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "vulnerable_groups": {
+                          "type": "string",
+                          "maxLength": 1000
+                        },
+                        "household_refs": {
+                          "maxItems": 200,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "assets": {
+                          "type": "string",
+                          "maxLength": 1000
+                        },
+                        "assets_source": {
+                          "type": "string",
+                          "maxLength": 1000
+                        },
+                        "capacity": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "capacity_source": {
+                          "type": "string",
+                          "maxLength": 1000
+                        },
+                        "gaps": {
+                          "type": "string",
+                          "maxLength": 1000
+                        },
+                        "barangay_id": {
+                          "type": "string"
+                        },
+                        "barangay": {
+                          "type": "string"
+                        },
+                        "validation": {
+                          "type": "object",
+                          "properties": {
+                            "state": {
+                              "type": "string",
+                              "enum": [
+                                "draft",
+                                "pending",
+                                "validated"
+                              ]
+                            },
+                            "source": {
+                              "type": "string"
+                            },
+                            "actor_user_id": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "at": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "state",
+                            "source",
+                            "actor_user_id",
+                            "at"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "publication": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "actor_user_id": {
+                                  "type": "string"
+                                },
+                                "at": {
+                                  "type": "string"
+                                },
+                                "revision": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": [
+                                "actor_user_id",
+                                "at",
+                                "revision"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "actions": {
+                          "minItems": 5,
+                          "maxItems": 5,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "domain": {
+                                "type": "string",
+                                "enum": [
+                                  "assistance",
+                                  "response",
+                                  "centres",
+                                  "relief",
+                                  "communication"
+                                ]
+                              },
+                              "owner": {
+                                "type": "string",
+                                "maxLength": 200
+                              },
+                              "evidence": {
+                                "type": "string",
+                                "maxLength": 1000
+                              },
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "unknown",
+                                  "open",
+                                  "complete"
+                                ]
+                              },
+                              "confirmed": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "actor_user_id": {
+                                        "type": "string"
+                                      },
+                                      "at": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "actor_user_id",
+                                      "at"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "domain",
+                              "owner",
+                              "evidence",
+                              "status",
+                              "confirmed"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "version": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "created_at": {
+                          "type": "string"
+                        },
+                        "updated_at": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "hazard",
+                        "risk",
+                        "source",
+                        "assessed_on",
+                        "method",
+                        "expires_on",
+                        "exposed_households",
+                        "vulnerable_groups",
+                        "household_refs",
+                        "assets",
+                        "assets_source",
+                        "capacity",
+                        "capacity_source",
+                        "gaps",
+                        "barangay_id",
+                        "barangay",
+                        "validation",
+                        "publication",
+                        "actions",
+                        "id",
+                        "version",
+                        "created_at",
+                        "updated_at"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "freshness": {
+                      "type": "string",
+                      "enum": [
+                        "current",
+                        "stale",
+                        "unknown"
+                      ]
+                    },
+                    "group": {
+                      "type": "string",
+                      "enum": [
+                        "validated",
+                        "pending",
+                        "stale",
+                        "unassessed"
+                      ]
+                    },
+                    "planning_only": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    }
+                  },
+                  "required": [
+                    "assessment",
+                    "freshness",
+                    "group",
+                    "planning_only"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "operationId": "patchBarangayPreparedness",
+        "summary": "Versioned assessment, independent planning and validation update",
+        "tags": [
+          "sakuna"
+        ],
+        "description": "Dedicated Sakuna / Barangay preparedness sub-function + View. PATCH requires Edit; validation/publication additionally requires Publish. Planning checks never assert operational resource availability.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "expected_version": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  },
+                  "fields": {
+                    "type": "object",
+                    "properties": {
+                      "hazard": {
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      "risk": {
+                        "type": "string",
+                        "enum": [
+                          "high",
+                          "moderate",
+                          "low",
+                          "unassessed"
+                        ]
+                      },
+                      "source": {
+                        "type": "string",
+                        "maxLength": 1000
+                      },
+                      "assessed_on": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "format": "date",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "method": {
+                        "type": "string",
+                        "maxLength": 1000
+                      },
+                      "expires_on": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "format": "date",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "exposed_households": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "vulnerable_groups": {
+                        "type": "string",
+                        "maxLength": 1000
+                      },
+                      "household_refs": {
+                        "maxItems": 200,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "assets": {
+                        "type": "string",
+                        "maxLength": 1000
+                      },
+                      "assets_source": {
+                        "type": "string",
+                        "maxLength": 1000
+                      },
+                      "capacity": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "capacity_source": {
+                        "type": "string",
+                        "maxLength": 1000
+                      },
+                      "gaps": {
+                        "type": "string",
+                        "maxLength": 1000
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "actions": {
+                    "maxItems": 5,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "owner": {
+                          "type": "string",
+                          "maxLength": 200
+                        },
+                        "evidence": {
+                          "type": "string",
+                          "maxLength": 1000
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "unknown",
+                            "open",
+                            "complete"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "validation": {
+                    "type": "object",
+                    "properties": {
+                      "state": {
+                        "type": "string",
+                        "enum": [
+                          "draft",
+                          "pending",
+                          "validated"
+                        ]
+                      },
+                      "source": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 1000
+                      }
+                    },
+                    "required": [
+                      "state",
+                      "source"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "expected_version"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "assessment": {
+                      "type": "object",
+                      "properties": {
+                        "hazard": {
+                          "type": "string",
+                          "maxLength": 200
+                        },
+                        "risk": {
+                          "type": "string",
+                          "enum": [
+                            "high",
+                            "moderate",
+                            "low",
+                            "unassessed"
+                          ]
+                        },
+                        "source": {
+                          "type": "string",
+                          "maxLength": 1000
+                        },
+                        "assessed_on": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "method": {
+                          "type": "string",
+                          "maxLength": 1000
+                        },
+                        "expires_on": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "exposed_households": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "vulnerable_groups": {
+                          "type": "string",
+                          "maxLength": 1000
+                        },
+                        "household_refs": {
+                          "maxItems": 200,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "assets": {
+                          "type": "string",
+                          "maxLength": 1000
+                        },
+                        "assets_source": {
+                          "type": "string",
+                          "maxLength": 1000
+                        },
+                        "capacity": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "capacity_source": {
+                          "type": "string",
+                          "maxLength": 1000
+                        },
+                        "gaps": {
+                          "type": "string",
+                          "maxLength": 1000
+                        },
+                        "barangay_id": {
+                          "type": "string"
+                        },
+                        "barangay": {
+                          "type": "string"
+                        },
+                        "validation": {
+                          "type": "object",
+                          "properties": {
+                            "state": {
+                              "type": "string",
+                              "enum": [
+                                "draft",
+                                "pending",
+                                "validated"
+                              ]
+                            },
+                            "source": {
+                              "type": "string"
+                            },
+                            "actor_user_id": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "at": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "state",
+                            "source",
+                            "actor_user_id",
+                            "at"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "publication": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "actor_user_id": {
+                                  "type": "string"
+                                },
+                                "at": {
+                                  "type": "string"
+                                },
+                                "revision": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": [
+                                "actor_user_id",
+                                "at",
+                                "revision"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "actions": {
+                          "minItems": 5,
+                          "maxItems": 5,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "domain": {
+                                "type": "string",
+                                "enum": [
+                                  "assistance",
+                                  "response",
+                                  "centres",
+                                  "relief",
+                                  "communication"
+                                ]
+                              },
+                              "owner": {
+                                "type": "string",
+                                "maxLength": 200
+                              },
+                              "evidence": {
+                                "type": "string",
+                                "maxLength": 1000
+                              },
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "unknown",
+                                  "open",
+                                  "complete"
+                                ]
+                              },
+                              "confirmed": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "actor_user_id": {
+                                        "type": "string"
+                                      },
+                                      "at": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "actor_user_id",
+                                      "at"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "domain",
+                              "owner",
+                              "evidence",
+                              "status",
+                              "confirmed"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "version": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "created_at": {
+                          "type": "string"
+                        },
+                        "updated_at": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "hazard",
+                        "risk",
+                        "source",
+                        "assessed_on",
+                        "method",
+                        "expires_on",
+                        "exposed_households",
+                        "vulnerable_groups",
+                        "household_refs",
+                        "assets",
+                        "assets_source",
+                        "capacity",
+                        "capacity_source",
+                        "gaps",
+                        "barangay_id",
+                        "barangay",
+                        "validation",
+                        "publication",
+                        "actions",
+                        "id",
+                        "version",
+                        "created_at",
+                        "updated_at"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "freshness": {
+                      "type": "string",
+                      "enum": [
+                        "current",
+                        "stale",
+                        "unknown"
+                      ]
+                    },
+                    "group": {
+                      "type": "string",
+                      "enum": [
+                        "validated",
+                        "pending",
+                        "stale",
+                        "unassessed"
+                      ]
+                    },
+                    "planning_only": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    }
+                  },
+                  "required": [
+                    "assessment",
+                    "freshness",
+                    "group",
+                    "planning_only"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff/barangays/{id}/preparedness/publication": {
+      "patch": {
+        "operationId": "publishBarangayPreparedness",
+        "summary": "Explicitly publish or withdraw validated current public risk",
+        "tags": [
+          "sakuna"
+        ],
+        "description": "Dedicated Sakuna / Barangay preparedness sub-function + View. PATCH requires Edit; validation/publication additionally requires Publish. Planning checks never assert operational resource availability.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "expected_version": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  },
+                  "published": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "expected_version",
+                  "published"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "assessment": {
+                      "type": "object",
+                      "properties": {
+                        "hazard": {
+                          "type": "string",
+                          "maxLength": 200
+                        },
+                        "risk": {
+                          "type": "string",
+                          "enum": [
+                            "high",
+                            "moderate",
+                            "low",
+                            "unassessed"
+                          ]
+                        },
+                        "source": {
+                          "type": "string",
+                          "maxLength": 1000
+                        },
+                        "assessed_on": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "method": {
+                          "type": "string",
+                          "maxLength": 1000
+                        },
+                        "expires_on": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "exposed_households": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "vulnerable_groups": {
+                          "type": "string",
+                          "maxLength": 1000
+                        },
+                        "household_refs": {
+                          "maxItems": 200,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "assets": {
+                          "type": "string",
+                          "maxLength": 1000
+                        },
+                        "assets_source": {
+                          "type": "string",
+                          "maxLength": 1000
+                        },
+                        "capacity": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "capacity_source": {
+                          "type": "string",
+                          "maxLength": 1000
+                        },
+                        "gaps": {
+                          "type": "string",
+                          "maxLength": 1000
+                        },
+                        "barangay_id": {
+                          "type": "string"
+                        },
+                        "barangay": {
+                          "type": "string"
+                        },
+                        "validation": {
+                          "type": "object",
+                          "properties": {
+                            "state": {
+                              "type": "string",
+                              "enum": [
+                                "draft",
+                                "pending",
+                                "validated"
+                              ]
+                            },
+                            "source": {
+                              "type": "string"
+                            },
+                            "actor_user_id": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "at": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "state",
+                            "source",
+                            "actor_user_id",
+                            "at"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "publication": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "actor_user_id": {
+                                  "type": "string"
+                                },
+                                "at": {
+                                  "type": "string"
+                                },
+                                "revision": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": [
+                                "actor_user_id",
+                                "at",
+                                "revision"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "actions": {
+                          "minItems": 5,
+                          "maxItems": 5,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "domain": {
+                                "type": "string",
+                                "enum": [
+                                  "assistance",
+                                  "response",
+                                  "centres",
+                                  "relief",
+                                  "communication"
+                                ]
+                              },
+                              "owner": {
+                                "type": "string",
+                                "maxLength": 200
+                              },
+                              "evidence": {
+                                "type": "string",
+                                "maxLength": 1000
+                              },
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "unknown",
+                                  "open",
+                                  "complete"
+                                ]
+                              },
+                              "confirmed": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "actor_user_id": {
+                                        "type": "string"
+                                      },
+                                      "at": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "actor_user_id",
+                                      "at"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "domain",
+                              "owner",
+                              "evidence",
+                              "status",
+                              "confirmed"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "version": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "created_at": {
+                          "type": "string"
+                        },
+                        "updated_at": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "hazard",
+                        "risk",
+                        "source",
+                        "assessed_on",
+                        "method",
+                        "expires_on",
+                        "exposed_households",
+                        "vulnerable_groups",
+                        "household_refs",
+                        "assets",
+                        "assets_source",
+                        "capacity",
+                        "capacity_source",
+                        "gaps",
+                        "barangay_id",
+                        "barangay",
+                        "validation",
+                        "publication",
+                        "actions",
+                        "id",
+                        "version",
+                        "created_at",
+                        "updated_at"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "freshness": {
+                      "type": "string",
+                      "enum": [
+                        "current",
+                        "stale",
+                        "unknown"
+                      ]
+                    },
+                    "group": {
+                      "type": "string",
+                      "enum": [
+                        "validated",
+                        "pending",
+                        "stale",
+                        "unassessed"
+                      ]
+                    },
+                    "planning_only": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    }
+                  },
+                  "required": [
+                    "assessment",
+                    "freshness",
+                    "group",
+                    "planning_only"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff/barangays/{id}/preparedness/history": {
+      "get": {
+        "operationId": "getBarangayPreparednessHistory",
+        "summary": "Scoped assessment evidence and invalidation history",
+        "tags": [
+          "sakuna"
+        ],
+        "description": "Dedicated Sakuna / Barangay preparedness sub-function + View. PATCH requires Edit; validation/publication additionally requires Publish. Planning checks never assert operational resource availability.",
+        "parameters": [
+          {
+            "schema": {
+              "default": 50,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "in": "query",
+            "name": "limit",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "query",
+            "name": "cursor",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "version": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "created_at": {
+                            "type": "string"
+                          },
+                          "updated_at": {
+                            "type": "string"
+                          },
+                          "entity": {
+                            "type": "string",
+                            "enum": [
+                              "assessment",
+                              "checklist"
+                            ]
+                          },
+                          "entity_id": {
+                            "type": "string"
+                          },
+                          "actor_user_id": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "request_id": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "reason": {
+                            "type": "string"
+                          },
+                          "before": {},
+                          "after": {}
+                        },
+                        "required": [
+                          "id",
+                          "version",
+                          "created_at",
+                          "updated_at",
+                          "entity",
+                          "entity_id",
+                          "actor_user_id",
+                          "request_id",
+                          "reason",
+                          "before",
+                          "after"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "next_cursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "next_cursor"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff/barangay-preparedness": {
+      "get": {
+        "operationId": "listBarangayPreparedness",
+        "summary": "Scoped recorded-category priority and provenance groups",
+        "tags": [
+          "sakuna"
+        ],
+        "description": "Dedicated Sakuna / Barangay preparedness sub-function + View. PATCH requires Edit; validation/publication additionally requires Publish. Planning checks never assert operational resource availability.",
+        "parameters": [
+          {
+            "schema": {
+              "default": 50,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "in": "query",
+            "name": "limit",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "query",
+            "name": "cursor",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "in": "query",
+            "name": "q",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "high",
+                "moderate",
+                "low",
+                "unassessed"
+              ]
+            },
+            "in": "query",
+            "name": "risk",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "draft",
+                "pending",
+                "validated"
+              ]
+            },
+            "in": "query",
+            "name": "validation",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "validated",
+                "pending",
+                "stale",
+                "unassessed"
+              ]
+            },
+            "in": "query",
+            "name": "group",
+            "required": false
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "assessment": {
+                            "type": "object",
+                            "properties": {
+                              "hazard": {
+                                "type": "string",
+                                "maxLength": 200
+                              },
+                              "risk": {
+                                "type": "string",
+                                "enum": [
+                                  "high",
+                                  "moderate",
+                                  "low",
+                                  "unassessed"
+                                ]
+                              },
+                              "source": {
+                                "type": "string",
+                                "maxLength": 1000
+                              },
+                              "assessed_on": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "format": "date",
+                                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "method": {
+                                "type": "string",
+                                "maxLength": 1000
+                              },
+                              "expires_on": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "format": "date",
+                                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "exposed_households": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "vulnerable_groups": {
+                                "type": "string",
+                                "maxLength": 1000
+                              },
+                              "household_refs": {
+                                "maxItems": 200,
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 1
+                                }
+                              },
+                              "assets": {
+                                "type": "string",
+                                "maxLength": 1000
+                              },
+                              "assets_source": {
+                                "type": "string",
+                                "maxLength": 1000
+                              },
+                              "capacity": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "capacity_source": {
+                                "type": "string",
+                                "maxLength": 1000
+                              },
+                              "gaps": {
+                                "type": "string",
+                                "maxLength": 1000
+                              },
+                              "barangay_id": {
+                                "type": "string"
+                              },
+                              "barangay": {
+                                "type": "string"
+                              },
+                              "validation": {
+                                "type": "object",
+                                "properties": {
+                                  "state": {
+                                    "type": "string",
+                                    "enum": [
+                                      "draft",
+                                      "pending",
+                                      "validated"
+                                    ]
+                                  },
+                                  "source": {
+                                    "type": "string"
+                                  },
+                                  "actor_user_id": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "at": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "state",
+                                  "source",
+                                  "actor_user_id",
+                                  "at"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "publication": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "actor_user_id": {
+                                        "type": "string"
+                                      },
+                                      "at": {
+                                        "type": "string"
+                                      },
+                                      "revision": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      }
+                                    },
+                                    "required": [
+                                      "actor_user_id",
+                                      "at",
+                                      "revision"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "actions": {
+                                "minItems": 5,
+                                "maxItems": 5,
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "id": {
+                                      "type": "string"
+                                    },
+                                    "domain": {
+                                      "type": "string",
+                                      "enum": [
+                                        "assistance",
+                                        "response",
+                                        "centres",
+                                        "relief",
+                                        "communication"
+                                      ]
+                                    },
+                                    "owner": {
+                                      "type": "string",
+                                      "maxLength": 200
+                                    },
+                                    "evidence": {
+                                      "type": "string",
+                                      "maxLength": 1000
+                                    },
+                                    "status": {
+                                      "type": "string",
+                                      "enum": [
+                                        "unknown",
+                                        "open",
+                                        "complete"
+                                      ]
+                                    },
+                                    "confirmed": {
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "actor_user_id": {
+                                              "type": "string"
+                                            },
+                                            "at": {
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "actor_user_id",
+                                            "at"
+                                          ],
+                                          "additionalProperties": false
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "id",
+                                    "domain",
+                                    "owner",
+                                    "evidence",
+                                    "status",
+                                    "confirmed"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "id": {
+                                "type": "string"
+                              },
+                              "version": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "created_at": {
+                                "type": "string"
+                              },
+                              "updated_at": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "hazard",
+                              "risk",
+                              "source",
+                              "assessed_on",
+                              "method",
+                              "expires_on",
+                              "exposed_households",
+                              "vulnerable_groups",
+                              "household_refs",
+                              "assets",
+                              "assets_source",
+                              "capacity",
+                              "capacity_source",
+                              "gaps",
+                              "barangay_id",
+                              "barangay",
+                              "validation",
+                              "publication",
+                              "actions",
+                              "id",
+                              "version",
+                              "created_at",
+                              "updated_at"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "freshness": {
+                            "type": "string",
+                            "enum": [
+                              "current",
+                              "stale",
+                              "unknown"
+                            ]
+                          },
+                          "group": {
+                            "type": "string",
+                            "enum": [
+                              "validated",
+                              "pending",
+                              "stale",
+                              "unassessed"
+                            ]
+                          },
+                          "planning_only": {
+                            "type": "boolean",
+                            "enum": [
+                              true
+                            ]
+                          }
+                        },
+                        "required": [
+                          "assessment",
+                          "freshness",
+                          "group",
+                          "planning_only"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "next_cursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "groups": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      }
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "next_cursor",
+                    "total",
+                    "groups"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff/preparedness-actions": {
+      "get": {
+        "operationId": "listPreparednessPlanningActions",
+        "summary": "Scoped independent planning checks with filters before pagination",
+        "tags": [
+          "sakuna"
+        ],
+        "description": "Dedicated Sakuna / Barangay preparedness sub-function + View. PATCH requires Edit; validation/publication additionally requires Publish. Planning checks never assert operational resource availability.",
+        "parameters": [
+          {
+            "schema": {
+              "default": 8,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "in": "query",
+            "name": "limit",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "query",
+            "name": "cursor",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "assistance",
+                "response",
+                "centres",
+                "relief",
+                "communication"
+              ]
+            },
+            "in": "query",
+            "name": "domain",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "unknown",
+                "open",
+                "complete"
+              ]
+            },
+            "in": "query",
+            "name": "status",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            },
+            "in": "query",
+            "name": "unresolved",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "in": "query",
+            "name": "q",
+            "required": false
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "domain": {
+                            "type": "string",
+                            "enum": [
+                              "assistance",
+                              "response",
+                              "centres",
+                              "relief",
+                              "communication"
+                            ]
+                          },
+                          "owner": {
+                            "type": "string",
+                            "maxLength": 200
+                          },
+                          "evidence": {
+                            "type": "string",
+                            "maxLength": 1000
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "unknown",
+                              "open",
+                              "complete"
+                            ]
+                          },
+                          "confirmed": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "actor_user_id": {
+                                    "type": "string"
+                                  },
+                                  "at": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "actor_user_id",
+                                  "at"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "barangay_id": {
+                            "type": "string"
+                          },
+                          "barangay": {
+                            "type": "string"
+                          },
+                          "assessment_version": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "planning_only": {
+                            "type": "boolean",
+                            "enum": [
+                              true
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "domain",
+                          "owner",
+                          "evidence",
+                          "status",
+                          "confirmed",
+                          "barangay_id",
+                          "barangay",
+                          "assessment_version",
+                          "planning_only"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "total": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "next_cursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "total",
+                    "next_cursor"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/citizen/preparedness": {
+      "get": {
+        "operationId": "getCitizenPreparedness",
+        "summary": "Own self-checks and approved registered-barangay public risk only",
+        "tags": [
+          "sakuna"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "checklist": {
+                      "type": "object",
+                      "properties": {
+                        "owner_account_id": {
+                          "type": "string"
+                        },
+                        "family_id": {
+                          "type": "string"
+                        },
+                        "household_id": {
+                          "type": "string"
+                        },
+                        "barangay_id": {
+                          "type": "string"
+                        },
+                        "tasks": {
+                          "type": "object",
+                          "properties": {
+                            "contact": {
+                              "type": "string",
+                              "enum": [
+                                "unknown",
+                                "todo",
+                                "done"
+                              ]
+                            },
+                            "support": {
+                              "type": "string",
+                              "enum": [
+                                "unknown",
+                                "todo",
+                                "done"
+                              ]
+                            },
+                            "plan": {
+                              "type": "string",
+                              "enum": [
+                                "unknown",
+                                "todo",
+                                "done"
+                              ]
+                            },
+                            "essentials": {
+                              "type": "string",
+                              "enum": [
+                                "unknown",
+                                "todo",
+                                "done"
+                              ]
+                            },
+                            "centre": {
+                              "type": "string",
+                              "enum": [
+                                "unknown",
+                                "todo",
+                                "done"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "contact",
+                            "support",
+                            "plan",
+                            "essentials",
+                            "centre"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "context_revision": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "risk_context": {
+                          "type": "string"
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "version": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "created_at": {
+                          "type": "string"
+                        },
+                        "updated_at": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "owner_account_id",
+                        "family_id",
+                        "household_id",
+                        "barangay_id",
+                        "tasks",
+                        "context_revision",
+                        "risk_context",
+                        "id",
+                        "version",
+                        "created_at",
+                        "updated_at"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "public_risk": {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "published",
+                            "stale",
+                            "unavailable"
+                          ]
+                        },
+                        "reason": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "barangay_id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "barangay": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "hazard": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "risk": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "high",
+                                "moderate",
+                                "low",
+                                "unassessed"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "source": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "assessed_on": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "method": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "expires_on": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "revision": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "freshness": {
+                          "type": "string",
+                          "enum": [
+                            "current",
+                            "stale",
+                            "unknown"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "state",
+                        "reason",
+                        "barangay_id",
+                        "barangay",
+                        "hazard",
+                        "risk",
+                        "source",
+                        "assessed_on",
+                        "method",
+                        "expires_on",
+                        "revision",
+                        "freshness"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "checklist",
+                    "public_risk"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/citizen/preparedness/checklist": {
+      "patch": {
+        "operationId": "patchCitizenPreparednessChecklist",
+        "summary": "Explicit own-account self-check save, separate from municipal planning",
+        "tags": [
+          "sakuna"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "expected_version": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  },
+                  "tasks": {
+                    "type": "object",
+                    "properties": {
+                      "contact": {
+                        "type": "string",
+                        "enum": [
+                          "unknown",
+                          "todo",
+                          "done"
+                        ]
+                      },
+                      "support": {
+                        "type": "string",
+                        "enum": [
+                          "unknown",
+                          "todo",
+                          "done"
+                        ]
+                      },
+                      "plan": {
+                        "type": "string",
+                        "enum": [
+                          "unknown",
+                          "todo",
+                          "done"
+                        ]
+                      },
+                      "essentials": {
+                        "type": "string",
+                        "enum": [
+                          "unknown",
+                          "todo",
+                          "done"
+                        ]
+                      },
+                      "centre": {
+                        "type": "string",
+                        "enum": [
+                          "unknown",
+                          "todo",
+                          "done"
+                        ]
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "expected_version",
+                  "tasks"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "checklist": {
+                      "type": "object",
+                      "properties": {
+                        "owner_account_id": {
+                          "type": "string"
+                        },
+                        "family_id": {
+                          "type": "string"
+                        },
+                        "household_id": {
+                          "type": "string"
+                        },
+                        "barangay_id": {
+                          "type": "string"
+                        },
+                        "tasks": {
+                          "type": "object",
+                          "properties": {
+                            "contact": {
+                              "type": "string",
+                              "enum": [
+                                "unknown",
+                                "todo",
+                                "done"
+                              ]
+                            },
+                            "support": {
+                              "type": "string",
+                              "enum": [
+                                "unknown",
+                                "todo",
+                                "done"
+                              ]
+                            },
+                            "plan": {
+                              "type": "string",
+                              "enum": [
+                                "unknown",
+                                "todo",
+                                "done"
+                              ]
+                            },
+                            "essentials": {
+                              "type": "string",
+                              "enum": [
+                                "unknown",
+                                "todo",
+                                "done"
+                              ]
+                            },
+                            "centre": {
+                              "type": "string",
+                              "enum": [
+                                "unknown",
+                                "todo",
+                                "done"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "contact",
+                            "support",
+                            "plan",
+                            "essentials",
+                            "centre"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "context_revision": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "risk_context": {
+                          "type": "string"
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "version": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "created_at": {
+                          "type": "string"
+                        },
+                        "updated_at": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "owner_account_id",
+                        "family_id",
+                        "household_id",
+                        "barangay_id",
+                        "tasks",
+                        "context_revision",
+                        "risk_context",
+                        "id",
+                        "version",
+                        "created_at",
+                        "updated_at"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "public_risk": {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "published",
+                            "stale",
+                            "unavailable"
+                          ]
+                        },
+                        "reason": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "barangay_id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "barangay": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "hazard": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "risk": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "high",
+                                "moderate",
+                                "low",
+                                "unassessed"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "source": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "assessed_on": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "method": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "expires_on": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "revision": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "freshness": {
+                          "type": "string",
+                          "enum": [
+                            "current",
+                            "stale",
+                            "unknown"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "state",
+                        "reason",
+                        "barangay_id",
+                        "barangay",
+                        "hazard",
+                        "risk",
+                        "source",
+                        "assessed_on",
+                        "method",
+                        "expires_on",
+                        "revision",
+                        "freshness"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "checklist",
+                    "public_risk"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
             "description": "Default Response",
             "content": {
               "application/json": {

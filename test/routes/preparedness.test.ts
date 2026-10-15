@@ -1,0 +1,199 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, it } from 'node:test';
+import type { FastifyInstance } from 'fastify';
+import type { z } from 'zod';
+import { C } from '../../src/data/collections.ts';
+import { ManualClock } from '../../src/ports/clock.ts';
+import type { CitizenBundle, StaffBundle } from '../../src/modules/preparedness/schemas.ts';
+import { bearer, buildDemoApp, PERLITA, signIn } from '../helpers.ts';
+import { caller, staff, type H } from '../request-helpers.ts';
+
+type S = z.infer<typeof StaffBundle>;
+type B = z.infer<typeof CitizenBundle>;
+const TASKS = { contact: 'done', support: 'done', plan: 'done', essentials: 'done', centre: 'done' };
+
+describe('BE-S02 preparedness contracts', () => {
+  let app: FastifyInstance;
+  let call: ReturnType<typeof caller>;
+  let citizen: H;
+  let sa: H;
+  let viewer: H;
+  let clock: ManualClock;
+  let barangay: string;
+  beforeEach(async () => {
+    clock = new ManualClock('2026-10-15T00:00:00.000Z');
+    app = await buildDemoApp({}, { clock }); call = caller(app);
+    citizen = bearer(await signIn(app, PERLITA)); sa = bearer(await signIn(app, staff('sa'))); viewer = bearer(await signIn(app, staff('viewer')));
+    barangay = (await app.deps.store.repo(C.barangays).findOne({ name: 'Matanglad' }))!.id;
+  });
+  afterEach(() => app.close());
+  const path = (id = barangay) => `/staff/barangays/${id}/preparedness`;
+  async function own(): Promise<B> { const r = await call('GET', '/citizen/preparedness', citizen); assert.equal(r.statusCode, 200, r.body); return r.json(); }
+  async function get(id = barangay): Promise<S> { const r = await call('GET', path(id), sa); assert.equal(r.statusCode, 200, r.body); return r.json(); }
+  async function edit(s: S, payload: object, h = sa): Promise<S> { const r = await call('PATCH', path(s.assessment.barangay_id), h, { expected_version: s.assessment.version, ...payload }); assert.equal(r.statusCode, 200, r.body); return r.json(); }
+  async function assessed(id = barangay, risk = 'high', validate = true) {
+    let s = await get(id);
+    s = await edit(s, { fields: { hazard: 'Synthetic hazard', risk, source: 'Synthetic assessment source', assessed_on: '2026-10-15', method: 'Synthetic recorded category', expires_on: '2026-10-31' } });
+    if (validate) s = await edit(s, { validation: { state: 'validated', source: 'Synthetic authorized review' } });
+    return s;
+  }
+  async function publish(s: S) { const r = await call('PATCH', `${path(s.assessment.barangay_id)}/publication`, sa, { expected_version: s.assessment.version, published: true }); assert.equal(r.statusCode, 200, r.body); return r.json() as S; }
+  async function saveTasks(b: B, tasks: object) { const r = await call('PATCH', '/citizen/preparedness/checklist', citizen, { expected_version: b.checklist.version, tasks }); assert.equal(r.statusCode, 200, r.body); return r.json() as B; }
+  async function grant(actions: string[], scope: 'lgu' | string[] = 'lgu') {
+    const r = await call('PUT', '/staff/users/viewer/grants', sa, { scope, tabs: { sakuna: { subs: ['barangay-preparedness'], items: { 'Barangay preparedness': actions } } } }); assert.equal(r.statusCode, 200, r.body);
+  }
+
+  it('initializes canonical unknown records and separate own tasks without invented counts or risks', async () => {
+    const b = await own(); const s = await get();
+    assert.equal(s.assessment.barangay_id, barangay); assert.equal(s.assessment.exposed_households, null); assert.equal(s.assessment.capacity, null);
+    assert.equal(s.group, 'unassessed'); assert.equal(s.planning_only, true); assert.equal(s.assessment.actions.length, 5);
+    assert.ok(s.assessment.actions.every((a) => a.status === 'unknown' && !a.confirmed));
+    assert.ok(Object.values(b.checklist.tasks).every((v) => v === 'unknown'));
+    assert.equal(b.public_risk.risk, null); assert.equal(b.public_risk.state, 'unavailable');
+    const household = (await call('GET', '/citizen/household', citizen)).json(); assert.equal(b.checklist.family_id, household.family.familyId);
+  });
+
+  it('enforces dedicated grants, Edit vs Publish, scope, citizen field whitelists and no automatic role access', async () => {
+    const s = await get();
+    assert.equal((await call('GET', path(), viewer)).statusCode, 403);
+    assert.equal((await call('GET', path(), citizen)).statusCode, 403);
+    assert.equal((await call('GET', '/citizen/preparedness')).statusCode, 401);
+    await grant(['View']); assert.equal((await call('GET', path(), viewer)).statusCode, 200);
+    assert.equal((await call('PATCH', path(), viewer, { expected_version: s.assessment.version, fields: { gaps: 'Denied' } })).statusCode, 403);
+    await grant(['Edit']);
+    assert.equal((await call('PATCH', path(), viewer, { expected_version: s.assessment.version, validation: { state: 'pending', source: 'Denied' } })).statusCode, 403);
+    assert.equal((await call('PATCH', `${path()}/publication`, viewer, { expected_version: s.assessment.version, published: true })).statusCode, 403);
+    await grant(['Edit', 'Publish'], ['Tawad']);
+    assert.equal((await call('GET', path(), viewer)).statusCode, 403);
+    const scoped = await call('GET', '/staff/barangay-preparedness', viewer); assert.equal(scoped.statusCode, 200, scoped.body); assert.equal(scoped.json().total, 1); assert.equal(scoped.json().items[0].assessment.barangay, 'Tawad');
+    const b = await own();
+    for (const extra of [{ owner_account_id: 'other' }, { family_id: 'other' }, { fields: {} }, { published: true }]) assert.equal((await call('PATCH', '/citizen/preparedness/checklist', citizen, { expected_version: b.checklist.version, tasks: {}, ...extra })).statusCode, 400);
+  });
+
+  it('requires current complete provenance and explicit validation before publication', async () => {
+    const s = await get();
+    let r = await call('PATCH', path(), sa, { expected_version: s.assessment.version, validation: { state: 'validated', source: 'Insufficient' } }); assert.equal(r.statusCode, 409);
+    for (const fields of [{ assessed_on: '2026-10-16' }, { assessed_on: '2026-10-15', expires_on: '2026-10-14' }, { exposed_households: -1 }, { capacity: -1 }, { household_refs: ['fixture-id'] }]) {
+      r = await call('PATCH', path(), sa, { expected_version: s.assessment.version, fields }); assert.equal(r.statusCode, 400, r.body);
+    }
+    const pending = await assessed(barangay, 'high', false);
+    r = await call('PATCH', `${path()}/publication`, sa, { expected_version: pending.assessment.version, published: true }); assert.equal(r.statusCode, 409, r.body);
+    r = await call('PATCH', path(), sa, { expected_version: pending.assessment.version, fields: { source: 'Changed evidence' }, validation: { state: 'validated', source: 'Cannot reconfirm same edit' } }); assert.equal(r.statusCode, 409);
+  });
+
+  it('projects only explicitly published current risk for the registered barangay, without private fields', async () => {
+    let s = await assessed(); assert.equal((await own()).public_risk.state, 'unavailable');
+    s = await edit(s, { fields: { exposed_households: 0, vulnerable_groups: 'Synthetic internal planning group', assets: 'Synthetic private asset proposal', capacity: 0, capacity_source: 'Synthetic capacity estimate' } });
+    s = await edit(s, { validation: { state: 'validated', source: 'Synthetic final source review' } });
+    s = await publish(s); const b = await own();
+    assert.equal(b.public_risk.risk, 'high'); assert.equal(b.public_risk.revision, s.assessment.publication!.revision); assert.equal(b.public_risk.freshness, 'current');
+    assert.ok(!JSON.stringify(b).includes('Synthetic private asset')); assert.ok(!('exposed_households' in b.public_risk)); assert.ok(!('actions' in b.public_risk));
+    const other = bearer(await signIn(app, 'nicanor.sarmiento@example.com')); const theirs = (await call('GET', '/citizen/preparedness', other)).json();
+    assert.equal(theirs.public_risk.risk, null); assert.notEqual(theirs.checklist.family_id, b.checklist.family_id);
+  });
+
+  it('invalidates changed assessment evidence/publication and never restores on reverting values', async () => {
+    let s = await publish(await assessed());
+    s = await edit(s, { actions: s.assessment.actions.map((a) => ({ id: a.id, owner: 'Synthetic owner', evidence: 'Synthetic planning evidence', status: 'complete' })) });
+    assert.ok(s.assessment.actions.every((a) => a.status === 'complete'));
+    const stable = await edit(s, { fields: { source: s.assessment.source } }); assert.equal(stable.assessment.version, s.assessment.version); assert.ok(stable.assessment.publication);
+    s = await edit(s, { fields: { method: 'Changed synthetic method' } });
+    assert.equal(s.assessment.validation.state, 'pending'); assert.equal(s.assessment.publication, null); assert.ok(s.assessment.actions.every((a) => a.status === 'open'));
+    s = await edit(s, { fields: { method: 'Synthetic recorded category' } }); assert.ok(s.assessment.actions.every((a) => a.status === 'open')); assert.equal((await own()).public_risk.state, 'unavailable');
+    const history = await call('GET', `${path()}/history`, sa); assert.equal(history.statusCode, 200, history.body); assert.ok(history.json().items.some((h: { reason: string }) => h.reason.includes('reopened:assistance')));
+  });
+
+  it('preserves independent planning domains and reopens only changed owners/evidence or dependencies', async () => {
+    let s = await assessed();
+    const first = s.assessment.actions[0]!;
+    assert.equal((await call('PATCH', path(), sa, { expected_version: s.assessment.version, actions: [{ id: first.id, status: 'complete' }] })).statusCode, 400);
+    assert.equal((await call('PATCH', path(), sa, { expected_version: s.assessment.version, actions: [{ id: 'foreign', status: 'open' }] })).statusCode, 400);
+    s = await edit(s, { actions: s.assessment.actions.map((a) => ({ id: a.id, owner: 'Synthetic owner', evidence: 'Review only, not resources', status: 'complete' })) });
+    s = await edit(s, { fields: { capacity: 0, capacity_source: 'Synthetic centre planning source' } });
+    assert.equal(s.assessment.actions.find((a) => a.domain === 'centres')!.status, 'open'); assert.equal(s.assessment.actions.find((a) => a.domain === 'response')!.status, 'complete');
+    const response = s.assessment.actions.find((a) => a.domain === 'response')!;
+    s = await edit(s, { actions: [{ id: response.id, owner: 'Changed synthetic owner', status: 'complete' }] });
+    assert.equal(s.assessment.actions.find((a) => a.domain === 'response')!.status, 'open'); assert.equal(s.assessment.actions.find((a) => a.domain === 'relief')!.status, 'complete');
+    s = await edit(s, { actions: [{ id: response.id, status: 'complete' }] }); assert.equal(s.assessment.actions.find((a) => a.domain === 'response')!.status, 'complete');
+  });
+
+  it('ranks validated recorded categories ahead of pending, preserves deterministic ties and filters before paging', async () => {
+    const ids = [];
+    for (const name of ['Bacolod', 'Matanglad', 'Tawad', 'Jamorawon']) ids.push((await app.deps.store.repo(C.barangays).findOne({ name }))!.id);
+    await assessed(ids[0], 'high'); await assessed(ids[1], 'high'); await assessed(ids[2], 'low'); await assessed(ids[3], 'high', false);
+    const r = await call('GET', '/staff/barangay-preparedness?limit=2', sa); assert.equal(r.statusCode, 200, r.body);
+    assert.deepEqual(r.json().items.map((s: S) => s.assessment.barangay), ['Bacolod', 'Matanglad']); assert.equal(r.json().groups.validated, 3); assert.equal(r.json().groups.pending, 1);
+    const next = await call('GET', `/staff/barangay-preparedness?limit=2&cursor=${r.json().next_cursor}`, sa); assert.equal(next.statusCode, 200, next.body); assert.deepEqual(next.json().items.map((s: S) => s.assessment.barangay), ['Tawad', 'Jamorawon']);
+    const filtered = await call('GET', '/staff/barangay-preparedness?risk=high&validation=pending&q=Jamorawon', sa); assert.equal(filtered.json().total, 1); assert.equal(filtered.json().items[0].group, 'pending');
+  });
+
+  it('requires explicit own-checklist save, separates accounts and rejects stale/concurrent edits and duplicate retries', async () => {
+    let b = await own();
+    await call('GET', '/citizen/profile', citizen); assert.deepEqual((await own()).checklist.tasks, b.checklist.tasks);
+    const body = { expected_version: b.checklist.version, tasks: { contact: 'done' } };
+    const replies = await Promise.all([call('PATCH', '/citizen/preparedness/checklist', citizen, body), call('PATCH', '/citizen/preparedness/checklist', citizen, body)]);
+    assert.deepEqual(replies.map((r) => r.statusCode).sort(), [200, 409]);
+    b = await own(); assert.equal((await saveTasks(b, { contact: 'done' })).checklist.version, b.checklist.version);
+    const other = bearer(await signIn(app, 'nicanor.sarmiento@example.com')); const theirs = (await call('GET', '/citizen/preparedness', other)).json(); assert.equal(theirs.checklist.tasks.contact, 'unknown');
+    const s = await get(); const changes = await Promise.all([call('PATCH', path(), sa, { expected_version: s.assessment.version, fields: { gaps: 'Synthetic A' } }), call('PATCH', path(), sa, { expected_version: s.assessment.version, fields: { gaps: 'Synthetic B' } })]); assert.deepEqual(changes.map((r) => r.statusCode).sort(), [200, 409]);
+  });
+
+  it('scopes and filters independent planning checks before search, unresolved and eight-card pagination', async () => {
+    let s = await assessed();
+    const centres = s.assessment.actions.find((a) => a.domain === 'centres')!;
+    s = await edit(s, { actions: [{ id: centres.id, owner: 'Synthetic centre reviewer', evidence: 'Recorded planning review', status: 'open' }] });
+    const r = await call('GET', '/staff/preparedness-actions?domain=centres&status=open&unresolved=true&q=Synthetic', sa);
+    assert.equal(r.statusCode, 200, r.body); assert.equal(r.json().total, 1); assert.equal(r.json().items[0].assessment_version, s.assessment.version);
+    const all = await call('GET', '/staff/preparedness-actions', sa); assert.equal(all.statusCode, 200, all.body); assert.equal(all.json().items.length, 8); assert.equal(all.json().total, 135); assert.ok(all.json().next_cursor);
+    await grant(['View'], ['Tawad']);
+    const scoped = await call('GET', '/staff/preparedness-actions?domain=centres', viewer); assert.equal(scoped.statusCode, 200, scoped.body); assert.equal(scoped.json().total, 1); assert.equal(scoped.json().items[0].barangay, 'Tawad');
+    assert.equal((await call('GET', '/staff/preparedness-actions?domain=centres&q=Synthetic', viewer)).json().total, 0);
+  });
+
+  it('reopens own relevant tasks on contact, member, S01 support/plan and location writes without restoring on revert', async () => {
+    await saveTasks(await own(), TASKS);
+    let r = await call('PATCH', '/citizen/profile', citizen, { emergencyContact: { name: 'Synthetic check contact', relationship: 'Relative', number: '09190009004' } }); assert.equal(r.statusCode, 200, r.body);
+    let b = await own(); assert.equal(b.checklist.tasks.contact, 'todo'); assert.equal(b.checklist.tasks.essentials, 'done');
+    r = await call('POST', '/citizen/family-members', citizen, { full_name: 'Synthetic planning child', relationship_to_head: 'Son' }); assert.equal(r.statusCode, 201, r.body);
+    b = await own(); assert.equal(b.checklist.tasks.support, 'todo'); assert.equal(b.checklist.tasks.plan, 'todo');
+    await saveTasks(b, TASKS);
+    const v = (await call('GET', '/citizen/household/vulnerability', citizen)).json();
+    r = await call('PATCH', '/citizen/household/vulnerability', citizen, { expected_version: v.state.version, preferences: { centre: 'Changed synthetic preference' } }); assert.equal(r.statusCode, 200, r.body);
+    b = await own(); assert.equal(b.checklist.tasks.centre, 'todo'); assert.equal(b.checklist.tasks.plan, 'todo');
+    await saveTasks(b, TASKS);
+    r = await call('PUT', '/citizen/household', citizen, { household: { complete_address: 'Synthetic new context' } }); assert.equal(r.statusCode, 200, r.body);
+    b = await own(); assert.equal(b.checklist.tasks.plan, 'todo'); assert.equal(b.checklist.tasks.centre, 'todo'); assert.equal(b.checklist.tasks.contact, 'done');
+    const same = await call('PUT', '/citizen/household', citizen, { household: { complete_address: 'Synthetic new context' } }); assert.equal(same.statusCode, 200, same.body);
+    assert.equal((await own()).checklist.version, b.checklist.version, 'unchanged effective context preserves checklist version');
+    const reverted = await call('PUT', '/citizen/household', citizen, { household: { complete_address: v.location.address } }); assert.equal(reverted.statusCode, 200, reverted.body);
+    assert.equal((await own()).checklist.tasks.plan, 'todo');
+  });
+
+  it('withholds stale risk and reopens risk-dependent tasks when publication/currentness changes, without fan-out', async () => {
+    await publish(await assessed()); await saveTasks(await own(), TASKS);
+    clock.set('2026-11-01T00:00:00.000Z');
+    // Demo access token was issued before the time jump: sign in again, no stale-token workaround.
+    citizen = bearer(await signIn(app, PERLITA)); sa = bearer(await signIn(app, staff('sa')));
+    const b = await own(); assert.equal(b.public_risk.state, 'stale'); assert.equal(b.public_risk.hazard, null); assert.equal(b.public_risk.risk, null); assert.equal(b.checklist.tasks.plan, 'todo'); assert.equal(b.checklist.tasks.centre, 'todo'); assert.equal(b.checklist.tasks.essentials, 'done');
+    assert.equal((await get()).group, 'stale');
+  });
+
+  it('persists self-checks and public approved context across a fresh OS process', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'milagros-s02-')); await app.close();
+    try {
+      app = await buildDemoApp({ DATA_ADAPTER: 'file', DATA_DIR: dir }, { clock }); call = caller(app); citizen = bearer(await signIn(app, PERLITA)); sa = bearer(await signIn(app, staff('sa')));
+      await publish(await assessed()); const b = await saveTasks(await own(), TASKS); await app.close();
+      const result = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', `
+        import { buildDemoApp, bearer, signIn, PERLITA } from './test/helpers.ts';
+        import { ManualClock } from './src/ports/clock.ts';
+        const app = await buildDemoApp({ DATA_ADAPTER:'file', DATA_DIR:process.env.S02_DATA_DIR }, {clock:new ManualClock('2026-10-15T00:00:00.000Z')});
+        try { const r = await app.inject({method:'GET',url:'/api/v1/citizen/preparedness',headers:bearer(await signIn(app,PERLITA))}); if(r.statusCode!==200)throw new Error(r.body); console.log(JSON.stringify(r.json())); } finally {await app.close();}
+      `], { encoding: 'utf8', env: { ...process.env, S02_DATA_DIR: dir }, timeout: 30000 });
+      assert.equal(result.status, 0, result.stderr); assert.deepEqual(JSON.parse(result.stdout), b);
+    } finally { await app.close(); await rm(dir, { recursive: true, force: true }); }
+  });
+});

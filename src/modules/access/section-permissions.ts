@@ -4,10 +4,15 @@ import './portal/people.ts';
 import './portal/roles.ts';
 import { tabByKey } from './portal/nav.ts';
 
-/** Add the accepted S01 capability without rewriting the historical vendored model or granting it to anyone. */
+/** Add accepted section capabilities without rewriting the historical model or granting them to anyone. */
 export function registerSectionPermissions(): void {
   const residents = tabByKey('residents')!;
   if (!residents.subs.some((s) => s.slug === 'household-vulnerability')) {
     residents.subs.push({ label: 'Household vulnerability', slug: 'household-vulnerability' });
   }
+  const sakuna = tabByKey('sakuna')!;
+  if (!sakuna.subs.some((s) => s.slug === 'barangay-preparedness')) {
+    sakuna.subs.push({ label: 'Barangay preparedness', slug: 'barangay-preparedness' });
+  }
+  if (!sakuna.actions.includes('Edit')) sakuna.actions.push('Edit');
 }

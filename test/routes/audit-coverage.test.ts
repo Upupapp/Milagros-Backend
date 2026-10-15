@@ -8,6 +8,7 @@ import { C } from '../../src/data/collections.ts';
 import { insertPayment } from '../../src/modules/payments/rows.ts';
 import { bearer, buildDemoApp, signIn } from '../helpers.ts';
 import { verifiedCitizen } from '../request-helpers.ts';
+import { manilaDate } from '../../src/lib/time.ts';
 
 type Ctx = { app: FastifyInstance; sa: Record<string, string> };
 type Case = (c: Ctx) => Promise<{ method: string; url: string; payload?: unknown; headers?: Record<string, string> }>;
@@ -113,6 +114,21 @@ const freshMember = async (c: Ctx) => {
 };
 
 const CASES: Record<string, Case> = {
+  'PATCH /staff/barangays/{id}/preparedness': async ({ app, sa }) => {
+    const barangay = (await app.deps.store.repo(C.barangays).find({ limit: 1 }))[0]!;
+    const url = `/staff/barangays/${barangay.id}/preparedness`;
+    const current = (await app.inject({ method: 'GET', url: `/api/v1${url}`, headers: sa })).json();
+    return { method: 'PATCH', url, payload: { expected_version: current.assessment.version, fields: { gaps: `Synthetic planning ${randomUUID()}` } } };
+  },
+  'PATCH /staff/barangays/{id}/preparedness/publication': async ({ app, sa }) => {
+    const barangay = (await app.deps.store.repo(C.barangays).find({ limit: 1 }))[0]!;
+    const url = `/staff/barangays/${barangay.id}/preparedness`;
+    const call = (method: string, payload?: object) => app.inject({ method: method as 'GET', url: `/api/v1${url}`, headers: sa, ...(payload ? { payload } : {}) });
+    let current = (await call('GET')).json();
+    current = (await call('PATCH', { expected_version: current.assessment.version, fields: { hazard: 'Synthetic planning hazard', risk: 'low', source: 'Synthetic source', assessed_on: manilaDate(app.deps.clock.now()), method: 'Synthetic recorded-category review', expires_on: '2099-12-31' } })).json();
+    current = (await call('PATCH', { expected_version: current.assessment.version, validation: { state: 'validated', source: 'Synthetic reviewer' } })).json();
+    return { method: 'PATCH', url: `${url}/publication`, payload: { expected_version: current.assessment.version, published: true } };
+  },
   'PATCH /staff/families/{id}/vulnerability': async (c) => {
     const h = await villanueva(c);
     const f = (await c.app.deps.store.repo(C.families).findOne({ household_id: h.id }))!;
@@ -401,7 +417,7 @@ describe('no-change staff edits (v1.1.2)', () => {
       const first = await send(req.method, req.url, req.payload ?? {});
       assert.ok(first.res.statusCode < 300, `${key} first → ${first.res.statusCode} ${first.res.body}`);
       assert.equal(first.audits, 1);
-      const replayPayload = req.url.startsWith('/staff/families/') ? { ...(req.payload as object), expected_version: first.res.json().state.version } : req.payload ?? {};
+      const replayPayload = req.url.startsWith('/staff/families/') ? { ...(req.payload as object), expected_version: first.res.json().state.version } : req.url.startsWith('/staff/barangays/') ? { ...(req.payload as object), expected_version: first.res.json().assessment.version } : req.payload ?? {};
       const replay = await send(req.method, req.url, replayPayload);
       assert.equal(replay.res.statusCode, 200, `${key} replay → ${replay.res.statusCode} ${replay.res.body}`);
       assert.equal(replay.audits, 0, `${key}: a no-change edit leaves no audit row`);

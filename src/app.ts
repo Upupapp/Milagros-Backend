@@ -21,6 +21,7 @@ import { householdRoutes } from './modules/residents/household-routes.ts';
 import { vulnerabilityRoutes } from './modules/residents/vulnerability-routes.ts';
 import { vulnerabilityRequest } from './wiring/vulnerability-store.ts';
 import { registerSectionPermissions } from './modules/access/section-permissions.ts';
+import { preparednessRoutes } from './modules/preparedness/routes.ts';
 import { duplicateRoutes } from './modules/duplicates/routes.ts';
 import { masterFileRoutes } from './modules/masterfile/routes.ts';
 import { tulongRoutes } from './modules/tulong/routes.ts';
@@ -150,6 +151,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
       await api.register(residentRoutes);
       await api.register(householdRoutes);
       await api.register(vulnerabilityRoutes);
+      await api.register(preparednessRoutes);
       await api.register(duplicateRoutes);
       await api.register(masterFileRoutes);
       await api.register(verificationRoutes);

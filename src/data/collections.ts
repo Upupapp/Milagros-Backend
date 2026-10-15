@@ -1,6 +1,11 @@
 import { defineCollection, type Row } from '../ports/repository.ts';
 import type { StatusKind } from '../modules/reference/data.ts';
 import type { VulnerabilityDataType } from '../modules/residents/vulnerability-schemas.ts';
+import type { AssessmentDataType, ChecklistDataType } from '../modules/preparedness/schemas.ts';
+
+export interface AssessmentRow extends Row, AssessmentDataType {}
+export interface ChecklistRow extends Row, ChecklistDataType {}
+interface PreparednessHistoryRow extends Row { entity: 'assessment' | 'checklist'; entity_id: string; actor_user_id: string | null; request_id: string | null; reason: string; before: unknown; after: unknown }
 
 export interface VulnerabilityRow extends Row, VulnerabilityDataType {}
 export interface VulnerabilityHistoryRow extends Row {
@@ -1108,6 +1113,9 @@ const ReportCollections = {
 } as const;
 
 export const C = {
+  preparednessAssessments: defineCollection<AssessmentRow>('preparedness_assessments', [['barangay_id']], { indexes: [['barangay']] }),
+  preparednessChecklists: defineCollection<ChecklistRow>('preparedness_checklists', [['owner_account_id']], { indexes: [['family_id'], ['household_id']] }),
+  preparednessHistory: defineCollection<PreparednessHistoryRow>('preparedness_history', [], { indexes: [['entity', 'entity_id']] }),
   vulnerability: defineCollection<VulnerabilityRow>('family_vulnerability', [['family_id']], { indexes: [['owner_account_id'], ['household_id']] }),
   vulnerabilityHistory: defineCollection<VulnerabilityHistoryRow>('family_vulnerability_history', [], { indexes: [['family_id']] }),
   barangays: defineCollection<BarangayRow>('barangays', [['code'], ['name']]),

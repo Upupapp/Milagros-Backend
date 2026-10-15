@@ -3,6 +3,10 @@
 API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); app-facing gaps in
 [`docs/mobile-contract-gaps.md`](docs/mobile-contract-gaps.md). This file records repository-level changes.
 
+## 1.2.0 — BE-S02 barangay preparedness (15 Oct 2026)
+
+Adds scoped recorded-category assessments, independent planning checks, explicit current public-risk publication and separate citizen self-checks. Dedicated grants do not expand existing roles. Evidence changes invalidate validation/publication and dependent planning; authoritative profile/S01/public-risk context reopens affected citizen tasks. Local adapters only; no hazard algorithm or operational availability is invented. See docs/be-s02-integration.md.
+
 ## 1.1.9 — dedicated vulnerability display identities (15 Oct 2026)
 
 Adds minimal family/head/member display names to the dedicated vulnerability bundle and registry. Dedicated readers can resolve canonical IDs without acquiring generic household access. No grant expansion; permission-negative tests cover this standalone display path.
