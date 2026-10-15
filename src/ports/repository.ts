@@ -36,6 +36,8 @@ export function defineCollection<T extends Row>(name: string, unique: Fields<T> 
 }
 
 export interface ListQuery<T extends Row> {
+  /** Indexed scope filters, applied before pagination. */
+  in?: { [K in keyof T & string]?: ReadonlyArray<T[K]> };
   /** Equality filter on top-level fields (portable to SQL `WHERE a = $1 AND b = $2`). */
   where?: Partial<T>;
   /** Page size, 1–500 (default 50). */

@@ -3,6 +3,10 @@
 API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); app-facing gaps in
 [`docs/mobile-contract-gaps.md`](docs/mobile-contract-gaps.md). This file records repository-level changes.
 
+## 1.1.7 — BE-S01 household vulnerability (15 Oct 2026)
+
+Adds versioned family support assessments, derived assisted status, citizen preferences and separate staff proposals/verification. Existing profile/household/member/contact writes atomically invalidate dependent checks with append-only history; scoped staff reads/actions are audited. Resource/centre/handoff readiness remains unavailable pending verified operational dependencies. Local adapters only. See [integration contract](docs/be-s01-integration.md); integrated QA remains pending.
+
 ## 1.1.6 — cashier roles and portal follow-ups (4 Oct 2026, branch `fix/v1.1.6`)
 
 **Contract:** patch (see `docs/api-changelog.md` 1.1.6). 303 operations (+ `GET /staff/roles/:key`). `docs/openapi-v1.1.5.json` is kept as a permanent baseline (the freeze test checks 1.0.0 through 1.1.5). Every commit on the branch typechecks.

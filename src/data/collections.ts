@@ -1,5 +1,16 @@
 import { defineCollection, type Row } from '../ports/repository.ts';
 import type { StatusKind } from '../modules/reference/data.ts';
+import type { VulnerabilityDataType } from '../modules/residents/vulnerability-schemas.ts';
+
+export interface VulnerabilityRow extends Row, VulnerabilityDataType {}
+export interface VulnerabilityHistoryRow extends Row {
+  family_id: string;
+  actor_user_id: string | null;
+  request_id: string | null;
+  reason: string;
+  before: VulnerabilityRow;
+  after: VulnerabilityRow;
+}
 
 /** Every collection (a table in the future Postgres adapter) and its unique keys. */
 
@@ -837,7 +848,7 @@ const ResidentCollections = {
   individuals: defineCollection<IndividualRow>('individuals', [['account_id']]),
   emergencyContacts: defineCollection<EmergencyContactRow>('emergency_contacts', [['account_id']]),
   profileChanges: defineCollection<ProfileChangeRow>('profile_changes', [], { indexes: [['account_id']] }),
-  households: defineCollection<HouseholdRow>('households', [['owner_account_id']]),
+  households: defineCollection<HouseholdRow>('households', [['owner_account_id']], { indexes: [['barangay']] }),
   families: defineCollection<FamilyRow>('families', [['owner_account_id']], { indexes: [['household_id']] }),
   familyMembers: defineCollection<FamilyMemberRow>('family_members', [], { indexes: [['family_id'], ['household_id'], ['linked_account_id']] }),
   masterFile: defineCollection<MasterFileRow>('master_file_documents', [['account_id', 'document_type']], { indexes: [['account_id']] }),
@@ -1097,6 +1108,8 @@ const ReportCollections = {
 } as const;
 
 export const C = {
+  vulnerability: defineCollection<VulnerabilityRow>('family_vulnerability', [['family_id']], { indexes: [['owner_account_id'], ['household_id']] }),
+  vulnerabilityHistory: defineCollection<VulnerabilityHistoryRow>('family_vulnerability_history', [], { indexes: [['family_id']] }),
   barangays: defineCollection<BarangayRow>('barangays', [['code'], ['name']]),
   offices: defineCollection<OfficeRow>('offices', [['key']]),
   statusLabels: defineCollection<StatusLabelRow>('status_labels', [['key'], ['label']]),

@@ -1,4 +1,5 @@
 import { createAuthProvider } from './adapters/auth/index.ts';
+import { withVulnerabilityInvalidation } from './wiring/vulnerability-store.ts';
 import { createDataStore } from './adapters/data/index.ts';
 import { createStorage } from './adapters/storage/index.ts';
 import { localSecret } from './lib/local-secret.ts';
@@ -60,7 +61,7 @@ export function createDeps(config: Config, overrides: DepOverrides = {}, hooks: 
   // Real time plus an offset, so POST /dev/clock can time-travel (tests pass a ManualClock).
   const clock = overrides.clock ?? new OffsetClock();
   const ids = overrides.ids ?? randomIdGen;
-  const store = overrides.store ?? createDataStore(config, clock, ids);
+  const store = withVulnerabilityInvalidation(overrides.store ?? createDataStore(config, clock, ids));
   const auth = overrides.auth ?? createAuthProvider(config, store, clock, ids, hooks.onOtp);
   const storage = overrides.storage ?? createStorage(config, () => clock.now());
   const secrets = { filesUrl: localSecret(config, config.FILES_URL_SECRET, '.files-secret') };

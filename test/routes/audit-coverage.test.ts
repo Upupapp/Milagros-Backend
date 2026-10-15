@@ -113,6 +113,13 @@ const freshMember = async (c: Ctx) => {
 };
 
 const CASES: Record<string, Case> = {
+  'PATCH /staff/families/{id}/vulnerability': async (c) => {
+    const h = await villanueva(c);
+    const f = (await c.app.deps.store.repo(C.families).findOne({ household_id: h.id }))!;
+    const url = `/staff/families/${f.id}/vulnerability`;
+    const current = await c.app.inject({ method: 'GET', url: `/api/v1${url}`, headers: c.sa });
+    return { method: 'PATCH', url, payload: { expected_version: current.json().state.version, preferences: { pickup: `Synthetic audit ${randomUUID()}` } } };
+  },
   'POST /staff/households': async () => ({ method: 'POST', url: '/staff/households', payload: { head: 'MM-RES-2024-9113', family_name: 'Cruz' } }),
   'PATCH /staff/households/{id}': async (c) => ({ method: 'PATCH', url: `/staff/households/${(await villanueva(c)).id}`, payload: { household: { monthly_income: `Audit ${randomUUID().slice(0, 8)}` } } }),
   'POST /staff/households/{id}/members': async (c) => ({ method: 'POST', url: `/staff/households/${(await villanueva(c)).id}/members`, payload: { full_name: `Audit Added ${randomUUID()}`, relationship_to_head: 'Non-Relative' } }),
@@ -394,7 +401,8 @@ describe('no-change staff edits (v1.1.2)', () => {
       const first = await send(req.method, req.url, req.payload ?? {});
       assert.ok(first.res.statusCode < 300, `${key} first → ${first.res.statusCode} ${first.res.body}`);
       assert.equal(first.audits, 1);
-      const replay = await send(req.method, req.url, req.payload ?? {});
+      const replayPayload = req.url.startsWith('/staff/families/') ? { ...(req.payload as object), expected_version: first.res.json().state.version } : req.payload ?? {};
+      const replay = await send(req.method, req.url, replayPayload);
       assert.equal(replay.res.statusCode, 200, `${key} replay → ${replay.res.statusCode} ${replay.res.body}`);
       assert.equal(replay.audits, 0, `${key}: a no-change edit leaves no audit row`);
       assert.deepEqual(versionOf(replay.res.json()), versionOf(first.res.json()), `${key}: no version bump`);

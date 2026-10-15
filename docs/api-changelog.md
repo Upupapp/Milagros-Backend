@@ -2,6 +2,10 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## 1.1.7 (15 Oct 2026): BE-S01 additive family support APIs
+
+Adds own-family GET/PATCH `/citizen/household/vulnerability`, scoped GET/PATCH `/staff/families/:id/vulnerability`, scoped history and household vulnerability registry. New PATCHes require `expected_version`; existing endpoint inputs remain compatible. See [BE-S01 contract](be-s01-integration.md) for IDs/contact mapping, aggregation, invalidation and readiness limits. Frozen v1 contract updated; existing operations remain compatible.
+
 ## 1.1.6 (4 Oct 2026): cashier roles and portal follow-ups (patch)
 
 Patch on 1.1.5. `docs/openapi-v1.1.5.json` is kept as a seventh permanent baseline (1.0.0 through 1.1.5), and `api-freeze.test.ts` checks the live API against all of them. `docs/openapi-v1.json` is the 1.1.6 snapshot (303 operations, up from 302: `GET /staff/roles/:key`). One **fix** changes who may call four routes (cashier roles); everything else is additive. Mobile is not affected.

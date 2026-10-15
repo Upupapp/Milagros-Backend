@@ -18,6 +18,8 @@ import { sessionRoutes } from './modules/identity/session-routes.ts';
 import { fileRoutes } from './modules/files/routes.ts';
 import { residentRoutes } from './modules/residents/routes.ts';
 import { householdRoutes } from './modules/residents/household-routes.ts';
+import { vulnerabilityRoutes } from './modules/residents/vulnerability-routes.ts';
+import { vulnerabilityRequest } from './wiring/vulnerability-store.ts';
 import { duplicateRoutes } from './modules/duplicates/routes.ts';
 import { masterFileRoutes } from './modules/masterfile/routes.ts';
 import { tulongRoutes } from './modules/tulong/routes.ts';
@@ -92,6 +94,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
   });
   registerDomainHandlers(deps, config);
   app.decorate('deps', deps);
+  app.addHook('onRequest', (req, _reply, done) => vulnerabilityRequest.run(req, done));
   app.addHook('onClose', async () => deps.background.stop());
   if (owned.store) app.addHook('onClose', async () => deps.store.close());
   // After a response the change has committed: nudge the outbox (only when the dev server started the background loop).
@@ -144,6 +147,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
       await api.register(fileRoutes);
       await api.register(residentRoutes);
       await api.register(householdRoutes);
+      await api.register(vulnerabilityRoutes);
       await api.register(duplicateRoutes);
       await api.register(masterFileRoutes);
       await api.register(verificationRoutes);

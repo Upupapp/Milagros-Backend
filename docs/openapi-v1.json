@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Milagros Backend API",
-    "version": "1.1.6",
+    "version": "1.1.7",
     "description": "Local-first API for the Milagros, Masbate citizen app and admin portal. Core sprints run on local adapters only (in-memory / JSON-file data, mock auth, local disk storage, mock notifications and payments). Synthetic data only.",
     "license": {
       "name": "Proprietary",
@@ -17378,6 +17378,3982 @@
             }
           },
           "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/citizen/household/vulnerability": {
+      "get": {
+        "operationId": "getOwnVulnerability",
+        "summary": "Own-family support needs, preferences and staff verification",
+        "tags": [
+          "residents"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "object",
+                      "properties": {
+                        "owner_account_id": {
+                          "type": "string"
+                        },
+                        "family_id": {
+                          "type": "string"
+                        },
+                        "household_id": {
+                          "type": "string"
+                        },
+                        "members": {
+                          "maxItems": 31,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "individual_id": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "medical": {
+                                "type": "object",
+                                "properties": {
+                                  "status": {
+                                    "type": "string",
+                                    "enum": [
+                                      "unknown",
+                                      "none",
+                                      "required"
+                                    ]
+                                  },
+                                  "help": {
+                                    "type": "string",
+                                    "maxLength": 1000
+                                  }
+                                },
+                                "required": [
+                                  "status",
+                                  "help"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "mobility": {
+                                "type": "object",
+                                "properties": {
+                                  "status": {
+                                    "type": "string",
+                                    "enum": [
+                                      "unknown",
+                                      "none",
+                                      "required"
+                                    ]
+                                  },
+                                  "help": {
+                                    "type": "string",
+                                    "maxLength": 1000
+                                  }
+                                },
+                                "required": [
+                                  "status",
+                                  "help"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "assisted": {
+                                "type": "object",
+                                "properties": {
+                                  "status": {
+                                    "type": "string",
+                                    "enum": [
+                                      "unknown",
+                                      "none",
+                                      "required"
+                                    ]
+                                  },
+                                  "help": {
+                                    "type": "string",
+                                    "maxLength": 1000
+                                  }
+                                },
+                                "required": [
+                                  "status",
+                                  "help"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "senior": {
+                                "type": "string",
+                                "enum": [
+                                  "unknown",
+                                  "yes",
+                                  "no"
+                                ]
+                              },
+                              "pwd": {
+                                "type": "string",
+                                "enum": [
+                                  "unknown",
+                                  "yes",
+                                  "no"
+                                ]
+                              },
+                              "infant": {
+                                "type": "string",
+                                "enum": [
+                                  "unknown",
+                                  "yes",
+                                  "no"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "individual_id",
+                              "medical",
+                              "mobility",
+                              "assisted",
+                              "senior",
+                              "pwd",
+                              "infant"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "preferences": {
+                          "type": "object",
+                          "properties": {
+                            "pickup": {
+                              "type": "string",
+                              "maxLength": 500
+                            },
+                            "transport": {
+                              "type": "string",
+                              "maxLength": 500
+                            },
+                            "support": {
+                              "type": "string",
+                              "maxLength": 1000
+                            },
+                            "centre": {
+                              "type": "string",
+                              "maxLength": 500
+                            }
+                          },
+                          "required": [
+                            "pickup",
+                            "transport",
+                            "support",
+                            "centre"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "plan": {
+                          "type": "object",
+                          "properties": {
+                            "pickup": {
+                              "type": "string",
+                              "maxLength": 500
+                            },
+                            "transport": {
+                              "type": "string",
+                              "maxLength": 500
+                            },
+                            "support": {
+                              "type": "string",
+                              "maxLength": 1000
+                            },
+                            "centre": {
+                              "type": "string",
+                              "maxLength": 500
+                            },
+                            "team": {
+                              "type": "string",
+                              "maxLength": 500
+                            }
+                          },
+                          "required": [
+                            "pickup",
+                            "transport",
+                            "support",
+                            "centre",
+                            "team"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "validation": {
+                          "type": "object",
+                          "properties": {
+                            "state": {
+                              "type": "string",
+                              "enum": [
+                                "needs_validation",
+                                "confirmed",
+                                "needs_correction"
+                              ]
+                            },
+                            "source": {
+                              "type": "string"
+                            },
+                            "actor_user_id": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "at": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "state",
+                            "source",
+                            "actor_user_id",
+                            "at"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "checks": {
+                          "type": "object",
+                          "properties": {
+                            "location": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "source": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 500
+                                    },
+                                    "actor_user_id": {
+                                      "type": "string"
+                                    },
+                                    "at": {
+                                      "type": "string"
+                                    },
+                                    "dependency_revision": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "source",
+                                    "actor_user_id",
+                                    "at",
+                                    "dependency_revision"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "pickup": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "source": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 500
+                                    },
+                                    "actor_user_id": {
+                                      "type": "string"
+                                    },
+                                    "at": {
+                                      "type": "string"
+                                    },
+                                    "dependency_revision": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "source",
+                                    "actor_user_id",
+                                    "at",
+                                    "dependency_revision"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "resources": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "source": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 500
+                                    },
+                                    "actor_user_id": {
+                                      "type": "string"
+                                    },
+                                    "at": {
+                                      "type": "string"
+                                    },
+                                    "dependency_revision": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "source",
+                                    "actor_user_id",
+                                    "at",
+                                    "dependency_revision"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "centre": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "source": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 500
+                                    },
+                                    "actor_user_id": {
+                                      "type": "string"
+                                    },
+                                    "at": {
+                                      "type": "string"
+                                    },
+                                    "dependency_revision": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "source",
+                                    "actor_user_id",
+                                    "at",
+                                    "dependency_revision"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "handoff": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "source": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 500
+                                    },
+                                    "actor_user_id": {
+                                      "type": "string"
+                                    },
+                                    "at": {
+                                      "type": "string"
+                                    },
+                                    "dependency_revision": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "source",
+                                    "actor_user_id",
+                                    "at",
+                                    "dependency_revision"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "location",
+                            "pickup",
+                            "resources",
+                            "centre",
+                            "handoff"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "dependency_revision": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "version": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "created_at": {
+                          "type": "string"
+                        },
+                        "updated_at": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "owner_account_id",
+                        "family_id",
+                        "household_id",
+                        "members",
+                        "preferences",
+                        "plan",
+                        "validation",
+                        "checks",
+                        "dependency_revision",
+                        "id",
+                        "version",
+                        "created_at",
+                        "updated_at"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "assisted": {
+                      "type": "string",
+                      "enum": [
+                        "unknown",
+                        "none",
+                        "required"
+                      ]
+                    },
+                    "contact": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "version": {
+                              "type": "number"
+                            },
+                            "name": {
+                              "type": "string"
+                            },
+                            "relationship": {
+                              "type": "string"
+                            },
+                            "number": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "version",
+                            "name",
+                            "relationship",
+                            "number"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "location": {
+                      "type": "object",
+                      "properties": {
+                        "barangay": {
+                          "type": "string"
+                        },
+                        "address": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "purok": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "barangay",
+                        "address",
+                        "purok"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "member_ids": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "assisted",
+                    "contact",
+                    "location",
+                    "member_ids"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "operationId": "patchOwnVulnerability",
+        "summary": "Save own-family member support and unconfirmed preferences",
+        "tags": [
+          "residents"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "expected_version": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  },
+                  "members": {
+                    "maxItems": 31,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "individual_id": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "medical": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "unknown",
+                                "none",
+                                "required"
+                              ]
+                            },
+                            "help": {
+                              "type": "string",
+                              "maxLength": 1000
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "help"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "mobility": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "unknown",
+                                "none",
+                                "required"
+                              ]
+                            },
+                            "help": {
+                              "type": "string",
+                              "maxLength": 1000
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "help"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "assisted": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "unknown",
+                                "none",
+                                "required"
+                              ]
+                            },
+                            "help": {
+                              "type": "string",
+                              "maxLength": 1000
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "help"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "senior": {
+                          "type": "string",
+                          "enum": [
+                            "unknown",
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        "pwd": {
+                          "type": "string",
+                          "enum": [
+                            "unknown",
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        "infant": {
+                          "type": "string",
+                          "enum": [
+                            "unknown",
+                            "yes",
+                            "no"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "individual_id",
+                        "medical",
+                        "mobility",
+                        "assisted",
+                        "senior",
+                        "pwd",
+                        "infant"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "preferences": {
+                    "type": "object",
+                    "properties": {
+                      "pickup": {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      "transport": {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      "support": {
+                        "type": "string",
+                        "maxLength": 1000
+                      },
+                      "centre": {
+                        "type": "string",
+                        "maxLength": 500
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "expected_version"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "object",
+                      "properties": {
+                        "owner_account_id": {
+                          "type": "string"
+                        },
+                        "family_id": {
+                          "type": "string"
+                        },
+                        "household_id": {
+                          "type": "string"
+                        },
+                        "members": {
+                          "maxItems": 31,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "individual_id": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "medical": {
+                                "type": "object",
+                                "properties": {
+                                  "status": {
+                                    "type": "string",
+                                    "enum": [
+                                      "unknown",
+                                      "none",
+                                      "required"
+                                    ]
+                                  },
+                                  "help": {
+                                    "type": "string",
+                                    "maxLength": 1000
+                                  }
+                                },
+                                "required": [
+                                  "status",
+                                  "help"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "mobility": {
+                                "type": "object",
+                                "properties": {
+                                  "status": {
+                                    "type": "string",
+                                    "enum": [
+                                      "unknown",
+                                      "none",
+                                      "required"
+                                    ]
+                                  },
+                                  "help": {
+                                    "type": "string",
+                                    "maxLength": 1000
+                                  }
+                                },
+                                "required": [
+                                  "status",
+                                  "help"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "assisted": {
+                                "type": "object",
+                                "properties": {
+                                  "status": {
+                                    "type": "string",
+                                    "enum": [
+                                      "unknown",
+                                      "none",
+                                      "required"
+                                    ]
+                                  },
+                                  "help": {
+                                    "type": "string",
+                                    "maxLength": 1000
+                                  }
+                                },
+                                "required": [
+                                  "status",
+                                  "help"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "senior": {
+                                "type": "string",
+                                "enum": [
+                                  "unknown",
+                                  "yes",
+                                  "no"
+                                ]
+                              },
+                              "pwd": {
+                                "type": "string",
+                                "enum": [
+                                  "unknown",
+                                  "yes",
+                                  "no"
+                                ]
+                              },
+                              "infant": {
+                                "type": "string",
+                                "enum": [
+                                  "unknown",
+                                  "yes",
+                                  "no"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "individual_id",
+                              "medical",
+                              "mobility",
+                              "assisted",
+                              "senior",
+                              "pwd",
+                              "infant"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "preferences": {
+                          "type": "object",
+                          "properties": {
+                            "pickup": {
+                              "type": "string",
+                              "maxLength": 500
+                            },
+                            "transport": {
+                              "type": "string",
+                              "maxLength": 500
+                            },
+                            "support": {
+                              "type": "string",
+                              "maxLength": 1000
+                            },
+                            "centre": {
+                              "type": "string",
+                              "maxLength": 500
+                            }
+                          },
+                          "required": [
+                            "pickup",
+                            "transport",
+                            "support",
+                            "centre"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "plan": {
+                          "type": "object",
+                          "properties": {
+                            "pickup": {
+                              "type": "string",
+                              "maxLength": 500
+                            },
+                            "transport": {
+                              "type": "string",
+                              "maxLength": 500
+                            },
+                            "support": {
+                              "type": "string",
+                              "maxLength": 1000
+                            },
+                            "centre": {
+                              "type": "string",
+                              "maxLength": 500
+                            },
+                            "team": {
+                              "type": "string",
+                              "maxLength": 500
+                            }
+                          },
+                          "required": [
+                            "pickup",
+                            "transport",
+                            "support",
+                            "centre",
+                            "team"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "validation": {
+                          "type": "object",
+                          "properties": {
+                            "state": {
+                              "type": "string",
+                              "enum": [
+                                "needs_validation",
+                                "confirmed",
+                                "needs_correction"
+                              ]
+                            },
+                            "source": {
+                              "type": "string"
+                            },
+                            "actor_user_id": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "at": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "state",
+                            "source",
+                            "actor_user_id",
+                            "at"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "checks": {
+                          "type": "object",
+                          "properties": {
+                            "location": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "source": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 500
+                                    },
+                                    "actor_user_id": {
+                                      "type": "string"
+                                    },
+                                    "at": {
+                                      "type": "string"
+                                    },
+                                    "dependency_revision": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "source",
+                                    "actor_user_id",
+                                    "at",
+                                    "dependency_revision"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "pickup": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "source": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 500
+                                    },
+                                    "actor_user_id": {
+                                      "type": "string"
+                                    },
+                                    "at": {
+                                      "type": "string"
+                                    },
+                                    "dependency_revision": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "source",
+                                    "actor_user_id",
+                                    "at",
+                                    "dependency_revision"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "resources": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "source": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 500
+                                    },
+                                    "actor_user_id": {
+                                      "type": "string"
+                                    },
+                                    "at": {
+                                      "type": "string"
+                                    },
+                                    "dependency_revision": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "source",
+                                    "actor_user_id",
+                                    "at",
+                                    "dependency_revision"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "centre": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "source": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 500
+                                    },
+                                    "actor_user_id": {
+                                      "type": "string"
+                                    },
+                                    "at": {
+                                      "type": "string"
+                                    },
+                                    "dependency_revision": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "source",
+                                    "actor_user_id",
+                                    "at",
+                                    "dependency_revision"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "handoff": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "source": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 500
+                                    },
+                                    "actor_user_id": {
+                                      "type": "string"
+                                    },
+                                    "at": {
+                                      "type": "string"
+                                    },
+                                    "dependency_revision": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "source",
+                                    "actor_user_id",
+                                    "at",
+                                    "dependency_revision"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "location",
+                            "pickup",
+                            "resources",
+                            "centre",
+                            "handoff"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "dependency_revision": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "version": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "created_at": {
+                          "type": "string"
+                        },
+                        "updated_at": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "owner_account_id",
+                        "family_id",
+                        "household_id",
+                        "members",
+                        "preferences",
+                        "plan",
+                        "validation",
+                        "checks",
+                        "dependency_revision",
+                        "id",
+                        "version",
+                        "created_at",
+                        "updated_at"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "assisted": {
+                      "type": "string",
+                      "enum": [
+                        "unknown",
+                        "none",
+                        "required"
+                      ]
+                    },
+                    "contact": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "version": {
+                              "type": "number"
+                            },
+                            "name": {
+                              "type": "string"
+                            },
+                            "relationship": {
+                              "type": "string"
+                            },
+                            "number": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "version",
+                            "name",
+                            "relationship",
+                            "number"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "location": {
+                      "type": "object",
+                      "properties": {
+                        "barangay": {
+                          "type": "string"
+                        },
+                        "address": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "purok": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "barangay",
+                        "address",
+                        "purok"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "member_ids": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "assisted",
+                    "contact",
+                    "location",
+                    "member_ids"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff/families/{id}/vulnerability": {
+      "get": {
+        "operationId": "getFamilyVulnerability",
+        "summary": "Read scoped family support",
+        "tags": [
+          "residents"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "object",
+                      "properties": {
+                        "owner_account_id": {
+                          "type": "string"
+                        },
+                        "family_id": {
+                          "type": "string"
+                        },
+                        "household_id": {
+                          "type": "string"
+                        },
+                        "members": {
+                          "maxItems": 31,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "individual_id": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "medical": {
+                                "type": "object",
+                                "properties": {
+                                  "status": {
+                                    "type": "string",
+                                    "enum": [
+                                      "unknown",
+                                      "none",
+                                      "required"
+                                    ]
+                                  },
+                                  "help": {
+                                    "type": "string",
+                                    "maxLength": 1000
+                                  }
+                                },
+                                "required": [
+                                  "status",
+                                  "help"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "mobility": {
+                                "type": "object",
+                                "properties": {
+                                  "status": {
+                                    "type": "string",
+                                    "enum": [
+                                      "unknown",
+                                      "none",
+                                      "required"
+                                    ]
+                                  },
+                                  "help": {
+                                    "type": "string",
+                                    "maxLength": 1000
+                                  }
+                                },
+                                "required": [
+                                  "status",
+                                  "help"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "assisted": {
+                                "type": "object",
+                                "properties": {
+                                  "status": {
+                                    "type": "string",
+                                    "enum": [
+                                      "unknown",
+                                      "none",
+                                      "required"
+                                    ]
+                                  },
+                                  "help": {
+                                    "type": "string",
+                                    "maxLength": 1000
+                                  }
+                                },
+                                "required": [
+                                  "status",
+                                  "help"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "senior": {
+                                "type": "string",
+                                "enum": [
+                                  "unknown",
+                                  "yes",
+                                  "no"
+                                ]
+                              },
+                              "pwd": {
+                                "type": "string",
+                                "enum": [
+                                  "unknown",
+                                  "yes",
+                                  "no"
+                                ]
+                              },
+                              "infant": {
+                                "type": "string",
+                                "enum": [
+                                  "unknown",
+                                  "yes",
+                                  "no"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "individual_id",
+                              "medical",
+                              "mobility",
+                              "assisted",
+                              "senior",
+                              "pwd",
+                              "infant"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "preferences": {
+                          "type": "object",
+                          "properties": {
+                            "pickup": {
+                              "type": "string",
+                              "maxLength": 500
+                            },
+                            "transport": {
+                              "type": "string",
+                              "maxLength": 500
+                            },
+                            "support": {
+                              "type": "string",
+                              "maxLength": 1000
+                            },
+                            "centre": {
+                              "type": "string",
+                              "maxLength": 500
+                            }
+                          },
+                          "required": [
+                            "pickup",
+                            "transport",
+                            "support",
+                            "centre"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "plan": {
+                          "type": "object",
+                          "properties": {
+                            "pickup": {
+                              "type": "string",
+                              "maxLength": 500
+                            },
+                            "transport": {
+                              "type": "string",
+                              "maxLength": 500
+                            },
+                            "support": {
+                              "type": "string",
+                              "maxLength": 1000
+                            },
+                            "centre": {
+                              "type": "string",
+                              "maxLength": 500
+                            },
+                            "team": {
+                              "type": "string",
+                              "maxLength": 500
+                            }
+                          },
+                          "required": [
+                            "pickup",
+                            "transport",
+                            "support",
+                            "centre",
+                            "team"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "validation": {
+                          "type": "object",
+                          "properties": {
+                            "state": {
+                              "type": "string",
+                              "enum": [
+                                "needs_validation",
+                                "confirmed",
+                                "needs_correction"
+                              ]
+                            },
+                            "source": {
+                              "type": "string"
+                            },
+                            "actor_user_id": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "at": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "state",
+                            "source",
+                            "actor_user_id",
+                            "at"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "checks": {
+                          "type": "object",
+                          "properties": {
+                            "location": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "source": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 500
+                                    },
+                                    "actor_user_id": {
+                                      "type": "string"
+                                    },
+                                    "at": {
+                                      "type": "string"
+                                    },
+                                    "dependency_revision": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "source",
+                                    "actor_user_id",
+                                    "at",
+                                    "dependency_revision"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "pickup": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "source": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 500
+                                    },
+                                    "actor_user_id": {
+                                      "type": "string"
+                                    },
+                                    "at": {
+                                      "type": "string"
+                                    },
+                                    "dependency_revision": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "source",
+                                    "actor_user_id",
+                                    "at",
+                                    "dependency_revision"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "resources": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "source": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 500
+                                    },
+                                    "actor_user_id": {
+                                      "type": "string"
+                                    },
+                                    "at": {
+                                      "type": "string"
+                                    },
+                                    "dependency_revision": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "source",
+                                    "actor_user_id",
+                                    "at",
+                                    "dependency_revision"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "centre": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "source": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 500
+                                    },
+                                    "actor_user_id": {
+                                      "type": "string"
+                                    },
+                                    "at": {
+                                      "type": "string"
+                                    },
+                                    "dependency_revision": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "source",
+                                    "actor_user_id",
+                                    "at",
+                                    "dependency_revision"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "handoff": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "source": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 500
+                                    },
+                                    "actor_user_id": {
+                                      "type": "string"
+                                    },
+                                    "at": {
+                                      "type": "string"
+                                    },
+                                    "dependency_revision": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "source",
+                                    "actor_user_id",
+                                    "at",
+                                    "dependency_revision"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "location",
+                            "pickup",
+                            "resources",
+                            "centre",
+                            "handoff"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "dependency_revision": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "version": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "created_at": {
+                          "type": "string"
+                        },
+                        "updated_at": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "owner_account_id",
+                        "family_id",
+                        "household_id",
+                        "members",
+                        "preferences",
+                        "plan",
+                        "validation",
+                        "checks",
+                        "dependency_revision",
+                        "id",
+                        "version",
+                        "created_at",
+                        "updated_at"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "assisted": {
+                      "type": "string",
+                      "enum": [
+                        "unknown",
+                        "none",
+                        "required"
+                      ]
+                    },
+                    "contact": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "version": {
+                              "type": "number"
+                            },
+                            "name": {
+                              "type": "string"
+                            },
+                            "relationship": {
+                              "type": "string"
+                            },
+                            "number": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "version",
+                            "name",
+                            "relationship",
+                            "number"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "location": {
+                      "type": "object",
+                      "properties": {
+                        "barangay": {
+                          "type": "string"
+                        },
+                        "address": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "purok": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "barangay",
+                        "address",
+                        "purok"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "member_ids": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "assisted",
+                    "contact",
+                    "location",
+                    "member_ids"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "operationId": "patchFamilyVulnerability",
+        "summary": "Edit scoped needs, plan or current verification",
+        "tags": [
+          "residents"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "expected_version": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  },
+                  "members": {
+                    "maxItems": 31,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "individual_id": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "medical": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "unknown",
+                                "none",
+                                "required"
+                              ]
+                            },
+                            "help": {
+                              "type": "string",
+                              "maxLength": 1000
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "help"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "mobility": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "unknown",
+                                "none",
+                                "required"
+                              ]
+                            },
+                            "help": {
+                              "type": "string",
+                              "maxLength": 1000
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "help"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "assisted": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "unknown",
+                                "none",
+                                "required"
+                              ]
+                            },
+                            "help": {
+                              "type": "string",
+                              "maxLength": 1000
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "help"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "senior": {
+                          "type": "string",
+                          "enum": [
+                            "unknown",
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        "pwd": {
+                          "type": "string",
+                          "enum": [
+                            "unknown",
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        "infant": {
+                          "type": "string",
+                          "enum": [
+                            "unknown",
+                            "yes",
+                            "no"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "individual_id",
+                        "medical",
+                        "mobility",
+                        "assisted",
+                        "senior",
+                        "pwd",
+                        "infant"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "preferences": {
+                    "type": "object",
+                    "properties": {
+                      "pickup": {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      "transport": {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      "support": {
+                        "type": "string",
+                        "maxLength": 1000
+                      },
+                      "centre": {
+                        "type": "string",
+                        "maxLength": 500
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "plan": {
+                    "type": "object",
+                    "properties": {
+                      "pickup": {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      "transport": {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      "support": {
+                        "type": "string",
+                        "maxLength": 1000
+                      },
+                      "centre": {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      "team": {
+                        "type": "string",
+                        "maxLength": 500
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "validation": {
+                    "type": "object",
+                    "properties": {
+                      "state": {
+                        "type": "string",
+                        "enum": [
+                          "needs_validation",
+                          "confirmed",
+                          "needs_correction"
+                        ]
+                      },
+                      "source": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 500
+                      }
+                    },
+                    "required": [
+                      "state",
+                      "source"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "confirm": {
+                    "maxItems": 5,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "location",
+                        "pickup",
+                        "resources",
+                        "centre",
+                        "handoff"
+                      ]
+                    }
+                  },
+                  "source": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  }
+                },
+                "required": [
+                  "expected_version"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "object",
+                      "properties": {
+                        "owner_account_id": {
+                          "type": "string"
+                        },
+                        "family_id": {
+                          "type": "string"
+                        },
+                        "household_id": {
+                          "type": "string"
+                        },
+                        "members": {
+                          "maxItems": 31,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "individual_id": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "medical": {
+                                "type": "object",
+                                "properties": {
+                                  "status": {
+                                    "type": "string",
+                                    "enum": [
+                                      "unknown",
+                                      "none",
+                                      "required"
+                                    ]
+                                  },
+                                  "help": {
+                                    "type": "string",
+                                    "maxLength": 1000
+                                  }
+                                },
+                                "required": [
+                                  "status",
+                                  "help"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "mobility": {
+                                "type": "object",
+                                "properties": {
+                                  "status": {
+                                    "type": "string",
+                                    "enum": [
+                                      "unknown",
+                                      "none",
+                                      "required"
+                                    ]
+                                  },
+                                  "help": {
+                                    "type": "string",
+                                    "maxLength": 1000
+                                  }
+                                },
+                                "required": [
+                                  "status",
+                                  "help"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "assisted": {
+                                "type": "object",
+                                "properties": {
+                                  "status": {
+                                    "type": "string",
+                                    "enum": [
+                                      "unknown",
+                                      "none",
+                                      "required"
+                                    ]
+                                  },
+                                  "help": {
+                                    "type": "string",
+                                    "maxLength": 1000
+                                  }
+                                },
+                                "required": [
+                                  "status",
+                                  "help"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "senior": {
+                                "type": "string",
+                                "enum": [
+                                  "unknown",
+                                  "yes",
+                                  "no"
+                                ]
+                              },
+                              "pwd": {
+                                "type": "string",
+                                "enum": [
+                                  "unknown",
+                                  "yes",
+                                  "no"
+                                ]
+                              },
+                              "infant": {
+                                "type": "string",
+                                "enum": [
+                                  "unknown",
+                                  "yes",
+                                  "no"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "individual_id",
+                              "medical",
+                              "mobility",
+                              "assisted",
+                              "senior",
+                              "pwd",
+                              "infant"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "preferences": {
+                          "type": "object",
+                          "properties": {
+                            "pickup": {
+                              "type": "string",
+                              "maxLength": 500
+                            },
+                            "transport": {
+                              "type": "string",
+                              "maxLength": 500
+                            },
+                            "support": {
+                              "type": "string",
+                              "maxLength": 1000
+                            },
+                            "centre": {
+                              "type": "string",
+                              "maxLength": 500
+                            }
+                          },
+                          "required": [
+                            "pickup",
+                            "transport",
+                            "support",
+                            "centre"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "plan": {
+                          "type": "object",
+                          "properties": {
+                            "pickup": {
+                              "type": "string",
+                              "maxLength": 500
+                            },
+                            "transport": {
+                              "type": "string",
+                              "maxLength": 500
+                            },
+                            "support": {
+                              "type": "string",
+                              "maxLength": 1000
+                            },
+                            "centre": {
+                              "type": "string",
+                              "maxLength": 500
+                            },
+                            "team": {
+                              "type": "string",
+                              "maxLength": 500
+                            }
+                          },
+                          "required": [
+                            "pickup",
+                            "transport",
+                            "support",
+                            "centre",
+                            "team"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "validation": {
+                          "type": "object",
+                          "properties": {
+                            "state": {
+                              "type": "string",
+                              "enum": [
+                                "needs_validation",
+                                "confirmed",
+                                "needs_correction"
+                              ]
+                            },
+                            "source": {
+                              "type": "string"
+                            },
+                            "actor_user_id": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "at": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "state",
+                            "source",
+                            "actor_user_id",
+                            "at"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "checks": {
+                          "type": "object",
+                          "properties": {
+                            "location": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "source": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 500
+                                    },
+                                    "actor_user_id": {
+                                      "type": "string"
+                                    },
+                                    "at": {
+                                      "type": "string"
+                                    },
+                                    "dependency_revision": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "source",
+                                    "actor_user_id",
+                                    "at",
+                                    "dependency_revision"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "pickup": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "source": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 500
+                                    },
+                                    "actor_user_id": {
+                                      "type": "string"
+                                    },
+                                    "at": {
+                                      "type": "string"
+                                    },
+                                    "dependency_revision": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "source",
+                                    "actor_user_id",
+                                    "at",
+                                    "dependency_revision"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "resources": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "source": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 500
+                                    },
+                                    "actor_user_id": {
+                                      "type": "string"
+                                    },
+                                    "at": {
+                                      "type": "string"
+                                    },
+                                    "dependency_revision": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "source",
+                                    "actor_user_id",
+                                    "at",
+                                    "dependency_revision"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "centre": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "source": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 500
+                                    },
+                                    "actor_user_id": {
+                                      "type": "string"
+                                    },
+                                    "at": {
+                                      "type": "string"
+                                    },
+                                    "dependency_revision": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "source",
+                                    "actor_user_id",
+                                    "at",
+                                    "dependency_revision"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "handoff": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "source": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 500
+                                    },
+                                    "actor_user_id": {
+                                      "type": "string"
+                                    },
+                                    "at": {
+                                      "type": "string"
+                                    },
+                                    "dependency_revision": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "source",
+                                    "actor_user_id",
+                                    "at",
+                                    "dependency_revision"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "location",
+                            "pickup",
+                            "resources",
+                            "centre",
+                            "handoff"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "dependency_revision": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "version": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "created_at": {
+                          "type": "string"
+                        },
+                        "updated_at": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "owner_account_id",
+                        "family_id",
+                        "household_id",
+                        "members",
+                        "preferences",
+                        "plan",
+                        "validation",
+                        "checks",
+                        "dependency_revision",
+                        "id",
+                        "version",
+                        "created_at",
+                        "updated_at"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "assisted": {
+                      "type": "string",
+                      "enum": [
+                        "unknown",
+                        "none",
+                        "required"
+                      ]
+                    },
+                    "contact": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "version": {
+                              "type": "number"
+                            },
+                            "name": {
+                              "type": "string"
+                            },
+                            "relationship": {
+                              "type": "string"
+                            },
+                            "number": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "version",
+                            "name",
+                            "relationship",
+                            "number"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "location": {
+                      "type": "object",
+                      "properties": {
+                        "barangay": {
+                          "type": "string"
+                        },
+                        "address": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "purok": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "barangay",
+                        "address",
+                        "purok"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "member_ids": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "assisted",
+                    "contact",
+                    "location",
+                    "member_ids"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff/families/{id}/vulnerability/history": {
+      "get": {
+        "operationId": "getFamilyVulnerabilityHistory",
+        "summary": "Scoped immutable needs and invalidation history",
+        "tags": [
+          "residents"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "default": 50,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "in": "query",
+            "name": "limit",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "query",
+            "name": "cursor",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "version": {
+                            "type": "number"
+                          },
+                          "created_at": {
+                            "type": "string"
+                          },
+                          "updated_at": {
+                            "type": "string"
+                          },
+                          "family_id": {
+                            "type": "string"
+                          },
+                          "actor_user_id": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "request_id": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "reason": {
+                            "type": "string"
+                          },
+                          "before": {
+                            "type": "object",
+                            "properties": {
+                              "owner_account_id": {
+                                "type": "string"
+                              },
+                              "family_id": {
+                                "type": "string"
+                              },
+                              "household_id": {
+                                "type": "string"
+                              },
+                              "members": {
+                                "maxItems": 31,
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "individual_id": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    "medical": {
+                                      "type": "object",
+                                      "properties": {
+                                        "status": {
+                                          "type": "string",
+                                          "enum": [
+                                            "unknown",
+                                            "none",
+                                            "required"
+                                          ]
+                                        },
+                                        "help": {
+                                          "type": "string",
+                                          "maxLength": 1000
+                                        }
+                                      },
+                                      "required": [
+                                        "status",
+                                        "help"
+                                      ],
+                                      "additionalProperties": false
+                                    },
+                                    "mobility": {
+                                      "type": "object",
+                                      "properties": {
+                                        "status": {
+                                          "type": "string",
+                                          "enum": [
+                                            "unknown",
+                                            "none",
+                                            "required"
+                                          ]
+                                        },
+                                        "help": {
+                                          "type": "string",
+                                          "maxLength": 1000
+                                        }
+                                      },
+                                      "required": [
+                                        "status",
+                                        "help"
+                                      ],
+                                      "additionalProperties": false
+                                    },
+                                    "assisted": {
+                                      "type": "object",
+                                      "properties": {
+                                        "status": {
+                                          "type": "string",
+                                          "enum": [
+                                            "unknown",
+                                            "none",
+                                            "required"
+                                          ]
+                                        },
+                                        "help": {
+                                          "type": "string",
+                                          "maxLength": 1000
+                                        }
+                                      },
+                                      "required": [
+                                        "status",
+                                        "help"
+                                      ],
+                                      "additionalProperties": false
+                                    },
+                                    "senior": {
+                                      "type": "string",
+                                      "enum": [
+                                        "unknown",
+                                        "yes",
+                                        "no"
+                                      ]
+                                    },
+                                    "pwd": {
+                                      "type": "string",
+                                      "enum": [
+                                        "unknown",
+                                        "yes",
+                                        "no"
+                                      ]
+                                    },
+                                    "infant": {
+                                      "type": "string",
+                                      "enum": [
+                                        "unknown",
+                                        "yes",
+                                        "no"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "individual_id",
+                                    "medical",
+                                    "mobility",
+                                    "assisted",
+                                    "senior",
+                                    "pwd",
+                                    "infant"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "preferences": {
+                                "type": "object",
+                                "properties": {
+                                  "pickup": {
+                                    "type": "string",
+                                    "maxLength": 500
+                                  },
+                                  "transport": {
+                                    "type": "string",
+                                    "maxLength": 500
+                                  },
+                                  "support": {
+                                    "type": "string",
+                                    "maxLength": 1000
+                                  },
+                                  "centre": {
+                                    "type": "string",
+                                    "maxLength": 500
+                                  }
+                                },
+                                "required": [
+                                  "pickup",
+                                  "transport",
+                                  "support",
+                                  "centre"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "plan": {
+                                "type": "object",
+                                "properties": {
+                                  "pickup": {
+                                    "type": "string",
+                                    "maxLength": 500
+                                  },
+                                  "transport": {
+                                    "type": "string",
+                                    "maxLength": 500
+                                  },
+                                  "support": {
+                                    "type": "string",
+                                    "maxLength": 1000
+                                  },
+                                  "centre": {
+                                    "type": "string",
+                                    "maxLength": 500
+                                  },
+                                  "team": {
+                                    "type": "string",
+                                    "maxLength": 500
+                                  }
+                                },
+                                "required": [
+                                  "pickup",
+                                  "transport",
+                                  "support",
+                                  "centre",
+                                  "team"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "validation": {
+                                "type": "object",
+                                "properties": {
+                                  "state": {
+                                    "type": "string",
+                                    "enum": [
+                                      "needs_validation",
+                                      "confirmed",
+                                      "needs_correction"
+                                    ]
+                                  },
+                                  "source": {
+                                    "type": "string"
+                                  },
+                                  "actor_user_id": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "at": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "state",
+                                  "source",
+                                  "actor_user_id",
+                                  "at"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "checks": {
+                                "type": "object",
+                                "properties": {
+                                  "location": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "source": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 500
+                                          },
+                                          "actor_user_id": {
+                                            "type": "string"
+                                          },
+                                          "at": {
+                                            "type": "string"
+                                          },
+                                          "dependency_revision": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          }
+                                        },
+                                        "required": [
+                                          "source",
+                                          "actor_user_id",
+                                          "at",
+                                          "dependency_revision"
+                                        ],
+                                        "additionalProperties": false
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "pickup": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "source": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 500
+                                          },
+                                          "actor_user_id": {
+                                            "type": "string"
+                                          },
+                                          "at": {
+                                            "type": "string"
+                                          },
+                                          "dependency_revision": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          }
+                                        },
+                                        "required": [
+                                          "source",
+                                          "actor_user_id",
+                                          "at",
+                                          "dependency_revision"
+                                        ],
+                                        "additionalProperties": false
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "resources": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "source": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 500
+                                          },
+                                          "actor_user_id": {
+                                            "type": "string"
+                                          },
+                                          "at": {
+                                            "type": "string"
+                                          },
+                                          "dependency_revision": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          }
+                                        },
+                                        "required": [
+                                          "source",
+                                          "actor_user_id",
+                                          "at",
+                                          "dependency_revision"
+                                        ],
+                                        "additionalProperties": false
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "centre": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "source": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 500
+                                          },
+                                          "actor_user_id": {
+                                            "type": "string"
+                                          },
+                                          "at": {
+                                            "type": "string"
+                                          },
+                                          "dependency_revision": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          }
+                                        },
+                                        "required": [
+                                          "source",
+                                          "actor_user_id",
+                                          "at",
+                                          "dependency_revision"
+                                        ],
+                                        "additionalProperties": false
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "handoff": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "source": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 500
+                                          },
+                                          "actor_user_id": {
+                                            "type": "string"
+                                          },
+                                          "at": {
+                                            "type": "string"
+                                          },
+                                          "dependency_revision": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          }
+                                        },
+                                        "required": [
+                                          "source",
+                                          "actor_user_id",
+                                          "at",
+                                          "dependency_revision"
+                                        ],
+                                        "additionalProperties": false
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "location",
+                                  "pickup",
+                                  "resources",
+                                  "centre",
+                                  "handoff"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "dependency_revision": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "id": {
+                                "type": "string"
+                              },
+                              "version": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "created_at": {
+                                "type": "string"
+                              },
+                              "updated_at": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "owner_account_id",
+                              "family_id",
+                              "household_id",
+                              "members",
+                              "preferences",
+                              "plan",
+                              "validation",
+                              "checks",
+                              "dependency_revision",
+                              "id",
+                              "version",
+                              "created_at",
+                              "updated_at"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "after": {
+                            "type": "object",
+                            "properties": {
+                              "owner_account_id": {
+                                "type": "string"
+                              },
+                              "family_id": {
+                                "type": "string"
+                              },
+                              "household_id": {
+                                "type": "string"
+                              },
+                              "members": {
+                                "maxItems": 31,
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "individual_id": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    "medical": {
+                                      "type": "object",
+                                      "properties": {
+                                        "status": {
+                                          "type": "string",
+                                          "enum": [
+                                            "unknown",
+                                            "none",
+                                            "required"
+                                          ]
+                                        },
+                                        "help": {
+                                          "type": "string",
+                                          "maxLength": 1000
+                                        }
+                                      },
+                                      "required": [
+                                        "status",
+                                        "help"
+                                      ],
+                                      "additionalProperties": false
+                                    },
+                                    "mobility": {
+                                      "type": "object",
+                                      "properties": {
+                                        "status": {
+                                          "type": "string",
+                                          "enum": [
+                                            "unknown",
+                                            "none",
+                                            "required"
+                                          ]
+                                        },
+                                        "help": {
+                                          "type": "string",
+                                          "maxLength": 1000
+                                        }
+                                      },
+                                      "required": [
+                                        "status",
+                                        "help"
+                                      ],
+                                      "additionalProperties": false
+                                    },
+                                    "assisted": {
+                                      "type": "object",
+                                      "properties": {
+                                        "status": {
+                                          "type": "string",
+                                          "enum": [
+                                            "unknown",
+                                            "none",
+                                            "required"
+                                          ]
+                                        },
+                                        "help": {
+                                          "type": "string",
+                                          "maxLength": 1000
+                                        }
+                                      },
+                                      "required": [
+                                        "status",
+                                        "help"
+                                      ],
+                                      "additionalProperties": false
+                                    },
+                                    "senior": {
+                                      "type": "string",
+                                      "enum": [
+                                        "unknown",
+                                        "yes",
+                                        "no"
+                                      ]
+                                    },
+                                    "pwd": {
+                                      "type": "string",
+                                      "enum": [
+                                        "unknown",
+                                        "yes",
+                                        "no"
+                                      ]
+                                    },
+                                    "infant": {
+                                      "type": "string",
+                                      "enum": [
+                                        "unknown",
+                                        "yes",
+                                        "no"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "individual_id",
+                                    "medical",
+                                    "mobility",
+                                    "assisted",
+                                    "senior",
+                                    "pwd",
+                                    "infant"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "preferences": {
+                                "type": "object",
+                                "properties": {
+                                  "pickup": {
+                                    "type": "string",
+                                    "maxLength": 500
+                                  },
+                                  "transport": {
+                                    "type": "string",
+                                    "maxLength": 500
+                                  },
+                                  "support": {
+                                    "type": "string",
+                                    "maxLength": 1000
+                                  },
+                                  "centre": {
+                                    "type": "string",
+                                    "maxLength": 500
+                                  }
+                                },
+                                "required": [
+                                  "pickup",
+                                  "transport",
+                                  "support",
+                                  "centre"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "plan": {
+                                "type": "object",
+                                "properties": {
+                                  "pickup": {
+                                    "type": "string",
+                                    "maxLength": 500
+                                  },
+                                  "transport": {
+                                    "type": "string",
+                                    "maxLength": 500
+                                  },
+                                  "support": {
+                                    "type": "string",
+                                    "maxLength": 1000
+                                  },
+                                  "centre": {
+                                    "type": "string",
+                                    "maxLength": 500
+                                  },
+                                  "team": {
+                                    "type": "string",
+                                    "maxLength": 500
+                                  }
+                                },
+                                "required": [
+                                  "pickup",
+                                  "transport",
+                                  "support",
+                                  "centre",
+                                  "team"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "validation": {
+                                "type": "object",
+                                "properties": {
+                                  "state": {
+                                    "type": "string",
+                                    "enum": [
+                                      "needs_validation",
+                                      "confirmed",
+                                      "needs_correction"
+                                    ]
+                                  },
+                                  "source": {
+                                    "type": "string"
+                                  },
+                                  "actor_user_id": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "at": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "state",
+                                  "source",
+                                  "actor_user_id",
+                                  "at"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "checks": {
+                                "type": "object",
+                                "properties": {
+                                  "location": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "source": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 500
+                                          },
+                                          "actor_user_id": {
+                                            "type": "string"
+                                          },
+                                          "at": {
+                                            "type": "string"
+                                          },
+                                          "dependency_revision": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          }
+                                        },
+                                        "required": [
+                                          "source",
+                                          "actor_user_id",
+                                          "at",
+                                          "dependency_revision"
+                                        ],
+                                        "additionalProperties": false
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "pickup": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "source": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 500
+                                          },
+                                          "actor_user_id": {
+                                            "type": "string"
+                                          },
+                                          "at": {
+                                            "type": "string"
+                                          },
+                                          "dependency_revision": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          }
+                                        },
+                                        "required": [
+                                          "source",
+                                          "actor_user_id",
+                                          "at",
+                                          "dependency_revision"
+                                        ],
+                                        "additionalProperties": false
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "resources": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "source": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 500
+                                          },
+                                          "actor_user_id": {
+                                            "type": "string"
+                                          },
+                                          "at": {
+                                            "type": "string"
+                                          },
+                                          "dependency_revision": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          }
+                                        },
+                                        "required": [
+                                          "source",
+                                          "actor_user_id",
+                                          "at",
+                                          "dependency_revision"
+                                        ],
+                                        "additionalProperties": false
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "centre": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "source": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 500
+                                          },
+                                          "actor_user_id": {
+                                            "type": "string"
+                                          },
+                                          "at": {
+                                            "type": "string"
+                                          },
+                                          "dependency_revision": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          }
+                                        },
+                                        "required": [
+                                          "source",
+                                          "actor_user_id",
+                                          "at",
+                                          "dependency_revision"
+                                        ],
+                                        "additionalProperties": false
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "handoff": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "source": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 500
+                                          },
+                                          "actor_user_id": {
+                                            "type": "string"
+                                          },
+                                          "at": {
+                                            "type": "string"
+                                          },
+                                          "dependency_revision": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          }
+                                        },
+                                        "required": [
+                                          "source",
+                                          "actor_user_id",
+                                          "at",
+                                          "dependency_revision"
+                                        ],
+                                        "additionalProperties": false
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "location",
+                                  "pickup",
+                                  "resources",
+                                  "centre",
+                                  "handoff"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "dependency_revision": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "id": {
+                                "type": "string"
+                              },
+                              "version": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "created_at": {
+                                "type": "string"
+                              },
+                              "updated_at": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "owner_account_id",
+                              "family_id",
+                              "household_id",
+                              "members",
+                              "preferences",
+                              "plan",
+                              "validation",
+                              "checks",
+                              "dependency_revision",
+                              "id",
+                              "version",
+                              "created_at",
+                              "updated_at"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "version",
+                          "created_at",
+                          "updated_at",
+                          "family_id",
+                          "actor_user_id",
+                          "request_id",
+                          "reason",
+                          "before",
+                          "after"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "next_cursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "next_cursor"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff/household-vulnerabilities": {
+      "get": {
+        "operationId": "listHouseholdVulnerability",
+        "summary": "Scoped household support registry and assisted list",
+        "tags": [
+          "residents"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "default": 50,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "in": "query",
+            "name": "limit",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "query",
+            "name": "cursor",
+            "required": false
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "household_id": {
+                            "type": "string"
+                          },
+                          "barangay": {
+                            "type": "string"
+                          },
+                          "families": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "family_id": {
+                                  "type": "string"
+                                },
+                                "assisted": {
+                                  "type": "string",
+                                  "enum": [
+                                    "unknown",
+                                    "none",
+                                    "required"
+                                  ]
+                                },
+                                "validation_state": {
+                                  "type": "string",
+                                  "enum": [
+                                    "needs_validation",
+                                    "confirmed",
+                                    "needs_correction"
+                                  ]
+                                },
+                                "version": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": [
+                                "family_id",
+                                "assisted",
+                                "validation_state",
+                                "version"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "assisted": {
+                            "type": "string",
+                            "enum": [
+                              "unknown",
+                              "none",
+                              "required"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "household_id",
+                          "barangay",
+                          "families",
+                          "assisted"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "next_cursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "next_cursor"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
             "description": "Default Response",
             "content": {
               "application/json": {
