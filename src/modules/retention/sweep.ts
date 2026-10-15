@@ -31,7 +31,7 @@ export async function retentionSweep(deps: Deps): Promise<SweepResult> {
       for (const r of rows) if (finished(r) && retentionDecision(rule, r.created_at, now).erase) { await remove(r); n++; }
       result.deleted[record] = n;
     };
-    await sweep('incident_reports', await tx.repo(C.incidents).all(), (r) => r.status === 'Closed', (r) => tx.repo(C.incidents).delete(r.id));
+    await sweep('incident_reports', await tx.repo(C.incidents).all(), (r) => !r.command_managed&&r.status === 'Closed', (r) => tx.repo(C.incidents).delete(r.id));
     const requests = await tx.repo(C.requests).all();
     await sweep('document_requests', requests.filter((r) => r.kind === 'dokyu'), (r) => DONE_STATUSES.has(r.status), (r) => tx.repo(C.requests).delete(r.id));
     await sweep('assistance_applications', requests.filter((r) => r.kind === 'tulong'), (r) => DONE_STATUSES.has(r.status), (r) => tx.repo(C.requests).delete(r.id));

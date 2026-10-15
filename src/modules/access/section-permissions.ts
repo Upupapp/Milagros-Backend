@@ -21,4 +21,6 @@ export function registerSectionPermissions(): void {
   }
   if (!sakuna.subs.some(s=>s.slug==='reports-and-executive')) sakuna.subs.push({label:'Reports & executive',slug:'reports-and-executive'});
   for(const action of ['Generate reports','Export reports','Edit improvements','Close improvements']) if(!sakuna.actions.includes(action))sakuna.actions.push(action);
+  if(!sakuna.subs.some(s=>s.slug==='command-and-response'))sakuna.subs.push({label:'Command & response',slug:'command-and-response'});
+  for(const action of ['Edit','Verify','Dispatch','Respond','Close'])if(!sakuna.actions.includes(action))sakuna.actions.push(action);
 }

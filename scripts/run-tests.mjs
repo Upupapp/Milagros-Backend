@@ -15,7 +15,10 @@ if (files.length === 0) {
   console.error('no test files found');
   process.exit(1);
 }
-const r = spawnSync(process.execPath, ['--import', 'tsx', '--test', '--test-reporter=spec', ...files], {
+// Bound parallel workers on shared developer hosts; callers can intentionally override.
+const concurrency = process.env.TEST_CONCURRENCY ?? '2';
+if (!/^[1-9]\d*$/.test(concurrency)) throw new Error('TEST_CONCURRENCY must be a positive integer');
+const r = spawnSync(process.execPath, ['--import', 'tsx', '--test', `--test-concurrency=${concurrency}`, '--test-reporter=spec', ...files], {
   stdio: 'inherit',
   env: { ...process.env, NODE_ENV: 'test', ENV_FILE: '/nonexistent' },
 });

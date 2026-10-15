@@ -30,6 +30,8 @@ interface PurposeRule {
 
 /** Per-purpose allowlist (plan S6). Images are downscaled to 1200 px and stripped of EXIF/metadata on upload. */
 export const PURPOSES: Record<FilePurpose, PurposeRule> = {
+  command_citizen_evidence: {mimes:[...IMAGES,MIME.mp4],maxBytes:10*MB,uploaders:['citizen'],staffTabs:[],public:false},
+  command_staff_evidence: {mimes:[...IMAGES,MIME.mp4,MIME.pdf],maxBytes:10*MB,uploaders:['staff'],staffTabs:[],public:false},
   damage_evidence: { mimes: [...IMAGES, MIME.pdf], maxBytes: 10 * MB, uploaders: ['staff'], staffTabs: [], public: false },
   id_scan: { mimes: IMAGES, maxBytes: 8 * MB, uploaders: ['citizen'], staffTabs: ['residents'], public: false },
   selfie: { mimes: IMAGES, maxBytes: 8 * MB, uploaders: ['citizen'], staffTabs: ['residents'], public: false },

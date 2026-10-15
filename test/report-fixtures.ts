@@ -4,6 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import { C } from '../src/data/collections.ts';
 import { damageFixture } from './damage-fixtures.ts';
 import type { ContentType } from '../src/modules/damage/schemas.ts';
+import { manilaDate } from '../src/lib/time.ts';
 
 export async function reportFixture(app:FastifyInstance,sa:Record<string,string>,sourcePatch:Partial<ContentType>={}){
   const source=await damageFixture(app,sa,'validated',sourcePatch);
@@ -13,7 +14,7 @@ export async function reportFixture(app:FastifyInstance,sa:Record<string,string>
   assert.equal(r.statusCode,201,r.body);
   const role=(await app.deps.store.repo(C.roles).findOne({office:source.office.name}))!;
   assert.ok(role,'Synthetic canonical office must have a matching registered role');
-  const plan={finding:'Synthetic exercise finding',observed_at:end,evidence:'Synthetic evidence reference; no resident notes',owner_role_id:role.id,due:end.slice(0,10),success_measure:'Record one verifiable exercise outcome'};
+  const plan={finding:'Synthetic exercise finding',observed_at:end,evidence:'Synthetic evidence reference; no resident notes',owner_role_id:role.id,due:manilaDate(app.deps.clock.now()),success_measure:'Record one verifiable exercise outcome'};
   return {source,report:r.json(),body,plan};
 }
 export async function improvementFixture(app:FastifyInstance,sa:Record<string,string>){

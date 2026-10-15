@@ -10,6 +10,7 @@ import { requireCitizen } from '../../plugins/auth.ts';
 import { inScope } from '../access/engine.ts';
 import { assertCan, assertInScope, assertSub, requireStaff, type StaffContext } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
+import { citizenDto as citizenCommandDto } from '../command/media.ts';
 import { assertVersion, saveChange } from '../audit/no-change.ts';
 import { retentionRules, RETENTION_RECORDS, type RetentionRule } from '../directory/service.ts';
 import { fullName } from '../identity/service.ts';
@@ -295,6 +296,7 @@ async function collectResidentData(tx: RepositoryFactory, userId: string, accoun
     'requests.json': await byUser('requests', 'applicant_user_id'),
     'payments.json': await byAccount('payments'),
     'incident-reports.json': await byUser('incidents'),
+    'command-reports.json': (await tx.repo(C.commandCases).find({where:{owner_user_id:userId}})).map(citizenCommandDto),
     'ids.json': { resident_id: await byAccount('residentIds'), wallet: await byAccount('walletIds'), signature: await byAccount('signatures') },
     'master-file.json': await byAccount('masterFile'),
     'notifications.json': { inbox: await byUser('notifications'), preferences: await byUser('notificationPreferences'), devices: await byUser('devices') },
@@ -400,6 +402,7 @@ export async function eraseResident(deps: Deps, id: string) {
     for (const [record, coll, rows, files] of groups) {
       const del: typeof rows = [];
       for (const row of rows) {
+        if(record==='incident_reports'&&(row as {command_managed?:boolean}).command_managed){keep(record,'Command assignments/history/originals require a coordinated erasure policy');anyKept=true;continue;}
         const d = retentionDecision(rules[record], row.created_at, now);
         if (d.erase) del.push(row);
         else { keep(record, d.reason); anyKept = true; }

@@ -97,12 +97,12 @@ export const sakunaRoutes: FastifyPluginAsyncZod = async (app) => {
     schema: {
       tags, operationId: 'listIncidents', summary: 'Incident reports in my barangays', security: bearer,
       querystring: z.object({ status: IStatus.optional(), barangay: z.string().optional(), type: z.string().optional(), q: z.string().max(100).optional() }),
-      response: { 200: z.object({ items: z.array(StaffIncident), counts: z.object({ New: z.number().int(), Acknowledged: z.number().int(), Closed: z.number().int() }) }), ...errorResponses(400, 401, 403) },
+      response: { 200: z.object({ items: z.array(StaffIncident), counts: z.object({ New: z.number().int(), Acknowledged: z.number().int(), Closed: z.number().int() }) }), ...errorResponses(400, 401, 403, 409) },
     },
   }, async (req) => listIncidents(req, req.query));
 
   app.get('/staff/incidents/:id', {
-    schema: { tags, operationId: 'getIncident', summary: 'One incident report (id or IR ref)', security: bearer, params: Params, response: { 200: StaffIncident, ...errorResponses(401, 403, 404) } },
+    schema: { tags, operationId: 'getIncident', summary: 'One legacy incident report (command-managed IDs require dedicated endpoint)', security: bearer, params: Params, response: { 200: StaffIncident, ...errorResponses(401, 403, 404, 409) } },
   }, async (req) => getIncident(req, req.params.id));
 
   app.post('/staff/incidents/:id/transition', {

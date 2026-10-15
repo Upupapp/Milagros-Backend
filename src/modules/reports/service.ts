@@ -66,7 +66,7 @@ export async function dashboard(req: FastifyRequest) {
     card(kind, 'released_this_month', kind === 'dokyu' ? 'Released this month' : 'Completed this month', (await requestsFor(store, person, kind, { in: { status: ['Released', 'Completed'] }, range: { field: 'updated_at', ...manilaMonth(today.slice(0, 7)) } })).length);
   }
   if (canOpenTab(person, 'sakuna')) {
-    const inc = await store.repo(C.incidents).countBy('status', { in: scopeIn<IncidentRow>(person, 'sakuna') });
+    const inc = await store.repo(C.incidents).countBy('status', { in: {...scopeIn<IncidentRow>(person, 'sakuna'),command_managed:[false,undefined]} });
     card('sakuna', 'new_incidents', 'New incident reports', inc['New'] ?? 0);
     card('sakuna', 'open_incidents', 'Open incident reports', total(inc) - (inc['Closed'] ?? 0));
   }
@@ -118,7 +118,7 @@ export async function workQueue(req: FastifyRequest, q: { limit?: number | undef
     }
   }
   if (canOpenSub(person, 'sakuna', subSlug('Incident reports')) && (person.superAdmin || can(person, 'sakuna', 'Incident reports', 'Respond'))) {
-    for (const i of await store.repo(C.incidents).find({ in: { status: ['New', 'Acknowledged'], ...scopeIn<IncidentRow>(person, 'sakuna') } })) {
+    for (const i of await store.repo(C.incidents).find({ in: { status: ['New', 'Acknowledged'], ...scopeIn<IncidentRow>(person, 'sakuna'),command_managed:[false,undefined] } })) {
       items.push({ kind: 'incident', id: i.id, ref: i.ref, title: i.title, who: i.reporter_name, barangay: i.barangay, status: i.status, since: i.updated_at, action: 'Respond', link: `/sakuna/incident-reports?open=${i.ref}` });
     }
   }
@@ -288,7 +288,8 @@ async function datasetRows(deps: Deps, e: StaffExportRow): Promise<{ head: strin
       return { head: ['ref', 'request_ref', 'barangay', 'method', 'amount_php', 'status', 'paid_at'], rows: rows.map((p) => [p.ref, p.request_ref, p.barangay, p.method, (p.amount_centavos / 100).toFixed(2), p.status, p.paid_at]) };
     }
     case 'incidents': {
-      const rows = (await store.repo(C.incidents).find(scoped<IncidentRow>())).filter((i) => inDates(i.created_at));
+      const q=scoped<IncidentRow>();
+      const rows = (await store.repo(C.incidents).find({...q,in:{...q.in,command_managed:[false,undefined]}})).filter((i) => inDates(i.created_at));
       return { head: ['ref', 'type', 'title', 'barangay', 'sitio', 'severity', 'status', 'reported_at'], rows: rows.map((i) => [i.ref, i.type, i.title, i.barangay, i.sitio, i.severity, i.status, i.created_at]) };
     }
     case 'problem_reports': {

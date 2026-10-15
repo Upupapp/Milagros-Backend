@@ -4,6 +4,17 @@ import type { VulnerabilityDataType } from '../modules/residents/vulnerability-s
 import type { AssessmentDataType, ChecklistDataType } from '../modules/preparedness/schemas.ts';
 import type { AssessmentDataType as DamageData, EventDataType as DamageEventData } from '../modules/damage/schemas.ts';
 import type { ReportDataType, ImprovementDataType } from '../modules/executive/schemas.ts';
+import type { CaseDataType, ResourceDataType, AssignmentDataType, HandoffDataType } from '../modules/command/schemas.ts';
+export interface CommandCaseRow extends Row, CaseDataType {}
+export interface CommandResourceRow extends Row, ResourceDataType {}
+export interface CommandAssignmentRow extends Row, AssignmentDataType {}
+export interface CommandHandoffRow extends Row, HandoffDataType {}
+interface CommandAccessRow extends Row {person_id:string;office_ids:string[];event_ids?:string[]|null}
+interface CommandCommandRow extends Row {actor_user_id:string;client_uuid:string;request_hash:string;result_kind:'case'|'resource';result:CommandCaseRow|CommandResourceRow}
+interface CommandHistoryRow extends Row {incident_id:string;actor_user_id:string;acting_person_id:string;occurred_at:string;recorded_at:string;action:string;source:string;snapshot:CommandCaseRow}
+interface CommandResourceHistoryRow extends Row {resource_id:string;actor_user_id:string;acting_person_id:string;recorded_at:string;action:string;snapshot:CommandResourceRow}
+interface CommandPersonReservationRow extends Row {person_id:string;incident_id:string;assignment_id:string}
+interface CommandResourceAreaRow extends Row {resource_id:string;office_id:string;barangay_id:string}
 export interface DisasterReportRow extends Row, ReportDataType {}
 export interface ImprovementRow extends Row, ImprovementDataType {}
 interface ReportAccessRow extends Row {person_id:string;office_ids:string[]}
@@ -248,7 +259,7 @@ const AuditCollections = {
 
 export type FilePurpose =
   | 'id_scan' | 'selfie' | 'profile_photo' | 'requirement' | 'wallet_front' | 'wallet_back' | 'signature' | 'incident_photo'
-  | 'post_media' | 'banner' | 'poster' | 'welcome_screen' | 'portrait' | 'service_source' | 'output_document' | 'privacy_export' | 'staff_export' | 'damage_evidence';
+  | 'post_media' | 'banner' | 'poster' | 'welcome_screen' | 'portrait' | 'service_source' | 'output_document' | 'privacy_export' | 'staff_export' | 'damage_evidence' | 'command_citizen_evidence' | 'command_staff_evidence';
 
 export interface FileRow extends Row {
   owner_user_id: string;
@@ -657,6 +668,7 @@ const IdCollections = {
 
 export type IncidentStatus = 'New' | 'Acknowledged' | 'Closed';
 export interface IncidentRow extends Row {
+  command_managed?: boolean;
   ref: string;
   /** Client idempotency key (unique per reporter): a replay returns the same report. */
   client_uuid: string;
@@ -675,7 +687,7 @@ export interface IncidentRow extends Row {
   lng: number | null;
   photo_file_id: string | null;
   status: IncidentStatus;
-  source: 'Mobile App' | 'Citizen Portal';
+  source: 'Mobile App' | 'Citizen Portal' | 'Staff intake';
   history: { status: IncidentStatus; by: string; at: string; remarks: string | null }[];
 }
 export interface HotlineRow extends Row {
@@ -719,7 +731,7 @@ export interface AdvisoryRow extends Row {
 }
 
 const SakunaCollections = {
-  incidents: defineCollection<IncidentRow>('incidents', [['ref'], ['user_id', 'client_uuid']], { indexes: [['status'], ['user_id']] }),
+  incidents: defineCollection<IncidentRow>('incidents', [['ref'], ['user_id', 'client_uuid']], { indexes: [['status'], ['user_id'], ['barangay'], ['command_managed']] }),
   hotlines: defineCollection<HotlineRow>('hotlines'),
   evacuationCentres: defineCollection<EvacuationCentreRow>('evacuation_centres', [['name']]),
   advisories: defineCollection<AdvisoryRow>('advisories'),
@@ -1125,6 +1137,16 @@ const ReportCollections = {
 } as const;
 
 export const C = {
+  commandCases:defineCollection<CommandCaseRow>('command_cases',[['incident_id']],{indexes:[['owner_user_id'],['office_id'],['barangay_id'],['barangay'],['phase'],['event_id']]}),
+  commandResources:defineCollection<CommandResourceRow>('command_resources',[],{indexes:[['office_id'],['kind']]}),
+  commandAssignments:defineCollection<CommandAssignmentRow>('command_assignments',[],{indexes:[['incident_id'],['office_id'],['state']]}),
+  commandHandoffs:defineCollection<CommandHandoffRow>('command_handoffs',[],{indexes:[['incident_id'],['receiver_user_id'],['destination_office_id'],['barangay_id'],['event_id']]}),
+  commandAccess:defineCollection<CommandAccessRow>('command_office_access',[['person_id']]),
+  commandCommands:defineCollection<CommandCommandRow>('command_commands',[['actor_user_id','client_uuid']]),
+  commandHistory:defineCollection<CommandHistoryRow>('command_history',[],{indexes:[['incident_id']]}),
+  commandResourceHistory:defineCollection<CommandResourceHistoryRow>('command_resource_history',[],{indexes:[['resource_id']]}),
+  commandPersonReservations:defineCollection<CommandPersonReservationRow>('command_person_reservations',[['person_id']],{indexes:[['assignment_id'],['incident_id']]}),
+  commandResourceAreas:defineCollection<CommandResourceAreaRow>('command_resource_areas',[['resource_id','barangay_id']],{indexes:[['resource_id'],['office_id'],['barangay_id']]}),
   disasterReports:defineCollection<DisasterReportRow>('disaster_report_snapshots',[['actor_user_id','client_uuid']],{indexes:[['event_id','scope_key']]}),
   reportAccess:defineCollection<ReportAccessRow>('report_office_access',[['person_id']]),
   improvements:defineCollection<ImprovementRow>('report_improvements',[],{indexes:[['report_id'],['event_id'],['barangay_id'],['office_id']]}),

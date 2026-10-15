@@ -5,7 +5,7 @@ import { AppError } from '../../lib/errors.ts';
 import { UniqueViolationError, type DataStore, type NewRow, type RepositoryFactory } from '../../ports/repository.ts';
 import { requireCapability } from '../../plugins/auth.ts';
 import { can } from '../access/engine.ts';
-import { assertAudienceInScope, assertCan, assertInScope, assertSub, requireStaff, scopeList, type StaffContext } from '../access/service.ts';
+import { assertAudienceInScope, assertCan, assertInScope, assertSub, requireStaff, scopeList, scopeIn, type StaffContext } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, saveChange } from '../audit/no-change.ts';
 import { optionalPageAfterId } from '../../lib/pagination.ts';
@@ -43,7 +43,7 @@ export function citizenIncidentDto(r: IncidentRow) {
     id: r.id, ref: r.ref, client_uuid: r.client_uuid, type_key: r.type_key, type: r.type, title: r.title, severity: r.severity, barangay: r.barangay, sitio: r.sitio,
     description: r.description, lat: r.lat, lng: r.lng, photo_file_id: r.photo_file_id, status: r.status, status_label: RESIDENT_LABEL[r.status], office: 'MDRRMO',
     submitted_at: r.created_at, updated_at: r.updated_at,
-    history: r.history.map((h) => ({ status: h.status, status_label: RESIDENT_LABEL[h.status], at: h.at, remarks: h.remarks })),
+    history: r.history.map((h) => ({ status: h.status, status_label: RESIDENT_LABEL[h.status], at: h.at, remarks: r.command_managed?null:h.remarks })),
   };
 }
 function staffIncidentDto(r: IncidentRow) {
@@ -54,7 +54,7 @@ export async function reportIncident(req: FastifyRequest, input: IncidentInput):
   const { user, account } = await requireCapability(req, 'sakuna_incident');
   const { store, refs, clock, events } = req.server.deps;
   const prior = await store.repo(C.incidents).findOne({ user_id: user.id, client_uuid: input.client_uuid });
-  if (prior) return { created: false, dto: citizenIncidentDto(prior) };
+  if (prior) {if(prior.command_managed)throw new AppError(409,'COMMAND_ENDPOINT_REQUIRED','Use the dedicated command report endpoint and its UUID contract');return { created: false, dto: citizenIncidentDto(prior) };}
   if ((input.lat === undefined) !== (input.lng === undefined)) throw new AppError(400, 'VALIDATION_FAILED', 'Send both lat and lng, or neither', { field: input.lat === undefined ? 'lat' : 'lng' });
   const key = typeKey(input.type);
   const description = input.description.trim();
@@ -85,7 +85,7 @@ export async function reportIncident(req: FastifyRequest, input: IncidentInput):
     // Two replays racing: the unique (user_id, client_uuid) key lets one win; return it. Any other error surfaces.
     if (!(e instanceof UniqueViolationError)) throw e;
     const again = await store.repo(C.incidents).findOne({ user_id: user.id, client_uuid: input.client_uuid });
-    if (again) return { created: false, dto: citizenIncidentDto(again) };
+    if (again) {if(again.command_managed)throw new AppError(409,'COMMAND_ENDPOINT_REQUIRED','Use the dedicated command report endpoint and its UUID contract');return { created: false, dto: citizenIncidentDto(again) };}
     throw e;
   }
 }
@@ -101,6 +101,7 @@ async function incidentForStaff(tx: RepositoryFactory, ctx: StaffContext, id: st
   const repo = tx.repo(C.incidents);
   const r = (await repo.get(id)) ?? (await repo.findOne({ ref: id }));
   if (!r) throw new AppError(404, 'NOT_FOUND', `No incident report "${id}"`);
+  if(r.command_managed)throw new AppError(409,'COMMAND_ENDPOINT_REQUIRED','Use the dedicated command incident endpoint and its permissions');
   assertInScope(ctx.person, TAB, r.barangay);
   return r;
 }
@@ -108,7 +109,8 @@ async function incidentForStaff(tx: RepositoryFactory, ctx: StaffContext, id: st
 export async function listIncidents(req: FastifyRequest, q: { status?: IncidentStatus | undefined; barangay?: string | undefined; type?: string | undefined; q?: string | undefined }) {
   const ctx = await requireStaff(req);
   assertSub(ctx.person, TAB, SUB.incidents);
-  let rows = scopeList(ctx.person, TAB, await req.server.deps.store.repo(C.incidents).all(), (r) => r.barangay);
+  let rows = scopeList(ctx.person, TAB, await req.server.deps.store.repo(C.incidents).find({in:{...scopeIn<IncidentRow>(ctx.person,TAB),command_managed:[false,undefined]},limit:501}), (r) => r.barangay);
+  if(rows.length>500)throw new AppError(409,'LEGACY_INCIDENT_LIST_LIMIT','Use the paginated dedicated command workflow for larger registries');
   const counts = { New: 0, Acknowledged: 0, Closed: 0 };
   for (const r of rows) counts[r.status]++;
   if (q.status) rows = rows.filter((r) => r.status === q.status);

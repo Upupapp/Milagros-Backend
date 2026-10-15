@@ -8,6 +8,7 @@ import { canonicalPurpose, FILE_PURPOSES, MAX_UPLOAD_BYTES, PURPOSES, UPLOAD_PUR
 import { assertCanRead, fileDto, signedFileUrl, storeUpload, tooLarge } from './service.ts';
 import { checkFileSignature } from './signing.ts';
 import { permissions } from '../damage/access.ts';
+import { isCommandPurpose, uploadAccess, protectedFile } from '../command/access.ts';
 
 const bearer = [{ bearerAuth: [] }];
 const tags = ['files'];
@@ -45,7 +46,7 @@ export const fileRoutes: FastifyPluginAsyncZod = async (app) => {
         'normalisation, within ±IMAGE_ASPECT_TOLERANCE, default 3%) → otherwise 422 IMAGE_ASPECT_RATIO with `details.expected`, `expected_ratio`, `actual_ratio`, `width`, `height`, `tolerance`. The file stays an orphan until a record uses it and is removed after FILES_ORPHAN_HOURS.',
       security: bearer,
       querystring: z.object({ purpose: UploadPurpose.optional() }),
-      response: { 201: FileDto, ...errorResponses(400, 401, 403, 413, 422) },
+      response: { 201: FileDto, ...errorResponses(400, 401, 403, 413, 422, 503) },
     },
   }, async (req, reply) => {
     const user = requireUser(req);
@@ -78,6 +79,7 @@ export const fileRoutes: FastifyPluginAsyncZod = async (app) => {
       const ctx = await permissions(req, store, 'Edit assessment');
       if (ctx.offices && !ctx.offices.length) throw new AppError(403, 'OFFICE_OUT_OF_SCOPE', 'An assigned office is required');
     }
+    if(isCommandPurpose(parsed.data))await uploadAccess(req);
     const row = await storeUpload(app.deps, { user, account }, parsed.data, buf, part.filename || null, { aspectTolerance: app.config.IMAGE_ASPECT_TOLERANCE });
     return reply.code(201).send(fileDto(row));
   });
@@ -102,7 +104,7 @@ export const fileRoutes: FastifyPluginAsyncZod = async (app) => {
     const file = await store.repo(C.files).get(req.params.id);
     if (!file) throw new AppError(404, 'NOT_FOUND', 'File not found');
     await assertCanRead(req, file);
-    if (file.purpose === 'damage_evidence') throw new AppError(403, 'SCOPED_EVIDENCE_ROUTE_REQUIRED', 'Use the authenticated assessment evidence route');
+    if (file.purpose === 'damage_evidence'||await protectedFile(req,file)) throw new AppError(403, 'SCOPED_EVIDENCE_ROUTE_REQUIRED', 'Use the authenticated assessment/incident evidence route');
     return signedFileUrl(req, file.id);
   });
 
@@ -119,7 +121,7 @@ export const fileRoutes: FastifyPluginAsyncZod = async (app) => {
     if (check === 'expired') throw new AppError(403, 'URL_EXPIRED', 'The link has expired; ask for a new one');
     const file = await store.repo(C.files).get(req.params.id);
     if (!file || file.deleted_at) throw new AppError(404, 'NOT_FOUND', 'File not found');
-    if (file.purpose === 'damage_evidence') throw new AppError(403, 'SCOPED_EVIDENCE_ROUTE_REQUIRED', 'Use the authenticated assessment evidence route');
+    if (file.purpose === 'damage_evidence'||await protectedFile(req,file)) throw new AppError(403, 'SCOPED_EVIDENCE_ROUTE_REQUIRED', 'Use the authenticated assessment/incident evidence route');
     const data = await storage.get(file.key);
     if (!data) throw new AppError(404, 'NOT_FOUND', 'File content missing');
     return reply
@@ -138,7 +140,7 @@ export const fileRoutes: FastifyPluginAsyncZod = async (app) => {
     const file = await store.repo(C.files).get(req.params.id);
     if (!file || file.deleted_at) throw new AppError(404, 'NOT_FOUND', 'File not found');
     if (file.owner_user_id !== user.id) throw new AppError(403, 'FILE_FORBIDDEN', 'Only the uploader can delete this file');
-    if (file.purpose === 'damage_evidence') await assertCanRead(req, file);
+    if (file.purpose === 'damage_evidence'||await protectedFile(req,file)) await assertCanRead(req, file);
     if (file.attached_to) throw new AppError(409, 'FILE_IN_USE', 'The file is part of a record and cannot be deleted');
     await store.repo(C.files).update(file.id, { deleted_at: clock.now().toISOString() });
     await storage.delete(file.key);
