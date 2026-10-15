@@ -2,6 +2,10 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## 1.1.8 (15 Oct 2026): explicit vulnerability permissions
+
+Security correction INT-S01-001: existing S01 staff routes require Residents / Household vulnerability sub-function and View; PATCH requires Edit and validation/confirmation additionally requires Verify on that exact item. Households grants do not qualify. No existing grant is automatically widened. Schema shapes are unchanged; OpenAPI descriptions and integration guidance now state this policy. Citizen ownership rules and other S01 boundaries are unchanged.
+
 ## 1.1.7 (15 Oct 2026): BE-S01 additive family support APIs
 
 Adds own-family GET/PATCH `/citizen/household/vulnerability`, scoped GET/PATCH `/staff/families/:id/vulnerability`, scoped history and household vulnerability registry. New PATCHes require `expected_version`; existing endpoint inputs remain compatible. See [BE-S01 contract](be-s01-integration.md) for IDs/contact mapping, aggregation, invalidation and readiness limits. Frozen v1 contract updated; existing operations remain compatible.

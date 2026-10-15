@@ -20,6 +20,7 @@ import { residentRoutes } from './modules/residents/routes.ts';
 import { householdRoutes } from './modules/residents/household-routes.ts';
 import { vulnerabilityRoutes } from './modules/residents/vulnerability-routes.ts';
 import { vulnerabilityRequest } from './wiring/vulnerability-store.ts';
+import { registerSectionPermissions } from './modules/access/section-permissions.ts';
 import { duplicateRoutes } from './modules/duplicates/routes.ts';
 import { masterFileRoutes } from './modules/masterfile/routes.ts';
 import { tulongRoutes } from './modules/tulong/routes.ts';
@@ -72,6 +73,7 @@ interface BuildAppOptions {
 const SAFE_REQUEST_ID = /^[A-Za-z0-9._:-]{1,64}$/;
 
 export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> {
+  registerSectionPermissions();
   const { config } = opts;
   const app = Fastify({
     logger: opts.logger ?? defaultLogger(config),

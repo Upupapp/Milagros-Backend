@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Milagros Backend API",
-    "version": "1.1.7",
+    "version": "1.1.8",
     "description": "Local-first API for the Milagros, Masbate citizen app and admin portal. Core sprints run on local adapters only (in-memory / JSON-file data, mock auth, local disk storage, mock notifications and payments). Synthetic data only.",
     "license": {
       "name": "Proprietary",
@@ -18725,6 +18725,7 @@
         "tags": [
           "residents"
         ],
+        "description": "Requires explicit Residents / Household vulnerability sub-function and View action; generic Households grants do not apply. Writes additionally require Edit. Validation and readiness confirmation additionally require Verify. Stored family/current-owner barangay scope applies.",
         "parameters": [
           {
             "schema": {
@@ -19321,6 +19322,7 @@
         "tags": [
           "residents"
         ],
+        "description": "Requires explicit Residents / Household vulnerability sub-function and View action; generic Households grants do not apply. Writes additionally require Edit. Validation and readiness confirmation additionally require Verify. Stored family/current-owner barangay scope applies.",
         "requestBody": {
           "required": true,
           "content": {
@@ -20163,6 +20165,7 @@
         "tags": [
           "residents"
         ],
+        "description": "Requires explicit Residents / Household vulnerability sub-function and View action; generic Households grants do not apply. Writes additionally require Edit. Validation and readiness confirmation additionally require Verify. Stored family/current-owner barangay scope applies.",
         "parameters": [
           {
             "schema": {
@@ -21215,6 +21218,7 @@
         "tags": [
           "residents"
         ],
+        "description": "Requires explicit Residents / Household vulnerability sub-function and View action; generic Households grants do not apply. Writes additionally require Edit. Validation and readiness confirmation additionally require Verify. Stored family/current-owner barangay scope applies.",
         "parameters": [
           {
             "schema": {

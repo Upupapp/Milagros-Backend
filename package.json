@@ -1,6 +1,6 @@
 {
   "name": "milagros-backend",
-  "version": "1.1.7",
+  "version": "1.1.8",
   "private": true,
   "description": "Local-first Node.js backend for the Milagros, Masbate citizen app and admin portal",
   "type": "module",

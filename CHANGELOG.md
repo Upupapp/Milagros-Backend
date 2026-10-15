@@ -3,6 +3,10 @@
 API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); app-facing gaps in
 [`docs/mobile-contract-gaps.md`](docs/mobile-contract-gaps.md). This file records repository-level changes.
 
+## 1.1.8 — INT-S01-001 sensitive access correction (15 Oct 2026)
+
+Vulnerability reads/history/registry now require explicit Household vulnerability View and sub-function access. Writes require its Edit; validation and readiness confirmations additionally require its Verify. Generic Households grants cannot access the sensitive APIs. Catalog registration does not expand historical role/sample grants. Includes reproduced-before and negative-after tests, action separation, scope, revocation and view-as coverage.
+
 ## 1.1.7 — BE-S01 household vulnerability (15 Oct 2026)
 
 Adds versioned family support assessments, derived assisted status, citizen preferences and separate staff proposals/verification. Existing profile/household/member/contact writes atomically invalidate dependent checks with append-only history; scoped staff reads/actions are audited. Resource/centre/handoff readiness remains unavailable pending verified operational dependencies. Local adapters only. See [integration contract](docs/be-s01-integration.md); integrated QA remains pending.

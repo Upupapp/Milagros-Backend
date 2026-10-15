@@ -1,4 +1,4 @@
-# BE-S01 integration contract (API 1.1.7)
+# BE-S01 integration contract (API 1.1.8)
 
 Scope: household vulnerability, member practical support, citizen preferences, staff proposal/verification and invalidation. This is local-adapter integration work following web c343d7f and mobile abd2829 screen acceptance; integrated QA remains pending.
 
@@ -55,7 +55,7 @@ Validation keys map to UI `needs_validation` â†’ Needs validation, `confirmed` â
 
 ## Integrity, authorization and errors
 
-Bearer session and existing resident/Households staff permissions apply; staff family and current owner barangays are checked. Staff reads require explicit Households View and sub access; changes additionally need Households Edit. Other-family IDs cannot be substituted. Staff sensitive reads/history are audited; staff changes have one existing audit row per action plus separate append-only S01 history. History records before/after versions, request/actor, timestamps and invalidation reasons; no history mutation endpoint exists.
+Bearer session and existing resident sessions and dedicated Household vulnerability staff permissions apply; staff family and current owner barangays are checked. Staff reads require Residents / Household vulnerability View plus the household-vulnerability sub-function. Changes additionally require Household vulnerability Edit; any validation state or readiness-confirmation write additionally requires Household vulnerability Verify. Generic Households View/Edit/Verify never substitutes for this item. Real Super Admin authority remains; view-as uses the viewed person. No existing role or ordinary broad viewer automatically receives the new grant. Assign it explicitly using the existing staff grant API; /staff/me returns the grant and sidebar capability. Other-family IDs cannot be substituted. Staff sensitive reads/history are audited; staff changes have one existing audit row per action plus separate append-only S01 history. History records before/after versions, request/actor, timestamps and invalidation reasons; no history mutation endpoint exists.
 
 All errors use `{error:{code,message,details}}`. Validation failures are 400; missing/invalid/expired authentication follows existing 401 session rules; denied role/scope is 403; unknown family is 404. Conflicts use 409 `VERSION_CONFLICT`, with expected/actual versions in details. Mandatory compare-and-save serializes concurrent changes. A repeated successful PATCH with the old version returns 409 and causes no duplicate write/history; reload and compare desired values before deciding whether to retry. Repeating unchanged values with a current version is a no-op. No new `client_uuid` create endpoint or idempotency-token store is needed: the family state is uniquely keyed by family ID and lazily initialized transactionally.
 
