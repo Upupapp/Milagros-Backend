@@ -2,6 +2,12 @@ import { defineCollection, type Row } from '../ports/repository.ts';
 import type { StatusKind } from '../modules/reference/data.ts';
 import type { VulnerabilityDataType } from '../modules/residents/vulnerability-schemas.ts';
 import type { AssessmentDataType, ChecklistDataType } from '../modules/preparedness/schemas.ts';
+import type { AssessmentDataType as DamageData, EventDataType as DamageEventData } from '../modules/damage/schemas.ts';
+export interface DamageRow extends Row, DamageData {}
+interface DamageEventRow extends Row, DamageEventData {}
+interface DamageAccessRow extends Row {person_id:string;office_ids:string[]}
+interface DamageCommandRow extends Row {actor_user_id:string;client_uuid:string;request_hash:string;result:DamageRow}
+interface DamageHistoryRow extends Row {assessment_id:string;action:string;actor_user_id:string;acting_person_id:string;occurred_at:string;recorded_at:string;source:string;snapshot:DamageRow}
 
 export interface AssessmentRow extends Row, AssessmentDataType {}
 export interface ChecklistRow extends Row, ChecklistDataType {}
@@ -236,7 +242,7 @@ const AuditCollections = {
 
 export type FilePurpose =
   | 'id_scan' | 'selfie' | 'profile_photo' | 'requirement' | 'wallet_front' | 'wallet_back' | 'signature' | 'incident_photo'
-  | 'post_media' | 'banner' | 'poster' | 'welcome_screen' | 'portrait' | 'service_source' | 'output_document' | 'privacy_export' | 'staff_export';
+  | 'post_media' | 'banner' | 'poster' | 'welcome_screen' | 'portrait' | 'service_source' | 'output_document' | 'privacy_export' | 'staff_export' | 'damage_evidence';
 
 export interface FileRow extends Row {
   owner_user_id: string;
@@ -1113,6 +1119,11 @@ const ReportCollections = {
 } as const;
 
 export const C = {
+  damageEvents:defineCollection<DamageEventRow>('damage_events',[['client_uuid'],['key']]),
+  damageAssessments:defineCollection<DamageRow>('damage_assessments',[['event_id','barangay_id'],['client_uuid']],{indexes:[['event_id'],['barangay'],['office_id']]}),
+  damageAccess:defineCollection<DamageAccessRow>('damage_office_access',[['person_id']]),
+  damageCommands:defineCollection<DamageCommandRow>('damage_commands',[['actor_user_id','client_uuid']]),
+  damageHistory:defineCollection<DamageHistoryRow>('damage_history',[],{indexes:[['assessment_id']]}),
   preparednessAssessments: defineCollection<AssessmentRow>('preparedness_assessments', [['barangay_id']], { indexes: [['barangay']] }),
   preparednessChecklists: defineCollection<ChecklistRow>('preparedness_checklists', [['owner_account_id']], { indexes: [['family_id'], ['household_id']] }),
   preparednessHistory: defineCollection<PreparednessHistoryRow>('preparedness_history', [], { indexes: [['entity', 'entity_id']] }),

@@ -2,6 +2,10 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## 1.3.0 (15 Oct 2026): BE-S08 damage and needs
+
+Adds dedicated staff damage context/canonical references, disaster events, office ACL, assessment create/save/submit/validate/correction/history/original-byte routes and same-event consolidation. Adds private original-preserving damage_evidence upload purpose; generic signed URL access is denied for this purpose. No existing route is removed. See be-s08-integration.md for DTOs, errors, access and currentness semantics.
+
 ## 1.2.0 (15 Oct 2026): BE-S02 preparedness
 
 Adds staff barangay preparedness GET/PATCH, publication PATCH, history and scoped priority list; citizen preparedness GET and own checklist PATCH. All writes require expected_version. Staff requires dedicated Barangay preparedness View/Edit/Publish. Explicit source/date/method/expiry and validation/publication gates protect the minimal public projection. Existing S01 contracts and corrections retained. See be-s02-integration.md for exact domain/currentness/invalidation semantics.

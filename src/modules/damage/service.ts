@@ -1,0 +1,85 @@
+import { createHash } from 'node:crypto';
+import type { FastifyRequest } from 'fastify';
+import { C, type DamageRow, type FileRow } from '../../data/collections.ts';
+import { AppError } from '../../lib/errors.ts';
+import { manilaDate } from '../../lib/time.ts';
+import type { RepositoryFactory } from '../../ports/repository.ts';
+import { attachFile } from '../files/service.ts';
+import { requireStaff } from '../access/service.ts';
+import type { ContentType } from './schemas.ts';
+
+export const hash = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex');
+const invalid = (message: string) => new AppError(400,'INVALID_DAMAGE_CONTENT',message);
+export async function identity(tx: RepositoryFactory, data: ContentType, barangayId: string) {
+  for (const ids of [data.family_ids,data.person_ids,data.evidence_ids]) if (new Set(ids).size!==ids.length) throw invalid('Repeated canonical or evidence reference');
+  const roster: Array<{id:string;key:string}> = [];
+  const fingerprint: unknown[] = [];
+  for (const id of [...data.family_ids].sort()) {
+    const family = await tx.repo(C.families).get(id);
+    const household = family ? await tx.repo(C.households).get(family.household_id) : null;
+    if (!family || family.barangay_id!==barangayId || !household || household.barangay_id!==barangayId) throw invalid('Family and household must belong to the canonical barangay');
+    const head = await tx.repo(C.individuals).get(family.head_individual_id);
+    if (!head) throw invalid('Canonical family head is unavailable');
+    roster.push({id:head.id,key:`account:${head.account_id}`});
+    const members = await tx.repo(C.familyMembers).find({where:{family_id:id}});
+    for (const m of members) roster.push({id:m.id,key:m.linked_account_id?`account:${m.linked_account_id}`:`member:${m.id}`});
+    fingerprint.push({family:id,household:household.id,barangay:household.barangay_id,head:head.id,account:head.account_id,members:members.map(m=>({id:m.id,household:m.household_id,linked:m.linked_account_id})).sort((a,b)=>a.id.localeCompare(b.id))});
+  }
+  const keys = data.person_ids.map(id=>{
+    const p=roster.find(p=>p.id===id); if(!p) throw invalid('Person must be a canonical head/member of a selected family'); return p.key;
+  });
+  if(new Set(keys).size!==keys.length) throw invalid('The same canonical person was selected more than once');
+  if(data.families!==null && data.families<data.family_ids.length || data.people!==null && data.people<keys.length) throw invalid('Reported counts cannot be smaller than identified coverage');
+  if(data.complete_coverage && (data.families!==data.family_ids.length || data.people!==keys.length || new Set(roster.map(p=>p.key)).size!==keys.length)) throw invalid('Complete coverage requires exact family/person counts and the entire selected canonical roster');
+  return {fingerprint:hash(fingerprint),keys:keys.sort()};
+}
+export async function validateContent(req: FastifyRequest,tx:RepositoryFactory,row:DamageRow,complete=false) {
+  const event=await tx.repo(C.damageEvents).require(row.event_id);
+  const d=row.data;
+  if(d.observed_at && (Date.parse(d.observed_at)>req.server.deps.clock.now().getTime() || manilaDate(new Date(d.observed_at))<event.started_on)) throw invalid('Observation must be on/after the event start in Philippine time and cannot be future dated');
+  if(complete && (!d.observed_at || !d.source || !d.method || !d.evidence_ids.length)) throw new AppError(409,'SUBMISSION_EVIDENCE_REQUIRED','Observation, source, method and available original evidence are required');
+  for(const c of d.categories) if(c.estimate_php!==null && (!c.source || !c.description)) throw invalid('Known category estimates require source and description');
+  for(const need of d.needs) {
+    const owner=await tx.repo(C.staffProfiles).findOne({person_id:need.owner_person_id});
+    const acl=owner?await tx.repo(C.damageAccess).findOne({person_id:owner.person_id}):null;
+    if(!owner || (!owner.super_admin && !acl?.office_ids.includes(row.office_id)) || (owner.scope!=='lgu' && !owner.scope.includes(row.barangay))) throw invalid('Need owner must be registered staff accountable within this office/barangay');
+  }
+  const identified=await identity(tx,d,row.barangay_id);
+  for(const id of d.evidence_ids) {
+    const file=await tx.repo(C.files).get(id);
+    await attachFile(tx,id,{entity:'damage_assessment',entity_id:row.id},{purposes:['damage_evidence'],...(!file?.attached_to?{ownerUserId:(await requireStaff(req)).user.id}: {})});
+  }
+  const evidence=await evidenceBundle(req,tx,row);
+  if(complete && evidence.evidence.some(f=>!f.available)) throw new AppError(409,'EVIDENCE_UNAVAILABLE','All referenced original bytes must be available; correction remains possible');
+  return {...identified,...evidence};
+}
+export async function fileBytes(req:FastifyRequest,file:FileRow|null) {
+  if(!file || file.deleted_at || file.purpose!=='damage_evidence') return null;
+  const bytes=await req.server.deps.storage.get(file.key);
+  return bytes && bytes.length===file.size && createHash('sha256').update(bytes).digest('hex')===file.sha256 ? bytes : null;
+}
+export async function evidenceBundle(req:FastifyRequest,tx:RepositoryFactory,row:DamageRow) {
+  const evidence=[];
+  for(const id of row.data.evidence_ids) {
+    const file=await tx.repo(C.files).get(id);
+    const available=!!(file?.attached_to?.entity==='damage_assessment' && file.attached_to.entity_id===row.id && await fileBytes(req,file));
+    evidence.push({id,mime:file?.mime??'',size:file?.size??0,sha256:file?.sha256??'',original_name:file?.original_name??null,available});
+  }
+  return {evidence,evidence_digest:hash(evidence)};
+}
+export async function bundle(req:FastifyRequest,tx:RepositoryFactory,row:DamageRow) {
+  const evidence=await evidenceBundle(req,tx,row);
+  const reasons:string[]=[];
+  if(row.status!=='validated'||row.validated_revision!==row.content_revision)reasons.push('current_revision_not_validated');
+  if(!evidence.evidence.length||evidence.evidence.some(f=>!f.available))reasons.push('evidence_unavailable');
+  if(row.identity_fingerprint){
+    try {if((await identity(tx,row.data,row.barangay_id)).fingerprint!==row.identity_fingerprint)reasons.push('identity_source_changed');}
+    catch(error){if(error instanceof AppError&&error.code==='INVALID_DAMAGE_CONTENT')reasons.push('identity_source_changed');else throw error;}
+  }
+  return {assessment:row,...evidence,validation_current:reasons.length===0,currentness_reasons:reasons,resource_handoff:{state:'pending' as const,verified:false as const}};
+}
+export async function history(req:FastifyRequest,tx:RepositoryFactory,row:DamageRow,action:string,source:string) {
+  const ctx=await requireStaff(req);
+  const now=req.server.deps.clock.now().toISOString();
+  await tx.repo(C.damageHistory).insert({assessment_id:row.id,action,source,actor_user_id:ctx.user.id,acting_person_id:ctx.person.id,occurred_at:now,recorded_at:now,snapshot:row});
+}

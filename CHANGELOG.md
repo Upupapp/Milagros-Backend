@@ -3,6 +3,10 @@
 API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); app-facing gaps in
 [`docs/mobile-contract-gaps.md`](docs/mobile-contract-gaps.md). This file records repository-level changes.
 
+## 1.3.0 — BE-S08 damage and needs (15 Oct 2026)
+
+Adds isolated disaster-event references, scoped assessment lifecycle, immutable history/original evidence, explicit office/action access and current validated-only consolidation. Canonical identity coverage, unknown counts, exact PHP amounts and pending resource handoffs are explicit. See docs/be-s08-integration.md. Local adapters only; no shared reset, S07 implementation or production deployment.
+
 ## 1.2.0 — BE-S02 barangay preparedness (15 Oct 2026)
 
 Adds scoped recorded-category assessments, independent planning checks, explicit current public-risk publication and separate citizen self-checks. Dedicated grants do not expand existing roles. Evidence changes invalidate validation/publication and dependent planning; authoritative profile/S01/public-risk context reopens affected citizen tasks. Local adapters only; no hazard algorithm or operational availability is invented. See docs/be-s02-integration.md.

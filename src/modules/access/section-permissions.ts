@@ -15,4 +15,8 @@ export function registerSectionPermissions(): void {
     sakuna.subs.push({ label: 'Barangay preparedness', slug: 'barangay-preparedness' });
   }
   if (!sakuna.actions.includes('Edit')) sakuna.actions.push('Edit');
+  if (!sakuna.subs.some((s) => s.slug === 'damage-and-needs')) sakuna.subs.push({label:'Damage & needs',slug:'damage-and-needs'});
+  for (const action of ['Edit assessment','Submit assessment','Validate assessment','Consolidate assessments']) {
+    if (!sakuna.actions.includes(action)) sakuna.actions.push(action);
+  }
 }

@@ -7,7 +7,7 @@ import { IMAGE_MAX_EDGE, MIME } from './purposes.ts';
  * re-encodes it in the same format. sharp drops EXIF/GPS/ICC metadata unless asked to keep it, so the stored
  * file carries no location or device data.
  */
-export async function processImage(input: Buffer, mime: string): Promise<{ data: Buffer; width: number; height: number }> {
+export async function processImage(input: Buffer, mime: string, preserveOriginal = false): Promise<{ data: Buffer; width: number; height: number }> {
   try {
     let img = sharp(input, { limitInputPixels: 50_000_000, failOn: 'error' })
       .rotate()
@@ -16,6 +16,10 @@ export async function processImage(input: Buffer, mime: string): Promise<{ data:
     else if (mime === MIME.png) img = img.png({ compressionLevel: 9 });
     else img = img.webp({ quality: 85 });
     const { data, info } = await img.toBuffer({ resolveWithObject: true });
+    if (preserveOriginal) {
+      const original = await sharp(input, { limitInputPixels: 50_000_000, failOn: 'error' }).metadata();
+      return { data: input, width: original.width, height: original.height };
+    }
     return { data, width: info.width, height: info.height };
   } catch {
     throw new AppError(422, 'INVALID_IMAGE', 'The image could not be read');

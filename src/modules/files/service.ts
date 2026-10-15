@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { PDFDocument } from 'pdf-lib';
 import type { FastifyRequest } from 'fastify';
 import { C, type FilePurpose, type FileRow, type ResidentAccountRow, type UserRow } from '../../data/collections.ts';
 import type { Deps } from '../../container.ts';
@@ -11,6 +12,7 @@ import { publicOrigin } from '../../lib/public-url.ts';
 import { signFileUrl } from './signing.ts';
 import { checkAspect, EXT, MIME, PURPOSES, sniffMime } from './purposes.ts';
 import { isPubliclyVisible } from './visibility.ts';
+import { assertEvidenceAccess } from '../damage/access.ts';
 
 /**
  * v1.1.3: app content pictures are public only once live; until then (a draft or hidden item) only app-content staff
@@ -37,7 +39,14 @@ export async function storeUpload(deps: Deps, who: Uploader, purpose: FilePurpos
   let data = input;
   let width: number | null = null;
   let height: number | null = null;
-  if (mime === MIME.jpeg || mime === MIME.png || mime === MIME.webp) ({ data, width, height } = await processImage(input, mime));
+  if (mime === MIME.jpeg || mime === MIME.png || mime === MIME.webp) ({ data, width, height } = await processImage(input, mime, purpose === 'damage_evidence'));
+  if (purpose === 'damage_evidence') {
+    data = input;
+    if (mime === MIME.pdf) {
+      try { await PDFDocument.load(input); }
+      catch { throw new AppError(422, 'INVALID_PDF', 'Evidence PDF must be readable and unencrypted'); }
+    }
+  }
   // v1.1.4: aspect ratio per purpose, on the normalised image (downscaling keeps the ratio).
   if (rule.aspect) checkAspect(rule.aspect, width, height, opts.aspectTolerance ?? 0.03, { purpose });
   const id = deps.ids.uuid();
@@ -91,6 +100,7 @@ export async function assertCanRead(req: FastifyRequest, file: FileRow): Promise
   if (file.deleted_at) throw new AppError(404, 'NOT_FOUND', 'File not found');
   const user = req.auth?.user;
   if (!user) throw new AppError(401, 'UNAUTHORIZED', 'Sign in required');
+  if (file.purpose === 'damage_evidence') return assertEvidenceAccess(req, file);
   if (file.owner_user_id === user.id || file.subject_user_id === user.id) return;
   const rule = PURPOSES[file.purpose];
   if (rule.public && (!LIVE_ONLY_PUBLIC.includes(file.purpose) || (await isPubliclyVisible(req.server.deps.store, file)))) return;
