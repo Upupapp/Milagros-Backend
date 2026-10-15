@@ -57,6 +57,8 @@ Content: office_id/title/authority/authority_source/level, audience community ID
 
 State: Draft → In_review → Approved → Published, with explicit Withdrawn/Superseded terminals. Approval binds content_revision AND current canonical audience fingerprint. Content/audience/validity/channel edits and reverts invalidate review/approval/outreach applicability. Ever-published content remains immutable even when review is reopened; create a replacement. Supersession requires another current approved publication in the same issuing office. Reopening review makes an existing publication unavailable pending explicit approval/publication; expiry/withdrawal never automatically revives.
 
+approval_current and outreach applicability become false at expiry, withdrawal or supersession; retained approval/confirmation records remain factual history. Metadata/outreach/review/withdrawal actors never replace the canonical original publisher attribution.
+
 ## UUID/version/currentness recovery
 
 Every command uses a new client_uuid and current expected_version. Preserve EXACT UUID/payload on lost-response retry. UUID is bound to real actor/acting identity/operation/target/payload; changed payload returns409. Replay returns the ORIGINAL result snapshot, not current state; GET before editing again. Current AND original snapshot scope are reauthorized. No-op data/outreach edits preserve record/history/audit version. Standard errors `{error:{code,message,details?}}`; retain useful input, reload/compare conflicts and explicitly reconcile rather than silently refreshing expected_version and overwriting.
