@@ -2,6 +2,10 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## 1.1.9 (15 Oct 2026): dedicated display-name projection
+
+S01 bundle adds identity `{family_name,head_individual_id,members:[{individual_id,display_name}]}`; registry family summaries add family_name/head_display_name. Canonical IDs remain unchanged. Dedicated vulnerability View authorizes only this scoped projection, without requiring generic Households access. No new endpoint or permission widening.
+
 ## 1.1.8 (15 Oct 2026): explicit vulnerability permissions
 
 Security correction INT-S01-001: existing S01 staff routes require Residents / Household vulnerability sub-function and View; PATCH requires Edit and validation/confirmation additionally requires Verify on that exact item. Households grants do not qualify. No existing grant is automatically widened. Schema shapes are unchanged; OpenAPI descriptions and integration guidance now state this policy. Citizen ownership rules and other S01 boundaries are unchanged.

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Milagros Backend API",
-    "version": "1.1.8",
+    "version": "1.1.9",
     "description": "Local-first API for the Milagros, Masbate citizen app and admin portal. Core sprints run on local adapters only (in-memory / JSON-file data, mock auth, local disk storage, mock notifications and payments). Synthetic data only.",
     "license": {
       "name": "Proprietary",
@@ -17930,6 +17930,42 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "identity": {
+                      "type": "object",
+                      "properties": {
+                        "family_name": {
+                          "type": "string"
+                        },
+                        "head_individual_id": {
+                          "type": "string"
+                        },
+                        "members": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "individual_id": {
+                                "type": "string"
+                              },
+                              "display_name": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "individual_id",
+                              "display_name"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "family_name",
+                        "head_individual_id",
+                        "members"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
@@ -17937,7 +17973,8 @@
                     "assisted",
                     "contact",
                     "location",
-                    "member_ids"
+                    "member_ids",
+                    "identity"
                   ],
                   "additionalProperties": false
                 }
@@ -18661,6 +18698,42 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "identity": {
+                      "type": "object",
+                      "properties": {
+                        "family_name": {
+                          "type": "string"
+                        },
+                        "head_individual_id": {
+                          "type": "string"
+                        },
+                        "members": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "individual_id": {
+                                "type": "string"
+                              },
+                              "display_name": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "individual_id",
+                              "display_name"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "family_name",
+                        "head_individual_id",
+                        "members"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
@@ -18668,7 +18741,8 @@
                     "assisted",
                     "contact",
                     "location",
-                    "member_ids"
+                    "member_ids",
+                    "identity"
                   ],
                   "additionalProperties": false
                 }
@@ -19270,6 +19344,42 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "identity": {
+                      "type": "object",
+                      "properties": {
+                        "family_name": {
+                          "type": "string"
+                        },
+                        "head_individual_id": {
+                          "type": "string"
+                        },
+                        "members": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "individual_id": {
+                                "type": "string"
+                              },
+                              "display_name": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "individual_id",
+                              "display_name"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "family_name",
+                        "head_individual_id",
+                        "members"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
@@ -19277,7 +19387,8 @@
                     "assisted",
                     "contact",
                     "location",
-                    "member_ids"
+                    "member_ids",
+                    "identity"
                   ],
                   "additionalProperties": false
                 }
@@ -20091,6 +20202,42 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "identity": {
+                      "type": "object",
+                      "properties": {
+                        "family_name": {
+                          "type": "string"
+                        },
+                        "head_individual_id": {
+                          "type": "string"
+                        },
+                        "members": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "individual_id": {
+                                "type": "string"
+                              },
+                              "display_name": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "individual_id",
+                              "display_name"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "family_name",
+                        "head_individual_id",
+                        "members"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
@@ -20098,7 +20245,8 @@
                     "assisted",
                     "contact",
                     "location",
-                    "member_ids"
+                    "member_ids",
+                    "identity"
                   ],
                   "additionalProperties": false
                 }
@@ -21272,6 +21420,12 @@
                                 "family_id": {
                                   "type": "string"
                                 },
+                                "family_name": {
+                                  "type": "string"
+                                },
+                                "head_display_name": {
+                                  "type": "string"
+                                },
                                 "assisted": {
                                   "type": "string",
                                   "enum": [
@@ -21296,6 +21450,8 @@
                               },
                               "required": [
                                 "family_id",
+                                "family_name",
+                                "head_display_name",
                                 "assisted",
                                 "validation_state",
                                 "version"

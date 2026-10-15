@@ -3,6 +3,10 @@
 API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); app-facing gaps in
 [`docs/mobile-contract-gaps.md`](docs/mobile-contract-gaps.md). This file records repository-level changes.
 
+## 1.1.9 — dedicated vulnerability display identities (15 Oct 2026)
+
+Adds minimal family/head/member display names to the dedicated vulnerability bundle and registry. Dedicated readers can resolve canonical IDs without acquiring generic household access. No grant expansion; permission-negative tests cover this standalone display path.
+
 ## 1.1.8 — INT-S01-001 sensitive access correction (15 Oct 2026)
 
 Vulnerability reads/history/registry now require explicit Household vulnerability View and sub-function access. Writes require its Edit; validation and readiness confirmations additionally require its Verify. Generic Households grants cannot access the sensitive APIs. Catalog registration does not expand historical role/sample grants. Includes reproduced-before and negative-after tests, action separation, scope, revocation and view-as coverage.

@@ -1,4 +1,4 @@
-# BE-S01 integration contract (API 1.1.8)
+# BE-S01 integration contract (API 1.1.9)
 
 Scope: household vulnerability, member practical support, citizen preferences, staff proposal/verification and invalidation. This is local-adapter integration work following web c343d7f and mobile abd2829 screen acceptance; integrated QA remains pending.
 
@@ -15,7 +15,7 @@ All paths below follow `/api/v1`. JSON schemas and exact replies are in `docs/op
 | GET /staff/families/:id/vulnerability/history | Append-only history, limit 1–100/default 50, cursor |
 | GET /staff/household-vulnerabilities | Scoped household registry, family summaries, aggregate assistance, limit 1–100/default 50, cursor |
 
-Bundle fields: `state`, `assisted`, `contact`, `location`, `member_ids`. `state` has its own `id/version`, `owner_account_id`, `family_id`, `household_id`, `members`, `preferences`, `plan`, `validation`, `checks`, `dependency_revision` and UTC timestamps. Registry family summaries include `family_id`, `assisted`, `validation_state`, `version`. Use existing household/profile APIs for identity display names; do not adopt screen fixture IDs.
+Bundle fields: `state`, `assisted`, `contact`, `location`, `member_ids`, `identity`. Identity is `{family_name,head_individual_id,members:[{individual_id,display_name}]}` and includes the head plus own-family members. Dedicated staff readers do not need generic Households access to resolve these names. Registry family summaries also include `family_name` and `head_display_name`. `state` has its own `id/version`, `owner_account_id`, `family_id`, `household_id`, `members`, `preferences`, `plan`, `validation`, `checks`, `dependency_revision` and UTC timestamps. Registry family summaries include `family_id`, `assisted`, `validation_state`, `version`. Use this dedicated minimal identity projection for staff display; do not require or grant generic Households access. Do not adopt screen fixture IDs.
 
 - Owner is the stored resident account for the authenticated user, never a client-selected account ID.
 - Family and household IDs are the existing `families`/`households` IDs. Real families may share a household. Name-only `other_families` acknowledgments are not fabricated real family/member identities and are excluded from this registry's assessment aggregation.
