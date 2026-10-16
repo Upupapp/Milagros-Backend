@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import cors from '@fastify/cors';
 import multipart from '@fastify/multipart';
+import {centreOriginalRoutes} from './modules/centre-originals/routes.ts';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import { serializerCompiler, type ZodTypeProvider } from 'fastify-type-provider-zod';
 import { snakeInputValidatorCompiler } from './plugins/input-keys.ts';
@@ -173,6 +174,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
       await api.register(centreProfileRoutes);
       await api.register(centreImportRoutes);
       await api.register(centreConfigurationRoutes);
+      await api.register(centreOriginalRoutes);
       await api.register(alertWebhookRoutes);
       await api.register(duplicateRoutes);
       await api.register(masterFileRoutes);

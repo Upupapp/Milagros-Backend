@@ -1,4 +1,9 @@
 import { defineCollection, type Row } from '../ports/repository.ts';
+import type {z} from 'zod';
+import type {IntentData,LinkData,EventData} from '../modules/centre-originals/schemas.ts';
+interface OriginalIntentRow extends Row,z.infer<typeof IntentData> {}
+interface OriginalLinkRow extends Row,z.infer<typeof LinkData> {}
+interface OriginalEventRow extends Row,z.infer<typeof EventData> {}
 import type {ConfigRow,ConfigDataType,ReceiptType as ConfigReceipt} from '../modules/centre-config/schemas.ts';
 interface CentreConfigurationRow extends Row,ConfigDataType {}
 interface CentreConfigCommandRow extends Row {actor_user_id:string;acting_person_id:string;client_uuid:string;digest:string;configuration_id:string;action:string;result:ConfigReceipt}
@@ -301,6 +306,7 @@ const AuditCollections = {
 // ---- Files (Sprint 6)
 
 export type FilePurpose =
+  | 'centre_configuration_evidence'
   | 'id_scan' | 'selfie' | 'profile_photo' | 'requirement' | 'wallet_front' | 'wallet_back' | 'signature' | 'incident_photo'
   | 'post_media' | 'banner' | 'poster' | 'welcome_screen' | 'portrait' | 'service_source' | 'output_document' | 'privacy_export' | 'staff_export' | 'damage_evidence' | 'command_citizen_evidence' | 'command_staff_evidence';
 
@@ -786,6 +792,9 @@ const SakunaCollections = {
   directoryAccess:defineCollection<DirectoryAccessRow>('directory_access',[['person_id']]),
   evacuationCentres: defineCollection<EvacuationCentreRow>('evacuation_centres', [['name']], {indexes:[['barangay'],['managed_profile'],['managed_profile','barangay']]}),
   centreConfigurations:defineCollection<CentreConfigurationRow>('centre_configurations',[['centre_id']],{indexes:[['centre_id']]}),
+  centreOriginalIntents:defineCollection<OriginalIntentRow>('centre_original_intents',[['actor_user_id','client_uuid'],['object_key'],['file_id']],{indexes:[['configuration_id'],['configuration_id','state'],['configuration_id','has_declaration'],['has_declaration'],['state'],['actor_user_id','state'],['file_id']]}),
+  centreOriginalLinks:defineCollection<OriginalLinkRow>('centre_original_links',[['file_id']],{indexes:[['configuration_id'],['configuration_id','evidence_id','active']]}),
+  centreOriginalEvents:defineCollection<OriginalEventRow>('centre_original_events',[],{indexes:[['configuration_id'],['configuration_id','evidence_id'],['file_id']]}),
   centreConfigCommands:defineCollection<CentreConfigCommandRow>('centre_configuration_commands',[['actor_user_id','client_uuid']],{indexes:[['configuration_id']]}),
   centreConfigHistory:defineCollection<CentreConfigHistoryRow>('centre_configuration_history',[],{indexes:[['configuration_id']]}),
   centreConfigRefs:defineCollection<CentreConfigRefRow>('centre_configuration_refs',[['resource_id']],{indexes:[['configuration_id']]}),

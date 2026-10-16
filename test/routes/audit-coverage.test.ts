@@ -20,6 +20,9 @@ import { reliefFixture } from '../relief-fixtures.ts';
 import { coordinationFixture } from '../coordination-fixtures.ts';
 import {centreFixture} from '../centre-fixtures.ts';
 import {configurationFixture,configurationEvidence} from '../configuration-fixtures.ts';
+import {originalFixture} from '../original-fixtures.ts';
+import {multipart} from '../helpers.ts';
+async function originalAuditFixture(app:FastifyInstance){const f=await originalFixture(app);for(const state of ['reserved','receiving'] as const){const pending=await app.deps.store.repo(C.centreOriginalIntents).find({where:{state},limit:100});for(const intent of pending){const r=await f.call('POST',`/staff/centre-configurations/${intent.configuration_id}/evidence/${intent.evidence_id}/originals/intents/${intent.client_uuid}/cancel`,f.sa,{});assert.equal(r.statusCode,200,r.body);}}return f;}
 import {importFixture,csv} from '../centre-import-fixtures.ts';
 let evacSubjectNumber = 0;
 async function evacSubject(app: FastifyInstance) {
@@ -137,6 +140,11 @@ const freshMember = async (c: Ctx) => {
 };
 
 const CASES: Record<string, Case> = {
+  'POST /staff/centre-configurations/{id}/evidence/{evidence_id}/originals/intents':async({app})=>{const f=await originalAuditFixture(app);return{method:'POST',url:f.root+'/intents',headers:f.sa,payload:f.body};},
+  'POST /staff/centre-configurations/{id}/evidence/{evidence_id}/originals/intents/{uuid}/cancel':async({app})=>{const f=await originalAuditFixture(app);return{method:'POST',url:f.root+'/intents/'+f.uuid+'/cancel',headers:f.sa,payload:{}};},
+  'POST /staff/centre-configurations/{id}/evidence/{evidence_id}/originals/intents/{uuid}/transfer':async({app})=>{const f=await originalAuditFixture(app);assert.equal((await f.reserve()).statusCode,200);const mp=multipart({},{data:f.bytes,filename:'Synthetic original.png',contentType:'image/png'});return{method:'POST',url:f.root+'/intents/'+f.uuid+'/transfer',headers:{...f.sa,...mp.headers},payload:mp.payload};},
+  'POST /staff/centre-configurations/{id}/evidence/{evidence_id}/originals/attach':async({app})=>{const f=await originalAuditFixture(app),file=await f.upload();return{method:'POST',url:f.root+'/attach',headers:f.sa,payload:{client_uuid:randomUUID(),file_id:file,expected_version:1,expected_configuration_version:3,profile_revision:1}};},
+  'POST /staff/centre-configurations/{id}/evidence/{evidence_id}/originals/unlink':async({app})=>{const f=await originalAuditFixture(app),file=await f.upload();assert.equal((await f.call('POST',f.root+'/attach',f.sa,{client_uuid:randomUUID(),file_id:file,expected_version:1,expected_configuration_version:3,profile_revision:1})).statusCode,200);return{method:'POST',url:f.root+'/unlink',headers:f.sa,payload:{client_uuid:randomUUID(),file_id:file,expected_version:2,expected_configuration_version:4,profile_revision:1,reason:'Synthetic audit unlink'}};},
   'POST /staff/centre-configurations':async({app})=>{const f=await centreFixture(app);return{method:'POST',url:'/staff/centre-configurations',payload:{client_uuid:randomUUID(),centre_id:f.id,profile_revision:1}};},
   'POST /staff/centre-configurations/{id}/inventory':async({app})=>{const f=await configurationFixture(app);return{method:'POST',url:f.configPath+'/inventory',payload:{client_uuid:randomUUID(),expected_version:3,profile_revision:1,inventory:{...f.inventory,rooms:[{...f.inventory.rooms[0]!,people:1}]}}};},
   'POST /staff/centre-configurations/{id}/evidence':async({app})=>{const f=await configurationFixture(app);return{method:'POST',url:f.configPath+'/evidence',payload:{client_uuid:randomUUID(),expected_version:3,profile_revision:1,fields:configurationEvidence()}};},

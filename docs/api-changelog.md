@@ -2,6 +2,10 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## 1.13.0 (16 Oct 2026): S05-OE bounded private originals
+
+Eleven additive operations: dedicated centre original purpose and current limits, durable actor/target UUID reservation/single transfer/terminal cancellation, authenticated metadata/download, versioned attach/unlink and immutable private linkage events. Existing configuration14 ops and text-only receipts retained; parser/file/intent quotas and generic-path/cleanup guards explicit. No scan/official approval/physical/purge/production crash-atomicity promise. See be-s05-original-evidence.md and exact workspace readiness evidence.
+
 ## 1.12.0 (16 Oct 2026): S05-O configuration-only amendment
 
 Adds14 protected configuration/context/reference/history/actor-receipt operations, canonical managed-centre linkage, stable room/zone archives, private text-reference evidence, draft policy and administrative submit/withdraw. Official approval and physical authority remain unavailable including SA. Separate dependency/resource versions, immutable current-vs-original recovery and cross manual/import/config UUID guards; no accepted source merge, original-file assurance or operational authority. See [S05-O contract](be-s05-configuration.md).
