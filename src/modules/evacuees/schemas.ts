@@ -5,6 +5,9 @@ import { VulnerabilityState } from '../residents/vulnerability-schemas.ts';
 const Text = z.string().trim().min(1).max(2000);
 export const MemberIds = z.array(z.uuid()).min(1).max(31).refine(v => new Set(v).size === v.length, 'Duplicate member selection');
 const Row = { id: z.uuid(), version: z.number().int().positive(), created_at: z.string(), updated_at: z.string() };
+export const FamilyDisplay = z.object({ family_name: z.string(), members: z.array(z.object({ member_id: z.uuid(), name: z.string(), is_head: z.boolean() })) });
+export const OwnRequest = z.object({ id: z.uuid(), version: z.number().int().positive(), request: z.string(), state: z.literal('requested'), created_at: z.string() });
+export const CommandReceipt = z.object({ client_uuid: z.uuid(), kind: z.enum(['assistance', 'assistance_request']), result_id: z.uuid(), result_version: z.number().int().positive(), aggregate_id: z.uuid(), server_time: z.string() });
 export const StateSchema = z.object({ stays: z.array(Stay), transfers: z.array(Transfer) });
 export const AggregateData = z.object({ family_id: z.uuid(), household_id: z.uuid(), owner_account_id: z.uuid(), owner_user_id: z.uuid(), barangay_id: z.uuid(), office_id: z.uuid(), state: StateSchema });
 export const Aggregate = AggregateData.extend(Row);
@@ -30,7 +33,7 @@ export const RequestInput = z.object({ client_uuid: z.uuid(), request: Text }).s
 export const CompleteInput = Key.extend({ source: Text }).strict();
 export const HistoryDetail = z.object({ member_ids: z.array(z.uuid()), destination: z.string(), follow_up: z.string(), transfer_id: z.uuid().nullable() });
 export const History = z.object({ ...Row, aggregate_id: z.uuid(), action: z.string(), actor_user_id: z.uuid(), acting_person_id: z.string(), snapshot: Aggregate, detail: HistoryDetail.nullable() });
-export const StaffBundle = z.object({ aggregate: Aggregate, server_time: z.string(), freshness: z.literal('server_rechecked'), dependencies: z.object({ admission: z.enum(['unavailable', 'test_only']), relief: z.literal('unavailable') }), private_needs: VulnerabilityState.nullable(), identity_current: z.boolean() });
+export const StaffBundle = z.object({ aggregate: Aggregate, display: FamilyDisplay, office: z.object({ id: z.uuid(), name: z.string() }), server_time: z.string(), freshness: z.literal('server_rechecked'), dependencies: z.object({ admission: z.enum(['unavailable', 'test_only']), relief: z.literal('unavailable') }), private_needs: VulnerabilityState.nullable(), identity_current: z.boolean() });
 export const MutationResult = z.object({ snapshot: Aggregate, current: StaffBundle });
 export const OwnBundle = z.object({ family_id: z.uuid(), version: z.number().int().nonnegative(), member_states: z.array(z.object({ member_id: z.uuid(), state: z.enum(['present', 'in_transit', 'departed']), centre_id: z.uuid().nullable() })), assistance: z.array(z.object({ id: z.uuid(), kind: z.string(), occurred_at: z.string(), summary: z.string(), state: z.string(), relief_dependency: z.literal('unavailable') })), server_time: z.string(), freshness: z.literal('server_rechecked'), admission_dependency: z.enum(['unavailable', 'test_only']) });
 export type AggregateData = z.infer<typeof AggregateData>;

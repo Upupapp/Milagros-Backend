@@ -11,6 +11,8 @@ export function registerSectionPermissions(): void {
     residents.subs.push({ label: 'Household vulnerability', slug: 'household-vulnerability' });
   }
   const sakuna = tabByKey('sakuna')!;
+ if(!sakuna.subs.some(s=>s.slug==='evacuation-planning'))sakuna.subs.push({label:'Evacuation planning',slug:'evacuation-planning'});
+ for(const a of ['View planning private','Compare evacuation plans'])if(!sakuna.actions.includes(a))sakuna.actions.push(a);
  if(!sakuna.subs.some(s=>s.slug==='centre-administrative-review'))sakuna.subs.push({label:'Centre administrative review',slug:'centre-administrative-review'});
  for(const a of ['View review private','View review history','Edit review provenance','Prepare administrative review','Submit administrative review','Decide administrative review','Revoke administrative review'])if(!sakuna.actions.includes(a))sakuna.actions.push(a);
   if(!sakuna.subs.some(s=>s.slug==='centre-configuration'))sakuna.subs.push({label:'Centre configuration',slug:'centre-configuration'});

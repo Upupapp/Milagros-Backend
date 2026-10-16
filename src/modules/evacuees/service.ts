@@ -49,7 +49,8 @@ export async function bundle(req: FastifyRequest, tx: RepositoryFactory, row: Ev
   const { ctx } = await scoped(req, tx, row.id);
   const current = await canonicalFamily(tx, row.family_id);
   const needs = can(ctx.person, 'sakuna', item, 'View evacuee needs') ? await tx.repo(C.vulnerability).findOne({ family_id: row.family_id }) : null;
-  return { aggregate: row, server_time: now(req).toISOString(), freshness: 'server_rechecked' as const,
+  const officeRow = await tx.repo(C.offices).require(row.office_id);
+  return { aggregate: row, display: current.display, office: { id: officeRow.id, name: officeRow.name }, server_time: now(req).toISOString(), freshness: 'server_rechecked' as const,
     dependencies: { admission: req.server.deps.evacuationAuthority.kind, relief: 'unavailable' as const }, private_needs: needs,
     identity_current: current.owner_account_id === row.owner_account_id && current.household_id === row.household_id && row.state.stays.every(s => current.member_ids.includes(s.member_id)) };
 }
@@ -253,6 +254,33 @@ export async function ownHistory(req: FastifyRequest, tx: RepositoryFactory, que
   const page = await tx.repo(C.evacuationHistory).list({ ...query, where: { aggregate_id: row.id }, in: {action:['register_identity_only','arrive','depart','receive','checkout','transfer_reserve','transfer_cancel']} });
   return { ...page, items: page.items.map(h => ({ version: h.snapshot.version, at: h.created_at,
     member_states: h.snapshot.state.stays.filter(s => identity.member_ids.includes(s.member_id)).map(s => ({ member_id: s.member_id, state: s.state, centre_id: s.placement?.centre_id ?? null })) })) };
+}
+/** Own current family and owner are established before paging. Never returns staff fields. */
+export async function ownRequests(req: FastifyRequest, tx: RepositoryFactory, query: { limit: number; cursor?: string }) {
+  const { user, row } = await own(req, tx);
+  if (!row) return { items: [], next_cursor: null };
+  const page = await tx.repo(C.evacuationRequests).list({ ...query, where: { aggregate_id: row.id, owner_user_id: user.id } });
+  return { ...page, items: page.items.map(r => ({ id: r.id, version: r.version, request: r.request, state: r.state, created_at: r.created_at })) };
+}
+/** UUID-only reconciliation after private request payload is cleared; no replay or raw command result. */
+export async function commandReceipt(req: FastifyRequest, tx: RepositoryFactory, uuid: string, citizen: boolean) {
+  const actor = citizen ? await own(req, tx) : { ...(await access(req, tx, 'Record evacuee assistance')), row: null };
+  const command = await tx.repo(C.evacuationCommands).findOne({ actor_user_id: actor.user.id, client_uuid: uuid });
+  const missing = () => new AppError(404, 'NOT_FOUND', 'No recoverable own assistance command');
+  if (!command) throw missing();
+  let result;
+  if (citizen) {
+    if (!actor.row || command.aggregate_id !== actor.row.id) throw missing();
+    const parsed = AssistanceRequest.safeParse(command.result);
+    if (!parsed.success || parsed.data.owner_user_id !== actor.user.id || parsed.data.aggregate_id !== actor.row.id) throw missing();
+    result = parsed.data;
+  } else {
+    const parsed = Assistance.safeParse(command.result);
+    if (!parsed.success || parsed.data.aggregate_id !== command.aggregate_id) throw missing();
+    await scoped(req, tx, command.aggregate_id, 'Record evacuee assistance');
+    result = parsed.data;
+  }
+  return { client_uuid: uuid, kind: citizen ? 'assistance_request' as const : 'assistance' as const, result_id: result.id, result_version: result.version, aggregate_id: command.aggregate_id, server_time: now(req).toISOString() };
 }
 /** Privacy export uses explicit own-family allowlists, never a raw aggregate/draft/command dump. */
 export async function safeEvacuationExport(tx: RepositoryFactory, userId: string) {

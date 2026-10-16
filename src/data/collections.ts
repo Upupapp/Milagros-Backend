@@ -1,3 +1,4 @@
+import type {SourceData as PlanningSourceData} from '../modules/evacuation-planning/schemas.ts';
 import type {TrustData,CaseData,DecisionData,LineageData,ProvenanceData,CommandData,EventData as ReviewEventData} from '../modules/centre-review/schemas.ts';
 import { defineCollection, type Row } from '../ports/repository.ts';
 import type {z} from 'zod';
@@ -947,7 +948,7 @@ const ResidentCollections = {
   emergencyContacts: defineCollection<EmergencyContactRow>('emergency_contacts', [['account_id']]),
   profileChanges: defineCollection<ProfileChangeRow>('profile_changes', [], { indexes: [['account_id']] }),
   households: defineCollection<HouseholdRow>('households', [['owner_account_id']], { indexes: [['barangay']] }),
-  families: defineCollection<FamilyRow>('families', [['owner_account_id']], { indexes: [['household_id']] }),
+  families: defineCollection<FamilyRow>('families', [['owner_account_id']], { indexes: [['household_id'], ['barangay_id']] }),
   familyMembers: defineCollection<FamilyMemberRow>('family_members', [], { indexes: [['family_id'], ['household_id'], ['linked_account_id']] }),
   masterFile: defineCollection<MasterFileRow>('master_file_documents', [['account_id', 'document_type']], { indexes: [['account_id']] }),
   duplicateCandidates: defineCollection<DuplicateCandidateRow>('duplicate_candidates', [['ref'], ['a_account_id', 'b_account_id']], { indexes: [['status'], ['a_account_id'], ['b_account_id']] }),
@@ -1212,7 +1213,9 @@ interface ReviewLineageRow extends Row,z.infer<typeof LineageData> {}
 interface ReviewProvenanceRow extends Row,z.infer<typeof ProvenanceData> {}
 interface ReviewCommandRow extends Row,z.infer<typeof CommandData> {}
 interface ReviewEventRow extends Row,z.infer<typeof ReviewEventData> {}
+interface PlanningSourceRow extends Row,z.infer<typeof PlanningSourceData> {}
 export const C = {
+ planningSources:defineCollection<PlanningSourceRow>('evacuation_planning_sources',[],{indexes:[['family_id'],['office_id']]}),
  reviewTrust:defineCollection<ReviewTrustRow>('centre_review_trust',[['configuration_id']]),
  reviewCases:defineCollection<ReviewCaseRow>('centre_review_cases',[],{indexes:[['configuration_id']]}),
  reviewDecisions:defineCollection<ReviewDecisionRow>('centre_review_decisions',[['case_id']],{indexes:[['configuration_id']]}),

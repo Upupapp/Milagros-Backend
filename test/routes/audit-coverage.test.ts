@@ -1,3 +1,4 @@
+import {planningFixture} from '../planning-fixtures.ts';
 import {reviewFixture} from '../review-fixtures.ts';
 // Every staff write route leaves exactly one audit row. Each staff write in /openapi.json must have a case here;
 // the onSend invariant (500 AUDIT_INVARIANT outside production) also guards every other test.
@@ -142,6 +143,7 @@ const freshMember = async (c: Ctx) => {
 
 async function reviewAudit(app:FastifyInstance){app.config.CENTRE_REVIEW_SYNTHETIC=true;await originalAuditFixture(app);return reviewFixture(app);}
 const CASES: Record<string, Case> = {
+ 'POST /staff/evacuation-planning/compare':async({app})=>{app.config.EVAC_PLANNING_SYNTHETIC=true;const f=await planningFixture(app);return{method:'POST',url:f.root+'/compare',headers:f.A.headers,payload:{source_id:f.source.id,family_id:f.identity.family_id,intent:'arrival',mappings:[f.mapping()]},expectedNoAudit:true};},
  'POST /staff/centre-configurations/{id}/administrative-review/provenance':async({app})=>{const f=await reviewAudit(app);return{method:'POST',url:f.root+'/provenance',headers:f.E.headers,payload:{client_uuid:randomUUID(),expected_version:0,source:'SYNTHETIC audit',source_revision:'SYNTHETIC1',notes:'SYNTHETIC audit provenance'}};},
  'POST /staff/centre-configurations/{id}/administrative-review/cases':async({app})=>{const f=await reviewAudit(app);return{method:'POST',url:f.root+'/cases',headers:f.A.headers,payload:{client_uuid:randomUUID(),manifest:await f.manifest(),predecessor_id:null,expected_lineage_version:0,reason:'SYNTHETIC audit preparation'}};},
  'POST /staff/centre-configurations/{id}/administrative-review/cases/{case_id}/recapture':async({app})=>{const f=await reviewAudit(app),c=await f.prepare();return{method:'POST',url:f.root+'/cases/'+c.id+'/recapture',headers:f.A.headers,payload:{client_uuid:randomUUID(),expected_version:1,manifest:await f.manifest()}};},

@@ -2,6 +2,10 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## 1.15.0 (17 Oct 2026): S05-S06-P private synthetic planning
+
+Four pure planning operations, one indexed insert-only setup collection and three explicit actions without inherited grants. Canonical selected needs, exact member/room mappings, receiver identity and current room/shared limits remain mandatory; no physical authority, durable comparison or operational policy qualification. Composes only accepted S06-I identity/office/assistance GET compatibility into the S05-OP-I parent. See [normative contract](be-s05-s06-planning.md) and the workspace readiness packet for revision-scoped validation and synthetic-only limits.
+
 ## 1.14.0 (16 Oct 2026): S05-OP-I synthetic administrative review
 
 Fourteen additive private operations, eight explicit submenu actions with no inherited grants, disabled-by-default non-production mock-only fixed trust bootstrap, separate provenance and purpose-qualified exact actual-user designations. Immutable canonical input manifests/decisions/receipts, single lineage head, explicit replacement/revoke, durable one-time authorized invalidation observation and terminal nonexecution fences. All prior532 operations retain identical resolved schemas. Real policy and physical authority remain unavailable; S06-I remains unmerged. See [normative contract](be-s05-synthetic-review.md), especially current-case GET reconciliation effects and persistence limits.
