@@ -1,3 +1,4 @@
+import type {TrustData,CaseData,DecisionData,LineageData,ProvenanceData,CommandData,EventData as ReviewEventData} from '../modules/centre-review/schemas.ts';
 import { defineCollection, type Row } from '../ports/repository.ts';
 import type {z} from 'zod';
 import type {IntentData,LinkData,EventData} from '../modules/centre-originals/schemas.ts';
@@ -1204,7 +1205,21 @@ const ReportCollections = {
   staffExports: defineCollection<StaffExportRow>('staff_exports', [], { indexes: [['requested_by_user_id']] }),
 } as const;
 
+interface ReviewTrustRow extends Row,z.infer<typeof TrustData> {}
+interface ReviewCaseRow extends Row,z.infer<typeof CaseData> {}
+interface ReviewDecisionRow extends Row,z.infer<typeof DecisionData> {}
+interface ReviewLineageRow extends Row,z.infer<typeof LineageData> {}
+interface ReviewProvenanceRow extends Row,z.infer<typeof ProvenanceData> {}
+interface ReviewCommandRow extends Row,z.infer<typeof CommandData> {}
+interface ReviewEventRow extends Row,z.infer<typeof ReviewEventData> {}
 export const C = {
+ reviewTrust:defineCollection<ReviewTrustRow>('centre_review_trust',[['configuration_id']]),
+ reviewCases:defineCollection<ReviewCaseRow>('centre_review_cases',[],{indexes:[['configuration_id']]}),
+ reviewDecisions:defineCollection<ReviewDecisionRow>('centre_review_decisions',[['case_id']],{indexes:[['configuration_id']]}),
+ reviewLineage:defineCollection<ReviewLineageRow>('centre_review_lineage',[['configuration_id']]),
+ reviewProvenance:defineCollection<ReviewProvenanceRow>('centre_review_provenance',[['configuration_id']]),
+ reviewCommands:defineCollection<ReviewCommandRow>('centre_review_commands',[['actor_user_id','client_uuid']],{indexes:[['configuration_id']]}),
+ reviewEvents:defineCollection<ReviewEventRow>('centre_review_events',[],{indexes:[['configuration_id'],['case_id']]}),
   reliefWarehouses:defineCollection<ReliefWarehouse>('relief_warehouses',[],{indexes:[['office_id'],['barangay_id']]}),
   reliefItems:defineCollection<ReliefItem>('relief_items',[],{indexes:[['office_id']]}),
   reliefCycles:defineCollection<ReliefCycle>('relief_cycles',[['office_id','code']],{indexes:[['office_id']]}),

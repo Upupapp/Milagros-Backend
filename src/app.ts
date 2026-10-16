@@ -1,3 +1,4 @@
+import {centreReviewRoutes} from './modules/centre-review/routes.ts';
 import { randomUUID } from 'node:crypto';
 import cors from '@fastify/cors';
 import multipart from '@fastify/multipart';
@@ -175,6 +176,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
       await api.register(centreImportRoutes);
       await api.register(centreConfigurationRoutes);
       await api.register(centreOriginalRoutes);
+      await api.register(centreReviewRoutes);
       await api.register(alertWebhookRoutes);
       await api.register(duplicateRoutes);
       await api.register(masterFileRoutes);

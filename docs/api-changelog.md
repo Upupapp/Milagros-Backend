@@ -2,6 +2,10 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## 1.14.0 (16 Oct 2026): S05-OP-I synthetic administrative review
+
+Fourteen additive private operations, eight explicit submenu actions with no inherited grants, disabled-by-default non-production mock-only fixed trust bootstrap, separate provenance and purpose-qualified exact actual-user designations. Immutable canonical input manifests/decisions/receipts, single lineage head, explicit replacement/revoke, durable one-time authorized invalidation observation and terminal nonexecution fences. All prior532 operations retain identical resolved schemas. Real policy and physical authority remain unavailable; S06-I remains unmerged. See [normative contract](be-s05-synthetic-review.md), especially current-case GET reconciliation effects and persistence limits.
+
 ## 1.13.0 (16 Oct 2026): S05-OE bounded private originals
 
 Eleven additive operations: dedicated centre original purpose and current limits, durable actor/target UUID reservation/single transfer/terminal cancellation, authenticated metadata/download, versioned attach/unlink and immutable private linkage events. Existing configuration14 ops and text-only receipts retained; parser/file/intent quotas and generic-path/cleanup guards explicit. No scan/official approval/physical/purge/production crash-atomicity promise. See be-s05-original-evidence.md and exact workspace readiness evidence.

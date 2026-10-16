@@ -1,3 +1,4 @@
+import {reviewFixture} from '../review-fixtures.ts';
 // Every staff write route leaves exactly one audit row. Each staff write in /openapi.json must have a case here;
 // the onSend invariant (500 AUDIT_INVARIANT outside production) also guards every other test.
 import assert from 'node:assert/strict';
@@ -139,7 +140,15 @@ const freshMember = async (c: Ctx) => {
   return { h, m };
 };
 
+async function reviewAudit(app:FastifyInstance){app.config.CENTRE_REVIEW_SYNTHETIC=true;await originalAuditFixture(app);return reviewFixture(app);}
 const CASES: Record<string, Case> = {
+ 'POST /staff/centre-configurations/{id}/administrative-review/provenance':async({app})=>{const f=await reviewAudit(app);return{method:'POST',url:f.root+'/provenance',headers:f.E.headers,payload:{client_uuid:randomUUID(),expected_version:0,source:'SYNTHETIC audit',source_revision:'SYNTHETIC1',notes:'SYNTHETIC audit provenance'}};},
+ 'POST /staff/centre-configurations/{id}/administrative-review/cases':async({app})=>{const f=await reviewAudit(app);return{method:'POST',url:f.root+'/cases',headers:f.A.headers,payload:{client_uuid:randomUUID(),manifest:await f.manifest(),predecessor_id:null,expected_lineage_version:0,reason:'SYNTHETIC audit preparation'}};},
+ 'POST /staff/centre-configurations/{id}/administrative-review/cases/{case_id}/recapture':async({app})=>{const f=await reviewAudit(app),c=await f.prepare();return{method:'POST',url:f.root+'/cases/'+c.id+'/recapture',headers:f.A.headers,payload:{client_uuid:randomUUID(),expected_version:1,manifest:await f.manifest()}};},
+ 'POST /staff/centre-configurations/{id}/administrative-review/cases/{case_id}/submit':async({app})=>{const f=await reviewAudit(app),c=await f.prepare();return{method:'POST',url:f.root+'/cases/'+c.id+'/submit',headers:f.A.headers,payload:{client_uuid:randomUUID(),expected_version:1}};},
+ 'POST /staff/centre-configurations/{id}/administrative-review/cases/{case_id}/decide':async({app})=>{const f=await reviewAudit(app),c=await f.prepare();await f.submit(c.id);return{method:'POST',url:f.root+'/cases/'+c.id+'/decide',headers:f.B.headers,payload:{client_uuid:randomUUID(),expected_version:2,outcome:'administratively_approved',reason:'SYNTHETIC audit decision'}};},
+ 'POST /staff/centre-configurations/{id}/administrative-review/cases/{case_id}/revoke':async({app})=>{const f=await reviewAudit(app),c=await f.prepare();await f.submit(c.id);await f.decide(c.id);const view=(await f.call('GET','/cases/'+c.id)).json();return{method:'POST',url:f.root+'/cases/'+c.id+'/revoke',headers:f.D.headers,payload:{client_uuid:randomUUID(),expected_version:3,decision_id:view.decision.id,reason:'SYNTHETIC audit revoke'}};},
+ 'POST /staff/centre-configurations/{id}/administrative-review/commands/{uuid}/fence':async({app})=>{const f=await reviewAudit(app);return{method:'POST',url:f.root+'/commands/'+randomUUID()+'/fence',headers:f.A.headers,payload:{kind:'prepare'}};},
   'POST /staff/centre-configurations/{id}/evidence/{evidence_id}/originals/intents':async({app})=>{const f=await originalAuditFixture(app);return{method:'POST',url:f.root+'/intents',headers:f.sa,payload:f.body};},
   'POST /staff/centre-configurations/{id}/evidence/{evidence_id}/originals/intents/{uuid}/cancel':async({app})=>{const f=await originalAuditFixture(app);return{method:'POST',url:f.root+'/intents/'+f.uuid+'/cancel',headers:f.sa,payload:{}};},
   'POST /staff/centre-configurations/{id}/evidence/{evidence_id}/originals/intents/{uuid}/transfer':async({app})=>{const f=await originalAuditFixture(app);assert.equal((await f.reserve()).statusCode,200);const mp=multipart({},{data:f.bytes,filename:'Synthetic original.png',contentType:'image/png'});return{method:'POST',url:f.root+'/intents/'+f.uuid+'/transfer',headers:{...f.sa,...mp.headers},payload:mp.payload};},

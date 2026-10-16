@@ -14,6 +14,7 @@ const refFormat = (def: string) =>
  * auth provider, object storage, push channel or payment provider. Unknown adapter names fail fast.
  */
 export const ConfigSchema = z.object({
+  CENTRE_REVIEW_SYNTHETIC: z.enum(['true','false']).default('false').transform(v=>v==='true'),
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   HOST: z.string().min(1).default('127.0.0.1'),
   PORT: z.coerce.number().int().min(0).max(65535).default(3000),
