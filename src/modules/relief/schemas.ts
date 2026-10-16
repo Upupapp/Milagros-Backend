@@ -22,6 +22,9 @@ export const Key=z.object({client_uuid:z.uuid(),expected_version:z.number().int(
 export const LotInput=z.object({warehouse_id:z.uuid(),item_id:z.uuid(),lot_code:Text,expiry_kind:z.enum(['known','unknown','not_applicable']),expires_on:z.iso.date().nullable()}).strict();
 export const RequestCreate=z.object({client_uuid:z.uuid(),fields:RequestFields,private_note:z.string().trim().max(4000).default('')}).strict();
 export const RequestEdit=Key.extend({fields:RequestFields,private_note:z.string().trim().max(4000).default('')}).strict();
+// Citizen GET supplies all required editable fields. Legacy reference fields are optional assertions,
+// never a source of new authority or a reason to expose staff metadata to the citizen.
+export const OwnEdit=Key.extend({fields:RequestFields.pick({quantity:true,need:true,citizen_note:true}).extend({warehouse_id:z.uuid().optional(),item_id:z.uuid().optional(),cycle_id:z.uuid().optional(),target:Target.optional(),source:z.string().trim().min(1).max(2000).optional()}).strict()}).strict();
 export const Receipt=z.object({entity_id:z.uuid(),version:z.number().int().positive(),kind:z.enum(['warehouse','item','cycle','lot','request','draft']),command_uuid:z.uuid(),recorded_at:z.string()});
 export const Balance=z.object({lot_id:z.uuid(),lot_version:z.number().int(),warehouse_id:z.uuid(),item_id:z.uuid(),unit_code:z.string(),precision:z.number().int(),expiry_kind:z.string(),expires_on:z.string().nullable(),authority:z.enum(['unavailable','test_only']),availability:z.enum(['unavailable','expired','expiry_unknown','current']),on_hand:z.string().nullable(),reserved:z.string().nullable(),quarantined:z.string().nullable(),available:z.string().nullable(),low_stock:z.boolean().nullable(),server_time:z.string()});
 export const RequestHistory=z.object({...Row,request_id:z.uuid(),action:z.string(),actor_user_id:z.uuid(),recorded_at:z.string(),snapshot:Request});

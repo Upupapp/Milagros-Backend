@@ -1,4 +1,4 @@
-# BE-S07 independent draft contracts — API 1.8.0 / S07-1
+# BE-S07 independent draft contracts — API 1.8.1 / S07-1.1
 
 2026-10-16. **Reference metadata and durable family drafts only. Operational S07 readiness is pending approved policy and centre dependencies.** Accepted local screens: web f341da505d36af38ef704870aeb3cd3379f3a564, mobile 265fd4bf2a8571e48b5ddeda77ec4cd22dfcd2b5. Screen acceptance is distinct from backend or integrated QA acceptance.
 
@@ -17,6 +17,12 @@ No shared S07 runtime, shared data mutation, reset, real stock/contact seed, dep
 - Safe own `relief.json` privacy ZIP projection omits private notes/actors; erasure records the pending coordinated relief retention policy and makes no complete erasure claim.
 
 ## Explicitly unavailable operations
+
+### Citizen discovery and edit recovery clarification
+
+There is **no citizen catalogue/creation-context or public item/warehouse/cycle label projection** in this revision. New mobile server-draft creation must stay unavailable; never use staff credentials, raw-ID entry or copied exercise IDs to fill that gap. Existing `/citizen/household` own `family.familyId` is the reused identity source, re-resolved by the server, and does not establish eligibility or catalogue authority. Current own relief drafts have null unit_code/precision, not an approved item unit. Render unknown reference/unit information honestly; do not display an opaque cycle UUID as a verified public label.
+
+Citizen PATCH `/:id` now requires only `{client_uuid,expected_version,fields:{quantity,need,citizen_note}}`; all three editable fields can be reconstructed from safe own GET after reload. The server retains warehouse/item/cycle/target/source and private_note. Optional legacy full-body warehouse_id/item_id/cycle_id/target/source fields remain accepted only as matching immutable assertions; mismatches fail409 (another recipient404), unknown/private fields fail400. Existing full-body clients with unchanged references continue to work. Same UUID and exact body replays the original receipt; retrying that UUID with a differently shaped full/minimal body conflicts409. Keep useful edited input and compare current GET on stale409; do not silently overwrite. Existing drafts can therefore support safe edit adaptation without exposing staff metadata. This fixes f631de0's GET→PATCH reconstruction gap; it does not enable citizen creation discovery or operational submission.
 
 POST staff/citizen request `/:id/submit` returns503 `RELIEF_POLICY_UNAVAILABLE` after authorization/version checks. Lot `/receive` and `/adjust` also return503; their schema is an explicit blocked boundary, **not a completed physical-draft/confirmation protocol**. No successful stock receipt, adjustment, approval, reserve, issue, direct distribution, receipt, return, expiry release, entitlement or coverage protocol is delivered or claimed. Even a test policy override cannot turn these routes into successful execution: they have a final unavailable guard. No production environment variable enables an authority; dependency overrides are test-only.
 

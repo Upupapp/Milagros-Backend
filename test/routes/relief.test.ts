@@ -87,6 +87,22 @@ describe('BE-S07 independent reference and durable-draft contracts; no operation
     const list=await f.call('GET','/citizen/own-relief-drafts?limit=1',f.citizen);assert.equal(list.statusCode,200,list.body);assert.equal(list.json().items.length,1);
     const account=await app.deps.store.repo(C.residentAccounts).require(f.identity.owner_account_id);await app.deps.store.repo(C.residentAccounts).update(account.id,{blocked:true});assert.equal((await f.call('GET',path,f.citizen)).statusCode,403);
   });
+  it('safe own GET reconstructs minimal PATCH after reload without exposing or changing protected staff references',async()=>{
+    const d=await f.draft('Synthetic private note retained');const path='/citizen/own-relief-drafts/'+d.receipt.entity_id;
+    const read=await f.call('GET',path,f.citizen);assert.equal(read.statusCode,200,read.body);const dto=read.json();
+    for(const key of ['warehouse_id','item_id','target','source','private_note'])assert.equal(key in dto,false);
+    assert.equal(dto.unit_code,null);assert.equal(dto.precision,null);
+    const original=await app.deps.store.repo(C.reliefRequests).require(dto.id);
+    const body={client_uuid:randomUUID(),expected_version:dto.version,fields:{quantity:'0.250',need:dto.need,citizen_note:'Synthetic edited from own DTO'}};
+    const edit=await f.call('PATCH',path,f.citizen,body);assert.equal(edit.statusCode,200,edit.body);
+    assert.deepEqual((await f.call('PATCH',path,f.citizen,body)).json(),edit.json());
+    const current=await app.deps.store.repo(C.reliefRequests).require(dto.id);
+    for(const key of ['warehouse_id','item_id','cycle_id','target','source','private_note'] as const)assert.deepEqual(current[key],original[key]);
+    assert.equal(current.quantity,'0.250');assert.equal(current.version,2);assert.equal(current.phase,'draft');
+    for(const field of ['warehouse_id','item_id','cycle_id','source']){const r=await f.call('PATCH',path,f.citizen,{...body,client_uuid:randomUUID(),expected_version:2,fields:{...body.fields,[field]:field==='source'?'Synthetic attempted source replacement':randomUUID()}});assert.equal(r.statusCode,409,r.body);}
+    const unknown=await f.call('PATCH',path,f.citizen,{...body,client_uuid:randomUUID(),expected_version:2,fields:{...body.fields,private_note:'Attempted escalation'}});assert.equal(unknown.statusCode,400,unknown.body);
+    assert.equal((await app.deps.store.repo(C.reliefRequests).require(dto.id)).version,2);
+  });
   it('invalid provenance, unit precision, expiry and cross-office references do not persist',async()=>{
     const bad=await f.call('POST','/staff/relief-warehouses',f.sa,{client_uuid:randomUUID(),data:{...f.warehouseData,provenance:{...f.warehouseData.provenance,expires_at:'2020-01-01T00:00:00Z'}}});assert.equal(bad.statusCode,422,bad.body);
     assert.equal((await f.call('POST','/staff/relief-items',f.sa,{client_uuid:randomUUID(),data:{...f.itemData,precision:0}})).statusCode,400);

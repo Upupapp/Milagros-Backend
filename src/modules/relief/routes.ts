@@ -7,7 +7,7 @@ import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, markNoChange } from '../audit/no-change.ts';
 import { atoms } from './quantity.ts';
 import { access, office, warehouse, warehouseReference, provenance, createRequest, editRequest, scoped, projectStaff, createOwn, editOwn, owned, projectOwn, own, submit, unavailableMovement } from './service.ts';
-import { Warehouse, WarehouseData, Item, ItemData, Cycle, CycleData, Lot, LotInput, Request, RequestCreate, RequestEdit, RequestHistory, Receipt, Own, Key, DraftFields, Balance } from './schemas.ts';
+import { Warehouse, WarehouseData, Item, ItemData, Cycle, CycleData, Lot, LotInput, Request, RequestCreate, RequestEdit, OwnEdit, RequestHistory, Receipt, Own, Key, DraftFields, Balance } from './schemas.ts';
 
 const base = {tags:['sakuna'],security:[{bearerAuth:[]}]};
 const errors = errorResponses(400,401,403,404,409,422,429,503);
@@ -79,7 +79,7 @@ export const reliefRoutes: FastifyPluginAsyncZod = async app => {
   app.post('/staff/relief-requests/:id/submit',{schema:{...base,operationId:'submitReliefRequestUnavailable',summary:'Unavailable operational approval; preserves draft without submission or reservation',params,body:Key,response:{200:Receipt,...errors}}},req=>store.run(tx=>submit(req,tx,req.params.id,req.body)));
   app.post('/citizen/own-relief-drafts',{schema:{...base,operationId:'saveOwnReliefDraft',summary:'Own family durable server draft only; no remote relief submission or stock claim',body:RequestCreate.omit({private_note:true}),response:{200:Receipt,...errors}}},req=>store.run(tx=>createOwn(req,tx,req.body)));
   app.get('/citizen/own-relief-drafts/:id',{schema:{...base,operationId:'getOwnReliefDraft',summary:'Current canonical own-family allowlist; no private notes, warehouse balance or other recipients',params,response:{200:Own,...errors}}},req=>store.run(async tx=>projectOwn(req,(await owned(req,tx,req.params.id)).row)));
-  app.patch('/citizen/own-relief-drafts/:id',{schema:{...base,operationId:'editOwnReliefDraft',summary:'Own durable draft edit; expected version and UUID required; no submission side effect',params,body:RequestEdit.omit({private_note:true}),response:{200:Receipt,...errors}}},req=>store.run(tx=>editOwn(req,tx,req.params.id,req.body)));
+  app.patch('/citizen/own-relief-drafts/:id',{schema:{...base,operationId:'editOwnReliefDraft',summary:'Own draft quantity, need and citizen note; protected references retained server-side; version and UUID required',params,body:OwnEdit,response:{200:Receipt,...errors}}},req=>store.run(tx=>editOwn(req,tx,req.params.id,req.body)));
   app.get('/citizen/own-relief-drafts',{schema:{...base,operationId:'listOwnReliefDrafts',summary:'Own account drafts only; not operational relief history',querystring:paging,response:{200:z.object({items:z.array(Own),next_cursor:z.string().nullable()}),...errors}}},req=>store.run(async tx=>{
     const who=await own(req,tx);const page=await tx.repo(C.reliefRequests).list({...req.query,where:{owner_user_id:who.user.id,owner_account_id:who.account.id},in:{phase:['draft']}});
     const rows=page.items.filter(r=>r.target.kind==='family'&&r.target.family_id===who.identity.family_id);return {...page,items:rows.map(r=>projectOwn(req,r))};

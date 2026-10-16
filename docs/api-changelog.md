@@ -2,6 +2,10 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## 1.8.1 (16 Oct 2026): safe citizen draft edit recovery
+
+Citizen relief PATCH requires quantity/need/citizen_note plus UUID/version, all recoverable from safe own GET. Protected references/source/private note remain server-side; optional legacy references are immutable assertions. Fixes the f631de0 editor reconstruction gap without exposing staff fields or adding citizen catalogue/creation discovery. New mobile server-draft creation remains unavailable, as do all operational relief flows. See S07 integration guide.
+
 ## 1.8.0 (16 Oct 2026): BE-S07 independent relief drafts; operational policy held
 
 Adds proposed scoped warehouse/item/cycle/empty-lot metadata, explicit relief access, exact decimal quantity foundation, durable canonical-family staff/citizen drafts with versioned actor UUID receipts/current scope/history/privacy and safe ZIP/retention boundary. Availability is null, never fabricated zero. Formal submission/stock receive/adjust fail503 without side effects; no successful allocation/issue/receipt/return/entitlement authority is implemented or claimed. No S07 shared runtime/reset/deployment. See [S07 bounded contracts and operational dependencies](be-s07-integration.md). Existing v1 operations retained.

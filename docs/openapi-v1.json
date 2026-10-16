@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Milagros Backend API",
-    "version": "1.8.0",
+    "version": "1.8.1",
     "description": "Local-first API for the Milagros, Masbate citizen app and admin portal. Core sprints run on local adapters only (in-memory / JSON-file data, mock auth, local disk storage, mock notifications and payments). Synthetic data only.",
     "license": {
       "name": "Proprietary",
@@ -92489,7 +92489,7 @@
       },
       "patch": {
         "operationId": "editOwnReliefDraft",
-        "summary": "Own durable draft edit; expected version and UUID required; no submission side effect",
+        "summary": "Own draft quantity, need and citizen note; protected references retained server-side; version and UUID required",
         "tags": [
           "sakuna"
         ],
@@ -92513,6 +92513,19 @@
                   "fields": {
                     "type": "object",
                     "properties": {
+                      "quantity": {
+                        "type": "string",
+                        "pattern": "^-?(0|[1-9]\\d{0,17})(\\.\\d{1,6})?$"
+                      },
+                      "need": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2000
+                      },
+                      "citizen_note": {
+                        "type": "string",
+                        "maxLength": 2000
+                      },
                       "warehouse_id": {
                         "type": "string",
                         "format": "uuid",
@@ -92574,33 +92587,15 @@
                           }
                         ]
                       },
-                      "quantity": {
-                        "type": "string",
-                        "pattern": "^-?(0|[1-9]\\d{0,17})(\\.\\d{1,6})?$"
-                      },
-                      "need": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 2000
-                      },
                       "source": {
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 2000
-                      },
-                      "citizen_note": {
-                        "type": "string",
-                        "maxLength": 2000
                       }
                     },
                     "required": [
-                      "warehouse_id",
-                      "item_id",
-                      "cycle_id",
-                      "target",
                       "quantity",
                       "need",
-                      "source",
                       "citizen_note"
                     ],
                     "additionalProperties": false

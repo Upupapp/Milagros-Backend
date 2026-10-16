@@ -11,7 +11,7 @@ import { assertVersion, markNoChange } from '../audit/no-change.ts';
 import { hash } from '../damage/service.ts';
 import { canonicalFamily } from '../evacuees/identity.ts';
 import { atoms, positive } from './quantity.ts';
-import type { RequestCreate, RequestEdit, RequestRow, ReceiptType, WarehouseRow } from './schemas.ts';
+import type { RequestCreate, RequestEdit, OwnEdit, RequestRow, ReceiptType, WarehouseRow } from './schemas.ts';
 
 export const item = 'Relief & logistics';
 const time = (req: FastifyRequest) => req.server.deps.clock.now().toISOString();
@@ -136,13 +136,14 @@ export async function createOwn(req: FastifyRequest, tx: RepositoryFactory, body
   const row = await tx.repo(C.reliefRequests).insert(initial(body.fields,who.identity));
   await record(req,tx,who.user.id,row,'citizen_draft_create',false); return remember(req,tx,who.user.id,body.client_uuid,cmd.digest,row,'request');
 }
-export async function editOwn(req: FastifyRequest, tx: RepositoryFactory, id: string, body: Omit<z.infer<typeof RequestEdit>,'private_note'>) {
+export async function editOwn(req: FastifyRequest, tx: RepositoryFactory, id: string, body: z.infer<typeof OwnEdit>) {
   const who=await owned(req,tx,id);const row=who.row;
-  if(body.fields.target.kind!=='family'||body.fields.target.family_id!==who.identity.family_id)throw new AppError(404,'NOT_FOUND','Only own family recipient');
-  if(row.warehouse_id!==body.fields.warehouse_id||row.item_id!==body.fields.item_id||row.cycle_id!==body.fields.cycle_id)throw new AppError(409,'RELIEF_REFERENCE_IMMUTABLE','Create another draft for different catalogue references');
+  if(body.fields.target&&(body.fields.target.kind!=='family'||body.fields.target.family_id!==who.identity.family_id))throw new AppError(404,'NOT_FOUND','Only own family recipient');
+  if(body.fields.warehouse_id!==undefined&&row.warehouse_id!==body.fields.warehouse_id||body.fields.item_id!==undefined&&row.item_id!==body.fields.item_id||body.fields.cycle_id!==undefined&&row.cycle_id!==body.fields.cycle_id||body.fields.source!==undefined&&row.source!==body.fields.source)throw new AppError(409,'RELIEF_REFERENCE_IMMUTABLE','Citizen edits retain original reference and source fields');
   const cmd=await replay(req,tx,who.user.id,body.client_uuid,body);if(cmd.prior){markNoChange(req);return cmd.prior.result;}
   assertVersion('relief_request',row,body.expected_version);if(row.phase!=='draft')throw new AppError(409,'RELIEF_NOT_DRAFT','Only draft requests can be edited');
-  const updated=await tx.repo(C.reliefRequests).update(id,{...initial(body.fields,who.identity),private_note:row.private_note},row.version);
+  const fields={warehouse_id:row.warehouse_id,item_id:row.item_id,cycle_id:row.cycle_id,target:row.target,source:row.source,quantity:body.fields.quantity,need:body.fields.need,citizen_note:body.fields.citizen_note};
+  const updated=await tx.repo(C.reliefRequests).update(id,{...initial(fields,who.identity),private_note:row.private_note},row.version);
   await record(req,tx,who.user.id,updated,'citizen_draft_edit',false);return remember(req,tx,who.user.id,body.client_uuid,cmd.digest,updated,'request');
 }
 export async function safeReliefExport(tx: RepositoryFactory,userId:string) {
