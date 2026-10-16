@@ -1,4 +1,5 @@
 import {planningRoutes} from './modules/evacuation-planning/routes.ts';
+import {syntheticCheckoutRoutes} from './modules/synthetic-checkouts/routes.ts';
 import {syntheticArrivalRoutes} from './modules/synthetic-arrivals/routes.ts';
 import {centreReviewRoutes} from './modules/centre-review/routes.ts';
 import { randomUUID } from 'node:crypto';
@@ -181,6 +182,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
       await api.register(centreReviewRoutes);
       await api.register(planningRoutes);
       await api.register(syntheticArrivalRoutes);
+      await api.register(syntheticCheckoutRoutes);
       await api.register(alertWebhookRoutes);
       await api.register(duplicateRoutes);
       await api.register(masterFileRoutes);

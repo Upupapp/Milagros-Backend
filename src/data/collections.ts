@@ -1,5 +1,6 @@
 import type {SourceData as PlanningSourceData} from '../modules/evacuation-planning/schemas.ts';
 import type {TrustData,CaseData,DecisionData,LineageData,ProvenanceData,CommandData,EventData as ReviewEventData} from '../modules/centre-review/schemas.ts';
+import type * as CheckoutSchemas from '../modules/synthetic-checkouts/schemas.ts';
 import { defineCollection, type Row } from '../ports/repository.ts';
 import type {SourceData as ArrivalSourceData,CounterData as ArrivalCounterData,DraftData as ArrivalDraftData,CommandData as ArrivalCommandData,CohortData as ArrivalCohortData,EventData as ArrivalEventData} from '../modules/synthetic-arrivals/schemas.ts';
 import type {z} from 'zod';
@@ -1216,6 +1217,13 @@ interface ReviewCommandRow extends Row,z.infer<typeof CommandData> {}
 interface ReviewEventRow extends Row,z.infer<typeof ReviewEventData> {}
 interface PlanningSourceRow extends Row,z.infer<typeof PlanningSourceData> {}
 export const C = {
+ checkoutCohorts:defineCollection<Row&z.infer<typeof CheckoutSchemas.CohortData>>('synthetic_checkout_cohorts',[['key']]),
+ checkoutPolicies:defineCollection<Row&z.infer<typeof CheckoutSchemas.PolicyData>>('synthetic_checkout_policies',[['source_id']],{indexes:[['office_id']]}),
+ checkoutPolicyHistory:defineCollection<Row&{policy_id:string;snapshot:z.infer<typeof CheckoutSchemas.Policy>}>('synthetic_checkout_policy_history',[],{indexes:[['policy_id']]}),
+ checkoutDrafts:defineCollection<Row&z.infer<typeof CheckoutSchemas.DraftData>>('synthetic_checkout_drafts',[],{indexes:[['aggregate_id'],['actor_user_id']]}),
+ checkoutCommands:defineCollection<Row&z.infer<typeof CheckoutSchemas.CommandData>>('synthetic_checkout_commands',[['actor_user_id','client_uuid']],{indexes:[['aggregate_id']]}),
+ checkoutEvents:defineCollection<Row&z.infer<typeof CheckoutSchemas.EventData>>('synthetic_checkout_events',[['actor_user_id','command_uuid']],{indexes:[['source_id'],['aggregate_id']]}),
+ checkoutJournal:defineCollection<Row&z.infer<typeof CheckoutSchemas.JournalData>>('synthetic_checkout_journal',[['actor_user_id','command_uuid']],{indexes:[['source_id'],['aggregate_id']]}),
  arrivalCohorts:defineCollection<Row&z.infer<typeof ArrivalCohortData>>('synthetic_arrival_cohorts',[['key']]),
  arrivalSources:defineCollection<Row&z.infer<typeof ArrivalSourceData>>('synthetic_arrival_sources',[['centre_id']],{indexes:[['office_id']]}),
  arrivalCounters:defineCollection<Row&z.infer<typeof ArrivalCounterData>>('synthetic_arrival_counters',[['source_id']]),

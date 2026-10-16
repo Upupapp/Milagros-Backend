@@ -7,6 +7,8 @@ import { tabByKey } from './portal/nav.ts';
 /** Add accepted section capabilities without rewriting the historical model or granting them to anyone. */
 export function registerSectionPermissions(): void {
   const arrivalTab=tabByKey('sakuna')!;
+  if(!arrivalTab.subs.some(s=>s.slug==='synthetic-checkout'))arrivalTab.subs.push({label:'Synthetic checkout',slug:'synthetic-checkout'});
+  for(const a of ['View checkout private','Prepare checkout','Observe checkout','Execute checkout','Recover checkout outcomes','Close checkout commands'])if(!arrivalTab.actions.includes(a))arrivalTab.actions.push(a);
   if(!arrivalTab.subs.some(s=>s.slug==='synthetic-arrival'))arrivalTab.subs.push({label:'Synthetic arrival',slug:'synthetic-arrival'});
   for(const a of ['View arrival private','Prepare arrival','Confirm arrival','Execute arrival','Recover arrival outcomes','Close arrival commands'])if(!arrivalTab.actions.includes(a))arrivalTab.actions.push(a);
   const residents = tabByKey('residents')!;
