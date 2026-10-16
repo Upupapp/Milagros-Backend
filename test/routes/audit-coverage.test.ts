@@ -17,6 +17,7 @@ import {LocalSandboxAlertTransport} from '../../src/adapters/alerts/local-sandbo
 import { evacuationFixture, SyntheticEvacuationAuthority } from '../evacuation-fixtures.ts';
 import { caller } from '../request-helpers.ts';
 import { reliefFixture } from '../relief-fixtures.ts';
+import { coordinationFixture } from '../coordination-fixtures.ts';
 let evacSubjectNumber = 0;
 async function evacSubject(app: FastifyInstance) {
   const n = ++evacSubjectNumber;
@@ -133,6 +134,15 @@ const freshMember = async (c: Ctx) => {
 };
 
 const CASES: Record<string, Case> = {
+  'POST /staff/coordination-contacts':async({app})=>{const f=await coordinationFixture(app);return{method:'POST',url:'/staff/coordination-contacts',payload:{client_uuid:randomUUID(),data:{...f.data,phone:f.data.phone+'1'}}};},
+  'POST /staff/coordination-contacts/{id}/adopt':async({app,sa})=>{const f=await coordinationFixture(app);const old=await caller(app)('POST','/staff/hotlines',sa,{name:'Synthetic audit legacy',office:'Synthetic',number:f.data.phone+'2',source:'Synthetic only',shown:false});assert.equal(old.statusCode,201,old.body);return{method:'POST',url:'/staff/coordination-contacts/'+old.json().id+'/adopt',payload:{client_uuid:randomUUID(),expected_version:old.json().version,data:{...f.data,phone:f.data.phone+'2'}}};},
+  'PATCH /staff/coordination-contacts/{id}':async({app})=>{const f=await coordinationFixture(app);return{method:'PATCH',url:f.path,payload:{client_uuid:randomUUID(),expected_version:1,data:{...f.data,name:'Synthetic audit edit'}}};},
+  'POST /staff/coordination-contacts/{id}/verify':async({app})=>{const f=await coordinationFixture(app);return{method:'POST',url:f.path+'/verify',payload:await f.verifyBody()};},
+  'POST /staff/coordination-contacts/{id}/publish':async({app})=>{const f=await coordinationFixture(app);await f.verify();return{method:'POST',url:f.path+'/publish',payload:{client_uuid:randomUUID(),expected_version:(await f.raw()).version}};},
+  'POST /staff/coordination-contacts/{id}/withdraw':async({app})=>{const f=await coordinationFixture(app);await f.publish();return{method:'POST',url:f.path+'/withdraw',payload:{client_uuid:randomUUID(),expected_version:(await f.raw()).version,reason:'Synthetic withdrawal'}};},
+  'POST /staff/coordination-contacts/{id}/revoke':async({app})=>{const f=await coordinationFixture(app);await f.verify();return{method:'POST',url:f.path+'/revoke',payload:{client_uuid:randomUUID(),expected_version:(await f.raw()).version,reason:'Synthetic revocation'}};},
+  'POST /staff/coordination-contacts/{id}/availability':async({app})=>{const f=await coordinationFixture(app);return{method:'POST',url:f.path+'/availability',payload:{client_uuid:randomUUID(),expected_version:1,availability:{value:'reported_unavailable',source_evidence:'Synthetic shift report',checked_at:f.at,expires_at:f.until}}};},
+  'PUT /staff/coordination-access/{id}':async({app})=>{const f=await coordinationFixture(app);const old=await app.deps.store.repo(C.directoryAccess).findOne({person_id:'viewer'});return{method:'PUT',url:'/staff/coordination-access/viewer',payload:{expected_version:old?.version??0,lgu:false,office_ids:[f.office.id],barangay_ids:[f.bars[0]!.id],centre_ids:[],event_ids:[]}};},
   'PUT /staff/relief-access/{id}':async({app})=>{const f=await reliefAudit(app);const p=(await app.deps.store.repo(C.staffProfiles).findOne({person_id:'viewer'}))!;return {method:'PUT',url:'/staff/relief-access/'+p.id,payload:{expected_version:0,office_ids:[f.office.id],warehouse_ids:[f.w.id]}};},
   'POST /staff/relief-warehouses':async({app})=>{const f=await reliefAudit(app);return {method:'POST',url:'/staff/relief-warehouses',payload:{client_uuid:randomUUID(),data:f.warehouseData}};},
   'POST /staff/relief-items':async({app})=>{const f=await reliefAudit(app);return {method:'POST',url:'/staff/relief-items',payload:{client_uuid:randomUUID(),data:f.itemData}};},
@@ -515,7 +525,7 @@ describe('no-change staff edits (v1.1.2)', () => {
       const first = await send(req.method, req.url, req.payload ?? {});
       assert.ok(first.res.statusCode < 300, `${key} first → ${first.res.statusCode} ${first.res.body}`);
       assert.equal(first.audits, 1);
-      const replayPayload = req.url.startsWith('/staff/families/') ? { ...(req.payload as object), expected_version: first.res.json().state.version } : req.url.startsWith('/staff/barangays/') ? { ...(req.payload as object), expected_version: first.res.json().assessment.version } : req.url.startsWith('/staff/damage-office-access/')||req.url.startsWith('/staff/report-office-access/')||req.url.startsWith('/staff/command-office-access/')||req.url.startsWith('/staff/alert-office-access/')||req.url.startsWith('/staff/evacuation-office-access/')||req.url.startsWith('/staff/relief-access/') ? {...(req.payload as object),expected_version:first.res.json().version} : req.payload ?? {};
+      const replayPayload = req.url.startsWith('/staff/families/') ? { ...(req.payload as object), expected_version: first.res.json().state.version } : req.url.startsWith('/staff/barangays/') ? { ...(req.payload as object), expected_version: first.res.json().assessment.version } : req.url.startsWith('/staff/damage-office-access/')||req.url.startsWith('/staff/report-office-access/')||req.url.startsWith('/staff/command-office-access/')||req.url.startsWith('/staff/alert-office-access/')||req.url.startsWith('/staff/evacuation-office-access/')||req.url.startsWith('/staff/relief-access/')||req.url.startsWith('/staff/coordination-access/') ? {...(req.payload as object),expected_version:first.res.json().version} : req.payload ?? {};
       const replay = await send(req.method, req.url, replayPayload);
       assert.equal(replay.res.statusCode, 200, `${key} replay → ${replay.res.statusCode} ${replay.res.body}`);
       assert.equal(replay.audits, 0, `${key}: a no-change edit leaves no audit row`);

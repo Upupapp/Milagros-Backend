@@ -1,4 +1,8 @@
 import { defineCollection, type Row } from '../ports/repository.ts';
+import type {ContactState,ReceiptType as DirectoryReceipt,AccessType as DirectoryAccess} from '../modules/coordination/schemas.ts';
+interface DirectoryCommandRow extends Row {actor_user_id:string;client_uuid:string;digest:string;contact_id:string;result:DirectoryReceipt}
+interface DirectoryHistoryRow extends Row {contact_id:string;action:string;actor_user_id:string;recorded_at:string;reason:string|null;snapshot:HotlineRow}
+interface DirectoryAccessRow extends Row,DirectoryAccess {person_id:string}
 import type {WarehouseRow as ReliefWarehouse,ItemRow as ReliefItem,CycleRow as ReliefCycle,LotRow as ReliefLot,RequestRow as ReliefRequest,ReceiptType as ReliefReceipt} from '../modules/relief/schemas.ts';
 interface ReliefCommandRow extends Row {actor_user_id:string;client_uuid:string;digest:string;resource_kind:ReliefReceipt['kind'];resource_id:string;result:ReliefReceipt}
 interface ReliefAccessRow extends Row {person_id:string;office_ids:string[];warehouse_ids:string[]}
@@ -719,6 +723,8 @@ export interface IncidentRow extends Row {
   history: { status: IncidentStatus; by: string; at: string; remarks: string | null }[];
 }
 export interface HotlineRow extends Row {
+  managed_directory?:boolean;
+  coordination?:ContactState;
   name: string;
   office: string;
   /** Null until the LGU publishes the number (then `shown` may be turned on). */
@@ -761,7 +767,10 @@ export interface AdvisoryRow extends Row {
 
 const SakunaCollections = {
   incidents: defineCollection<IncidentRow>('incidents', [['ref'], ['user_id', 'client_uuid']], { indexes: [['status'], ['user_id'], ['barangay'], ['command_managed']] }),
-  hotlines: defineCollection<HotlineRow>('hotlines'),
+  hotlines: defineCollection<HotlineRow>('hotlines',[],{indexes:[['managed_directory'],['shown'],['managed_directory','number']]}),
+  directoryCommands:defineCollection<DirectoryCommandRow>('directory_commands',[['actor_user_id','client_uuid']],{indexes:[['contact_id']]}),
+  directoryHistory:defineCollection<DirectoryHistoryRow>('directory_history',[],{indexes:[['contact_id']]}),
+  directoryAccess:defineCollection<DirectoryAccessRow>('directory_access',[['person_id']]),
   evacuationCentres: defineCollection<EvacuationCentreRow>('evacuation_centres', [['name']]),
   advisories: defineCollection<AdvisoryRow>('advisories'),
 } as const;

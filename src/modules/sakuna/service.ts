@@ -12,6 +12,7 @@ import { optionalPageAfterId } from '../../lib/pagination.ts';
 import { attachFile } from '../files/service.ts';
 import { fullName } from '../identity/service.ts';
 import { resolveBarangayRef } from '../reference/barangay-ref.ts';
+import {assertLegacyChannel,assertLegacyRow,legacyPublicRows} from '../coordination/service.ts';
 
 const TAB = 'sakuna';
 const SUB = { incidents: 'Incident reports', hotlines: 'Hotlines', centres: 'Evacuation centres', advisories: 'Advisories & alerts' } as const;
@@ -150,7 +151,7 @@ const hotlineDto = (h: HotlineRow) => ({ id: h.id, name: h.name, office: h.offic
 const publicHotline = (h: HotlineRow) => ({ id: h.id, name: h.name, office: h.office, number: h.number!, kind: h.kind, source: h.source });
 
 export async function publicHotlines(store: DataStore) {
-  const rows = (await store.repo(C.hotlines).all()).filter((h) => h.shown && h.number).sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name));
+  const rows = (await legacyPublicRows(store)).sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name));
   return { items: rows.map(publicHotline), notice: 'Life in danger? Call 911. Municipal numbers are as published by the LGU.' };
 }
 
@@ -171,7 +172,9 @@ type Page = { limit?: number | undefined; cursor?: string | undefined };
 
 export async function staffHotlines(req: FastifyRequest, q: Page = {}) {
   await staffFor(req, SUB.hotlines, 'View');
-  const rows = (await req.server.deps.store.repo(C.hotlines).all()).sort((a, b) => a.sort - b.sort);
+  const rows = await req.server.deps.store.repo(C.hotlines).find({in:{managed_directory:[undefined,false]},limit:501});
+  if(rows.length>500)throw new AppError(503,'DIRECTORY_LOCAL_LIMIT','Narrow the legacy directory');
+  rows.sort((a,b)=>a.sort-b.sort);
   const page = optionalPageAfterId(rows, q.cursor, q.limit);
   return { items: page.items.map(hotlineDto), next_cursor: page.next_cursor };
 }
@@ -181,6 +184,7 @@ export async function staffHotline(req: FastifyRequest, id: string) {
   await staffFor(req, SUB.hotlines, 'View');
   const h = await req.server.deps.store.repo(C.hotlines).get(id);
   if (!h) throw new AppError(404, 'NOT_FOUND', `No hotline "${id}"`);
+  assertLegacyRow(h);
   return hotlineDto(h);
 }
 
@@ -189,6 +193,7 @@ export async function createHotline(req: FastifyRequest, input: Required<Pick<Ho
   return req.server.deps.store.run(async (tx) => {
     const row: NewRow<HotlineRow> = { name: input.name.trim(), office: input.office.trim(), number: input.number ?? null, kind: input.kind ?? 'municipal', source: input.source.trim(), shown: input.shown ?? false, sort: input.sort ?? 100 };
     checkHotline(row);
+    await assertLegacyChannel(tx,row.number);
     const saved = await tx.repo(C.hotlines).insert(row);
     await appendAudit(tx, req, { action: 'hotline.create', entity: 'hotline', entity_id: saved.id, before: null, after: hotlineDto(saved) });
     return hotlineDto(saved);
@@ -200,10 +205,12 @@ export async function updateHotline(req: FastifyRequest, id: string, input: Hotl
   return req.server.deps.store.run(async (tx) => {
     const h = await tx.repo(C.hotlines).get(id);
     if (!h) throw new AppError(404, 'NOT_FOUND', `No hotline "${id}"`);
+    assertLegacyRow(h);
     const { expected_version, ...fields } = input;
     assertVersion('hotline', h, expected_version);
     const patch = definedOnly(fields) as Partial<HotlineRow>;
     checkHotline({ ...h, ...patch });
+    await assertLegacyChannel(tx,patch.number??h.number);
     const { saved } = await saveChange(tx, req, tx.repo(C.hotlines), h, patch, {
       audit: (saved) => ({ action: 'hotline.update', entity: 'hotline', entity_id: h.id, before: hotlineDto(h), after: hotlineDto(saved) }),
     });
@@ -216,6 +223,7 @@ export async function deleteHotline(req: FastifyRequest, id: string, expectedVer
   return req.server.deps.store.run(async (tx) => {
     const h = await tx.repo(C.hotlines).get(id);
     if (!h) throw new AppError(404, 'NOT_FOUND', `No hotline "${id}"`);
+    assertLegacyRow(h);
     assertVersion('hotline', h, expectedVersion);
     if (h.kind === 'emergency' && h.number === '911') throw new AppError(409, 'PROTECTED', 'The national 911 line cannot be removed');
     await tx.repo(C.hotlines).delete(h.id);

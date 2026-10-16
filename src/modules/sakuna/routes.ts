@@ -75,7 +75,7 @@ export const sakunaRoutes: FastifyPluginAsyncZod = async (app) => {
 
   // ---- public reads
   app.get('/hotlines', {
-    schema: { tags, operationId: 'listHotlines', summary: 'Hotlines (LGU-sourced; only those with a published number)', response: { 200: z.object({ items: z.array(PublicHotline), notice: z.string() }) } },
+    schema: { tags, operationId: 'listHotlines', summary: 'Legacy hotlines; not the verified coordination directory or its fallback', response: { 200: z.object({ items: z.array(PublicHotline), notice: z.string() }), ...errorResponses(503) } },
   }, async (req) => publicHotlines(req.server.deps.store));
 
   app.get('/evacuation-centres', {
@@ -115,13 +115,13 @@ export const sakunaRoutes: FastifyPluginAsyncZod = async (app) => {
 
   // ---- staff hotlines
   app.get('/staff/hotlines', {
-    schema: { tags, operationId: 'staffListHotlines', summary: 'All hotlines, hidden ones included', security: bearer, querystring: z.object(PageQuery), response: { 200: z.object({ items: z.array(Hotline), next_cursor: NextCursor }), ...errorResponses(400, 401, 403) } },
+    schema: { tags, operationId: 'staffListHotlines', summary: 'Legacy hotlines only; managed coordination contacts require scoped lifecycle', security: bearer, querystring: z.object(PageQuery), response: { 200: z.object({ items: z.array(Hotline), next_cursor: NextCursor }), ...errorResponses(400, 401, 403, 503) } },
   }, async (req) => staffHotlines(req, req.query));
   app.get('/staff/hotlines/:id', {
-    schema: { tags, operationId: 'staffGetHotline', summary: 'One hotline (v1.1.3)', security: bearer, params: Params, response: { 200: Hotline, ...errorResponses(401, 403, 404) } },
+    schema: { tags, operationId: 'staffGetHotline', summary: 'One legacy hotline; managed IDs require scoped coordination lifecycle', security: bearer, params: Params, response: { 200: Hotline, ...errorResponses(401, 403, 404, 409) } },
   }, async (req) => staffHotline(req, req.params.id));
   app.post('/staff/hotlines', {
-    schema: { tags, operationId: 'createHotline', summary: 'Add a hotline (Publish; `source` required)', security: bearer, body: HotlineBody, response: { 201: Hotline, ...errorResponses(400, 401, 403) } },
+    schema: { tags, operationId: 'createHotline', summary: 'Add a legacy hotline; managed channels cannot be cloned to bypass lifecycle', security: bearer, body: HotlineBody, response: { 201: Hotline, ...errorResponses(400, 401, 403, 409) } },
   }, async (req, reply) => reply.code(201).send(await createHotline(req, req.body)));
   app.patch('/staff/hotlines/:id', {
     schema: { tags, operationId: 'updateHotline', summary: 'Edit a hotline (Publish)', security: bearer, params: Params, body: HotlineBody.partial().extend({ expected_version: ExpectedVersion }), response: { 200: Hotline, ...errorResponses(400, 401, 403, 404, 409) } },
