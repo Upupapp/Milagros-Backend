@@ -1,4 +1,7 @@
 import { defineCollection, type Row } from '../ports/repository.ts';
+import type {CentreState,ReceiptData as CentreReceipt} from '../modules/centres/schemas.ts';
+interface CentreCommandRow extends Row {actor_user_id:string;client_uuid:string;digest:string;centre_id:string;result:CentreReceipt}
+interface CentreHistoryRow extends Row {centre_id:string;action:string;actor_user_id:string;snapshot:EvacuationCentreRow}
 import type {ContactState,ReceiptType as DirectoryReceipt,AccessType as DirectoryAccess} from '../modules/coordination/schemas.ts';
 interface DirectoryCommandRow extends Row {actor_user_id:string;client_uuid:string;digest:string;contact_id:string;result:DirectoryReceipt}
 interface DirectoryHistoryRow extends Row {contact_id:string;action:string;actor_user_id:string;recorded_at:string;reason:string|null;snapshot:HotlineRow}
@@ -736,6 +739,8 @@ export interface HotlineRow extends Row {
   sort: number;
 }
 export interface EvacuationCentreRow extends Row {
+  managed_profile?:boolean;
+  profile_state?:CentreState;
   name: string;
   barangay: string;
   total_capacity: number;
@@ -771,7 +776,9 @@ const SakunaCollections = {
   directoryCommands:defineCollection<DirectoryCommandRow>('directory_commands',[['actor_user_id','client_uuid']],{indexes:[['contact_id']]}),
   directoryHistory:defineCollection<DirectoryHistoryRow>('directory_history',[],{indexes:[['contact_id']]}),
   directoryAccess:defineCollection<DirectoryAccessRow>('directory_access',[['person_id']]),
-  evacuationCentres: defineCollection<EvacuationCentreRow>('evacuation_centres', [['name']]),
+  evacuationCentres: defineCollection<EvacuationCentreRow>('evacuation_centres', [['name']], {indexes:[['barangay'],['managed_profile'],['managed_profile','barangay']]}),
+  centreCommands:defineCollection<CentreCommandRow>('centre_commands',[['actor_user_id','client_uuid']],{indexes:[['centre_id']]}),
+  centreHistory:defineCollection<CentreHistoryRow>('centre_history',[],{indexes:[['centre_id']]}),
   advisories: defineCollection<AdvisoryRow>('advisories'),
 } as const;
 

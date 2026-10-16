@@ -135,7 +135,7 @@ export const sakunaRoutes: FastifyPluginAsyncZod = async (app) => {
     schema: { tags, operationId: 'staffListEvacuationCentres', summary: 'Evacuation centres in my barangays', security: bearer, querystring: z.object(PageQuery), response: { 200: z.object({ items: z.array(Centre), next_cursor: NextCursor }), ...errorResponses(400, 401, 403) } },
   }, async (req) => staffCentres(req, req.query));
   app.get('/staff/evacuation-centres/:id', {
-    schema: { tags, operationId: 'staffGetEvacuationCentre', summary: 'One evacuation centre in my barangays (v1.1.3)', security: bearer, params: Params, response: { 200: Centre, ...errorResponses(401, 403, 404) } },
+    schema: { tags, operationId: 'staffGetEvacuationCentre', summary: 'One legacy evacuation centre; managed profiles require protected protocol', security: bearer, params: Params, response: { 200: Centre, ...errorResponses(401, 403, 404, 409) } },
   }, async (req) => staffCentre(req, req.params.id));
   app.post('/staff/evacuation-centres', {
     schema: { tags, operationId: 'createEvacuationCentre', summary: 'Add an evacuation centre (Publish)', security: bearer, body: CentreBody, response: { 201: Centre, ...errorResponses(400, 401, 403, 409) } },

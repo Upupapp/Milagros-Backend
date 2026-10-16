@@ -2,6 +2,10 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## 1.10.0 (16 Oct 2026): BE-S05-A1 durable reported centre profiles
+
+Adds canonical managed manual profiles, scoped private/history access, actor UUID/version receipts, explicit time-bounded safe public sharing and edit/revert invalidation. Legacy routes cannot expose/edit/delete or clone managed profiles. Nullable reported capacity is separate from unavailable operational authority; no automatic sample promotion, physical admission, CSV completion or deployment. See [S05-A1 contract](be-s05-integration.md).
+
 ## 1.9.0 (16 Oct 2026): BE-S10 managed coordination directory
 
 Extends canonical hotlines with explicit sourced verification/publication/withdrawal/revocation/availability and material applicability; guest/citizen allowlist excludes private verifier identity/evidence and expires with server-relative freshness. Adds scoped history/metadata-only protected-read audit, minimal actor UUID receipts and explicit contact office/barangay/event assignments without action grants. Canonical roles/grants/session/audit are reused, centre authority stays unavailable. Legacy shown/number and managed-ID routes cannot bypass the lifecycle. No automatic verified backfill, fake real contacts or shared deployment. See [S10 contract](be-s10-integration.md).

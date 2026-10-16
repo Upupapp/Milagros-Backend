@@ -11,6 +11,8 @@ export function registerSectionPermissions(): void {
     residents.subs.push({ label: 'Household vulnerability', slug: 'household-vulnerability' });
   }
   const sakuna = tabByKey('sakuna')!;
+  if(!sakuna.subs.some(s=>s.slug==='centre-profiles'))sakuna.subs.push({label:'Centre profiles',slug:'centre-profiles'});
+  for(const action of ['Edit centre profiles','Share centre profiles','View centre private','View centre history','Import centre profiles'])if(!sakuna.actions.includes(action))sakuna.actions.push(action);
   if(!sakuna.subs.some(s=>s.slug==='coordination-directory'))sakuna.subs.push({label:'Coordination directory',slug:'coordination-directory'});
   for(const action of ['Edit coordination contacts','Verify coordination contacts','Publish coordination contacts','Revoke coordination contacts','Report contact availability','View coordination private','View coordination audit'])if(!sakuna.actions.includes(action))sakuna.actions.push(action);
   if(!sakuna.subs.some(s=>s.slug==='relief-and-logistics'))sakuna.subs.push({label:'Relief & logistics',slug:'relief-and-logistics'});

@@ -18,6 +18,7 @@ import { evacuationFixture, SyntheticEvacuationAuthority } from '../evacuation-f
 import { caller } from '../request-helpers.ts';
 import { reliefFixture } from '../relief-fixtures.ts';
 import { coordinationFixture } from '../coordination-fixtures.ts';
+import {centreFixture} from '../centre-fixtures.ts';
 let evacSubjectNumber = 0;
 async function evacSubject(app: FastifyInstance) {
   const n = ++evacSubjectNumber;
@@ -134,6 +135,11 @@ const freshMember = async (c: Ctx) => {
 };
 
 const CASES: Record<string, Case> = {
+  'POST /staff/centre-profiles':async({app})=>{const f=await centreFixture(app);return{method:'POST',url:f.base,payload:{client_uuid:randomUUID(),profile:{...f.profile,name:'Synthetic audit '+randomUUID()}}};},
+  'POST /staff/centre-profiles/{id}/adopt':async({app,sa})=>{const f=await centreFixture(app);const b=f.bars[0]!;const old=await caller(app)('POST','/staff/evacuation-centres',sa,{name:'Synthetic legacy '+randomUUID(),barangay:b.name,total_capacity:5});assert.equal(old.statusCode,201,old.body);return{method:'POST',url:f.base+'/'+old.json().id+'/adopt',payload:{client_uuid:randomUUID(),expected_version:old.json().version,profile:{...f.profile,name:old.json().name}}};},
+  'PATCH /staff/centre-profiles/{id}':async({app})=>{const f=await centreFixture(app);return{method:'PATCH',url:f.path,payload:{client_uuid:randomUUID(),expected_version:1,profile:{...f.profile,address:'Synthetic changed audit address'}}};},
+  'POST /staff/centre-profiles/{id}/share':async({app})=>{const f=await centreFixture(app);return{method:'POST',url:f.path+'/share',payload:await f.shareBody()};},
+  'POST /staff/centre-profiles/{id}/withdraw':async({app})=>{const f=await centreFixture(app);await f.publish();return{method:'POST',url:f.path+'/withdraw',payload:{client_uuid:randomUUID(),expected_version:2}};},
   'POST /staff/coordination-contacts':async({app})=>{const f=await coordinationFixture(app);return{method:'POST',url:'/staff/coordination-contacts',payload:{client_uuid:randomUUID(),data:{...f.data,phone:f.data.phone+'1'}}};},
   'POST /staff/coordination-contacts/{id}/adopt':async({app,sa})=>{const f=await coordinationFixture(app);const old=await caller(app)('POST','/staff/hotlines',sa,{name:'Synthetic audit legacy',office:'Synthetic',number:f.data.phone+'2',source:'Synthetic only',shown:false});assert.equal(old.statusCode,201,old.body);return{method:'POST',url:'/staff/coordination-contacts/'+old.json().id+'/adopt',payload:{client_uuid:randomUUID(),expected_version:old.json().version,data:{...f.data,phone:f.data.phone+'2'}}};},
   'PATCH /staff/coordination-contacts/{id}':async({app})=>{const f=await coordinationFixture(app);return{method:'PATCH',url:f.path,payload:{client_uuid:randomUUID(),expected_version:1,data:{...f.data,name:'Synthetic audit edit'}}};},
