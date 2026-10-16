@@ -1,6 +1,6 @@
 # BE-S05 / S05-A — A1 contract
 
-API1.10.0, S05-A1. Isolated source `codex/be-s05-intake` from cac05dea3faccc045793c965660ae2e99eddb04f. Exact tested commit supplied by readiness packet. No shared listener or write window provided. A2 CSV remains required and is not part of A1 readiness.
+API1.10.0 introduced S05-A1; API1.11.0 retains these contracts and adds [S05-A2 CSV](be-s05-csv.md). A1 pinned source `codex/be-s05-intake`/5f4af012c8e72fc85939c2ef4b266420159e27fc; A2 independent `codex/be-s05-csv` extends that commit. Exact tested A2 commit supplied by readiness packet. No shared A2 listener or write window provided. A1 readiness alone does not imply CSV readiness.
 
 ## Routes
 
@@ -46,6 +46,6 @@ Within one in-process unit of work: canonical profile+history+receipt+audit all 
 
 Bounded local indexed candidate/history reads fail503 CENTRE_LOCAL_LIMIT above500 rather than truncate. Synthetic tests only. S06 authority remains503; container test-only overrides unchanged. No physical admission, occupancy mutation, room capacity/safety/readiness, S07 policy/stock, real dataset/map/provider/native proof, production deployment or shared fixture write.
 
-## A2 seam (pending implementation)
+## A2 shared seam
 
-CSV uses same validation and create/edit services, canonical IDs, UUID/version/privacy/invalidation rules. Strict preview and explicit per-row create/update/skip, private batch actor+digest and durable successful receipts, partial-result/corrected-failed-row retry remain required. A1 manual implementation does not imply CSV readiness. A1 and A2 integrated evidence and explicit QA needed for S05-A completion.
+CSV uses same validation and create/edit services, canonical IDs, UUID/version/privacy/invalidation rules. API1.11.0 adds stateless preview and explicit per-row create/update/skip, private job actor+digest and durable outcomes, partial-result/corrected-failed-row retry, documented in the CSV guide. A1 manual implementation does not imply A2 integration acceptance. A1 and A2 integrated evidence and explicit QA needed for S05-A completion.

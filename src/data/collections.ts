@@ -1,5 +1,8 @@
 import { defineCollection, type Row } from '../ports/repository.ts';
 import type {CentreState,ReceiptData as CentreReceipt} from '../modules/centres/schemas.ts';
+import type {ImportTicket,ImportResult} from '../modules/centres/import-schemas.ts';
+interface CentreImportJobRow extends Row {actor_user_id:string;acting_person_id:string;source_digest:string;result_expires_at:string}
+interface CentreImportRow extends Row {job_id:string;row_key:string;actor_user_id:string;client_uuid:string;digest:string;ticket:ImportTicket;result:ImportResult}
 interface CentreCommandRow extends Row {actor_user_id:string;client_uuid:string;digest:string;centre_id:string;result:CentreReceipt}
 interface CentreHistoryRow extends Row {centre_id:string;action:string;actor_user_id:string;snapshot:EvacuationCentreRow}
 import type {ContactState,ReceiptType as DirectoryReceipt,AccessType as DirectoryAccess} from '../modules/coordination/schemas.ts';
@@ -779,6 +782,8 @@ const SakunaCollections = {
   evacuationCentres: defineCollection<EvacuationCentreRow>('evacuation_centres', [['name']], {indexes:[['barangay'],['managed_profile'],['managed_profile','barangay']]}),
   centreCommands:defineCollection<CentreCommandRow>('centre_commands',[['actor_user_id','client_uuid']],{indexes:[['centre_id']]}),
   centreHistory:defineCollection<CentreHistoryRow>('centre_history',[],{indexes:[['centre_id']]}),
+  centreImportJobs:defineCollection<CentreImportJobRow>('centre_import_jobs',[],{indexes:[['actor_user_id']]}),
+  centreImportRows:defineCollection<CentreImportRow>('centre_import_rows',[['job_id','row_key'],['actor_user_id','client_uuid']],{indexes:[['job_id']]}),
   advisories: defineCollection<AdvisoryRow>('advisories'),
 } as const;
 

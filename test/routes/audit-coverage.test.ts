@@ -19,6 +19,7 @@ import { caller } from '../request-helpers.ts';
 import { reliefFixture } from '../relief-fixtures.ts';
 import { coordinationFixture } from '../coordination-fixtures.ts';
 import {centreFixture} from '../centre-fixtures.ts';
+import {importFixture,csv} from '../centre-import-fixtures.ts';
 let evacSubjectNumber = 0;
 async function evacSubject(app: FastifyInstance) {
   const n = ++evacSubjectNumber;
@@ -30,7 +31,7 @@ async function evacSubject(app: FastifyInstance) {
 async function evacAudit(app: FastifyInstance) { const { subject } = await evacSubject(app); app.deps.evacuationAuthority = new SyntheticEvacuationAuthority(app.deps.clock); return evacuationFixture(app,subject.email); }
 
 type Ctx = { app: FastifyInstance; sa: Record<string, string> };
-type Case = (c: Ctx) => Promise<{ method: string; url: string; payload?: unknown; headers?: Record<string, string>; expectedStatus?: number }>;
+type Case = (c: Ctx) => Promise<{ method: string; url: string; payload?: unknown; headers?: Record<string, string>; expectedStatus?: number; expectedNoAudit?:boolean }>;
 let reliefSubjectNumber=0;
 async function reliefAudit(app:FastifyInstance){const n=++reliefSubjectNumber;const who=await verifiedCitizen(app,{first:`Relief${n}`,last:'Audit',mobile:`0917555${String(n).padStart(4,'0')}`,barangay:'Matanglad'});return reliefFixture(app,who.email);}
 
@@ -135,6 +136,8 @@ const freshMember = async (c: Ctx) => {
 };
 
 const CASES: Record<string, Case> = {
+  'POST /staff/centre-import-preview':async({app})=>{const f=await importFixture(app);return{method:'POST',url:'/staff/centre-import-preview',payload:{job_id:randomUUID(),csv:csv([f.fields])},expectedNoAudit:true};},
+  'POST /staff/centre-imports/{id}/rows/{key}':async({app})=>{const f=await importFixture(app),p=await f.preview();return{method:'POST',url:'/staff/centre-imports/'+p.job_id+'/rows/1',payload:{client_uuid:randomUUID(),row_token:p.rows[0].row_token,decision:'Create',confirmed_update:false}};},
   'POST /staff/centre-profiles':async({app})=>{const f=await centreFixture(app);return{method:'POST',url:f.base,payload:{client_uuid:randomUUID(),profile:{...f.profile,name:'Synthetic audit '+randomUUID()}}};},
   'POST /staff/centre-profiles/{id}/adopt':async({app,sa})=>{const f=await centreFixture(app);const b=f.bars[0]!;const old=await caller(app)('POST','/staff/evacuation-centres',sa,{name:'Synthetic legacy '+randomUUID(),barangay:b.name,total_capacity:5});assert.equal(old.statusCode,201,old.body);return{method:'POST',url:f.base+'/'+old.json().id+'/adopt',payload:{client_uuid:randomUUID(),expected_version:old.json().version,profile:{...f.profile,name:old.json().name}}};},
   'PATCH /staff/centre-profiles/{id}':async({app})=>{const f=await centreFixture(app);return{method:'PATCH',url:f.path,payload:{client_uuid:randomUUID(),expected_version:1,profile:{...f.profile,address:'Synthetic changed audit address'}}};},
@@ -464,7 +467,7 @@ describe('audit coverage', () => {
       const res = await app.inject({ method: req.method as 'POST', url: `/api/v1${req.url}`, headers: { ...sa, ...req.headers, 'x-request-id': rid }, ...(req.payload ? { payload: req.payload as object } : {}) });
       if(req.expectedStatus){assert.equal(res.statusCode,req.expectedStatus,res.body);assert.equal(res.json().error.code,'RELIEF_POLICY_UNAVAILABLE');}
       else assert.ok(res.statusCode < 300, `${key} → ${res.statusCode} ${res.body}`);
-      assert.equal((await app.deps.store.repo(C.auditLog).all({ request_id: rid })).length, req.expectedStatus?0:1);
+      assert.equal((await app.deps.store.repo(C.auditLog).all({ request_id: rid })).length, req.expectedStatus||req.expectedNoAudit?0:1);
     });
   }
 });

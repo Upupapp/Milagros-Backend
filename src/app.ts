@@ -30,6 +30,7 @@ import { evacuationRoutes } from './modules/evacuees/routes.ts';
 import { reliefRoutes } from './modules/relief/routes.ts';
 import { coordinationRoutes } from './modules/coordination/routes.ts';
 import { centreProfileRoutes } from './modules/centres/routes.ts';
+import { centreImportRoutes } from './modules/centres/import-routes.ts';
 import { duplicateRoutes } from './modules/duplicates/routes.ts';
 import { masterFileRoutes } from './modules/masterfile/routes.ts';
 import { tulongRoutes } from './modules/tulong/routes.ts';
@@ -169,6 +170,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
       await api.register(reliefRoutes);
       await api.register(coordinationRoutes);
       await api.register(centreProfileRoutes);
+      await api.register(centreImportRoutes);
       await api.register(alertWebhookRoutes);
       await api.register(duplicateRoutes);
       await api.register(masterFileRoutes);
