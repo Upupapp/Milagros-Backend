@@ -2,6 +2,10 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## 1.7.1 — S06-I independent display and reload recovery
+
+Add scoped canonical family/member display and office labels, an evacuation-only paged family picker and assigned-office list; no unrelated Residents grant required. Add current-owner citizen request paging and actual-user UUID-only staff assistance/citizen request receipts for safe reload reconciliation. These expose no raw command/private notes and retain current/historical scope, rate/idempotency and default unavailable physical authority. See `be-s06-independent.md` for all31 operations, draft-purpose applicability and boundaries. No new collections; additive families.barangay_id index only.
+
 ## 1.7.0 (16 Oct 2026): BE-S06 independent evacuation contracts; operational authority held
 
 Adds26 scoped registry/identity/draft/attestation/physical-command/assistance/own-family operations with actor UUID recovery, current grants/field privacy, additive durable state/history and linked-person uniqueness. Independent registry/assistance and own-family HTTP contracts are runnable; physical admission/transfer/checkout default to503 until accepted S05 centre/room/capacity/accessibility authority exists. Synthetic success adapter is test-only and cannot be configured outside tests. No shared S06 runtime, real centre seed, deployment or operational readiness claim. Safe personal ZIP and coordinated retention boundary included. Existing v1 operations retained; see [S06 contract](be-s06-integration.md).

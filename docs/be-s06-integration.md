@@ -1,5 +1,7 @@
 # BE-S06 / S06-1 API contract and operational dependency
 
+S06-I additive contract: see [be-s06-independent.md](be-s06-independent.md), API1.7.1/S06-I-1. It authorizes a separate default-unavailable-authority environment for independent identity/administrative assistance/own-family integration. This supersedes the earlier blanket runtime hold only for that bounded slice; physical operational authority remains pending. Exact source/test/environment evidence is in the workspace readiness packet. Five GETs, current minimal identity/office labels and an additive canonical family scope index are documented there.
+
 2026-10-16. API1.7.0. Supersedes the internal-only9236688 checkpoint. **Independent registry, drafts, assistance and own-family contracts are implemented. Full operational S06 integration readiness remains pending S05 authority.** No production deployment/shared S06 runtime. Accepted screen sources webdb504dbfce29309321f503e55ecc235292fecf71 / mobile76dfff3881b144f5201a8ac247db0fb7f2cc3525. Workspace backend report records exact tested revision/results.
 
 ## Current boundaries
