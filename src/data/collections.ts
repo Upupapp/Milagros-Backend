@@ -1,4 +1,8 @@
 import { defineCollection, type Row } from '../ports/repository.ts';
+import type {WarehouseRow as ReliefWarehouse,ItemRow as ReliefItem,CycleRow as ReliefCycle,LotRow as ReliefLot,RequestRow as ReliefRequest,ReceiptType as ReliefReceipt} from '../modules/relief/schemas.ts';
+interface ReliefCommandRow extends Row {actor_user_id:string;client_uuid:string;digest:string;resource_kind:ReliefReceipt['kind'];resource_id:string;result:ReliefReceipt}
+interface ReliefAccessRow extends Row {person_id:string;office_ids:string[];warehouse_ids:string[]}
+interface ReliefHistoryRow extends Row {request_id:string;action:string;actor_user_id:string;recorded_at:string;snapshot:ReliefRequest}
 import type { AggregateData as EvacuationData, DraftRow as EvacuationDraft, AssistanceRow as EvacuationAssistance } from '../modules/evacuees/schemas.ts';
 export interface EvacuationRow extends Row, EvacuationData {}
 interface EvacuationAccessRow extends Row { person_id: string; office_ids: string[]; receiving_centre_ids: string[] }
@@ -1162,6 +1166,14 @@ const ReportCollections = {
 } as const;
 
 export const C = {
+  reliefWarehouses:defineCollection<ReliefWarehouse>('relief_warehouses',[],{indexes:[['office_id'],['barangay_id']]}),
+  reliefItems:defineCollection<ReliefItem>('relief_items',[],{indexes:[['office_id']]}),
+  reliefCycles:defineCollection<ReliefCycle>('relief_cycles',[['office_id','code']],{indexes:[['office_id']]}),
+  reliefLots:defineCollection<ReliefLot>('relief_lots',[['warehouse_id','item_id','lot_code']],{indexes:[['warehouse_id'],['item_id']]}),
+  reliefRequests:defineCollection<ReliefRequest>('relief_requests',[],{indexes:[['warehouse_id'],['item_id'],['cycle_id'],['owner_user_id']]}),
+  reliefCommands:defineCollection<ReliefCommandRow>('relief_commands',[['actor_user_id','client_uuid']]),
+  reliefAccess:defineCollection<ReliefAccessRow>('relief_access',[['person_id']]),
+  reliefHistory:defineCollection<ReliefHistoryRow>('relief_request_history',[],{indexes:[['request_id']]}),
   evacuationFamilies: defineCollection<EvacuationRow>('evacuation_families', [['family_id']], { indexes: [['office_id'],['barangay_id'],['owner_user_id']] }),
   evacuationDrafts: defineCollection<EvacuationDraft>('evacuation_drafts', [], { indexes: [['aggregate_id'],['actor_user_id']] }),
   evacuationMembers: defineCollection<EvacuationMemberRow>('evacuation_members', [['member_id'],['identity_key']], { indexes: [['aggregate_id'],['centre_id'],['family_id']] }),

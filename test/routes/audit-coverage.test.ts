@@ -16,6 +16,7 @@ import {alertFixture} from '../alert-fixtures.ts';
 import {LocalSandboxAlertTransport} from '../../src/adapters/alerts/local-sandbox.ts';
 import { evacuationFixture, SyntheticEvacuationAuthority } from '../evacuation-fixtures.ts';
 import { caller } from '../request-helpers.ts';
+import { reliefFixture } from '../relief-fixtures.ts';
 let evacSubjectNumber = 0;
 async function evacSubject(app: FastifyInstance) {
   const n = ++evacSubjectNumber;
@@ -27,7 +28,9 @@ async function evacSubject(app: FastifyInstance) {
 async function evacAudit(app: FastifyInstance) { const { subject } = await evacSubject(app); app.deps.evacuationAuthority = new SyntheticEvacuationAuthority(app.deps.clock); return evacuationFixture(app,subject.email); }
 
 type Ctx = { app: FastifyInstance; sa: Record<string, string> };
-type Case = (c: Ctx) => Promise<{ method: string; url: string; payload?: unknown; headers?: Record<string, string> }>;
+type Case = (c: Ctx) => Promise<{ method: string; url: string; payload?: unknown; headers?: Record<string, string>; expectedStatus?: number }>;
+let reliefSubjectNumber=0;
+async function reliefAudit(app:FastifyInstance){const n=++reliefSubjectNumber;const who=await verifiedCitizen(app,{first:`Relief${n}`,last:'Audit',mobile:`0917555${String(n).padStart(4,'0')}`,barangay:'Matanglad'});return reliefFixture(app,who.email);}
 
 /** Walk-ins the Super Admin files for a resident verified here (Perlita is revoked by an earlier case), for the request write cases. */
 const WALK_IN = { service_key: 'dokyu_indigency', form_fields: { purpose: 'Medical Assistance' } };
@@ -130,6 +133,16 @@ const freshMember = async (c: Ctx) => {
 };
 
 const CASES: Record<string, Case> = {
+  'PUT /staff/relief-access/{id}':async({app})=>{const f=await reliefAudit(app);const p=(await app.deps.store.repo(C.staffProfiles).findOne({person_id:'viewer'}))!;return {method:'PUT',url:'/staff/relief-access/'+p.id,payload:{expected_version:0,office_ids:[f.office.id],warehouse_ids:[f.w.id]}};},
+  'POST /staff/relief-warehouses':async({app})=>{const f=await reliefAudit(app);return {method:'POST',url:'/staff/relief-warehouses',payload:{client_uuid:randomUUID(),data:f.warehouseData}};},
+  'POST /staff/relief-items':async({app})=>{const f=await reliefAudit(app);return {method:'POST',url:'/staff/relief-items',payload:{client_uuid:randomUUID(),data:f.itemData}};},
+  'POST /staff/relief-cycles':async({app})=>{const f=await reliefAudit(app);return {method:'POST',url:'/staff/relief-cycles',payload:{client_uuid:randomUUID(),data:{...f.cycleData,code:randomUUID()}}};},
+  'POST /staff/relief-lots':async({app})=>{const f=await reliefAudit(app);return {method:'POST',url:'/staff/relief-lots',payload:{client_uuid:randomUUID(),data:{...f.lotData,lot_code:randomUUID()}}};},
+  'POST /staff/relief-requests':async({app})=>{const f=await reliefAudit(app);return {method:'POST',url:'/staff/relief-requests',payload:{client_uuid:randomUUID(),fields:f.fields,private_note:''}};},
+  'PATCH /staff/relief-requests/{id}':async({app})=>{const f=await reliefAudit(app);const d=await f.draft();return {method:'PATCH',url:d.path,payload:{client_uuid:randomUUID(),expected_version:1,fields:{...f.fields,quantity:'2'},private_note:''}};},
+  'POST /staff/relief-requests/{id}/submit':async({app})=>{const f=await reliefAudit(app);const d=await f.draft();return {method:'POST',url:d.path+'/submit',payload:{client_uuid:randomUUID(),expected_version:1},expectedStatus:503};},
+  'POST /staff/relief-lots/{id}/receive':async({app})=>{const f=await reliefAudit(app);return {method:'POST',url:`/staff/relief-lots/${f.lot.id}/receive`,payload:{client_uuid:randomUUID(),expected_version:1,fields:f.physical},expectedStatus:503};},
+  'POST /staff/relief-lots/{id}/adjust':async({app})=>{const f=await reliefAudit(app);return {method:'POST',url:`/staff/relief-lots/${f.lot.id}/adjust`,payload:{client_uuid:randomUUID(),expected_version:1,fields:f.physical},expectedStatus:503};},
   'PUT /staff/evacuation-office-access/{id}':async({app})=>{const f=await evacAudit(app);const profile=(await app.deps.store.repo(C.staffProfiles).findOne({person_id:'viewer'}))!;const existing=await app.deps.store.repo(C.evacuationAccess).findOne({person_id:'viewer'});return{method:'PUT',url:'/staff/evacuation-office-access/'+profile.id,payload:{expected_version:existing?.version??0,office_ids:[f.office.id],receiving_centre_ids:[f.b.id]}};},
   'POST /staff/evacuation-qr-lookup':async({app})=>{const f=await evacAudit(app);const account=(await app.deps.store.repo(C.residentAccounts).get(f.identity.owner_account_id))!;const card=(await app.deps.store.repo(C.residentIds).findOne({account_id:account.id}))!;app.config.ID_QR_APPROVED=true;return{method:'POST',url:'/staff/evacuation-qr-lookup',payload:{office_id:f.office.id,token:app.deps.idSigner.sign({v:1,n:card.number,g:card.generation,exp:card.valid_until,iat:Math.floor(app.deps.clock.now().getTime()/1000)})}};},
   'POST /staff/evacuation-families':async({app})=>{const s=await evacSubject(app);return{method:'POST',url:'/staff/evacuation-families',payload:{client_uuid:randomUUID(),family_id:s.familyId,office_id:s.office.id}};},
@@ -429,12 +442,13 @@ describe('audit coverage', () => {
   });
 
   for (const [key, make] of Object.entries(CASES)) {
-    it(`${key} leaves exactly one audit row`, async () => {
+    it(`${key} leaves exactly one audit row on success; unavailable commands leave none`, async () => {
       const req = await make({ app, sa });
       const rid = `cov-${Math.random().toString(36).slice(2)}`;
       const res = await app.inject({ method: req.method as 'POST', url: `/api/v1${req.url}`, headers: { ...sa, ...req.headers, 'x-request-id': rid }, ...(req.payload ? { payload: req.payload as object } : {}) });
-      assert.ok(res.statusCode < 300, `${key} → ${res.statusCode} ${res.body}`);
-      assert.equal((await app.deps.store.repo(C.auditLog).all({ request_id: rid })).length, 1);
+      if(req.expectedStatus){assert.equal(res.statusCode,req.expectedStatus,res.body);assert.equal(res.json().error.code,'RELIEF_POLICY_UNAVAILABLE');}
+      else assert.ok(res.statusCode < 300, `${key} → ${res.statusCode} ${res.body}`);
+      assert.equal((await app.deps.store.repo(C.auditLog).all({ request_id: rid })).length, req.expectedStatus?0:1);
     });
   }
 });
@@ -501,7 +515,7 @@ describe('no-change staff edits (v1.1.2)', () => {
       const first = await send(req.method, req.url, req.payload ?? {});
       assert.ok(first.res.statusCode < 300, `${key} first → ${first.res.statusCode} ${first.res.body}`);
       assert.equal(first.audits, 1);
-      const replayPayload = req.url.startsWith('/staff/families/') ? { ...(req.payload as object), expected_version: first.res.json().state.version } : req.url.startsWith('/staff/barangays/') ? { ...(req.payload as object), expected_version: first.res.json().assessment.version } : req.url.startsWith('/staff/damage-office-access/')||req.url.startsWith('/staff/report-office-access/')||req.url.startsWith('/staff/command-office-access/')||req.url.startsWith('/staff/alert-office-access/')||req.url.startsWith('/staff/evacuation-office-access/') ? {...(req.payload as object),expected_version:first.res.json().version} : req.payload ?? {};
+      const replayPayload = req.url.startsWith('/staff/families/') ? { ...(req.payload as object), expected_version: first.res.json().state.version } : req.url.startsWith('/staff/barangays/') ? { ...(req.payload as object), expected_version: first.res.json().assessment.version } : req.url.startsWith('/staff/damage-office-access/')||req.url.startsWith('/staff/report-office-access/')||req.url.startsWith('/staff/command-office-access/')||req.url.startsWith('/staff/alert-office-access/')||req.url.startsWith('/staff/evacuation-office-access/')||req.url.startsWith('/staff/relief-access/') ? {...(req.payload as object),expected_version:first.res.json().version} : req.payload ?? {};
       const replay = await send(req.method, req.url, replayPayload);
       assert.equal(replay.res.statusCode, 200, `${key} replay → ${replay.res.statusCode} ${replay.res.body}`);
       assert.equal(replay.audits, 0, `${key}: a no-change edit leaves no audit row`);

@@ -2,6 +2,10 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## 1.8.0 (16 Oct 2026): BE-S07 independent relief drafts; operational policy held
+
+Adds proposed scoped warehouse/item/cycle/empty-lot metadata, explicit relief access, exact decimal quantity foundation, durable canonical-family staff/citizen drafts with versioned actor UUID receipts/current scope/history/privacy and safe ZIP/retention boundary. Availability is null, never fabricated zero. Formal submission/stock receive/adjust fail503 without side effects; no successful allocation/issue/receipt/return/entitlement authority is implemented or claimed. No S07 shared runtime/reset/deployment. See [S07 bounded contracts and operational dependencies](be-s07-integration.md). Existing v1 operations retained.
+
 ## 1.7.0 (16 Oct 2026): BE-S06 independent evacuation contracts; operational authority held
 
 Adds26 scoped registry/identity/draft/attestation/physical-command/assistance/own-family operations with actor UUID recovery, current grants/field privacy, additive durable state/history and linked-person uniqueness. Independent registry/assistance and own-family HTTP contracts are runnable; physical admission/transfer/checkout default to503 until accepted S05 centre/room/capacity/accessibility authority exists. Synthetic success adapter is test-only and cannot be configured outside tests. No shared S06 runtime, real centre seed, deployment or operational readiness claim. Safe personal ZIP and coordinated retention boundary included. Existing v1 operations retained; see [S06 contract](be-s06-integration.md).

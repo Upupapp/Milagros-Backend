@@ -13,6 +13,7 @@ import { appendAudit } from '../audit/audit.ts';
 import { citizenDto as citizenCommandDto } from '../command/media.ts';
 import {currentMembership} from '../alerts/audience.ts';
 import { safeEvacuationExport } from '../evacuees/service.ts';
+import { safeReliefExport } from '../relief/service.ts';
 import { assertVersion, saveChange } from '../audit/no-change.ts';
 import { retentionRules, RETENTION_RECORDS, type RetentionRule } from '../directory/service.ts';
 import { fullName } from '../identity/service.ts';
@@ -303,6 +304,7 @@ async function collectResidentData(tx: RepositoryFactory, userId: string, accoun
     'command-reports.json': (await tx.repo(C.commandCases).find({where:{owner_user_id:userId}})).map(citizenCommandDto),
     'advisory-membership.json': safeMembership,
     'evacuation.json': await safeEvacuationExport(tx,userId),
+    'relief.json': await safeReliefExport(tx,userId),
     'ids.json': { resident_id: await byAccount('residentIds'), wallet: await byAccount('walletIds'), signature: await byAccount('signatures') },
     'master-file.json': await byAccount('masterFile'),
     'notifications.json': { inbox: await byUser('notifications'), preferences: await byUser('notificationPreferences'), devices: await byUser('devices') },
@@ -408,7 +410,9 @@ export async function eraseResident(deps: Deps, id: string) {
     const advisoryRecords=await tx.repo(C.alertMemberships).count({user_id:u})+await tx.repo(C.alertDeliveries).count({user_id:u});
     if(advisoryRecords){keep('advisory_accountability','Canonical membership/delivery history requires a coordinated retention policy; no complete erasure is claimed',advisoryRecords);anyKept=true;}
     const evacuationRecords=await tx.repo(C.evacuationFamilies).count({owner_user_id:u})+await tx.repo(C.evacuationRequests).count({owner_user_id:u})+await tx.repo(C.evacuationMembers).count({identity_key:`account:${a}`});
-    if(evacuationRecords){keep('evacuation_accountability','Member placement, assistance, reservations and history require a coordinated retention policy; no complete erasure is claimed',evacuationRecords);anyKept=true;}
+      if(evacuationRecords){keep('evacuation_accountability','Member placement, assistance, reservations and history require a coordinated retention policy; no complete erasure is claimed',evacuationRecords);anyKept=true;}
+      const reliefRecords=await tx.repo(C.reliefRequests).count({owner_user_id:u});
+      if(reliefRecords){keep('relief_accountability','Relief drafts and history require an approved retention policy; no complete erasure is claimed',reliefRecords);anyKept=true;}
     for (const [record, coll, rows, files] of groups) {
       const del: typeof rows = [];
       for (const row of rows) {
