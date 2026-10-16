@@ -18,6 +18,8 @@ import {alertFixture} from '../alert-fixtures.ts';
 import {LocalSandboxAlertTransport} from '../../src/adapters/alerts/local-sandbox.ts';
 import { evacuationFixture, SyntheticEvacuationAuthority } from '../evacuation-fixtures.ts';
 import { caller } from '../request-helpers.ts';
+import {arrivalFixture} from '../arrival-fixtures.ts';
+import {UnavailableEvacuationAuthority} from '../../src/ports/evacuation-authority.ts';
 import { reliefFixture } from '../relief-fixtures.ts';
 import { coordinationFixture } from '../coordination-fixtures.ts';
 import {centreFixture} from '../centre-fixtures.ts';
@@ -466,6 +468,7 @@ const CASES: Record<string, Case> = {
   'POST /staff/privacy-requests/{id}/complete': async (c) => ({ method: 'POST', url: `/staff/privacy-requests/${await privacy(c, 'Under Verification')}/complete`, payload: { note: 'Audit completion note' } }),
   'POST /staff/privacy-requests/{id}/decline': async (c) => ({ method: 'POST', url: `/staff/privacy-requests/${await privacy(c, 'Under Verification')}/decline`, payload: { note: 'Audit decline reason' } }),
   'POST /staff/exports': async () => ({ method: 'POST', url: '/staff/exports', payload: { dataset: 'incidents' } }),
+  'POST /staff/synthetic-arrivals/commands':async({app})=>{app.config.SYNTHETIC_ARRIVAL=true;app.deps.evacuationAuthority=new UnavailableEvacuationAuthority();const {subject}=await evacSubject(app),f=await arrivalFixture(app,subject.email,'password-1');return {method:'POST',url:f.root+'/commands',headers:f.actor.headers,payload:{cohort_id:f.cohortId,client_uuid:randomUUID(),aggregate_id:f.aggregateId,kind:'draft_create',fields:await f.fields()}};},
 };
 export { CASES as AUDIT_CASES };
 

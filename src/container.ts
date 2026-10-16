@@ -71,6 +71,8 @@ export function createDeps(config: Config, overrides: DepOverrides = {}, hooks: 
   if(config.EVAC_PLANNING_SYNTHETIC && (config.NODE_ENV==='production'||config.AUTH_PROVIDER!=='mock'))throw new Error('Synthetic planning requires non-production mock authentication');
   if(config.CENTRE_REVIEW_SYNTHETIC && (config.NODE_ENV==='production'||config.AUTH_PROVIDER!=='mock'))throw new Error('Synthetic review requires non-production mock authentication');
   if (overrides.evacuationAuthority && config.NODE_ENV !== 'test') throw new Error('Synthetic evacuation authority is test-only; no operational S05 adapter is approved');
+  if(config.SYNTHETIC_ARRIVAL&&(config.NODE_ENV==='production'||config.AUTH_PROVIDER!=='mock'||overrides.evacuationAuthority))throw new Error('Synthetic arrival requires nonproduction mock auth and unavailable general authority');
+  if(config.SYNTHETIC_ARRIVAL&&config.NODE_ENV!=='test'&&(config.DATA_ADAPTER!=='file'||overrides.store||overrides.clock))throw new Error('Synthetic arrival requires owned integrity-guarded file persistence and normal server clock outside tests');
   if(overrides.reliefAuthority&&config.NODE_ENV!=='test')throw new Error('Synthetic relief policy is test-only; no operational LGU policy adapter is approved');
   // Real time plus an offset, so POST /dev/clock can time-travel (tests pass a ManualClock).
   const clock = overrides.clock ?? new OffsetClock();

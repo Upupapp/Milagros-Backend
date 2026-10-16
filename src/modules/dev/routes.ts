@@ -68,6 +68,7 @@ const DemoUsers = z
  * auth at config time as well). Tests assert they 404 otherwise.
  */
 export const devRoutes: FastifyPluginAsyncZod = async (app) => {
+  app.addHook('preHandler',async req=>{if(app.config.SYNTHETIC_ARRIVAL&&req.method==='POST'&&req.routeOptions.url==='/api/v1/dev/clock')throw new AppError(503,'ARRIVAL_CLOCK_FIXED','Synthetic arrival proof periods cannot be renewed or rewound through dev HTTP');});
   const { auth, store } = app.deps;
   const tokenVersionOf = tokenVersionLookup(store);
 
@@ -255,7 +256,7 @@ export const devRoutes: FastifyPluginAsyncZod = async (app) => {
           advance: z.string().regex(/^\d+(ms|s|m|h|d)$/).optional().meta({ example: '30d' }),
           reset: z.boolean().optional(),
         }).refine((b) => [b.set, b.advance, b.reset].filter((x) => x !== undefined).length === 1, { message: 'send exactly one of set, advance, reset' }),
-        response: { 200: ClockState.extend({ drained: z.object({ events: z.number(), jobs: z.number() }) }), ...errorResponses(400, 409) },
+        response: { 200: ClockState.extend({ drained: z.object({ events: z.number(), jobs: z.number() }) }), ...errorResponses(400, 409,503) },
       },
     },
     async (req) => {

@@ -1,6 +1,7 @@
 import type {SourceData as PlanningSourceData} from '../modules/evacuation-planning/schemas.ts';
 import type {TrustData,CaseData,DecisionData,LineageData,ProvenanceData,CommandData,EventData as ReviewEventData} from '../modules/centre-review/schemas.ts';
 import { defineCollection, type Row } from '../ports/repository.ts';
+import type {SourceData as ArrivalSourceData,CounterData as ArrivalCounterData,DraftData as ArrivalDraftData,CommandData as ArrivalCommandData,CohortData as ArrivalCohortData,EventData as ArrivalEventData} from '../modules/synthetic-arrivals/schemas.ts';
 import type {z} from 'zod';
 import type {IntentData,LinkData,EventData} from '../modules/centre-originals/schemas.ts';
 interface OriginalIntentRow extends Row,z.infer<typeof IntentData> {}
@@ -1215,6 +1216,12 @@ interface ReviewCommandRow extends Row,z.infer<typeof CommandData> {}
 interface ReviewEventRow extends Row,z.infer<typeof ReviewEventData> {}
 interface PlanningSourceRow extends Row,z.infer<typeof PlanningSourceData> {}
 export const C = {
+ arrivalCohorts:defineCollection<Row&z.infer<typeof ArrivalCohortData>>('synthetic_arrival_cohorts',[['key']]),
+ arrivalSources:defineCollection<Row&z.infer<typeof ArrivalSourceData>>('synthetic_arrival_sources',[['centre_id']],{indexes:[['office_id']]}),
+ arrivalCounters:defineCollection<Row&z.infer<typeof ArrivalCounterData>>('synthetic_arrival_counters',[['source_id']]),
+ arrivalDrafts:defineCollection<Row&z.infer<typeof ArrivalDraftData>>('synthetic_arrival_drafts',[],{indexes:[['aggregate_id'],['actor_user_id']]}),
+ arrivalCommands:defineCollection<Row&z.infer<typeof ArrivalCommandData>>('synthetic_arrival_commands',[['actor_user_id','client_uuid']],{indexes:[['aggregate_id']]}),
+ arrivalEvents:defineCollection<Row&z.infer<typeof ArrivalEventData>>('synthetic_arrival_events',[['actor_user_id','command_uuid']],{indexes:[['source_id'],['aggregate_id']]}),
  planningSources:defineCollection<PlanningSourceRow>('evacuation_planning_sources',[],{indexes:[['family_id'],['office_id']]}),
  reviewTrust:defineCollection<ReviewTrustRow>('centre_review_trust',[['configuration_id']]),
  reviewCases:defineCollection<ReviewCaseRow>('centre_review_cases',[],{indexes:[['configuration_id']]}),

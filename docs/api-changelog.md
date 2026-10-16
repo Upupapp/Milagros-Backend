@@ -2,6 +2,10 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## 1.16.0 (17 Oct 2026): S06-A isolated synthetic arrival and all-step recovery
+
+Five additive operations and explicit ungranted actions for selected1–31 members→ONE room, own draft/create/edit/observation/arrival receipts and separately serialized sameUUID terminal closure including fence outcomes. New nonproduction/mock-only capability with normal-clock/guarded-file requirements outside tests; real/default authority and non-test override guard unchanged. Current room/shared/person/distinct-family counters and selected manifest commit in one unit with presence/consumption/history/UUID/audit. Opt-in store quarantine/integrity checks do not claim cross-collection crash atomicity. Existing555 inputs/response fields and five S06-I GETs retained; dev clock503 is additive and activated only in this mode. See [normative contract](be-s06-synthetic-arrival.md).
+
 ## 1.15.0 (17 Oct 2026): S05-S06-P private synthetic planning
 
 Four pure planning operations, one indexed insert-only setup collection and three explicit actions without inherited grants. Canonical selected needs, exact member/room mappings, receiver identity and current room/shared limits remain mandatory; no physical authority, durable comparison or operational policy qualification. Composes only accepted S06-I identity/office/assistance GET compatibility into the S05-OP-I parent. See [normative contract](be-s05-s06-planning.md) and the workspace readiness packet for revision-scoped validation and synthetic-only limits.
