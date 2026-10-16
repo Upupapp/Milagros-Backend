@@ -1,4 +1,9 @@
 import { defineCollection, type Row } from '../ports/repository.ts';
+import type {ConfigRow,ConfigDataType,ReceiptType as ConfigReceipt} from '../modules/centre-config/schemas.ts';
+interface CentreConfigurationRow extends Row,ConfigDataType {}
+interface CentreConfigCommandRow extends Row {actor_user_id:string;acting_person_id:string;client_uuid:string;digest:string;configuration_id:string;action:string;result:ConfigReceipt}
+interface CentreConfigHistoryRow extends Row {configuration_id:string;action:string;actor_user_id:string;snapshot:ConfigRow}
+interface CentreConfigRefRow extends Row {resource_id:string;configuration_id:string;kind:string}
 import type {CentreState,ReceiptData as CentreReceipt} from '../modules/centres/schemas.ts';
 import type {ImportTicket,ImportResult} from '../modules/centres/import-schemas.ts';
 interface CentreImportJobRow extends Row {actor_user_id:string;acting_person_id:string;source_digest:string;result_expires_at:string}
@@ -780,6 +785,10 @@ const SakunaCollections = {
   directoryHistory:defineCollection<DirectoryHistoryRow>('directory_history',[],{indexes:[['contact_id']]}),
   directoryAccess:defineCollection<DirectoryAccessRow>('directory_access',[['person_id']]),
   evacuationCentres: defineCollection<EvacuationCentreRow>('evacuation_centres', [['name']], {indexes:[['barangay'],['managed_profile'],['managed_profile','barangay']]}),
+  centreConfigurations:defineCollection<CentreConfigurationRow>('centre_configurations',[['centre_id']],{indexes:[['centre_id']]}),
+  centreConfigCommands:defineCollection<CentreConfigCommandRow>('centre_configuration_commands',[['actor_user_id','client_uuid']],{indexes:[['configuration_id']]}),
+  centreConfigHistory:defineCollection<CentreConfigHistoryRow>('centre_configuration_history',[],{indexes:[['configuration_id']]}),
+  centreConfigRefs:defineCollection<CentreConfigRefRow>('centre_configuration_refs',[['resource_id']],{indexes:[['configuration_id']]}),
   centreCommands:defineCollection<CentreCommandRow>('centre_commands',[['actor_user_id','client_uuid']],{indexes:[['centre_id']]}),
   centreHistory:defineCollection<CentreHistoryRow>('centre_history',[],{indexes:[['centre_id']]}),
   centreImportJobs:defineCollection<CentreImportJobRow>('centre_import_jobs',[],{indexes:[['actor_user_id']]}),

@@ -29,6 +29,7 @@ import {alertRoutes,alertWebhookRoutes} from './modules/alerts/routes.ts';
 import { evacuationRoutes } from './modules/evacuees/routes.ts';
 import { reliefRoutes } from './modules/relief/routes.ts';
 import { coordinationRoutes } from './modules/coordination/routes.ts';
+import { centreConfigurationRoutes } from './modules/centre-config/routes.ts';
 import { centreProfileRoutes } from './modules/centres/routes.ts';
 import { centreImportRoutes } from './modules/centres/import-routes.ts';
 import { duplicateRoutes } from './modules/duplicates/routes.ts';
@@ -171,6 +172,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
       await api.register(coordinationRoutes);
       await api.register(centreProfileRoutes);
       await api.register(centreImportRoutes);
+      await api.register(centreConfigurationRoutes);
       await api.register(alertWebhookRoutes);
       await api.register(duplicateRoutes);
       await api.register(masterFileRoutes);

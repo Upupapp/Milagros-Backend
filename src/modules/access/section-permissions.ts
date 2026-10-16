@@ -11,6 +11,8 @@ export function registerSectionPermissions(): void {
     residents.subs.push({ label: 'Household vulnerability', slug: 'household-vulnerability' });
   }
   const sakuna = tabByKey('sakuna')!;
+  if(!sakuna.subs.some(s=>s.slug==='centre-configuration'))sakuna.subs.push({label:'Centre configuration',slug:'centre-configuration'});
+  for(const action of ['Edit configuration inventory','Record configuration evidence','View private configuration evidence','Edit configuration policy','Submit configuration proposal','View configuration history'])if(!sakuna.actions.includes(action))sakuna.actions.push(action);
   if(!sakuna.subs.some(s=>s.slug==='centre-profiles'))sakuna.subs.push({label:'Centre profiles',slug:'centre-profiles'});
   for(const action of ['Edit centre profiles','Share centre profiles','View centre private','View centre history','Import centre profiles'])if(!sakuna.actions.includes(action))sakuna.actions.push(action);
   if(!sakuna.subs.some(s=>s.slug==='coordination-directory'))sakuna.subs.push({label:'Coordination directory',slug:'coordination-directory'});

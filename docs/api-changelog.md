@@ -2,6 +2,10 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## 1.12.0 (16 Oct 2026): S05-O configuration-only amendment
+
+Adds14 protected configuration/context/reference/history/actor-receipt operations, canonical managed-centre linkage, stable room/zone archives, private text-reference evidence, draft policy and administrative submit/withdraw. Official approval and physical authority remain unavailable including SA. Separate dependency/resource versions, immutable current-vs-original recovery and cross manual/import/config UUID guards; no accepted source merge, original-file assurance or operational authority. See [S05-O contract](be-s05-configuration.md).
+
 ## 1.11.0 (16 Oct 2026): BE-S05-A2 durable partial CSV intake
 
 Adds strict stateless preview with signed actor/source/row tickets, explicit one-row commits and durable Saved/Failed/Skipped outcomes plus scoped paged recovery. Reuses A1 profile commands/validation, canonical IDs, private grants, material invalidation and UUID/version protocol. Preview/cancel write nothing; corrected failed rows require a new reviewed preview/job/UUID; no automatic publication or operational authority. Local transaction/orderly recovery limits remain explicit. See [CSV contract](be-s05-csv.md).

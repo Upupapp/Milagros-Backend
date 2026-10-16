@@ -19,6 +19,7 @@ import { caller } from '../request-helpers.ts';
 import { reliefFixture } from '../relief-fixtures.ts';
 import { coordinationFixture } from '../coordination-fixtures.ts';
 import {centreFixture} from '../centre-fixtures.ts';
+import {configurationFixture,configurationEvidence} from '../configuration-fixtures.ts';
 import {importFixture,csv} from '../centre-import-fixtures.ts';
 let evacSubjectNumber = 0;
 async function evacSubject(app: FastifyInstance) {
@@ -136,6 +137,14 @@ const freshMember = async (c: Ctx) => {
 };
 
 const CASES: Record<string, Case> = {
+  'POST /staff/centre-configurations':async({app})=>{const f=await centreFixture(app);return{method:'POST',url:'/staff/centre-configurations',payload:{client_uuid:randomUUID(),centre_id:f.id,profile_revision:1}};},
+  'POST /staff/centre-configurations/{id}/inventory':async({app})=>{const f=await configurationFixture(app);return{method:'POST',url:f.configPath+'/inventory',payload:{client_uuid:randomUUID(),expected_version:3,profile_revision:1,inventory:{...f.inventory,rooms:[{...f.inventory.rooms[0]!,people:1}]}}};},
+  'POST /staff/centre-configurations/{id}/evidence':async({app})=>{const f=await configurationFixture(app);return{method:'POST',url:f.configPath+'/evidence',payload:{client_uuid:randomUUID(),expected_version:3,profile_revision:1,fields:configurationEvidence()}};},
+  'PUT /staff/centre-configurations/{id}/evidence/{evidence_id}':async({app})=>{const f=await configurationFixture(app);return{method:'PUT',url:f.configPath+'/evidence/'+f.evidenceId,payload:{client_uuid:randomUUID(),expected_version:1,expected_configuration_version:3,profile_revision:1,fields:{...f.fields,finding:'Synthetic revised finding'}}};},
+  'POST /staff/centre-configurations/{id}/policy':async({app})=>{const f=await configurationFixture(app);return{method:'POST',url:f.configPath+'/policy',payload:{client_uuid:randomUUID(),expected_version:3,profile_revision:1,policy:{source:'Synthetic source',source_revision:'',context:'',requirements:'',proposed_roles:[],proposed_approver_ids:[],separation:'unset',proposed_receiving_office_ids:[],effective:null,expires:null}}};},
+  'POST /staff/centre-configurations/{id}/submit':async({app})=>{const f=await configurationFixture(app);return{method:'POST',url:f.configPath+'/submit',payload:{client_uuid:randomUUID(),expected_version:3,profile_revision:1}};},
+  'POST /staff/centre-configurations/{id}/withdraw':async({app})=>{const f=await configurationFixture(app);assert.equal((await f.call('POST',f.configPath+'/submit',f.sa,{client_uuid:randomUUID(),expected_version:3,profile_revision:1})).statusCode,200);return{method:'POST',url:f.configPath+'/withdraw',payload:{client_uuid:randomUUID(),expected_version:4,profile_revision:1}};},
+  'POST /staff/centre-configurations/{id}/rebind':async({app})=>{const f=await configurationFixture(app);assert.equal((await f.call('PATCH',f.path,f.sa,{client_uuid:randomUUID(),expected_version:1,profile:{...f.profile,address:'Synthetic changed profile source'}})).statusCode,200);return{method:'POST',url:f.configPath+'/rebind',payload:{client_uuid:randomUUID(),expected_version:3,profile_revision:2}};},
   'POST /staff/centre-import-preview':async({app})=>{const f=await importFixture(app);return{method:'POST',url:'/staff/centre-import-preview',payload:{job_id:randomUUID(),csv:csv([f.fields])},expectedNoAudit:true};},
   'POST /staff/centre-imports/{id}/rows/{key}':async({app})=>{const f=await importFixture(app),p=await f.preview();return{method:'POST',url:'/staff/centre-imports/'+p.job_id+'/rows/1',payload:{client_uuid:randomUUID(),row_token:p.rows[0].row_token,decision:'Create',confirmed_update:false}};},
   'POST /staff/centre-profiles':async({app})=>{const f=await centreFixture(app);return{method:'POST',url:f.base,payload:{client_uuid:randomUUID(),profile:{...f.profile,name:'Synthetic audit '+randomUUID()}}};},
