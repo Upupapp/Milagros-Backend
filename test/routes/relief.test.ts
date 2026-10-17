@@ -31,7 +31,7 @@ describe('BE-S07 independent reference and durable-draft contracts; no operation
     const d=await f.draft();const routes:[string,string,unknown][]=[
       ['POST','/staff/relief-warehouses',{client_uuid:randomUUID(),data:f.warehouseData}],['POST','/staff/relief-items',{client_uuid:randomUUID(),data:f.itemData}],['POST','/staff/relief-cycles',{client_uuid:randomUUID(),data:{...f.cycleData,code:randomUUID()}}],['POST','/staff/relief-lots',{client_uuid:randomUUID(),data:{...f.lotData,lot_code:randomUUID()}}],
       ['POST','/staff/relief-requests',d.body],['PATCH',d.path,{client_uuid:randomUUID(),expected_version:1,fields:f.fields,private_note:''}],['POST',d.path+'/submit',{client_uuid:randomUUID(),expected_version:1}],
-      ['POST',`/staff/relief-lots/${f.lot.id}/receive`,{client_uuid:randomUUID(),expected_version:1,fields:f.physical}],['POST',`/staff/relief-lots/${f.lot.id}/adjust`,{client_uuid:randomUUID(),expected_version:1,fields:f.physical}],
+      ['POST',`/staff/relief-lots/${f.lot.id}/receive`,{client_uuid:randomUUID(),expected_version:1,expected_item_version:f.i.version,fields:f.physical}],['POST',`/staff/relief-lots/${f.lot.id}/adjust`,{client_uuid:randomUUID(),expected_version:1,fields:f.physical}],
     ];
     for(const [method,path,body] of routes){assert.equal((await f.call(method,path,{},body)).statusCode,401,path);assert.equal((await f.call(method,path,f.citizen,body)).statusCode,403,path);assert.equal((await f.call(method,path,f.sa,{})).statusCode,400,path);}
     const viewer=bearer(await signIn(app,'viewer@milagros-admin.test'));assert.equal((await f.call('GET','/staff/relief-context',viewer)).statusCode,403);
@@ -49,10 +49,10 @@ describe('BE-S07 independent reference and durable-draft contracts; no operation
     assert.equal((await f.call('PATCH',path,f.sa,{client_uuid:randomUUID(),expected_version:1,fields:f.fields,private_note:''})).statusCode,409);
     assert.equal((await f.call('GET',path,f.sa)).json().version,2);
   });
-  it('submission and physical commands return explicit 503 with no ledger, history, audit or stock effects',async()=>{
+  it('submission/adjust remain unavailable and undeclared opening blocks receive without effects',async()=>{
     const d=await f.draft();const counts=async()=>Promise.all([app.deps.store.repo(C.reliefCommands).count(),app.deps.store.repo(C.reliefHistory).count(),app.deps.store.repo(C.auditLog).count()]);const before=await counts();
     for(const path of [d.path+'/submit',`/staff/relief-lots/${f.lot.id}/receive`,`/staff/relief-lots/${f.lot.id}/adjust`]){
-      const r=await f.call('POST',path,f.sa,{client_uuid:randomUUID(),expected_version:1,...(path.endsWith('/submit')?{}:{fields:f.physical})});assert.equal(r.statusCode,503,r.body);assert.equal(r.json().error.code,'RELIEF_POLICY_UNAVAILABLE');
+      const r=await f.call('POST',path,f.sa,{client_uuid:randomUUID(),expected_version:1,...(path.endsWith('/submit')?{}:{fields:f.physical}),...(path.endsWith('/receive')?{expected_item_version:f.i.version}:{})});assert.equal(r.statusCode,path.endsWith('/receive')?409:503,r.body);assert.equal(r.json().error.code,path.endsWith('/receive')?'RELIEF_OPENING_UNKNOWN':'RELIEF_POLICY_UNAVAILABLE');
     }
     assert.deepEqual(await counts(),before);assert.equal((await app.deps.store.repo(C.reliefLots).require(f.lot.id)).on_hand_atoms,'0');assert.equal((await f.call('GET',d.path,f.sa)).json().phase,'draft');
   });

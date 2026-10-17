@@ -2,11 +2,12 @@ import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, re
 import { join, resolve } from 'node:path';
 import type { Clock } from '../../../ports/clock.ts';
 import type { IdGen } from '../../../ports/idgen.ts';
-import type { Row } from '../../../ports/repository.ts';
+import type { Row,RepositoryFactory } from '../../../ports/repository.ts';
 import { MemoryEngine } from '../memory/engine.ts';
 
 const LOCK = '.lock';
 const FORMAT = 1;
+const COMMIT = '.transaction.pending';
 
 interface CollectionFile {
   format: number;
@@ -27,6 +28,7 @@ export class FileStore extends MemoryEngine {
   readonly dir: string;
   protected override readonly persistsRows = true;
   private locked = false;
+  private commitFailed=false;
 
   private constructor(dir: string, clock: Clock, ids: IdGen) {
     super(clock, ids);
@@ -38,6 +40,7 @@ export class FileStore extends MemoryEngine {
     mkdirSync(store.dir, { recursive: true });
     store.acquireLock();
     try {
+      store.recoverCommit();
       store.loadAll();
     } catch (err) {
       store.releaseLock();
@@ -78,7 +81,28 @@ export class FileStore extends MemoryEngine {
       for (const [tmp] of staged) rmSync(tmp, { force: true });
       throw err;
     }
-    for (const [tmp, file] of staged) renameSync(tmp, file);
+    // This fsynced redo record is the durable commit point for ALL changed collections.
+    // A crash/lost response thereafter is ambiguous, not proof of rollback; restart finishes it once.
+    const pending=join(this.dir,COMMIT),journal=pending+'.tmp-'+process.pid;
+    try{
+      const fd=openSync(journal,'w');try{writeSync(fd,JSON.stringify({format:FORMAT,collections:[...changed].map(([collection,rows])=>({format:FORMAT,collection,rows}))}));fsyncSync(fd);}finally{closeSync(fd);}
+      renameSync(journal,pending);
+      for (const [tmp, file] of staged) renameSync(tmp, file);
+      rmSync(pending);
+    }catch(error){this.commitFailed=true;throw error;}
+  }
+
+  private recoverCommit():void{
+    const pending=join(this.dir,COMMIT);if(!existsSync(pending))return;
+    const commit=JSON.parse(readFileSync(pending,'utf8')) as {format:number;collections:CollectionFile[]};
+    if(commit.format!==FORMAT||!Array.isArray(commit.collections)||!commit.collections.length)throw new Error('Invalid pending transaction; preserve data for review');
+    const names=new Set<string>();for(const part of commit.collections){if(part.format!==FORMAT||!/^[a-z0-9_]+$/.test(part.collection)||!Array.isArray(part.rows)||names.has(part.collection))throw new Error('Invalid pending transaction collection');names.add(part.collection);}
+    for(const part of commit.collections){const file=join(this.dir,part.collection+'.json'),tmp=file+'.recover-'+process.pid,fd=openSync(tmp,'w');try{writeSync(fd,JSON.stringify(part,null,1)+'\n');fsyncSync(fd);}finally{closeSync(fd);}renameSync(tmp,file);}
+    rmSync(pending);
+  }
+
+  override async run<R>(fn:(tx:RepositoryFactory)=>Promise<R>):Promise<R>{
+    return super.run(async tx=>{if(this.commitFailed)throw new Error('Durable commit interrupted; close and restart before further access');return fn(tx);});
   }
 
   private acquireLock(): void {
@@ -110,11 +134,11 @@ export class FileStore extends MemoryEngine {
   }
 
   override async ready(): Promise<boolean> {
-    return (await super.ready()) && this.locked && existsSync(this.dir);
+    return !this.commitFailed && (await super.ready()) && this.locked && existsSync(this.dir);
   }
 
   override async close(): Promise<void> {
-    await this.run(async () => undefined); // wait for in-flight writers
+    await super.run(async () => undefined); // wait even when an interrupted commit fenced requests
     await super.close();
     this.releaseLock();
   }

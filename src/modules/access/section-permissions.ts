@@ -12,7 +12,7 @@ export function registerSectionPermissions(): void {
   }
   const sakuna = tabByKey('sakuna')!;
   if(!sakuna.subs.some(s=>s.slug==='relief-and-logistics'))sakuna.subs.push({label:'Relief & logistics',slug:'relief-and-logistics'});
-  for(const action of ['Manage relief catalogue','Receive stock','Adjust stock','Request relief','Approve relief','Release relief','Distribute relief','Receive relief','View relief notes'])if(!sakuna.actions.includes(action))sakuna.actions.push(action);
+  for(const action of ['Manage relief catalogue','Declare opening stock','Receive stock','Adjust stock','Request relief','Approve relief','Release relief','Distribute relief','Receive relief','View relief notes'])if(!sakuna.actions.includes(action))sakuna.actions.push(action);
   if (!sakuna.subs.some(s => s.slug === 'evacuee-monitoring')) sakuna.subs.push({ label: 'Evacuee monitoring', slug: 'evacuee-monitoring' });
   for (const action of ['Register evacuees', 'Manage evacuation', 'Receive evacuation', 'Record evacuee assistance', 'View evacuee needs']) if (!sakuna.actions.includes(action)) sakuna.actions.push(action);
   if (!sakuna.subs.some((s) => s.slug === 'barangay-preparedness')) {

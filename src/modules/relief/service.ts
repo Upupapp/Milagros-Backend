@@ -65,7 +65,8 @@ async function replay(req: FastifyRequest, tx: RepositoryFactory, actor: string,
   const digest = hash({path:req.routeOptions.url,params:req.params,acting_person:req.staffCtx?.person.id ?? null,body});
   const prior = await tx.repo(C.reliefCommands).findOne({actor_user_id:actor,client_uuid:uuid});
   if (prior && prior.digest !== digest) throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID is bound to a different command');
-  return {digest,prior};
+  if(prior&&!('entity_id' in prior.result))throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID belongs to another command kind');
+  return {digest,prior:prior&&'entity_id' in prior.result?{...prior,result:prior.result}:null};
 }
 async function remember(req: FastifyRequest, tx: RepositoryFactory, actor: string, uuid: string, digest: string, row: {id:string;version:number}, kind: ReceiptType['kind']) {
   const result: ReceiptType = {entity_id:row.id,version:row.version,kind,command_uuid:uuid,recorded_at:time(req)};
