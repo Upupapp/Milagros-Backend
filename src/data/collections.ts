@@ -4,6 +4,9 @@ import type * as CheckoutSchemas from '../modules/synthetic-checkouts/schemas.ts
 import { defineCollection, type Row } from '../ports/repository.ts';
 import type {SourceData as ArrivalSourceData,CounterData as ArrivalCounterData,DraftData as ArrivalDraftData,CommandData as ArrivalCommandData,CohortData as ArrivalCohortData,EventData as ArrivalEventData} from '../modules/synthetic-arrivals/schemas.ts';
 import type {z} from 'zod';
+import type {AssignmentType as ReadinessAssignment,DeclarationType as ReadinessDeclaration,CounterType as ReadinessCounter,ReceiptType as ReadinessReceipt} from '../modules/centre-readiness/schemas.ts';
+interface ReadinessCommand extends Row {actor_user_id:string;acting_person_id:string;client_uuid:string;centre_id:string;kind:ReadinessReceipt['kind'];digest:string;required_actions:string[];required_role:'prepare'|'approve'|'assign';result:ReadinessReceipt}
+interface ReadinessHistory extends Row {centre_id:string;action:string;actor_user_id:string;acting_person_id:string;snapshot:ReadinessDeclaration}
 import type {IntentData,LinkData,EventData} from '../modules/centre-originals/schemas.ts';
 interface OriginalIntentRow extends Row,z.infer<typeof IntentData> {}
 interface OriginalLinkRow extends Row,z.infer<typeof LinkData> {}
@@ -796,6 +799,13 @@ const SakunaCollections = {
   directoryAccess:defineCollection<DirectoryAccessRow>('directory_access',[['person_id']]),
   evacuationCentres: defineCollection<EvacuationCentreRow>('evacuation_centres', [['name']], {indexes:[['barangay'],['managed_profile'],['managed_profile','barangay']]}),
   centreConfigurations:defineCollection<CentreConfigurationRow>('centre_configurations',[['centre_id']],{indexes:[['centre_id']]}),
+  readinessAssignments:defineCollection<ReadinessAssignment>('centre_readiness_assignments',[['centre_id','person_id']],{indexes:[['person_id'],['centre_id']]}),
+  readinessDeclarations:defineCollection<ReadinessDeclaration>('centre_readiness_declarations',[['centre_id']]),
+  readinessCounters:defineCollection<ReadinessCounter>('centre_readiness_counters',[['centre_id']]),
+  readinessCommands:defineCollection<ReadinessCommand>('centre_readiness_commands',[['actor_user_id','client_uuid']],{indexes:[['centre_id']]}),
+  readinessHistory:defineCollection<ReadinessHistory>('centre_readiness_history',[],{indexes:[['centre_id']]}),
+  evacuationStateIndex:defineCollection<Row&{aggregate_id:string;state_hash:string}>('evacuation_state_index',[['aggregate_id']]),
+  evacuationCentreRefs:defineCollection<Row&{aggregate_id:string;centre_id:string}>('evacuation_centre_refs',[['aggregate_id','centre_id']],{indexes:[['centre_id'],['aggregate_id']]}),
   centreOriginalIntents:defineCollection<OriginalIntentRow>('centre_original_intents',[['actor_user_id','client_uuid'],['object_key'],['file_id']],{indexes:[['configuration_id'],['configuration_id','state'],['configuration_id','has_declaration'],['has_declaration'],['state'],['actor_user_id','state'],['file_id']]}),
   centreOriginalLinks:defineCollection<OriginalLinkRow>('centre_original_links',[['file_id']],{indexes:[['configuration_id'],['configuration_id','evidence_id','active']]}),
   centreOriginalEvents:defineCollection<OriginalEventRow>('centre_original_events',[],{indexes:[['configuration_id'],['configuration_id','evidence_id'],['file_id']]}),

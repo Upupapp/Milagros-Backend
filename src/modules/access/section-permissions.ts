@@ -6,6 +6,9 @@ import { tabByKey } from './portal/nav.ts';
 
 /** Add accepted section capabilities without rewriting the historical model or granting them to anyone. */
 export function registerSectionPermissions(): void {
+  const readinessTab=tabByKey('sakuna')!;
+  if(!readinessTab.subs.some(s=>s.slug==='centre-readiness'))readinessTab.subs.push({label:'Centre readiness',slug:'centre-readiness'});
+  for(const a of ['View readiness private','Prepare centre readiness','Submit centre readiness','Approve centre readiness','View readiness history'])if(!readinessTab.actions.includes(a))readinessTab.actions.push(a);
   const arrivalTab=tabByKey('sakuna')!;
   if(!arrivalTab.subs.some(s=>s.slug==='synthetic-checkout'))arrivalTab.subs.push({label:'Synthetic checkout',slug:'synthetic-checkout'});
   for(const a of ['View checkout private','Prepare checkout','Observe checkout','Execute checkout','Recover checkout outcomes','Close checkout commands'])if(!arrivalTab.actions.includes(a))arrivalTab.actions.push(a);

@@ -1,4 +1,5 @@
 import {checkoutFixture} from '../checkout-fixtures.ts';
+import {readinessFixture} from '../readiness-fixtures.ts';
 import {planningFixture} from '../planning-fixtures.ts';
 import {reviewFixture} from '../review-fixtures.ts';
 // Every staff write route leaves exactly one audit row. Each staff write in /openapi.json must have a case here;
@@ -146,6 +147,10 @@ const freshMember = async (c: Ctx) => {
 
 async function reviewAudit(app:FastifyInstance){app.config.CENTRE_REVIEW_SYNTHETIC=true;await originalAuditFixture(app);return reviewFixture(app);}
 const CASES: Record<string, Case> = {
+ 'POST /staff/centre-readiness/{id}/material':async({app})=>{const f=await readinessFixture(app);return{method:'POST',url:f.root+'/material',headers:f.manager,payload:await f.saveBody()};},
+ 'POST /staff/centre-readiness/{id}/submit':async({app})=>{const f=await readinessFixture(app);await f.save();return{method:'POST',url:f.root+'/submit',headers:f.manager,payload:await f.submitBody()};},
+ 'POST /staff/centre-readiness/{id}/decisions':async({app})=>{const f=await readinessFixture(app);await f.save();await f.submit();return{method:'POST',url:f.root+'/decisions',headers:f.mdrrmo,payload:await f.decideBody()};},
+ 'POST /staff/centre-readiness/{id}/assignments/{personId}':async({app})=>{const f=await readinessFixture(app);return{method:'POST',url:f.root+'/assignments/viewer',payload:{client_uuid:randomUUID(),expected_version:1,manager:false,mdrrmo:false,mdrrmo_office_id:null}};},
  'POST /staff/evacuation-planning/compare':async({app})=>{app.config.EVAC_PLANNING_SYNTHETIC=true;const f=await planningFixture(app);return{method:'POST',url:f.root+'/compare',headers:f.A.headers,payload:{source_id:f.source.id,family_id:f.identity.family_id,intent:'arrival',mappings:[f.mapping()]},expectedNoAudit:true};},
  'POST /staff/centre-configurations/{id}/administrative-review/provenance':async({app})=>{const f=await reviewAudit(app);return{method:'POST',url:f.root+'/provenance',headers:f.E.headers,payload:{client_uuid:randomUUID(),expected_version:0,source:'SYNTHETIC audit',source_revision:'SYNTHETIC1',notes:'SYNTHETIC audit provenance'}};},
  'POST /staff/centre-configurations/{id}/administrative-review/cases':async({app})=>{const f=await reviewAudit(app);return{method:'POST',url:f.root+'/cases',headers:f.A.headers,payload:{client_uuid:randomUUID(),manifest:await f.manifest(),predecessor_id:null,expected_lineage_version:0,reason:'SYNTHETIC audit preparation'}};},

@@ -9,6 +9,7 @@ import { MemoryEngine } from '../memory/engine.ts';
 
 const LOCK = '.lock';
 const FORMAT = 1;
+const COMMIT = '.transaction.pending';
 
 interface CollectionFile {
   format: number;
@@ -29,6 +30,7 @@ export class FileStore extends MemoryEngine {
   readonly dir: string;
   protected override readonly persistsRows = true;
   private locked = false;
+  private commitFailed=false;
   private unsafe=false;
   private strict=false;
 
@@ -44,25 +46,15 @@ export class FileStore extends MemoryEngine {
     store.acquireLock();
     try {
       if(!strict&&(existsSync(join(store.dir,'.arrival-integrity'))||existsSync(join(store.dir,'.arrival-persist-incomplete'))))throw new AppError(503,'ARRIVAL_STORE_UNSAFE','Guarded synthetic cohort cannot reopen with persistence protection disabled');
-      store.verifyIntegrity();store.loadAll();
+      store.verifyIntegrity();
+      if(!strict)store.recoverCommit();
+      store.loadAll();
     } catch (err) {
       store.releaseLock();
       throw err;
     }
     return store;
   }
-
-  private verifyIntegrity(){
-    if(!this.strict)return;
-    if(this.unsafe||existsSync(join(this.dir,'.arrival-persist-incomplete')))throw new AppError(503,'ARRIVAL_STORE_UNSAFE','Synthetic store interrupted or uncertain; all operations unavailable; no reset or inferred command absence');
-    const seal=join(this.dir,'.arrival-integrity');
-    const files=readdirSync(this.dir).filter(n=>n.endsWith('.json')).sort();
-    if(!existsSync(seal)){if(files.length)throw new AppError(503,'ARRIVAL_STORE_UNSAFE','Existing unsealed store cannot be promoted to synthetic execution');return;}
-    try{const expected=JSON.parse(readFileSync(seal,'utf8')) as Record<string,string>;if(JSON.stringify(Object.keys(expected).sort())!==JSON.stringify(files))throw new Error('Collection set changed');for(const n of files)if(createHash('sha256').update(readFileSync(join(this.dir,n))).digest('hex')!==expected[n])throw new Error('Collection checksum changed');}
-    catch{this.unsafe=true;throw new AppError(503,'ARRIVAL_STORE_UNSAFE','Synthetic store integrity unavailable; no command absence or execution inference');}
-  }
-
-  override async run<R>(fn:(tx:RepositoryFactory)=>Promise<R>):Promise<R>{this.verifyIntegrity();return super.run(async tx=>{this.verifyIntegrity();return fn(tx);});}
 
   private loadAll(): void {
     for (const name of readdirSync(this.dir)) {
@@ -81,6 +73,15 @@ export class FileStore extends MemoryEngine {
     try{await this.persistCollections(changed);
       if(this.strict){const expected:Record<string,string>={};for(const n of readdirSync(this.dir).filter(n=>n.endsWith('.json')).sort())expected[n]=createHash('sha256').update(readFileSync(join(this.dir,n))).digest('hex');const tmp=join(this.dir,'.arrival-integrity.tmp'),fd=openSync(tmp,'w');try{writeSync(fd,JSON.stringify(expected));fsyncSync(fd);}finally{closeSync(fd);}renameSync(tmp,join(this.dir,'.arrival-integrity'));rmSync(join(this.dir,'.arrival-persist-incomplete'));}
     }catch(e){if(this.strict)this.unsafe=true;throw e;}
+  }
+
+  private verifyIntegrity(){
+    if(!this.strict)return;
+    if(this.unsafe||existsSync(join(this.dir,'.arrival-persist-incomplete'))||existsSync(join(this.dir,COMMIT)))throw new AppError(503,'ARRIVAL_STORE_UNSAFE','Synthetic store interrupted or uncertain; all operations unavailable; no reset or inferred command absence');
+    const seal=join(this.dir,'.arrival-integrity'),files=readdirSync(this.dir).filter(n=>n.endsWith('.json')).sort();
+    if(!existsSync(seal)){if(files.length)throw new AppError(503,'ARRIVAL_STORE_UNSAFE','Existing unsealed store cannot be promoted to synthetic execution');return;}
+    try{const expected=JSON.parse(readFileSync(seal,'utf8')) as Record<string,string>;if(JSON.stringify(Object.keys(expected).sort())!==JSON.stringify(files))throw new Error('Collection set changed');for(const n of files)if(createHash('sha256').update(readFileSync(join(this.dir,n))).digest('hex')!==expected[n])throw new Error('Collection checksum changed');}
+    catch{this.unsafe=true;throw new AppError(503,'ARRIVAL_STORE_UNSAFE','Synthetic store integrity unavailable; no command absence or execution inference');}
   }
 
   private async persistCollections(changed: Map<string, Row[]>): Promise<void> {
@@ -104,7 +105,39 @@ export class FileStore extends MemoryEngine {
       for (const [tmp] of staged) rmSync(tmp, { force: true });
       throw err;
     }
-    for (const [tmp, file] of staged) renameSync(tmp, file);
+    // This fsynced redo record is the durable commit point for ALL changed collections.
+    // A crash/lost response thereafter is ambiguous, not proof of rollback; restart finishes it once.
+    const pending=join(this.dir,COMMIT),journal=pending+'.tmp-'+process.pid;
+    try{
+      const fd=openSync(journal,'w');try{writeSync(fd,JSON.stringify({format:FORMAT,collections:[...changed].map(([collection,rows])=>({format:FORMAT,collection,rows}))}));fsyncSync(fd);}finally{closeSync(fd);}
+      renameSync(journal,pending);
+      for (const [tmp, file] of staged) renameSync(tmp, file);
+      rmSync(pending);
+    }catch(error){this.commitFailed=true;throw error;}
+  }
+
+  private recoverCommit():void{
+    const pending=join(this.dir,COMMIT);if(!existsSync(pending))return;
+    const commit:unknown=JSON.parse(readFileSync(pending,'utf8'));
+    if(!isRecord(commit)||commit.format!==FORMAT||!Array.isArray(commit.collections)||!commit.collections.length)throw new Error('Invalid pending transaction; preserve data for review');
+    // Validate EVERY entry before touching any collection, including later entries.
+    const names=new Set<string>();
+    const collections:CollectionFile[]=commit.collections.map((part:unknown)=>{
+      if(!isRecord(part)||part.format!==FORMAT||typeof part.collection!=='string'||!/^[a-z0-9_]+$/.test(part.collection)||!Array.isArray(part.rows)||names.has(part.collection))throw new Error('Invalid pending transaction collection');
+      names.add(part.collection);
+      const ids=new Set<string>();
+      for(const row of part.rows as unknown[]){
+        if(!isRecord(row)||typeof row.id!=='string'||!row.id.length||ids.has(row.id)||!Number.isSafeInteger(row.version)||Number(row.version)<1||typeof row.created_at!=='string'||!Number.isFinite(Date.parse(row.created_at))||typeof row.updated_at!=='string'||!Number.isFinite(Date.parse(row.updated_at)))throw new Error('Invalid pending transaction row');
+        ids.add(row.id);
+      }
+      return part as unknown as CollectionFile;
+    });
+    for(const part of collections){const file=join(this.dir,part.collection+'.json'),tmp=file+'.recover-'+process.pid,fd=openSync(tmp,'w');try{writeSync(fd,JSON.stringify(part,null,1)+'\n');fsyncSync(fd);}finally{closeSync(fd);}renameSync(tmp,file);}
+    rmSync(pending);
+  }
+
+  override async run<R>(fn:(tx:RepositoryFactory)=>Promise<R>):Promise<R>{
+    this.verifyIntegrity();return super.run(async tx=>{this.verifyIntegrity();if(this.commitFailed)throw new Error('Durable commit interrupted; close and restart before further access');return fn(tx);});
   }
 
   private acquireLock(): void {
@@ -137,13 +170,18 @@ export class FileStore extends MemoryEngine {
 
   override async ready(): Promise<boolean> {
     try{this.verifyIntegrity();}catch(e){if(e instanceof AppError&&e.code==='ARRIVAL_STORE_UNSAFE')return false;throw e;}
-    return (await super.ready()) && this.locked && existsSync(this.dir);
+    return !this.commitFailed && (await super.ready()) && this.locked && existsSync(this.dir);
   }
 
   override async close(): Promise<void> {
-    try{if(!this.unsafe)await this.run(async () => undefined);}finally{await super.close();this.releaseLock();}
+    if(!this.locked)return;
+    await super.run(async () => undefined); // wait even when an interrupted commit fenced requests
+    await super.close();
+    this.releaseLock();
   }
 }
+
+function isRecord(value:unknown):value is Record<string,unknown>{return typeof value==='object'&&value!==null&&!Array.isArray(value);}
 
 function readLockPid(path: string): number | null {
   try {

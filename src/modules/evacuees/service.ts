@@ -13,6 +13,7 @@ import { canonicalFamily, qrFamily } from './identity.ts';
 import { arrive, assertPhysicalConfirmation, checkout, moveTransfer, reserveTransfer, validateState, type Transition } from './transitions.ts';
 import type { AssistanceInput, Cancel, ConfirmInput, DraftCreate, DraftEdit, DraftRow, Operate, RegistryInput, RequestInput, Reserve } from './schemas.ts';
 import { Assistance, AssistanceRequest, type CompleteInput, type HistoryDetail } from './schemas.ts';
+import {indexEvacuationCentres} from './centre-index.ts';
 
 export const item = 'Evacuee monitoring';
 const now = (req: FastifyRequest) => req.server.deps.clock.now();
@@ -78,6 +79,7 @@ export async function register(req: FastifyRequest, tx: RepositoryFactory, body:
   if (cmd.prior) { await scoped(req, tx, cmd.prior.aggregate_id, 'Register evacuees'); return { snapshot: cmd.prior.result as EvacuationRow, current: await bundle(req, tx, await tx.repo(C.evacuationFamilies).require(cmd.prior.aggregate_id)) }; }
   if (await tx.repo(C.evacuationFamilies).findOne({ family_id: body.family_id })) throw new AppError(409, 'EVAC_FAMILY_EXISTS', 'Family already has an evacuation registry record');
   const row = await tx.repo(C.evacuationFamilies).insert({ family_id: identity.family_id, household_id: identity.household_id, owner_account_id: identity.owner_account_id, owner_user_id: identity.owner_user_id, barangay_id: identity.barangay_id, office_id: body.office_id, state: { stays: [], transfers: [] } });
+  await indexEvacuationCentres(tx,row);
   await record(req, tx, row, ctx, 'register_identity_only'); await remember(tx, ctx.user.id, body.client_uuid, cmd.digest, row.id, row);
   return { snapshot: row, current: await bundle(req, tx, row) };
 }
@@ -156,6 +158,7 @@ async function applyTransition(req: FastifyRequest, tx: RepositoryFactory, row: 
   const placements = [...transition.deltas.map(d=>d.placement), ...transition.state.stays.flatMap(s=>s.placement?[s.placement]:[]), ...transition.state.transfers.filter(t=>t.state==='reserved'||t.state==='in_transit').flatMap(t=>[t.source,t.destination])];
   await req.server.deps.evacuationAuthority.apply(tx, { actor_user_id: ctx.user.id, acting_person_id: ctx.person.id, family_id: row.family_id, needs_revision: needsRevision, centre_versions: versions, destinations: placements, deltas: transition.deltas });
   const result = await tx.repo(C.evacuationFamilies).update(row.id, { state: transition.state }, row.version);
+  await indexEvacuationCentres(tx,result);
   for (const s of transition.state.stays) {
     const previous = await tx.repo(C.evacuationMembers).findOne({ member_id: s.member_id });
     if (s.state === 'departed' && previous?.state === 'departed') continue;
