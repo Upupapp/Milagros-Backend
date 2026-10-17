@@ -2,6 +2,10 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased after 1.8.1: S07 administrative draft review
+
+Adds five S07-REVIEW-1 staff queue/detail/history/review/recovery routes, immutable administrative ledger and same-UoW original command/audit. Independent request/review concurrency, exact UUID body binding, current/historical scope, actual Approve relief and private citizen allowlists preserved. Neither outcome transitions a draft or changes stock/entitlement. See [administrative contract](be-s07-administrative-review.md).
+
 ## Unreleased after 1.8.1: narrow S10 permission catalogue
 
 Adds GET staff/access/catalog with current Permissions View guard, actual registered grant catalogue, complete bounded barangay references and current Grant/Revoke capabilities (false in view-as). Overflow returns explicit503 rather than partial references. Existing user discovery and versioned full-tree grant replacement are unchanged. See [permission catalogue contract](be-s10-permissions.md).

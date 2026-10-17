@@ -1,7 +1,8 @@
 import { defineCollection, type Row } from '../ports/repository.ts';
 import type {WarehouseRow as ReliefWarehouse,ItemRow as ReliefItem,CycleRow as ReliefCycle,LotRow as ReliefLot,RequestRow as ReliefRequest,ReceiptType as ReliefReceipt} from '../modules/relief/schemas.ts';
 import type {StockReceiptType,StockMovementData} from '../modules/relief/stock-schemas.ts';
-interface ReliefCommandRow extends Row {actor_user_id:string;client_uuid:string;digest:string;resource_kind:ReliefReceipt['kind']|StockReceiptType['kind'];resource_id:string;result:ReliefReceipt|StockReceiptType}
+import type {ReviewType as ReliefReview} from '../modules/relief/review-schemas.ts';
+interface ReliefCommandRow extends Row {actor_user_id:string;client_uuid:string;digest:string;resource_kind:ReliefReceipt['kind']|StockReceiptType['kind']|'request_review';resource_id:string;result:ReliefReceipt|StockReceiptType|ReliefReview}
 interface ReliefStockMovementRow extends Row,StockMovementData {}
 interface ReliefAccessRow extends Row {person_id:string;office_ids:string[];warehouse_ids:string[]}
 interface ReliefHistoryRow extends Row {request_id:string;action:string;actor_user_id:string;recorded_at:string;snapshot:ReliefRequest}
@@ -1172,7 +1173,8 @@ export const C = {
   reliefItems:defineCollection<ReliefItem>('relief_items',[],{indexes:[['office_id']]}),
   reliefCycles:defineCollection<ReliefCycle>('relief_cycles',[['office_id','code']],{indexes:[['office_id']]}),
   reliefLots:defineCollection<ReliefLot>('relief_lots',[['warehouse_id','item_id','lot_code']],{indexes:[['warehouse_id'],['item_id']]}),
-  reliefRequests:defineCollection<ReliefRequest>('relief_requests',[],{indexes:[['warehouse_id'],['item_id'],['cycle_id'],['owner_user_id']]}),
+  reliefRequests:defineCollection<ReliefRequest>('relief_requests',[],{indexes:[['warehouse_id'],['item_id'],['cycle_id'],['owner_user_id'],['phase']]}),
+  reliefReviews:defineCollection<ReliefReview & Row>('relief_administrative_reviews',[['request_id','review_version']],{indexes:[['request_id']]}),
   reliefCommands:defineCollection<ReliefCommandRow>('relief_commands',[['actor_user_id','client_uuid']]),
   reliefStockMovements:defineCollection<ReliefStockMovementRow>('relief_stock_movements',[['actor_user_id','command_uuid'],['lot_id','lot_after_version']],{indexes:[['lot_id'],['item_id'],['warehouse_id'],['kind']]}),
   reliefAccess:defineCollection<ReliefAccessRow>('relief_access',[['person_id']]),

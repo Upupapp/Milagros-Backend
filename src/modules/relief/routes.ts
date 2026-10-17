@@ -1,6 +1,7 @@
 import {stockRoutes} from './stock-routes.ts';
 import {stockContext,stockLot} from './stock.ts';
 import {InventoryContext,LotBalance} from './stock-schemas.ts';
+import {reviewRoutes} from './review-routes.ts';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { isDeepStrictEqual } from 'node:util';
@@ -22,6 +23,7 @@ const referenceBody = <T extends z.ZodRawShape>(data: z.ZodObject<T>) => z.objec
 export const reliefRoutes: FastifyPluginAsyncZod = async app => {
   const {store} = app.deps;
   await app.register(stockRoutes);
+  await app.register(reviewRoutes);
   app.addHook('onSend',async (_req,reply,payload) => {reply.header('Cache-Control','private, no-store');return payload;});
   app.get('/staff/relief-context',{schema:{...base,operationId:'getReliefContext',summary:'Explicit relief scope and unavailable operational policy; references are proposals',response:{200:z.object({inventory:InventoryContext,office_ids:z.array(z.uuid()).nullable(),warehouse_ids:z.array(z.uuid()).nullable(),policy:z.literal('unavailable'),submission:z.literal('unavailable'),stock:z.literal('unavailable'),centre_dependency:z.literal('unavailable'),server_time:z.string()}),...errors}}},req=>store.run(async tx=>{const ctx=await access(req,tx);return {inventory:await stockContext(req,tx),office_ids:ctx.offices,warehouse_ids:ctx.warehouses,policy:'unavailable' as const,submission:'unavailable' as const,stock:'unavailable' as const,centre_dependency:'unavailable' as const,server_time:app.deps.clock.now().toISOString()};}));
   app.put('/staff/relief-access/:id',{schema:{...base,operationId:'assignReliefScope',summary:'Actual Super Admin assigns explicit relief offices and warehouses; no action grants',params,body:z.object({expected_version:z.number().int().nonnegative(),office_ids:z.array(z.uuid()).max(100),warehouse_ids:z.array(z.uuid()).max(100)}).strict(),response:{200:z.object({id:z.uuid(),version:z.number().int()}),...errors}}},req=>store.run(async tx=>{
