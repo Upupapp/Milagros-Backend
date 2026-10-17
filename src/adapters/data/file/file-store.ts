@@ -94,10 +94,21 @@ export class FileStore extends MemoryEngine {
 
   private recoverCommit():void{
     const pending=join(this.dir,COMMIT);if(!existsSync(pending))return;
-    const commit=JSON.parse(readFileSync(pending,'utf8')) as {format:number;collections:CollectionFile[]};
-    if(commit.format!==FORMAT||!Array.isArray(commit.collections)||!commit.collections.length)throw new Error('Invalid pending transaction; preserve data for review');
-    const names=new Set<string>();for(const part of commit.collections){if(part.format!==FORMAT||!/^[a-z0-9_]+$/.test(part.collection)||!Array.isArray(part.rows)||names.has(part.collection))throw new Error('Invalid pending transaction collection');names.add(part.collection);}
-    for(const part of commit.collections){const file=join(this.dir,part.collection+'.json'),tmp=file+'.recover-'+process.pid,fd=openSync(tmp,'w');try{writeSync(fd,JSON.stringify(part,null,1)+'\n');fsyncSync(fd);}finally{closeSync(fd);}renameSync(tmp,file);}
+    const commit:unknown=JSON.parse(readFileSync(pending,'utf8'));
+    if(!isRecord(commit)||commit.format!==FORMAT||!Array.isArray(commit.collections)||!commit.collections.length)throw new Error('Invalid pending transaction; preserve data for review');
+    // Validate EVERY entry before touching any collection, including later entries.
+    const names=new Set<string>();
+    const collections:CollectionFile[]=commit.collections.map((part:unknown)=>{
+      if(!isRecord(part)||part.format!==FORMAT||typeof part.collection!=='string'||!/^[a-z0-9_]+$/.test(part.collection)||!Array.isArray(part.rows)||names.has(part.collection))throw new Error('Invalid pending transaction collection');
+      names.add(part.collection);
+      const ids=new Set<string>();
+      for(const row of part.rows as unknown[]){
+        if(!isRecord(row)||typeof row.id!=='string'||!row.id.length||ids.has(row.id)||!Number.isSafeInteger(row.version)||Number(row.version)<1||typeof row.created_at!=='string'||!Number.isFinite(Date.parse(row.created_at))||typeof row.updated_at!=='string'||!Number.isFinite(Date.parse(row.updated_at)))throw new Error('Invalid pending transaction row');
+        ids.add(row.id);
+      }
+      return part as unknown as CollectionFile;
+    });
+    for(const part of collections){const file=join(this.dir,part.collection+'.json'),tmp=file+'.recover-'+process.pid,fd=openSync(tmp,'w');try{writeSync(fd,JSON.stringify(part,null,1)+'\n');fsyncSync(fd);}finally{closeSync(fd);}renameSync(tmp,file);}
     rmSync(pending);
   }
 
@@ -143,6 +154,8 @@ export class FileStore extends MemoryEngine {
     this.releaseLock();
   }
 }
+
+function isRecord(value:unknown):value is Record<string,unknown>{return typeof value==='object'&&value!==null&&!Array.isArray(value);}
 
 function readLockPid(path: string): number | null {
   try {
