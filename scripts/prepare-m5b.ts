@@ -31,7 +31,12 @@ try{
   const staff=await login('viewer@milagros-admin.test');
   const context=await app.inject({url:'/api/v1/staff/command-context',headers:{authorization:'Bearer '+staff.token}});assert.equal(context.statusCode,200);assert.deepEqual(context.json().offices.map((o:{id:string})=>o.id),[office.id]);
   assert.equal(await app.deps.store.repo(C.commandCases).count(),0);assert.equal(await app.deps.store.repo(C.files).count(),0);
+  for(const session of [admin,citizen,staff]){
+    const h={authorization:'Bearer '+session.token};
+    const out=await app.inject({method:'POST',url:'/api/v1/auth/sign-out',headers:h,payload:{}});assert.equal(out.statusCode,200);
+    const denied=await app.inject({url:'/api/v1/me',headers:h});assert.equal(denied.statusCode,401,'Preparation session must be revoked');
+  }
   writeFileSync(join(root,'credentials.private.json'),JSON.stringify({synthetic:true,provider:'local mock identity through normal password handler',citizen:{identifier:'perlita.quiambao@example.com',password:'demo'},staff:{identifier:'viewer@milagros-admin.test',password:'demo'}},null,2)+'\n',{flag:'wx',mode:0o600});
-  writeFileSync(join(root,'fixture.json'),JSON.stringify({generated:true,created_at:new Date().toISOString(),citizen_user_id:citizen.user.id,staff_user_id:staff.user.id,staff_person_id:'viewer',barangay_id:account.barangay_id,office_id:office.id,seeded_reports:0,seeded_uploads:0,listener_started:false,background_started:false,policy:'Single fresh M5b native report; no dispatch/resources/provider claims. Never reseed/replay consumed root.'},null,2)+'\n',{flag:'wx'});
+  writeFileSync(join(root,'fixture.json'),JSON.stringify({generated:true,created_at:new Date().toISOString(),citizen_user_id:citizen.user.id,staff_user_id:staff.user.id,staff_person_id:'viewer',barangay_id:account.barangay_id,office_id:office.id,seeded_reports:0,seeded_uploads:0,preparation_sessions_revoked:3,listener_started:false,background_started:false,policy:'Single fresh M5b native report; no dispatch/resources/provider claims. Never reseed/replay consumed root.'},null,2)+'\n',{flag:'wx'});
 }finally{await app.close();}
 console.log('Fresh M5b fixture closed; private credentials and public metadata are under the supplied root. No listener started.');
