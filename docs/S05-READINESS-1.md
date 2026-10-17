@@ -1,4 +1,6 @@
 # S05-READINESS-1 normal sourced declaration and opening contract
+> This document describes the accepted b080 declaration boundary. In the S06 normal-arrival extension, see docs/S06-NORMAL-ARRIVAL-1.md: current source advertises arrival_only support through a separate versioned command contract; declarations still never move people and downstream physical operations remain unavailable. Strict clients must apply that paired migration.
+
 
 Request: BE-S05-READINESS-OPENING-01. API prefix `/api/v1`. This contract implements the accepted manager **or** MDRRMO preparation/submission decision, followed by explicit designated MDRRMO approval. Approval cannot admit, move, reserve or check out anyone. `physical_execution` is always `unavailable`; the existing normal evacuation authority remains unavailable. S06 movement is a separate downstream handoff.
 

@@ -14,6 +14,7 @@ import { arrive, assertPhysicalConfirmation, checkout, moveTransfer, reserveTran
 import type { AssistanceInput, Cancel, ConfirmInput, DraftCreate, DraftEdit, DraftRow, Operate, RegistryInput, RequestInput, Reserve } from './schemas.ts';
 import { Assistance, AssistanceRequest, type CompleteInput, type HistoryDetail } from './schemas.ts';
 import {indexEvacuationCentres} from './centre-index.ts';
+import {isSessionRevoked} from '../identity/sessions.ts';
 
 export const item = 'Evacuee monitoring';
 const now = (req: FastifyRequest) => req.server.deps.clock.now();
@@ -23,7 +24,8 @@ export async function access(req: FastifyRequest, tx: RepositoryFactory, action 
   req.staffCtx = undefined;
   const ctx = await requireStaff(req);
   const user = await tx.repo(C.users).require(ctx.user.id);
-  if (user.disabled_at) throw new AppError(401, 'ACCOUNT_DISABLED', 'Account disabled');
+  const session=req.auth?.session;
+  if (user.disabled_at||user.token_version!==ctx.user.token_version||session&&(session.expiresAt<=now(req)||session.key&&await isSessionRevoked(tx,session.key))) throw new AppError(401, 'SESSION_REVOKED', 'Current active staff session required');
   assertSub(ctx.person, 'sakuna', item); assertCan(ctx.person, 'sakuna', item, 'View'); assertCan(ctx.person, 'sakuna', item, action);
   const acl = await tx.repo(C.evacuationAccess).findOne({ person_id: ctx.person.id });
   return { ...ctx, offices: ctx.person.superAdmin ? null : acl?.office_ids ?? [], receiving: ctx.person.superAdmin ? null : acl?.receiving_centre_ids ?? [] };
@@ -40,6 +42,7 @@ export async function scoped(req: FastifyRequest, tx: RepositoryFactory, id: str
   office(ctx, row.office_id); const oldBar = await tx.repo(C.barangays).require(row.barangay_id); assertInScope(ctx.person, 'sakuna', oldBar.name);
   await sourceScope(tx, ctx, row.family_id);
   const history = await tx.repo(C.evacuationHistory).find({where:{aggregate_id:id},limit:1001}); bound(history.length,1000);
+  for(const h of history){const bar=await tx.repo(C.barangays).require(h.snapshot.barangay_id);assertInScope(ctx.person,'sakuna',bar.name);}
   const states = [row.state,...history.map(h=>h.snapshot.state)];
   const placements = states.flatMap(s=>[...s.stays.flatMap(m=>m.placement?[m.placement]:[]),...s.transfers.flatMap(t=>[t.source,t.destination])]);
   const unique = [...new Map(placements.map(p=>[p.centre_id+':'+p.room_id,p])).values()];
@@ -142,7 +145,7 @@ async function physical(req: FastifyRequest, tx: RepositoryFactory, row: Evacuat
   assertPhysicalConfirmation(draft.confirmation, { actor_user_id: ctx.user.id, family_id: row.family_id, member_ids: draft.member_ids, draft_revision: draft.selection_revision, expected_version: row.version, purpose }, now(req));
   return { ctx, draft, source };
 }
-async function applyTransition(req: FastifyRequest, tx: RepositoryFactory, row: EvacuationRow, ctx: Context, transition: Transition, versions: Record<string, number>, needsRevision: number, action: string, detail: z.infer<typeof HistoryDetail>|null = null) {
+async function applyTransition(req: FastifyRequest, tx: RepositoryFactory, row: EvacuationRow, ctx: Context, transition: Transition, versions: Record<string, number>, needsRevision: number, action: string, detail: z.infer<typeof HistoryDetail>|null = null,normalFinalize?:()=>Promise<void>) {
   validateState(transition.state);
   const identity = await canonicalFamily(tx,row.family_id);
   for (const s of transition.state.stays) {
@@ -156,7 +159,7 @@ async function applyTransition(req: FastifyRequest, tx: RepositoryFactory, row: 
     if (old && old.state !== 'departed' && old.identity_key !== key) throw new AppError(409,'EVAC_MEMBER_IDENTITY_CHANGED','Active placement identity needs explicit reconciliation');
   }
   const placements = [...transition.deltas.map(d=>d.placement), ...transition.state.stays.flatMap(s=>s.placement?[s.placement]:[]), ...transition.state.transfers.filter(t=>t.state==='reserved'||t.state==='in_transit').flatMap(t=>[t.source,t.destination])];
-  await req.server.deps.evacuationAuthority.apply(tx, { actor_user_id: ctx.user.id, acting_person_id: ctx.person.id, family_id: row.family_id, needs_revision: needsRevision, centre_versions: versions, destinations: placements, deltas: transition.deltas });
+  if(!normalFinalize)await req.server.deps.evacuationAuthority.apply(tx, { actor_user_id: ctx.user.id, acting_person_id: ctx.person.id, family_id: row.family_id, needs_revision: needsRevision, centre_versions: versions, destinations: placements, deltas: transition.deltas });
   const result = await tx.repo(C.evacuationFamilies).update(row.id, { state: transition.state }, row.version);
   await indexEvacuationCentres(tx,result);
   for (const s of transition.state.stays) {
@@ -169,7 +172,13 @@ async function applyTransition(req: FastifyRequest, tx: RepositoryFactory, row: 
     const value = { member_id: s.member_id, identity_key:key, aggregate_id: row.id, family_id: row.family_id, state: s.state, centre_id: s.placement?.centre_id ?? null, room_id: s.placement?.room_id ?? null };
     if (previous) await tx.repo(C.evacuationMembers).update(previous.id, value, previous.version); else await tx.repo(C.evacuationMembers).insert(value);
   }
+  if(normalFinalize)await normalFinalize();
   await record(req, tx, result, ctx, action, detail); return result;
+}
+/** Only the versioned normal arrival service supplies its source-checked post-state finalization. */
+export async function commitVerifiedArrival(req:FastifyRequest,tx:RepositoryFactory,row:EvacuationRow,ctx:Context,memberIds:string[],placement:DraftRow['placement'],needsRevision:number,finalize:()=>Promise<void>){
+  if(ctx.viewingAs||!placement)throw new AppError(403,'EVAC_ACTUAL_ACTOR_REQUIRED','Actual arrival actor and room required');assertCan(ctx.person,'sakuna',item,'Manage evacuation');office(ctx,row.office_id);
+  return applyTransition(req,tx,row,ctx,arrive(row.state,row.family_id,memberIds,placement),{},needsRevision,'arrive',{member_ids:memberIds,destination:'',follow_up:'',transfer_id:null},finalize);
 }
 export async function operate(req: FastifyRequest, tx: RepositoryFactory, id: string, action: 'arrive'|'depart'|'receive'|'checkout', body: z.infer<typeof Operate>) {
   const permission = action === 'receive' ? 'Receive evacuation' : 'Manage evacuation';
@@ -245,6 +254,7 @@ async function own(req: FastifyRequest, tx: RepositoryFactory) {
 }
 export async function ownBundle(req: FastifyRequest, tx: RepositoryFactory) {
   const { family, identity, row } = await own(req, tx);
+  if(row&&await tx.repo(C.normalArrivalCommands).findOne({aggregate_id:row.id,kind:'arrive'}))throw new AppError(426,'EVAC_CLIENT_UPDATE_REQUIRED','Normal arrival records require the versioned family arrival view');
   const records = row ? await tx.repo(C.evacuationAssistance).find({ where: { aggregate_id: row.id }, limit: 501 }) : []; bound(records.length);
   return { family_id: family.id, version: row?.version ?? 0,
     member_states: row?.state.stays.filter(s => identity.member_ids.includes(s.member_id)).map(s => ({ member_id: s.member_id, state: s.state, centre_id: s.placement?.centre_id ?? null })) ?? [],
@@ -254,6 +264,7 @@ export async function ownBundle(req: FastifyRequest, tx: RepositoryFactory) {
 export async function ownHistory(req: FastifyRequest, tx: RepositoryFactory, query: { limit: number; cursor?: string }) {
   const { identity, row } = await own(req, tx);
   if (!row) return { items: [], next_cursor: null };
+  if(await tx.repo(C.normalArrivalCommands).findOne({aggregate_id:row.id,kind:'arrive'}))throw new AppError(426,'EVAC_CLIENT_UPDATE_REQUIRED','Normal arrival records require the versioned family arrival view');
   const page = await tx.repo(C.evacuationHistory).list({ ...query, where: { aggregate_id: row.id }, in: {action:['register_identity_only','arrive','depart','receive','checkout','transfer_reserve','transfer_cancel']} });
   return { ...page, items: page.items.map(h => ({ version: h.snapshot.version, at: h.created_at,
     member_states: h.snapshot.state.stays.filter(s => identity.member_ids.includes(s.member_id)).map(s => ({ member_id: s.member_id, state: s.state, centre_id: s.placement?.centre_id ?? null })) })) };

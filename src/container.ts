@@ -29,7 +29,8 @@ import { LocalFfmpegInspector } from './adapters/media/local-ffmpeg.ts';
 import type { MediaInspector } from './ports/media.ts';
 import type {AlertTransport} from './ports/alerts.ts';
 import {UnavailableAlertTransport} from './adapters/alerts/unavailable.ts';
-import { UnavailableEvacuationAuthority, type EvacuationAuthority } from './ports/evacuation-authority.ts';
+import { type EvacuationAuthority } from './ports/evacuation-authority.ts';
+import {NormalRecordedScope} from './modules/normal-arrival/authority.ts';
 import {UnavailableReliefAuthority,type ReliefAuthority} from './ports/relief.ts';
 
 /** Everything routes depend on, as ports. Real adapters (Postgres, Firebase, …) are swapped in here later. */
@@ -94,7 +95,7 @@ export function createDeps(config: Config, overrides: DepOverrides = {}, hooks: 
   const background = new Background(events, jobs, clock, hooks.log, config.RECOVERY_EXISTING_STORE);
   const payments = overrides.payments ?? new MockPaymentProvider(localSecret(config, config.PAYMENTS_WEBHOOK_SECRET, '.payments-secret'), '/api/v1');
   return {
-    deps: {reliefAuthority:overrides.reliefAuthority??new UnavailableReliefAuthority(), evacuationAuthority: overrides.evacuationAuthority ?? new UnavailableEvacuationAuthority(),alertTransport:overrides.alertTransport??new UnavailableAlertTransport(),media:overrides.media??new LocalFfmpegInspector(),clock, ids, store, refs: new ReferenceSequences(store, clock, referenceFormats(config)), auth, storage, secrets, jobs, events, channel, notifier, background, outputs: overrides.outputs ?? pdfLibRenderer, payments, idSigner: overrides.idSigner ?? createIdSigner(config), cipher: new AesGcmCipher(localSecret(config, config.WALLET_ENC_KEY, '.wallet-key')) },
+    deps: {reliefAuthority:overrides.reliefAuthority??new UnavailableReliefAuthority(), evacuationAuthority: overrides.evacuationAuthority ?? new NormalRecordedScope(),alertTransport:overrides.alertTransport??new UnavailableAlertTransport(),media:overrides.media??new LocalFfmpegInspector(),clock, ids, store, refs: new ReferenceSequences(store, clock, referenceFormats(config)), auth, storage, secrets, jobs, events, channel, notifier, background, outputs: overrides.outputs ?? pdfLibRenderer, payments, idSigner: overrides.idSigner ?? createIdSigner(config), cipher: new AesGcmCipher(localSecret(config, config.WALLET_ENC_KEY, '.wallet-key')) },
     owned: { store: !overrides.store },
   };
 }

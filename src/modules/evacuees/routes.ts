@@ -11,7 +11,7 @@ import { access, assistance, bundle, commandReceipt, ownRequests, completeAssist
 import { Assistance, AssistanceInput, AssistanceRequest, CommandReceipt, OwnRequest, FamilyDisplay, Cancel, CompleteInput, ConfirmInput, Draft, DraftCreate, DraftEdit, History, MutationResult, Operate, OwnBundle, RegistryInput, RequestInput, Reserve, StaffBundle } from './schemas.ts';
 
 const base = { tags: ['sakuna'], security: [{ bearerAuth: [] }] };
-const errors = errorResponses(400,401,403,404,409,422,429,503);
+const errors = errorResponses(400,401,403,404,409,422,426,429,503);
 const params = z.object({ id: z.uuid() });
 const paging = z.object({ limit: z.coerce.number().int().min(1).max(50).default(25), cursor: z.string().optional() });
 const Identity = z.object({ display: FamilyDisplay, family_id: z.uuid(), household_id: z.uuid(), member_ids: z.array(z.uuid()), fingerprint: z.string(), identity: z.enum(['verified_account','manual_confirmation_required','verified_resident_qr']), arrival_confirmed: z.literal(false), admission_authorized: z.literal(false) });

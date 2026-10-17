@@ -1,4 +1,7 @@
 import type {SourceData as PlanningSourceData} from '../modules/evacuation-planning/schemas.ts';
+import type {SelectionType as ArrivalSelection,OriginalType as ArrivalOriginal} from '../modules/normal-arrival/schemas.ts';
+interface NormalArrivalCommand extends Row {actor_user_id:string;acting_person_id:string;client_uuid:string;aggregate_id:string;kind:ArrivalOriginal['kind'];digest:string;original:ArrivalOriginal}
+interface NormalArrivalDraft extends Row {draft_id:string;aggregate_id:string;actor_user_id:string;acting_person_id:string;draft_version:number;selection:ArrivalSelection;selection_hash:string}
 import type {TrustData,CaseData,DecisionData,LineageData,ProvenanceData,CommandData,EventData as ReviewEventData} from '../modules/centre-review/schemas.ts';
 import type * as CheckoutSchemas from '../modules/synthetic-checkouts/schemas.ts';
 import { defineCollection, type Row } from '../ports/repository.ts';
@@ -800,6 +803,8 @@ const SakunaCollections = {
   evacuationCentres: defineCollection<EvacuationCentreRow>('evacuation_centres', [['name']], {indexes:[['barangay'],['managed_profile'],['managed_profile','barangay']]}),
   centreConfigurations:defineCollection<CentreConfigurationRow>('centre_configurations',[['centre_id']],{indexes:[['centre_id']]}),
   readinessAssignments:defineCollection<ReadinessAssignment>('centre_readiness_assignments',[['centre_id','person_id']],{indexes:[['person_id'],['centre_id']]}),
+  normalArrivalCommands:defineCollection<NormalArrivalCommand>('normal_arrival_commands',[['actor_user_id','client_uuid']],{indexes:[['aggregate_id'],['aggregate_id','kind']]}),
+  normalArrivalDrafts:defineCollection<NormalArrivalDraft>('normal_arrival_drafts',[['draft_id']],{indexes:[['aggregate_id'],['actor_user_id']]}),
   readinessDeclarations:defineCollection<ReadinessDeclaration>('centre_readiness_declarations',[['centre_id']]),
   readinessCounters:defineCollection<ReadinessCounter>('centre_readiness_counters',[['centre_id']]),
   readinessCommands:defineCollection<ReadinessCommand>('centre_readiness_commands',[['actor_user_id','client_uuid']],{indexes:[['centre_id']]}),

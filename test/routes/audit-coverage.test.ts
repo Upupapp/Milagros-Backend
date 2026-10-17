@@ -1,5 +1,6 @@
 import {checkoutFixture} from '../checkout-fixtures.ts';
 import {readinessFixture} from '../readiness-fixtures.ts';
+import {normalArrivalFixture} from '../normal-arrival-fixtures.ts';
 import {planningFixture} from '../planning-fixtures.ts';
 import {reviewFixture} from '../review-fixtures.ts';
 // Every staff write route leaves exactly one audit row. Each staff write in /openapi.json must have a case here;
@@ -31,6 +32,8 @@ import {multipart} from '../helpers.ts';
 async function originalAuditFixture(app:FastifyInstance){const f=await originalFixture(app);for(const state of ['reserved','receiving'] as const){const pending=await app.deps.store.repo(C.centreOriginalIntents).find({where:{state},limit:100});for(const intent of pending){const r=await f.call('POST',`/staff/centre-configurations/${intent.configuration_id}/evidence/${intent.evidence_id}/originals/intents/${intent.client_uuid}/cancel`,f.sa,{});assert.equal(r.statusCode,200,r.body);}}return f;}
 import {importFixture,csv} from '../centre-import-fixtures.ts';
 let evacSubjectNumber = 0;
+let normalArrivalSubjectNumber=0;
+async function normalArrivalAudit(app:FastifyInstance){const n=++normalArrivalSubjectNumber,who=await verifiedCitizen(app,{first:'NormalArrival'+n,last:'Audit',mobile:'0917444'+String(n).padStart(4,'0'),barangay:'Matanglad'});return normalArrivalFixture(app,false,who.email,'password-1');}
 async function evacSubject(app: FastifyInstance) {
   const n = ++evacSubjectNumber;
   const subject = await verifiedCitizen(app, { first: `Evacuation${n}`, last: 'Audit', mobile: `0917666${String(n).padStart(4,'0')}`, barangay: 'Matanglad' });
@@ -147,6 +150,10 @@ const freshMember = async (c: Ctx) => {
 
 async function reviewAudit(app:FastifyInstance){app.config.CENTRE_REVIEW_SYNTHETIC=true;await originalAuditFixture(app);return reviewFixture(app);}
 const CASES: Record<string, Case> = {
+ 'POST /staff/normal-arrival/registry':async({app})=>{const f=await normalArrivalAudit(app),n=++normalArrivalSubjectNumber,who=await verifiedCitizen(app,{first:'NormalRegistry'+n,last:'Audit',mobile:'0917333'+String(n).padStart(4,'0'),barangay:'Matanglad'}),household=await f.call('GET','/citizen/household',who.h);assert.equal(household.statusCode,200,household.body);return{method:'POST',url:f.root+'/registry',headers:f.operator,payload:{...f.key(),family_id:household.json().family.familyId,office_id:f.office.id}};},
+ 'POST /staff/normal-arrival/drafts':async({app})=>{const f=await normalArrivalAudit(app),selection=await f.selected();return{method:'POST',url:f.root+'/drafts',headers:f.operator,payload:{...f.key(),aggregate_id:f.aggregateId,expected_version:selection.aggregate_version,draft_id:null,expected_draft_version:0,selection}};},
+ 'POST /staff/normal-arrival/confirmations':async({app})=>{const f=await normalArrivalAudit(app),d=await f.draft();return{method:'POST',url:f.root+'/confirmations',headers:f.operator,payload:{...f.key(),aggregate_id:f.aggregateId,draft_id:d.outcome.original.draft_id,expected_draft_version:d.outcome.original.draft_version,selection_hash:d.outcome.original.selection_hash,physical_confirmed:true,manual_source:'SYNTHETIC actual staff audit attestation'}};},
+ 'POST /staff/normal-arrival/arrivals':async({app})=>{const f=await normalArrivalAudit(app),d=await f.draft(),c=await f.confirm(d);return{method:'POST',url:f.root+'/arrivals',headers:f.operator,payload:await f.arrivalBody(c)};},
  'POST /staff/centre-readiness/{id}/material':async({app})=>{const f=await readinessFixture(app);return{method:'POST',url:f.root+'/material',headers:f.manager,payload:await f.saveBody()};},
  'POST /staff/centre-readiness/{id}/submit':async({app})=>{const f=await readinessFixture(app);await f.save();return{method:'POST',url:f.root+'/submit',headers:f.manager,payload:await f.submitBody()};},
  'POST /staff/centre-readiness/{id}/decisions':async({app})=>{const f=await readinessFixture(app);await f.save();await f.submit();return{method:'POST',url:f.root+'/decisions',headers:f.mdrrmo,payload:await f.decideBody()};},
