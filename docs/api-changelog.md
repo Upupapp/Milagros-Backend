@@ -2,6 +2,10 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased after 1.8.1: narrow S10 permission catalogue
+
+Adds GET staff/access/catalog with current Permissions View guard, actual registered grant catalogue, complete bounded barangay references and current Grant/Revoke capabilities (false in view-as). Overflow returns explicit503 rather than partial references. Existing user discovery and versioned full-tree grant replacement are unchanged. See [permission catalogue contract](be-s10-permissions.md).
+
 ## Unreleased after 1.8.1: normal S07 staff stock recording
 
 Adds explicit one-time opening declaration, usable receive, scoped inventory/item ledger and own original/current command recovery, new fine Declare opening stock and immutable stock movements. Existing receive route now requires expected_item_version alongside lot version and returns StockOutcome; old incomplete bodies are rejected rather than inferring units. Downstream relief authority remains unavailable. FileStore gains durable multi-collection redo/fencing/restart recovery. See [normal stock contract/setup](be-s07-stock.md); no accepted data migration or deployment.

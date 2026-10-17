@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { C, type AuditLogRow, type RoleRow, type StaffProfileRow, type UserRow } from '../../data/collections.ts';
 import { AppError, errorResponses } from '../../lib/errors.ts';
 import { appendAudit } from '../audit/audit.ts';
-import { TABS, type Person } from './engine.ts';
+import { TABS, TAB_ITEMS, can, type Person } from './engine.ts';
 import { applyRole, createRole, createStaffUser, deleteRole, findTarget, patchStaffUser, removeStaffUser, resetSampleAccess, setGrants, updateRole } from './admin.ts';
 import { PersonSchema, ScopeSchema, StaffMe, TabGrantSchema, staffMeDto } from './routes.ts';
 import { loadPeople, requireStaff, staffGuard } from './service.ts';
@@ -103,6 +103,21 @@ const ExpectedVersion = z.number().int().min(1).optional().meta({ description: '
 
 export const accessAdminRoutes: FastifyPluginAsyncZod = async (app) => {
   const { store } = app.deps;
+
+  app.get('/staff/access/catalog', {
+    preHandler: staffGuard({tab:'access',sub:'Permissions',item:'Permissions',action:'View'}),
+    schema:{tags,operationId:'getStaffAccessCatalog',summary:'Complete registered grant catalogue and current Permissions capabilities',
+      description:'Catalogue is not an assignment. All barangay references are included up to the explicit local bound of 500; overflow fails closed rather than truncating. Target discovery retains the separate Admin users View guard.',
+      security:bearer,response:{200:z.object({schema_version:z.literal(1),server_time:z.iso.datetime(),capabilities:z.object({grant:z.boolean(),revoke:z.boolean()}),
+        barangays:z.array(z.object({id:z.uuid(),name:z.string()})),tabs:z.array(z.object({key:z.string(),label:z.string(),cluster:z.string(),lgu_only:z.boolean(),subs:z.array(z.object({slug:z.string(),label:z.string()})),actions:z.array(z.string()),item_groups:z.array(z.object({group:z.string(),items:z.array(z.string())}))}))}),...errorResponses(401,403,503)}},
+  },req=>store.run(async tx=>{
+    const {person,viewingAs}=await requireStaff(req);
+    const barangays=await tx.repo(C.barangays).find({limit:501});
+    if(barangays.length>500)throw new AppError(503,'ACCESS_REFERENCE_LIMIT','Complete permission catalogue unavailable: local barangay reference bound exceeded');
+    return {schema_version:1 as const,server_time:app.deps.clock.now().toISOString(),capabilities:{grant:!viewingAs&&can(person,'access','Permissions','Grant'),revoke:!viewingAs&&can(person,'access','Permissions','Revoke')},
+      barangays:barangays.map(b=>({id:b.id,name:b.name})).sort((a,b)=>a.name.localeCompare(b.name)||a.id.localeCompare(b.id)),
+      tabs:TABS.map(t=>({key:t.key,label:t.label,cluster:t.cluster,lgu_only:t.lguOnly,subs:t.subs.map(s=>({...s})),actions:[...t.actions],item_groups:(TAB_ITEMS[t.key]??[]).map(g=>({group:g.group,items:[...g.items]}))}))};
+  }));
 
   app.get('/staff/users', {
     preHandler: staffGuard({ tab: 'access', sub: 'Admin users' }),
