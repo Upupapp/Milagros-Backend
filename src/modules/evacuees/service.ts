@@ -252,6 +252,16 @@ async function own(req: FastifyRequest, tx: RepositoryFactory) {
   if (row && (row.owner_account_id !== account.id || row.owner_user_id !== user.id)) throw new AppError(404, 'NOT_FOUND', 'No own evacuation record');
   return { ...who, family, identity, row };
 }
+/** Own assistance remains readable independently of legacy physical-state compatibility. */
+export async function ownAssistance(req: FastifyRequest, tx: RepositoryFactory) {
+  const { user: authenticated, account, family, identity, row } = await own(req, tx);
+  const user = await tx.repo(C.users).require(authenticated.id), session = req.auth?.session;
+  if (user.token_version !== authenticated.token_version || session && (session.expiresAt <= now(req) || session.key && await isSessionRevoked(tx, session.key))) throw new AppError(401, 'SESSION_REVOKED', 'Current own session required');
+  if (family.owner_account_id !== account.id || row && row.household_id !== identity.household_id) throw new AppError(404, 'NOT_FOUND', 'No current own evacuation record');
+  const records = row ? await tx.repo(C.evacuationAssistance).find({where:{aggregate_id:row.id},limit:501}) : [];
+  if (records.length > 500) throw new AppError(503, 'EVAC_ASSISTANCE_INCOMPLETE', 'Complete own assistance is unavailable');
+  return {family_id:family.id,version:row?.version ?? 0,assistance:records.filter(r=>!!r.citizen_summary.trim()).map(r=>({id:r.id,kind:r.kind,occurred_at:r.occurred_at,summary:r.citizen_summary,state:r.state,relief_dependency:'unavailable' as const})),server_time:now(req).toISOString(),freshness:'server_rechecked' as const};
+}
 export async function ownBundle(req: FastifyRequest, tx: RepositoryFactory) {
   const { family, identity, row } = await own(req, tx);
   if(row&&await tx.repo(C.normalArrivalCommands).findOne({aggregate_id:row.id,kind:'arrive'}))throw new AppError(426,'EVAC_CLIENT_UPDATE_REQUIRED','Normal arrival records require the versioned family arrival view');

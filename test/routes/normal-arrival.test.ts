@@ -14,6 +14,36 @@ describe('S06 versioned normal arrival-only commands and own-family compatibilit
  let app:FastifyInstance,f:Awaited<ReturnType<typeof normalArrivalFixture>>,clock:ManualClock;
  beforeEach(async()=>{clock=new ManualClock('2026-10-18T00:00:00Z');app=await buildDemoApp({}, {clock});f=await normalArrivalFixture(app,true);});afterEach(()=>app.close());
  const counts=async()=>Promise.all([app.deps.store.repo(C.normalArrivalCommands).count(),app.deps.store.repo(C.evacuationHistory).count(),app.deps.store.repo(C.auditLog).count(),app.deps.store.repo(C.evacuationMembers).count()]);
+ it('independent own assistance preserves performed records and request recovery across normal arrival without private placement fields',async()=>{
+  const endpoint='/citizen/own-evacuation/assistance';
+  await f.grantOps(['View','Register evacuees','Manage evacuation','View evacuee needs','Record evacuee assistance']);
+  const aid=await f.call('POST','/staff/evacuation-families/'+f.aggregateId+'/assistance',f.operator,{client_uuid:randomUUID(),expected_version:1,fields:{kind:'SYNTHETIC support',provider:'PRIVATE provider',occurred_at:'2026-10-17T00:00:00Z',follow_up:'PRIVATE followup',citizen_summary:'SYNTHETIC safe performed support',private_note:'PRIVATE note'}});assert.equal(aid.statusCode,200,aid.body);
+  const reqId=randomUUID(),request=await f.call('POST','/citizen/own-evacuation/assistance-requests',f.citizen,{client_uuid:reqId,request:'SYNTHETIC support request'});assert.equal(request.statusCode,200,request.body);
+  const before=await f.call('GET',endpoint,f.citizen);assert.equal(before.statusCode,200,before.body);assert.equal(before.json().assistance[0].id,aid.json().id);assert.match(String(before.headers['cache-control']),/(^|, )no-store($|,)/);
+  await f.arrive();assert.equal((await f.call('GET','/citizen/own-evacuation',f.citizen)).statusCode,426);assert.equal((await f.call('GET','/citizen/own-evacuation/history',f.citizen)).statusCode,426);
+  const after=await f.call('GET',endpoint,f.citizen);assert.equal(after.statusCode,200,after.body);assert.deepEqual(after.json().assistance,before.json().assistance);assert.deepEqual(Object.keys(after.json()).sort(),['assistance','family_id','freshness','server_time','version']);assert.deepEqual(Object.keys(after.json().assistance[0]).sort(),['id','kind','occurred_at','relief_dependency','state','summary']);assert.equal(after.body.includes('PRIVATE'),false);
+  assert.equal((await f.call('GET','/citizen/own-evacuation/assistance-requests',f.citizen)).json().items[0].id,request.json().id);assert.equal((await f.call('GET','/citizen/own-evacuation/assistance-commands/'+reqId,f.citizen)).json().result_id,request.json().id);
+  await app.deps.store.run(async tx=>{const c=await tx.repo(C.readinessCounters).findOne({centre_id:f.id});assert(c);await tx.repo(C.readinessCounters).delete(c.id);});assert.equal((await f.call('GET',endpoint,f.citizen)).statusCode,200);
+  assert.equal((await app.inject({url:'/api/v1'+endpoint})).statusCode,401);assert.equal((await f.call('GET',endpoint,f.operator)).statusCode,403);
+  await f.call('POST','/auth/sign-out',f.citizen,{});assert.equal((await f.call('GET',endpoint,f.citizen)).statusCode,401);
+ });
+ it('independent assistance fails closed on ownership and household drift',async()=>{
+  const endpoint='/citizen/own-evacuation/assistance',repo=app.deps.store.repo(C.evacuationFamilies);let row=await repo.require(f.aggregateId);
+  row=await repo.update(row.id,{household_id:randomUUID()},row.version);assert.equal((await f.call('GET',endpoint,f.citizen)).statusCode,404);
+  row=await repo.update(row.id,{household_id:f.registered.current.aggregate.household_id},row.version);
+  await repo.update(row.id,{owner_user_id:randomUUID()},row.version);assert.equal((await f.call('GET',endpoint,f.citizen)).statusCode,404);
+ });
+ it('independent assistance returns explicit incomplete failure on overflow and rejects blocked or token-revoked owners',async()=>{
+  const endpoint='/citizen/own-evacuation/assistance',row=await app.deps.store.repo(C.evacuationFamilies).require(f.aggregateId);
+  await app.deps.store.run(async tx=>{for(let i=0;i<501;i++)await tx.repo(C.evacuationAssistance).insert({aggregate_id:row.id,actor_user_id:row.owner_user_id,kind:'SYNTHETIC aid',provider:'PRIVATE',occurred_at:'2026-10-17T00:00:00Z',follow_up:'',citizen_summary:'SYNTHETIC safe',private_note:'PRIVATE',state:'completed',completion_source:null,relief_dependency:'unavailable'});});
+  const overflow=await f.call('GET',endpoint,f.citizen);assert.equal(overflow.statusCode,503,overflow.body);assert.equal(overflow.json().error.code,'EVAC_ASSISTANCE_INCOMPLETE');assert.equal(overflow.body.includes('SYNTHETIC safe'),false);
+  const accounts=app.deps.store.repo(C.residentAccounts);let account=await accounts.require(row.owner_account_id);account=await accounts.update(account.id,{blocked:true},account.version);assert.equal((await f.call('GET',endpoint,f.citizen)).statusCode,403);await accounts.update(account.id,{blocked:false},account.version);
+  const users=app.deps.store.repo(C.users),user=await users.require(row.owner_user_id);await users.update(user.id,{token_version:user.token_version+1},user.version);assert.equal((await f.call('GET',endpoint,f.citizen)).statusCode,401);
+ });
+ it('independent assistance empty and unregistered results contain no physical-state inference',async()=>{
+  const endpoint='/citizen/own-evacuation/assistance';let r=await f.call('GET',endpoint,f.citizen);assert.equal(r.statusCode,200,r.body);assert.deepEqual(r.json().assistance,[]);assert.equal(r.json().version,1);
+  await app.deps.store.repo(C.evacuationFamilies).delete(f.aggregateId);r=await f.call('GET',endpoint,f.citizen);assert.equal(r.statusCode,200,r.body);assert.equal(r.json().version,0);assert.deepEqual(r.json().assistance,[]);assert.equal(r.json().family_id,f.familyId);assert.equal('member_states' in r.json(),false);assert.equal('admission_dependency' in r.json(),false);
+ });
  it('normal API selected subset uses real source/needs, commits rolling counter, and citizen sees complete partial roster with safe labels',async()=>{
   const before=await f.call('GET','/citizen/own-evacuation/arrival-status?contract=S06-OWN-ARRIVAL-1',f.citizen);assert.equal(before.statusCode,200,before.body);assert.equal(before.json().members.length,3);assert.equal(before.json().members.every((m:{record_present:boolean;recorded_state:unknown})=>!m.record_present&&m.recorded_state===null),true);
   const approved=(await f.read()).declaration!,arrived=await f.arrive();assert.equal(arrived.outcome.original.selection?.member_ids.length,1);assert.equal(arrived.outcome.current.aggregate.state.stays.length,1);assert.equal(arrived.outcome.original.counter_results[0]?.counter_version,2);assert.equal(arrived.outcome.original.counter_results[0]?.opening_generation,1);assert.deepEqual((await f.read()).declaration,approved);assert.equal((await f.read()).applicability.available,true);

@@ -7,8 +7,8 @@ import { can } from '../access/engine.ts';
 import { assertInScope } from '../access/service.ts';
 import { assertVersion } from '../audit/no-change.ts';
 import { canonicalFamily, qrFamily } from './identity.ts';
-import { access, assistance, bundle, commandReceipt, ownRequests, completeAssistance, confirmDraft, createDraft, editDraft, item, office, operate, ownBundle, ownHistory, register, requestAssistance, scoped, transfer } from './service.ts';
-import { Assistance, AssistanceInput, AssistanceRequest, CommandReceipt, OwnRequest, FamilyDisplay, Cancel, CompleteInput, ConfirmInput, Draft, DraftCreate, DraftEdit, History, MutationResult, Operate, OwnBundle, RegistryInput, RequestInput, Reserve, StaffBundle } from './schemas.ts';
+import { access, ownAssistance, assistance, bundle, commandReceipt, ownRequests, completeAssistance, confirmDraft, createDraft, editDraft, item, office, operate, ownBundle, ownHistory, register, requestAssistance, scoped, transfer } from './service.ts';
+import { OwnAssistance, Assistance, AssistanceInput, AssistanceRequest, CommandReceipt, OwnRequest, FamilyDisplay, Cancel, CompleteInput, ConfirmInput, Draft, DraftCreate, DraftEdit, History, MutationResult, Operate, OwnBundle, RegistryInput, RequestInput, Reserve, StaffBundle } from './schemas.ts';
 
 const base = { tags: ['sakuna'], security: [{ bearerAuth: [] }] };
 const errors = errorResponses(400,401,403,404,409,422,426,429,503);
@@ -91,6 +91,7 @@ export const evacuationRoutes: FastifyPluginAsyncZod = async app => {
     const page = await tx.repo(C.evacuationAssistanceHistory).list({ ...req.query, where: { assistance_id: assistance.id } });
     return { ...page, items: page.items.map(h => ({ ...h, snapshot: can(ctx.person,'sakuna',item,'View evacuee needs') ? h.snapshot : { ...h.snapshot, private_note: '' } })) };
   }));
+  app.get('/citizen/own-evacuation/assistance', { schema: { ...base, operationId: 'getOwnFamilyEvacuationAssistance', summary: 'Independent current own safe assistance; no physical placement or admission dependency', response: { 200: OwnAssistance, ...errors } } }, req => store.run(tx => ownAssistance(req, tx)));
   app.get('/citizen/own-evacuation', { schema: { ...base, operationId: 'getOwnFamilyEvacuation', summary: 'Current own family only; allowlisted projection excludes private needs/notes/other residents', response: { 200: OwnBundle, ...errors } } }, req => store.run(tx => ownBundle(req, tx)));
   app.get('/citizen/own-evacuation/history', { schema: { ...base, operationId: 'getOwnFamilyEvacuationHistory', summary: 'Own current canonical members only; private staff events/actors and removed members withheld', querystring: paging, response: { 200: z.object({ items: z.array(z.object({ version: z.number().int(), at: z.string(), member_states: OwnBundle.shape.member_states })), next_cursor: z.string().nullable() }), ...errors } } }, req => store.run(tx => ownHistory(req, tx, req.query)));
   app.post('/citizen/own-evacuation/assistance-requests', { schema: { ...base, operationId: 'requestOwnEvacuationAssistance', summary: 'Own family assistance request only, rate bound and UUID retry-safe', body: RequestInput, response: { 200: AssistanceRequest, ...errors } } }, req => store.run(tx => requestAssistance(req, tx, req.body)));

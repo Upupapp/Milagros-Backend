@@ -40,3 +40,6 @@ export type AggregateData = z.infer<typeof AggregateData>;
 export type AggregateRow = z.infer<typeof Aggregate>;
 export type DraftRow = z.infer<typeof Draft>;
 export type AssistanceRow = z.infer<typeof Assistance>;
+
+/** Independent safe assistance read; physical state and admission are deliberately absent. */
+export const OwnAssistance = OwnBundle.pick({family_id:true,version:true,assistance:true,server_time:true,freshness:true});
