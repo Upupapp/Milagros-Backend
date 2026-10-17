@@ -180,6 +180,11 @@ export async function commitVerifiedArrival(req:FastifyRequest,tx:RepositoryFact
   if(ctx.viewingAs||!placement)throw new AppError(403,'EVAC_ACTUAL_ACTOR_REQUIRED','Actual arrival actor and room required');assertCan(ctx.person,'sakuna',item,'Manage evacuation');office(ctx,row.office_id);
   return applyTransition(req,tx,row,ctx,arrive(row.state,row.family_id,memberIds,placement),{},needsRevision,'arrive',{member_ids:memberIds,destination:'',follow_up:'',transfer_id:null},finalize);
 }
+/** Only normal-checkout supplies independently reconciled exit counters; generic authority remains unavailable. */
+export async function commitVerifiedCheckout(req:FastifyRequest,tx:RepositoryFactory,row:EvacuationRow,ctx:Context,body:{member_ids:string[];destination:string;follow_up:string},needsRevision:number,finalize:()=>Promise<void>){
+  if(ctx.viewingAs)throw new AppError(403,'EVAC_ACTUAL_ACTOR_REQUIRED','Actual checkout actor required');assertCan(ctx.person,'sakuna',item,'Manage evacuation');office(ctx,row.office_id);
+  return applyTransition(req,tx,row,ctx,checkout(row.state,row.family_id,body,true),{},needsRevision,'checkout',{...body,transfer_id:null},finalize);
+}
 export async function operate(req: FastifyRequest, tx: RepositoryFactory, id: string, action: 'arrive'|'depart'|'receive'|'checkout', body: z.infer<typeof Operate>) {
   const permission = action === 'receive' ? 'Receive evacuation' : 'Manage evacuation';
   const { ctx, row } = await scoped(req, tx, id, permission);

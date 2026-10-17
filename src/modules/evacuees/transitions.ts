@@ -29,7 +29,7 @@ export interface Transition { state: State; deltas: Delta[] }
 export const PhysicalConfirmation = z.object({
   token_id: Id, actor_user_id: Id, family_id: Id, member_ids: Members,
   draft_revision: z.number().int().positive(), expected_version: z.number().int().positive(),
-  purpose: z.enum(['arrival', 'departure', 'receipt']), expires_at: z.iso.datetime(),
+  purpose: z.enum(['arrival', 'departure', 'receipt', 'checkout']), expires_at: z.iso.datetime(),
 }).strict();
 export type PhysicalConfirmation = z.infer<typeof PhysicalConfirmation>;
 
@@ -123,8 +123,8 @@ export function moveTransfer(input: State, id: string, action: 'depart' | 'recei
 }
 
 export const Checkout = z.object({ member_ids: Members, destination: Text, follow_up: Text }).strict();
-export function checkout(input: State, family: string, body: z.infer<typeof Checkout>): Transition {
-  Checkout.parse(body); const state = validateState(input); const members = selected(state, family, body.member_ids); unlocked(state, body.member_ids);
+export function checkout(input: State, family: string, body: z.infer<typeof Checkout>,normalExit=false): Transition {
+  (normalExit?Checkout.extend({destination:z.string().max(4000),follow_up:z.string().max(4000)}):Checkout).parse(body); const state = validateState(input); const members = selected(state, family, body.member_ids); unlocked(state, body.member_ids);
   if (members.some(s => s.state !== 'present')) fail('EVAC_MEMBER_NOT_PRESENT', 'Only physically present members may be checked out');
   const deltas: Delta[] = [];
   for (const s of members) {

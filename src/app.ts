@@ -37,6 +37,7 @@ import { coordinationRoutes } from './modules/coordination/routes.ts';
 import { centreConfigurationRoutes } from './modules/centre-config/routes.ts';
 import {centreReadinessRoutes} from './modules/centre-readiness/routes.ts';
 import {normalArrivalRoutes} from './modules/normal-arrival/routes.ts';
+import {normalCheckoutRoutes} from './modules/normal-checkout/routes.ts';
 import { centreProfileRoutes } from './modules/centres/routes.ts';
 import { centreImportRoutes } from './modules/centres/import-routes.ts';
 import { duplicateRoutes } from './modules/duplicates/routes.ts';
@@ -184,6 +185,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
       await api.register(centreConfigurationRoutes);
       await api.register(centreReadinessRoutes);
       await api.register(normalArrivalRoutes);
+      await api.register(normalCheckoutRoutes);
       await api.register(centreOriginalRoutes);
       await api.register(centreReviewRoutes);
       await api.register(planningRoutes);

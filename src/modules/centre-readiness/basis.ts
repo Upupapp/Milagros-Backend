@@ -27,14 +27,15 @@ export async function savedScope(tx:RepositoryFactory,ctx:Context,b:BasisType){
   for(const id of b.scope_barangay_ids)assertInScope(ctx.person,'sakuna',(await tx.repo(C.barangays).require(id)).name);
   for(const family_id of new Set([...b.present,...b.reservations].map(p=>p.family_id))){const family=await tx.repo(C.families).require(family_id);assertInScope(ctx.person,'sakuna',(await tx.repo(C.barangays).require(family.barangay_id)).name);}
 }
-export async function openingBasis(req:FastifyRequest,tx:RepositoryFactory,ctx:Context,centreId:string):Promise<BasisType>{
+export async function openingBasis(req:FastifyRequest,tx:RepositoryFactory,ctx:Context,centreId:string,exit=false):Promise<BasisType>{
   const centre=await centreScope(tx,ctx,centreId);if(!centre.managed_profile||!centre.profile_state)throw new AppError(404,'READINESS_MANAGED_REQUIRED','Managed canonical centre required');
   const cfg=await tx.repo(C.centreConfigurations).findOne({centre_id:centreId});if(!cfg)throw new AppError(409,'READINESS_CONFIGURATION_REQUIRED','Current centre configuration required');
-  if(cfg.profile_revision!==centre.profile_state.content_revision)throw new AppError(409,'READINESS_SOURCE_CHANGED','Rebind the configuration to its current profile');
+  if(!exit&&cfg.profile_revision!==centre.profile_state.content_revision)throw new AppError(409,'READINESS_SOURCE_CHANGED','Rebind the configuration to its current profile');
   if(await tx.repo(C.arrivalSources).findOne({centre_id:centreId}))throw new AppError(409,'READINESS_SYNTHETIC_SOURCE','Synthetic opening/capacity cannot become normal authority');
   if(await tx.repo(C.evacuationFamilies).count()!==await tx.repo(C.evacuationStateIndex).count())throw new AppError(409,'READINESS_INDEX_INCOMPLETE','Canonical state index requires separately reviewed reconciliation; no assumed zero');
   const refs=await tx.repo(C.evacuationCentreRefs).find({where:{centre_id:centreId},limit:501});bounded(refs.length);
-  const rooms=cfg.inventory.rooms.filter(r=>!r.archived&&cfg.inventory.zones.some(z=>z.id===r.zone_id&&!z.archived)).map(r=>({room_id:r.id,zone_id:r.zone_id,name:r.name})).sort((a,b)=>a.room_id.localeCompare(b.room_id));
+  const established=exit?await tx.repo(C.readinessCounters).findOne({centre_id:centreId}):null;
+  const rooms=cfg.inventory.rooms.filter(r=>(!r.archived&&cfg.inventory.zones.some(z=>z.id===r.zone_id&&!z.archived))||exit&&established?.counts.rooms.some(c=>c.room_id===r.id)).map(r=>({room_id:r.id,zone_id:r.zone_id,name:r.name})).sort((a,b)=>a.room_id.localeCompare(b.room_id));
   const present:BasisType['present']=[],reservations:BasisType['reservations']=[],memberships:unknown[]=[],needsBindings:unknown[]=[],centres=new Set([centreId]),bars=new Set<string>();
   refs.sort((a,b)=>a.aggregate_id.localeCompare(b.aggregate_id));
   for(const ref of refs){
