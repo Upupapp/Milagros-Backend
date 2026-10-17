@@ -5,6 +5,7 @@ import { loadConfig } from './config/env.ts';
 // `npm run dev:lan` passes --lan so a phone or simulator on the same Wi-Fi can reach the API (binds 0.0.0.0).
 const lan = process.argv.includes('--lan');
 const config = loadConfig(lan ? { HOST: '0.0.0.0' } : {});
+if(config.RECOVERY_EXISTING_STORE)throw new Error('Recovery requires separately reviewed dedicated launcher');
 const app = await buildApp({ config });
 
 const shutdown = async (signal: string) => {

@@ -14,6 +14,8 @@ const refFormat = (def: string) =>
  * auth provider, object storage, push channel or payment provider. Unknown adapter names fail fast.
  */
 export const ConfigSchema = z.object({
+  RECOVERY_ORIGINAL_DATA_DIR: z.string().optional(),
+  RECOVERY_EXISTING_STORE: z.boolean().default(false),
   SYNTHETIC_CHECKOUT: z.enum(['true','false']).default('false').transform(v=>v==='true'),
   SYNTHETIC_ARRIVAL: z.enum(['true','false']).default('false').transform(v=>v==='true'),
   EVAC_PLANNING_SYNTHETIC: z.enum(['true','false']).default('false').transform(v=>v==='true'),

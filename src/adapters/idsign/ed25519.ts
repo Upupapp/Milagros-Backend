@@ -46,6 +46,12 @@ class Ed25519IdSigner implements IdSigner {
 
 /** The env key (base64 PKCS#8 PEM); else on the file adapter a key generated once into DATA_DIR; else a per-process key. */
 export function createIdSigner(config: Config): IdSigner {
+  if(config.RECOVERY_EXISTING_STORE){
+    if(config.ID_SIGNING_KEY || config.DATA_ADAPTER!=='file')throw new Error('Recovery signing override forbidden');
+    const key=createPrivateKey(readFileSync(join(resolve(config.DATA_DIR),'.id-signing-key.pem'),'utf8'));
+    if(key.asymmetricKeyType!=='ed25519')throw new Error('Recovery signing key invalid');
+    return new Ed25519IdSigner(key);
+  }
   if (config.ID_SIGNING_KEY) return new Ed25519IdSigner(createPrivateKey(Buffer.from(config.ID_SIGNING_KEY, 'base64').toString('utf8')));
   if (config.DATA_ADAPTER === 'file') {
     const dir = resolve(config.DATA_DIR);

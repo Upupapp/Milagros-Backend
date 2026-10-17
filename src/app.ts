@@ -118,6 +118,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
   // After a response the change has committed: nudge the outbox (only when the dev server started the background loop).
   app.addHook('onResponse', async () => deps.background.nudge());
   // Reference data is idempotent and needed everywhere (barangays, statuses, offices, settings).
+  if (!config.RECOVERY_EXISTING_STORE) {
   await seedReference(deps.store);
   await seedCatalog(deps.store);
   await seedSakuna(deps.store);
@@ -126,7 +127,8 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
   await seedDirectory(deps.store);
   await seedTemplates(deps.store);
   await seedFaq(deps.store);
-  const devEnabled = config.AUTH_PROVIDER === 'mock' && config.NODE_ENV !== 'production';
+  }
+  const devEnabled = !config.RECOVERY_EXISTING_STORE && config.AUTH_PROVIDER === 'mock' && config.NODE_ENV !== 'production';
   if (devEnabled && (config.SEED_DEMO_ON_BOOT ?? config.NODE_ENV === 'development')) {
     await seedDemoUsers(deps.store, deps.auth);
     await seedDemoHouseholds(deps.store);
