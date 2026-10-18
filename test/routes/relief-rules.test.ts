@@ -101,3 +101,32 @@ it('Tulong rule owner can configure with Relief View, while mapping independentl
   assert.equal((await f.call('GET','/staff/relief-operations/'+id+'/evaluation?contract='+ASSESS,f.reviewer)).statusCode,403);
  }finally{await f.app.close();}
 });
+it('WEB-A-INTEGRATION-001: mapped programme-only authority reads/evaluates/remaps/recovers without widening legacy unassigned intake',async()=>{
+ const f=await setup();try{
+  await f.save();await f.publish();const id=await f.intake(),unmapped=await f.intake(),before=await f.app.deps.store.repo(C.reliefIntakes).require(id),initial=f.mapBody(await f.operation(id));
+  const mapped=await f.okay('POST','/staff/relief-operations/'+id+'/mapping',f.reviewer,initial);
+  const overall=(await f.app.deps.store.repo(C.reliefIntakeAssignments).findOne({person_id:'viewer',scope_key:'overall'}))!;
+  await f.okay('PUT','/staff/relief-intake-assignments/viewer',f.sa,{...key('S07-INTAKE-ASSIGNMENTS-1'),expected_version:0,scope:{kind:'program',program_key:f.svc.key},active:true});
+  await f.okay('PUT','/staff/relief-intake-assignments/viewer',f.sa,{...key('S07-INTAKE-ASSIGNMENTS-1'),expected_version:overall.version,scope:{kind:'tulong_overall'},active:false});
+  const current=await f.operation(id);assert.equal(current.applicable_assignment.scope.kind,'program');assert.equal(current.applicable_assignment.scope.program.key,f.svc.key);assert.equal(current.intake.original_program,null);
+  assert.equal((await f.okay('GET','/staff/relief-operations/'+id+'/evaluation?contract='+ASSESS,f.reviewer)).status,'needs_verification');
+  const recovery='/staff/relief-mapping-commands/'+initial.client_uuid+'?contract='+ASSESS;
+  assert.deepEqual((await f.okay('GET',recovery,f.reviewer)).original,mapped.original);
+  await f.okay('POST','/staff/relief-operations/'+id+'/mapping',f.reviewer,f.mapBody(current));
+  assert.equal((await f.call('GET','/staff/relief-operations/'+unmapped+'?contract='+ASSESS,f.reviewer)).statusCode,403);
+  assert.equal((await f.call('GET','/staff/relief-intakes/'+id+'?contract=S07-ASSESSMENT-1',f.reviewer)).statusCode,403);
+  assert.deepEqual((await f.okay('GET','/staff/relief-intakes?contract=S07-ASSESSMENT-1',f.reviewer)).items,[]);
+  assert.deepEqual(await f.app.deps.store.repo(C.reliefIntakes).require(id),before);
+  const profile=(await f.app.deps.store.repo(C.staffProfiles).findOne({person_id:'viewer'}))!,acl=(await f.app.deps.store.repo(C.reliefAccess).findOne({person_id:'viewer'}))!;
+  await f.okay('PUT','/staff/relief-access/'+profile.id,f.sa,{expected_version:acl.version,office_ids:[],warehouse_ids:[]});
+  assert.equal((await f.call('GET','/staff/relief-operations/'+id+'?contract='+ASSESS,f.reviewer)).statusCode,403);assert.equal((await f.call('GET',recovery,f.reviewer)).statusCode,403);
+  await f.okay('PUT','/staff/relief-access/'+profile.id,f.sa,{expected_version:acl.version+1,office_ids:[f.office.id],warehouse_ids:[]});
+  const fine={sakuna:{subs:['relief-and-logistics'],items:{'Relief & logistics':['View','Approve relief']}},tulong:{subs:['programs','applications'],items:{[f.svc.item]:['View','Approve']}}};
+  await f.okay('PUT','/staff/users/viewer/grants',f.sa,{scope:[],tabs:fine});assert.equal((await f.call('GET','/staff/relief-operations/'+id+'?contract='+ASSESS,f.reviewer)).statusCode,403);assert.equal((await f.call('GET',recovery,f.reviewer)).statusCode,403);
+  await f.okay('PUT','/staff/users/viewer/grants',f.sa,{scope:'lgu',tabs:fine});
+  const medical=(await f.app.deps.store.repo(C.reliefIntakeAssignments).findOne({person_id:'viewer',scope_key:'program:'+f.svc.key}))!;
+  await f.okay('PUT','/staff/relief-intake-assignments/viewer',f.sa,{...key('S07-INTAKE-ASSIGNMENTS-1'),expected_version:0,scope:{kind:'program',program_key:'tulong_burial'},active:true});
+  await f.okay('PUT','/staff/relief-intake-assignments/viewer',f.sa,{...key('S07-INTAKE-ASSIGNMENTS-1'),expected_version:medical.version,scope:{kind:'program',program_key:f.svc.key},active:false});
+  assert.equal((await f.call('GET','/staff/relief-operations/'+id+'?contract='+ASSESS,f.reviewer)).statusCode,403);assert.equal((await f.call('GET',recovery,f.reviewer)).statusCode,403);
+ }finally{await f.app.close();}
+});

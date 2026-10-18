@@ -98,7 +98,21 @@ export async function writeRule(req:FastifyRequest,tx:RepositoryFactory,key:stri
  await remember(req,tx,S.RULES,kind,key,b,cmd.digest,original);return {original,current:await ruleContext(req,tx,key)};
 }
 async function operational(req:FastifyRequest,tx:RepositoryFactory,id:string){
- const detail=await staffDetail(req,tx,id),row=await tx.repo(C.reliefIntakes).require(id),identity=await canonicalFamily(tx,row.family_id);
+ const op=await tx.repo(C.reliefOperations).findOne({intake_id:id});
+ // Unmapped triage retains legacy original-programme/overall scope. A mapped operation has its
+ // own current programme authority; do not widen the legacy queue/detail or citizen record.
+ let detail:Pick<Awaited<ReturnType<typeof staffDetail>>,'program'|'applicable_assignment'>&{family:{family_name:string}};
+ if(!op)detail=await staffDetail(req,tx,id);
+ else{
+  const p=await program(req,tx,op.mapping.program.key,true),intake=await tx.repo(C.reliefIntakes).get(id);
+  if(!intake||intake.stage==='draft')throw new AppError(404,'NOT_FOUND','No visible submitted operation');
+  const family=await tx.repo(C.families).require(intake.family_id),head=await tx.repo(C.individuals).require(family.head_individual_id);
+  const original=intake.program_key?await tx.repo(C.services).findOne({kind:'tulong',key:intake.program_key}):null;
+  const def=original&&original.published_version!==null&&original.status!=='Archived'?await liveDefinition(tx,original):null;
+  detail={program:intake.program_key?{key:intake.program_key,label:def?.name??intake.program_label??intake.program_key,label_source:def?'current_lookup':'recorded_snapshot'}:null,family:{family_name:`${head.first_name} ${head.last_name} family`},applicable_assignment:p.assignment};
+ }
+ const row=await tx.repo(C.reliefIntakes).require(id),identity=await canonicalFamily(tx,row.family_id);
+ if(identity.owner_user_id!==row.owner_user_id||identity.owner_account_id!==row.owner_account_id)throw new AppError(409,'INTAKE_FAMILY_CHANGED','Canonical intake owner requires verification');
  if(row.stage!=='under_review')throw new AppError(409,'ASSESSMENT_STAGE_REQUIRED','Start assessment before mapping');
  assertCan(req.staffCtx!.person,'sakuna','Relief & logistics','Approve relief');
  assertInScope(req.staffCtx!.person,'sakuna',(await tx.repo(C.barangays).require(identity.barangay_id)).name);

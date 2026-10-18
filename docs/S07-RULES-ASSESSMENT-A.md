@@ -33,6 +33,8 @@ Save supplies client_uuid/attempt_id plus expected_record_version, expected_draf
 
 Mapping requires a normal submitted intake that has started assessment, current assignment/fine/geographical scope, exact intake/operation/identity/publication/material/cycle/unit versions and one positive quantity satisfying the published exact/maximum rule. It writes a separate operation/mapping and original, never intake/history/citizen choices or stock. Current source/publication/unit/identity changes invalidate the correlation. Saving another draft does not invalidate the active publication mapping.
 
+Before the first mapping, operational triage follows the original-programme/overall intake authority; an unassigned need requires overall assignment. After mapping, the new operational read/evaluation/remap uses the current mapped programme/overall assignment, with independent current owner identity, fine action, explicit office and geographical checks. Actor-owned mapping recovery additionally checks historical/current mapped programme access. Legacy V4 queue/detail retains its original scope; mapping never rewrites the citizen's original programme to grant access.
+
 ## Recovery and uncertainty
 
 Original command records contain historical versions. Current context may legitimately be newer. Reusing an actor UUID with different raw JSON/attempt/target fails; accepted cross-relief command namespaces also reject collisions. Current authorization is checked before replay/recovery.
