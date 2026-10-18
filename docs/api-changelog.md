@@ -2,6 +2,12 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Normal transfer and own Stay3 (18 Oct 2026)
+
+Adds the bounded S06-TRANSFER-1 normal context/current/options/assigned-inbox, reservation, actor-owned draft/confirmation, departure, receipt, predeparture cancellation and own UUID recovery operations. Reuses canonical pure transitions; does not enable generic physical authority. Every affected centre's full-population hash/counter is published atomically, including unchanged headcounts. Receipt converts an existing reservation; explicit current receiving-centre assignment applies even to super admin. Physical stages require exact own fresh attestation. Draft/confirmation changes no physical aggregate/counter version; consumption increments draft version; physical state and all affected counters advance once.
+
+S06-OWN-STAY-3 extends the existing stay-status route with safe transfer records and complete reserved/departed/received/cancelled event history. Reservations do not change source presence; transit has null current centre. Stay2/Arrival1 return426 once transfer history exists rather than omit it. Aid/requests remain independent. Two additive file collections normal_transfer_commands and normal_transfer_drafts are lazy-created through existing store registration; no destructive migration/backfill or accepted cohort reuse. This local backend contract is not production or independent integrated QA acceptance.
+
 ## 1.17.0 schema publication correction (18 Oct 2026)
 
 Publish empty tuple schemas without the invalid JSON Schema 2020-12 `prefixItems: []` keyword. Existing `items: false` and `maxItems: 0` retain the exact empty-array constraint. Runtime routes, DTOs, permissions and stored data are unchanged. Meta-schema checks and strict AJV compilation now cover the checkout integration request/response closure, including current counter reads and checkout outcomes.

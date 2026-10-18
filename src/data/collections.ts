@@ -1,6 +1,9 @@
 import type {SourceData as PlanningSourceData} from '../modules/evacuation-planning/schemas.ts';
 import type {SelectionType as ArrivalSelection,OriginalType as ArrivalOriginal} from '../modules/normal-arrival/schemas.ts';
 import type {SelectionType as CheckoutSelection,OriginalType as CheckoutOriginal,DepartureType} from '../modules/normal-checkout/schemas.ts';
+import type {SelectionType as TransferSelection,OriginalType as TransferOriginal} from '../modules/normal-transfer/schemas.ts';
+interface NormalTransferCommand extends Row {actor_user_id:string;acting_person_id:string;client_uuid:string;aggregate_id:string;kind:TransferOriginal['kind'];digest:string;original:TransferOriginal}
+interface NormalTransferDraft extends Row {draft_id:string;aggregate_id:string;actor_user_id:string;acting_person_id:string;draft_version:number;selection:TransferSelection;selection_hash:string}
 interface NormalCheckoutCommand extends Row {actor_user_id:string;acting_person_id:string;client_uuid:string;aggregate_id:string;kind:CheckoutOriginal['kind'];digest:string;original:CheckoutOriginal}
 interface NormalCheckoutDraft extends Row {draft_id:string;aggregate_id:string;actor_user_id:string;acting_person_id:string;draft_version:number;selection:CheckoutSelection;departure:DepartureType;selection_hash:string}
 interface NormalArrivalCommand extends Row {actor_user_id:string;acting_person_id:string;client_uuid:string;aggregate_id:string;kind:ArrivalOriginal['kind'];digest:string;original:ArrivalOriginal}
@@ -808,6 +811,8 @@ const SakunaCollections = {
   readinessAssignments:defineCollection<ReadinessAssignment>('centre_readiness_assignments',[['centre_id','person_id']],{indexes:[['person_id'],['centre_id']]}),
   normalArrivalCommands:defineCollection<NormalArrivalCommand>('normal_arrival_commands',[['actor_user_id','client_uuid']],{indexes:[['aggregate_id'],['aggregate_id','kind']]}),
   normalCheckoutCommands:defineCollection<NormalCheckoutCommand>('normal_checkout_commands',[['actor_user_id','client_uuid']],{indexes:[['aggregate_id'],['aggregate_id','kind']]}),
+  normalTransferCommands:defineCollection<NormalTransferCommand>('normal_transfer_commands',[['actor_user_id','client_uuid']],{indexes:[['aggregate_id'],['aggregate_id','kind']]}),
+  normalTransferDrafts:defineCollection<NormalTransferDraft>('normal_transfer_drafts',[['draft_id']],{indexes:[['aggregate_id'],['actor_user_id']]}),
   normalCheckoutDrafts:defineCollection<NormalCheckoutDraft>('normal_checkout_drafts',[['draft_id']],{indexes:[['aggregate_id'],['actor_user_id']]}),
   normalArrivalDrafts:defineCollection<NormalArrivalDraft>('normal_arrival_drafts',[['draft_id']],{indexes:[['aggregate_id'],['actor_user_id']]}),
   readinessDeclarations:defineCollection<ReadinessDeclaration>('centre_readiness_declarations',[['centre_id']]),

@@ -27,7 +27,7 @@ export async function actual(req:FastifyRequest,tx:RepositoryFactory,action='Vie
 export async function firstAttempt(req:FastifyRequest,tx:RepositoryFactory,kind:RejectionType['kind']){
  const b=req.body as Record<string,unknown>|null;if(!b||typeof b!=='object'||b.contract!==CONTRACT||!/^[-0-9a-f]{36}$/i.test(String(b.client_uuid))||!/^[-0-9a-f]{36}$/i.test(String(b.attempt_id)))return;
  req.staffCtx=undefined;const ctx=await requireStaff(req);if(ctx.viewingAs)return;const user=await tx.repo(C.users).require(ctx.user.id);if(user.disabled_at||user.token_version!==ctx.user.token_version)return;
- if(await tx.repo(C.normalArrivalCommands).findOne({actor_user_id:ctx.user.id,client_uuid:String(b.client_uuid)})||await tx.repo(C.evacuationCommands).findOne({actor_user_id:ctx.user.id,client_uuid:String(b.client_uuid)}))return;
+ if(await tx.repo(C.normalArrivalCommands).findOne({actor_user_id:ctx.user.id,client_uuid:String(b.client_uuid)})||await tx.repo(C.normalTransferCommands).findOne({actor_user_id:ctx.user.id,client_uuid:String(b.client_uuid)})||await tx.repo(C.evacuationCommands).findOne({actor_user_id:ctx.user.id,client_uuid:String(b.client_uuid)}))return;
  const parsed=RejectionProof.safeParse({namespace:CONTRACT,client_uuid:b.client_uuid,attempt_id:b.attempt_id,kind,actor_user_id:ctx.user.id,acting_person_id:ctx.person.id,request_hash:requestHash(b),invocation:'rejected_no_commit',original_uuid:'not_resolved_by_this_proof',first_dispatch_only:true});return parsed.success?parsed.data:undefined;
 }
 async function originalScope(tx:RepositoryFactory,ctx:Context,s:SelectionType){
@@ -57,7 +57,7 @@ export async function options(req:FastifyRequest,tx:RepositoryFactory,id:string,
 }
 async function prior(req:FastifyRequest,tx:RepositoryFactory,ctx:Context,kind:z.infer<typeof Original>['kind'],body:{client_uuid:string}){
  const digest=hash({path:req.routeOptions.url,actor:ctx.person.id,body}),cmd=await tx.repo(C.normalArrivalCommands).findOne({actor_user_id:ctx.user.id,client_uuid:body.client_uuid});if(cmd&&(cmd.kind!==kind||cmd.digest!==digest||cmd.acting_person_id!==ctx.person.id))throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID bound to another normal arrival request');
- if(!cmd&&await tx.repo(C.evacuationCommands).findOne({actor_user_id:ctx.user.id,client_uuid:body.client_uuid}))throw new AppError(409,'ARRIVAL_LEGACY_COMMAND','Existing unclassified command is not a typed normal receipt');
+ if(!cmd&&(await tx.repo(C.normalTransferCommands).findOne({actor_user_id:ctx.user.id,client_uuid:body.client_uuid})||await tx.repo(C.evacuationCommands).findOne({actor_user_id:ctx.user.id,client_uuid:body.client_uuid})))throw new AppError(409,'ARRIVAL_LEGACY_COMMAND','Existing unclassified command is not a typed normal receipt');
  return{digest,cmd};
 }
 async function replay(req:FastifyRequest,tx:RepositoryFactory,ctx:Context,cmd:NonNullable<Awaited<ReturnType<typeof prior>>['cmd']>){await scoped(req,tx,cmd.aggregate_id,cmd.kind==='registry'?'Register evacuees':'Manage evacuation');if(cmd.original.selection)await originalScope(tx,ctx,cmd.original.selection);markNoChange(req);return{original:cmd.original,current:await current(req,tx,cmd.aggregate_id)};}

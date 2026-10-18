@@ -9,6 +9,8 @@ import {can} from '../access/engine.ts';
 import {firstAttempt,current,options,save,confirm,execute,recover} from './service.ts';
 import {CONTRACT,Current,Options,Outcome,SaveBody,ConfirmBody,ExecuteBody,OwnStay,type OriginalType} from './schemas.ts';
 import {ownStatus} from '../normal-arrival/citizen.ts';
+import {OwnStay3} from '../normal-transfer/schemas.ts';
+import {ownStay} from '../normal-transfer/citizen.ts';
 export const normalCheckoutRoutes:FastifyPluginAsyncZod=async app=>{
  const store=app.deps.store,base={tags:['Normal checkout']},errors=errorResponses(400,401,403,404,409,422,426,503),q=z.object({contract:z.literal(CONTRACT)}).strict(),params=z.object({id:z.uuid()});
  app.addHook('onSend',async(_req,reply,payload)=>{reply.header('Cache-Control','no-store');return payload;});
@@ -22,5 +24,5 @@ export const normalCheckoutRoutes:FastifyPluginAsyncZod=async app=>{
  app.post('/staff/normal-checkout/confirmations',{preValidation:pre('confirm'),schema:{...base,operationId:'confirmNormalCheckout',summary:'Manual actual departure attestation bound for 120 seconds',body:ConfirmBody,response:{200:Outcome,...errors}}},async req=>write(req,'confirm',tx=>confirm(req,tx,req.body)));
  app.post('/staff/normal-checkout/checkouts',{preValidation:pre('checkout'),schema:{...base,operationId:'executeNormalCheckout',summary:'Atomic selected-member exit and all affected counters, no transfer',body:ExecuteBody,response:{200:Outcome,...errors}}},async req=>write(req,'checkout',tx=>execute(req,tx,req.body)));
  app.get('/staff/normal-checkout/commands/:uuid',{schema:{...base,operationId:'getOwnNormalCheckoutCommand',summary:'Own exact UUID immutable original and independently current view; missing remains unresolved',params:z.object({uuid:z.uuid()}),querystring:q,response:{200:Outcome,...errors}}},req=>store.run(tx=>recover(req,tx,req.params.uuid)));
- app.get('/citizen/own-evacuation/stay-status',{schema:{...base,operationId:'getOwnNormalStayStatus',summary:'Complete safe own roster and arrival/checkout history without private departure details',querystring:z.object({contract:z.literal('S06-OWN-STAY-2')}).strict(),response:{200:OwnStay,...errors}}},req=>store.run(tx=>ownStatus(req,tx,true)));
+ app.get('/citizen/own-evacuation/stay-status',{schema:{...base,operationId:'getOwnNormalStayStatus',summary:'Complete safe own roster and arrival/checkout history without private departure details',querystring:z.object({contract:z.enum(['S06-OWN-STAY-2','S06-OWN-STAY-3'])}).strict(),response:{200:z.union([OwnStay,OwnStay3]),...errors}}},req=>store.run<z.infer<typeof OwnStay>|z.infer<typeof OwnStay3>>(tx=>req.query.contract==='S06-OWN-STAY-3'?ownStay(req,tx):ownStatus(req,tx,true)));
 };

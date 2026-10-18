@@ -54,7 +54,7 @@ describe('OpenAPI JSON Schema interoperability', () => {
     assert.equal(validate({}), false);
   });
 
-  it('strictly compiles the documented checkout integration request and response closure', () => {
+  it('strictly compiles the documented normal movement integration request and response closure', () => {
     const ajv = compiler(doc);
     const paths = [
       '/api/v1/dev/users', '/api/v1/auth/sign-in', '/api/v1/auth/sign-out', '/api/v1/auth/me', '/api/v1/devices',
@@ -62,6 +62,7 @@ describe('OpenAPI JSON Schema interoperability', () => {
       '/api/v1/staff/normal-checkout/context', '/api/v1/staff/normal-checkout/families/{id}',
       '/api/v1/staff/normal-checkout/families/{id}/source-options', '/api/v1/staff/normal-checkout/drafts',
       '/api/v1/staff/normal-checkout/confirmations', '/api/v1/staff/normal-checkout/checkouts', '/api/v1/staff/normal-checkout/commands/{uuid}',
+      ...Object.keys(doc.paths).filter(p=>p.startsWith('/api/v1/staff/normal-transfer/')),
       '/api/v1/citizen/requests', '/api/v1/citizen/own-evacuation/stay-status', '/api/v1/citizen/own-evacuation/arrival-status',
       '/api/v1/citizen/own-evacuation/assistance', '/api/v1/citizen/own-evacuation/assistance-requests',
       '/api/v1/citizen/own-evacuation/assistance-commands/{id}', '/api/v1/citizen/own-evacuation', '/api/v1/citizen/own-evacuation/history',

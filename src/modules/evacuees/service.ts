@@ -61,7 +61,7 @@ export async function bundle(req: FastifyRequest, tx: RepositoryFactory, row: Ev
 async function replay(req: FastifyRequest, tx: RepositoryFactory, actorId: string, uuid: string, payload: unknown, aggregateId?: string) {
   const digest = hash({ path: req.routeOptions.url, actor_person: req.staffCtx?.person.id ?? null, payload });
   const prior = await tx.repo(C.evacuationCommands).findOne({ actor_user_id: actorId, client_uuid: uuid });
-  if (!prior) return { digest, prior: null };
+  if (!prior) {if(await tx.repo(C.normalTransferCommands).findOne({actor_user_id:actorId,client_uuid:uuid}))throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID belongs to a normal transfer command');return { digest, prior: null };}
   if (aggregateId && prior.aggregate_id !== aggregateId) throw new AppError(409, 'IDEMPOTENCY_CONFLICT', 'UUID belongs to another family');
   if (prior.digest !== digest) throw new AppError(409, 'IDEMPOTENCY_CONFLICT', 'UUID is bound to a different request');
   markNoChange(req); return { digest, prior };
@@ -184,6 +184,11 @@ export async function commitVerifiedArrival(req:FastifyRequest,tx:RepositoryFact
 export async function commitVerifiedCheckout(req:FastifyRequest,tx:RepositoryFactory,row:EvacuationRow,ctx:Context,body:{member_ids:string[];destination:string;follow_up:string},needsRevision:number,finalize:()=>Promise<void>){
   if(ctx.viewingAs)throw new AppError(403,'EVAC_ACTUAL_ACTOR_REQUIRED','Actual checkout actor required');assertCan(ctx.person,'sakuna',item,'Manage evacuation');office(ctx,row.office_id);
   return applyTransition(req,tx,row,ctx,checkout(row.state,row.family_id,body,true),{},needsRevision,'checkout',{...body,transfer_id:null},finalize);
+}
+/** Normal transfer supplies reconciled full-population counters in this same transaction. */
+export async function commitVerifiedTransfer(req:FastifyRequest,tx:RepositoryFactory,row:EvacuationRow,ctx:Context,transition:Transition,action:'reserve'|'cancel'|'depart'|'receive',memberIds:string[],transferId:string,needsRevision:number,finalize:()=>Promise<void>){
+ if(ctx.viewingAs)throw new AppError(403,'EVAC_ACTUAL_ACTOR_REQUIRED','Actual transfer actor required');assertCan(ctx.person,'sakuna',item,action==='receive'?'Receive evacuation':'Manage evacuation');office(ctx,row.office_id);
+ return applyTransition(req,tx,row,ctx,transition,{},needsRevision,action==='reserve'?'transfer_reserve':action==='cancel'?'transfer_cancel':action,{member_ids:memberIds,destination:'',follow_up:'',transfer_id:transferId},finalize);
 }
 export async function operate(req: FastifyRequest, tx: RepositoryFactory, id: string, action: 'arrive'|'depart'|'receive'|'checkout', body: z.infer<typeof Operate>) {
   const permission = action === 'receive' ? 'Receive evacuation' : 'Manage evacuation';

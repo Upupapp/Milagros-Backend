@@ -53,7 +53,7 @@ export function registerErrorHandling(app: FastifyInstance, opts: { maxUploadByt
       }
     }
     if (status >= 500 && !isResponseSerializationError(err)) req.log.error({ err }, 'request failed');
-    const rejection=req.normalCheckoutRejection??req.normalArrivalRejection;
+    const rejection=req.normalTransferRejection??req.normalCheckoutRejection??req.normalArrivalRejection;
     if(rejection&&[400,403,404,409,422].includes(status))body.error.details={rejection,reason:body.error.details??null};
     void reply.code(status).send(body);
   });
