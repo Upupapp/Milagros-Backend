@@ -2,6 +2,10 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased after 1.8.1: S07 staff rules and assessment A
+
+Adds ten S07-PROGRAM-RULES-2/S07-RELIEF-ASSESSMENT-2 staff routes for exact raw drafts, explicit immutable publication/revocation, originals, separate mapping and pure current evaluation. Actual assignment/fine/office/geographical checks, canonical rejection proofs and atomic audit/original persistence apply. Missing shared family/centre authority remains needs_verification; no citizen stage or stock mutation. Existing 396 API paths retain identical schemas. See [rules and assessment A](S07-RULES-ASSESSMENT-A.md).
+
 ## Unreleased after 1.8.1: S07 administrative draft review
 
 Adds five S07-REVIEW-1 staff queue/detail/history/review/recovery routes, immutable administrative ledger and same-UoW original command/audit. Independent request/review concurrency, exact UUID body binding, current/historical scope, actual Approve relief and private citizen allowlists preserved. Neither outcome transitions a draft or changes stock/entitlement. See [administrative contract](be-s07-administrative-review.md).

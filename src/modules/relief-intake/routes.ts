@@ -25,7 +25,7 @@ export const intakeRoutes:FastifyPluginAsyncZod=async app=>{
       const proof=await store.run(async tx=>{
         const user=await F.currentUser(req,tx);
         if(namespace!==S.INTAKE){const profile=await tx.repo(C.staffProfiles).findOne({user_id:user.id});if(!profile||profile.person_id!==req.staffCtx?.person.id)return null;}
-        if(await tx.repo(C.reliefIntakeCommands).findOne({actor_user_id:user.id,client_uuid:b.data.client_uuid})||await tx.repo(C.reliefCommands).findOne({actor_user_id:user.id,client_uuid:b.data.client_uuid}))return null;
+        if(await tx.repo(C.reliefIntakeCommands).findOne({actor_user_id:user.id,client_uuid:b.data.client_uuid})||await tx.repo(C.reliefCommands).findOne({actor_user_id:user.id,client_uuid:b.data.client_uuid})||await tx.repo(C.reliefRuleCommands).findOne({actor_user_id:user.id,client_uuid:b.data.client_uuid}))return null;
         return {namespace,kind,actor_user_id:user.id,...(namespace!==S.INTAKE&&req.staffCtx?{acting_person_id:req.staffCtx.person.id}:{}),client_uuid:b.data.client_uuid,attempt_id:b.data.attempt_id,request_hash:req.intakeBodyHash,invocation:'rejected_no_commit',original_uuid:'not_resolved_by_this_proof',first_dispatch_only:true};
       });
       if(proof)throw new AppError(e.statusCode,e.code,e.message,{rejection:proof,reason:e.details});throw e;

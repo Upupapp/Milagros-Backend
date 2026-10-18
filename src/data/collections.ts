@@ -1,4 +1,8 @@
 import { defineCollection, type Row } from '../ports/repository.ts';
+import type {HeadData,OperationData} from '../modules/relief-rules/schemas.ts';
+interface RuleCommandRow extends Row {actor_user_id:string;acting_person_id:string;client_uuid:string;namespace:string;kind:string;resource_id:string;digest:string;result:unknown}
+interface RuleHistoryRow extends Row {program_key:string;record_id:string;record_version:number;action:'save_draft'|'publish'|'revoke';actor:{user_id:string;person_id:string};actor_label:string;recorded_at:string;draft_version:number|null;publication_revision:number|null}
+interface RulePublicationRow extends Row {program_key:string;revision:number;material:NonNullable<HeadData['active']>}
 import type {IntakeData,AssignmentData} from '../modules/relief-intake/schemas.ts';
 interface IntakeCommandRow extends Row {actor_user_id:string;client_uuid:string;namespace:string;kind:string;resource_id:string;acting_person_id:string|null;digest:string;result:unknown}
 interface IntakeHistoryRow extends Row {intake_id:string;intake_version:number;stage:IntakeData['stage'];recorded_at:string;actor_user_id:string;acting_person_id:string|null}
@@ -1173,6 +1177,11 @@ const ReportCollections = {
 } as const;
 
 export const C = {
+  reliefRuleHeads:defineCollection<HeadData & Row>('relief_rule_heads',[['program_key']]),
+  reliefRulePublications:defineCollection<RulePublicationRow>('relief_rule_publications',[['program_key','revision']]),
+  reliefRuleHistory:defineCollection<RuleHistoryRow>('relief_rule_history',[['record_id','record_version']],{indexes:[['program_key']]}),
+  reliefRuleCommands:defineCollection<RuleCommandRow>('relief_rule_commands',[['actor_user_id','client_uuid']]),
+  reliefOperations:defineCollection<OperationData & Row>('relief_operations',[['intake_id']]),
   reliefIntakes:defineCollection<IntakeData & Row>('relief_intakes',[],{indexes:[['owner_user_id'],['stage'],['program_key'],['barangay_id']]}),
   reliefIntakeHistory:defineCollection<IntakeHistoryRow>('relief_intake_history',[['intake_id','intake_version']],{indexes:[['intake_id']]}),
   reliefIntakeCommands:defineCollection<IntakeCommandRow>('relief_intake_commands',[['actor_user_id','client_uuid']]),
@@ -1238,7 +1247,7 @@ export const C = {
   vulnerability: defineCollection<VulnerabilityRow>('family_vulnerability', [['family_id']], { indexes: [['owner_account_id'], ['household_id']] }),
   vulnerabilityHistory: defineCollection<VulnerabilityHistoryRow>('family_vulnerability_history', [], { indexes: [['family_id']] }),
   barangays: defineCollection<BarangayRow>('barangays', [['code'], ['name']]),
-  offices: defineCollection<OfficeRow>('offices', [['key']]),
+  offices: defineCollection<OfficeRow>('offices', [['key']],{indexes:[['name']]}),
   statusLabels: defineCollection<StatusLabelRow>('status_labels', [['key'], ['label']]),
   systemSettings: defineCollection<SystemSettingRow>('system_settings', [['key']]),
   referenceSequences: defineCollection<ReferenceSequenceRow>('reference_sequences', [['prefix', 'year']]),

@@ -88,7 +88,7 @@ export async function catalogue(req:FastifyRequest,tx:RepositoryFactory,q:z.infe
 async function prior(tx:RepositoryFactory,user:string,uuid:string){return tx.repo(C.reliefIntakeCommands).findOne({actor_user_id:user,client_uuid:uuid});}
 async function replay(req:FastifyRequest,tx:RepositoryFactory,user:string,person:string|null,b:{client_uuid:string},namespace:string,kind:string,resource:string){
   const digest=bodyHash({body_hash:req.intakeBodyHash,path:req.routeOptions.url,resource,person}),old=await prior(tx,user,b.client_uuid);
-  if(await tx.repo(C.reliefCommands).findOne({actor_user_id:user,client_uuid:b.client_uuid}))throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID belongs to existing relief command');
+  if(await tx.repo(C.reliefCommands).findOne({actor_user_id:user,client_uuid:b.client_uuid})||await tx.repo(C.reliefRuleCommands).findOne({actor_user_id:user,client_uuid:b.client_uuid}))throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID belongs to existing relief command');
   if(old&&(old.digest!==digest||old.namespace!==namespace||old.kind!==kind))throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID is bound to another invocation');
   if(old)markNoChange(req);return {old,digest};
 }

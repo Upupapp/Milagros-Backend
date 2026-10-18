@@ -17,6 +17,8 @@ import {LocalSandboxAlertTransport} from '../../src/adapters/alerts/local-sandbo
 import { evacuationFixture, SyntheticEvacuationAuthority } from '../evacuation-fixtures.ts';
 import { caller } from '../request-helpers.ts';
 import { reliefFixture } from '../relief-fixtures.ts';
+import {ruleFixture,key as ruleKey} from '../relief-rules-fixtures.ts';
+async function rulesAudit(app:FastifyInstance){const n=++reliefSubjectNumber,who=await verifiedCitizen(app,{first:`Rules${n}`,last:'Audit',mobile:`0917444${String(n).padStart(4,'0')}`,barangay:'Matanglad'});return ruleFixture(app,who.email);}
 let evacSubjectNumber = 0;
 async function evacSubject(app: FastifyInstance) {
   const n = ++evacSubjectNumber;
@@ -144,9 +146,13 @@ const freshMember = async (c: Ctx) => {
 };
 
 const CASES: Record<string, Case> = {
+  'PUT /staff/relief-programs/{program_key}/rules/draft':async({app})=>{const f=await rulesAudit(app);return {method:'PUT',url:f.path+'/draft',headers:f.reviewer,payload:f.saveBody(await f.context())};},
+  'POST /staff/relief-programs/{program_key}/rules/publish':async({app})=>{const f=await rulesAudit(app);await f.save();return {method:'POST',url:f.path+'/publish',headers:f.reviewer,payload:f.publishBody(await f.context())};},
+  'POST /staff/relief-programs/{program_key}/rules/revoke':async({app})=>{const f=await rulesAudit(app);await f.save();const p=await f.publish();return {method:'POST',url:f.path+'/revoke',headers:f.reviewer,payload:{...ruleKey(),expected_record_version:p.current.head.version,expected_active_revision:p.current.head.active.revision,reason:'Generated audit revoke'}};},
+  'POST /staff/relief-operations/{intake_id}/mapping':async({app})=>{const f=await rulesAudit(app);await f.save();await f.publish();const id=await f.intake();return {method:'POST',url:'/staff/relief-operations/'+id+'/mapping',headers:f.reviewer,payload:f.mapBody(await f.operation(id))};},
   'PUT /staff/relief-intake-assignments/{person_id}':async({app})=>{const b=await app.deps.store.repo(C.reliefIntakeAssignments).findOne({person_id:'viewer',scope_key:'overall'});return {method:'PUT',url:'/staff/relief-intake-assignments/viewer',payload:{contract:'S07-INTAKE-ASSIGNMENTS-1',client_uuid:randomUUID(),attempt_id:randomUUID(),expected_version:b?.version??0,scope:{kind:'tulong_overall'},active:!b?.active}};},
   'POST /staff/relief-intakes/{id}/start-assessment':async({app,sa})=>{const f=await intakeAudit(app,sa);return {method:'POST',url:'/staff/relief-intakes/'+f.id+'/start-assessment',headers:f.headers,payload:{contract:'S07-ASSESSMENT-1',client_uuid:randomUUID(),attempt_id:randomUUID(),expected_version:2}};},
-  'PUT /staff/relief-access/{id}':async({app})=>{const f=await reliefAudit(app);const p=(await app.deps.store.repo(C.staffProfiles).findOne({person_id:'viewer'}))!;return {method:'PUT',url:'/staff/relief-access/'+p.id,payload:{expected_version:0,office_ids:[f.office.id],warehouse_ids:[f.w.id]}};},
+  'PUT /staff/relief-access/{id}':async({app})=>{const f=await reliefAudit(app);const p=(await app.deps.store.repo(C.staffProfiles).findOne({person_id:'viewer'}))!,old=await app.deps.store.repo(C.reliefAccess).findOne({person_id:'viewer'});return {method:'PUT',url:'/staff/relief-access/'+p.id,payload:{expected_version:old?.version??0,office_ids:[f.office.id],warehouse_ids:[f.w.id]}};},
   'POST /staff/relief-warehouses':async({app})=>{const f=await reliefAudit(app);return {method:'POST',url:'/staff/relief-warehouses',payload:{client_uuid:randomUUID(),data:f.warehouseData}};},
   'POST /staff/relief-items':async({app})=>{const f=await reliefAudit(app);return {method:'POST',url:'/staff/relief-items',payload:{client_uuid:randomUUID(),data:f.itemData}};},
   'POST /staff/relief-cycles':async({app})=>{const f=await reliefAudit(app);return {method:'POST',url:'/staff/relief-cycles',payload:{client_uuid:randomUUID(),data:{...f.cycleData,code:randomUUID()}}};},
@@ -507,9 +513,9 @@ describe('no-change staff edits (v1.1.2)', () => {
   });
   after(() => app.close());
 
-  const send = async (method: string, url: string, payload: unknown) => {
+  const send = async (method: string, url: string, payload: unknown,headers?:Record<string,string>) => {
     const rid = `nc-${Math.random().toString(36).slice(2)}`;
-    const res = await app.inject({ method: method as 'PUT', url: `/api/v1${url}`, headers: { ...sa, 'x-request-id': rid }, payload: payload as object });
+    const res = await app.inject({ method: method as 'PUT', url: `/api/v1${url}`, headers: { ...sa,...headers, 'x-request-id': rid }, payload: payload as object });
     return { res, audits: (await app.deps.store.repo(C.auditLog).all({ request_id: rid })).length };
   };
   const versionOf = (body: unknown) => (body && typeof body === 'object' && 'version' in body ? (body as { version: unknown }).version : undefined);
@@ -527,15 +533,15 @@ describe('no-change staff edits (v1.1.2)', () => {
   for (const [key, make] of EDITS) {
     it(`${key}: the same body again and an empty body are no-ops`, async () => {
       const req = await make({ app, sa });
-      const first = await send(req.method, req.url, req.payload ?? {});
+      const first = await send(req.method, req.url, req.payload ?? {},req.headers);
       assert.ok(first.res.statusCode < 300, `${key} first → ${first.res.statusCode} ${first.res.body}`);
       assert.equal(first.audits, 1);
       const replayPayload = req.url.startsWith('/staff/families/') ? { ...(req.payload as object), expected_version: first.res.json().state.version } : req.url.startsWith('/staff/barangays/') ? { ...(req.payload as object), expected_version: first.res.json().assessment.version } : req.url.startsWith('/staff/damage-office-access/')||req.url.startsWith('/staff/report-office-access/')||req.url.startsWith('/staff/command-office-access/')||req.url.startsWith('/staff/alert-office-access/')||req.url.startsWith('/staff/evacuation-office-access/')||req.url.startsWith('/staff/relief-access/') ? {...(req.payload as object),expected_version:first.res.json().version} : req.payload ?? {};
-      const replay = await send(req.method, req.url, replayPayload);
+      const replay = await send(req.method, req.url, replayPayload,req.headers);
       assert.equal(replay.res.statusCode, 200, `${key} replay → ${replay.res.statusCode} ${replay.res.body}`);
       assert.equal(replay.audits, 0, `${key}: a no-change edit leaves no audit row`);
       assert.deepEqual(versionOf(replay.res.json()), versionOf(first.res.json()), `${key}: no version bump`);
-      const empty = await send(req.method, req.url, {});
+      const empty = await send(req.method, req.url, {},req.headers);
       assert.ok(empty.res.statusCode < 500, `${key} {} → ${empty.res.statusCode} ${empty.res.body}`);
       if (empty.res.statusCode < 300) {
         assert.equal(empty.audits, 0, `${key}: an empty body changes nothing`);
