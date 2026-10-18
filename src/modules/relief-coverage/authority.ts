@@ -10,6 +10,7 @@ import {assertInScope} from '../access/service.ts';
 import {hash} from '../damage/service.ts';
 import {NormalRecordedScope} from '../normal-arrival/authority.ts';
 import {atoms} from '../relief/quantity.ts';
+import {recipientAliases} from '../residents/identity-aliases.ts';
 import * as S from './schemas.ts';
 
 export function stableId(value:string){const h=createHash('sha256').update(value).digest('hex');return `${h.slice(0,8)}-${h.slice(8,12)}-5${h.slice(13,16)}-a${h.slice(17,20)}-${h.slice(20,32)}`;}
@@ -25,12 +26,13 @@ export async function authority(req:FastifyRequest,tx:RepositoryFactory,intakeId
  if(!op)throw new AppError(409,'COVERAGE_MAPPING_REQUIRED','Map a current programme item before coverage review');
  const m=op.mapping,p=await program(req,tx,m.program.key,true),publication=await tx.repo(C.reliefRulePublications).require(m.publication.id),policy=publication.material.material;
  const person=policy.coverage.unit==='canonical_person',target=S.Target.parse({kind:policy.coverage.unit,id:person?d.identity.member_ids[0]:d.identity.family_id,label:person?d.identity.display.members[0]!.name:d.identity.display.family_name,identity_fingerprint:d.identity.fingerprint});
- const membershipKeys=[...new Set((person?[d.identity.member_ids[0]!]:d.identity.member_ids).map(id=>d.identity.member_keys[id]!))].sort();
+ const aliases=await recipientAliases(tx,(person?[d.identity.member_ids[0]!]:d.identity.member_ids).map(id=>d.identity.member_keys[id]!)),membershipKeys=aliases.keys;
  const key=bodyHash({target:{kind:target.kind,id:target.id},program:m.program.key,cycle:m.cycle.id,item:m.line.item.id,unit:m.line.item.unit});
  const scope=S.Scope.parse({id:stableId('coverage:'+key),version:revision({identity:d.identity.fingerprint,cycle:m.cycle,item:m.line.item}),target,program:m.program,cycle:{id:m.cycle.id,version:m.cycle.version,label:m.cycle.label,starts_at:m.cycle.opens_at,ends_at:m.cycle.closes_at},item:{id:m.line.item.id,version:m.line.item.version,label:m.line.item.label,unit:m.line.item.unit}});
  const gaps:z.infer<typeof S.Gap>[]=[],sources:z.infer<typeof S.Source>[]=[],at=req.server.deps.clock.now().toISOString(),interval={starts_at:scope.cycle.starts_at,ends_at:scope.cycle.ends_at};
  const gap=(code:string,detail:string,source_id:string|null=null,resolution:z.infer<typeof S.Gap>['resolution']='restore_source')=>{const id=code+':'+(source_id??scope.id);if(!gaps.some(g=>g.id===id))gaps.push({id,code,detail,source_id,interval,resolution});};
  const systemId=stableId('coverage-system:'+scope.id);
+ if(aliases.ambiguous)gap('IDENTITY_ALIAS_AMBIGUOUS','A historical family member links multiple accounts; reconcile canonical identity before approval',systemId,'correct_identity');
  if(!(req.server.deps.evacuationAuthority instanceof NormalRecordedScope))gap('NORMAL_COVERAGE_AUTHORITY_UNAVAILABLE','Normal S05/S06 source wiring is required; synthetic or unavailable adapters cannot attest shared coverage',systemId);
  if((await tx.repo(C.reliefRequests).find({in:{phase:['approved','reserved','in_transit','received','distributed']},limit:1})).length)gap('LEGACY_RELIEF_ALLOCATION_UNAVAILABLE','This source contains legacy allocations without normal B1 claim lineage; reconcile the source before asserting complete shared coverage',systemId);
  if(d.identity.identity!=='verified_account')gap('IDENTITY_VERIFICATION_REQUIRED','Current canonical recipient identity requires verification',null,'correct_identity');
@@ -60,7 +62,7 @@ export async function authority(req:FastifyRequest,tx:RepositoryFactory,intakeId
   const source_id=stableId('coverage-centre:'+scope.id+':'+id);if(!normal)gap('CENTRE_HISTORY_UNAVAILABLE','Relevant centre has no normal authoritative profile/history',source_id);
   sources.push({source_id,source_version:revision({c,history}),label:'Centre assistance register',kind:'reviewed_centre_register',centre:{id,label:c.profile_state?.profile.name??c.name},interval,reference:null,status:normal?'unreviewed':'unavailable',provenance_label:'Normal centre profile and recorded membership history',updated_at:c.updated_at});
  }
- sources.push({source_id:systemId,source_version:revision({total,heads,incomplete,systemFacts}),label:'Normal family and centre membership history',kind:'authoritative_system',centre:null,interval,reference:'normal-local-S05-S06',status:gaps.length?'unavailable':'available',provenance_label:'Normal local service history; legacy or missing lineage blocks review',updated_at:at});
+ sources.push({source_id:systemId,source_version:revision({total,heads,incomplete,systemFacts,aliases}),label:'Normal family and centre membership history',kind:'authoritative_system',centre:null,interval,reference:'normal-local-S05-S06',status:gaps.length?'unavailable':'available',provenance_label:'Normal local service history; legacy or missing lineage blocks review',updated_at:at});
  sources.push({source_id:stableId('coverage-family-register:'+scope.id),source_version:scope.version,label:'Family assistance register',kind:'reviewed_family_register',centre:null,interval,reference:null,status:'unreviewed',provenance_label:'Explicit referenced family assistance review required',updated_at:d.row.updated_at});
  sources.sort((a,b)=>a.source_id.localeCompare(b.source_id));bounded(sources.length);
  const entryLinks=await tx.repo(C.reliefCoverageEntryMembers).find({in:{member_key:membershipKeys},where:{program_key:m.program.key,cycle_id:m.cycle.id,item_id:m.line.item.id},limit:501});bounded(entryLinks.length);

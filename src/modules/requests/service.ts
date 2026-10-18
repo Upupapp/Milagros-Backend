@@ -1,3 +1,4 @@
+import {recipientAliases} from '../residents/identity-aliases.ts';
 import type { FastifyRequest } from 'fastify';
 import { C, type RequestAttachment, type RequestReceipt, type RequestRow, type ResidentAccountRow, type ServiceRow } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
@@ -49,7 +50,9 @@ export async function liveServiceFor(tx: RepositoryFactory, key: string): Promis
 /** Eligibility beyond being verified: the definition's rules, then the app's Tulong rule (one active or received application per program). */
 async function assertEligible(tx: RepositoryFactory, def: ServiceDefinition, account: ResidentAccountRow, birthdate: string | null, now: Date) {
   if(def.kind==='tulong'){
-    const related=await tx.repo(C.reliefCoverageClaimMembers).find({where:{member_key:`account:${account.id}`,program_key:def.key},limit:501});
+    const aliases=await recipientAliases(tx,[`account:${account.id}`]);
+    if(aliases.ambiguous)throw new AppError(409,'IDENTITY_ALIAS_AMBIGUOUS','Reconcile canonical recipient identity before filing');
+    const related=await tx.repo(C.reliefCoverageClaimMembers).find({where:{program_key:def.key},in:{member_key:aliases.keys},limit:501});
     if(related.length>500)throw new AppError(503,'PROGRAMME_CLAIM_LIMIT','Complete canonical recipient history required');
     for(const id of new Set(related.map(r=>r.claim_id))){const row=await tx.repo(C.reliefCoverageClaims).require(id);if(row.claim.state!=='cancelled')throw new AppError(409,'TULONG_ACTIVE','This canonical recipient already has an approved or received relief allocation for this assistance');}
   }

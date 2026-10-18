@@ -10,6 +10,38 @@ import {randomIdGen} from '../../src/ports/idgen.ts';
 import {normalArrivalFixture} from '../normal-arrival-fixtures.ts';
 import {slotsTaken} from '../../src/modules/tulong/windows.ts';
 import {advancePublicTracking} from '../../src/modules/relief-intake/tracking.ts';
+import {verifiedCitizen} from '../request-helpers.ts';
+import {recipientAliases} from '../../src/modules/residents/identity-aliases.ts';
+
+it('normal account linking and member removal preserve earlier family coverage for the departing recipient',async()=>{
+ const f=await fixture();try{
+  const added=await f.call('POST','/citizen/family-members',f.citizen,{full_name:'Generated Alias Child',relationship_to_head:'Daughter',birthdate:'1988-03-15'});assert.equal(added.statusCode,201,added.body);
+  const member=await f.app.deps.store.repo(C.familyMembers).require(added.json().individualId);
+  const parent=await f.mapped();await f.review(parent.root);await f.okay('POST',parent.root+'/decision',f.reviewer,await f.approveBody(parent.root));
+  const child=await verifiedCitizen(f.app,{first:'GeneratedAlias',last:'Child',mobile:'09999998871',barangay:(await f.app.deps.store.repo(C.households).require(member.household_id)).barangay});
+  const path='/staff/households/'+member.household_id+'/members/'+member.id;
+  const aliasesBefore=await f.app.deps.store.repo(C.canonicalMemberAliases).count();
+  const unauthorized=await f.call('PATCH',path,child.h,{expected_version:member.version,linked_account_id:child.accountId});assert.equal(unauthorized.statusCode,403,unauthorized.body);
+  await assert.rejects(f.app.deps.store.run(async tx=>{await tx.repo(C.familyMembers).update(member.id,{linked_account_id:child.accountId},member.version);throw new Error('Generated alias rollback');}),/Generated alias rollback/);
+  assert.equal(await f.app.deps.store.repo(C.canonicalMemberAliases).count(),aliasesBefore);assert.equal((await f.app.deps.store.repo(C.familyMembers).require(member.id)).linked_account_id,null);
+  const linked=await f.call('PATCH',path,f.sa,{expected_version:member.version,linked_account_id:child.accountId});assert.equal(linked.statusCode,200,linked.body);
+  const removed=await f.call('DELETE',path+'?expected_version='+(member.version+1),f.sa);assert.equal(removed.statusCode,200,removed.body);
+  assert.equal(await f.app.deps.store.repo(C.canonicalMemberAliases).count(),aliasesBefore+1);
+  const unrelated='account:'+crypto.randomUUID();assert.deepEqual((await recipientAliases(f.app.deps.store,[unrelated])).keys,[unrelated],'unrelated account must not inherit another family claim');
+  await f.okay('GET','/citizen/household',child.h);
+  const created=await f.okay('POST','/citizen/relief-intakes',child.h,{...key('S07-INTAKE-1'),need:'Generated departing recipient need',program_key:null,catalogue_choice:null}),id=created.current.id,root='/staff/relief-operations/'+id;
+  await f.okay('POST','/citizen/relief-intakes/'+id+'/submit',child.h,{...key('S07-INTAKE-1'),expected_version:1});
+  await f.okay('POST','/staff/relief-intakes/'+id+'/start-assessment',f.reviewer,{...key('S07-ASSESSMENT-1'),expected_version:2});
+  await f.okay('POST',root+'/mapping',f.reviewer,f.mapBody(await f.operation(id)));
+  const c=await f.coverage(root);assert(c.sources.items.some((s:{provenance_label:string})=>s.provenance_label.includes('structured normal allocation already counted')),'departing recipient must retain the prior family claim');
+  const duplicate=await f.call('POST','/citizen/requests',child.h,{client_uuid:crypto.randomUUID(),service_key:f.svc.key,form_fields:{}});assert.equal(duplicate.statusCode,409,duplicate.body);assert.equal(duplicate.json().error.code,'TULONG_ACTIVE');
+  const approved=(await f.app.deps.store.repo(C.reliefCoverageClaims).findOne({intake_id:parent.id}))!;
+  await f.app.deps.store.repo(C.canonicalMemberAliases).insert({member_id:member.id,account_id:crypto.randomUUID()});
+  const ambiguous=await f.coverage(root);assert(ambiguous.gaps.some((g:{code:string})=>g.code==='IDENTITY_ALIAS_AMBIGUOUS'));assert.equal(ambiguous.capabilities.review.allowed,false);
+  const blocked=await f.okay('GET',root+'/decision?contract='+DECISION,f.reviewer);assert.equal(blocked.evaluation.binding,null);
+  assert.deepEqual(await f.app.deps.store.repo(C.reliefCoverageClaims).require(approved.id),approved,'identity reconciliation never rewrites an original claim');
+ }finally{await f.app.close();}
+});
 
 it('normal explicit coverage review enables a stock-free manual decision and full-stage original recovery',async()=>{
  const app=await buildDemoApp({}, {clock:new ManualClock('2026-10-19T00:00:00Z')});
@@ -79,20 +111,24 @@ it('failed decision persistence rolls back intake, history, claim, membership an
  }finally{store.fail=false;await f.app.close();}
 });
 it('normal S05/S06 arrival and recorded assistance become required sources that a no-records review cannot waive',async()=>{
- const app=await buildDemoApp({}, {clock:new ManualClock('2026-10-19T00:00:00Z')});try{
+ const clock=new ManualClock('2026-10-19T00:00:00.250Z'),app=await buildDemoApp({}, {clock});try{
   const normal=await normalArrivalFixture(app);await normal.arrive();await normal.grantOps(['View','Register evacuees','Manage evacuation','View evacuee needs','Record evacuee assistance']);
   const aggregate=await normal.current(),recorded=await normal.call('POST','/staff/evacuation-families/'+normal.aggregateId+'/assistance',normal.operator,{client_uuid:crypto.randomUUID(),expected_version:aggregate.aggregate.version,fields:{kind:'Generated provided assistance',provider:'Generated provider',occurred_at:app.deps.clock.now().toISOString(),follow_up:'Generated pending follow-up',citizen_summary:'Generated recorded support',private_note:''}});assert.equal(recorded.statusCode,200,recorded.body);
   const f=await ruleFixture(app);await f.save();await f.publish();const id=await f.intake(),root='/staff/relief-operations/'+id;await f.okay('POST',root+'/mapping',f.reviewer,f.mapBody(await f.operation(id)));
-  const c=await f.okay('GET',root+'/coverage-context?contract='+COVERAGE,f.reviewer);assert(c.sources.items.some((s:{centre:unknown})=>s.centre));assert(c.sources.items.some((s:{reference:string})=>s.reference===recorded.json().id));assert(!c.gaps.some((g:{code:string})=>g.code==='MEMBERSHIP_HISTORY_UNAVAILABLE'));
+  clock.advance(2000);const c=await f.okay('GET',root+'/coverage-context?contract='+COVERAGE,f.reviewer);assert(c.sources.items.some((s:{centre:unknown})=>s.centre));assert(c.sources.items.some((s:{reference:string})=>s.reference===recorded.json().id));assert(!c.gaps.some((g:{code:string})=>g.code==='MEMBERSHIP_HISTORY_UNAVAILABLE'));
   assert.equal(c.capabilities.review.allowed,false);assert.equal(c.capabilities.review.reasons[0].code,'ASSISTANCE_RECONCILIATION_REQUIRED');assert.equal(c.capabilities.add_entry.allowed,true);assert.equal(c.capabilities.correct_entry.allowed,true);
   const review={...key(COVERAGE),expected_intake_version:c.intake_version,expected_operation_version:c.operation_version,scope_id:c.scope.id,expected_scope_version:c.scope.version,expected_identity_fingerprint:c.scope.target.identity_fingerprint,expected_generation:c.generation,expected_source_inventory_hash:c.source_inventory_hash,reviewed_sources:c.sources.items.map((s:{source_id:string;source_version:number})=>({source_id:s.source_id,source_version:s.source_version})),result:'confirmed_no_records',reference:'Generated invalid no-records assertion'};
   const denied=await f.call('POST',root+'/coverage-reviews',f.reviewer,review);assert.equal(denied.statusCode,409);assert.equal(denied.json().error.code,'COVERAGE_RECORDS_EXIST');assert.equal(await app.deps.store.repo(C.reliefCoverageReviews).count(),0);
   const register=c.sources.items.find((s:{kind:string})=>s.kind==='reviewed_family_register'),beforeRecord=await app.deps.store.repo(C.evacuationAssistance).require(recorded.json().id);
-  const reconciled=await f.okay('POST',root+'/coverage-entries',f.reviewer,{...key(COVERAGE),expected_intake_version:c.intake_version,expected_operation_version:c.operation_version,scope_id:c.scope.id,expected_scope_version:c.scope.version,expected_identity_fingerprint:c.scope.target.identity_fingerprint,expected_generation:c.generation,fact:{source:{source_id:register.source_id,source_version:register.source_version},external_record_key:recorded.json().id,assistance_key:null,reference:'Generated reviewed family register explicitly records 0.500 kg for this assistance',quantity:'0.500',unit:c.scope.item.unit,stage:'issued',occurred_at:c.server_time,effective_at:c.server_time}});
+  const occurred=new Date(Math.floor(Date.parse(recorded.json().occurred_at)/1000)*1000).toISOString(),effective=new Date(Math.floor(Date.parse(c.server_time)/1000)*1000).toISOString();
+  for(const bad of [{external_record_key:recorded.json().id,occurred_at:'2026-10-19T00:00:00.500Z',code:'COVERAGE_OPERATIONAL_OCCURRENCE'},{external_record_key:'Generated unlinked evidence',occurred_at:occurred,code:'COVERAGE_EVIDENCE_INTERVAL'}]){const denied=await f.call('POST',root+'/coverage-entries',f.reviewer,{...key(COVERAGE),expected_intake_version:c.intake_version,expected_operation_version:c.operation_version,scope_id:c.scope.id,expected_scope_version:c.scope.version,expected_identity_fingerprint:c.scope.target.identity_fingerprint,expected_generation:c.generation,fact:{source:{source_id:register.source_id,source_version:register.source_version},external_record_key:bad.external_record_key,assistance_key:null,reference:'Generated wrong/unlinked time',quantity:'0.500',unit:c.scope.item.unit,stage:'issued',occurred_at:bad.occurred_at,effective_at:effective}});assert.equal(denied.statusCode,422);assert.equal(denied.json().error.code,bad.code);}
+  const reconciled=await f.okay('POST',root+'/coverage-entries',f.reviewer,{...key(COVERAGE),expected_intake_version:c.intake_version,expected_operation_version:c.operation_version,scope_id:c.scope.id,expected_scope_version:c.scope.version,expected_identity_fingerprint:c.scope.target.identity_fingerprint,expected_generation:c.generation,fact:{source:{source_id:register.source_id,source_version:register.source_version},external_record_key:recorded.json().id,assistance_key:null,reference:'Generated reviewed family register explicitly records 0.500 kg for this assistance',quantity:'0.500',unit:c.scope.item.unit,stage:'issued',occurred_at:occurred,effective_at:effective}});
   assert(!reconciled.current.gaps.some((g:{code:string})=>g.code==='ASSISTANCE_RECONCILIATION_REQUIRED'));assert.deepEqual(await app.deps.store.repo(C.evacuationAssistance).require(beforeRecord.id),beforeRecord,'register reconciliation must not modify the authoritative S06 record');
   assert.equal(reconciled.current.capabilities.review.allowed,true);
+  assert.equal(reconciled.current.entries.items[0].occurred_at,occurred,'preserve the exact whole-second body for client receipt verification');
   const reviewed=await f.okay('POST',root+'/coverage-reviews',f.reviewer,{...review,...key(COVERAGE),expected_operation_version:reconciled.current.operation_version,expected_generation:reconciled.current.generation,expected_source_inventory_hash:reconciled.current.source_inventory_hash,result:'reconciled_records',reference:'Generated recorded S06 assistance and matching typed register reconciled'});assert.equal(reviewed.current.status,'current');
   const decision=await f.okay('GET',root+'/decision?contract='+DECISION,f.reviewer);assert.equal(decision.evaluation.status,'ineligible');assert(decision.evaluation.reasons.some((r:{code:string})=>r.code==='COVERAGE_ALREADY_ALLOCATED'));
+  const current=reviewed.current,voided=await f.okay('POST',root+'/coverage-entries/'+reconciled.original.entry_id+'/corrections',f.reviewer,{...key(COVERAGE),expected_intake_version:current.intake_version,expected_operation_version:current.operation_version,scope_id:current.scope.id,expected_scope_version:current.scope.version,expected_identity_fingerprint:current.scope.target.identity_fingerprint,expected_generation:current.generation,expected_entry_version:1,reason:'Generated mistaken register amount withdrawn',correction:{kind:'void',provenance:{source:{source_id:register.source_id,source_version:register.source_version},reference:'Generated correction evidence',effective_at:effective}}});assert.equal(voided.current.capabilities.review.allowed,false);assert(voided.current.gaps.some((g:{code:string})=>g.code==='ASSISTANCE_RECONCILIATION_REQUIRED'));assert.deepEqual(await app.deps.store.repo(C.evacuationAssistance).require(beforeRecord.id),beforeRecord);
  }finally{await app.close();}
 });
 it('manual decline requires a safe reason without pretending coverage is eligible, and remains private on V1/V2',async()=>{

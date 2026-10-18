@@ -45,16 +45,20 @@ export async function remember(req:FastifyRequest,tx:RepositoryFactory,a:Authori
  await tx.repo(C.reliefCoverageCommands).insert({actor_user_id:a.p.actor.user_id,acting_person_id:a.p.actor.person_id,client_uuid:b.client_uuid,namespace,kind,intake_id:a.d.row.id,digest,authorization:{program_key:a.op.mapping.program.key,barangay_id:a.d.identity.barangay_id,office_id:a.p.officeRow.id,centre_ids:[...new Set(a.sources.flatMap(s=>s.centre?[s.centre.id]:[]))].sort()},original});
  await appendAudit(tx,req,{action:'relief_coverage.'+kind,entity:'relief_operation',entity_id:a.op.id,after:original});
 }
-function checkEvidence(a:Authority,source:z.infer<typeof S.SourceRef>,effective_at:string,occurred_at:string){
+function checkEvidence(a:Authority,source:z.infer<typeof S.SourceRef>,effective_at:string,occurred_at?:string){
  const s=a.sources.find(s=>s.source_id===source.source_id&&s.source_version===source.source_version);
  if(!s||s.status==='unavailable')throw new AppError(409,'COVERAGE_SOURCE_UNAVAILABLE','Current referenced normal source required');
- const effective=Date.parse(effective_at),occurred=Date.parse(occurred_at);
- if(effective<Date.parse(s.interval.starts_at)||effective>Date.parse(s.interval.ends_at)||occurred<Date.parse(a.scope.cycle.starts_at)||occurred>Date.parse(a.scope.cycle.ends_at)||effective>Date.parse(a.server_time)||occurred>Date.parse(a.server_time))throw new AppError(422,'COVERAGE_EVIDENCE_INTERVAL','Explicit evidence and occurrence dates must belong to the source/cycle and cannot be future');
+ const effective=Date.parse(effective_at),occurred=occurred_at===undefined?null:Date.parse(occurred_at);
+ if(effective<Date.parse(s.interval.starts_at)||effective>Date.parse(s.interval.ends_at)||effective>Date.parse(a.server_time)||occurred!==null&&(occurred<Date.parse(a.scope.cycle.starts_at)||occurred>Date.parse(a.scope.cycle.ends_at)||occurred<Date.parse(s.interval.starts_at)||occurred>Date.parse(s.interval.ends_at)||occurred>Date.parse(a.server_time)))throw new AppError(422,'COVERAGE_EVIDENCE_INTERVAL','Explicit evidence and occurrence dates must belong to the source/cycle and cannot be future');
  return s;
 }
-function checkFact(a:Authority,f:z.infer<typeof S.Fact>){
+function checkFact(a:Authority,f:z.infer<typeof S.Fact>,oldAssistanceKey?:string){
  if(a.claims.some(r=>r.id===f.external_record_key))throw new AppError(409,'COVERAGE_EXISTING_CLAIM','The structured normal allocation is already counted; do not duplicate it as manual register evidence');
- const s=checkEvidence(a,f.source,f.effective_at,f.occurred_at);if(s.kind==='authoritative_system')throw new AppError(422,'COVERAGE_FACT_SOURCE_REQUIRED','Record reconciliation in a reviewed family/centre register; authoritative operational records are read-only');conflict(bodyHash(f.unit)===bodyHash(a.scope.item.unit));positive(atoms(f.quantity,f.unit.precision));return s;
+ const record=a.assistanceRecords.find(r=>r.id===f.external_record_key||r.assistance_key===(f.assistance_key??oldAssistanceKey));
+ if(record){const entered=Date.parse(f.occurred_at),actual=Date.parse(record.occurred_at);if(entered!==actual&&(entered%1000!==0||Math.floor(entered/1000)!==Math.floor(actual/1000)))throw new AppError(422,'COVERAGE_OPERATIONAL_OCCURRENCE','Use the recorded occurrence exactly or at the available whole-second form precision');}
+ // Validate cycle/source membership using the actual operational event; preserve the explicitly entered
+ // whole-second timestamp in the immutable fact/receipt so the approved client can verify its exact body.
+ const s=checkEvidence(a,f.source,f.effective_at,record?.occurred_at??f.occurred_at);if(s.kind==='authoritative_system')throw new AppError(422,'COVERAGE_FACT_SOURCE_REQUIRED','Record reconciliation in a reviewed family/centre register; authoritative operational records are read-only');conflict(bodyHash(f.unit)===bodyHash(a.scope.item.unit));positive(atoms(f.quantity,f.unit.precision));return s;
 }
 export async function writeCoverage(req:FastifyRequest,tx:RepositoryFactory,id:string,kind:'add_entry'|'correct_entry'|'review',b:z.infer<typeof S.Add>|z.infer<typeof S.Correct>|z.infer<typeof S.ReviewBody>,targetEntryId?:string){
  const a=await authority(req,tx,id),cmd=await command(req,tx,a,b,S.COVERAGE,kind,targetEntryId);
@@ -82,7 +86,7 @@ export async function writeCoverage(req:FastifyRequest,tx:RepositoryFactory,id:s
   if(correction&&(!old||old.version!==correction.expected_entry_version))throw new AppError(409,'COVERAGE_ENTRY_CHANGED','Correct the current exact entry revision');
   const fact=kind==='add_entry'?S.Add.parse(b).fact:correction!.correction.kind==='replace'?correction!.correction.fact:null;
   let assistanceKey=old?.assistance_key??'';
-  if(fact){checkFact(a,fact);const existing=fact.assistance_key?a.entries.find(e=>e.assistance_key===fact.assistance_key&&e.state==='current'):undefined;
+  if(fact){checkFact(a,fact,old?.assistance_key);const existing=fact.assistance_key?a.entries.find(e=>e.assistance_key===fact.assistance_key&&e.state==='current'):undefined;
    if(fact.assistance_key&&!existing)throw new AppError(422,'COVERAGE_ASSISTANCE_KEY','Use a returned current assistance key');
    if(existing&&old&&existing.assistance_key!==old.assistance_key)throw new AppError(409,'COVERAGE_CORRECTION_TARGET','A correction cannot move a fact to another assistance');
    assistanceKey=existing?.assistance_key??old?.assistance_key??stableId('assistance:'+a.scope.id+':'+fact.source.source_id+':'+fact.external_record_key);
@@ -95,7 +99,7 @@ export async function writeCoverage(req:FastifyRequest,tx:RepositoryFactory,id:s
    if(others.some(e=>e.provenance.source.source_id===fact.source.source_id&&e.external_record_key===fact.external_record_key&&e.stage===fact.stage)||others.some(e=>e.external_record_key===fact.external_record_key&&e.assistance_key!==assistanceKey))throw new AppError(409,'COVERAGE_DUPLICATE_CANDIDATE','Resolve existing assistance instead of inventing a second fact key');
   }else{
    const evidence=correction!.correction;if(evidence.kind!=='void')throw new AppError(422,'COVERAGE_CORRECTION_REQUIRED','Explicit correction required');
-   checkEvidence(a,evidence.provenance.source,evidence.provenance.effective_at,old!.occurred_at);
+   checkEvidence(a,evidence.provenance.source,evidence.provenance.effective_at);
   }
   const provenance=fact?{source:fact.source,reference:fact.reference,effective_at:fact.effective_at}:(correction!.correction as Extract<z.infer<typeof S.Correct>['correction'],{kind:'void'}>).provenance;
   entry=S.Entry.parse({...(old??{}),id:req.server.deps.ids.uuid(),version:(old?.version??0)+1,scope_id:a.scope.id,target:a.scope.target,assistance_key:assistanceKey,external_record_key:fact?.external_record_key??old!.external_record_key,provenance,quantity:fact?.quantity??old!.quantity,unit:fact?.unit??old!.unit,stage:fact?.stage??old!.stage,occurred_at:fact?.occurred_at??old!.occurred_at,state:fact?'current':'void',supersedes_id:old?.id??null,correction_reason:correction?.reason??null,actor:a.p.actor,recorded_at:a.server_time});
