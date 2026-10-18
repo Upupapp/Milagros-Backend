@@ -1,5 +1,5 @@
 import type {FastifyRequest} from 'fastify';
-import type {z} from 'zod';
+import {z} from 'zod';
 import {C} from '../../data/collections.ts';
 import type {RepositoryFactory} from '../../ports/repository.ts';
 import {AppError} from '../../lib/errors.ts';
@@ -22,7 +22,13 @@ export async function evaluate(req:FastifyRequest,tx:RepositoryFactory,a:Authori
  const cycle=await tx.repo(C.reliefCycles).require(m.cycle.id),item=await tx.repo(C.reliefItems).require(m.line.item.id),account=await tx.repo(C.residentAccounts).require(a.d.identity.owner_account_id),owner=await tx.repo(C.individuals).require(a.d.identity.member_ids[0]!);
  const def=applyOverride(a.p.def,a.p.window),requests=await tx.repo(C.requests).find({where:{applicant_account_id:account.id,service_key:m.program.key},limit:501});bounded(requests.length);
  const relevant=requests.filter(r=>!['Rejected','Cancelled'].includes(r.status)),year=manilaDate(at).slice(0,4),already=def.eligibility.oncePer==='ever'?relevant.length>0:def.eligibility.oncePer==='year'?relevant.some(r=>manilaDate(new Date(r.submitted_at)).startsWith(year)):false;
- const why=ineligibleReason(def,{barangay:account.barangay,age:ageOn(owner.birthdate,at),verified:a.d.identity.identity==='verified_account',already});
+ // A configured age boundary needs a real calendar date and a non-future canonical applicant.
+ // ageOn alone accepts normalized impossible dates; missing evidence must not issue approval authority.
+ const age=owner.birthdate&&z.iso.date().safeParse(owner.birthdate).success?ageOn(owner.birthdate,at):null;
+ const ageKnown=age!==null&&Number.isSafeInteger(age)&&age>=0,ageRequired=def.eligibility.minAge!==null||def.eligibility.maxAge!==null;
+ const ageUnverified=ageRequired&&!ageKnown;
+ if(ageUnverified)reasons.push({code:'APPLICANT_AGE_VERIFICATION_REQUIRED',detail:'Verify the canonical applicant birth date before approving this age-constrained programme'});
+ const why=ineligibleReason(def,{barangay:account.barangay,age:ageKnown?age:null,verified:a.d.identity.identity==='verified_account',already});
  if(why)reasons.push({code:'PROGRAMME_INELIGIBLE',detail:why});
  if(relevant.length)reasons.push({code:'PROGRAMME_APPLICATION_EXISTS',detail:'The canonical recipient already has an active or received programme application'});
  const programmeClaims=await tx.repo(C.reliefCoverageClaims).find({where:{program_key:m.program.key},limit:501});bounded(programmeClaims.length);
@@ -31,7 +37,7 @@ export async function evaluate(req:FastifyRequest,tx:RepositoryFactory,a:Authori
  if(closed)reasons.push({code:'PROGRAMME_WINDOW_CLOSED',detail:closed});
  const recipientClaims=await tx.repo(C.reliefCoverageClaimMembers).find({where:{program_key:m.program.key},in:{member_key:a.membershipKeys},limit:501});bounded(recipientClaims.length);
  const recipientClaimIds=new Set(recipientClaims.map(r=>r.claim_id));
- if(programmeClaims.some(r=>recipientClaimIds.has(r.id)&&r.claim.state!=='cancelled'&&(def.eligibility.oncePer==='ever'||def.eligibility.oncePer==='year'&&r.claim.recorded_at.startsWith(year))))reasons.push({code:'PROGRAMME_RECIPIENT_LIMIT',detail:'The published recipient repeat limit includes previous normal relief approvals'});
+ if(programmeClaims.some(r=>recipientClaimIds.has(r.id)&&r.claim.state!=='cancelled'&&(def.eligibility.oncePer==='ever'||def.eligibility.oncePer==='year'&&manilaDate(new Date(r.claim.recorded_at)).startsWith(year))))reasons.push({code:'PROGRAMME_RECIPIENT_LIMIT',detail:'The published recipient repeat limit includes previous normal relief approvals'});
  const current=active?.id===m.publication.id&&active.material_hash===m.publication.material_hash&&active.revision===m.publication.revision&&cycle.version===m.cycle.version&&item.version===m.line.item.version&&cycle.active&&item.active&&a.policy.eligibility.service_version===a.p.svc.published_version&&a.policy.eligibility.window_version===(a.p.window?.version??0)&&m.eligibility.source_hash===bodyHash({definition:a.p.def,window:a.p.window})&&m.identity_fingerprint===a.d.identity.fingerprint;
  const sourceCurrent=[cycle,item].every(r=>Date.parse(r.provenance.checked_at)<=at.getTime()&&Date.parse(r.provenance.expires_at)>at.getTime())&&at.getTime()>=Date.parse(cycle.opens_at)&&at.getTime()<=Date.parse(cycle.closes_at);
  if(!current||!sourceCurrent)reasons.push({code:'MAPPING_OR_PUBLICATION_CHANGED',detail:'Map a current active publication, cycle, unit and recipient'});
@@ -39,7 +45,7 @@ export async function evaluate(req:FastifyRequest,tx:RepositoryFactory,a:Authori
  let consumed=[...quantities.values()].reduce((x,y)=>x+y,0n);for(const row of a.claims)if(row.claim.state!=='cancelled'&&bodyHash(row.claim.unit)===bodyHash(m.line.item.unit))consumed+=atoms(row.claim.quantity,row.claim.unit.precision);
  const quantity=atoms(m.line.quantity,item.precision),maximum=atoms(a.policy.items[0].quantity_rule.amount,item.precision);
  if(a.policy.coverage.repeat==='once_per_cycle'&&consumed>0n||consumed+quantity>maximum)reasons.push({code:'COVERAGE_ALREADY_ALLOCATED',detail:'Shared canonical recipient coverage would exceed the published repeat or quantity rule'});
- const configured=current&&sourceCurrent,status=!configured?'needs_configuration':a.gaps.length?'needs_verification':reasons.length?'ineligible':'eligible';
+ const configured=current&&sourceCurrent,status=!configured?'needs_configuration':a.gaps.length||ageUnverified?'needs_verification':reasons.length?'ineligible':'eligible';
  const validUntil=new Date(Math.min(Date.parse(cycle.closes_at),Date.parse(cycle.provenance.expires_at),Date.parse(item.provenance.expires_at),(Math.floor(at.getTime()/60000)+1)*60000)).toISOString();
  const binding=status==='eligible'?bodyHash({actor:a.p.actor,person:req.staffCtx!.person,assignment:a.p.assignment,intake:{id:a.d.row.id,version:a.d.row.version},operation:a.op,scope:a.scope,generation:a.generation,account,owner,requests,programmeClaims,window:a.p.window,active,cycle,item,valid_until:validUntil}):null;
  return Evaluation.parse({status,intake_id:a.d.row.id,intake_version:a.d.row.version,operation_version:a.op.version,mapping_version:m.version,publication_id:m.publication.id,publication_revision:m.publication.revision,material_hash:m.publication.material_hash,identity_fingerprint:a.d.identity.fingerprint,coverage_generation:a.generation,binding,reasons:[...reasons,...a.gaps.map(g=>({code:g.code,detail:g.detail}))],evaluated_at:at.toISOString(),valid_until:status==='eligible'?validUntil:null,manual_approval_recorded:false,stock_effect:'none'});
