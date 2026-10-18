@@ -31,6 +31,16 @@ type Ctx = { app: FastifyInstance; sa: Record<string, string> };
 type Case = (c: Ctx) => Promise<{ method: string; url: string; payload?: unknown; headers?: Record<string, string>; expectedStatus?: number }>;
 let reliefSubjectNumber=0;
 async function reliefAudit(app:FastifyInstance){const n=++reliefSubjectNumber;const who=await verifiedCitizen(app,{first:`Relief${n}`,last:'Audit',mobile:`0917555${String(n).padStart(4,'0')}`,barangay:'Matanglad'});return reliefFixture(app,who.email);}
+async function intakeAudit(app:FastifyInstance,sa:Record<string,string>){
+  const call=caller(app),n=++reliefSubjectNumber,who=await verifiedCitizen(app,{first:`Intake${n}`,last:'Audit',mobile:`0917555${String(n).padStart(4,'0')}`,barangay:'Matanglad'});
+  assert.equal((await call('GET','/citizen/household',who.h)).statusCode,200);
+  assert.equal((await call('PUT','/staff/users/viewer/grants',sa,{scope:'lgu',tabs:{sakuna:{subs:['relief-and-logistics'],items:{'Relief & logistics':['View','Approve relief']}}}})).statusCode,200);
+  const binding=await app.deps.store.repo(C.reliefIntakeAssignments).findOne({person_id:'viewer',scope_key:'overall'});
+  if(!binding?.active){const r=await call('PUT','/staff/relief-intake-assignments/viewer',sa,{contract:'S07-INTAKE-ASSIGNMENTS-1',client_uuid:randomUUID(),attempt_id:randomUUID(),expected_version:binding?.version??0,scope:{kind:'tulong_overall'},active:true});assert.equal(r.statusCode,200,r.body);}
+  const r=await call('POST','/citizen/relief-intakes',who.h,{contract:'S07-INTAKE-1',client_uuid:randomUUID(),attempt_id:randomUUID(),need:'Generated audit need',program_key:null,catalogue_choice:null});assert.equal(r.statusCode,200,r.body);
+  const submit=await call('POST','/citizen/relief-intakes/'+r.json().current.id+'/submit',who.h,{contract:'S07-INTAKE-1',client_uuid:randomUUID(),attempt_id:randomUUID(),expected_version:1});assert.equal(submit.statusCode,200,submit.body);
+  return {id:r.json().current.id as string,headers:bearer(await signIn(app,'viewer@milagros-admin.test'))};
+}
 async function stockAudit(app:FastifyInstance,receive=false){const f=await reliefAudit(app);const lot=await f.call('POST','/staff/relief-lots',f.sa,{client_uuid:randomUUID(),data:{...f.lotData,lot_code:randomUUID(),expiry_kind:'not_applicable'}});assert.equal(lot.statusCode,200,lot.body);const path='/staff/relief-lots/'+lot.json().id;const body={client_uuid:randomUUID(),expected_version:1,expected_item_version:f.i.version,fields:{quantity:'0',source:'Generated count',reason:'Generated explicit zero',occurred_at:app.deps.clock.now().toISOString()}};if(receive){assert.equal((await f.call('POST',path+'/opening',f.sa,body)).statusCode,200);return{path,payload:{...body,client_uuid:randomUUID(),expected_version:2,fields:{...f.physical,occurred_at:app.deps.clock.now().toISOString()}}};}return{path,payload:body};}
 
 /** Walk-ins the Super Admin files for a resident verified here (Perlita is revoked by an earlier case), for the request write cases. */
@@ -134,6 +144,8 @@ const freshMember = async (c: Ctx) => {
 };
 
 const CASES: Record<string, Case> = {
+  'PUT /staff/relief-intake-assignments/{person_id}':async({app})=>{const b=await app.deps.store.repo(C.reliefIntakeAssignments).findOne({person_id:'viewer',scope_key:'overall'});return {method:'PUT',url:'/staff/relief-intake-assignments/viewer',payload:{contract:'S07-INTAKE-ASSIGNMENTS-1',client_uuid:randomUUID(),attempt_id:randomUUID(),expected_version:b?.version??0,scope:{kind:'tulong_overall'},active:!b?.active}};},
+  'POST /staff/relief-intakes/{id}/start-assessment':async({app,sa})=>{const f=await intakeAudit(app,sa);return {method:'POST',url:'/staff/relief-intakes/'+f.id+'/start-assessment',headers:f.headers,payload:{contract:'S07-ASSESSMENT-1',client_uuid:randomUUID(),attempt_id:randomUUID(),expected_version:2}};},
   'PUT /staff/relief-access/{id}':async({app})=>{const f=await reliefAudit(app);const p=(await app.deps.store.repo(C.staffProfiles).findOne({person_id:'viewer'}))!;return {method:'PUT',url:'/staff/relief-access/'+p.id,payload:{expected_version:0,office_ids:[f.office.id],warehouse_ids:[f.w.id]}};},
   'POST /staff/relief-warehouses':async({app})=>{const f=await reliefAudit(app);return {method:'POST',url:'/staff/relief-warehouses',payload:{client_uuid:randomUUID(),data:f.warehouseData}};},
   'POST /staff/relief-items':async({app})=>{const f=await reliefAudit(app);return {method:'POST',url:'/staff/relief-items',payload:{client_uuid:randomUUID(),data:f.itemData}};},

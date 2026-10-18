@@ -1,4 +1,8 @@
 import { defineCollection, type Row } from '../ports/repository.ts';
+import type {IntakeData,AssignmentData} from '../modules/relief-intake/schemas.ts';
+interface IntakeCommandRow extends Row {actor_user_id:string;client_uuid:string;namespace:string;kind:string;resource_id:string;acting_person_id:string|null;digest:string;result:unknown}
+interface IntakeHistoryRow extends Row {intake_id:string;intake_version:number;stage:IntakeData['stage'];recorded_at:string;actor_user_id:string;acting_person_id:string|null}
+interface IntakeAssignmentHistoryRow extends Row {assignment_id:string;assignment_version:number;actor_user_id:string;acting_person_id:string;snapshot:AssignmentData}
 import type {WarehouseRow as ReliefWarehouse,ItemRow as ReliefItem,CycleRow as ReliefCycle,LotRow as ReliefLot,RequestRow as ReliefRequest,ReceiptType as ReliefReceipt} from '../modules/relief/schemas.ts';
 import type {StockReceiptType,StockMovementData} from '../modules/relief/stock-schemas.ts';
 import type {ReviewType as ReliefReview} from '../modules/relief/review-schemas.ts';
@@ -1169,6 +1173,11 @@ const ReportCollections = {
 } as const;
 
 export const C = {
+  reliefIntakes:defineCollection<IntakeData & Row>('relief_intakes',[],{indexes:[['owner_user_id'],['stage'],['program_key'],['barangay_id']]}),
+  reliefIntakeHistory:defineCollection<IntakeHistoryRow>('relief_intake_history',[['intake_id','intake_version']],{indexes:[['intake_id']]}),
+  reliefIntakeCommands:defineCollection<IntakeCommandRow>('relief_intake_commands',[['actor_user_id','client_uuid']]),
+  reliefIntakeAssignments:defineCollection<AssignmentData & Row>('relief_intake_assignments',[['person_id','scope_key']],{indexes:[['person_id']]}),
+  reliefIntakeAssignmentHistory:defineCollection<IntakeAssignmentHistoryRow>('relief_intake_assignment_history',[['assignment_id','assignment_version']],{indexes:[['assignment_id']]}),
   reliefWarehouses:defineCollection<ReliefWarehouse>('relief_warehouses',[],{indexes:[['office_id'],['barangay_id']]}),
   reliefItems:defineCollection<ReliefItem>('relief_items',[],{indexes:[['office_id']]}),
   reliefCycles:defineCollection<ReliefCycle>('relief_cycles',[['office_id','code']],{indexes:[['office_id']]}),

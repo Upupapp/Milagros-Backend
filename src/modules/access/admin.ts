@@ -43,7 +43,7 @@ export async function findTarget(tx: RepositoryFactory, id: string): Promise<Tar
 }
 
 /** Nobody edits their own access (nor, while viewing as someone, that person's); the Super Admin cannot be edited. */
-function assertEditable(ctx: StaffContext, t: Target) {
+export function assertEditable(ctx: StaffContext, t: Target) {
   if (t.profile.super_admin) throw new AppError(403, 'SUPER_ADMIN_IMMUTABLE', 'The Super Admin always has everything and cannot be edited');
   if (t.profile.person_id === ctx.actor.id || t.profile.person_id === ctx.person.id) {
     throw new AppError(403, 'SELF_EDIT', 'Nobody edits their own access');

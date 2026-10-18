@@ -1,0 +1,54 @@
+{
+  "status": "PURE_SYNTHETIC_WIRE_VECTORS_NO_AUTH_OR_DISPATCH",
+  "algorithm": "SHA256(UTF8(JSON.stringify(recursively canonicalized body)))",
+  "vectors": [
+    {
+      "body": {
+        "need": "SYNTHETIC water need",
+        "expected_version": 1,
+        "contract": "S07-INTAKE-1",
+        "client_uuid": "00000000-0000-4000-8000-000000000001",
+        "attempt_id": "00000000-0000-4000-8000-000000000002"
+      },
+      "canonical_json": "{\"attempt_id\":\"00000000-0000-4000-8000-000000000002\",\"client_uuid\":\"00000000-0000-4000-8000-000000000001\",\"contract\":\"S07-INTAKE-1\",\"expected_version\":1,\"need\":\"SYNTHETIC water need\"}",
+      "sha256": "967c86f99a1487a78ee1be707179b20940007bc6b26e94996411b0af3f961ad7"
+    },
+    {
+      "body": {
+        "program_key": null,
+        "need": "SYNTHETIC need\nWater – tubig",
+        "catalogue_choice": null,
+        "contract": "S07-INTAKE-1",
+        "client_uuid": "00000000-0000-4000-8000-000000000003",
+        "attempt_id": "00000000-0000-4000-8000-000000000004"
+      },
+      "canonical_json": "{\"attempt_id\":\"00000000-0000-4000-8000-000000000004\",\"catalogue_choice\":null,\"client_uuid\":\"00000000-0000-4000-8000-000000000003\",\"contract\":\"S07-INTAKE-1\",\"need\":\"SYNTHETIC need\\nWater – tubig\",\"program_key\":null}",
+      "sha256": "e483a1384860c83c28a1f527be0656fe84fa51b0d613abf2279e8fc6f7d01ea0"
+    },
+    {
+      "body": {
+        "z": [
+          {
+            "b": 2,
+            "a": 1
+          },
+          null,
+          "é"
+        ],
+        "a": "SYNTHETIC"
+      },
+      "canonical_json": "{\"a\":\"SYNTHETIC\",\"z\":[{\"a\":1,\"b\":2},null,\"é\"]}",
+      "sha256": "7ccb7b74ff0b64a77ec0866046ad30a1ec462776ffeca0137365a316289f3a32"
+    },
+    {
+      "body": {
+        "2": "two",
+        "10": "ten",
+        "b": false,
+        "a": null
+      },
+      "canonical_json": "{\"2\":\"two\",\"10\":\"ten\",\"a\":null,\"b\":false}",
+      "sha256": "4ad9a49a6f07ec217eab256fd2f7da042dc9f54df5cc6d2998aff82b3908b5d4"
+    }
+  ]
+}
