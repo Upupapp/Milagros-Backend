@@ -99885,7 +99885,19 @@
                                 "maximum": 9007199254740991
                               },
                               "kind": {
-                                "type": "string"
+                                "type": "string",
+                                "enum": [
+                                  "draft",
+                                  "requested",
+                                  "under_review",
+                                  "approved",
+                                  "reserved",
+                                  "released",
+                                  "delivery_recorded",
+                                  "received",
+                                  "declined",
+                                  "cancelled"
+                                ]
                               },
                               "recorded_at": {
                                 "type": "string"
@@ -100306,7 +100318,19 @@
                                   "maximum": 9007199254740991
                                 },
                                 "kind": {
-                                  "type": "string"
+                                  "type": "string",
+                                  "enum": [
+                                    "draft",
+                                    "requested",
+                                    "under_review",
+                                    "approved",
+                                    "reserved",
+                                    "released",
+                                    "delivery_recorded",
+                                    "received",
+                                    "declined",
+                                    "cancelled"
+                                  ]
                                 },
                                 "recorded_at": {
                                   "type": "string"
@@ -100824,7 +100848,19 @@
                                 "maximum": 9007199254740991
                               },
                               "kind": {
-                                "type": "string"
+                                "type": "string",
+                                "enum": [
+                                  "draft",
+                                  "requested",
+                                  "under_review",
+                                  "approved",
+                                  "reserved",
+                                  "released",
+                                  "delivery_recorded",
+                                  "received",
+                                  "declined",
+                                  "cancelled"
+                                ]
                               },
                               "recorded_at": {
                                 "type": "string"
@@ -101225,7 +101261,19 @@
                             "maximum": 9007199254740991
                           },
                           "kind": {
-                            "type": "string"
+                            "type": "string",
+                            "enum": [
+                              "draft",
+                              "requested",
+                              "under_review",
+                              "approved",
+                              "reserved",
+                              "released",
+                              "delivery_recorded",
+                              "received",
+                              "declined",
+                              "cancelled"
+                            ]
                           },
                           "recorded_at": {
                             "type": "string"
@@ -101711,7 +101759,19 @@
                                 "maximum": 9007199254740991
                               },
                               "kind": {
-                                "type": "string"
+                                "type": "string",
+                                "enum": [
+                                  "draft",
+                                  "requested",
+                                  "under_review",
+                                  "approved",
+                                  "reserved",
+                                  "released",
+                                  "delivery_recorded",
+                                  "received",
+                                  "declined",
+                                  "cancelled"
+                                ]
                               },
                               "recorded_at": {
                                 "type": "string"
@@ -102175,7 +102235,19 @@
                                 "maximum": 9007199254740991
                               },
                               "kind": {
-                                "type": "string"
+                                "type": "string",
+                                "enum": [
+                                  "draft",
+                                  "requested",
+                                  "under_review",
+                                  "approved",
+                                  "reserved",
+                                  "released",
+                                  "delivery_recorded",
+                                  "received",
+                                  "declined",
+                                  "cancelled"
+                                ]
                               },
                               "recorded_at": {
                                 "type": "string"
@@ -102973,7 +103045,19 @@
                                       "maximum": 9007199254740991
                                     },
                                     "kind": {
-                                      "type": "string"
+                                      "type": "string",
+                                      "enum": [
+                                        "draft",
+                                        "requested",
+                                        "under_review",
+                                        "approved",
+                                        "reserved",
+                                        "released",
+                                        "delivery_recorded",
+                                        "received",
+                                        "declined",
+                                        "cancelled"
+                                      ]
                                     },
                                     "recorded_at": {
                                       "type": "string"
@@ -103647,7 +103731,19 @@
                                 "maximum": 9007199254740991
                               },
                               "kind": {
-                                "type": "string"
+                                "type": "string",
+                                "enum": [
+                                  "draft",
+                                  "requested",
+                                  "under_review",
+                                  "approved",
+                                  "reserved",
+                                  "released",
+                                  "delivery_recorded",
+                                  "received",
+                                  "declined",
+                                  "cancelled"
+                                ]
                               },
                               "recorded_at": {
                                 "type": "string"
@@ -104473,7 +104569,19 @@
                                     "maximum": 9007199254740991
                                   },
                                   "kind": {
-                                    "type": "string"
+                                    "type": "string",
+                                    "enum": [
+                                      "draft",
+                                      "requested",
+                                      "under_review",
+                                      "approved",
+                                      "reserved",
+                                      "released",
+                                      "delivery_recorded",
+                                      "received",
+                                      "declined",
+                                      "cancelled"
+                                    ]
                                   },
                                   "recorded_at": {
                                     "type": "string"
@@ -105277,7 +105385,19 @@
                                     "maximum": 9007199254740991
                                   },
                                   "kind": {
-                                    "type": "string"
+                                    "type": "string",
+                                    "enum": [
+                                      "draft",
+                                      "requested",
+                                      "under_review",
+                                      "approved",
+                                      "reserved",
+                                      "released",
+                                      "delivery_recorded",
+                                      "received",
+                                      "declined",
+                                      "cancelled"
+                                    ]
                                   },
                                   "recorded_at": {
                                     "type": "string"
