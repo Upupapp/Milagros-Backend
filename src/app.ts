@@ -37,6 +37,7 @@ import { normalTransferRoutes } from './modules/normal-transfer/routes.ts';
 import { reliefRoutes } from './modules/relief/routes.ts';
 import {intakeRoutes} from './modules/relief-intake/routes.ts';
 import {ruleRoutes} from './modules/relief-rules/routes.ts';
+import {physicalRoutes} from './modules/relief-physical/routes.ts';
 import {coverageRoutes} from './modules/relief-coverage/routes.ts';
 import { duplicateRoutes } from './modules/duplicates/routes.ts';
 import { masterFileRoutes } from './modules/masterfile/routes.ts';
@@ -185,6 +186,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
       await api.register(intakeRoutes);
       await api.register(ruleRoutes);
       await api.register(coverageRoutes);
+      await api.register(physicalRoutes);
       await api.register(alertWebhookRoutes);
       await api.register(duplicateRoutes);
       await api.register(masterFileRoutes);

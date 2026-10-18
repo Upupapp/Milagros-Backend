@@ -25,7 +25,7 @@ export const coverageRoutes:FastifyPluginAsyncZod=async app=>{
   const kind=url.endsWith('/corrections')?'correct_entry':url.endsWith('/coverage-entries')?'add_entry':url.endsWith('/coverage-reviews')?'review':url.endsWith('/decision')?b.decision:null;
   if(!kind||b.contract!==(url.endsWith('/decision')?S.DECISION:S.COVERAGE)||b.contract===S.COVERAGE&&!b.scope_id)return;
   try{req.coverageRejection=await store.run(async tx=>{const who=await staffContext(req,tx),actor=who.actor,identity={actor_user_id:actor.user_id,client_uuid:b.client_uuid};
-   if(await tx.repo(C.reliefCoverageCommands).findOne(identity)||await tx.repo(C.reliefRuleCommands).findOne(identity)||await tx.repo(C.reliefIntakeCommands).findOne(identity)||await tx.repo(C.reliefCommands).findOne(identity))return undefined;
+   if(await tx.repo(C.reliefPhysicalCommands).findOne(identity)||await tx.repo(C.reliefCoverageCommands).findOne(identity)||await tx.repo(C.reliefRuleCommands).findOne(identity)||await tx.repo(C.reliefIntakeCommands).findOne(identity)||await tx.repo(C.reliefCommands).findOne(identity))return undefined;
    return {namespace:b.contract,kind,target:{intake_id:params.data.intake_id,...(b.contract===S.COVERAGE?{scope_id:b.scope_id}:{}),...(params.data.entry_id?{entry_id:params.data.entry_id}:{})},actor_user_id:actor.user_id,acting_person_id:actor.person_id,client_uuid:b.client_uuid,attempt_id:b.attempt_id,request_hash:req.intakeBodyHash,invocation:'rejected_no_commit',original_uuid:'not_resolved_by_this_proof',first_dispatch_only:true};
   });}catch(e){if(!(e instanceof AppError&&[401,403].includes(e.statusCode)))throw e;}
  });
@@ -39,7 +39,7 @@ export const coverageRoutes:FastifyPluginAsyncZod=async app=>{
    const parsed=z.object({contract:z.literal(namespace),client_uuid:z.uuid(),attempt_id:z.uuid()}).safeParse(req.body);if(!parsed.success)throw e;
    const proof=await store.run(async tx=>{
     await currentUser(req,tx);const who=await staffContext(req,tx),actor=who.actor,identity={actor_user_id:actor.user_id,client_uuid:parsed.data.client_uuid};
-    if(await tx.repo(C.reliefCoverageCommands).findOne(identity)||await tx.repo(C.reliefRuleCommands).findOne(identity)||await tx.repo(C.reliefIntakeCommands).findOne(identity)||await tx.repo(C.reliefCommands).findOne(identity))return null;
+    if(await tx.repo(C.reliefPhysicalCommands).findOne(identity)||await tx.repo(C.reliefCoverageCommands).findOne(identity)||await tx.repo(C.reliefRuleCommands).findOne(identity)||await tx.repo(C.reliefIntakeCommands).findOne(identity)||await tx.repo(C.reliefCommands).findOne(identity))return null;
     return {namespace,kind,target,actor_user_id:actor.user_id,acting_person_id:actor.person_id,client_uuid:parsed.data.client_uuid,attempt_id:parsed.data.attempt_id,request_hash:req.intakeBodyHash,invocation:'rejected_no_commit',original_uuid:'not_resolved_by_this_proof',first_dispatch_only:true};
    });
    if(proof)throw new AppError(e.statusCode,e.code,e.message,{rejection:proof,reason:e.details});throw e;

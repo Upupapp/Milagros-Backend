@@ -36,7 +36,7 @@ export async function stockContext(req:FastifyRequest,tx:RepositoryFactory){
 }
 export async function stockCommand(req:FastifyRequest,tx:RepositoryFactory,id:string,body:StockBody,kind:'stock_opening'|'stock_receive'){
  const action=kind==='stock_opening'?'Declare opening stock':'Receive stock';const {ctx,lot,w,i}=await refs(req,tx,id,action);actual(ctx);
- if(await tx.repo(C.reliefCoverageCommands).findOne({actor_user_id:ctx.user.id,client_uuid:body.client_uuid}))throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID belongs to a coverage or decision command');
+ if(await tx.repo(C.reliefPhysicalCommands).findOne({actor_user_id:ctx.user.id,client_uuid:body.client_uuid})||await tx.repo(C.reliefCoverageCommands).findOne({actor_user_id:ctx.user.id,client_uuid:body.client_uuid}))throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID belongs to a coverage or decision command');
  if(await tx.repo(C.reliefRuleCommands).findOne({actor_user_id:ctx.user.id,client_uuid:body.client_uuid}))throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID belongs to a rule or mapping command');
  const digest=hash({path:req.routeOptions.url,params:req.params,acting_person:ctx.person.id,body}),prior=await tx.repo(C.reliefCommands).findOne({actor_user_id:ctx.user.id,client_uuid:body.client_uuid});
  if(prior){if(prior.digest!==digest||prior.resource_kind!==kind)throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID is already bound to different command fields');markNoChange(req);return{original:StockReceipt.parse(prior.result),current:await stockLot(req,tx,id),server_time:now(req)};}

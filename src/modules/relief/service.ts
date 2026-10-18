@@ -75,7 +75,7 @@ function notes(ctx: Context, value: string) {
   if (value) assertCan(ctx.person,'sakuna',item,'View relief notes');
 }
 async function replay(req: FastifyRequest, tx: RepositoryFactory, actor: string, uuid: string, body: unknown) {
-  if(await tx.repo(C.reliefCoverageCommands).findOne({actor_user_id:actor,client_uuid:uuid}))throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID belongs to a coverage or decision command');
+  if(await tx.repo(C.reliefPhysicalCommands).findOne({actor_user_id:actor,client_uuid:uuid})||await tx.repo(C.reliefCoverageCommands).findOne({actor_user_id:actor,client_uuid:uuid}))throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID belongs to a coverage or decision command');
   if(await tx.repo(C.reliefRuleCommands).findOne({actor_user_id:actor,client_uuid:uuid}))throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID belongs to a rule or mapping command');
   const digest = hash({path:req.routeOptions.url,params:req.params,acting_person:req.staffCtx?.person.id ?? null,body});
   const prior = await tx.repo(C.reliefCommands).findOne({actor_user_id:actor,client_uuid:uuid});

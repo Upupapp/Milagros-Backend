@@ -1,3 +1,4 @@
+import {ownPhysical} from '../relief-physical/own.ts';
 import {createHash} from 'node:crypto';
 import type {FastifyRequest} from 'fastify';
 import type {z} from 'zod';
@@ -78,7 +79,8 @@ async function view(req:FastifyRequest,tx:RepositoryFactory,row:Intake,own=true)
   const item=manual?.line&&op?{label:op.mapping.line.item.label,unit_code:manual.line.unit.unit_code,precision:manual.line.unit.precision}:null;
   const program=p?{key:p.key,label:p.label}:null;
   const physical=['reserved','released','delivery_recorded','received'].includes(row.stage);
-  return S.OwnIntake.parse({contract:S.OWN,id:row.id,version:row.version,need:row.need,program,stage:row.stage,capabilities:{edit:own&&row.stage==='draft',submit:own&&row.stage==='draft'},item,requested_quantity:null,approved_quantity:manual?.line?.quantity??null,released_quantity:null,received_quantity:null,variance:null,decision:manual?{kind:manual.kind,recorded_at:manual.recorded_at,citizen_reason:manual.citizen_reason}:null,dependency:{status:physical?'needs_verification':'available',reasons:physical?['Verified physical tracking is pending']:[]},history_complete:true,history:history.map(h=>({id:h.id,version:h.intake_version,kind:h.stage,recorded_at:h.recorded_at})),server_time:now(req)});
+  const safePhysical=await ownPhysical(tx,{id:row.id,item});
+  return S.OwnIntake.parse({contract:S.OWN,id:row.id,version:row.version,need:row.need,program,stage:row.stage,capabilities:{edit:own&&row.stage==='draft',submit:own&&row.stage==='draft'},item,requested_quantity:null,approved_quantity:manual?.line?.quantity??null,released_quantity:null,received_quantity:null,variance:null,decision:manual?{kind:manual.kind,recorded_at:manual.recorded_at,citizen_reason:manual.citizen_reason}:null,dependency:{status:physical?'needs_verification':'available',reasons:physical?['Verified physical tracking is pending']:[]},history_complete:true,history:history.map(h=>({id:h.id,version:h.intake_version,kind:h.stage,recorded_at:h.recorded_at})),...(safePhysical?.v1??{}),server_time:now(req)});
 }
 export async function ownContext(req:FastifyRequest,tx:RepositoryFactory):Promise<z.infer<typeof S.OwnContext>>{
   const who=await citizen(req,tx);
@@ -94,7 +96,7 @@ export async function catalogue(req:FastifyRequest,tx:RepositoryFactory,q:z.infe
 async function prior(tx:RepositoryFactory,user:string,uuid:string){return tx.repo(C.reliefIntakeCommands).findOne({actor_user_id:user,client_uuid:uuid});}
 async function replay(req:FastifyRequest,tx:RepositoryFactory,user:string,person:string|null,b:{client_uuid:string},namespace:string,kind:string,resource:string){
   const digest=bodyHash({body_hash:req.intakeBodyHash,path:req.routeOptions.url,resource,person}),old=await prior(tx,user,b.client_uuid);
-  if(await tx.repo(C.reliefCoverageCommands).findOne({actor_user_id:user,client_uuid:b.client_uuid}))throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID belongs to a coverage or decision command');
+  if(await tx.repo(C.reliefPhysicalCommands).findOne({actor_user_id:user,client_uuid:b.client_uuid})||await tx.repo(C.reliefCoverageCommands).findOne({actor_user_id:user,client_uuid:b.client_uuid}))throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID belongs to a coverage or decision command');
   if(await tx.repo(C.reliefCommands).findOne({actor_user_id:user,client_uuid:b.client_uuid})||await tx.repo(C.reliefRuleCommands).findOne({actor_user_id:user,client_uuid:b.client_uuid}))throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID belongs to existing relief command');
   if(old&&(old.digest!==digest||old.namespace!==namespace||old.kind!==kind))throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID is bound to another invocation');
   if(old)markNoChange(req);return {old,digest};

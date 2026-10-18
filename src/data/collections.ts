@@ -1,3 +1,4 @@
+import type {StateType as PhysicalState,OriginalType as PhysicalOriginal,KindType as PhysicalKind} from '../modules/relief-physical/schemas.ts';
 import { defineCollection, type Row } from '../ports/repository.ts';
 import type {z} from 'zod';
 import type {CentreState,ReceiptData as CentreReceipt} from '../modules/centres/schemas.ts';
@@ -47,7 +48,7 @@ import type {WarehouseRow as ReliefWarehouse,ItemRow as ReliefItem,CycleRow as R
 import type {StockReceiptType,StockMovementData} from '../modules/relief/stock-schemas.ts';
 import type {ReviewType as ReliefReview} from '../modules/relief/review-schemas.ts';
 interface ReliefCommandRow extends Row {actor_user_id:string;client_uuid:string;digest:string;resource_kind:ReliefReceipt['kind']|StockReceiptType['kind']|'request_review';resource_id:string;result:ReliefReceipt|StockReceiptType|ReliefReview}
-interface ReliefStockMovementRow extends Row,StockMovementData {}
+type ReliefStockMovementRow = Row & StockMovementData;
 interface ReliefAccessRow extends Row {person_id:string;office_ids:string[];warehouse_ids:string[]}
 interface ReliefHistoryRow extends Row {request_id:string;action:string;actor_user_id:string;recorded_at:string;snapshot:ReliefRequest}
 import type { AggregateData as EvacuationData, DraftRow as EvacuationDraft, AssistanceRow as EvacuationAssistance } from '../modules/evacuees/schemas.ts';
@@ -1247,6 +1248,8 @@ export const C = {
   reliefRuleHistory:defineCollection<RuleHistoryRow>('relief_rule_history',[['record_id','record_version']],{indexes:[['program_key']]}),
   reliefRuleCommands:defineCollection<RuleCommandRow>('relief_rule_commands',[['actor_user_id','client_uuid']]),
   reliefOperations:defineCollection<OperationData & Row>('relief_operations',[['intake_id']]),
+  reliefPhysicalStates:defineCollection<Row & {intake_id:string;data:PhysicalState}>('relief_physical_states',[['intake_id']]),
+  reliefPhysicalCommands:defineCollection<Row & {actor_user_id:string;acting_person_id:string;client_uuid:string;intake_id:string;digest:string;kind:PhysicalKind;authorization:{program_key:string;office_id:string;barangay_id:string;warehouse_id:string|null};original:PhysicalOriginal;public_event:{sequence:number;stage:IntakeData['stage'];quantity:string|null;citizen_reason:string|null}}>('relief_physical_commands',[['actor_user_id','client_uuid']],{indexes:[['intake_id']]}),
   reliefCoverageScopes:defineCollection<CoverageScopeRow>('relief_coverage_scopes',[['scope_key']]),
   reliefCoverageEntries:defineCollection<CoverageEntryRow>('relief_coverage_entries',[],{indexes:[['scope_id']]}),
   reliefCoverageEntryMembers:defineCollection<CoverageEntryMemberRow>('relief_coverage_entry_members',[['entry_id','member_key']],{indexes:[['entry_id'],['member_key','program_key','cycle_id','item_id']]}),

@@ -37,7 +37,7 @@ export async function assertCommandScope(req:FastifyRequest,tx:RepositoryFactory
 }
 export async function command(req:FastifyRequest,tx:RepositoryFactory,a:Authority,b:{client_uuid:string},namespace:string,kind:string,targetEntryId?:string){
  const actor=a.p.actor,digest=bodyHash({namespace,kind,intake_id:a.d.row.id,target_entry_id:targetEntryId??null,body:req.intakeBodyHash,actor}),prior=await tx.repo(C.reliefCoverageCommands).findOne({actor_user_id:actor.user_id,client_uuid:b.client_uuid});
- if(await tx.repo(C.reliefRuleCommands).findOne({actor_user_id:actor.user_id,client_uuid:b.client_uuid})||await tx.repo(C.reliefIntakeCommands).findOne({actor_user_id:actor.user_id,client_uuid:b.client_uuid})||await tx.repo(C.reliefCommands).findOne({actor_user_id:actor.user_id,client_uuid:b.client_uuid}))throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID belongs to another relief invocation');
+ if(await tx.repo(C.reliefPhysicalCommands).findOne({actor_user_id:actor.user_id,client_uuid:b.client_uuid})||await tx.repo(C.reliefRuleCommands).findOne({actor_user_id:actor.user_id,client_uuid:b.client_uuid})||await tx.repo(C.reliefIntakeCommands).findOne({actor_user_id:actor.user_id,client_uuid:b.client_uuid})||await tx.repo(C.reliefCommands).findOne({actor_user_id:actor.user_id,client_uuid:b.client_uuid}))throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID belongs to another relief invocation');
  if(prior&&(prior.digest!==digest||prior.acting_person_id!==actor.person_id))throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID is bound to another invocation');
  if(prior){await assertCommandScope(req,tx,prior.authorization);markNoChange(req);}return {digest,prior};
 }

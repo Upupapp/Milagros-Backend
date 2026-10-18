@@ -29,7 +29,7 @@ export async function reviewDetail(req:FastifyRequest,tx:RepositoryFactory,id:st
 export async function recordReview(req:FastifyRequest,tx:RepositoryFactory,id:string,body:ReviewBodyType){
   const current=await detail(req,tx,id,'Approve relief');actual(current.ctx);
   if(await tx.repo(C.reliefRuleCommands).findOne({actor_user_id:current.ctx.user.id,client_uuid:body.client_uuid}))throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID belongs to a rule or mapping command');
-  if(await tx.repo(C.reliefCoverageCommands).findOne({actor_user_id:current.ctx.user.id,client_uuid:body.client_uuid}))throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID belongs to a coverage or decision command');
+  if(await tx.repo(C.reliefPhysicalCommands).findOne({actor_user_id:current.ctx.user.id,client_uuid:body.client_uuid})||await tx.repo(C.reliefCoverageCommands).findOne({actor_user_id:current.ctx.user.id,client_uuid:body.client_uuid}))throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID belongs to a coverage or decision command');
   const digest=hash({path:req.routeOptions.url,params:req.params,acting_person:current.ctx.person.id,body});
   const prior=await tx.repo(C.reliefCommands).findOne({actor_user_id:current.ctx.user.id,client_uuid:body.client_uuid});
   if(prior){if(prior.digest!==digest||prior.resource_kind!=='request_review'||prior.resource_id!==id)throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID is bound to another command');const original=Review.parse(prior.result);if(original.acting_person_id!==current.ctx.person.id)throw new AppError(409,'IDEMPOTENCY_CONFLICT','Acting identity changed');markNoChange(req);return {original,current:current.value};}

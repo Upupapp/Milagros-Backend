@@ -66,7 +66,7 @@ export async function rulePrograms(req:FastifyRequest,tx:RepositoryFactory,q:z.i
 }
 async function command(req:FastifyRequest,tx:RepositoryFactory,b:{client_uuid:string},namespace:string,kind:string,resource:string){
  const who=await staff(req,tx),digest=bodyHash({body_hash:req.intakeBodyHash,namespace,kind,resource,actor:who.actor}),old=await tx.repo(C.reliefRuleCommands).findOne({actor_user_id:who.actor.user_id,client_uuid:b.client_uuid});
- if(await tx.repo(C.reliefCoverageCommands).findOne({actor_user_id:who.actor.user_id,client_uuid:b.client_uuid}))throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID belongs to a coverage or decision command');
+ if(await tx.repo(C.reliefPhysicalCommands).findOne({actor_user_id:who.actor.user_id,client_uuid:b.client_uuid})||await tx.repo(C.reliefCoverageCommands).findOne({actor_user_id:who.actor.user_id,client_uuid:b.client_uuid}))throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID belongs to a coverage or decision command');
  if(await tx.repo(C.reliefIntakeCommands).findOne({actor_user_id:who.actor.user_id,client_uuid:b.client_uuid})||await tx.repo(C.reliefCommands).findOne({actor_user_id:who.actor.user_id,client_uuid:b.client_uuid}))throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID belongs to an existing relief command');
  if(old&&(old.digest!==digest||old.acting_person_id!==who.actor.person_id))throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID is bound to another invocation');
  if(old)markNoChange(req);return {who,digest,old};

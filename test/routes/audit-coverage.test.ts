@@ -20,6 +20,7 @@ import { reliefFixture } from '../relief-fixtures.ts';
 import {ruleFixture,key as ruleKey} from '../relief-rules-fixtures.ts';
 import {coverageAuditCases} from '../coverage-audit-cases.ts';
 import {normalSourceAuditCases} from '../normal-source-audit-cases.ts';
+import {physicalAuditCases} from '../physical-audit-cases.ts';
 async function rulesAudit(app:FastifyInstance){const n=++reliefSubjectNumber,who=await verifiedCitizen(app,{first:`Rules${n}`,last:'Audit',mobile:`0917444${String(n).padStart(4,'0')}`,barangay:'Matanglad'});return ruleFixture(app,who.email);}
 let evacSubjectNumber = 0;
 async function evacSubject(app: FastifyInstance) {
@@ -148,6 +149,7 @@ const freshMember = async (c: Ctx) => {
 };
 
 const CASES: Record<string, Case> = {
+  ...physicalAuditCases,
   ...coverageAuditCases,
   ...normalSourceAuditCases,
   'PUT /staff/relief-programs/{program_key}/rules/draft':async({app})=>{const f=await rulesAudit(app);return {method:'PUT',url:f.path+'/draft',headers:f.reviewer,payload:f.saveBody(await f.context())};},
@@ -474,6 +476,11 @@ describe('audit coverage', () => {
       if(req.expectedStatus){assert.equal(res.statusCode,req.expectedStatus,res.body);assert.equal(res.json().error.code,'RELIEF_POLICY_UNAVAILABLE');}
       else assert.ok(res.statusCode < 300, `${key} → ${res.statusCode} ${res.body}`);
       assert.equal((await app.deps.store.repo(C.auditLog).all({ request_id: rid })).length, req.expectedStatus?0:1);
+      if(key in physicalAuditCases){
+        const replayId=rid+'-replay',replay=await app.inject({method:'POST',url:'/api/v1'+req.url,headers:{...sa,...req.headers,'x-request-id':replayId},payload:req.payload as object});
+        assert.equal(replay.statusCode,200,replay.body);assert.deepEqual(replay.json().original,res.json().original);
+        assert.equal((await app.deps.store.repo(C.auditLog).all({request_id:replayId})).length,0,'exact physical replay leaves no audit row');
+      }
     });
   }
 });
