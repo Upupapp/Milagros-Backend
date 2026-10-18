@@ -10,7 +10,9 @@ export const SLOT_FREE = new Set(['Cancelled', 'Rejected']);
 export const windowRowFor = (tx: RepositoryFactory, key: string) => tx.repo(C.programWindows).findOne({ service_key: key });
 
 export async function slotsTaken(tx: RepositoryFactory, key: string): Promise<number> {
-  return (await tx.repo(C.requests).all({ service_key: key })).filter((r) => !SLOT_FREE.has(r.status)).length;
+  const statuses=await tx.repo(C.requests).countBy('status',{where:{service_key:key}}),claims=await tx.repo(C.reliefCoverageClaims).find({where:{program_key:key},limit:501});
+  if(claims.length>500)throw new AppError(503,'PROGRAMME_CLAIM_LIMIT','Complete current programme beneficiary count requires a narrower supported source');
+  return Object.entries(statuses).reduce((n,[status,count])=>n+(SLOT_FREE.has(status)?0:count),0)+claims.filter(r=>r.claim.state!=='cancelled').length;
 }
 
 /** The published definition with the staff window/eligibility override applied (forms stay pinned to the version). */

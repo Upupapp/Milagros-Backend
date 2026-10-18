@@ -7,17 +7,31 @@ import { can } from '../access/engine.ts';
 import { assertInScope } from '../access/service.ts';
 import { assertVersion } from '../audit/no-change.ts';
 import { canonicalFamily, qrFamily } from './identity.ts';
-import { access, assistance, bundle, completeAssistance, confirmDraft, createDraft, editDraft, item, office, operate, ownBundle, ownHistory, register, requestAssistance, scoped, transfer } from './service.ts';
-import { Assistance, AssistanceInput, AssistanceRequest, Cancel, CompleteInput, ConfirmInput, Draft, DraftCreate, DraftEdit, History, MutationResult, Operate, OwnBundle, RegistryInput, RequestInput, Reserve, StaffBundle } from './schemas.ts';
+import { access, ownAssistance, assistance, bundle, commandReceipt, ownRequests, completeAssistance, confirmDraft, createDraft, editDraft, item, office, operate, ownBundle, ownHistory, register, requestAssistance, scoped, transfer } from './service.ts';
+import { OwnAssistance, Assistance, AssistanceInput, AssistanceRequest, CommandReceipt, OwnRequest, FamilyDisplay, Cancel, CompleteInput, ConfirmInput, Draft, DraftCreate, DraftEdit, History, MutationResult, Operate, OwnBundle, RegistryInput, RequestInput, Reserve, StaffBundle } from './schemas.ts';
 
 const base = { tags: ['sakuna'], security: [{ bearerAuth: [] }] };
-const errors = errorResponses(400,401,403,404,409,422,429,503);
+const errors = errorResponses(400,401,403,404,409,422,426,429,503);
 const params = z.object({ id: z.uuid() });
 const paging = z.object({ limit: z.coerce.number().int().min(1).max(50).default(25), cursor: z.string().optional() });
-const Identity = z.object({ family_id: z.uuid(), household_id: z.uuid(), member_ids: z.array(z.uuid()), fingerprint: z.string(), identity: z.enum(['verified_account','manual_confirmation_required','verified_resident_qr']), arrival_confirmed: z.literal(false), admission_authorized: z.literal(false) });
+const Identity = z.object({ display: FamilyDisplay, family_id: z.uuid(), household_id: z.uuid(), member_ids: z.array(z.uuid()), fingerprint: z.string(), identity: z.enum(['verified_account','manual_confirmation_required','verified_resident_qr']), arrival_confirmed: z.literal(false), admission_authorized: z.literal(false) });
 export const evacuationRoutes: FastifyPluginAsyncZod = async app => {
   const { store } = app.deps;
   app.addHook('onSend', async (_req, reply, payload) => { reply.header('Cache-Control', 'private, no-store'); return payload; });
+  app.get('/staff/evacuation-offices', { schema: { ...base, operationId: 'listScopedEvacuationOffices', summary: 'Canonical assigned office labels; assignments confer no actions', querystring: paging, response: { 200: z.object({ items: z.array(z.object({ id: z.uuid(), name: z.string() })), next_cursor: z.string().nullable() }), ...errors } } }, req => store.run(async tx => {
+    const ctx = await access(req, tx);
+    const page = await tx.repo(C.offices).list({ ...req.query, ...(ctx.offices ? { in: { id: ctx.offices } } : {}) });
+    return { ...page, items: page.items.map(o => ({ id: o.id, name: o.name })) };
+  }));
+  app.get('/staff/evacuation-family-identities', { schema: { ...base, operationId: 'listScopedEvacuationFamilyIdentities', summary: 'Current canonical family picker under registration and office scope; no resident-directory grant', querystring: paging.extend({ office_id: z.uuid() }), response: { 200: z.object({ items: z.array(Identity), next_cursor: z.string().nullable() }), ...errors } } }, req => store.run(async tx => {
+    const ctx = await access(req, tx, 'Register evacuees'); office(ctx, req.query.office_id); await tx.repo(C.offices).require(req.query.office_id);
+    const bars = (await tx.repo(C.barangays).find({})).filter(b => ctx.person.scope === 'lgu' || ctx.person.scope.includes(b.name));
+    const page = await tx.repo(C.families).list({ ...req.query, in: { barangay_id: bars.map(b => b.id) } });
+    return { ...page, items: await Promise.all(page.items.map(async family => ({ ...await canonicalFamily(tx, family.id), arrival_confirmed: false as const, admission_authorized: false as const }))) };
+  }));
+  app.get('/staff/evacuation-assistance-commands/:id', { schema: { ...base, operationId: 'recoverOwnStaffEvacuationAssistanceCommand', summary: 'Actual actor UUID-only receipt; fresh scope/action; no private command payload', params, response: { 200: CommandReceipt, ...errors } } }, req => store.run(tx => commandReceipt(req, tx, req.params.id, false)));
+  app.get('/citizen/own-evacuation/assistance-commands/:id', { schema: { ...base, operationId: 'recoverOwnEvacuationAssistanceRequestCommand', summary: 'Own current family UUID-only request receipt; no replay', params, response: { 200: CommandReceipt, ...errors } } }, req => store.run(tx => commandReceipt(req, tx, req.params.id, true)));
+  app.get('/citizen/own-evacuation/assistance-requests', { schema: { ...base, operationId: 'listOwnEvacuationAssistanceRequests', summary: 'Current owner safe request history before paging; no staff fields', querystring: paging, response: { 200: z.object({ items: z.array(OwnRequest), next_cursor: z.string().nullable() }), ...errors } } }, req => store.run(tx => ownRequests(req, tx, req.query)));
   app.get('/staff/evacuation-context', { schema: { ...base, operationId: 'getEvacuationContext', summary: 'Current explicit scope and unavailable S05 authority; no capacity or arrival assertion', response: { 200: z.object({ office_ids: z.array(z.uuid()).nullable(), receiving_centre_ids: z.array(z.uuid()).nullable(), admission: z.enum(['unavailable','test_only']), relief: z.literal('unavailable'), server_time: z.string() }), ...errors } } }, req => store.run(async tx => { const ctx = await access(req, tx); return { office_ids: ctx.offices, receiving_centre_ids: ctx.receiving, admission: app.deps.evacuationAuthority.kind, relief: 'unavailable' as const, server_time: app.deps.clock.now().toISOString() }; }));
   app.put('/staff/evacuation-office-access/:id', { schema: { ...base, operationId: 'assignEvacuationOfficeAccess', summary: 'Super Admin only; explicit assignments never grant actions', params, body: z.object({ expected_version: z.number().int().nonnegative(), office_ids: z.array(z.uuid()).max(100), receiving_centre_ids: z.array(z.uuid()).max(100) }).strict(), response: { 200: z.object({ id: z.uuid(), version: z.number().int() }), ...errors } } }, async req => store.run(async tx => {
     const { requireStaff } = await import('../access/service.ts'); const ctx = await requireStaff(req);
@@ -77,6 +91,7 @@ export const evacuationRoutes: FastifyPluginAsyncZod = async app => {
     const page = await tx.repo(C.evacuationAssistanceHistory).list({ ...req.query, where: { assistance_id: assistance.id } });
     return { ...page, items: page.items.map(h => ({ ...h, snapshot: can(ctx.person,'sakuna',item,'View evacuee needs') ? h.snapshot : { ...h.snapshot, private_note: '' } })) };
   }));
+  app.get('/citizen/own-evacuation/assistance', { schema: { ...base, operationId: 'getOwnFamilyEvacuationAssistance', summary: 'Independent current own safe assistance; no physical placement or admission dependency', response: { 200: OwnAssistance, ...errors } } }, req => store.run(tx => ownAssistance(req, tx)));
   app.get('/citizen/own-evacuation', { schema: { ...base, operationId: 'getOwnFamilyEvacuation', summary: 'Current own family only; allowlisted projection excludes private needs/notes/other residents', response: { 200: OwnBundle, ...errors } } }, req => store.run(tx => ownBundle(req, tx)));
   app.get('/citizen/own-evacuation/history', { schema: { ...base, operationId: 'getOwnFamilyEvacuationHistory', summary: 'Own current canonical members only; private staff events/actors and removed members withheld', querystring: paging, response: { 200: z.object({ items: z.array(z.object({ version: z.number().int(), at: z.string(), member_states: OwnBundle.shape.member_states })), next_cursor: z.string().nullable() }), ...errors } } }, req => store.run(tx => ownHistory(req, tx, req.query)));
   app.post('/citizen/own-evacuation/assistance-requests', { schema: { ...base, operationId: 'requestOwnEvacuationAssistance', summary: 'Own family assistance request only, rate bound and UUID retry-safe', body: RequestInput, response: { 200: AssistanceRequest, ...errors } } }, req => store.run(tx => requestAssistance(req, tx, req.body)));

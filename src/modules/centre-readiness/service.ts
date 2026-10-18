@@ -1,0 +1,130 @@
+import type {FastifyRequest} from 'fastify';
+import type {z} from 'zod';
+import {isDeepStrictEqual} from 'node:util';
+import {C} from '../../data/collections.ts';
+import type {RepositoryFactory} from '../../ports/repository.ts';
+import {AppError} from '../../lib/errors.ts';
+import {pageAfterId} from '../../lib/pagination.ts';
+import {can} from '../access/engine.ts';
+import {assertCan,assertSub,loadPerson} from '../access/service.ts';
+import {findTarget} from '../access/admin.ts';
+import {appendAudit} from '../audit/audit.ts';
+import {assertVersion,markNoChange} from '../audit/no-change.ts';
+import {hash} from '../damage/service.ts';
+import {access,centreScope,savedScope,openingBasis,blockers,bounded,item,type Context} from './basis.ts';
+import {Receipt,type ReceiptType,type DeclarationType,type BasisType,type SaveBody,type SubmitBody,type DecideBody,type AssignBody} from './schemas.ts';
+const time=(req:FastifyRequest)=>req.server.deps.clock.now().toISOString();
+const fail=(code:string,message:string)=>new AppError(409,code,message);
+const permitted=(ctx:Context,a:string)=>can(ctx.person,'sakuna',item,a);
+async function assignment(tx:RepositoryFactory,ctx:Context,id:string){return tx.repo(C.readinessAssignments).findOne({centre_id:id,person_id:ctx.person.id});}
+async function requireRole(req:FastifyRequest,tx:RepositoryFactory,id:string,action:string,kind:'prepare'|'approve'|'assign'){
+  const ctx=await access(req,tx,action,true);const centre=await centreScope(tx,ctx,id);if(!centre.managed_profile||!centre.profile_state)throw new AppError(404,'READINESS_MANAGED_REQUIRED','Managed centre required');
+  if(kind==='assign'){assertSub(ctx.person,'access','Permissions');assertCan(ctx.person,'access','Permissions','View');if(!can(ctx.person,'access','Permissions','Grant')&&!can(ctx.person,'access','Permissions','Revoke'))assertCan(ctx.person,'access','Permissions','Grant');return ctx;}
+  assertCan(ctx.person,'sakuna',item,'View readiness private');const a=await assignment(tx,ctx,id);
+  if(!a||kind==='prepare'&&!a.manager&&!a.mdrrmo||kind==='approve'&&!a.mdrrmo)throw new AppError(403,'READINESS_ASSIGNMENT_REQUIRED','Current explicit centre assignment required; role labels and administrator status confer none');
+  if(a.mdrrmo&&(kind==='approve'||!a.manager)){const office=await tx.repo(C.offices).require(a.mdrrmo_office_id!);if(office.key!=='mdrrmo')throw new AppError(403,'READINESS_DESIGNATION_CHANGED','Current designated MDRRMO office required');}return ctx;
+}
+async function historyScope(tx:RepositoryFactory,ctx:Context,id:string,row?:DeclarationType|null){
+  if(row)await savedScope(tx,ctx,row.material_basis);const rows=await tx.repo(C.readinessHistory).find({where:{centre_id:id},limit:501});bounded(rows.length);for(const h of rows)await savedScope(tx,ctx,h.snapshot.material_basis);return rows;
+}
+export async function view(req:FastifyRequest,tx:RepositoryFactory,id:string){
+  const ctx=await access(req,tx),c=await centreScope(tx,ctx,id);if(!c.managed_profile||!c.profile_state)throw new AppError(404,'READINESS_MANAGED_REQUIRED','Managed centre required');
+  const a=await assignment(tx,ctx,id),d=await tx.repo(C.readinessDeclarations).findOne({centre_id:id}),counter=await tx.repo(C.readinessCounters).findOne({centre_id:id}),privateView=permitted(ctx,'View readiness private');
+  const designation=!!a?.mdrrmo&&!!a.mdrrmo_office_id&&(await tx.repo(C.offices).get(a.mdrrmo_office_id))?.key==='mdrrmo';
+  if(privateView)await historyScope(tx,ctx,id,d);
+  let basis:BasisType|null=null;const reasons:string[]=[];
+  if(privateView){try{basis=await openingBasis(req,tx,ctx,id);}catch(e){if(e instanceof AppError&&[409,503].includes(e.statusCode))reasons.push(e.code);else throw e;}}else reasons.push('READINESS_PRIVATE_REQUIRED');
+  if(!d||d.state!=='approved'||d.decision?.kind!=='approved')reasons.push('EXPLICIT_MDRRMO_APPROVAL_REQUIRED');
+  if(d&&basis){reasons.push(...await blockers(req,tx,basis,d.material));if(d.decision?.kind==='approved'){
+    if(d.decision.material_version!==d.material_version||d.decision.source_hash!==basis.source_hash)reasons.push('APPROVED_MATERIAL_CHANGED');
+    if(!counter||counter.generation!==d.decision.opening_generation)reasons.push('OPENING_GENERATION_CHANGED');
+    if(counter&&(counter.population_hash!==basis.population_hash||!isDeepStrictEqual(counter.counts,basis.counts)))reasons.push('CANONICAL_COUNTER_RECONCILIATION_REQUIRED');
+  }}
+  const available=reasons.length===0;
+  const assign=can(ctx.person,'access','Permissions','View')&&(can(ctx.person,'access','Permissions','Grant')||can(ctx.person,'access','Permissions','Revoke'));
+  return {contract:'S05-READINESS-1' as const,centre:{id:c.id,name:c.profile_state.profile.name,profile_revision:c.profile_state.content_revision,configuration_id:(await tx.repo(C.centreConfigurations).findOne({centre_id:id}))?.id??null},actor:{user_id:ctx.user.id,person_id:ctx.person.id,viewing_as:!!ctx.viewingAs},assignment:a,capabilities:{prepare:!ctx.viewingAs&&privateView&&!!(a?.manager||designation)&&permitted(ctx,'Prepare centre readiness'),submit:!ctx.viewingAs&&privateView&&!!(a?.manager||designation)&&permitted(ctx,'Submit centre readiness'),approve:!ctx.viewingAs&&privateView&&designation&&permitted(ctx,'Approve centre readiness'),view_private:privateView,view_history:permitted(ctx,'View readiness history'),assign:!ctx.viewingAs&&assign},basis,declaration:d?{...d,material:privateView?d.material:null,material_basis:privateView?d.material_basis:null,submission:privateView?d.submission:null,decision:privateView?d.decision:null}:null,counter:privateView?counter:null,applicability:{available,reasons:[...new Set(reasons)],source_authority:available?'approved_current' as const:'unavailable' as const,physical_execution:available?'arrival_only' as const:'unavailable' as const},server_time:time(req)};
+}
+export async function centres(req:FastifyRequest,tx:RepositoryFactory,q:{limit:number;cursor?:string;query?:string}){
+  const ctx=await access(req,tx),rows=await tx.repo(C.readinessAssignments).find({where:{person_id:ctx.person.id},limit:501});bounded(rows.length);const items=[];
+  for(const a of rows){if(!a.manager&&!a.mdrrmo)continue;let c;try{c=await centreScope(tx,ctx,a.centre_id);}catch(e){if(e instanceof AppError&&e.statusCode===403)continue;throw e;}if(!c.managed_profile||!c.profile_state)continue;if(q.query&&!c.profile_state.profile.name.toLowerCase().includes(q.query.trim().toLowerCase()))continue;items.push({id:c.id,name:c.profile_state.profile.name,barangay:c.barangay,profile_revision:c.profile_state.content_revision});}
+  items.sort((a,b)=>a.name.localeCompare(b.name)||a.id.localeCompare(b.id));return pageAfterId(items,q.cursor,q.limit,hash({user:ctx.user.id,person:ctx.person.id,scope:ctx.person.scope,query:q.query??''})+':');
+}
+async function existing(req:FastifyRequest,tx:RepositoryFactory,ctx:Context,id:string,uuid:string,kind:ReceiptType['kind'],payload:unknown){
+  const digest=hash({path:req.routeOptions.url,params:req.params,actor:ctx.person.id,payload}),prior=await tx.repo(C.readinessCommands).findOne({actor_user_id:ctx.user.id,client_uuid:uuid});
+  if(prior&&(prior.digest!==digest||prior.kind!==kind||prior.centre_id!==id||prior.acting_person_id!==ctx.person.id))throw fail('IDEMPOTENCY_CONFLICT','UUID is bound to another readiness command/body/resource');return {digest,prior};
+}
+async function remember(req:FastifyRequest,tx:RepositoryFactory,ctx:Context,id:string,uuid:string,digest:string,kind:ReceiptType['kind'],requiredActions:string[],requiredRole:'prepare'|'approve'|'assign',target:string|null=null){
+  const d=await tx.repo(C.readinessDeclarations).findOne({centre_id:id}),counter=await tx.repo(C.readinessCounters).findOne({centre_id:id}),a=target?await tx.repo(C.readinessAssignments).findOne({centre_id:id,person_id:target}):null;
+  const original=Receipt.parse({namespace:'S05-READINESS-1',client_uuid:uuid,kind,centre_id:id,declaration_id:d?.id??null,declaration_version:d?.version??0,material_version:d?.material_version??0,assignment_target:target,assignment_version:a?.version??0,decision_id:kind==='decision'?d?.decision?.id??null:null,opening_generation:counter?.generation??0,counter_version:counter?.version??0,actor_user_id:ctx.user.id,acting_person_id:ctx.person.id,recorded_at:time(req)});
+  await tx.repo(C.readinessCommands).insert({actor_user_id:ctx.user.id,acting_person_id:ctx.person.id,client_uuid:uuid,centre_id:id,kind,digest,required_actions:requiredActions,required_role:requiredRole,result:original});return {original,current:await view(req,tx,id)};
+}
+async function event(req:FastifyRequest,tx:RepositoryFactory,ctx:Context,row:DeclarationType,action:string){
+  bounded(await tx.repo(C.readinessHistory).count({centre_id:row.centre_id})+1);await tx.repo(C.readinessHistory).insert({centre_id:row.centre_id,action,actor_user_id:ctx.user.id,acting_person_id:ctx.person.id,snapshot:row});
+  await appendAudit(tx,req,{action:'readiness.'+action,entity:'centre_readiness',entity_id:row.centre_id,after:{declaration_id:row.id,version:row.version,material_version:row.material_version,state:row.state,decision_id:row.decision?.id??null}});
+}
+function check(row:DeclarationType|null,version:number,material:number){if(row){assertVersion('centre_readiness',row,version);if(row.material_version!==material)throw fail('READINESS_MATERIAL_CONFLICT','Material revision changed');}else if(version!==0||material!==0)throw fail('VERSION_CONFLICT','Declaration not yet established');}
+export async function save(req:FastifyRequest,tx:RepositoryFactory,id:string,body:z.infer<typeof SaveBody>){
+  const action='Prepare centre readiness',ctx=await requireRole(req,tx,id,action,'prepare'),cmd=await existing(req,tx,ctx,id,body.client_uuid,'material',body);
+  if(cmd.prior){await historyScope(tx,ctx,id);markNoChange(req);return {original:cmd.prior.result,current:await view(req,tx,id)};}
+  const old=await tx.repo(C.readinessDeclarations).findOne({centre_id:id});await historyScope(tx,ctx,id,old);check(old,body.expected_version,body.expected_material_version);
+  const basis=await openingBasis(req,tx,ctx,id);if(basis.basis_hash!==body.expected_basis_hash)throw fail('READINESS_BASIS_CHANGED','Read and deliberately rebind current source/opening basis');
+  const cfg=await tx.repo(C.centreConfigurations).require(basis.configuration_id);if(new Set(body.material.evidence.map(e=>e.id)).size!==body.material.evidence.length||body.material.evidence.some(e=>!cfg.evidence.some(v=>v.id===e.id&&v.version===e.version)))throw new AppError(422,'READINESS_EVIDENCE_REFERENCE','Existing canonical evidence IDs and exact revisions required');
+  const data={centre_id:id,material_version:(old?.material_version??0)+1,material:body.material,material_basis:basis,state:'draft' as const,submission:null,decision:old?.decision??null};
+  const row=old?await tx.repo(C.readinessDeclarations).update(old.id,data,old.version):await tx.repo(C.readinessDeclarations).insert(data);await event(req,tx,ctx,row,'material');return remember(req,tx,ctx,id,body.client_uuid,cmd.digest,'material',[action,'View readiness private'],'prepare');
+}
+export async function submit(req:FastifyRequest,tx:RepositoryFactory,id:string,body:z.infer<typeof SubmitBody>){
+  const action='Submit centre readiness',ctx=await requireRole(req,tx,id,action,'prepare'),cmd=await existing(req,tx,ctx,id,body.client_uuid,'submit',body);
+  if(cmd.prior){await historyScope(tx,ctx,id);markNoChange(req);return {original:cmd.prior.result,current:await view(req,tx,id)};}
+  const row=await tx.repo(C.readinessDeclarations).findOne({centre_id:id});if(!row)throw fail('READINESS_DECLARATION_REQUIRED','Save sourced material first');await historyScope(tx,ctx,id,row);check(row,body.expected_version,body.expected_material_version);if(row.state!=='draft')throw fail('READINESS_RESUBMISSION_REQUIRED','Save an explicitly revised material before submission');
+  const basis=await openingBasis(req,tx,ctx,id);if(basis.basis_hash!==body.expected_basis_hash||basis.basis_hash!==row.material_basis.basis_hash)throw fail('READINESS_BASIS_CHANGED','Current material/opening source binding changed');
+  const reasons=await blockers(req,tx,basis,row.material);if(reasons.length)throw new AppError(409,'READINESS_NOT_APPLICABLE','Complete sourced facts/reconciliation required',{reasons});
+  const a=(await assignment(tx,ctx,id))!;const updated=await tx.repo(C.readinessDeclarations).update(row.id,{state:'submitted',submission:{id:req.server.deps.ids.uuid(),material_version:row.material_version,material_hash:hash(row.material),basis_hash:basis.basis_hash,preparer_user_id:ctx.user.id,preparer_person_id:ctx.person.id,assignment_id:a.id,assignment_version:a.version,recorded_at:time(req)}},row.version);await event(req,tx,ctx,updated,'submit');return remember(req,tx,ctx,id,body.client_uuid,cmd.digest,'submit',[action,'View readiness private'],'prepare');
+}
+export async function decide(req:FastifyRequest,tx:RepositoryFactory,id:string,body:z.infer<typeof DecideBody>){
+  const action='Approve centre readiness',ctx=await requireRole(req,tx,id,action,'approve'),cmd=await existing(req,tx,ctx,id,body.client_uuid,'decision',body);
+  if(cmd.prior){await historyScope(tx,ctx,id);markNoChange(req);return {original:cmd.prior.result,current:await view(req,tx,id)};}
+  const row=await tx.repo(C.readinessDeclarations).findOne({centre_id:id});if(!row)throw fail('READINESS_DECLARATION_REQUIRED','Submitted declaration required');await historyScope(tx,ctx,id,row);check(row,body.expected_version,body.expected_material_version);
+  if(row.state!=='submitted'||!row.submission||row.submission.id!==body.submission_id)throw fail('READINESS_SUBMISSION_CHANGED','Exact immutable submitted revision required');
+  const basis=await openingBasis(req,tx,ctx,id);if(basis.basis_hash!==body.expected_basis_hash)throw fail('READINESS_BASIS_CHANGED','Read current source before a decision');
+  let counter=await tx.repo(C.readinessCounters).findOne({centre_id:id});
+  if(body.decision==='approved'){
+    if(row.submission.basis_hash!==basis.basis_hash||row.material_basis.basis_hash!==basis.basis_hash||row.submission.material_hash!==hash(row.material))throw fail('READINESS_BASIS_CHANGED','Material/source/opening changed since submission; explicit revision and review required');
+    const preparer=await tx.repo(C.readinessAssignments).require(row.submission.assignment_id),profile=await tx.repo(C.staffProfiles).findOne({person_id:row.submission.preparer_person_id});
+    if(preparer.centre_id!==id||preparer.person_id!==row.submission.preparer_person_id||preparer.version!==row.submission.assignment_version||!preparer.manager&&!preparer.mdrrmo||!profile||profile.user_id!==row.submission.preparer_user_id)throw fail('READINESS_PREPARER_CHANGED','Preparer assignment/current authority changed; submit an explicitly reviewed revision');
+    const preparerUser=await tx.repo(C.users).require(profile.user_id),preparerPerson=await loadPerson(tx,profile);
+    if(preparerUser.disabled_at)throw fail('READINESS_PREPARER_CHANGED','Preparer account is disabled');
+    assertSub(preparerPerson,'sakuna',item);for(const action of ['View','View readiness private','Submit centre readiness'])assertCan(preparerPerson,'sakuna',item,action);
+    if(!preparer.manager&&(!preparer.mdrrmo_office_id||(await tx.repo(C.offices).get(preparer.mdrrmo_office_id))?.key!=='mdrrmo'))throw fail('READINESS_PREPARER_CHANGED','Current preparer designation changed');
+    const preparerContext={...ctx,user:preparerUser,profile,actor:preparerPerson,person:preparerPerson,viewingAs:null};
+    await historyScope(tx,preparerContext,id,row);await openingBasis(req,tx,preparerContext,id);
+    const reasons=await blockers(req,tx,basis,row.material);if(reasons.length)throw new AppError(409,'READINESS_NOT_APPLICABLE','Unknown/unsupported/unreconciled opening is unavailable',{reasons});
+    const intent=row.material.opening.intent;
+    if(intent==='establish'&&counter)throw fail('READINESS_OPENING_EXISTS','Opening is already established');if(intent!=='establish'&&!counter)throw fail('READINESS_OPENING_UNKNOWN','Explicit initial opening declaration required');
+    if(intent==='preserve'&&counter&&(counter.population_hash!==basis.population_hash||!isDeepStrictEqual(counter.counts,basis.counts)))throw fail('READINESS_RECONCILIATION_REQUIRED','Explicit sourced opening reconciliation and approval required');
+    if(intent!=='preserve'){const data={centre_id:id,generation:(counter?.generation??0)+1,population_hash:basis.population_hash,counts:basis.counts};counter=counter?await tx.repo(C.readinessCounters).update(counter.id,data,counter.version):await tx.repo(C.readinessCounters).insert(data);}
+  }
+  const a=(await assignment(tx,ctx,id))!;const decision={id:req.server.deps.ids.uuid(),submission_id:row.submission.id,kind:body.decision,reason:body.reason,actor_user_id:ctx.user.id,acting_person_id:ctx.person.id,assignment_id:a.id,assignment_version:a.version,material_version:row.material_version,source_hash:basis.source_hash,opening_generation:counter?.generation??0,counter_version:counter?.version??0,recorded_at:time(req)};
+  const updated=await tx.repo(C.readinessDeclarations).update(row.id,{state:body.decision,decision},row.version);await event(req,tx,ctx,updated,'decision');return remember(req,tx,ctx,id,body.client_uuid,cmd.digest,'decision',[action,'View readiness private'],'approve');
+}
+export async function assign(req:FastifyRequest,tx:RepositoryFactory,id:string,targetId:string,body:z.infer<typeof AssignBody>){
+  const ctx=await requireRole(req,tx,id,'View','assign'),target=await findTarget(tx,targetId);if(target.profile.person_id===ctx.actor.id)throw new AppError(403,'READINESS_SELF_ASSIGNMENT','Assignment administration cannot escalate the current actor');
+  await centreScope(tx,{...ctx,person:target.person},id);if((body.manager||body.mdrrmo)&&target.user.disabled_at)throw new AppError(403,'ACCOUNT_DISABLED','Active staff assignment required');
+  const old=await tx.repo(C.readinessAssignments).findOne({centre_id:id,person_id:target.profile.person_id});const added=body.manager&&!old?.manager||body.mdrrmo&&!old?.mdrrmo||body.mdrrmo&&body.mdrrmo_office_id!==old?.mdrrmo_office_id,removed=!!old&&(old.manager&&!body.manager||old.mdrrmo&&!body.mdrrmo||old.mdrrmo&&old.mdrrmo_office_id!==body.mdrrmo_office_id);
+  const required:string[]=[];if(added){assertCan(ctx.person,'access','Permissions','Grant');required.push('Grant');}if(removed){assertCan(ctx.person,'access','Permissions','Revoke');required.push('Revoke');}
+  if(!required.length)required.push(can(ctx.person,'access','Permissions','Grant')?'Grant':'Revoke');
+  if(body.mdrrmo){const office=await tx.repo(C.offices).require(body.mdrrmo_office_id??'');if(office.key!=='mdrrmo')throw new AppError(422,'READINESS_MDRRMO_OFFICE','Canonical MDRRMO designation required');}else if(body.mdrrmo_office_id!==null)throw new AppError(422,'READINESS_MDRRMO_OFFICE','No inferred office assignment');
+  const cmd=await existing(req,tx,ctx,id,body.client_uuid,'assignment',{target:target.profile.person_id,...body});if(cmd.prior){for(const a of cmd.prior.required_actions)assertCan(ctx.person,'access','Permissions',a);markNoChange(req);return {original:cmd.prior.result,current:await view(req,tx,id)};}
+  if(old)assertVersion('readiness_assignment',old,body.expected_version);else if(body.expected_version!==0)throw fail('VERSION_CONFLICT','Assignment does not yet exist');
+  const data={centre_id:id,person_id:target.profile.person_id,manager:body.manager,mdrrmo:body.mdrrmo,mdrrmo_office_id:body.mdrrmo_office_id};const row=old?await tx.repo(C.readinessAssignments).update(old.id,data,old.version):await tx.repo(C.readinessAssignments).insert(data);
+  await appendAudit(tx,req,{action:'readiness.assignment',entity:'readiness_assignment',entity_id:row.id,after:{centre_id:id,person_id:target.profile.person_id,version:row.version,manager:row.manager,mdrrmo:row.mdrrmo}});return remember(req,tx,ctx,id,body.client_uuid,cmd.digest,'assignment',required,'assign',target.profile.person_id);
+}
+export async function recover(req:FastifyRequest,tx:RepositoryFactory,uuid:string){
+  const ctx=await access(req,tx,'View',true),cmd=await tx.repo(C.readinessCommands).findOne({actor_user_id:ctx.user.id,client_uuid:uuid});if(!cmd||cmd.acting_person_id!==ctx.person.id)throw new AppError(404,'READINESS_COMMAND_NOT_FOUND','No completed own command; absence is not proof of non-execution');
+  if(cmd.required_role==='assign'){await requireRole(req,tx,cmd.centre_id,'View','assign');for(const a of cmd.required_actions)assertCan(ctx.person,'access','Permissions',a);}else {for(const a of cmd.required_actions)await requireRole(req,tx,cmd.centre_id,a,cmd.required_role);}
+  return {original:cmd.result,current:await view(req,tx,cmd.centre_id)};
+}
+export async function history(req:FastifyRequest,tx:RepositoryFactory,id:string,q:{limit:number;cursor?:string}){
+  const ctx=await access(req,tx,'View readiness history');await centreScope(tx,ctx,id);const privateView=permitted(ctx,'View readiness private'),rows=await historyScope(tx,ctx,id);
+  rows.sort((a,b)=>b.snapshot.version-a.snapshot.version||b.id.localeCompare(a.id));const page=pageAfterId(rows,q.cursor,q.limit,hash({user:ctx.user.id,person:ctx.person.id,scope:ctx.person.scope,id})+':');
+  return {...page,items:page.items.map(h=>({id:h.id,action:h.action,recorded_at:h.created_at,actor_user_id:privateView?h.actor_user_id:null,acting_person_id:privateView?h.acting_person_id:null,snapshot:{...h.snapshot,material:privateView?h.snapshot.material:null,material_basis:privateView?h.snapshot.material_basis:null,submission:privateView?h.snapshot.submission:null,decision:privateView?h.snapshot.decision:null}}))};
+}

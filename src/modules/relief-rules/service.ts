@@ -24,7 +24,7 @@ async function staff(req:FastifyRequest,tx:RepositoryFactory){
  assertSub(ctx.person,'sakuna','Relief & logistics');assertCan(ctx.person,'sakuna','Relief & logistics','View');
  return {context,ctx,actor:context.actor};
 }
-async function program(req:FastifyRequest,tx:RepositoryFactory,key:string,write=false){
+export async function program(req:FastifyRequest,tx:RepositoryFactory,key:string,write=false){
  const who=await staff(req,tx),svc=await tx.repo(C.services).findOne({kind:'tulong',key});
  if(!svc||svc.published_version===null||svc.status==='Archived')throw new AppError(404,'RULE_PROGRAM_UNAVAILABLE','Current published programme required');
  const def=await liveDefinition(tx,svc);if(!def)throw new AppError(503,'RULE_SOURCE_UNAVAILABLE','Published programme source unavailable');
@@ -66,6 +66,7 @@ export async function rulePrograms(req:FastifyRequest,tx:RepositoryFactory,q:z.i
 }
 async function command(req:FastifyRequest,tx:RepositoryFactory,b:{client_uuid:string},namespace:string,kind:string,resource:string){
  const who=await staff(req,tx),digest=bodyHash({body_hash:req.intakeBodyHash,namespace,kind,resource,actor:who.actor}),old=await tx.repo(C.reliefRuleCommands).findOne({actor_user_id:who.actor.user_id,client_uuid:b.client_uuid});
+ if(await tx.repo(C.reliefCoverageCommands).findOne({actor_user_id:who.actor.user_id,client_uuid:b.client_uuid}))throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID belongs to a coverage or decision command');
  if(await tx.repo(C.reliefIntakeCommands).findOne({actor_user_id:who.actor.user_id,client_uuid:b.client_uuid})||await tx.repo(C.reliefCommands).findOne({actor_user_id:who.actor.user_id,client_uuid:b.client_uuid}))throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID belongs to an existing relief command');
  if(old&&(old.digest!==digest||old.acting_person_id!==who.actor.person_id))throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID is bound to another invocation');
  if(old)markNoChange(req);return {who,digest,old};
@@ -97,7 +98,7 @@ export async function writeRule(req:FastifyRequest,tx:RepositoryFactory,key:stri
  const original=S.RuleOriginal.parse({namespace:S.RULES,client_uuid:b.client_uuid,attempt_id:b.attempt_id,kind,actor_user_id:p.actor.user_id,acting_person_id:p.actor.person_id,program_key:key,record_id:row.id,before_version:before?.version??0,record_version:row.version,draft_id:draft?.id??null,draft_version:draft?.version??null,publication_id:active?.id??(kind==='revoke'?revocation?.publication_id:null),publication_revision:active?.revision??(kind==='revoke'?revocation?.revision:null),material_hash:active?.material_hash??(kind==='revoke'?before?.active?.material_hash:null),recorded_at:now(req)});
  await remember(req,tx,S.RULES,kind,key,b,cmd.digest,original);return {original,current:await ruleContext(req,tx,key)};
 }
-async function operational(req:FastifyRequest,tx:RepositoryFactory,id:string){
+export async function operational(req:FastifyRequest,tx:RepositoryFactory,id:string,allowLaterRead=false){
  const op=await tx.repo(C.reliefOperations).findOne({intake_id:id});
  // Unmapped triage retains legacy original-programme/overall scope. A mapped operation has its
  // own current programme authority; do not widen the legacy queue/detail or citizen record.
@@ -113,7 +114,7 @@ async function operational(req:FastifyRequest,tx:RepositoryFactory,id:string){
  }
  const row=await tx.repo(C.reliefIntakes).require(id),identity=await canonicalFamily(tx,row.family_id);
  if(identity.owner_user_id!==row.owner_user_id||identity.owner_account_id!==row.owner_account_id)throw new AppError(409,'INTAKE_FAMILY_CHANGED','Canonical intake owner requires verification');
- if(row.stage!=='under_review')throw new AppError(409,'ASSESSMENT_STAGE_REQUIRED','Start assessment before mapping');
+ if(row.stage!=='under_review'&&!allowLaterRead)throw new AppError(409,'ASSESSMENT_STAGE_REQUIRED','Start assessment before mapping');
  assertCan(req.staffCtx!.person,'sakuna','Relief & logistics','Approve relief');
  assertInScope(req.staffCtx!.person,'sakuna',(await tx.repo(C.barangays).require(identity.barangay_id)).name);
  return {detail,row,identity};

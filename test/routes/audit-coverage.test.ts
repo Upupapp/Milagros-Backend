@@ -18,6 +18,8 @@ import { evacuationFixture, SyntheticEvacuationAuthority } from '../evacuation-f
 import { caller } from '../request-helpers.ts';
 import { reliefFixture } from '../relief-fixtures.ts';
 import {ruleFixture,key as ruleKey} from '../relief-rules-fixtures.ts';
+import {coverageAuditCases} from '../coverage-audit-cases.ts';
+import {normalSourceAuditCases} from '../normal-source-audit-cases.ts';
 async function rulesAudit(app:FastifyInstance){const n=++reliefSubjectNumber,who=await verifiedCitizen(app,{first:`Rules${n}`,last:'Audit',mobile:`0917444${String(n).padStart(4,'0')}`,barangay:'Matanglad'});return ruleFixture(app,who.email);}
 let evacSubjectNumber = 0;
 async function evacSubject(app: FastifyInstance) {
@@ -146,6 +148,8 @@ const freshMember = async (c: Ctx) => {
 };
 
 const CASES: Record<string, Case> = {
+  ...coverageAuditCases,
+  ...normalSourceAuditCases,
   'PUT /staff/relief-programs/{program_key}/rules/draft':async({app})=>{const f=await rulesAudit(app);return {method:'PUT',url:f.path+'/draft',headers:f.reviewer,payload:f.saveBody(await f.context())};},
   'POST /staff/relief-programs/{program_key}/rules/publish':async({app})=>{const f=await rulesAudit(app);await f.save();return {method:'POST',url:f.path+'/publish',headers:f.reviewer,payload:f.publishBody(await f.context())};},
   'POST /staff/relief-programs/{program_key}/rules/revoke':async({app})=>{const f=await rulesAudit(app);await f.save();const p=await f.publish();return {method:'POST',url:f.path+'/revoke',headers:f.reviewer,payload:{...ruleKey(),expected_record_version:p.current.head.version,expected_active_revision:p.current.head.active.revision,reason:'Generated audit revoke'}};},

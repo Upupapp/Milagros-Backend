@@ -37,7 +37,9 @@ export async function canonicalFamily(tx: RepositoryFactory, familyId: string) {
   // Fingerprint changes on edits and reversions because repository versions are monotonic.
   const fingerprint = createHash('sha256').update(JSON.stringify({ family, household, head, account, members })).digest('hex');
   return { family_id: family.id, household_id: household.id, owner_account_id: account.id, owner_user_id: account.user_id,
-    barangay_id: account.barangay_id, member_ids: ids, member_keys: memberKeys, fingerprint, identity: accessLevelOf(account.status) === 'Verified' ? 'verified_account' as const : 'manual_confirmation_required' as const };
+    barangay_id: account.barangay_id, member_ids: ids, member_keys: memberKeys, fingerprint,
+    display: { family_name: family.family_name, members: [{ member_id: head.id, name: [head.first_name, head.middle_name, head.last_name, head.suffix].filter(Boolean).join(' '), is_head: true }, ...members.map(m => ({ member_id: m.id, name: m.full_name, is_head: false }))] },
+    identity: accessLevelOf(account.status) === 'Verified' ? 'verified_account' as const : 'manual_confirmation_required' as const };
 }
 
 /** Verified Resident ID lookup only. Explicit demo/unapproved QR remains unavailable for S06 identity claims. */

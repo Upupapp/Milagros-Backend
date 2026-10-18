@@ -1,5 +1,41 @@
 import { defineCollection, type Row } from '../ports/repository.ts';
+import type {z} from 'zod';
+import type {CentreState,ReceiptData as CentreReceipt} from '../modules/centres/schemas.ts';
+import type {ConfigDataType,ConfigRow,ReceiptType as ConfigReceipt} from '../modules/centre-config/schemas.ts';
+import type {IntentData,LinkData,EventData} from '../modules/centre-originals/schemas.ts';
+import type {AssignmentType as ReadinessAssignment,DeclarationType as ReadinessDeclaration,CounterType as ReadinessCounter,ReceiptType as ReadinessReceipt} from '../modules/centre-readiness/schemas.ts';
+import type {SelectionType as ArrivalSelection,OriginalType as ArrivalOriginal} from '../modules/normal-arrival/schemas.ts';
+import type {SelectionType as CheckoutSelection,OriginalType as CheckoutOriginal,DepartureType} from '../modules/normal-checkout/schemas.ts';
+import type {SelectionType as TransferSelection,OriginalType as TransferOriginal} from '../modules/normal-transfer/schemas.ts';
+interface CentreCommandRow extends Row {actor_user_id:string;client_uuid:string;digest:string;centre_id:string;result:CentreReceipt}
+interface CentreHistoryRow extends Row {centre_id:string;action:string;actor_user_id:string;snapshot:EvacuationCentreRow}
+interface CentreConfigurationRow extends Row,ConfigDataType {}
+interface CentreConfigCommandRow extends Row {actor_user_id:string;acting_person_id:string;client_uuid:string;digest:string;configuration_id:string;action:string;result:ConfigReceipt}
+interface CentreConfigHistoryRow extends Row {configuration_id:string;action:string;actor_user_id:string;snapshot:ConfigRow}
+interface CentreConfigRefRow extends Row {resource_id:string;configuration_id:string;kind:string}
+interface OriginalIntentRow extends Row,z.infer<typeof IntentData> {}
+interface OriginalLinkRow extends Row,z.infer<typeof LinkData> {}
+interface OriginalEventRow extends Row,z.infer<typeof EventData> {}
+interface ReadinessCommand extends Row {actor_user_id:string;acting_person_id:string;client_uuid:string;centre_id:string;kind:ReadinessReceipt['kind'];digest:string;required_actions:string[];required_role:'prepare'|'approve'|'assign';result:ReadinessReceipt}
+interface ReadinessHistory extends Row {centre_id:string;action:string;actor_user_id:string;acting_person_id:string;snapshot:ReadinessDeclaration}
+interface NormalArrivalCommand extends Row {actor_user_id:string;acting_person_id:string;client_uuid:string;aggregate_id:string;kind:ArrivalOriginal['kind'];digest:string;original:ArrivalOriginal}
+interface NormalArrivalDraft extends Row {draft_id:string;aggregate_id:string;actor_user_id:string;acting_person_id:string;draft_version:number;selection:ArrivalSelection;selection_hash:string}
+interface NormalCheckoutCommand extends Row {actor_user_id:string;acting_person_id:string;client_uuid:string;aggregate_id:string;kind:CheckoutOriginal['kind'];digest:string;original:CheckoutOriginal}
+interface NormalCheckoutDraft extends Row {draft_id:string;aggregate_id:string;actor_user_id:string;acting_person_id:string;draft_version:number;selection:CheckoutSelection;departure:DepartureType;selection_hash:string}
+interface NormalTransferCommand extends Row {actor_user_id:string;acting_person_id:string;client_uuid:string;aggregate_id:string;kind:TransferOriginal['kind'];digest:string;original:TransferOriginal}
+interface NormalTransferDraft extends Row {draft_id:string;aggregate_id:string;actor_user_id:string;acting_person_id:string;draft_version:number;selection:TransferSelection;selection_hash:string}
+/** Read-only collision/exclusion markers for prior imported protocols; no synthetic routes enabled. */
+interface PriorCentreCommandMarker extends Row {actor_user_id:string;client_uuid:string}
 import type {HeadData,OperationData} from '../modules/relief-rules/schemas.ts';
+import type * as CoverageSchemas from '../modules/relief-coverage/schemas.ts';
+interface CoverageScopeRow extends Row {scope_key:string;scope:z.infer<typeof CoverageSchemas.Scope>;membership_keys:string[];generation_sequence:number}
+interface CoverageEntryRow extends Row {scope_id:string;barangay_id:string;office_id:string;source_snapshot:z.infer<typeof CoverageSchemas.Source>;entry:z.infer<typeof CoverageSchemas.Entry>}
+interface CoverageEntryMemberRow extends Row {entry_id:string;member_key:string;program_key:string;cycle_id:string;item_id:string}
+interface CoverageReviewRow extends Row {scope_id:string;reference:string;review:z.infer<typeof CoverageSchemas.Review>}
+interface CoverageCommandRow extends Row {actor_user_id:string;acting_person_id:string;client_uuid:string;namespace:string;kind:string;intake_id:string;digest:string;authorization:{program_key:string;barangay_id:string;office_id:string;centre_ids:string[]};original:z.infer<typeof CoverageSchemas.Original>|z.infer<typeof CoverageSchemas.DecisionOriginal>}
+interface CoverageClaimRow extends Row {scope_id:string;intake_id:string;program_key:string;claim:z.infer<typeof CoverageSchemas.Claim>}
+interface CoverageClaimMemberRow extends Row {claim_id:string;member_key:string;program_key:string;cycle_id:string;item_id:string}
+interface ReliefDecisionRow extends Row {intake_id:string;decision:z.infer<typeof CoverageSchemas.ManualDecision>}
 interface RuleCommandRow extends Row {actor_user_id:string;acting_person_id:string;client_uuid:string;namespace:string;kind:string;resource_id:string;digest:string;result:unknown}
 interface RuleHistoryRow extends Row {program_key:string;record_id:string;record_version:number;action:'save_draft'|'publish'|'revoke';actor:{user_id:string;person_id:string};actor_label:string;recorded_at:string;draft_version:number|null;publication_revision:number|null}
 interface RulePublicationRow extends Row {program_key:string;revision:number;material:NonNullable<HeadData['active']>}
@@ -297,6 +333,7 @@ const AuditCollections = {
 // ---- Files (Sprint 6)
 
 export type FilePurpose =
+  | 'centre_configuration_evidence'
   | 'id_scan' | 'selfie' | 'profile_photo' | 'requirement' | 'wallet_front' | 'wallet_back' | 'signature' | 'incident_photo'
   | 'post_media' | 'banner' | 'poster' | 'welcome_screen' | 'portrait' | 'service_source' | 'output_document' | 'privacy_export' | 'staff_export' | 'damage_evidence' | 'command_citizen_evidence' | 'command_staff_evidence';
 
@@ -741,6 +778,8 @@ export interface HotlineRow extends Row {
   sort: number;
 }
 export interface EvacuationCentreRow extends Row {
+  managed_profile?:boolean;
+  profile_state?:CentreState;
   name: string;
   barangay: string;
   total_capacity: number;
@@ -773,7 +812,32 @@ export interface AdvisoryRow extends Row {
 const SakunaCollections = {
   incidents: defineCollection<IncidentRow>('incidents', [['ref'], ['user_id', 'client_uuid']], { indexes: [['status'], ['user_id'], ['barangay'], ['command_managed']] }),
   hotlines: defineCollection<HotlineRow>('hotlines'),
-  evacuationCentres: defineCollection<EvacuationCentreRow>('evacuation_centres', [['name']]),
+  evacuationCentres: defineCollection<EvacuationCentreRow>('evacuation_centres', [['name']],{indexes:[['barangay'],['managed_profile'],['managed_profile','barangay']]}),
+  centreCommands:defineCollection<CentreCommandRow>('centre_commands',[['actor_user_id','client_uuid']],{indexes:[['centre_id']]}),
+  centreHistory:defineCollection<CentreHistoryRow>('centre_history',[],{indexes:[['centre_id']]}),
+  centreConfigurations:defineCollection<CentreConfigurationRow>('centre_configurations',[['centre_id']]),
+  centreConfigCommands:defineCollection<CentreConfigCommandRow>('centre_configuration_commands',[['actor_user_id','client_uuid']],{indexes:[['configuration_id']]}),
+  centreConfigHistory:defineCollection<CentreConfigHistoryRow>('centre_configuration_history',[],{indexes:[['configuration_id']]}),
+  centreConfigRefs:defineCollection<CentreConfigRefRow>('centre_configuration_refs',[['resource_id']],{indexes:[['configuration_id']]}),
+  centreOriginalIntents:defineCollection<OriginalIntentRow>('centre_original_intents',[['actor_user_id','client_uuid'],['object_key'],['file_id']],{indexes:[['configuration_id'],['configuration_id','state'],['configuration_id','has_declaration'],['has_declaration'],['state'],['actor_user_id','state'],['file_id']]}),
+  centreOriginalLinks:defineCollection<OriginalLinkRow>('centre_original_links',[['file_id']],{indexes:[['configuration_id'],['configuration_id','evidence_id','active']]}),
+  centreOriginalEvents:defineCollection<OriginalEventRow>('centre_original_events',[],{indexes:[['configuration_id'],['configuration_id','evidence_id'],['file_id']]}),
+  readinessAssignments:defineCollection<ReadinessAssignment>('centre_readiness_assignments',[['centre_id','person_id']],{indexes:[['person_id'],['centre_id']]}),
+  readinessDeclarations:defineCollection<ReadinessDeclaration>('centre_readiness_declarations',[['centre_id']]),
+  readinessCounters:defineCollection<ReadinessCounter>('centre_readiness_counters',[['centre_id']]),
+  readinessCommands:defineCollection<ReadinessCommand>('centre_readiness_commands',[['actor_user_id','client_uuid']],{indexes:[['centre_id']]}),
+  readinessHistory:defineCollection<ReadinessHistory>('centre_readiness_history',[],{indexes:[['centre_id']]}),
+  normalArrivalCommands:defineCollection<NormalArrivalCommand>('normal_arrival_commands',[['actor_user_id','client_uuid']],{indexes:[['aggregate_id'],['aggregate_id','kind']]}),
+  normalCheckoutCommands:defineCollection<NormalCheckoutCommand>('normal_checkout_commands',[['actor_user_id','client_uuid']],{indexes:[['aggregate_id'],['aggregate_id','kind']]}),
+  normalTransferCommands:defineCollection<NormalTransferCommand>('normal_transfer_commands',[['actor_user_id','client_uuid']],{indexes:[['aggregate_id'],['aggregate_id','kind']]}),
+  normalArrivalDrafts:defineCollection<NormalArrivalDraft>('normal_arrival_drafts',[['draft_id']],{indexes:[['aggregate_id'],['actor_user_id']]}),
+  normalCheckoutDrafts:defineCollection<NormalCheckoutDraft>('normal_checkout_drafts',[['draft_id']],{indexes:[['aggregate_id'],['actor_user_id']]}),
+  normalTransferDrafts:defineCollection<NormalTransferDraft>('normal_transfer_drafts',[['draft_id']],{indexes:[['aggregate_id'],['actor_user_id']]}),
+  evacuationStateIndex:defineCollection<Row&{aggregate_id:string;state_hash:string}>('evacuation_state_index',[['aggregate_id']]),
+  evacuationCentreRefs:defineCollection<Row&{aggregate_id:string;centre_id:string}>('evacuation_centre_refs',[['aggregate_id','centre_id']],{indexes:[['centre_id'],['aggregate_id']]}),
+  arrivalSources:defineCollection<Row&{centre_id:string}>('synthetic_arrival_sources',[['centre_id']]),
+  reviewCommands:defineCollection<PriorCentreCommandMarker>('centre_review_commands',[['actor_user_id','client_uuid']]),
+  centreImportRows:defineCollection<PriorCentreCommandMarker>('centre_import_rows',[['actor_user_id','client_uuid']]),
   advisories: defineCollection<AdvisoryRow>('advisories'),
 } as const;
 
@@ -1182,6 +1246,17 @@ export const C = {
   reliefRuleHistory:defineCollection<RuleHistoryRow>('relief_rule_history',[['record_id','record_version']],{indexes:[['program_key']]}),
   reliefRuleCommands:defineCollection<RuleCommandRow>('relief_rule_commands',[['actor_user_id','client_uuid']]),
   reliefOperations:defineCollection<OperationData & Row>('relief_operations',[['intake_id']]),
+  reliefCoverageScopes:defineCollection<CoverageScopeRow>('relief_coverage_scopes',[['scope_key']]),
+  reliefCoverageEntries:defineCollection<CoverageEntryRow>('relief_coverage_entries',[],{indexes:[['scope_id']]}),
+  reliefCoverageEntryMembers:defineCollection<CoverageEntryMemberRow>('relief_coverage_entry_members',[['entry_id','member_key']],{indexes:[['entry_id'],['member_key','program_key','cycle_id','item_id']]}),
+  reliefCoverageReviews:defineCollection<CoverageReviewRow>('relief_coverage_reviews',[],{indexes:[['scope_id']]}),
+  reliefCoverageCommands:defineCollection<CoverageCommandRow>('relief_coverage_commands',[['actor_user_id','client_uuid']],{indexes:[['actor_user_id'],['intake_id']]}),
+  reliefCoverageClaims:defineCollection<CoverageClaimRow>('relief_coverage_claims',[['intake_id']],{indexes:[['scope_id'],['program_key']]}),
+  reliefCoverageClaimMembers:defineCollection<CoverageClaimMemberRow>('relief_coverage_claim_members',[['claim_id','member_key']],{indexes:[['member_key'],['member_key','program_key'],['member_key','program_key','cycle_id','item_id']]}),
+  reliefDecisions:defineCollection<ReliefDecisionRow>('relief_decisions',[['intake_id']]),
+  reliefTrackingRevisions:defineCollection<Row & {intake_id:string;public_version:number}>('relief_tracking_revisions',[['intake_id']]),
+  evacuationCoverageHeads:defineCollection<Row & {aggregate_id:string;aggregate_version:number;history_count:number;complete_from_registration:boolean;identity_fingerprint:string}>('evacuation_coverage_heads',[['aggregate_id']],{indexes:[['complete_from_registration']]}),
+  evacuationCoverageMembers:defineCollection<Row & {aggregate_id:string;member_key:string;member_id:string}>('evacuation_coverage_members',[['aggregate_id','member_key','member_id']],{indexes:[['member_key'],['aggregate_id']]}),
   reliefIntakes:defineCollection<IntakeData & Row>('relief_intakes',[],{indexes:[['owner_user_id'],['stage'],['program_key'],['barangay_id']]}),
   reliefIntakeHistory:defineCollection<IntakeHistoryRow>('relief_intake_history',[['intake_id','intake_version']],{indexes:[['intake_id']]}),
   reliefIntakeCommands:defineCollection<IntakeCommandRow>('relief_intake_commands',[['actor_user_id','client_uuid']]),

@@ -13,6 +13,9 @@ import { canonicalFamily, qrFamily } from './identity.ts';
 import { arrive, assertPhysicalConfirmation, checkout, moveTransfer, reserveTransfer, validateState, type Transition } from './transitions.ts';
 import type { AssistanceInput, Cancel, ConfirmInput, DraftCreate, DraftEdit, DraftRow, Operate, RegistryInput, RequestInput, Reserve } from './schemas.ts';
 import { Assistance, AssistanceRequest, type CompleteInput, type HistoryDetail } from './schemas.ts';
+import {indexEvacuationCentres} from './centre-index.ts';
+import {recordCoverageLineage} from './coverage-index.ts';
+import {isSessionRevoked} from '../identity/sessions.ts';
 
 export const item = 'Evacuee monitoring';
 const now = (req: FastifyRequest) => req.server.deps.clock.now();
@@ -22,7 +25,8 @@ export async function access(req: FastifyRequest, tx: RepositoryFactory, action 
   req.staffCtx = undefined;
   const ctx = await requireStaff(req);
   const user = await tx.repo(C.users).require(ctx.user.id);
-  if (user.disabled_at) throw new AppError(401, 'ACCOUNT_DISABLED', 'Account disabled');
+  const session=req.auth?.session;
+  if (user.disabled_at||user.token_version!==ctx.user.token_version||session&&(session.expiresAt<=now(req)||session.key&&await isSessionRevoked(tx,session.key))) throw new AppError(401, 'SESSION_REVOKED', 'Current active staff session required');
   assertSub(ctx.person, 'sakuna', item); assertCan(ctx.person, 'sakuna', item, 'View'); assertCan(ctx.person, 'sakuna', item, action);
   const acl = await tx.repo(C.evacuationAccess).findOne({ person_id: ctx.person.id });
   return { ...ctx, offices: ctx.person.superAdmin ? null : acl?.office_ids ?? [], receiving: ctx.person.superAdmin ? null : acl?.receiving_centre_ids ?? [] };
@@ -39,6 +43,7 @@ export async function scoped(req: FastifyRequest, tx: RepositoryFactory, id: str
   office(ctx, row.office_id); const oldBar = await tx.repo(C.barangays).require(row.barangay_id); assertInScope(ctx.person, 'sakuna', oldBar.name);
   await sourceScope(tx, ctx, row.family_id);
   const history = await tx.repo(C.evacuationHistory).find({where:{aggregate_id:id},limit:1001}); bound(history.length,1000);
+  for(const h of history){const bar=await tx.repo(C.barangays).require(h.snapshot.barangay_id);assertInScope(ctx.person,'sakuna',bar.name);}
   const states = [row.state,...history.map(h=>h.snapshot.state)];
   const placements = states.flatMap(s=>[...s.stays.flatMap(m=>m.placement?[m.placement]:[]),...s.transfers.flatMap(t=>[t.source,t.destination])]);
   const unique = [...new Map(placements.map(p=>[p.centre_id+':'+p.room_id,p])).values()];
@@ -49,14 +54,15 @@ export async function bundle(req: FastifyRequest, tx: RepositoryFactory, row: Ev
   const { ctx } = await scoped(req, tx, row.id);
   const current = await canonicalFamily(tx, row.family_id);
   const needs = can(ctx.person, 'sakuna', item, 'View evacuee needs') ? await tx.repo(C.vulnerability).findOne({ family_id: row.family_id }) : null;
-  return { aggregate: row, server_time: now(req).toISOString(), freshness: 'server_rechecked' as const,
+  const officeRow = await tx.repo(C.offices).require(row.office_id);
+  return { aggregate: row, display: current.display, office: { id: officeRow.id, name: officeRow.name }, server_time: now(req).toISOString(), freshness: 'server_rechecked' as const,
     dependencies: { admission: req.server.deps.evacuationAuthority.kind, relief: 'unavailable' as const }, private_needs: needs,
     identity_current: current.owner_account_id === row.owner_account_id && current.household_id === row.household_id && row.state.stays.every(s => current.member_ids.includes(s.member_id)) };
 }
 async function replay(req: FastifyRequest, tx: RepositoryFactory, actorId: string, uuid: string, payload: unknown, aggregateId?: string) {
   const digest = hash({ path: req.routeOptions.url, actor_person: req.staffCtx?.person.id ?? null, payload });
   const prior = await tx.repo(C.evacuationCommands).findOne({ actor_user_id: actorId, client_uuid: uuid });
-  if (!prior) return { digest, prior: null };
+  if (!prior) {if(await tx.repo(C.normalTransferCommands).findOne({actor_user_id:actorId,client_uuid:uuid}))throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID belongs to a normal transfer command');return { digest, prior: null };}
   if (aggregateId && prior.aggregate_id !== aggregateId) throw new AppError(409, 'IDEMPOTENCY_CONFLICT', 'UUID belongs to another family');
   if (prior.digest !== digest) throw new AppError(409, 'IDEMPOTENCY_CONFLICT', 'UUID is bound to a different request');
   markNoChange(req); return { digest, prior };
@@ -67,6 +73,7 @@ async function remember(tx: RepositoryFactory, actorId: string, uuid: string, di
 async function record(req: FastifyRequest, tx: RepositoryFactory, row: EvacuationRow, ctx: Context, action: string, detail: z.infer<typeof HistoryDetail>|null = null) {
   bound(await tx.repo(C.evacuationHistory).count({ aggregate_id: row.id }), 999);
   await tx.repo(C.evacuationHistory).insert({ aggregate_id: row.id, action, actor_user_id: ctx.user.id, acting_person_id: ctx.person.id, snapshot: row, detail });
+  await recordCoverageLineage(tx,row,action==='register_identity_only');
   // No private notes, QR bytes or medical fields in the common staff audit.
   await appendAudit(tx, req, { action: `evacuation.${action}`, entity: 'evacuation_family', entity_id: row.id, after: { version: row.version, family_id: row.family_id } });
 }
@@ -77,6 +84,7 @@ export async function register(req: FastifyRequest, tx: RepositoryFactory, body:
   if (cmd.prior) { await scoped(req, tx, cmd.prior.aggregate_id, 'Register evacuees'); return { snapshot: cmd.prior.result as EvacuationRow, current: await bundle(req, tx, await tx.repo(C.evacuationFamilies).require(cmd.prior.aggregate_id)) }; }
   if (await tx.repo(C.evacuationFamilies).findOne({ family_id: body.family_id })) throw new AppError(409, 'EVAC_FAMILY_EXISTS', 'Family already has an evacuation registry record');
   const row = await tx.repo(C.evacuationFamilies).insert({ family_id: identity.family_id, household_id: identity.household_id, owner_account_id: identity.owner_account_id, owner_user_id: identity.owner_user_id, barangay_id: identity.barangay_id, office_id: body.office_id, state: { stays: [], transfers: [] } });
+  await indexEvacuationCentres(tx,row);
   await record(req, tx, row, ctx, 'register_identity_only'); await remember(tx, ctx.user.id, body.client_uuid, cmd.digest, row.id, row);
   return { snapshot: row, current: await bundle(req, tx, row) };
 }
@@ -139,7 +147,7 @@ async function physical(req: FastifyRequest, tx: RepositoryFactory, row: Evacuat
   assertPhysicalConfirmation(draft.confirmation, { actor_user_id: ctx.user.id, family_id: row.family_id, member_ids: draft.member_ids, draft_revision: draft.selection_revision, expected_version: row.version, purpose }, now(req));
   return { ctx, draft, source };
 }
-async function applyTransition(req: FastifyRequest, tx: RepositoryFactory, row: EvacuationRow, ctx: Context, transition: Transition, versions: Record<string, number>, needsRevision: number, action: string, detail: z.infer<typeof HistoryDetail>|null = null) {
+async function applyTransition(req: FastifyRequest, tx: RepositoryFactory, row: EvacuationRow, ctx: Context, transition: Transition, versions: Record<string, number>, needsRevision: number, action: string, detail: z.infer<typeof HistoryDetail>|null = null,normalFinalize?:()=>Promise<void>) {
   validateState(transition.state);
   const identity = await canonicalFamily(tx,row.family_id);
   for (const s of transition.state.stays) {
@@ -153,8 +161,9 @@ async function applyTransition(req: FastifyRequest, tx: RepositoryFactory, row: 
     if (old && old.state !== 'departed' && old.identity_key !== key) throw new AppError(409,'EVAC_MEMBER_IDENTITY_CHANGED','Active placement identity needs explicit reconciliation');
   }
   const placements = [...transition.deltas.map(d=>d.placement), ...transition.state.stays.flatMap(s=>s.placement?[s.placement]:[]), ...transition.state.transfers.filter(t=>t.state==='reserved'||t.state==='in_transit').flatMap(t=>[t.source,t.destination])];
-  await req.server.deps.evacuationAuthority.apply(tx, { actor_user_id: ctx.user.id, acting_person_id: ctx.person.id, family_id: row.family_id, needs_revision: needsRevision, centre_versions: versions, destinations: placements, deltas: transition.deltas });
+  if(!normalFinalize)await req.server.deps.evacuationAuthority.apply(tx, { actor_user_id: ctx.user.id, acting_person_id: ctx.person.id, family_id: row.family_id, needs_revision: needsRevision, centre_versions: versions, destinations: placements, deltas: transition.deltas });
   const result = await tx.repo(C.evacuationFamilies).update(row.id, { state: transition.state }, row.version);
+  await indexEvacuationCentres(tx,result);
   for (const s of transition.state.stays) {
     const previous = await tx.repo(C.evacuationMembers).findOne({ member_id: s.member_id });
     if (s.state === 'departed' && previous?.state === 'departed') continue;
@@ -165,7 +174,23 @@ async function applyTransition(req: FastifyRequest, tx: RepositoryFactory, row: 
     const value = { member_id: s.member_id, identity_key:key, aggregate_id: row.id, family_id: row.family_id, state: s.state, centre_id: s.placement?.centre_id ?? null, room_id: s.placement?.room_id ?? null };
     if (previous) await tx.repo(C.evacuationMembers).update(previous.id, value, previous.version); else await tx.repo(C.evacuationMembers).insert(value);
   }
+  if(normalFinalize)await normalFinalize();
   await record(req, tx, result, ctx, action, detail); return result;
+}
+/** Only the versioned normal arrival service supplies its source-checked post-state finalization. */
+export async function commitVerifiedArrival(req:FastifyRequest,tx:RepositoryFactory,row:EvacuationRow,ctx:Context,memberIds:string[],placement:DraftRow['placement'],needsRevision:number,finalize:()=>Promise<void>){
+  if(ctx.viewingAs||!placement)throw new AppError(403,'EVAC_ACTUAL_ACTOR_REQUIRED','Actual arrival actor and room required');assertCan(ctx.person,'sakuna',item,'Manage evacuation');office(ctx,row.office_id);
+  return applyTransition(req,tx,row,ctx,arrive(row.state,row.family_id,memberIds,placement),{},needsRevision,'arrive',{member_ids:memberIds,destination:'',follow_up:'',transfer_id:null},finalize);
+}
+/** Only normal-checkout supplies independently reconciled exit counters; generic authority remains unavailable. */
+export async function commitVerifiedCheckout(req:FastifyRequest,tx:RepositoryFactory,row:EvacuationRow,ctx:Context,body:{member_ids:string[];destination:string;follow_up:string},needsRevision:number,finalize:()=>Promise<void>){
+  if(ctx.viewingAs)throw new AppError(403,'EVAC_ACTUAL_ACTOR_REQUIRED','Actual checkout actor required');assertCan(ctx.person,'sakuna',item,'Manage evacuation');office(ctx,row.office_id);
+  return applyTransition(req,tx,row,ctx,checkout(row.state,row.family_id,body,true),{},needsRevision,'checkout',{...body,transfer_id:null},finalize);
+}
+/** Normal transfer supplies reconciled full-population counters in this same transaction. */
+export async function commitVerifiedTransfer(req:FastifyRequest,tx:RepositoryFactory,row:EvacuationRow,ctx:Context,transition:Transition,action:'reserve'|'cancel'|'depart'|'receive',memberIds:string[],transferId:string,needsRevision:number,finalize:()=>Promise<void>){
+ if(ctx.viewingAs)throw new AppError(403,'EVAC_ACTUAL_ACTOR_REQUIRED','Actual transfer actor required');assertCan(ctx.person,'sakuna',item,action==='receive'?'Receive evacuation':'Manage evacuation');office(ctx,row.office_id);
+ return applyTransition(req,tx,row,ctx,transition,{},needsRevision,action==='reserve'?'transfer_reserve':action==='cancel'?'transfer_cancel':action,{member_ids:memberIds,destination:'',follow_up:'',transfer_id:transferId},finalize);
 }
 export async function operate(req: FastifyRequest, tx: RepositoryFactory, id: string, action: 'arrive'|'depart'|'receive'|'checkout', body: z.infer<typeof Operate>) {
   const permission = action === 'receive' ? 'Receive evacuation' : 'Manage evacuation';
@@ -239,8 +264,19 @@ async function own(req: FastifyRequest, tx: RepositoryFactory) {
   if (row && (row.owner_account_id !== account.id || row.owner_user_id !== user.id)) throw new AppError(404, 'NOT_FOUND', 'No own evacuation record');
   return { ...who, family, identity, row };
 }
+/** Own assistance remains readable independently of legacy physical-state compatibility. */
+export async function ownAssistance(req: FastifyRequest, tx: RepositoryFactory) {
+  const { user: authenticated, account, family, identity, row } = await own(req, tx);
+  const user = await tx.repo(C.users).require(authenticated.id), session = req.auth?.session;
+  if (user.token_version !== authenticated.token_version || session && (session.expiresAt <= now(req) || session.key && await isSessionRevoked(tx, session.key))) throw new AppError(401, 'SESSION_REVOKED', 'Current own session required');
+  if (family.owner_account_id !== account.id || row && row.household_id !== identity.household_id) throw new AppError(404, 'NOT_FOUND', 'No current own evacuation record');
+  const records = row ? await tx.repo(C.evacuationAssistance).find({where:{aggregate_id:row.id},limit:501}) : [];
+  if (records.length > 500) throw new AppError(503, 'EVAC_ASSISTANCE_INCOMPLETE', 'Complete own assistance is unavailable');
+  return {family_id:family.id,version:row?.version ?? 0,assistance:records.filter(r=>!!r.citizen_summary.trim()).map(r=>({id:r.id,kind:r.kind,occurred_at:r.occurred_at,summary:r.citizen_summary,state:r.state,relief_dependency:'unavailable' as const})),server_time:now(req).toISOString(),freshness:'server_rechecked' as const};
+}
 export async function ownBundle(req: FastifyRequest, tx: RepositoryFactory) {
   const { family, identity, row } = await own(req, tx);
+  if(row&&await tx.repo(C.normalArrivalCommands).findOne({aggregate_id:row.id,kind:'arrive'}))throw new AppError(426,'EVAC_CLIENT_UPDATE_REQUIRED','Normal arrival records require the versioned family arrival view');
   const records = row ? await tx.repo(C.evacuationAssistance).find({ where: { aggregate_id: row.id }, limit: 501 }) : []; bound(records.length);
   return { family_id: family.id, version: row?.version ?? 0,
     member_states: row?.state.stays.filter(s => identity.member_ids.includes(s.member_id)).map(s => ({ member_id: s.member_id, state: s.state, centre_id: s.placement?.centre_id ?? null })) ?? [],
@@ -250,9 +286,37 @@ export async function ownBundle(req: FastifyRequest, tx: RepositoryFactory) {
 export async function ownHistory(req: FastifyRequest, tx: RepositoryFactory, query: { limit: number; cursor?: string }) {
   const { identity, row } = await own(req, tx);
   if (!row) return { items: [], next_cursor: null };
+  if(await tx.repo(C.normalArrivalCommands).findOne({aggregate_id:row.id,kind:'arrive'}))throw new AppError(426,'EVAC_CLIENT_UPDATE_REQUIRED','Normal arrival records require the versioned family arrival view');
   const page = await tx.repo(C.evacuationHistory).list({ ...query, where: { aggregate_id: row.id }, in: {action:['register_identity_only','arrive','depart','receive','checkout','transfer_reserve','transfer_cancel']} });
   return { ...page, items: page.items.map(h => ({ version: h.snapshot.version, at: h.created_at,
     member_states: h.snapshot.state.stays.filter(s => identity.member_ids.includes(s.member_id)).map(s => ({ member_id: s.member_id, state: s.state, centre_id: s.placement?.centre_id ?? null })) })) };
+}
+/** Own current family and owner are established before paging. Never returns staff fields. */
+export async function ownRequests(req: FastifyRequest, tx: RepositoryFactory, query: { limit: number; cursor?: string }) {
+  const { user, row } = await own(req, tx);
+  if (!row) return { items: [], next_cursor: null };
+  const page = await tx.repo(C.evacuationRequests).list({ ...query, where: { aggregate_id: row.id, owner_user_id: user.id } });
+  return { ...page, items: page.items.map(r => ({ id: r.id, version: r.version, request: r.request, state: r.state, created_at: r.created_at })) };
+}
+/** UUID-only reconciliation after private request payload is cleared; no replay or raw command result. */
+export async function commandReceipt(req: FastifyRequest, tx: RepositoryFactory, uuid: string, citizen: boolean) {
+  const actor = citizen ? await own(req, tx) : { ...(await access(req, tx, 'Record evacuee assistance')), row: null };
+  const command = await tx.repo(C.evacuationCommands).findOne({ actor_user_id: actor.user.id, client_uuid: uuid });
+  const missing = () => new AppError(404, 'NOT_FOUND', 'No recoverable own assistance command');
+  if (!command) throw missing();
+  let result;
+  if (citizen) {
+    if (!actor.row || command.aggregate_id !== actor.row.id) throw missing();
+    const parsed = AssistanceRequest.safeParse(command.result);
+    if (!parsed.success || parsed.data.owner_user_id !== actor.user.id || parsed.data.aggregate_id !== actor.row.id) throw missing();
+    result = parsed.data;
+  } else {
+    const parsed = Assistance.safeParse(command.result);
+    if (!parsed.success || parsed.data.aggregate_id !== command.aggregate_id) throw missing();
+    await scoped(req, tx, command.aggregate_id, 'Record evacuee assistance');
+    result = parsed.data;
+  }
+  return { client_uuid: uuid, kind: citizen ? 'assistance_request' as const : 'assistance' as const, result_id: result.id, result_version: result.version, aggregate_id: command.aggregate_id, server_time: now(req).toISOString() };
 }
 /** Privacy export uses explicit own-family allowlists, never a raw aggregate/draft/command dump. */
 export async function safeEvacuationExport(tx: RepositoryFactory, userId: string) {

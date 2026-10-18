@@ -11,6 +11,7 @@ import {loadPerson,assertSub,assertCan,assertInScope,type StaffContext as Access
 import {can,canOpenSub} from '../access/engine.ts';
 import {assertEditable,findTarget} from '../access/admin.ts';
 import {canonicalFamily} from '../evacuees/identity.ts';
+import {advancePublicTracking} from './tracking.ts';
 import {liveDefinition} from '../catalog/service.ts';
 import {appendAudit} from '../audit/audit.ts';
 import {assertVersion,markNoChange} from '../audit/no-change.ts';
@@ -72,7 +73,12 @@ async function view(req:FastifyRequest,tx:RepositoryFactory,row:Intake,own=true)
   const history=await tx.repo(C.reliefIntakeHistory).find({where:{intake_id:row.id},limit:501});limit(history.length);history.sort((a,b)=>a.intake_version-b.intake_version);
   if(history.length!==row.version||history.some((h,i)=>h.intake_version!==i+1))throw new AppError(503,'INTAKE_HISTORY_INCOMPLETE','Intake history requires verification');
   const p=await programLabel(tx,row.program_key,row.program_label);
-  return S.OwnIntake.parse({contract:S.OWN,id:row.id,version:row.version,need:row.need,program:p?{key:p.key,label:p.label}:null,stage:row.stage,capabilities:{edit:own&&row.stage==='draft',submit:own&&row.stage==='draft'},item:null,requested_quantity:null,approved_quantity:null,released_quantity:null,received_quantity:null,variance:null,decision:null,dependency:{status:'available',reasons:[]},history_complete:true,history:history.map(h=>({id:h.id,version:h.intake_version,kind:h.stage,recorded_at:h.recorded_at})),server_time:now(req)});
+  const manual=(await tx.repo(C.reliefDecisions).findOne({intake_id:row.id}))?.decision??null,op=manual?await tx.repo(C.reliefOperations).findOne({intake_id:row.id}):null;
+  if(manual&&(!op||op.mapping.version!==manual.mapping_version||op.mapping.publication.id!==manual.publication.id))throw new AppError(503,'INTAKE_DECISION_LINEAGE_UNAVAILABLE','Verified decision and mapped item lineage required');
+  const item=manual?.line&&op?{label:op.mapping.line.item.label,unit_code:manual.line.unit.unit_code,precision:manual.line.unit.precision}:null;
+  const program=p?{key:p.key,label:p.label}:null;
+  const physical=['reserved','released','delivery_recorded','received'].includes(row.stage);
+  return S.OwnIntake.parse({contract:S.OWN,id:row.id,version:row.version,need:row.need,program,stage:row.stage,capabilities:{edit:own&&row.stage==='draft',submit:own&&row.stage==='draft'},item,requested_quantity:null,approved_quantity:manual?.line?.quantity??null,released_quantity:null,received_quantity:null,variance:null,decision:manual?{kind:manual.kind,recorded_at:manual.recorded_at,citizen_reason:manual.citizen_reason}:null,dependency:{status:physical?'needs_verification':'available',reasons:physical?['Verified physical tracking is pending']:[]},history_complete:true,history:history.map(h=>({id:h.id,version:h.intake_version,kind:h.stage,recorded_at:h.recorded_at})),server_time:now(req)});
 }
 export async function ownContext(req:FastifyRequest,tx:RepositoryFactory):Promise<z.infer<typeof S.OwnContext>>{
   const who=await citizen(req,tx);
@@ -88,12 +94,13 @@ export async function catalogue(req:FastifyRequest,tx:RepositoryFactory,q:z.infe
 async function prior(tx:RepositoryFactory,user:string,uuid:string){return tx.repo(C.reliefIntakeCommands).findOne({actor_user_id:user,client_uuid:uuid});}
 async function replay(req:FastifyRequest,tx:RepositoryFactory,user:string,person:string|null,b:{client_uuid:string},namespace:string,kind:string,resource:string){
   const digest=bodyHash({body_hash:req.intakeBodyHash,path:req.routeOptions.url,resource,person}),old=await prior(tx,user,b.client_uuid);
+  if(await tx.repo(C.reliefCoverageCommands).findOne({actor_user_id:user,client_uuid:b.client_uuid}))throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID belongs to a coverage or decision command');
   if(await tx.repo(C.reliefCommands).findOne({actor_user_id:user,client_uuid:b.client_uuid})||await tx.repo(C.reliefRuleCommands).findOne({actor_user_id:user,client_uuid:b.client_uuid}))throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID belongs to existing relief command');
   if(old&&(old.digest!==digest||old.namespace!==namespace||old.kind!==kind))throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID is bound to another invocation');
   if(old)markNoChange(req);return {old,digest};
 }
 async function remember(tx:RepositoryFactory,user:string,person:string|null,uuid:string,namespace:string,kind:string,resource:string,digest:string,result:unknown){await tx.repo(C.reliefIntakeCommands).insert({actor_user_id:user,acting_person_id:person,client_uuid:uuid,namespace,kind,resource_id:resource,digest,result});}
-async function history(req:FastifyRequest,tx:RepositoryFactory,row:Intake,user:string,person:string|null){limit(row.version);await tx.repo(C.reliefIntakeHistory).insert({intake_id:row.id,intake_version:row.version,stage:row.stage,recorded_at:now(req),actor_user_id:user,acting_person_id:person});}
+async function history(req:FastifyRequest,tx:RepositoryFactory,row:Intake,user:string,person:string|null){limit(row.version);await tx.repo(C.reliefIntakeHistory).insert({intake_id:row.id,intake_version:row.version,stage:row.stage,recorded_at:now(req),actor_user_id:user,acting_person_id:person});await advancePublicTracking(tx,row.id,row.version-1);}
 export async function writeOwn(req:FastifyRequest,tx:RepositoryFactory,kind:'create'|'edit'|'submit',id:string|null,b:z.infer<typeof S.Create>|z.infer<typeof S.Edit>|z.infer<typeof S.Submit>){
   const who=id?await owned(req,tx,id):await owner(req,tx),cmd=await replay(req,tx,who.user.id,null,b,S.INTAKE,kind,id??'create');
   if(cmd.old)return {original:S.IntakeOriginal.parse(cmd.old.result),current:await ownDetail(req,tx,cmd.old.resource_id)};

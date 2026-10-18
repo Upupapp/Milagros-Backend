@@ -48,6 +48,11 @@ export async function liveServiceFor(tx: RepositoryFactory, key: string): Promis
 
 /** Eligibility beyond being verified: the definition's rules, then the app's Tulong rule (one active or received application per program). */
 async function assertEligible(tx: RepositoryFactory, def: ServiceDefinition, account: ResidentAccountRow, birthdate: string | null, now: Date) {
+  if(def.kind==='tulong'){
+    const related=await tx.repo(C.reliefCoverageClaimMembers).find({where:{member_key:`account:${account.id}`,program_key:def.key},limit:501});
+    if(related.length>500)throw new AppError(503,'PROGRAMME_CLAIM_LIMIT','Complete canonical recipient history required');
+    for(const id of new Set(related.map(r=>r.claim_id))){const row=await tx.repo(C.reliefCoverageClaims).require(id);if(row.claim.state!=='cancelled')throw new AppError(409,'TULONG_ACTIVE','This canonical recipient already has an approved or received relief allocation for this assistance');}
+  }
   const mine = (await tx.repo(C.requests).all({ applicant_account_id: account.id, service_key: def.key })).filter((r) => !REAPPLY.has(r.status));
   const year = manilaDate(now).slice(0, 4);
   const already = def.eligibility.oncePer === 'ever' ? mine.length > 0 : def.eligibility.oncePer === 'year' ? mine.some((r) => manilaDate(new Date(r.submitted_at)).startsWith(year)) : false;

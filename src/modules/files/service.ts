@@ -29,6 +29,7 @@ interface Uploader {
 
 /** Validates (purpose, sniffed type, size), normalises images, hashes and stores an upload. Wrong type / too big → 422. */
 export async function storeUpload(deps: Deps, who: Uploader, purpose: FilePurpose, input: Buffer, originalName: string | null, opts: { aspectTolerance?: number } = {}): Promise<FileRow> {
+  if(purpose==='centre_configuration_evidence')throw new AppError(403,'CENTRE_ORIGINAL_ROUTE_REQUIRED','Use dedicated target-bound original routes');
   const rule = PURPOSES[purpose];
   if (!rule.uploaders.includes(who.user.kind)) throw new AppError(403, 'PURPOSE_NOT_ALLOWED', `${who.user.kind === 'staff' ? 'Staff' : 'Citizens'} cannot upload ${purpose} files`);
   if (input.length === 0) throw new AppError(400, 'FILE_MISSING', 'The file is empty');
@@ -99,6 +100,7 @@ export function tooLarge(purpose: string | null, max: number) {
  * live, v1.1.3). Others → 403.
  */
 export async function assertCanRead(req: FastifyRequest, file: FileRow): Promise<void> {
+  if(file.purpose==='centre_configuration_evidence')throw new AppError(403,'CENTRE_ORIGINAL_ROUTE_REQUIRED','Use dedicated target-bound original routes');
   if (file.deleted_at) throw new AppError(404, 'NOT_FOUND', 'File not found');
   const user = req.auth?.user;
   if (!user) throw new AppError(401, 'UNAUTHORIZED', 'Sign in required');
@@ -127,6 +129,7 @@ export async function attachFile(
 ): Promise<FileRow> {
   const field = opts.field ?? 'file_id';
   const file = await tx.repo(C.files).get(fileId);
+  if(file?.purpose==='centre_configuration_evidence')throw new AppError(403,'CENTRE_ORIGINAL_ROUTE_REQUIRED','Use the versioned centre original attachment route');
   if (!file || file.deleted_at) throw new AppError(400, 'FILE_INVALID', `Unknown file ${fileId}`, { field });
   if (opts.ownerUserId && file.owner_user_id !== opts.ownerUserId) throw new AppError(400, 'FILE_INVALID', 'That file is not yours', { field });
   if (!opts.purposes.includes(file.purpose)) throw new AppError(400, 'FILE_INVALID', `Expected a ${opts.purposes.join(' or ')} file, got ${file.purpose}`, { field });
@@ -146,12 +149,13 @@ export async function cleanupOrphans(deps: Deps, orphanHours: number): Promise<{
   const cutoff = new Date(now.getTime() - orphanHours * 3600_000).toISOString();
   let orphans = 0;
   for (const f of await deps.store.repo(C.files).all({ attached_to: null, deleted_at: null })) {
-    if (f.created_at >= cutoff) continue;
+    if (f.purpose==='centre_configuration_evidence'||f.created_at >= cutoff) continue;
     await deps.store.repo(C.files).update(f.id, { deleted_at: now.toISOString() });
     await deps.storage.delete(f.key);
     orphans++;
   }
   const live = new Set((await deps.store.repo(C.files).all({ deleted_at: null })).map((f) => f.key));
+  for(const intent of await deps.store.repo(C.centreOriginalIntents).all())live.add(intent.object_key);
   let strays = 0;
   for (const o of await deps.storage.list()) {
     if (live.has(o.key) || now.getTime() - o.modifiedAt.getTime() < 3600_000) continue;

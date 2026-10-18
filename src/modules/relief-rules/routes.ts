@@ -21,6 +21,7 @@ export const ruleRoutes:FastifyPluginAsyncZod=async app=>{
    const b=z.object({contract:z.literal(namespace),client_uuid:z.uuid(),attempt_id:z.uuid()}).safeParse(req.body);if(!b.success)throw e;
    const proof=await store.run(async tx=>{
     await currentUser(req,tx);const current=await staffContext(req,tx),actor=current.actor;
+    if(await tx.repo(C.reliefCoverageCommands).findOne({actor_user_id:actor.user_id,client_uuid:b.data.client_uuid}))return null;
     if(await tx.repo(C.reliefRuleCommands).findOne({actor_user_id:actor.user_id,client_uuid:b.data.client_uuid})||await tx.repo(C.reliefIntakeCommands).findOne({actor_user_id:actor.user_id,client_uuid:b.data.client_uuid})||await tx.repo(C.reliefCommands).findOne({actor_user_id:actor.user_id,client_uuid:b.data.client_uuid}))return null;
     return {namespace,kind,actor_user_id:actor.user_id,acting_person_id:actor.person_id,target,client_uuid:b.data.client_uuid,attempt_id:b.data.attempt_id,request_hash:req.intakeBodyHash,invocation:'rejected_no_commit',original_uuid:'not_resolved_by_this_proof',first_dispatch_only:true};
    });

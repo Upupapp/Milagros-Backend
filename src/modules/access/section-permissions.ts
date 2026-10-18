@@ -6,11 +6,18 @@ import { tabByKey } from './portal/nav.ts';
 
 /** Add accepted section capabilities without rewriting the historical model or granting them to anyone. */
 export function registerSectionPermissions(): void {
+  const readinessTab=tabByKey('sakuna')!;
+  if(!readinessTab.subs.some(s=>s.slug==='centre-readiness'))readinessTab.subs.push({label:'Centre readiness',slug:'centre-readiness'});
+  for(const a of ['View readiness private','Prepare centre readiness','Submit centre readiness','Approve centre readiness','View readiness history'])if(!readinessTab.actions.includes(a))readinessTab.actions.push(a);
   const residents = tabByKey('residents')!;
   if (!residents.subs.some((s) => s.slug === 'household-vulnerability')) {
     residents.subs.push({ label: 'Household vulnerability', slug: 'household-vulnerability' });
   }
   const sakuna = tabByKey('sakuna')!;
+  if(!sakuna.subs.some(s=>s.slug==='centre-configuration'))sakuna.subs.push({label:'Centre configuration',slug:'centre-configuration'});
+  for(const action of ['Edit configuration inventory','Record configuration evidence','View private configuration evidence','Edit configuration policy','Submit configuration proposal','View configuration history'])if(!sakuna.actions.includes(action))sakuna.actions.push(action);
+  if(!sakuna.subs.some(s=>s.slug==='centre-profiles'))sakuna.subs.push({label:'Centre profiles',slug:'centre-profiles'});
+  for(const action of ['Edit centre profiles','Share centre profiles','View centre private','View centre history'])if(!sakuna.actions.includes(action))sakuna.actions.push(action);
   if(!sakuna.subs.some(s=>s.slug==='relief-and-logistics'))sakuna.subs.push({label:'Relief & logistics',slug:'relief-and-logistics'});
   for(const action of ['Manage relief catalogue','Declare opening stock','Receive stock','Adjust stock','Request relief','Approve relief','Release relief','Distribute relief','Receive relief','View relief notes'])if(!sakuna.actions.includes(action))sakuna.actions.push(action);
   if (!sakuna.subs.some(s => s.slug === 'evacuee-monitoring')) sakuna.subs.push({ label: 'Evacuee monitoring', slug: 'evacuee-monitoring' });
