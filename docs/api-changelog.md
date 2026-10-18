@@ -2,6 +2,10 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## 1.17.0 schema publication correction (18 Oct 2026)
+
+Publish empty tuple schemas without the invalid JSON Schema 2020-12 `prefixItems: []` keyword. Existing `items: false` and `maxItems: 0` retain the exact empty-array constraint. Runtime routes, DTOs, permissions and stored data are unchanged. Meta-schema checks and strict AJV compilation now cover the checkout integration request/response closure, including current counter reads and checkout outcomes.
+
 ## 1.16.0 (17 Oct 2026): S06-A isolated synthetic arrival and all-step recovery
 
 Five additive operations and explicit ungranted actions for selected1–31 members→ONE room, own draft/create/edit/observation/arrival receipts and separately serialized sameUUID terminal closure including fence outcomes. New nonproduction/mock-only capability with normal-clock/guarded-file requirements outside tests; real/default authority and non-test override guard unchanged. Current room/shared/person/distinct-family counters and selected manifest commit in one unit with presence/consumption/history/UUID/audit. Opt-in store quarantine/integrity checks do not claim cross-collection crash atomicity. Existing555 inputs/response fields and five S06-I GETs retained; dev clock503 is additive and activated only in this mode. See [normative contract](be-s06-synthetic-arrival.md).

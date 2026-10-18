@@ -73,6 +73,21 @@ function addMultipartBodies<T extends OpenApiDoc>(doc: T): T {
   return doc;
 }
 
+/** Zod's empty tuple emits prefixItems: [], which 2020-12 forbids; items:false already enforces []. */
+function normalizeEmptyTuples<T extends OpenApiDoc>(doc: T): T {
+  const visit = (value: unknown): void => {
+    if (Array.isArray(value)) { value.forEach(visit); return; }
+    if (value === null || typeof value !== 'object') return;
+    const node = value as Record<string, unknown>;
+    if (node.type === 'array' && node.items === false && node.maxItems === 0 && Array.isArray(node.prefixItems) && node.prefixItems.length === 0) delete node.prefixItems;
+    for (const [key, child] of Object.entries(node)) {
+      if (!['example', 'examples', 'default', 'const', 'enum'].includes(key)) visit(child);
+    }
+  };
+  visit(doc);
+  return doc;
+}
+
 /** OpenAPI 3.1 generated from the zod route schemas. UI at /docs, raw document at /openapi.json. */
 export async function registerOpenApi(app: FastifyInstance): Promise<void> {
   await app.register(fastifySwagger, {
@@ -119,7 +134,7 @@ export async function registerOpenApi(app: FastifyInstance): Promise<void> {
     },
     transform: jsonSchemaTransform,
     transformObject: (doc) =>
-      markOptionalBodies(addMultipartBodies(pruneUnusedComponents(jsonSchemaTransformObject(doc) as unknown as OpenApiDoc))) as unknown as ReturnType<typeof jsonSchemaTransformObject>,
+      normalizeEmptyTuples(markOptionalBodies(addMultipartBodies(pruneUnusedComponents(jsonSchemaTransformObject(doc) as unknown as OpenApiDoc)))) as unknown as ReturnType<typeof jsonSchemaTransformObject>,
   });
 
   await app.register(fastifySwaggerUi, { routePrefix: '/docs', uiConfig: { docExpansion: 'list', deepLinking: true } });
