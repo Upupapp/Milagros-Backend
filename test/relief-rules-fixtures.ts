@@ -14,8 +14,8 @@ export async function ruleFixture(app:FastifyInstance,email=PERLITA){
  const svc=(await app.deps.store.repo(C.services).findOne({kind:'tulong',key:'tulong_medical'}))!,def=(await liveDefinition(app.deps.store,svc))!;
  const office=await app.deps.store.repo(C.offices).findOne({key:def.office.toLowerCase()})??await app.deps.store.repo(C.offices).findOne({name:def.office});assert(office,'Published programme office must resolve');
  await okay('PUT','/staff/users/viewer/grants',sa,{scope:'lgu',tabs:{sakuna:{subs:['relief-and-logistics'],items:{'Relief & logistics':['View','Approve relief']}},tulong:{subs:['programs','applications'],items:{[svc.item]:['View','Approve']}}}});
- const profile=(await app.deps.store.repo(C.staffProfiles).findOne({person_id:'viewer'}))!,acl=await app.deps.store.repo(C.reliefAccess).findOne({person_id:'viewer'});
- await okay('PUT','/staff/relief-access/'+profile.id,sa,{expected_version:acl?.version??0,office_ids:[office.id],warehouse_ids:[]});
+ const discovered=await okay('GET','/staff/relief-access-targets/viewer',sa);
+ await okay('PUT','/staff/relief-access/'+discovered.target.profile_id,sa,{expected_version:discovered.access.version,office_ids:[...new Set([...discovered.access.office_ids,office.id])],warehouse_ids:discovered.access.warehouse_ids});
  const binding=await app.deps.store.repo(C.reliefIntakeAssignments).findOne({person_id:'viewer',scope_key:'overall'});
  if(!binding?.active)await okay('PUT','/staff/relief-intake-assignments/viewer',sa,{...key('S07-INTAKE-ASSIGNMENTS-1'),expected_version:binding?.version??0,scope:{kind:'tulong_overall'},active:true});
  const reviewer=bearer(await signIn(app,'viewer@milagros-admin.test'));

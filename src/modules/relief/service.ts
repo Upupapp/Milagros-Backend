@@ -11,9 +11,22 @@ import { assertVersion, markNoChange } from '../audit/no-change.ts';
 import { hash } from '../damage/service.ts';
 import { canonicalFamily } from '../evacuees/identity.ts';
 import { atoms, positive } from './quantity.ts';
+import {currentUser} from '../relief-intake/service.ts';
+import {findTarget} from '../access/admin.ts';
 import type { RequestCreate, RequestEdit, OwnEdit, RequestRow, ReceiptType, WarehouseRow } from './schemas.ts';
 
 export const item = 'Relief & logistics';
+/** Administrative discovery only: identifiers and current scope for the unchanged normal PUT. */
+export async function reliefAccessTarget(req:FastifyRequest,tx:RepositoryFactory,personId:string){
+  await currentUser(req,tx);
+  if(req.headers['x-view-as'])throw new AppError(403,'SUPER_ADMIN_ONLY','Actual controller required without view-as');
+  const ctx=await access(req,tx);
+  if(!ctx.actor.superAdmin||ctx.viewingAs)throw new AppError(403,'SUPER_ADMIN_ONLY','Actual Super Admin required');
+  const target=await findTarget(tx,personId);
+  if(target.profile.person_id!==personId)throw new AppError(404,'NOT_FOUND','Use the target person_id');
+  const acl=await tx.repo(C.reliefAccess).findOne({person_id:target.profile.person_id}),disabled=!!target.user.disabled_at;
+  return {contract:'S07-RELIEF-ACCESS-1' as const,actor:{user_id:ctx.user.id,person_id:ctx.actor.id},target:{user_id:target.user.id,person_id:target.profile.person_id,profile_id:target.profile.id,disabled},access:{id:acl?.id??null,version:acl?.version??0,office_ids:acl?.office_ids??[],warehouse_ids:acl?.warehouse_ids??[]},capabilities:{assign:{allowed:!disabled,reasons:disabled?[{code:'TARGET_DISABLED',detail:'Target staff account is disabled'}]:[]}}};
+}
 const time = (req: FastifyRequest) => req.server.deps.clock.now().toISOString();
 const bound = (n: number) => { if (n > 500) throw new AppError(409,'RELIEF_LOCAL_LIMIT','Narrow the local scope; no silent truncation'); };
 export async function access(req: FastifyRequest, tx: RepositoryFactory, action = 'View') {

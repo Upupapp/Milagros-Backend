@@ -4,6 +4,8 @@ The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod rout
 
 ## Unreleased after 1.8.1: S07 staff rules and assessment A
 
+Adds actual-controller-only GET /staff/relief-access-targets/:person_id for normal setup discovery of the target profile UUID and current relief scope/version, without mutation. Existing PUT remains unchanged; no view-as access.
+
 Adds ten S07-PROGRAM-RULES-2/S07-RELIEF-ASSESSMENT-2 staff routes for exact raw drafts, explicit immutable publication/revocation, originals, separate mapping and pure current evaluation. Actual assignment/fine/office/geographical checks, canonical rejection proofs and atomic audit/original persistence apply. Missing shared family/centre authority remains needs_verification; no citizen stage or stock mutation. Existing 396 API paths retain identical schemas. See [rules and assessment A](S07-RULES-ASSESSMENT-A.md).
 
 ## Unreleased after 1.8.1: S07 administrative draft review

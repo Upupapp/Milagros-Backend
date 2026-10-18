@@ -10,7 +10,7 @@ import { AppError, errorResponses } from '../../lib/errors.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, markNoChange } from '../audit/no-change.ts';
 import { atoms } from './quantity.ts';
-import { access, office, warehouse, warehouseReference, provenance, createRequest, editRequest, scoped, projectStaff, createOwn, editOwn, owned, projectOwn, own, submit, unavailableMovement } from './service.ts';
+import { access, office, warehouse, warehouseReference, provenance, createRequest, editRequest, scoped, projectStaff, createOwn, editOwn, owned, projectOwn, own, submit, unavailableMovement,reliefAccessTarget } from './service.ts';
 import { Warehouse, WarehouseData, Item, ItemData, Cycle, CycleData, Lot, LotInput, Request, RequestCreate, RequestEdit, OwnEdit, RequestHistory, Receipt, Own, Key, DraftFields } from './schemas.ts';
 
 const base = {tags:['sakuna'],security:[{bearerAuth:[]}]};
@@ -25,6 +25,7 @@ export const reliefRoutes: FastifyPluginAsyncZod = async app => {
   await app.register(stockRoutes);
   await app.register(reviewRoutes);
   app.addHook('onSend',async (_req,reply,payload) => {reply.header('Cache-Control','private, no-store');return payload;});
+  app.get('/staff/relief-access-targets/:person_id',{schema:{...base,operationId:'getReliefAccessTarget',summary:'Actual controller discovers target profile UUID and current explicit relief scope without writes',params:z.object({person_id:z.string().min(1).max(120)}),response:{200:z.object({contract:z.literal('S07-RELIEF-ACCESS-1'),actor:z.object({user_id:z.uuid(),person_id:z.string()}),target:z.object({user_id:z.uuid(),person_id:z.string(),profile_id:z.uuid(),disabled:z.boolean()}),access:z.object({id:z.uuid().nullable(),version:z.number().int().nonnegative(),office_ids:z.array(z.uuid()),warehouse_ids:z.array(z.uuid())}),capabilities:z.object({assign:z.object({allowed:z.boolean(),reasons:z.array(z.object({code:z.string(),detail:z.string()}))})})}),...errors}}},req=>store.run(tx=>reliefAccessTarget(req,tx,req.params.person_id)));
   app.get('/staff/relief-context',{schema:{...base,operationId:'getReliefContext',summary:'Explicit relief scope and unavailable operational policy; references are proposals',response:{200:z.object({inventory:InventoryContext,office_ids:z.array(z.uuid()).nullable(),warehouse_ids:z.array(z.uuid()).nullable(),policy:z.literal('unavailable'),submission:z.literal('unavailable'),stock:z.literal('unavailable'),centre_dependency:z.literal('unavailable'),server_time:z.string()}),...errors}}},req=>store.run(async tx=>{const ctx=await access(req,tx);return {inventory:await stockContext(req,tx),office_ids:ctx.offices,warehouse_ids:ctx.warehouses,policy:'unavailable' as const,submission:'unavailable' as const,stock:'unavailable' as const,centre_dependency:'unavailable' as const,server_time:app.deps.clock.now().toISOString()};}));
   app.put('/staff/relief-access/:id',{schema:{...base,operationId:'assignReliefScope',summary:'Actual Super Admin assigns explicit relief offices and warehouses; no action grants',params,body:z.object({expected_version:z.number().int().nonnegative(),office_ids:z.array(z.uuid()).max(100),warehouse_ids:z.array(z.uuid()).max(100)}).strict(),response:{200:z.object({id:z.uuid(),version:z.number().int()}),...errors}}},req=>store.run(async tx=>{
     const ctx=await access(req,tx);
