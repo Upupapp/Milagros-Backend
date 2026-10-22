@@ -58372,7 +58372,7 @@
     "/api/v1/staff/command-overview": {
       "get": {
         "operationId": "getCommandOverview",
-        "summary": "Current scoped incident/resource counts; external operational availability remains unknown",
+        "summary": "Scoped command counts and independently authorized operational source summaries",
         "tags": [
           "sakuna"
         ],
@@ -58492,14 +58492,790 @@
                         }
                       ]
                     },
+                    "contract": {
+                      "type": "string",
+                      "enum": [
+                        "command-operational-overview-v1"
+                      ]
+                    },
+                    "checked_at": {
+                      "type": "string"
+                    },
+                    "active_incidents": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "affected_barangays": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "command_counts_complete": {
+                      "type": "boolean"
+                    },
+                    "command_counts_reasons": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "centres": {
-                      "type": "null"
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "available",
+                            "partial",
+                            "denied",
+                            "unavailable"
+                          ]
+                        },
+                        "checked_at": {
+                          "type": "string"
+                        },
+                        "scope": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string"
+                                },
+                                "event_association": {
+                                  "type": "string",
+                                  "enum": [
+                                    "not_available"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "event_association"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "complete": {
+                          "type": "boolean"
+                        },
+                        "reasons": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "can_drilldown": {
+                          "type": "boolean"
+                        },
+                        "data": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "assigned_centres": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "evaluated_centres": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "current_approved_centres": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "reported_open_centres": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "comparable_centres": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "unknown_centres": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "recorded_present_people": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "recorded_reserved_people": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "approved_capacity_people": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "capacity_residual_people": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "excluded": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "centre_id": {
+                                        "type": "string",
+                                        "format": "uuid",
+                                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                      },
+                                      "label": {
+                                        "type": "string"
+                                      },
+                                      "reasons": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "centre_id",
+                                      "label",
+                                      "reasons"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
+                                "source_times": {
+                                  "type": "object",
+                                  "properties": {
+                                    "oldest_source_updated_at": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "newest_source_updated_at": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "earliest_source_expires_at": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "oldest_source_updated_at",
+                                    "newest_source_updated_at",
+                                    "earliest_source_expires_at"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "required": [
+                                "assigned_centres",
+                                "evaluated_centres",
+                                "current_approved_centres",
+                                "reported_open_centres",
+                                "comparable_centres",
+                                "unknown_centres",
+                                "recorded_present_people",
+                                "recorded_reserved_people",
+                                "approved_capacity_people",
+                                "capacity_residual_people",
+                                "excluded",
+                                "source_times"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "checked_at",
+                        "scope",
+                        "complete",
+                        "reasons",
+                        "can_drilldown",
+                        "data"
+                      ],
+                      "additionalProperties": false
                     },
                     "stock": {
-                      "type": "null"
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "available",
+                            "partial",
+                            "denied",
+                            "unavailable"
+                          ]
+                        },
+                        "checked_at": {
+                          "type": "string"
+                        },
+                        "scope": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string"
+                                },
+                                "event_association": {
+                                  "type": "string",
+                                  "enum": [
+                                    "not_available"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "event_association"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "complete": {
+                          "type": "boolean"
+                        },
+                        "reasons": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "can_drilldown": {
+                          "type": "boolean"
+                        },
+                        "data": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "scoped_warehouses": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "evaluated_warehouses": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "evaluated_lots": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "groups": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "on_hand": {
+                                        "anyOf": [
+                                          {
+                                            "type": "string",
+                                            "pattern": "^\\d+(\\.\\d+)?$"
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "reserved": {
+                                        "anyOf": [
+                                          {
+                                            "type": "string",
+                                            "pattern": "^\\d+(\\.\\d+)?$"
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "quarantined": {
+                                        "anyOf": [
+                                          {
+                                            "type": "string",
+                                            "pattern": "^\\d+(\\.\\d+)?$"
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "ledger_unheld": {
+                                        "anyOf": [
+                                          {
+                                            "type": "string",
+                                            "pattern": "^\\d+(\\.\\d+)?$"
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "warehouse_id": {
+                                        "type": "string",
+                                        "format": "uuid",
+                                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                      },
+                                      "warehouse_label": {
+                                        "type": "string"
+                                      },
+                                      "item_id": {
+                                        "type": "string",
+                                        "format": "uuid",
+                                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                      },
+                                      "item_label": {
+                                        "type": "string"
+                                      },
+                                      "unit_code": {
+                                        "type": "string"
+                                      },
+                                      "precision": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "lot_count": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "known_opening_lots": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "unknown_opening_lots": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "lots": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "object",
+                                          "properties": {
+                                            "on_hand": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "string",
+                                                  "pattern": "^\\d+(\\.\\d+)?$"
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
+                                            },
+                                            "reserved": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "string",
+                                                  "pattern": "^\\d+(\\.\\d+)?$"
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
+                                            },
+                                            "quarantined": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "string",
+                                                  "pattern": "^\\d+(\\.\\d+)?$"
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
+                                            },
+                                            "ledger_unheld": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "string",
+                                                  "pattern": "^\\d+(\\.\\d+)?$"
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
+                                            },
+                                            "lot_id": {
+                                              "type": "string",
+                                              "format": "uuid",
+                                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                            },
+                                            "lot_code": {
+                                              "type": "string"
+                                            },
+                                            "opening_known": {
+                                              "type": "boolean"
+                                            },
+                                            "expiry_kind": {
+                                              "type": "string",
+                                              "enum": [
+                                                "known",
+                                                "unknown",
+                                                "not_applicable"
+                                              ]
+                                            },
+                                            "expires_on": {
+                                              "type": [
+                                                "string",
+                                                "null"
+                                              ]
+                                            },
+                                            "expired": {
+                                              "type": "boolean"
+                                            },
+                                            "unit_matches_current_item": {
+                                              "type": "boolean"
+                                            },
+                                            "references_active": {
+                                              "type": "boolean"
+                                            },
+                                            "low_buffer": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "string",
+                                                  "pattern": "^\\d+(\\.\\d+)?$"
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
+                                            },
+                                            "low_stock": {
+                                              "type": [
+                                                "boolean",
+                                                "null"
+                                              ]
+                                            },
+                                            "reasons": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string"
+                                              }
+                                            }
+                                          },
+                                          "required": [
+                                            "on_hand",
+                                            "reserved",
+                                            "quarantined",
+                                            "ledger_unheld",
+                                            "lot_id",
+                                            "lot_code",
+                                            "opening_known",
+                                            "expiry_kind",
+                                            "expires_on",
+                                            "expired",
+                                            "unit_matches_current_item",
+                                            "references_active",
+                                            "low_buffer",
+                                            "low_stock",
+                                            "reasons"
+                                          ],
+                                          "additionalProperties": false
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "on_hand",
+                                      "reserved",
+                                      "quarantined",
+                                      "ledger_unheld",
+                                      "warehouse_id",
+                                      "warehouse_label",
+                                      "item_id",
+                                      "item_label",
+                                      "unit_code",
+                                      "precision",
+                                      "lot_count",
+                                      "known_opening_lots",
+                                      "unknown_opening_lots",
+                                      "lots"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
+                                "source_times": {
+                                  "type": "object",
+                                  "properties": {
+                                    "oldest_source_updated_at": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "newest_source_updated_at": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "earliest_source_expires_at": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "oldest_source_updated_at",
+                                    "newest_source_updated_at",
+                                    "earliest_source_expires_at"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "required": [
+                                "scoped_warehouses",
+                                "evaluated_warehouses",
+                                "evaluated_lots",
+                                "groups",
+                                "source_times"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "checked_at",
+                        "scope",
+                        "complete",
+                        "reasons",
+                        "can_drilldown",
+                        "data"
+                      ],
+                      "additionalProperties": false
                     },
                     "advisory_coverage": {
-                      "type": "null"
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "available",
+                            "partial",
+                            "denied",
+                            "unavailable"
+                          ]
+                        },
+                        "checked_at": {
+                          "type": "string"
+                        },
+                        "scope": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string"
+                                },
+                                "event_association": {
+                                  "type": "string",
+                                  "enum": [
+                                    "not_available"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "event_association"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "complete": {
+                          "type": "boolean"
+                        },
+                        "reasons": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "can_drilldown": {
+                          "type": "boolean"
+                        },
+                        "data": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "visible_canonical_communities": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "current_canonical_communities": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "current_published_advisories": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "current_municipality_public_advisories": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "targeted_current_communities": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "untargeted_current_communities": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "unknown_source_communities": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "source_times": {
+                                  "type": "object",
+                                  "properties": {
+                                    "oldest_source_updated_at": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "newest_source_updated_at": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "earliest_source_expires_at": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "oldest_source_updated_at",
+                                    "newest_source_updated_at",
+                                    "earliest_source_expires_at"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "required": [
+                                "visible_canonical_communities",
+                                "current_canonical_communities",
+                                "current_published_advisories",
+                                "current_municipality_public_advisories",
+                                "targeted_current_communities",
+                                "untargeted_current_communities",
+                                "unknown_source_communities",
+                                "source_times"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "checked_at",
+                        "scope",
+                        "complete",
+                        "reasons",
+                        "can_drilldown",
+                        "data"
+                      ],
+                      "additionalProperties": false
                     },
                     "dependencies": {
                       "type": "array",
@@ -58512,6 +59288,12 @@
                     "phases",
                     "scope",
                     "resources",
+                    "contract",
+                    "checked_at",
+                    "active_incidents",
+                    "affected_barangays",
+                    "command_counts_complete",
+                    "command_counts_reasons",
                     "centres",
                     "stock",
                     "advisory_coverage",

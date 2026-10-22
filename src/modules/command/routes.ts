@@ -1,3 +1,5 @@
+import {OperationalFields} from './overview-schemas.ts';
+import {operationalOverview} from './overview.ts';
 import {admissionContext,confirmAdmission,ownAdmission} from './admission.ts';
 import {AdmissionContext,AdmissionQuery,ConfirmAdmission} from './admission-schemas.ts';
 import { isDeepStrictEqual } from 'node:util';
@@ -131,18 +133,19 @@ export const commandRoutes:FastifyPluginAsyncZod=async app=>{
     return {items:page.items.map(i=>({id:i.id,ref:i.ref,version:i.version,status:i.status,barangay:i.barangay,title:i.title,command_review:'not_established' as const})),next_cursor:page.next_cursor};
   });
   app.post('/staff/command-legacy-incidents/:id/adopt',{preHandler:staffGuard(guard),schema:{...base,operationId:'adoptLegacyCommandIncident',summary:'Explicit canonical legacy adoption; normalized photos are labelled copies',params,body:Key.extend({office_id:z.uuid(),event_id:z.uuid().nullable(),reason:z.string().trim().min(1).max(1000)}).strict(),response:{200:Bundle,...errors}}},req=>store.run(tx=>adopt(req,tx,req.params.id,req.body)));
-  app.get('/staff/command-overview',{preHandler:staffGuard(guard),schema:{...base,operationId:'getCommandOverview',summary:'Current scoped incident/resource counts; external operational availability remains unknown',response:{200:z.object({phases:z.record(z.string(),z.number()),scope:z.object({office_ids:z.array(z.uuid()).nullable(),barangay_ids:z.array(z.uuid()),event_ids:z.array(z.uuid()).nullable()}),resources:z.record(z.string(),z.object({records:z.number(),total_units:z.number(),allocated_units:z.number(),available_units:z.number(),unavailable_units:z.number(),unknown_units:z.number()})).nullable(),centres:z.null(),stock:z.null(),advisory_coverage:z.null(),dependencies:z.array(z.string())}),...errors}}},req=>store.run(async tx=>{
+  app.get('/staff/command-overview',{preHandler:staffGuard(guard),schema:{...base,operationId:'getCommandOverview',summary:'Scoped command counts and independently authorized operational source summaries',response:{200:z.object({phases:z.record(z.string(),z.number()),scope:z.object({office_ids:z.array(z.uuid()).nullable(),barangay_ids:z.array(z.uuid()),event_ids:z.array(z.uuid()).nullable()}),resources:z.record(z.string(),z.object({records:z.number(),total_units:z.number(),allocated_units:z.number(),available_units:z.number(),unavailable_units:z.number(),unknown_units:z.number()})).nullable(),...OperationalFields,dependencies:z.array(z.string())}),...errors}}},(req,reply)=>{reply.header('cache-control','private, no-store');return store.run(async tx=>{
+    const at=app.deps.clock.now().toISOString();
     const ctx=await access(req,tx);const bs=await tx.repo(C.barangays).find(ctx.person.scope==='lgu'?{}:{in:{name:ctx.person.scope}});
     const phases=await tx.repo(C.commandCases).countBy('phase',{in:await filters(req,tx)});
-    const dependencies=['S05/S06 admission/capacity unavailable','S07 relief/stock unavailable','S04 authoritative advisory coverage unavailable'];
+    const dependencies:string[]=[];
     const areas=await tx.repo(C.commandResourceAreas).find({in:{barangay_id:bs.map(b=>b.id),...(ctx.offices?{office_id:ctx.offices}: {})},limit:13501});
     const ids=[...new Set(areas.map(a=>a.resource_id))];
     let resources:Record<string,{records:number;total_units:number;allocated_units:number;available_units:number;unavailable_units:number;unknown_units:number}>|null=null;
     if((ctx.offices&&!ctx.offices.length)||areas.length>13500||ids.length>500)dependencies.push('Resource aggregate unavailable: empty office scope or local500-resource/13500-area limit');
     else{
       resources=Object.fromEntries(['team','vehicle','equipment'].map(k=>[k,{records:0,total_units:0,allocated_units:0,available_units:0,unavailable_units:0,unknown_units:0}]));
-      for(const id of ids){const r=await tx.repo(C.commandResources).require(id);const status=await effectiveReady(tx,r,app.deps.clock.now().toISOString());const c=resources[r.kind]!;const free=r.quantity-r.reserved_quantity;c.records++;c.total_units+=r.quantity;c.allocated_units+=r.reserved_quantity;if(status.available)c.available_units+=free;else if(status.current)c.unavailable_units+=free;else c.unknown_units+=free;}
+      for(const id of ids){const r=await tx.repo(C.commandResources).require(id);const status=await effectiveReady(tx,r,at);const c=resources[r.kind]!;const free=r.quantity-r.reserved_quantity;c.records++;c.total_units+=r.quantity;c.allocated_units+=r.reserved_quantity;if(status.available)c.available_units+=free;else if(status.current)c.unavailable_units+=free;else c.unknown_units+=free;}
     }
-    return {phases,scope:{office_ids:ctx.offices,barangay_ids:bs.map(b=>b.id),event_ids:ctx.events},resources,centres:null,stock:null,advisory_coverage:null,dependencies};
-  }));
+    return {phases,scope:{office_ids:ctx.offices,barangay_ids:bs.map(b=>b.id),event_ids:ctx.events},resources,...await operationalOverview(req,tx,at),dependencies};
+  });});
 };

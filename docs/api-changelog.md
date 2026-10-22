@@ -2,6 +2,10 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: S03 operational command overview
+
+Extends the existing staff command overview with `command-operational-overview-v1`, bounded active/affected-case counts and three independently authorized readiness, inventory and publication summaries in place of literal null placeholders. Explicit scope, evaluation/source times, unknown/partial/denied states, exact item/unit stock and canonical-community denominators preserve privacy and source semantics. No citizen/session/physical-write change, migration or new dependency. See [operational overview](command-operational-overview.md). Integration and independent QA remain separate gates.
+
 ## Unreleased after 1.8.1: S07 staff rules and assessment A
 
 Adds actual-controller-only GET /staff/relief-access-targets/:person_id for normal setup discovery of the target profile UUID and current relief scope/version, without mutation. Existing PUT remains unchanged; no view-as access.
