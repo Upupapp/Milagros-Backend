@@ -32,7 +32,7 @@ import { reliefFixture } from '../relief-fixtures.ts';
 import {ruleFixture,key as ruleKey} from '../relief-rules-fixtures.ts';
 import {coverageAuditCases} from '../coverage-audit-cases.ts';
 import {normalSourceAuditCases} from '../normal-source-audit-cases.ts';
-import {physicalAuditCases} from '../physical-audit-cases.ts';
+import {physicalAuditCases,qrResolveAuditCase} from '../physical-audit-cases.ts';
 async function rulesAudit(app:FastifyInstance){const n=++reliefSubjectNumber,who=await verifiedCitizen(app,{first:`Rules${n}`,last:'Audit',mobile:`0917444${String(n).padStart(4,'0')}`,barangay:'Matanglad'});return ruleFixture(app,who.email);}
 let evacSubjectNumber = 0;
 async function evacSubject(app: FastifyInstance) {
@@ -162,6 +162,7 @@ const freshMember = async (c: Ctx) => {
 
 const CASES: Record<string, Case> = {
   ...physicalAuditCases,
+  'POST /staff/relief-distribution-references/resolve':qrResolveAuditCase,
   ...coverageAuditCases,
   ...normalSourceAuditCases,
   'POST /staff/command-incidents/{id}/admission':async({app,sa})=>{

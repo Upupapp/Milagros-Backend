@@ -1,3 +1,4 @@
+import {physicalGuard} from '../relief-qr/guard.ts';
 import type {FastifyRequest} from 'fastify';
 import type {RepositoryFactory} from '../../ports/repository.ts';
 import {C} from '../../data/collections.ts';
@@ -42,6 +43,8 @@ export async function write(req:FastifyRequest,tx:RepositoryFactory,id:string,ki
  const a=await load(req,tx,id),actor=a.staff.actor,identity={actor_user_id:actor.user_id,client_uuid:b.client_uuid},digest=bodyHash({namespace:S.PHYSICAL,kind,id,actor,request_hash:req.intakeBodyHash??bodyHash(b)}),prior=await tx.repo(C.reliefPhysicalCommands).findOne(identity);
  if(prior){if(prior.digest!==digest||prior.acting_person_id!==actor.person_id)throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID belongs to a different physical invocation');await originalScope(req,tx,prior);markNoChange(req);return S.Outcome.parse({original:prior.original,current:a.context});}
  if(await collision(tx,actor.user_id,b.client_uuid))throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID belongs to another relief namespace');
+ let qrReference:{id:string;version:number}|null=null;
+ if((kind==='release'||kind==='receive')&&'distribution_reference' in b&&b.distribution_reference)qrReference=await physicalGuard(req,tx,id,b.distribution_reference,'recipient' in b?b.recipient:undefined);
  changed(b.expected_intake_version===a.intake.version&&b.expected_operation_version===a.op.version&&b.expected_claim_id===a.claim.id&&b.expected_claim_version===a.claim.version&&b.expected_physical_version===(a.stored?.version??0)&&b.expected_decision_id===a.decision.id&&b.expected_decision_version===a.decision.version&&b.expected_binding===a.context.binding);
  if(!a.context.capabilities[kind].allowed)throw new AppError(403,'PHYSICAL_ACTION_UNAVAILABLE',a.context.capabilities[kind].reasons.map(r=>r.detail).join('; '));
  assertCan(a.who.person,'sakuna','Relief & logistics',actions[kind]);
@@ -99,7 +102,7 @@ export async function write(req:FastifyRequest,tx:RepositoryFactory,id:string,ki
  if(claimState!==claim.state){claim={...claim,state:claimState,version:claim.version+1};await tx.repo(C.reliefCoverageClaims).update(a.claimRow.id,{claim},a.claimRow.version);}
  const sequence=await advancePublicTracking(tx,id,a.intake.version),original=S.Original.parse({...data,namespace:S.PHYSICAL,kind,client_uuid:b.client_uuid,attempt_id:b.attempt_id,actor_user_id:actor.user_id,acting_person_id:actor.person_id,intake_id:id,claim_id:claim.id,decision_id:a.decision.id,before_intake_version:a.intake.version,intake_version:intake.version,before_operation_version:a.op.version,operation_version:op.version,before_claim_version:a.claim.version,claim_version:claim.version,before_physical_version:a.stored?.version??0,physical_version:physical.version,stock_effect:effect,recorded_at:a.at,request_hash:req.intakeBodyHash??bodyHash(b)});
  await tx.repo(C.reliefPhysicalCommands).insert({actor_user_id:actor.user_id,acting_person_id:actor.person_id,client_uuid:b.client_uuid,intake_id:id,digest,kind,authorization:{program_key:a.op.mapping.program.key,office_id:a.officeId,barangay_id:a.identity.barangay_id,warehouse_id:data.reservation?.lot.warehouse.id??null},original,public_event:{sequence,stage,quantity:eventQuantity,citizen_reason:citizenReason}});
- await appendAudit(tx,req,{action:'relief_physical.'+kind,entity:'relief_operation',entity_id:a.op.id,after:original});
+ await appendAudit(tx,req,{action:'relief_physical.'+kind,entity:'relief_operation',entity_id:a.op.id,after:qrReference?{...original,distribution_reference:qrReference}:original});
  return S.Outcome.parse({original,current:(await load(req,tx,id)).context});
 }
 export async function recover(req:FastifyRequest,tx:RepositoryFactory,uuid:string){

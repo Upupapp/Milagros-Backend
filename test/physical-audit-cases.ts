@@ -1,4 +1,5 @@
 import {setTimeout} from 'node:timers/promises';
+import {randomUUID} from 'node:crypto';
 import type {FastifyInstance} from 'fastify';
 import {physicalFixture} from './relief-physical-fixtures.ts';
 import {verifiedCitizen} from './request-helpers.ts';
@@ -23,3 +24,9 @@ export const physicalAuditCases:Record<string,Case>=Object.fromEntries(['reserva
  }
  return {method:'POST',url:a.root+'/'+path,headers:f.reviewer,payload};
 }]));
+
+export const qrResolveAuditCase:Case=async({app}:{app:FastifyInstance})=>{
+ const n=++subject,who=await verifiedCitizen(app,{first:'QrAudit'+n,last:'Synthetic',mobile:'0998666'+String(n).padStart(4,'0'),barangay:'Matanglad'}),f=await physicalFixture(app,{email:who.email}),a=await f.approved(),current=await f.context(a.id);
+ const generated=await f.okay('POST','/citizen/own-relief-intakes/'+a.id+'/distribution-reference',f.citizen,{contract:'S07-RELIEF-QR-1',client_uuid:randomUUID(),expected_intake_version:current.intake.version,replace_reference:null});
+ return {method:'POST',url:'/staff/relief-distribution-references/resolve',headers:f.reviewer,payload:{contract:'S07-RELIEF-QR-1',reference:generated.current.reference.code,expected_program_key:f.svc.key,expected_cycle_id:f.cycle.id}};
+};

@@ -2,6 +2,10 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: S07 opaque QR distribution lookup
+
+Adds four S07-RELIEF-QR-1 own/reference/original-recovery/staff-resolution operations and optional live reference guard on existing release/receipt bodies. Server-scoped canonical account-owner binding, original recovery, existing policy/approval/claim/action/stock protections and independent opaque audit identity remain; scan grants no authority. Two additive protected local collections and existing command journal, no new dependency, TTL or policy defaults. See [QR distribution contract](relief-qr-distribution.md). Actual compiled client integration/UI/independent QA remain separate gates.
+
 ## Unreleased: S03 operational command overview
 
 Extends the existing staff command overview with `command-operational-overview-v1`, bounded active/affected-case counts and three independently authorized readiness, inventory and publication summaries in place of literal null placeholders. Explicit scope, evaluation/source times, unknown/partial/denied states, exact item/unit stock and canonical-community denominators preserve privacy and source semantics. No citizen/session/physical-write change, migration or new dependency. See [operational overview](command-operational-overview.md). Integration and independent QA remain separate gates.

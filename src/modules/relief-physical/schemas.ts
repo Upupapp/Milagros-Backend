@@ -1,3 +1,4 @@
+import {Guard as DistributionGuard} from '../relief-qr/schemas.ts';
 import {z} from 'zod';
 import {Actor,Assignment,Capability,OwnIntake} from '../relief-intake/schemas.ts';
 import {Material,Item} from '../relief-rules/schemas.ts';
@@ -25,9 +26,9 @@ const attest={physical_confirmed:z.literal(true),occurred_at:time,source};
 export const Reserve=key.extend({...Expected,lot_id:id,expected_lot_version:v,warehouse_id:id,expected_warehouse_version:v,expected_item_version:v,unit:StockUnit.strict(),quantity:Decimal,selection_binding:text.min(1),source}).strict();
 export const Cancel=key.extend({...Expected,expected_reservation:ref.strict().nullable(),expected_lot_version:v.nullable(),reason:source,citizen_reason:source}).strict();
 export const Expire=key.extend({...Expected,expected_reservation:ref.strict(),expected_lot_version:v,source}).strict();
-export const ReleaseBody=key.extend({...Expected,...attest,expected_reservation:ref.strict(),expected_lot_version:v,unit:StockUnit.strict(),quantity:Decimal}).strict();
+export const ReleaseBody=key.extend({...Expected,...attest,distribution_reference:DistributionGuard.optional(),expected_reservation:ref.strict(),expected_lot_version:v,unit:StockUnit.strict(),quantity:Decimal}).strict();
 export const Deliver=key.extend({...Expected,...attest,expected_release:ref.strict(),unit:StockUnit.strict(),quantity:Decimal}).strict();
-export const Receive=key.extend({...Expected,...attest,expected_release:ref.strict(),expected_delivery:ref.strict().nullable(),recipient:Recipient.pick({member_id:true,identity_fingerprint:true}).strict(),unit:StockUnit.strict(),issued_quantity:Decimal,usable_received_quantity:Decimal,damaged_received_quantity:Decimal,missing_quantity:Decimal,citizen_reason:text.max(2000).nullable()}).strict();
+export const Receive=key.extend({...Expected,...attest,distribution_reference:DistributionGuard.optional(),expected_release:ref.strict(),expected_delivery:ref.strict().nullable(),recipient:Recipient.pick({member_id:true,identity_fingerprint:true}).strict(),unit:StockUnit.strict(),issued_quantity:Decimal,usable_received_quantity:Decimal,damaged_received_quantity:Decimal,missing_quantity:Decimal,citizen_reason:text.max(2000).nullable()}).strict();
 export const Resolve=key.extend({...Expected,expected_receipt:ref.strict(),expected_variance:ref.strict(),resolution:z.object({kind:z.literal('acknowledged_no_stock_change'),source,citizen_reason:text.max(2000).nullable()}).strict()}).strict();
 export const Effect=z.object({movement_id:id,lot_id:id,lot_before_version:v,lot_after_version:v,before:Balance,after:Balance,unit:StockUnit}).nullable();
 export const Original=State.extend({namespace:z.literal(PHYSICAL),kind:Kind,client_uuid:id,attempt_id:id,actor_user_id:id,acting_person_id:text,intake_id:id,claim_id:id,decision_id:id,before_intake_version:v,intake_version:v,before_operation_version:v,operation_version:v,before_claim_version:v,claim_version:v,before_physical_version:zero,physical_version:v,stock_effect:Effect,recorded_at:time,request_hash:text.regex(/^[a-f0-9]{64}$/)});

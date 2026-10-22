@@ -1,3 +1,4 @@
+import {qrRoutes} from './modules/relief-qr/routes.ts';
 import { centreImportRoutes } from './modules/centres/import-routes.ts';
 import { coordinationRoutes } from './modules/coordination/routes.ts';
 import {centreReviewRoutes} from './modules/centre-review/routes.ts';
@@ -201,6 +202,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
       await api.register(ruleRoutes);
       await api.register(coverageRoutes);
       await api.register(physicalRoutes);
+      await api.register(qrRoutes);
       await api.register(alertWebhookRoutes);
       await api.register(duplicateRoutes);
       await api.register(masterFileRoutes);

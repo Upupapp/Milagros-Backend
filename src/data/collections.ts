@@ -1,3 +1,4 @@
+import type {ReferenceData,QrOriginal} from '../modules/relief-qr/schemas.ts';
 import type {LinkDataType} from '../modules/command/admission-schemas.ts';
 import type {SourceData as PlanningSourceData} from '../modules/evacuation-planning/schemas.ts';
 import type {TrustData,CaseData,DecisionData,LineageData,ProvenanceData,CommandData,EventData as ReviewEventData} from '../modules/centre-review/schemas.ts';
@@ -67,7 +68,7 @@ interface IntakeAssignmentHistoryRow extends Row {assignment_id:string;assignmen
 import type {WarehouseRow as ReliefWarehouse,ItemRow as ReliefItem,CycleRow as ReliefCycle,LotRow as ReliefLot,RequestRow as ReliefRequest,ReceiptType as ReliefReceipt} from '../modules/relief/schemas.ts';
 import type {StockReceiptType,StockMovementData} from '../modules/relief/stock-schemas.ts';
 import type {ReviewType as ReliefReview} from '../modules/relief/review-schemas.ts';
-interface ReliefCommandRow extends Row {actor_user_id:string;client_uuid:string;digest:string;resource_kind:ReliefReceipt['kind']|StockReceiptType['kind']|'request_review';resource_id:string;result:ReliefReceipt|StockReceiptType|ReliefReview}
+interface ReliefCommandRow extends Row {actor_user_id:string;client_uuid:string;digest:string;resource_kind:ReliefReceipt['kind']|StockReceiptType['kind']|'request_review'|'distribution_reference';resource_id:string;result:ReliefReceipt|StockReceiptType|ReliefReview|QrOriginal}
 type ReliefStockMovementRow = Row & StockMovementData;
 interface ReliefAccessRow extends Row {person_id:string;office_ids:string[];warehouse_ids:string[]}
 interface ReliefHistoryRow extends Row {request_id:string;action:string;actor_user_id:string;recorded_at:string;snapshot:ReliefRequest}
@@ -1278,6 +1279,8 @@ export const C = {
   reliefRuleHistory:defineCollection<RuleHistoryRow>('relief_rule_history',[['record_id','record_version']],{indexes:[['program_key']]}),
   reliefRuleCommands:defineCollection<RuleCommandRow>('relief_rule_commands',[['actor_user_id','client_uuid']]),
   reliefOperations:defineCollection<OperationData & Row>('relief_operations',[['intake_id']]),
+  reliefDistributionReferences:defineCollection<Row&ReferenceData>('relief_distribution_references',[['token']],{indexes:[['intake_id']]}),
+  reliefDistributionHeads:defineCollection<Row&{intake_id:string;reference_id:string}>('relief_distribution_heads',[['intake_id']]),
   reliefPhysicalStates:defineCollection<Row & {intake_id:string;data:PhysicalState}>('relief_physical_states',[['intake_id']]),
   reliefPhysicalCommands:defineCollection<Row & {actor_user_id:string;acting_person_id:string;client_uuid:string;intake_id:string;digest:string;kind:PhysicalKind;authorization:{program_key:string;office_id:string;barangay_id:string;warehouse_id:string|null};original:PhysicalOriginal;public_event:{sequence:number;stage:IntakeData['stage'];quantity:string|null;citizen_reason:string|null}}>('relief_physical_commands',[['actor_user_id','client_uuid']],{indexes:[['intake_id']]}),
   reliefCoverageScopes:defineCollection<CoverageScopeRow>('relief_coverage_scopes',[['scope_key']]),
