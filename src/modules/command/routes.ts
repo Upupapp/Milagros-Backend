@@ -1,3 +1,5 @@
+import {admissionContext,confirmAdmission,ownAdmission} from './admission.ts';
+import {AdmissionContext,AdmissionQuery,ConfirmAdmission} from './admission-schemas.ts';
 import { isDeepStrictEqual } from 'node:util';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
@@ -11,7 +13,7 @@ import { access, assertEvidenceAccess, filters, guard, officeAllowed, own, scope
 import { createCase, mutate } from './cases.ts';
 import { acknowledgeHandoff, requestHandoff } from './handoffs.ts';
 import { adopt } from './legacy.ts';
-import { bytes, citizenDto, evidence, staffBundle } from './media.ts';
+import { bytes, evidence, staffBundle } from './media.ts';
 import { canonicalPerson, effectiveReady, resourceScoped, writeResource } from './resources.ts';
 import { Assignment, Bundle, Case, CaseHistory, Citizen, Create, Dispatch, Edit, Handoff, HandoffAck, HandoffRequest, Key, Phase, ProposeClosure, Resource, ResourceCheck, ResourceCreate, ResourceEdit, Response, Review, StaffCreate, Verify } from './schemas.ts';
 
@@ -36,9 +38,9 @@ export const commandRoutes:FastifyPluginAsyncZod=async app=>{
   });
   app.post('/citizen/command-reports',{schema:{...base,operationId:'submitCitizenCommandReport',summary:'Idempotent account-owned canonical incident intake',body:Create,response:{201:Citizen,...errors}}},async(req,reply)=>reply.code(201).send(await store.run(tx=>createCase(req,tx,req.body))));
   app.get('/citizen/command-reports',{schema:{...base,operationId:'listOwnCommandReports',summary:'Only my server-received reports, oldest-first cursor pagination',querystring:z.object(paging),response:{200:z.object({items:z.array(Citizen),next_cursor:z.string().nullable()}),...errors}}},async req=>{
-    const who=await requireCapability(req,'sakuna_incident');const page=await store.repo(C.commandCases).list({...req.query,where:{owner_user_id:who.user.id}});return {items:page.items.map(citizenDto),next_cursor:page.next_cursor};
+    const who=await requireCapability(req,'sakuna_incident');const page=await store.repo(C.commandCases).list({...req.query,where:{owner_user_id:who.user.id}});return {items:await Promise.all(page.items.map(row=>ownAdmission(req,store,row))),next_cursor:page.next_cursor};
   });
-  app.get('/citizen/command-reports/:id',{schema:{...base,operationId:'getOwnCommandReport',summary:'Public-safe tracking for my own report, excluding private triage/resources/closure notes',params,response:{200:Citizen,...errors}}},async req=>citizenDto((await own(req,store,req.params.id)).incident));
+  app.get('/citizen/command-reports/:id',{schema:{...base,operationId:'getOwnCommandReport',summary:'Public-safe tracking for my own report, excluding private triage/resources/closure notes',params,response:{200:Citizen,...errors}}},req=>store.run(async tx=>ownAdmission(req,tx,(await own(req,tx,req.params.id)).incident)));
   app.get('/citizen/command-reports/:id/evidence',{schema:{...base,operationId:'listOwnCommandEvidence',summary:'Only my immutable intake evidence metadata and actual availability',params,response:{200:z.object({evidence:z.array(z.object({id:z.uuid(),mime:z.string(),size:z.number(),sha256:z.string(),available:z.boolean(),original_name:z.string().nullable(),representation:z.string()})),evidence_digest:z.string()}),...errors}}},async req=>{
     const {incident}=await own(req,store,req.params.id);return evidence(req,store,incident,incident.intake.evidence_ids);
   });
@@ -72,6 +74,8 @@ export const commandRoutes:FastifyPluginAsyncZod=async app=>{
   app.get('/staff/command-incidents',{preHandler:staffGuard(guard),schema:{...base,operationId:'listCommandIncidents',summary:'Office/barangay scoped command queue, filters before pagination',querystring:z.object({...paging,phase:Phase.optional(),event_id:z.uuid().optional()}),response:{200:z.object({items:z.array(Case),next_cursor:z.string().nullable()}),...errors}}},async req=>store.repo(C.commandCases).list({...req.query,where:{...(req.query.phase?{phase:req.query.phase}: {}),...(req.query.event_id?{event_id:req.query.event_id}: {})},in:await filters(req,store)}));
   app.post('/staff/command-incidents',{preHandler:staffGuard(guard),schema:{...base,operationId:'createStaffCommandIncident',summary:'Canonical staff intake with separate reporter attribution',body:StaffCreate,response:{201:Bundle,...errors}}},async(req,reply)=>reply.code(201).send(await store.run(tx=>createCase(req,tx,req.body,true))));
   app.get('/staff/command-incidents/:id',{preHandler:staffGuard(guard),schema:{...base,operationId:'getCommandIncident',summary:'Scoped current command incident and immutable original availability',params,response:{200:Bundle,...errors}}},async req=>staffBundle(req,store,(await scoped(req,store,req.params.id)).incident));
+  app.get('/staff/command-incidents/:id/admission',{preHandler:staffGuard(guard),schema:{...base,operationId:'getCommandAdmission',summary:'Scoped safe admission link or own-recorder completed-source preview; no occupancy write',params,querystring:AdmissionQuery,response:{200:AdmissionContext,...errors,...errorResponses(503)}}},(req,reply)=>{reply.header('cache-control','private, no-store');return store.run(tx=>admissionContext(req,tx,req.params.id,req.query));});
+  app.post('/staff/command-incidents/:id/admission',{preHandler:staffGuard(guard),schema:{...base,operationId:'confirmCommandAdmission',summary:'Actual S06 recorder confirms one immutable transported manifest; append-only and no occupancy change',params,body:ConfirmAdmission,response:{200:Bundle,...errors,...errorResponses(503)}}},req=>store.run(tx=>confirmAdmission(req,tx,req.params.id,req.body)));
   app.patch('/staff/command-incidents/:id',{preHandler:staffGuard(guard),schema:{...base,operationId:'editCommandIncident',summary:'Versioned reviewed-content correction; never silently restores validation',params,body:Edit,response:{200:Bundle,...errors}}},req=>store.run(tx=>mutate(req,tx,req.params.id,'edit',req.body)));
   app.post('/staff/command-incidents/:id/verify',{preHandler:staffGuard(guard),schema:{...base,operationId:'verifyCommandIncident',summary:'Explicit staff triage, reported urgency remains separate',params,body:Verify,response:{200:Bundle,...errors}}},req=>store.run(tx=>mutate(req,tx,req.params.id,'verify',req.body)));
   app.post('/staff/command-incidents/:id/dispatch',{preHandler:staffGuard(guard),schema:{...base,operationId:'dispatchCommandIncident',summary:'Atomic case/resource/person allocation with expected versions and unit capability checks',params,body:Dispatch,response:{200:Bundle,...errors}}},req=>store.run(tx=>mutate(req,tx,req.params.id,'dispatch',req.body)));

@@ -1,3 +1,4 @@
+import {requireAdmission,assertCurrentAdmissionReviewer} from './admission.ts';
 import { isDeepStrictEqual } from 'node:util';
 import type { FastifyRequest } from 'fastify';
 import type { z } from 'zod';
@@ -27,7 +28,8 @@ export function validateReport(req:FastifyRequest,data:ReportFieldsType){
 const dependencies={centre_admission:'unavailable' as const,relief:'unavailable' as const,alerts:'unavailable' as const};
 export async function record(req:FastifyRequest,tx:RepositoryFactory,row:CommandCaseRow,action:string,source:string,actor:{user:{id:string};person?:{id:string}},occurredAt?:string){
   const now=req.server.deps.clock.now().toISOString();
-  await tx.repo(C.commandHistory).insert({incident_id:row.id,action,source,actor_user_id:actor.user.id,acting_person_id:actor.person?.id??actor.user.id,occurred_at:occurredAt??now,recorded_at:now,snapshot:row});
+  const event=row.event_id?await tx.repo(C.damageEvents).require(row.event_id):null;
+  await tx.repo(C.commandHistory).insert({event_snapshot:event?{id:event.id,version:event.version,label:event.name}:null,incident_id:row.id,action,source,actor_user_id:actor.user.id,acting_person_id:actor.person?.id??actor.user.id,occurred_at:occurredAt??now,recorded_at:now,snapshot:row});
 }
 export async function legacySync(req:FastifyRequest,tx:RepositoryFactory,row:CommandCaseRow,publicMessage:string){
   const base=await tx.repo(C.incidents).require(row.id);
@@ -76,7 +78,7 @@ export async function mutate(req:FastifyRequest,tx:RepositoryFactory,id:string,a
   const {ctx,incident:row}=await scoped(req,tx,id,required);
   const digest=hash({action,id,body,acting_person_id:ctx.person.id});
   const prior=await tx.repo(C.commandCommands).findOne({actor_user_id:ctx.user.id,client_uuid:body.client_uuid});
-  if(prior){if(prior.request_hash!==digest||prior.result_kind!=='case')throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID was used with another command');markNoChange(req);return staffBundle(req,tx,prior.result as CommandCaseRow);}
+  if(prior){if(prior.request_hash!==digest||prior.result_kind!=='case')throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID was used with another command');if(action==='review'&&(body as z.infer<typeof Review>).decision==='approve'&&(prior.result as CommandCaseRow).closure?.admission_revision)await assertCurrentAdmissionReviewer(req,tx,prior.result as CommandCaseRow);markNoChange(req);return staffBundle(req,tx,prior.result as CommandCaseRow);}
   assertVersion('command_cases',row,body.expected_version);
   if(row.public_updates.length>=1000)throw new AppError(409,'COMMAND_LOCAL_HISTORY_LIMIT','Local incident command limit reached; no history is silently truncated');
   const next=structuredClone(row);const now=req.server.deps.clock.now().toISOString();let source=action as string;let occurred=now;
@@ -125,7 +127,7 @@ export async function mutate(req:FastifyRequest,tx:RepositoryFactory,id:string,a
     if(row.phase!=='responding'&&!exceptionPath)throw new AppError(409,'RESPONSE_REQUIRED','Record response, or reviewed duplicate/not-actionable exception, before closure proposal');
     if(b.people===null)throw new AppError(400,'CLOSURE_COUNT_REQUIRED','Record assisted people, including explicit zero');
     if((exceptionPath||(!b.evidence_ids.length&&!row.response_evidence_ids.length))&&!b.exception)throw new AppError(400,'CLOSURE_EVIDENCE_REQUIRED','Provide response originals or an explicit justified exception');
-    if(row.evacuees_transported)throw new AppError(409,'CENTRE_ADMISSION_DEPENDENCY_UNAVAILABLE','Transported evacuees require the accepted receiving/admission contract; S03 cannot fabricate S06 confirmation');
+    const admissionRevision=row.evacuees_transported?await requireAdmission(req,tx,row,(body as z.infer<typeof ProposeClosure>).expected_admission_revision):undefined;
     if(row.receiving_status!=='not_requested'&&!b.handoff_required)throw new AppError(409,'RECEIVING_HANDOFF_APPLICABLE','Requested receiving coordination requires current acknowledgement; it cannot be waived by a checkbox');
     if(b.handoff_required)await validHandoff(tx,row);
     else if(!b.no_handoff_reason)throw new AppError(400,'NO_HANDOFF_REASON_REQUIRED','Explain why receiving handoff does not apply');
@@ -135,7 +137,7 @@ export async function mutate(req:FastifyRequest,tx:RepositoryFactory,id:string,a
       if((!owner.super_admin&&!acl?.office_ids.includes(row.office_id))||(owner.scope!=='lgu'&&!owner.scope.includes(row.barangay)))throw new AppError(400,'FOLLOWUP_OWNER_OUT_OF_SCOPE','Follow-up owner must be assigned to this command office and barangay');
       if(!owner.super_admin)eventAllowed(acl?.event_ids??null,row.event_id);
     }
-    next.retained_evidence_ids=await attachStage(req,tx,row,b.evidence_ids,ctx.user.id);next.closure={...b,response_revision:row.response_revision,proposed_by_user_id:ctx.user.id,proposed_at:now};next.phase='closure_review';
+    next.retained_evidence_ids=await attachStage(req,tx,row,b.evidence_ids,ctx.user.id);next.closure={...b,...(admissionRevision?{admission_revision:admissionRevision}:{}),response_revision:row.response_revision,proposed_by_user_id:ctx.user.id,proposed_at:now};next.phase='closure_review';
   }else{
     const b=body as z.infer<typeof Review>;source=b.reason;
     if(b.decision==='reopen'){
@@ -154,6 +156,7 @@ export async function mutate(req:FastifyRequest,tx:RepositoryFactory,id:string,a
         if(!row.closure.exception&&(!required.length||required.some(f=>!f.available||f.representation!=='original')))throw new AppError(409,'CLOSURE_ORIGINAL_UNAVAILABLE','Current response originals are unavailable; return for correction or evidenced exception');
         if(row.closure.response_revision!==row.response_revision)throw new AppError(409,'CLOSURE_DEPENDENCY_CHANGED','Closure must match current response revision');
         if(row.closure.handoff_required)await validHandoff(tx,row);
+        if(row.evacuees_transported){if(!b.admission_review_attested||b.expected_admission_revision!==row.closure.admission_revision)throw new AppError(409,'ADMISSION_REVIEW_REQUIRED','Attest and review the exact proposed admission revision');await requireAdmission(req,tx,row,b.expected_admission_revision,true);}
         await release(req,tx,row,'Reviewed closure');next.active_assignment_id=null;next.phase='closed';
       }
     }

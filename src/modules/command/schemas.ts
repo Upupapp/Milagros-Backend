@@ -1,3 +1,4 @@
+import {OwnAdmission} from './admission-schemas.ts';
 import { z } from 'zod';
 
 const text=(max=2000)=>z.string().trim().max(max);
@@ -14,7 +15,7 @@ export const Create=z.object({client_uuid:z.uuid(),barangay_id:z.uuid().optional
 export const StaffCreate=Create.extend({data:ReportFields,barangay_id:z.uuid(),office_id:z.uuid(),reporter:required(200),source:z.enum(['hotline','walk_in','responder','barangay','other'])});
 export const Need=z.object({capability:z.enum(['rescue','medical','transport','fire','assessment','communications','general']),quantity:z.number().int().min(1).max(100000),unit:z.enum(['persons','units'])}).strict();
 export const Triage=z.object({decision:z.enum(['validate','needs_information','duplicate','not_actionable']),severity:Severity,source:required(1000),notes:required(),location_reviewed:z.boolean(),source_checked:z.boolean(),needs_reviewed:z.boolean(),duplicates_checked:z.boolean(),duplicate_of:z.uuid().nullable(),requirements:z.array(Need).max(20)}).strict();
-export const Closure=z.object({outcome:z.enum(['resolved','referred','unable_to_complete']),summary:required(),people:count,evidence_ids:z.array(z.uuid()).max(5),exception:text(),handoff_required:z.boolean(),no_handoff_reason:text(1000),followup_owner_person_id:z.string().nullable(),followup:text(),response_revision:z.number().int(),proposed_by_user_id:z.string(),proposed_at:z.string()});
+export const Closure=z.object({outcome:z.enum(['resolved','referred','unable_to_complete']),summary:required(),people:count,evidence_ids:z.array(z.uuid()).max(5),exception:text(),handoff_required:z.boolean(),no_handoff_reason:text(1000),followup_owner_person_id:z.string().nullable(),followup:text(),admission_revision:z.number().int().positive().optional(),response_revision:z.number().int(),proposed_by_user_id:z.string(),proposed_at:z.string()});
 export const CaseData=z.object({
   incident_id:z.uuid(),ref:z.string(),owner_user_id:z.string().nullable(),office_id:z.uuid(),barangay_id:z.uuid(),barangay:z.string(),event_id:z.uuid().nullable(),
   intake:ReportFields,assessment:ReportFields,reporter:z.string(),intake_source:z.string(),phase:Phase,
@@ -30,7 +31,7 @@ const row={id:z.uuid(),version:z.number().int(),created_at:z.string(),updated_at
 export const Case=CaseData.extend(row);
 export const FileInfo=z.object({id:z.uuid(),mime:z.string(),size:z.number(),sha256:z.string(),available:z.boolean(),original_name:z.string().nullable(),representation:z.enum(['original','legacy_normalized_copy'])});
 export const Bundle=z.object({incident:Case,evidence:z.array(FileInfo),evidence_digest:z.string(),dependencies:z.object({centre_admission:z.literal('unavailable'),relief:z.literal('unavailable'),alerts:z.literal('unavailable')})});
-export const Citizen=z.object({...row,ref:z.string(),phase:Phase,reported:ReportFields,barangay_id:z.uuid(),tracking:z.array(z.object({phase:Phase,message:z.string(),occurred_at:z.string(),recorded_at:z.string()})),receiving_status:z.enum(['not_requested','pending','acknowledged','review_needed','admission_unavailable']),resolution:z.enum(['resolved','referred','unable_to_complete']).nullable(),delivery:z.literal('server_received'),staff_validation:z.enum(['pending','reviewed','closed_reviewed','legacy_unreviewed'])});
+export const Citizen=z.object({admission:OwnAdmission.optional(),...row,ref:z.string(),phase:Phase,reported:ReportFields,barangay_id:z.uuid(),tracking:z.array(z.object({phase:Phase,message:z.string(),occurred_at:z.string(),recorded_at:z.string()})),receiving_status:z.enum(['not_requested','pending','acknowledged','review_needed','admission_unavailable']),resolution:z.enum(['resolved','referred','unable_to_complete']).nullable(),delivery:z.literal('server_received'),staff_validation:z.enum(['pending','reviewed','closed_reviewed','legacy_unreviewed'])});
 export const Key=z.object({client_uuid:z.uuid(),expected_version:z.number().int().min(1)}).strict();
 export const Edit=Key.extend({data:ReportFields,reason:required(1000),event_id:z.uuid().nullable().optional()}).strict();
 export const Verify=Key.extend({triage:Triage}).strict();
@@ -54,6 +55,6 @@ export type HandoffDataType=z.infer<typeof HandoffData>;
 export const Handoff=HandoffData.extend(row);
 export const HandoffRequest=Key.extend({destination_office_id:z.uuid(),receiver_person_id:z.string().min(1),summary:required(),reference:required(200)}).strict();
 export const HandoffAck=Key.extend({handoff_expected_version:z.number().int().min(1),acknowledgement:required(1000)}).strict();
-export const ProposeClosure=Key.extend({closure:Closure.omit({response_revision:true,proposed_by_user_id:true,proposed_at:true}),public_message:text(500).default('')}).strict();
-export const Review=Key.extend({decision:z.enum(['approve','return','reopen']),reason:required(1000),evidence_attested:z.boolean(),evidence_digest:z.string().optional(),public_message:text(500).default('')}).strict();
+export const ProposeClosure=Key.extend({expected_admission_revision:z.number().int().positive().optional(),closure:Closure.omit({admission_revision:true,response_revision:true,proposed_by_user_id:true,proposed_at:true}),public_message:text(500).default('')}).strict();
+export const Review=Key.extend({expected_admission_revision:z.number().int().positive().optional(),admission_review_attested:z.boolean().optional(),decision:z.enum(['approve','return','reopen']),reason:required(1000),evidence_attested:z.boolean(),evidence_digest:z.string().optional(),public_message:text(500).default('')}).strict();
 export const CaseHistory=z.object({...row,incident_id:z.uuid(),actor_user_id:z.string(),acting_person_id:z.string(),occurred_at:z.string(),recorded_at:z.string(),action:z.string(),source:z.string(),snapshot:Case});

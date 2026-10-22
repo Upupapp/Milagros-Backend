@@ -1,3 +1,4 @@
+import type {LinkDataType} from '../modules/command/admission-schemas.ts';
 import type {SourceData as PlanningSourceData} from '../modules/evacuation-planning/schemas.ts';
 import type {TrustData,CaseData,DecisionData,LineageData,ProvenanceData,CommandData,EventData as ReviewEventData} from '../modules/centre-review/schemas.ts';
 import type * as CheckoutSchemas from '../modules/synthetic-checkouts/schemas.ts';
@@ -104,9 +105,12 @@ export interface CommandCaseRow extends Row, CaseDataType {}
 export interface CommandResourceRow extends Row, ResourceDataType {}
 export interface CommandAssignmentRow extends Row, AssignmentDataType {}
 export interface CommandHandoffRow extends Row, HandoffDataType {}
+export interface CommandAdmissionRow extends Row,LinkDataType {}
+interface CommandAdmissionClaim extends Row {source_key:string;member_id:string;incident_id:string;transport_history_id:string}
+interface CommandAdmissionReview extends Row {incident_id:string;link_revision:number;by_label:string;actor_user_id:string;recorded_at:string}
 interface CommandAccessRow extends Row {person_id:string;office_ids:string[];event_ids?:string[]|null}
 interface CommandCommandRow extends Row {actor_user_id:string;client_uuid:string;request_hash:string;result_kind:'case'|'resource';result:CommandCaseRow|CommandResourceRow}
-interface CommandHistoryRow extends Row {incident_id:string;actor_user_id:string;acting_person_id:string;occurred_at:string;recorded_at:string;action:string;source:string;snapshot:CommandCaseRow}
+interface CommandHistoryRow extends Row {event_snapshot?:{id:string;version:number;label:string}|null;incident_id:string;actor_user_id:string;acting_person_id:string;occurred_at:string;recorded_at:string;action:string;source:string;snapshot:CommandCaseRow}
 interface CommandResourceHistoryRow extends Row {resource_id:string;actor_user_id:string;acting_person_id:string;recorded_at:string;action:string;snapshot:CommandResourceRow}
 interface CommandPersonReservationRow extends Row {person_id:string;incident_id:string;assignment_id:string}
 interface CommandResourceAreaRow extends Row {resource_id:string;office_id:string;barangay_id:string}
@@ -1326,6 +1330,9 @@ export const C = {
   alertReceipts:defineCollection<AlertReceiptRow>('alert_receipts',[['provider','event_id']],{indexes:[['delivery_id']]}),
   alertDeliveryHistory:defineCollection<AlertDeliveryHistoryRow>('alert_delivery_history',[],{indexes:[['delivery_id'],['attempt_id']]}),
   alertLegacySources:defineCollection<AlertLegacySourceRow>('alert_legacy_sources',[['advisory_id']]),
+  commandAdmissions:defineCollection<CommandAdmissionRow>('command_admissions',[['incident_id','revision']],{indexes:[['incident_id']]}),
+  commandAdmissionClaims:defineCollection<CommandAdmissionClaim>('command_admission_claims',[['source_key','member_id']],{indexes:[['incident_id']]}),
+  commandAdmissionReviews:defineCollection<CommandAdmissionReview>('command_admission_reviews',[],{indexes:[['incident_id']]}),
   commandCases:defineCollection<CommandCaseRow>('command_cases',[['incident_id']],{indexes:[['owner_user_id'],['office_id'],['barangay_id'],['barangay'],['phase'],['event_id']]}),
   commandResources:defineCollection<CommandResourceRow>('command_resources',[],{indexes:[['office_id'],['kind']]}),
   commandAssignments:defineCollection<CommandAssignmentRow>('command_assignments',[],{indexes:[['incident_id'],['office_id'],['state']]}),
