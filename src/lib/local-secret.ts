@@ -8,6 +8,12 @@ import type { Config } from '../config/env.ts';
  * (gitignored, so tokens and signed URLs survive a dev restart); else a per-process random key.
  */
 export function localSecret(config: Config, envValue: string | undefined, fileName: string): string {
+  if(config.RECOVERY_EXISTING_STORE){
+    if(envValue || config.DATA_ADAPTER!=='file')throw new Error('Recovery secret override forbidden');
+    const saved=readFileSync(join(resolve(config.DATA_DIR),fileName),'utf8').trim();
+    if(saved.length<32)throw new Error('Recovery key invalid');
+    return saved;
+  }
   if (envValue) return envValue;
   if (config.DATA_ADAPTER !== 'file') return randomBytes(32).toString('base64url');
   const dir = resolve(config.DATA_DIR);

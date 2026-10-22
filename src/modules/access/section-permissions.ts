@@ -9,15 +9,26 @@ export function registerSectionPermissions(): void {
   const readinessTab=tabByKey('sakuna')!;
   if(!readinessTab.subs.some(s=>s.slug==='centre-readiness'))readinessTab.subs.push({label:'Centre readiness',slug:'centre-readiness'});
   for(const a of ['View readiness private','Prepare centre readiness','Submit centre readiness','Approve centre readiness','View readiness history'])if(!readinessTab.actions.includes(a))readinessTab.actions.push(a);
+  const arrivalTab=tabByKey('sakuna')!;
+  if(!arrivalTab.subs.some(s=>s.slug==='synthetic-checkout'))arrivalTab.subs.push({label:'Synthetic checkout',slug:'synthetic-checkout'});
+  for(const a of ['View checkout private','Prepare checkout','Observe checkout','Execute checkout','Recover checkout outcomes','Close checkout commands'])if(!arrivalTab.actions.includes(a))arrivalTab.actions.push(a);
+  if(!arrivalTab.subs.some(s=>s.slug==='synthetic-arrival'))arrivalTab.subs.push({label:'Synthetic arrival',slug:'synthetic-arrival'});
+  for(const a of ['View arrival private','Prepare arrival','Confirm arrival','Execute arrival','Recover arrival outcomes','Close arrival commands'])if(!arrivalTab.actions.includes(a))arrivalTab.actions.push(a);
   const residents = tabByKey('residents')!;
   if (!residents.subs.some((s) => s.slug === 'household-vulnerability')) {
     residents.subs.push({ label: 'Household vulnerability', slug: 'household-vulnerability' });
   }
   const sakuna = tabByKey('sakuna')!;
+ if(!sakuna.subs.some(s=>s.slug==='evacuation-planning'))sakuna.subs.push({label:'Evacuation planning',slug:'evacuation-planning'});
+ for(const a of ['View planning private','Compare evacuation plans'])if(!sakuna.actions.includes(a))sakuna.actions.push(a);
+ if(!sakuna.subs.some(s=>s.slug==='centre-administrative-review'))sakuna.subs.push({label:'Centre administrative review',slug:'centre-administrative-review'});
+ for(const a of ['View review private','View review history','Edit review provenance','Prepare administrative review','Submit administrative review','Decide administrative review','Revoke administrative review'])if(!sakuna.actions.includes(a))sakuna.actions.push(a);
   if(!sakuna.subs.some(s=>s.slug==='centre-configuration'))sakuna.subs.push({label:'Centre configuration',slug:'centre-configuration'});
   for(const action of ['Edit configuration inventory','Record configuration evidence','View private configuration evidence','Edit configuration policy','Submit configuration proposal','View configuration history'])if(!sakuna.actions.includes(action))sakuna.actions.push(action);
   if(!sakuna.subs.some(s=>s.slug==='centre-profiles'))sakuna.subs.push({label:'Centre profiles',slug:'centre-profiles'});
-  for(const action of ['Edit centre profiles','Share centre profiles','View centre private','View centre history'])if(!sakuna.actions.includes(action))sakuna.actions.push(action);
+  for(const action of ['Edit centre profiles','Share centre profiles','View centre private','View centre history','Import centre profiles'])if(!sakuna.actions.includes(action))sakuna.actions.push(action);
+  if(!sakuna.subs.some(s=>s.slug==='coordination-directory'))sakuna.subs.push({label:'Coordination directory',slug:'coordination-directory'});
+  for(const action of ['Edit coordination contacts','Verify coordination contacts','Publish coordination contacts','Revoke coordination contacts','Report contact availability','View coordination private','View coordination audit'])if(!sakuna.actions.includes(action))sakuna.actions.push(action);
   if(!sakuna.subs.some(s=>s.slug==='relief-and-logistics'))sakuna.subs.push({label:'Relief & logistics',slug:'relief-and-logistics'});
   for(const action of ['Manage relief catalogue','Declare opening stock','Receive stock','Adjust stock','Request relief','Approve relief','Release relief','Distribute relief','Receive relief','View relief notes'])if(!sakuna.actions.includes(action))sakuna.actions.push(action);
   if (!sakuna.subs.some(s => s.slug === 'evacuee-monitoring')) sakuna.subs.push({ label: 'Evacuee monitoring', slug: 'evacuee-monitoring' });

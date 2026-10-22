@@ -1,3 +1,9 @@
+import { centreImportRoutes } from './modules/centres/import-routes.ts';
+import { coordinationRoutes } from './modules/coordination/routes.ts';
+import {centreReviewRoutes} from './modules/centre-review/routes.ts';
+import {syntheticArrivalRoutes} from './modules/synthetic-arrivals/routes.ts';
+import {syntheticCheckoutRoutes} from './modules/synthetic-checkouts/routes.ts';
+import {planningRoutes} from './modules/evacuation-planning/routes.ts';
 import { randomUUID } from 'node:crypto';
 import cors from '@fastify/cors';
 import multipart from '@fastify/multipart';
@@ -120,6 +126,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
   // After a response the change has committed: nudge the outbox (only when the dev server started the background loop).
   app.addHook('onResponse', async () => deps.background.nudge());
   // Reference data is idempotent and needed everywhere (barangays, statuses, offices, settings).
+  if(!config.RECOVERY_EXISTING_STORE){
   await seedReference(deps.store);
   await seedCatalog(deps.store);
   await seedSakuna(deps.store);
@@ -128,7 +135,8 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
   await seedDirectory(deps.store);
   await seedTemplates(deps.store);
   await seedFaq(deps.store);
-  const devEnabled = config.AUTH_PROVIDER === 'mock' && config.NODE_ENV !== 'production';
+  }
+  const devEnabled = !config.RECOVERY_EXISTING_STORE && config.AUTH_PROVIDER === 'mock' && config.NODE_ENV !== 'production';
   if (devEnabled && (config.SEED_DEMO_ON_BOOT ?? config.NODE_ENV === 'development')) {
     await seedDemoUsers(deps.store, deps.auth);
     await seedDemoHouseholds(deps.store);
@@ -175,6 +183,12 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
       await api.register(commandRoutes);
       await api.register(alertRoutes);
       await api.register(evacuationRoutes);
+      await api.register(planningRoutes);
+      await api.register(syntheticCheckoutRoutes);
+      await api.register(syntheticArrivalRoutes);
+      await api.register(centreReviewRoutes);
+      await api.register(coordinationRoutes);
+      await api.register(centreImportRoutes);
       await api.register(centreProfileRoutes);
       await api.register(centreConfigurationRoutes);
       await api.register(centreOriginalRoutes);

@@ -1,5 +1,7 @@
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import {createHash} from 'node:crypto';
+import {AppError} from '../../../lib/errors.ts';
 import type { Clock } from '../../../ports/clock.ts';
 import type { IdGen } from '../../../ports/idgen.ts';
 import type { Row,RepositoryFactory } from '../../../ports/repository.ts';
@@ -29,18 +31,23 @@ export class FileStore extends MemoryEngine {
   protected override readonly persistsRows = true;
   private locked = false;
   private commitFailed=false;
+  private unsafe=false;
+  private strict=false;
 
   private constructor(dir: string, clock: Clock, ids: IdGen) {
     super(clock, ids);
     this.dir = resolve(dir);
   }
 
-  static open(dir: string, clock: Clock, ids: IdGen): FileStore {
+  static open(dir: string, clock: Clock, ids: IdGen,strict=false): FileStore {
     const store = new FileStore(dir, clock, ids);
+    store.strict=strict;
     mkdirSync(store.dir, { recursive: true });
     store.acquireLock();
     try {
-      store.recoverCommit();
+      if(!strict&&(existsSync(join(store.dir,'.arrival-integrity'))||existsSync(join(store.dir,'.arrival-persist-incomplete'))))throw new AppError(503,'ARRIVAL_STORE_UNSAFE','Guarded synthetic cohort cannot reopen with persistence protection disabled');
+      store.verifyIntegrity();
+      if(!strict)store.recoverCommit();
       store.loadAll();
     } catch (err) {
       store.releaseLock();
@@ -61,6 +68,23 @@ export class FileStore extends MemoryEngine {
   }
 
   protected override async persist(changed: Map<string, Row[]>): Promise<void> {
+    this.verifyIntegrity();
+    if(this.strict){const fd=openSync(join(this.dir,'.arrival-persist-incomplete'),'wx');try{writeSync(fd,'Incomplete multi-collection synthetic commit; refuse recovery inference\n');fsyncSync(fd);}finally{closeSync(fd);}}
+    try{await this.persistCollections(changed);
+      if(this.strict){const expected:Record<string,string>={};for(const n of readdirSync(this.dir).filter(n=>n.endsWith('.json')).sort())expected[n]=createHash('sha256').update(readFileSync(join(this.dir,n))).digest('hex');const tmp=join(this.dir,'.arrival-integrity.tmp'),fd=openSync(tmp,'w');try{writeSync(fd,JSON.stringify(expected));fsyncSync(fd);}finally{closeSync(fd);}renameSync(tmp,join(this.dir,'.arrival-integrity'));rmSync(join(this.dir,'.arrival-persist-incomplete'));}
+    }catch(e){if(this.strict)this.unsafe=true;throw e;}
+  }
+
+  private verifyIntegrity(){
+    if(!this.strict)return;
+    if(this.unsafe||existsSync(join(this.dir,'.arrival-persist-incomplete'))||existsSync(join(this.dir,COMMIT)))throw new AppError(503,'ARRIVAL_STORE_UNSAFE','Synthetic store interrupted or uncertain; all operations unavailable; no reset or inferred command absence');
+    const seal=join(this.dir,'.arrival-integrity'),files=readdirSync(this.dir).filter(n=>n.endsWith('.json')).sort();
+    if(!existsSync(seal)){if(files.length)throw new AppError(503,'ARRIVAL_STORE_UNSAFE','Existing unsealed store cannot be promoted to synthetic execution');return;}
+    try{const expected=JSON.parse(readFileSync(seal,'utf8')) as Record<string,string>;if(JSON.stringify(Object.keys(expected).sort())!==JSON.stringify(files))throw new Error('Collection set changed');for(const n of files)if(createHash('sha256').update(readFileSync(join(this.dir,n))).digest('hex')!==expected[n])throw new Error('Collection checksum changed');}
+    catch{this.unsafe=true;throw new AppError(503,'ARRIVAL_STORE_UNSAFE','Synthetic store integrity unavailable; no command absence or execution inference');}
+  }
+
+  private async persistCollections(changed: Map<string, Row[]>): Promise<void> {
     const staged: [string, string][] = [];
     try {
       for (const [collection, rows] of changed) {
@@ -113,7 +137,7 @@ export class FileStore extends MemoryEngine {
   }
 
   override async run<R>(fn:(tx:RepositoryFactory)=>Promise<R>):Promise<R>{
-    return super.run(async tx=>{if(this.commitFailed)throw new Error('Durable commit interrupted; close and restart before further access');return fn(tx);});
+    this.verifyIntegrity();return super.run(async tx=>{this.verifyIntegrity();if(this.commitFailed)throw new Error('Durable commit interrupted; close and restart before further access');return fn(tx);});
   }
 
   private acquireLock(): void {
@@ -145,10 +169,12 @@ export class FileStore extends MemoryEngine {
   }
 
   override async ready(): Promise<boolean> {
+    try{this.verifyIntegrity();}catch(e){if(e instanceof AppError&&e.code==='ARRIVAL_STORE_UNSAFE')return false;throw e;}
     return !this.commitFailed && (await super.ready()) && this.locked && existsSync(this.dir);
   }
 
   override async close(): Promise<void> {
+    if(!this.locked)return;
     await super.run(async () => undefined); // wait even when an interrupted commit fenced requests
     await super.close();
     this.releaseLock();

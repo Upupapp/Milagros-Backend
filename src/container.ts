@@ -1,3 +1,4 @@
+import { validateRecoveryConfig } from './recovery/existing-store.ts';
 import { createAuthProvider } from './adapters/auth/index.ts';
 import { withVulnerabilityInvalidation } from './wiring/vulnerability-store.ts';
 import { createDataStore } from './adapters/data/index.ts';
@@ -29,7 +30,7 @@ import type { MediaInspector } from './ports/media.ts';
 import type {AlertTransport} from './ports/alerts.ts';
 import {UnavailableAlertTransport} from './adapters/alerts/unavailable.ts';
 import { type EvacuationAuthority } from './ports/evacuation-authority.ts';
-import { NormalRecordedScope } from './modules/normal-arrival/authority.ts';
+import {NormalRecordedScope} from './modules/normal-arrival/authority.ts';
 import {UnavailableReliefAuthority,type ReliefAuthority} from './ports/relief.ts';
 
 /** Everything routes depend on, as ports. Real adapters (Postgres, Firebase, …) are swapped in here later. */
@@ -69,7 +70,16 @@ interface DepHooks {
 }
 
 export function createDeps(config: Config, overrides: DepOverrides = {}, hooks: DepHooks = {}): { deps: Deps; owned: { store: boolean } } {
+  if(config.RECOVERY_EXISTING_STORE){
+    if(Object.keys(overrides).length)throw new Error('Recovery dependency overrides forbidden');
+    validateRecoveryConfig(config);
+  }
+  if(config.EVAC_PLANNING_SYNTHETIC && (config.NODE_ENV==='production'||config.AUTH_PROVIDER!=='mock'))throw new Error('Synthetic planning requires non-production mock authentication');
+  if(config.CENTRE_REVIEW_SYNTHETIC && (config.NODE_ENV==='production'||config.AUTH_PROVIDER!=='mock'))throw new Error('Synthetic review requires non-production mock authentication');
   if (overrides.evacuationAuthority && config.NODE_ENV !== 'test') throw new Error('Synthetic evacuation authority is test-only; no operational S05 adapter is approved');
+  if(config.SYNTHETIC_CHECKOUT&&!config.SYNTHETIC_ARRIVAL)throw new Error('Synthetic checkout requires isolated synthetic arrival baseline');
+  if(config.SYNTHETIC_ARRIVAL&&(config.NODE_ENV==='production'||config.AUTH_PROVIDER!=='mock'||overrides.evacuationAuthority))throw new Error('Synthetic arrival requires nonproduction mock auth and unavailable general authority');
+  if(config.SYNTHETIC_ARRIVAL&&config.NODE_ENV!=='test'&&(config.DATA_ADAPTER!=='file'||overrides.store||overrides.clock))throw new Error('Synthetic arrival requires owned integrity-guarded file persistence and normal server clock outside tests');
   if(overrides.reliefAuthority&&config.NODE_ENV!=='test')throw new Error('Synthetic relief policy is test-only; no operational LGU policy adapter is approved');
   // Real time plus an offset, so POST /dev/clock can time-travel (tests pass a ManualClock).
   const clock = overrides.clock ?? new OffsetClock();
@@ -82,7 +92,7 @@ export function createDeps(config: Config, overrides: DepOverrides = {}, hooks: 
   const events = new EventBus(store, jobs);
   const channel = overrides.channel ?? new MockChannel();
   const notifier = new Notifier(store, jobs, channel, clock);
-  const background = new Background(events, jobs, clock, hooks.log);
+  const background = new Background(events, jobs, clock, hooks.log, config.RECOVERY_EXISTING_STORE);
   const payments = overrides.payments ?? new MockPaymentProvider(localSecret(config, config.PAYMENTS_WEBHOOK_SECRET, '.payments-secret'), '/api/v1');
   return {
     deps: {reliefAuthority:overrides.reliefAuthority??new UnavailableReliefAuthority(), evacuationAuthority: overrides.evacuationAuthority ?? new NormalRecordedScope(),alertTransport:overrides.alertTransport??new UnavailableAlertTransport(),media:overrides.media??new LocalFfmpegInspector(),clock, ids, store, refs: new ReferenceSequences(store, clock, referenceFormats(config)), auth, storage, secrets, jobs, events, channel, notifier, background, outputs: overrides.outputs ?? pdfLibRenderer, payments, idSigner: overrides.idSigner ?? createIdSigner(config), cipher: new AesGcmCipher(localSecret(config, config.WALLET_ENC_KEY, '.wallet-key')) },

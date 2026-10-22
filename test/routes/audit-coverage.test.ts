@@ -1,3 +1,14 @@
+
+import {checkoutFixture} from '../checkout-fixtures.ts';
+import {planningFixture} from '../planning-fixtures.ts';
+import {reviewFixture} from '../review-fixtures.ts';
+import {arrivalFixture} from '../arrival-fixtures.ts';
+import {UnavailableEvacuationAuthority} from '../../src/ports/evacuation-authority.ts';
+import {coordinationFixture} from '../coordination-fixtures.ts';
+import {originalFixture} from '../original-fixtures.ts';
+async function originalAuditFixture(app:FastifyInstance){const f=await originalFixture(app);for(const state of ['reserved','receiving'] as const){const pending=await app.deps.store.repo(C.centreOriginalIntents).find({where:{state},limit:100});for(const intent of pending){const r=await f.call('POST',`/staff/centre-configurations/${intent.configuration_id}/evidence/${intent.evidence_id}/originals/intents/${intent.client_uuid}/cancel`,f.sa,{});assert.equal(r.statusCode,200,r.body);}}return f;}
+import {importFixture,csv} from '../centre-import-fixtures.ts';
+async function reviewAudit(app:FastifyInstance){app.config.CENTRE_REVIEW_SYNTHETIC=true;await originalAuditFixture(app);return reviewFixture(app);}
 // Every staff write route leaves exactly one audit row. Each staff write in /openapi.json must have a case here;
 // the onSend invariant (500 AUDIT_INVARIANT outside production) also guards every other test.
 import assert from 'node:assert/strict';
@@ -33,7 +44,7 @@ async function evacSubject(app: FastifyInstance) {
 async function evacAudit(app: FastifyInstance) { const { subject } = await evacSubject(app); app.deps.evacuationAuthority = new SyntheticEvacuationAuthority(app.deps.clock); return evacuationFixture(app,subject.email); }
 
 type Ctx = { app: FastifyInstance; sa: Record<string, string> };
-type Case = (c: Ctx) => Promise<{ method: string; url: string; payload?: unknown; headers?: Record<string, string>; expectedStatus?: number }>;
+type Case = (c: Ctx) => Promise<{ method: string; url: string; payload?: unknown; headers?: Record<string, string>; expectedStatus?: number; expectedNoAudit?:boolean }>;
 let reliefSubjectNumber=0;
 async function reliefAudit(app:FastifyInstance){const n=++reliefSubjectNumber;const who=await verifiedCitizen(app,{first:`Relief${n}`,last:'Audit',mobile:`0917555${String(n).padStart(4,'0')}`,barangay:'Matanglad'});return reliefFixture(app,who.email);}
 async function intakeAudit(app:FastifyInstance,sa:Record<string,string>){
@@ -152,7 +163,28 @@ const CASES: Record<string, Case> = {
   ...physicalAuditCases,
   ...coverageAuditCases,
   ...normalSourceAuditCases,
-  'PUT /staff/relief-programs/{program_key}/rules/draft':async({app})=>{const f=await rulesAudit(app);return {method:'PUT',url:f.path+'/draft',headers:f.reviewer,payload:f.saveBody(await f.context())};},
+  'POST /staff/evacuation-planning/compare':async({app})=>{app.config.EVAC_PLANNING_SYNTHETIC=true;const f=await planningFixture(app);return{method:'POST',url:f.root+'/compare',headers:f.A.headers,payload:{source_id:f.source.id,family_id:f.identity.family_id,intent:'arrival',mappings:[f.mapping()]},expectedNoAudit:true};},
+'POST /staff/centre-configurations/{id}/administrative-review/provenance':async({app})=>{const f=await reviewAudit(app);return{method:'POST',url:f.root+'/provenance',headers:f.E.headers,payload:{client_uuid:randomUUID(),expected_version:0,source:'SYNTHETIC audit',source_revision:'SYNTHETIC1',notes:'SYNTHETIC audit provenance'}};},
+'POST /staff/centre-configurations/{id}/administrative-review/cases':async({app})=>{const f=await reviewAudit(app);return{method:'POST',url:f.root+'/cases',headers:f.A.headers,payload:{client_uuid:randomUUID(),manifest:await f.manifest(),predecessor_id:null,expected_lineage_version:0,reason:'SYNTHETIC audit preparation'}};},
+'POST /staff/centre-configurations/{id}/administrative-review/cases/{case_id}/recapture':async({app})=>{const f=await reviewAudit(app),c=await f.prepare();return{method:'POST',url:f.root+'/cases/'+c.id+'/recapture',headers:f.A.headers,payload:{client_uuid:randomUUID(),expected_version:1,manifest:await f.manifest()}};},
+'POST /staff/centre-configurations/{id}/administrative-review/cases/{case_id}/submit':async({app})=>{const f=await reviewAudit(app),c=await f.prepare();return{method:'POST',url:f.root+'/cases/'+c.id+'/submit',headers:f.A.headers,payload:{client_uuid:randomUUID(),expected_version:1}};},
+'POST /staff/centre-configurations/{id}/administrative-review/cases/{case_id}/decide':async({app})=>{const f=await reviewAudit(app),c=await f.prepare();await f.submit(c.id);return{method:'POST',url:f.root+'/cases/'+c.id+'/decide',headers:f.B.headers,payload:{client_uuid:randomUUID(),expected_version:2,outcome:'administratively_approved',reason:'SYNTHETIC audit decision'}};},
+'POST /staff/centre-configurations/{id}/administrative-review/cases/{case_id}/revoke':async({app})=>{const f=await reviewAudit(app),c=await f.prepare();await f.submit(c.id);await f.decide(c.id);const view=(await f.call('GET','/cases/'+c.id)).json();return{method:'POST',url:f.root+'/cases/'+c.id+'/revoke',headers:f.D.headers,payload:{client_uuid:randomUUID(),expected_version:3,decision_id:view.decision.id,reason:'SYNTHETIC audit revoke'}};},
+'POST /staff/centre-configurations/{id}/administrative-review/commands/{uuid}/fence':async({app})=>{const f=await reviewAudit(app);return{method:'POST',url:f.root+'/commands/'+randomUUID()+'/fence',headers:f.A.headers,payload:{kind:'prepare'}};},
+'POST /staff/centre-import-preview':async({app})=>{const f=await importFixture(app);return{method:'POST',url:'/staff/centre-import-preview',payload:{job_id:randomUUID(),csv:csv([f.fields])},expectedNoAudit:true};},
+'POST /staff/centre-imports/{id}/rows/{key}':async({app})=>{const f=await importFixture(app),p=await f.preview();return{method:'POST',url:'/staff/centre-imports/'+p.job_id+'/rows/1',payload:{client_uuid:randomUUID(),row_token:p.rows[0].row_token,decision:'Create',confirmed_update:false}};},
+'POST /staff/coordination-contacts':async({app})=>{const f=await coordinationFixture(app);return{method:'POST',url:'/staff/coordination-contacts',payload:{client_uuid:randomUUID(),data:{...f.data,phone:f.data.phone+'1'}}};},
+'POST /staff/coordination-contacts/{id}/adopt':async({app,sa})=>{const f=await coordinationFixture(app);const old=await caller(app)('POST','/staff/hotlines',sa,{name:'Synthetic audit legacy',office:'Synthetic',number:f.data.phone+'2',source:'Synthetic only',shown:false});assert.equal(old.statusCode,201,old.body);return{method:'POST',url:'/staff/coordination-contacts/'+old.json().id+'/adopt',payload:{client_uuid:randomUUID(),expected_version:old.json().version,data:{...f.data,phone:f.data.phone+'2'}}};},
+'PATCH /staff/coordination-contacts/{id}':async({app})=>{const f=await coordinationFixture(app);return{method:'PATCH',url:f.path,payload:{client_uuid:randomUUID(),expected_version:1,data:{...f.data,name:'Synthetic audit edit'}}};},
+'POST /staff/coordination-contacts/{id}/verify':async({app})=>{const f=await coordinationFixture(app);return{method:'POST',url:f.path+'/verify',payload:await f.verifyBody()};},
+'POST /staff/coordination-contacts/{id}/publish':async({app})=>{const f=await coordinationFixture(app);await f.verify();return{method:'POST',url:f.path+'/publish',payload:{client_uuid:randomUUID(),expected_version:(await f.raw()).version}};},
+'POST /staff/coordination-contacts/{id}/withdraw':async({app})=>{const f=await coordinationFixture(app);await f.publish();return{method:'POST',url:f.path+'/withdraw',payload:{client_uuid:randomUUID(),expected_version:(await f.raw()).version,reason:'Synthetic withdrawal'}};},
+'POST /staff/coordination-contacts/{id}/revoke':async({app})=>{const f=await coordinationFixture(app);await f.verify();return{method:'POST',url:f.path+'/revoke',payload:{client_uuid:randomUUID(),expected_version:(await f.raw()).version,reason:'Synthetic revocation'}};},
+'POST /staff/coordination-contacts/{id}/availability':async({app})=>{const f=await coordinationFixture(app);return{method:'POST',url:f.path+'/availability',payload:{client_uuid:randomUUID(),expected_version:1,availability:{value:'reported_unavailable',source_evidence:'Synthetic shift report',checked_at:f.at,expires_at:f.until}}};},
+'PUT /staff/coordination-access/{id}':async({app})=>{const f=await coordinationFixture(app);const old=await app.deps.store.repo(C.directoryAccess).findOne({person_id:'viewer'});return{method:'PUT',url:'/staff/coordination-access/viewer',payload:{expected_version:old?.version??0,lgu:false,office_ids:[f.office.id],barangay_ids:[f.bars[0]!.id],centre_ids:[],event_ids:[]}};},
+'POST /staff/synthetic-checkouts/commands':async({app})=>{app.config.SYNTHETIC_ARRIVAL=true;app.config.SYNTHETIC_CHECKOUT=true;app.deps.evacuationAuthority=new UnavailableEvacuationAuthority();const {subject}=await evacSubject(app),f=await checkoutFixture(app,subject.email,'password-1');return {method:'POST',url:f.root+'/commands',headers:f.actor.headers,payload:f.body('checkout_draft_create',{fields:await f.fields()})};},
+'POST /staff/synthetic-arrivals/commands':async({app})=>{app.config.SYNTHETIC_ARRIVAL=true;app.deps.evacuationAuthority=new UnavailableEvacuationAuthority();const {subject}=await evacSubject(app),f=await arrivalFixture(app,subject.email,'password-1');return {method:'POST',url:f.root+'/commands',headers:f.actor.headers,payload:{cohort_id:f.cohortId,client_uuid:randomUUID(),aggregate_id:f.aggregateId,kind:'draft_create',fields:await f.fields()}};},
+'PUT /staff/relief-programs/{program_key}/rules/draft':async({app})=>{const f=await rulesAudit(app);return {method:'PUT',url:f.path+'/draft',headers:f.reviewer,payload:f.saveBody(await f.context())};},
   'POST /staff/relief-programs/{program_key}/rules/publish':async({app})=>{const f=await rulesAudit(app);await f.save();return {method:'POST',url:f.path+'/publish',headers:f.reviewer,payload:f.publishBody(await f.context())};},
   'POST /staff/relief-programs/{program_key}/rules/revoke':async({app})=>{const f=await rulesAudit(app);await f.save();const p=await f.publish();return {method:'POST',url:f.path+'/revoke',headers:f.reviewer,payload:{...ruleKey(),expected_record_version:p.current.head.version,expected_active_revision:p.current.head.active.revision,reason:'Generated audit revoke'}};},
   'POST /staff/relief-operations/{intake_id}/mapping':async({app})=>{const f=await rulesAudit(app);await f.save();await f.publish();const id=await f.intake();return {method:'POST',url:'/staff/relief-operations/'+id+'/mapping',headers:f.reviewer,payload:f.mapBody(await f.operation(id))};},
@@ -446,6 +478,27 @@ const CASES: Record<string, Case> = {
   'POST /staff/privacy-requests/{id}/complete': async (c) => ({ method: 'POST', url: `/staff/privacy-requests/${await privacy(c, 'Under Verification')}/complete`, payload: { note: 'Audit completion note' } }),
   'POST /staff/privacy-requests/{id}/decline': async (c) => ({ method: 'POST', url: `/staff/privacy-requests/${await privacy(c, 'Under Verification')}/decline`, payload: { note: 'Audit decline reason' } }),
   'POST /staff/exports': async () => ({ method: 'POST', url: '/staff/exports', payload: { dataset: 'incidents' } }),
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 };
 export { CASES as AUDIT_CASES };
 
@@ -475,7 +528,7 @@ describe('audit coverage', () => {
       const res = await app.inject({ method: req.method as 'POST', url: `/api/v1${req.url}`, headers: { ...sa, ...req.headers, 'x-request-id': rid }, ...(req.payload ? { payload: req.payload as object } : {}) });
       if(req.expectedStatus){assert.equal(res.statusCode,req.expectedStatus,res.body);assert.equal(res.json().error.code,'RELIEF_POLICY_UNAVAILABLE');}
       else assert.ok(res.statusCode < 300, `${key} → ${res.statusCode} ${res.body}`);
-      assert.equal((await app.deps.store.repo(C.auditLog).all({ request_id: rid })).length, req.expectedStatus?0:1);
+      assert.equal((await app.deps.store.repo(C.auditLog).all({ request_id: rid })).length, req.expectedStatus||req.expectedNoAudit?0:1);
       if(key in physicalAuditCases){
         const replayId=rid+'-replay',replay=await app.inject({method:'POST',url:'/api/v1'+req.url,headers:{...sa,...req.headers,'x-request-id':replayId},payload:req.payload as object});
         assert.equal(replay.statusCode,200,replay.body);assert.deepEqual(replay.json().original,res.json().original);
@@ -547,7 +600,7 @@ describe('no-change staff edits (v1.1.2)', () => {
       const first = await send(req.method, req.url, req.payload ?? {},req.headers);
       assert.ok(first.res.statusCode < 300, `${key} first → ${first.res.statusCode} ${first.res.body}`);
       assert.equal(first.audits, 1);
-      const replayPayload = req.url.startsWith('/staff/families/') ? { ...(req.payload as object), expected_version: first.res.json().state.version } : req.url.startsWith('/staff/barangays/') ? { ...(req.payload as object), expected_version: first.res.json().assessment.version } : req.url.startsWith('/staff/damage-office-access/')||req.url.startsWith('/staff/report-office-access/')||req.url.startsWith('/staff/command-office-access/')||req.url.startsWith('/staff/alert-office-access/')||req.url.startsWith('/staff/evacuation-office-access/')||req.url.startsWith('/staff/relief-access/') ? {...(req.payload as object),expected_version:first.res.json().version} : req.payload ?? {};
+      const replayPayload = req.url.startsWith('/staff/families/') ? { ...(req.payload as object), expected_version: first.res.json().state.version } : req.url.startsWith('/staff/barangays/') ? { ...(req.payload as object), expected_version: first.res.json().assessment.version } : req.url.startsWith('/staff/damage-office-access/')||req.url.startsWith('/staff/report-office-access/')||req.url.startsWith('/staff/command-office-access/')||req.url.startsWith('/staff/alert-office-access/')||req.url.startsWith('/staff/evacuation-office-access/')||req.url.startsWith('/staff/relief-access/')||req.url.startsWith('/staff/coordination-access/') ? {...(req.payload as object),expected_version:first.res.json().version} : req.payload ?? {};
       const replay = await send(req.method, req.url, replayPayload,req.headers);
       assert.equal(replay.res.statusCode, 200, `${key} replay → ${replay.res.statusCode} ${replay.res.body}`);
       assert.equal(replay.audits, 0, `${key}: a no-change edit leaves no audit row`);

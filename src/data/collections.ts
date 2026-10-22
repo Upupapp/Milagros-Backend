@@ -1,3 +1,22 @@
+import type {SourceData as PlanningSourceData} from '../modules/evacuation-planning/schemas.ts';
+import type {TrustData,CaseData,DecisionData,LineageData,ProvenanceData,CommandData,EventData as ReviewEventData} from '../modules/centre-review/schemas.ts';
+import type * as CheckoutSchemas from '../modules/synthetic-checkouts/schemas.ts';
+import type {SourceData as ArrivalSourceData,CounterData as ArrivalCounterData,DraftData as ArrivalDraftData,CommandData as ArrivalCommandData,CohortData as ArrivalCohortData,EventData as ArrivalEventData} from '../modules/synthetic-arrivals/schemas.ts';
+import type {ImportTicket,ImportResult} from '../modules/centres/import-schemas.ts';
+interface CentreImportJobRow extends Row {actor_user_id:string;acting_person_id:string;source_digest:string;result_expires_at:string}
+interface CentreImportRow extends Row {job_id:string;row_key:string;actor_user_id:string;client_uuid:string;digest:string;ticket:ImportTicket;result:ImportResult}
+import type {ContactState,ReceiptType as DirectoryReceipt,AccessType as DirectoryAccess} from '../modules/coordination/schemas.ts';
+interface DirectoryCommandRow extends Row {actor_user_id:string;client_uuid:string;digest:string;contact_id:string;result:DirectoryReceipt}
+interface DirectoryHistoryRow extends Row {contact_id:string;action:string;actor_user_id:string;recorded_at:string;reason:string|null;snapshot:HotlineRow}
+interface DirectoryAccessRow extends Row,DirectoryAccess {person_id:string}
+interface ReviewTrustRow extends Row,z.infer<typeof TrustData> {}
+interface ReviewCaseRow extends Row,z.infer<typeof CaseData> {}
+interface ReviewDecisionRow extends Row,z.infer<typeof DecisionData> {}
+interface ReviewLineageRow extends Row,z.infer<typeof LineageData> {}
+interface ReviewProvenanceRow extends Row,z.infer<typeof ProvenanceData> {}
+interface ReviewCommandRow extends Row,z.infer<typeof CommandData> {}
+interface ReviewEventRow extends Row,z.infer<typeof ReviewEventData> {}
+interface PlanningSourceRow extends Row,z.infer<typeof PlanningSourceData> {}
 import type {StateType as PhysicalState,OriginalType as PhysicalOriginal,KindType as PhysicalKind} from '../modules/relief-physical/schemas.ts';
 import { defineCollection, type Row } from '../ports/repository.ts';
 import type {z} from 'zod';
@@ -26,7 +45,7 @@ interface NormalCheckoutDraft extends Row {draft_id:string;aggregate_id:string;a
 interface NormalTransferCommand extends Row {actor_user_id:string;acting_person_id:string;client_uuid:string;aggregate_id:string;kind:TransferOriginal['kind'];digest:string;original:TransferOriginal}
 interface NormalTransferDraft extends Row {draft_id:string;aggregate_id:string;actor_user_id:string;acting_person_id:string;draft_version:number;selection:TransferSelection;selection_hash:string}
 /** Read-only collision/exclusion markers for prior imported protocols; no synthetic routes enabled. */
-interface PriorCentreCommandMarker extends Row {actor_user_id:string;client_uuid:string}
+
 import type {HeadData,OperationData} from '../modules/relief-rules/schemas.ts';
 import type * as CoverageSchemas from '../modules/relief-coverage/schemas.ts';
 interface CoverageScopeRow extends Row {scope_key:string;scope:z.infer<typeof CoverageSchemas.Scope>;membership_keys:string[];generation_sequence:number}
@@ -768,6 +787,8 @@ export interface IncidentRow extends Row {
   history: { status: IncidentStatus; by: string; at: string; remarks: string | null }[];
 }
 export interface HotlineRow extends Row {
+  managed_directory?:boolean;
+  coordination?:ContactState;
   name: string;
   office: string;
   /** Null until the LGU publishes the number (then `shown` may be turned on). */
@@ -812,7 +833,7 @@ export interface AdvisoryRow extends Row {
 
 const SakunaCollections = {
   incidents: defineCollection<IncidentRow>('incidents', [['ref'], ['user_id', 'client_uuid']], { indexes: [['status'], ['user_id'], ['barangay'], ['command_managed']] }),
-  hotlines: defineCollection<HotlineRow>('hotlines'),
+  hotlines: defineCollection<HotlineRow>('hotlines',[],{indexes:[['managed_directory'],['shown'],['managed_directory','number']]}),
   evacuationCentres: defineCollection<EvacuationCentreRow>('evacuation_centres', [['name']],{indexes:[['barangay'],['managed_profile'],['managed_profile','barangay']]}),
   centreCommands:defineCollection<CentreCommandRow>('centre_commands',[['actor_user_id','client_uuid']],{indexes:[['centre_id']]}),
   centreHistory:defineCollection<CentreHistoryRow>('centre_history',[],{indexes:[['centre_id']]}),
@@ -837,9 +858,14 @@ const SakunaCollections = {
   evacuationStateIndex:defineCollection<Row&{aggregate_id:string;state_hash:string}>('evacuation_state_index',[['aggregate_id']]),
   evacuationCentreRefs:defineCollection<Row&{aggregate_id:string;centre_id:string}>('evacuation_centre_refs',[['aggregate_id','centre_id']],{indexes:[['centre_id'],['aggregate_id']]}),
   arrivalSources:defineCollection<Row&{centre_id:string}>('synthetic_arrival_sources',[['centre_id']]),
-  reviewCommands:defineCollection<PriorCentreCommandMarker>('centre_review_commands',[['actor_user_id','client_uuid']]),
-  centreImportRows:defineCollection<PriorCentreCommandMarker>('centre_import_rows',[['actor_user_id','client_uuid']]),
+  reviewCommands:defineCollection<ReviewCommandRow>('centre_review_commands',[['actor_user_id','client_uuid']]),
+  centreImportRows:defineCollection<CentreImportRow>('centre_import_rows',[['job_id','row_key'],['actor_user_id','client_uuid']],{indexes:[['job_id']]}),
   advisories: defineCollection<AdvisoryRow>('advisories'),
+
+  directoryCommands:defineCollection<DirectoryCommandRow>('directory_commands',[['actor_user_id','client_uuid']],{indexes:[['contact_id']]}),
+  directoryHistory:defineCollection<DirectoryHistoryRow>('directory_history',[],{indexes:[['contact_id']]}),
+  directoryAccess:defineCollection<DirectoryAccessRow>('directory_access',[['person_id']]),
+  centreImportJobs:defineCollection<CentreImportJobRow>('centre_import_jobs',[],{indexes:[['actor_user_id']]}),
 } as const;
 
 export type ContentStatus = 'Draft' | 'Published' | 'Archived';
@@ -1349,4 +1375,26 @@ export const C = {
   ...VerificationCollections,
   ...CatalogCollections,
   ...RequestCollections,
+
+  checkoutCohorts:defineCollection<Row&z.infer<typeof CheckoutSchemas.CohortData>>('synthetic_checkout_cohorts',[['key']]),
+  checkoutPolicies:defineCollection<Row&z.infer<typeof CheckoutSchemas.PolicyData>>('synthetic_checkout_policies',[['source_id']],{indexes:[['office_id']]}),
+  checkoutPolicyHistory:defineCollection<Row&{policy_id:string;snapshot:z.infer<typeof CheckoutSchemas.Policy>}>('synthetic_checkout_policy_history',[],{indexes:[['policy_id']]}),
+  checkoutDrafts:defineCollection<Row&z.infer<typeof CheckoutSchemas.DraftData>>('synthetic_checkout_drafts',[],{indexes:[['aggregate_id'],['actor_user_id']]}),
+  checkoutCommands:defineCollection<Row&z.infer<typeof CheckoutSchemas.CommandData>>('synthetic_checkout_commands',[['actor_user_id','client_uuid']],{indexes:[['aggregate_id']]}),
+  checkoutEvents:defineCollection<Row&z.infer<typeof CheckoutSchemas.EventData>>('synthetic_checkout_events',[['actor_user_id','command_uuid']],{indexes:[['source_id'],['aggregate_id']]}),
+  checkoutJournal:defineCollection<Row&z.infer<typeof CheckoutSchemas.JournalData>>('synthetic_checkout_journal',[['actor_user_id','command_uuid']],{indexes:[['source_id'],['aggregate_id']]}),
+  arrivalCohorts:defineCollection<Row&z.infer<typeof ArrivalCohortData>>('synthetic_arrival_cohorts',[['key']]),
+  arrivalSources:defineCollection<Row&z.infer<typeof ArrivalSourceData>>('synthetic_arrival_sources',[['centre_id']],{indexes:[['office_id']]}),
+  arrivalCounters:defineCollection<Row&z.infer<typeof ArrivalCounterData>>('synthetic_arrival_counters',[['source_id']]),
+  arrivalDrafts:defineCollection<Row&z.infer<typeof ArrivalDraftData>>('synthetic_arrival_drafts',[],{indexes:[['aggregate_id'],['actor_user_id']]}),
+  arrivalCommands:defineCollection<Row&z.infer<typeof ArrivalCommandData>>('synthetic_arrival_commands',[['actor_user_id','client_uuid']],{indexes:[['aggregate_id']]}),
+  arrivalEvents:defineCollection<Row&z.infer<typeof ArrivalEventData>>('synthetic_arrival_events',[['actor_user_id','command_uuid']],{indexes:[['source_id'],['aggregate_id']]}),
+  planningSources:defineCollection<PlanningSourceRow>('evacuation_planning_sources',[],{indexes:[['family_id'],['office_id']]}),
+  reviewTrust:defineCollection<ReviewTrustRow>('centre_review_trust',[['configuration_id']]),
+  reviewCases:defineCollection<ReviewCaseRow>('centre_review_cases',[],{indexes:[['configuration_id']]}),
+  reviewDecisions:defineCollection<ReviewDecisionRow>('centre_review_decisions',[['case_id']],{indexes:[['configuration_id']]}),
+  reviewLineage:defineCollection<ReviewLineageRow>('centre_review_lineage',[['configuration_id']]),
+  reviewProvenance:defineCollection<ReviewProvenanceRow>('centre_review_provenance',[['configuration_id']]),
+  reviewCommands:defineCollection<ReviewCommandRow>('centre_review_commands',[['actor_user_id','client_uuid']],{indexes:[['configuration_id']]}),
+  reviewEvents:defineCollection<ReviewEventRow>('centre_review_events',[],{indexes:[['configuration_id'],['case_id']]}),
 } as const;

@@ -12,6 +12,8 @@ import { optionalPageAfterId } from '../../lib/pagination.ts';
 import { attachFile } from '../files/service.ts';
 import { fullName } from '../identity/service.ts';
 import { resolveBarangayRef } from '../reference/barangay-ref.ts';
+import {assertLegacyChannel,assertLegacyRow,legacyPublicRows} from '../coordination/service.ts';
+import {assertLegacyCentreIdentity} from '../centres/service.ts';
 
 const TAB = 'sakuna';
 const SUB = { incidents: 'Incident reports', hotlines: 'Hotlines', centres: 'Evacuation centres', advisories: 'Advisories & alerts' } as const;
@@ -150,7 +152,7 @@ const hotlineDto = (h: HotlineRow) => ({ id: h.id, name: h.name, office: h.offic
 const publicHotline = (h: HotlineRow) => ({ id: h.id, name: h.name, office: h.office, number: h.number!, kind: h.kind, source: h.source });
 
 export async function publicHotlines(store: DataStore) {
-  const rows = (await store.repo(C.hotlines).all()).filter((h) => h.shown && h.number).sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name));
+  const rows = (await legacyPublicRows(store)).sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name));
   return { items: rows.map(publicHotline), notice: 'Life in danger? Call 911. Municipal numbers are as published by the LGU.' };
 }
 
@@ -171,7 +173,9 @@ type Page = { limit?: number | undefined; cursor?: string | undefined };
 
 export async function staffHotlines(req: FastifyRequest, q: Page = {}) {
   await staffFor(req, SUB.hotlines, 'View');
-  const rows = (await req.server.deps.store.repo(C.hotlines).all()).sort((a, b) => a.sort - b.sort);
+  const rows = await req.server.deps.store.repo(C.hotlines).find({in:{managed_directory:[undefined,false]},limit:501});
+  if(rows.length>500)throw new AppError(503,'DIRECTORY_LOCAL_LIMIT','Narrow the legacy directory');
+  rows.sort((a,b)=>a.sort-b.sort);
   const page = optionalPageAfterId(rows, q.cursor, q.limit);
   return { items: page.items.map(hotlineDto), next_cursor: page.next_cursor };
 }
@@ -181,6 +185,7 @@ export async function staffHotline(req: FastifyRequest, id: string) {
   await staffFor(req, SUB.hotlines, 'View');
   const h = await req.server.deps.store.repo(C.hotlines).get(id);
   if (!h) throw new AppError(404, 'NOT_FOUND', `No hotline "${id}"`);
+  assertLegacyRow(h);
   return hotlineDto(h);
 }
 
@@ -189,6 +194,7 @@ export async function createHotline(req: FastifyRequest, input: Required<Pick<Ho
   return req.server.deps.store.run(async (tx) => {
     const row: NewRow<HotlineRow> = { name: input.name.trim(), office: input.office.trim(), number: input.number ?? null, kind: input.kind ?? 'municipal', source: input.source.trim(), shown: input.shown ?? false, sort: input.sort ?? 100 };
     checkHotline(row);
+    await assertLegacyChannel(tx,row.number);
     const saved = await tx.repo(C.hotlines).insert(row);
     await appendAudit(tx, req, { action: 'hotline.create', entity: 'hotline', entity_id: saved.id, before: null, after: hotlineDto(saved) });
     return hotlineDto(saved);
@@ -200,10 +206,12 @@ export async function updateHotline(req: FastifyRequest, id: string, input: Hotl
   return req.server.deps.store.run(async (tx) => {
     const h = await tx.repo(C.hotlines).get(id);
     if (!h) throw new AppError(404, 'NOT_FOUND', `No hotline "${id}"`);
+    assertLegacyRow(h);
     const { expected_version, ...fields } = input;
     assertVersion('hotline', h, expected_version);
     const patch = definedOnly(fields) as Partial<HotlineRow>;
     checkHotline({ ...h, ...patch });
+    await assertLegacyChannel(tx,patch.number??h.number);
     const { saved } = await saveChange(tx, req, tx.repo(C.hotlines), h, patch, {
       audit: (saved) => ({ action: 'hotline.update', entity: 'hotline', entity_id: h.id, before: hotlineDto(h), after: hotlineDto(saved) }),
     });
@@ -216,6 +224,7 @@ export async function deleteHotline(req: FastifyRequest, id: string, expectedVer
   return req.server.deps.store.run(async (tx) => {
     const h = await tx.repo(C.hotlines).get(id);
     if (!h) throw new AppError(404, 'NOT_FOUND', `No hotline "${id}"`);
+    assertLegacyRow(h);
     assertVersion('hotline', h, expectedVersion);
     if (h.kind === 'emergency' && h.number === '911') throw new AppError(409, 'PROTECTED', 'The national 911 line cannot be removed');
     await tx.repo(C.hotlines).delete(h.id);
@@ -232,14 +241,14 @@ const centreDto = (e: EvacuationCentreRow) => ({
 });
 
 export async function publicCentres(store: DataStore, q: { barangay?: string | undefined }) {
-  let rows = await store.repo(C.evacuationCentres).all();
+  let rows = (await store.repo(C.evacuationCentres).all()).filter(r=>!r.managed_profile);
   if (q.barangay) rows = rows.filter((r) => r.barangay.toLowerCase() === q.barangay!.toLowerCase());
   return { items: rows.sort((a, b) => a.name.localeCompare(b.name)).map(centreDto) };
 }
 
 export async function staffCentres(req: FastifyRequest, q: Page = {}) {
   const ctx = await staffFor(req, SUB.centres, 'View');
-  const rows = scopeList(ctx.person, TAB, await req.server.deps.store.repo(C.evacuationCentres).all(), (r) => r.barangay).sort((a, b) => a.name.localeCompare(b.name));
+  const rows = scopeList(ctx.person, TAB, (await req.server.deps.store.repo(C.evacuationCentres).all()).filter(r=>!r.managed_profile), (r) => r.barangay).sort((a, b) => a.name.localeCompare(b.name));
   const page = optionalPageAfterId(rows, q.cursor, q.limit);
   return { items: page.items.map(centreDto), next_cursor: page.next_cursor };
 }
@@ -249,6 +258,7 @@ export async function staffCentre(req: FastifyRequest, id: string) {
   const ctx = await staffFor(req, SUB.centres, 'View');
   const e = await req.server.deps.store.repo(C.evacuationCentres).get(id);
   if (!e) throw new AppError(404, 'NOT_FOUND', `No evacuation centre "${id}"`);
+  if(e.managed_profile)throw new AppError(409,'CENTRE_MANAGED','Use scoped managed centre profiles');
   assertInScope(ctx.person, TAB, e.barangay);
   return centreDto(e);
 }
@@ -271,6 +281,7 @@ export async function createCentre(req: FastifyRequest, input: CentreInput & { n
       amenities: input.amenities ?? [], contact_number: input.contact_number ?? null, status: input.status ?? 'Standby', lat: input.lat ?? null, lng: input.lng ?? null, is_sample: false,
     };
     checkCentre(row);
+    await assertLegacyCentreIdentity(tx,row.name,row.barangay);
     if (await tx.repo(C.evacuationCentres).findOne({ name: row.name })) throw new AppError(409, 'DUPLICATE', `An evacuation centre named "${row.name}" exists`);
     const saved = await tx.repo(C.evacuationCentres).insert(row);
     await appendAudit(tx, req, { action: 'evacuation_centre.create', entity: 'evacuation_centre', entity_id: saved.id, before: null, after: centreDto(saved) });
@@ -292,12 +303,14 @@ export async function updateCentre(req: FastifyRequest, id: string, body: Centre
   return req.server.deps.store.run(async (tx) => {
     const e = await tx.repo(C.evacuationCentres).get(id);
     if (!e) throw new AppError(404, 'NOT_FOUND', `No evacuation centre "${id}"`);
+    if(e.managed_profile)throw new AppError(409,'CENTRE_MANAGED','Use managed centre command protocol');
     assertInScope(ctx.person, TAB, e.barangay);
     assertVersion('evacuation_centre', e, expected_version);
     const patch = definedOnly(input) as Partial<EvacuationCentreRow>;
     if (input.barangay) { const b = await resolveBarangayRef(tx, { barangay: input.barangay }); assertInScope(ctx.person, TAB, b.name); patch.barangay = b.name; }
     if (patch.name && patch.name !== e.name && (await tx.repo(C.evacuationCentres).findOne({ name: patch.name }))) throw new AppError(409, 'DUPLICATE', `An evacuation centre named "${patch.name}" exists`);
     checkCentre({ ...e, ...patch });
+    await assertLegacyCentreIdentity(tx,patch.name??e.name,patch.barangay??e.barangay,e.id);
     const { saved } = await saveChange(tx, req, tx.repo(C.evacuationCentres), e, patch, {
       meta: action === 'Publish' && e.is_sample ? { is_sample: false } : undefined,
       audit: (saved) => ({ action: 'evacuation_centre.update', entity: 'evacuation_centre', entity_id: e.id, before: centreDto(e), after: centreDto(saved) }),
@@ -311,6 +324,7 @@ export async function deleteCentre(req: FastifyRequest, id: string, expectedVers
   return req.server.deps.store.run(async (tx) => {
     const e = await tx.repo(C.evacuationCentres).get(id);
     if (!e) throw new AppError(404, 'NOT_FOUND', `No evacuation centre "${id}"`);
+    if(e.managed_profile)throw new AppError(409,'CENTRE_MANAGED','Managed centre history cannot be deleted through legacy routes');
     assertInScope(ctx.person, TAB, e.barangay);
     assertVersion('evacuation_centre', e, expectedVersion);
     if (e.current_occupancy > 0) throw new AppError(409, 'CENTRE_OCCUPIED', 'Set occupancy to 0 before removing a centre');
