@@ -161,7 +161,7 @@ export const accessAdminRoutes: FastifyPluginAsyncZod = async (app) => {
         scope: ScopeSchema.optional().meta({ description: "'lgu' (default) or barangay names / barangay ids" }),
         password: z.string().min(4).max(200).optional().meta({ description: 'Mock auth only; defaults to "demo"' }),
       }),
-      response: { 201: AdminUserDetail, ...errorResponses(400, 401, 403, 409) },
+      response: { 201: AdminUserDetail, ...errorResponses(400, 401, 403, 409, 501) },
     },
   }, async (req, reply) => {
     const r = await createStaffUser(req, req.body);

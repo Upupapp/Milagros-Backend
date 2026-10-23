@@ -127,6 +127,7 @@ export async function applyRole(req: FastifyRequest, id: string, roleKey: string
 
 export async function createStaffUser(req: FastifyRequest, body: { name: string; email: string; role_title?: string; scope?: Scope; password?: string }) {
   const ctx = await requireStaff(req);
+  if (ctx.viewingAs) throw new AppError(403, 'VIEW_AS_FORBIDDEN', 'Use your actual staff identity to create a staff account');
   // Inviting creates an account, so it needs Grant (portal admin-users.ts).
   needGrant(ctx);
   const { store, auth, ids } = req.server.deps;

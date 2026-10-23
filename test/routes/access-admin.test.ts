@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import type { FastifyInstance } from 'fastify';
 import { C } from '../../src/data/collections.ts';
+import { AuthError } from '../../src/ports/auth.ts';
 import { PEOPLE } from '../../src/modules/access/portal/people.ts';
 import { PERLITA, bearer, buildDemoApp, signIn } from '../helpers.ts';
 
@@ -142,6 +143,35 @@ describe('access control API (Sprint 5)', () => {
     assert.deepEqual(me.json().sidebar, []);
     assert.equal((await call('POST', '/staff/users', sa, { name: 'new ADMIN 1', email: 'other@milagros-admin.test' })).json().error.code, 'NAME_TAKEN');
     assert.equal((await call('POST', '/staff/users', sa, { name: 'Other', email: 'new.admin1@milagros-admin.test' })).json().error.code, 'DUPLICATE');
+  });
+
+  it('creation rejects view-as even when the viewed person has Grant, without calling the identity provider', async () => {
+    await giveEditorAccess(['View', 'Grant']);
+    const auth = app.deps.auth, original = auth.createIdentity;
+    let calls = 0;
+    auth.createIdentity = async () => { calls++; throw new Error('identity provider must not run'); };
+    try {
+      const before = await app.deps.store.repo(C.staffProfiles).count();
+      const res = await call('POST', '/staff/users', { ...sa, 'x-view-as': 'editor1' }, { name: 'Generated viewed create', email: 'viewed-create@milagros-admin.test' });
+      assert.equal(res.statusCode, 403, res.body);
+      assert.equal(res.json().error.code, 'VIEW_AS_FORBIDDEN');
+      assert.equal(calls, 0);
+      assert.equal(await app.deps.store.repo(C.staffProfiles).count(), before);
+    } finally { auth.createIdentity = original; }
+  });
+
+  it('unsupported identity creation returns the declared 501 envelope and creates no profile', async () => {
+    const auth = app.deps.auth, original = auth.createIdentity;
+    auth.createIdentity = async () => { throw new AuthError('NOT_SUPPORTED', 'Generated unsupported provider'); };
+    try {
+      const before = await app.deps.store.repo(C.staffProfiles).count();
+      const res = await call('POST', '/staff/users', sa, { name: 'Generated unsupported create', email: 'unsupported-create@milagros-admin.test' });
+      assert.equal(res.statusCode, 501, res.body);
+      assert.equal(res.json().error.code, 'NOT_SUPPORTED');
+      assert.equal(await app.deps.store.repo(C.staffProfiles).count(), before);
+      const spec = (await app.inject({ method: 'GET', url: '/openapi.json' })).json();
+      assert(spec.paths['/api/v1/staff/users'].post.responses['501']);
+    } finally { auth.createIdentity = original; }
   });
 
   it('rule: disabling a user revokes their tokens; re-enabling needs Grant', async () => {

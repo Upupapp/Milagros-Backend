@@ -2,6 +2,10 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: basic staff creation
+
+POST /staff/users rejects view-as with 403 VIEW_AS_FORBIDDEN before identity creation. Its existing unsupported-provider 501 NOT_SUPPORTED response is now documented. Actual Admin users visibility and Permissions Grant remain required; created accounts have no grants. No invitation delivery, command recovery or cross-provider atomicity is implied.
+
 ## Unreleased: S09-2 basic current scoped reports
 
 Adds opt-in current_scoped generation for situation, vulnerability/preparedness and evacuation/inventory, preserving default S09-1. Five pure bounded source adapters, independently rechecked saved source authority, safe aggregate lineage, exact unit groups and frozen JSON/CSV. Filing event/period are explicitly not source attribution/history. One additive families barangay index; no source initialization or migration. See [current scoped reports](current-scoped-reports.md). Compiled integration/UI/independent QA remain separate.
