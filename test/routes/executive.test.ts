@@ -13,6 +13,7 @@ import { caller, staff } from '../request-helpers.ts';
 import { improvementFixture, reportFixture } from '../report-fixtures.ts';
 import { compare, exportBytes } from '../../src/modules/executive/service.ts';
 import { emptyContent } from '../../src/modules/damage/schemas.ts';
+import {LegacyManifest} from '../../src/modules/executive/schemas.ts';
 
 describe('BE-S09 frozen reports, privacy and accountable plans',()=>{
   let app:FastifyInstance;let call:ReturnType<typeof caller>;let clock:ManualClock;let sa:Record<string,string>;let viewer:Record<string,string>;let citizen:Record<string,string>;
@@ -101,7 +102,8 @@ describe('BE-S09 frozen reports, privacy and accountable plans',()=>{
   });
   it('enforces projection allowlists and whitespace-prefixed CSV formula safety',async()=>{
     const f=await reportFixture(app,sa);const row=await app.deps.store.repo(C.disasterReports).require(f.report.id);
-    const unsafe={...row,manifest:{...row.manifest,event_name:'  =HYPERLINK("synthetic")',private_contact:'never export this',metrics:row.manifest.metrics.map(m=>({...m,medical_note:'never export medical notes'}))}};
+    const original=LegacyManifest.parse(row.manifest);
+    const unsafe={...row,manifest:{...original,event_name:'  =HYPERLINK("synthetic")',private_contact:'never export this',metrics:original.metrics.map(m=>({...m,medical_note:'never export medical notes'}))}};
     const json=exportBytes(unsafe,'json').toString();assert.ok(!json.includes('never export'));
     const csv=exportBytes(unsafe,'csv').toString();assert.ok(csv.includes("'  =HYPERLINK"));assert.ok(!csv.includes('never export'));
   });

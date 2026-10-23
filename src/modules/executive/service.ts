@@ -6,9 +6,10 @@ import type { RepositoryFactory } from '../../ports/repository.ts';
 import { bundle, hash } from '../damage/service.ts';
 import { toCsv } from '../reports/service.ts';
 import { reportDto, scopeKey, sourceAccess } from './access.ts';
-import { Manifest, type ManifestType, type ParamsType } from './schemas.ts';
+import { LegacyManifest, type LegacyParams, type ParamsType } from './schemas.ts';
+import type {z} from 'zod';
 
-export const normalize=(p:ParamsType):ParamsType=>({event_id:p.event_id,kind:p.kind,office_ids:[...p.office_ids].sort(),barangay_ids:[...p.barangay_ids].sort(),from:new Date(p.from).toISOString(),through:new Date(p.through).toISOString(),cutoff:p.cutoff?new Date(p.cutoff).toISOString():null});
+export const normalize=(p:ParamsType):ParamsType=>({...('source_basis'in p?{source_basis:p.source_basis}:{}),event_id:p.event_id,kind:p.kind,office_ids:[...p.office_ids].sort(),barangay_ids:[...p.barangay_ids].sort(),from:new Date(p.from).toISOString(),through:new Date(p.through).toISOString(),cutoff:p.cutoff?new Date(p.cutoff).toISOString():null} as ParamsType);
 export function validPeriod(req:FastifyRequest,p:ParamsType){
   const now=req.server.deps.clock.now().toISOString();
   if(p.from>p.through||p.through>(p.cutoff??now)||(p.cutoff&&p.cutoff>now)||Date.parse(p.through)-Date.parse(p.from)>366*86400000)throw new AppError(400,'INVALID_REPORT_PERIOD','Use inclusive start ≤ end ≤ cutoff ≤ now, spanning at most366 days');
@@ -23,14 +24,14 @@ const cents=(value:string)=>{const [a,b='']=value.split('.');return BigInt(a!)*1
 const decimal=(value:bigint)=>{const n=value<0n?-value:value;return `${value<0n?'-':''}${n/100n}.${String(n%100n).padStart(2,'0')}`;};
 const domainsFor=(kind:ParamsType['kind'])=>kind==='damage'?['damage']:kind==='vulnerability'?['vulnerability']:kind==='evacuation'?['evacuation','relief']:['situation','vulnerability','evacuation','relief','damage'];
 
-export async function makeManifest(req:FastifyRequest,tx:RepositoryFactory,p:ParamsType){
+export async function makeManifest(req:FastifyRequest,tx:RepositoryFactory,p:z.infer<typeof LegacyParams>){
   validPeriod(req,p);
   const now=req.server.deps.clock.now().toISOString();
   const cutoff=p.cutoff??now;
   const event=await tx.repo(C.damageEvents).require(p.event_id);
   if(event.created_at>cutoff)throw new AppError(409,'EVENT_NOT_KNOWN_AT_CUTOFF','Canonical event was registered after the requested knowledge cutoff');
   if(manilaDate(new Date(p.through))<event.started_on)throw new AppError(400,'INVALID_REPORT_PERIOD','Period end precedes the canonical event start');
-  const manifest:ManifestType={schema_version:'S09-1',kind:p.kind,params:p,effective_cutoff:cutoff,cutoff_mode:p.cutoff?'historical_known_at':'current_atomic',generated_at:now,event_name:event.name,display_timezone:'Asia/Manila',interval_semantics:'inclusive',scope_key:scopeKey(p.office_ids,p.barangay_ids),units_policy:'separate_units_and_loss_categories',metrics:[],provenance:[],dependencies:[],improvements:[]};
+  const manifest:z.infer<typeof LegacyManifest>={schema_version:'S09-1',kind:p.kind,params:p,effective_cutoff:cutoff,cutoff_mode:p.cutoff?'historical_known_at':'current_atomic',generated_at:now,event_name:event.name,display_timezone:'Asia/Manila',interval_semantics:'inclusive',scope_key:scopeKey(p.office_ids,p.barangay_ids),units_policy:'separate_units_and_loss_categories',metrics:[],provenance:[],dependencies:[],improvements:[]};
   const sourceLinks:Array<{ref:string;assessment_id:string;history_id:string|null}>=[];
   let sourceDamage=false;
   const domains=domainsFor(p.kind);
@@ -101,13 +102,22 @@ export async function makeManifest(req:FastifyRequest,tx:RepositoryFactory,p:Par
   }
   manifest.improvements.sort((a,b)=>a.id.localeCompare(b.id));
   // Parsing is an explicit allowlist: no raw private source or working-plan properties survive.
-  return {manifest:Manifest.parse(manifest),sourceLinks,sourceDamage};
+  return {manifest:LegacyManifest.parse(manifest),sourceLinks,sourceDamage};
 }
 
 export function exportBytes(row:DisasterReportRow,format:'json'|'csv'){
   const safe=reportDto(row);
   if(format==='json')return Buffer.from(JSON.stringify(safe,null,2)+'\n');
   const m=safe.manifest;
+  if(m.schema_version==='S09-2'){
+    const lines:unknown[][]=[['schema',m.schema_version],['report_id',row.id],['manifest_sha256',row.manifest_sha256],['source_basis',m.source_basis],['event_role',m.event_role],['period_application',m.period_application],['qualification','Current scoped records at generation. Selected event is report context; these records are not attributed to that disaster.'],['params',JSON.stringify(m.params)],['event_name',m.event_name],['generated_at',m.generated_at],['effective_cutoff',m.effective_cutoff],['scope_key',m.scope_key],['display_timezone',m.display_timezone],['interval_semantics',m.interval_semantics]];
+    lines.push(['source','status','checked_at','scope_basis','office_application','office_ids','barangay_ids','complete','known_records','unknown_records','reasons','oldest_updated_at','newest_updated_at','earliest_expires_at','provenance_ref','source_digest']);
+    for(const s of m.current_sources)lines.push([s.source,s.status,s.checked_at,s.scope_basis,s.office_application,s.office_ids,s.barangay_ids,s.complete,s.known_records,s.unknown_records,s.reasons,s.oldest_updated_at,s.newest_updated_at,s.earliest_expires_at,s.provenance_ref,s.source_digest]);
+    lines.push(['source','domain','metric','label','kind','unit','validation','value','known','unknown','coverage','qualification','dimensions']);for(const v of m.metrics)lines.push([v.source,v.domain,v.metric,v.label,v.kind,v.unit,v.validation,v.value,v.known,v.unknown,v.coverage,v.qualification,v.dimensions]);
+    lines.push(['ref','source','checked_at','digest','record_count','oldest_updated_at','newest_updated_at','office_ids','barangay_ids','inspection']);for(const v of m.provenance)lines.push([v.ref,v.source,v.checked_at,v.digest,v.record_count,v.oldest_updated_at,v.newest_updated_at,v.office_ids,v.barangay_ids,v.inspection]);
+    lines.push(['unavailable_domain','reason']);for(const d of m.dependencies)lines.push([d.domain,d.reason]);
+    return Buffer.from(toCsv(['record','value'],lines.map(line=>line.map(v=>typeof v==='string'&&/^\s*[=+\-@]/.test(v)?"'"+v:v))));
+  }
   const lines:unknown[][]=[['schema',m.schema_version],['report_id',row.id],['manifest_sha256',row.manifest_sha256],['event_id',m.params.event_id],['event_name',m.event_name],['kind',m.kind],['from',m.params.from],['through',m.params.through],['knowledge_cutoff',m.effective_cutoff],['cutoff_mode',m.cutoff_mode],['scope_key',m.scope_key],['office_ids',m.params.office_ids.join('|')],['barangay_ids',m.params.barangay_ids.join('|')],['generated_at',m.generated_at]];
   lines.push(['domain','metric','label','kind','unit','validation','value','known','unknown','coverage','qualification']);
   for(const v of m.metrics)lines.push([v.domain,v.metric,v.label,v.kind,v.unit,v.validation,v.value,v.known,v.unknown,v.coverage.join('|'),v.qualification]);
@@ -128,12 +138,15 @@ export function exportBytes(row:DisasterReportRow,format:'json'|'csv'){
 
 export function compare(a:DisasterReportRow,b:DisasterReportRow){
   const x=a.manifest,y=b.manifest;
-  const compatible=x.kind===y.kind&&x.params.event_id===y.params.event_id&&x.scope_key===y.scope_key&&x.cutoff_mode===y.cutoff_mode&&Date.parse(x.params.through)-Date.parse(x.params.from)===Date.parse(y.params.through)-Date.parse(y.params.from);
+  const compatible=x.schema_version===y.schema_version&&x.kind===y.kind&&x.params.event_id===y.params.event_id&&x.scope_key===y.scope_key&&x.cutoff_mode===y.cutoff_mode&&Date.parse(x.params.through)-Date.parse(x.params.from)===Date.parse(y.params.through)-Date.parse(y.params.from);
   if(!compatible)return {compatible:false,reason:'Template/event/full scope/period duration/cutoff mode differ',rows:[]};
   return {compatible:true,reason:'Matched structural parameters; individual unknown/coverage/status/unit differences are withheld',rows:x.metrics.map(now=>{
-    const old=y.metrics.find(v=>v.domain===now.domain&&v.metric===now.metric&&v.unit===now.unit&&v.kind===now.kind&&v.validation===now.validation&&v.qualification===now.qualification);
+    const old=y.metrics.find(v=>v.domain===now.domain&&v.metric===now.metric&&v.unit===now.unit&&v.kind===now.kind&&v.validation===now.validation&&v.qualification===now.qualification&&hash('dimensions'in v?v.dimensions:null)===hash('dimensions'in now?now.dimensions:null));
     const valid=old&&now.value!==null&&old.value!==null&&now.unknown===0&&old.unknown===0&&now.coverage.length===x.params.barangay_ids.length&&old.coverage.length===y.params.barangay_ids.length&&hash(now.coverage)===hash(old.coverage);
-    const delta=valid?(now.unit==='PHP'?decimal(cents(now.value!)-cents(old.value!)):(BigInt(now.value!)-BigInt(old.value!)).toString()):null;
+    const precision='dimensions'in now&&now.dimensions&&['on_hand','reserved','quarantined','ledger_unheld'].includes(now.metric)?now.dimensions.precision:null;
+    const scaled=(v:string,p:number)=>{const [whole,fraction='']=v.split('.');return BigInt(whole!)*10n**BigInt(p)+BigInt(fraction.padEnd(p,'0'));};
+    const difference=valid&&precision!==null?scaled(now.value!,precision)-scaled(old.value!,precision):null;
+    const delta=valid?(precision!==null?`${difference!<0n?'-':''}${(difference!<0n?-difference!:difference!)/10n**BigInt(precision)}${precision?'.'+String((difference!<0n?-difference!:difference!)%10n**BigInt(precision)).padStart(precision,'0'):''}`:now.unit==='PHP'?decimal(cents(now.value!)-cents(old.value!)):(BigInt(now.value!)-BigInt(old.value!)).toString()):null;
     return {metric:now.metric,unit:now.unit,validation:now.validation,current:now.value,previous:old?.value??null,delta};
   })};
 }

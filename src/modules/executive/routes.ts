@@ -11,7 +11,8 @@ import { scoped as damageScoped } from '../damage/access.ts';
 import { access, guard, reportAccess, reportDto, scope, scopeKey } from './access.ts';
 import { writeImprovement } from './improvements.ts';
 import { Close, Generate, Improvement, ImprovementCreate, ImprovementHistory, ImprovementSave, Report } from './schemas.ts';
-import { compare, exportBytes, makeManifest, normalize } from './service.ts';
+import { compare, exportBytes, makeManifest, normalize,validPeriod } from './service.ts';
+import {makeCurrentManifest} from './current.ts';
 
 const params=z.object({id:z.uuid()});
 const paging={limit:z.coerce.number().int().min(1).max(50).default(25),cursor:z.string().optional()};
@@ -48,9 +49,10 @@ export const executiveRoutes:FastifyPluginAsyncZod=async app=>{
       const digest=hash({params:p,acting_person_id:ctx.person.id});
       const prior=await tx.repo(C.disasterReports).findOne({actor_user_id:ctx.user.id,client_uuid:req.body.client_uuid});
       if(prior){if(prior.request_hash!==digest)throw new AppError(409,'IDEMPOTENCY_CONFLICT','Report UUID was used with different parameters');await reportAccess(req,tx,prior.id);markNoChange(req);return reportDto(prior);}
-      const built=await makeManifest(req,tx,p);
+      validPeriod(req,p);
+      const built='source_basis'in p?await makeCurrentManifest(req,tx,p,scopeKey(p.office_ids,p.barangay_ids)):await makeManifest(req,tx,p);
       if(Buffer.byteLength(JSON.stringify(built.manifest))>1024*1024)throw new AppError(409,'REPORT_SIZE_LIMIT','Report exceeds1MiB frozen manifest limit; narrow scope');
-      const saved=await tx.repo(C.disasterReports).insert({actor_user_id:ctx.user.id,acting_person_id:ctx.person.id,client_uuid:req.body.client_uuid,request_hash:digest,scope_key:scopeKey(p.office_ids,p.barangay_ids),event_id:p.event_id,office_ids:p.office_ids,barangay_ids:p.barangay_ids,source_damage:built.sourceDamage,manifest:built.manifest,manifest_sha256:hash(built.manifest),source_links:built.sourceLinks});
+      const saved=await tx.repo(C.disasterReports).insert({actor_user_id:ctx.user.id,acting_person_id:ctx.person.id,client_uuid:req.body.client_uuid,request_hash:digest,scope_key:scopeKey(p.office_ids,p.barangay_ids),event_id:p.event_id,office_ids:p.office_ids,barangay_ids:p.barangay_ids,source_damage:built.sourceDamage,manifest:built.manifest,manifest_sha256:hash(built.manifest),source_links:built.sourceLinks,...('bindings'in built?{current_source_bindings:built.bindings}:{})});
       await appendAudit(tx,req,{action:'report.generate',entity:'disaster_report',entity_id:saved.id,after:{manifest_sha256:saved.manifest_sha256,params:p}});return reportDto(saved);
     });return reply.code(201).send(result);
   });

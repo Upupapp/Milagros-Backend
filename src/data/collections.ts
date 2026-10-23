@@ -1014,7 +1014,7 @@ const ResidentCollections = {
   emergencyContacts: defineCollection<EmergencyContactRow>('emergency_contacts', [['account_id']]),
   profileChanges: defineCollection<ProfileChangeRow>('profile_changes', [], { indexes: [['account_id']] }),
   households: defineCollection<HouseholdRow>('households', [['owner_account_id']], { indexes: [['barangay']] }),
-  families: defineCollection<FamilyRow>('families', [['owner_account_id']], { indexes: [['household_id']] }),
+  families: defineCollection<FamilyRow>('families', [['owner_account_id']], { indexes: [['household_id'],['barangay_id']] }),
   familyMembers: defineCollection<FamilyMemberRow>('family_members', [], { indexes: [['family_id'], ['household_id'], ['linked_account_id']] }),
   canonicalMemberAliases: defineCollection<Row & {member_id:string;account_id:string}>('canonical_member_aliases', [['member_id','account_id']], {indexes:[['member_id'],['account_id']]}),
   masterFile: defineCollection<MasterFileRow>('master_file_documents', [['account_id', 'document_type']], { indexes: [['account_id']] }),

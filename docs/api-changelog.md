@@ -2,6 +2,10 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: S09-2 basic current scoped reports
+
+Adds opt-in current_scoped generation for situation, vulnerability/preparedness and evacuation/inventory, preserving default S09-1. Five pure bounded source adapters, independently rechecked saved source authority, safe aggregate lineage, exact unit groups and frozen JSON/CSV. Filing event/period are explicitly not source attribution/history. One additive families barangay index; no source initialization or migration. See [current scoped reports](current-scoped-reports.md). Compiled integration/UI/independent QA remain separate.
+
 ## Unreleased: S07 opaque QR distribution lookup
 
 Adds four S07-RELIEF-QR-1 own/reference/original-recovery/staff-resolution operations and optional live reference guard on existing release/receipt bodies. Server-scoped canonical account-owner binding, original recovery, existing policy/approval/claim/action/stock protections and independent opaque audit identity remain; scan grants no authority. Two additive protected local collections and existing command journal, no new dependency, TTL or policy defaults. See [QR distribution contract](relief-qr-distribution.md). Actual compiled client integration/UI/independent QA remain separate gates.

@@ -6,6 +6,7 @@ import { assertCan, assertInScope, assertSub, requireStaff } from '../access/ser
 import { permissions as damagePermissions } from '../damage/access.ts';
 import { hash } from '../damage/service.ts';
 import { Report } from './schemas.ts';
+import {currentSourceAccess} from './current.ts';
 
 export const item='Reports & executive';
 export const guard={tab:'sakuna',sub:item,item,action:'View'};
@@ -33,6 +34,11 @@ export async function reportAccess(req:FastifyRequest,tx:RepositoryFactory,id:st
   const report=await tx.repo(C.disasterReports).require(id);
   const ctx=await scope(req,tx,report.office_ids,report.barangay_ids,action);
   if(report.source_damage)await sourceAccess(req,tx,report.office_ids);
+  if(report.manifest.schema_version==='S09-2'){
+    const bindings=report.current_source_bindings;
+    if(!bindings||report.manifest.current_sources.some(s=>['available','partial'].includes(s.status)&&!bindings.some(b=>b.source===s.source)))throw new AppError(403,'CURRENT_REPORT_BINDINGS_UNAVAILABLE','Saved source authority cannot be established');
+    for(const binding of bindings)await currentSourceAccess(req,tx,binding);
+  }
   return {report,ctx};
 }
 export const reportDto=(r:DisasterReportRow)=>Report.parse({id:r.id,version:r.version,created_at:r.created_at,updated_at:r.updated_at,manifest:r.manifest,manifest_sha256:r.manifest_sha256});
