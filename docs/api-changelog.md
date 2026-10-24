@@ -2,6 +2,10 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: actual staff batch metadata creation
+
+POST /staff/relief-lots explicitly rejects view-as with403 RELIEF_ACTUAL_ACTOR_REQUIRED before insertion/audit. Existing strict200 reference, current catalogue/scope guards, UUID-as-row-ID duplicate409 semantics and unknown opening/null stock readback remain. No idempotent command receipt, active-reference policy or item-version precondition is added. Opening/receiving remain separately authorized stock actions.
+
 ## Unreleased: assigned physical-count stock correction
 
 Activates the existing unavailable lot adjustment path with the agreed strict total-count request, explicit assignment/current action for every actor including SuperAdmin, protected held/quarantine floor and signed immutable ledger. Durable no-change originals/audits have no stock movement or lot update; existing own stock recovery adds the correction variant. Existing opening/receive and citizen receipts remain unchanged; frozen reports stay frozen. Historical operationId preserved. See [stock correction](stock-correction.md).

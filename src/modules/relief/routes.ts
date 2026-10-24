@@ -67,7 +67,9 @@ export const reliefRoutes: FastifyPluginAsyncZod = async app => {
   }));
   app.get('/staff/relief-cycles/:id',{schema:{...base,operationId:'getReliefCycleReference',summary:'Current explicit office scope; cycle is proposed only',params,response:{200:Cycle,...errors}}},req=>store.run(async tx=>{const ctx=await access(req,tx);const row=await tx.repo(C.reliefCycles).require(req.params.id);office(ctx,row.office_id);return row;}));
   app.post('/staff/relief-lots',{schema:{...base,operationId:'createReliefLotReference',summary:'Empty local lot metadata; creates no observed stock or available balance',body:z.object({client_uuid:z.uuid(),data:LotInput}).strict(),response:{200:LotReference,...errors}}},req=>store.run(async tx=>{
-    const ctx=await access(req,tx,'Manage relief catalogue');const w=await warehouse(tx,ctx,req.body.data.warehouse_id);const i=await tx.repo(C.reliefItems).require(req.body.data.item_id);office(ctx,i.office_id);
+    const ctx=await access(req,tx,'Manage relief catalogue');
+    if(ctx.viewingAs)throw new AppError(403,'RELIEF_ACTUAL_ACTOR_REQUIRED','Use the actual staff identity to create a batch');
+    const w=await warehouse(tx,ctx,req.body.data.warehouse_id);const i=await tx.repo(C.reliefItems).require(req.body.data.item_id);office(ctx,i.office_id);
     if(i.office_id!==w.office_id)throw new AppError(409,'RELIEF_REFERENCE_OFFICE','Item belongs to another office');
     if((req.body.data.expiry_kind==='known')!==!!req.body.data.expires_on)throw new AppError(422,'RELIEF_EXPIRY_REQUIRED','Known expiry requires date; unknown/not applicable must omit it');
     const row=await tx.repo(C.reliefLots).insert({...req.body.data,id:req.body.client_uuid,unit_code:i.unit_code,precision:i.precision,on_hand_atoms:'0',reserved_atoms:'0',quarantined_atoms:'0'});
