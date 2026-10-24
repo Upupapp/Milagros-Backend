@@ -10,8 +10,8 @@ import { AppError, errorResponses } from '../../lib/errors.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, markNoChange } from '../audit/no-change.ts';
 import { atoms } from './quantity.ts';
-import { access, office, warehouse, warehouseReference, provenance, createRequest, editRequest, scoped, projectStaff, createOwn, editOwn, owned, projectOwn, own, submit, unavailableMovement,reliefAccessTarget } from './service.ts';
-import { Warehouse, WarehouseData, Item, ItemData, Cycle, CycleData, Lot, LotInput, Request, RequestCreate, RequestEdit, OwnEdit, RequestHistory, Receipt, Own, Key, DraftFields } from './schemas.ts';
+import { access, office, warehouse, warehouseReference, provenance, createRequest, editRequest, scoped, projectStaff, createOwn, editOwn, owned, projectOwn, own, submit,reliefAccessTarget } from './service.ts';
+import { Warehouse, WarehouseData, Item, ItemData, Cycle, CycleData, Lot, LotInput, Request, RequestCreate, RequestEdit, OwnEdit, RequestHistory, Receipt, Own, Key } from './schemas.ts';
 
 const base = {tags:['sakuna'],security:[{bearerAuth:[]}]};
 const errors = errorResponses(400,401,403,404,409,422,429,503);
@@ -78,7 +78,6 @@ export const reliefRoutes: FastifyPluginAsyncZod = async app => {
     const ctx=await access(req,tx);const row=await tx.repo(C.reliefLots).require(req.params.id);await warehouse(tx,ctx,row.warehouse_id);office(ctx,(await tx.repo(C.reliefItems).require(row.item_id)).office_id);
     return {inventory:await stockLot(req,tx,row.id),lot_id:row.id,lot_version:row.version,warehouse_id:row.warehouse_id,item_id:row.item_id,unit_code:row.unit_code,precision:row.precision,expiry_kind:row.expiry_kind,expires_on:row.expires_on,authority:'unavailable' as const,availability:'unavailable' as const,on_hand:null,reserved:null,quarantined:null,available:null,low_stock:null,server_time:app.deps.clock.now().toISOString()};
   }));
-  app.post('/staff/relief-lots/:id/adjust',{schema:{...base,operationId:'adjustReliefStockUnavailable',summary:'Unavailable adjustment; never overwrites recorded stock',params,body:Key.extend({fields:DraftFields}).strict(),response:{200:Receipt,...errors}}},req=>store.run(async tx=>{const ctx=await access(req,tx,'Adjust stock');const row=await tx.repo(C.reliefLots).require(req.params.id);await warehouse(tx,ctx,row.warehouse_id);office(ctx,(await tx.repo(C.reliefItems).require(row.item_id)).office_id);assertVersion('relief_lot',row,req.body.expected_version);return unavailableMovement(req,tx,row.warehouse_id,row.item_id,'adjust_stock');}));
   app.post('/staff/relief-requests',{schema:{...base,operationId:'createReliefRequestDraft',summary:'Durable local-reference draft only; UUID receipt is not submission or entitlement',body:RequestCreate,response:{200:Receipt,...errors}}},req=>store.run(tx=>createRequest(req,tx,req.body)));
   app.patch('/staff/relief-requests/:id',{schema:{...base,operationId:'editReliefRequestDraft',summary:'Explicit version and UUID; rechecks every historical scope before replay',params,body:RequestEdit,response:{200:Receipt,...errors}}},req=>store.run(tx=>editRequest(req,tx,req.params.id,req.body)));
   app.get('/staff/relief-requests/:id',{schema:{...base,operationId:'getReliefRequestDraft',summary:'Current and historical recipient scope; private notes require separate field permission',params,response:{200:Request,...errors}}},req=>store.run(async tx=>{const {ctx,row}=await scoped(req,tx,req.params.id);return projectStaff(ctx,row);}));

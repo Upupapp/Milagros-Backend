@@ -67,7 +67,10 @@ describe('S09-2 pure current scoped report sources',()=>{
   assert.equal(m.metrics.find((v:{metric:string;dimensions:{unit_code:string};value:string})=>v.metric==='on_hand'&&v.dimensions.unit_code==='kits').value,'0');
   assert.equal((await call('POST','/staff/relief-lots/'+unknown.json().id+'/opening',sa,{client_uuid:randomUUID(),expected_version:1,expected_item_version:f.i.version,fields:{quantity:'1.000',source:'Synthetic resolved opening',reason:'Exact comparison',occurred_at:clock.now().toISOString()}})).statusCode,200);
   const known=await call('POST','/staff/disaster-reports',sa,{...x.body,client_uuid:randomUUID(),kind:'evacuation',office_ids:[f.office.id],barangay_ids:[f.identity.barangay_id]});assert.equal(known.statusCode,201,known.body);
-  const moved=await app.deps.store.repo(C.reliefLots).require(f.lot.id);await app.deps.store.repo(C.reliefLots).update(moved.id,{on_hand_atoms:'2000'},moved.version);
+  const frozen=await call('GET','/staff/disaster-reports/'+known.json().id+'/export?format=json',sa),target=await call('GET','/staff/relief-access-targets/sa',sa);
+  assert.equal((await call('PUT','/staff/relief-access/'+target.json().target.profile_id,sa,{expected_version:target.json().access.version,office_ids:[f.office.id],warehouse_ids:[f.w.id]})).statusCode,200);
+  const moved=await app.deps.store.repo(C.reliefLots).require(f.lot.id),adjusted=await call('POST','/staff/relief-lots/'+moved.id+'/adjust',sa,{client_uuid:randomUUID(),expected_version:moved.version,expected_item_version:f.i.version,fields:{counted_on_hand:'2.000',source:'Synthetic physical count',reason:'Synthetic report lineage',occurred_at:clock.now().toISOString()}});assert.equal(adjusted.statusCode,200,adjusted.body);
+  assert.equal((await call('GET','/staff/disaster-reports/'+known.json().id+'/export?format=json',sa)).body,frozen.body);
   const newer=await call('POST','/staff/disaster-reports',sa,{...x.body,client_uuid:randomUUID(),kind:'evacuation',office_ids:[f.office.id],barangay_ids:[f.identity.barangay_id]});assert.equal(newer.statusCode,201,newer.body);
   const difference=await call('GET','/staff/disaster-reports/'+newer.json().id+'/compare/'+known.json().id,sa);assert.equal(difference.statusCode,200,difference.body);assert.ok(difference.json().rows.some((v:{metric:string;delta:string})=>v.metric==='on_hand'&&v.delta==='-1.125'));
  });

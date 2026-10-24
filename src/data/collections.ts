@@ -66,9 +66,9 @@ interface IntakeCommandRow extends Row {actor_user_id:string;client_uuid:string;
 interface IntakeHistoryRow extends Row {intake_id:string;intake_version:number;stage:IntakeData['stage'];recorded_at:string;actor_user_id:string;acting_person_id:string|null}
 interface IntakeAssignmentHistoryRow extends Row {assignment_id:string;assignment_version:number;actor_user_id:string;acting_person_id:string;snapshot:AssignmentData}
 import type {WarehouseRow as ReliefWarehouse,ItemRow as ReliefItem,CycleRow as ReliefCycle,LotRow as ReliefLot,RequestRow as ReliefRequest,ReceiptType as ReliefReceipt} from '../modules/relief/schemas.ts';
-import type {StockReceiptType,StockMovementData} from '../modules/relief/stock-schemas.ts';
+import type {StockOriginalType,StockMovementData} from '../modules/relief/stock-schemas.ts';
 import type {ReviewType as ReliefReview} from '../modules/relief/review-schemas.ts';
-interface ReliefCommandRow extends Row {actor_user_id:string;client_uuid:string;digest:string;resource_kind:ReliefReceipt['kind']|StockReceiptType['kind']|'request_review'|'distribution_reference';resource_id:string;result:ReliefReceipt|StockReceiptType|ReliefReview|QrOriginal}
+interface ReliefCommandRow extends Row {actor_user_id:string;client_uuid:string;digest:string;resource_kind:ReliefReceipt['kind']|StockOriginalType['kind']|'request_review'|'distribution_reference';resource_id:string;result:ReliefReceipt|StockOriginalType|ReliefReview|QrOriginal}
 type ReliefStockMovementRow = Row & StockMovementData;
 interface ReliefAccessRow extends Row {person_id:string;office_ids:string[];warehouse_ids:string[]}
 interface ReliefHistoryRow extends Row {request_id:string;action:string;actor_user_id:string;recorded_at:string;snapshot:ReliefRequest}
