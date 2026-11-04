@@ -257,6 +257,20 @@ interface MockRefreshTokenRow extends Row {
   revoked_at: string | null;
 }
 
+/** Backend-owned Firebase sign-in sessions. Raw bearer/refresh tokens are never stored. */
+export interface FirebaseSessionRow extends Row {
+  access_hash: string;
+  refresh_hash: string;
+  session_id: string;
+  auth_uid: string;
+  token_version: number;
+  auth_time: number;
+  access_expires_at: string;
+  refresh_expires_at: string;
+  used_at: string | null;
+  revoked_at: string | null;
+}
+
 /**
  * Revoked sign-in sessions (v1.1), provider-neutral: the auth guard refuses any token whose session (or, for older
  * tokens, `jti:<token id>`) is listed. `id` is that key. Rows can be pruned after `expires_at`.
@@ -280,6 +294,7 @@ const IdentityCollections = {
   residentAccounts: defineCollection<ResidentAccountRow>('resident_accounts', [['user_id'], ['resident_no']], { indexes: [['barangay'], ['status'], ['birthdate'], ['mobile'], ['email']] }),
   devices: defineCollection<DeviceRow>('devices', [['push_token']], { indexes: [['user_id'], ['session_id']] }),
   authRevocations: defineCollection<AuthRevocationRow>('auth_revocations'),
+  firebaseSessions: defineCollection<FirebaseSessionRow>('firebase_sessions', [['access_hash'], ['refresh_hash']], { indexes: [['session_id']] }),
   mockRefreshTokens: defineCollection<MockRefreshTokenRow>('mock_refresh_tokens', [['token_hash']], { indexes: [['session_id']] }),
   mockIdentities: defineCollection<MockIdentityRow>('mock_identities', [['email'], ['mobile']]),
   mockOtpChallenges: defineCollection<MockOtpChallengeRow>('mock_otp_challenges'),

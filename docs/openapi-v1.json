@@ -2652,7 +2652,8 @@
             "type": "string",
             "enum": [
               "mock",
-              "none"
+              "none",
+              "firebase"
             ]
           },
           "password": {

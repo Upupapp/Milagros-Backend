@@ -15,7 +15,7 @@ const DevAccount = z.object({
 }).meta({ id: 'DevAccount' });
 const AuthMethodsResponse = z
   .object({
-    provider: z.enum(['mock', 'none']), password: z.boolean(), phone_otp: z.boolean(), refresh: z.boolean(),
+    provider: z.enum(['mock', 'none', 'firebase']), password: z.boolean(), phone_otp: z.boolean(), refresh: z.boolean(),
     dev_accounts: z.object({ note: z.string(), items: z.array(DevAccount) }).optional().meta({
       description: 'v1.1.5: the seeded demo users, for dev sign-in pickers. Present ONLY with AUTH_PROVIDER=mock and NODE_ENV other than production; never in production. No passwords: `note` says every demo password is "demo".',
     }),
