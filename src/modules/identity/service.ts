@@ -95,7 +95,7 @@ export class IdentityService {
    * With a Bearer token the provider identity already exists (Firebase-style); with mock auth and no token, the body's
    * password creates the identity too and a token is returned.
    */
-  async register(body: z.output<typeof RegisterBody>, auth: AuthContext | null): Promise<{ me: z.output<typeof Me>; issued: IssuedToken | null }> {
+  async register(body: z.output<typeof RegisterBody>, auth: AuthContext | null, reserved?: { userId: string; accountId: string; individualId: string; residentNo: string }): Promise<{ me: z.output<typeof Me>; issued: IssuedToken | null }> {
     const { store, auth: provider, refs } = this.deps;
     const mobile = normalizeMobile(body.mobile);
     if (!mobile) throw new AppError(400, 'VALIDATION_FAILED', 'Mobile must be a PH mobile number (11 digits starting 09)', { field: 'mobile' });
@@ -121,6 +121,7 @@ export class IdentityService {
           : await provider.createIdentity({ email, phone: mobile, password: body.password!, displayName });
 
         const user = await users.insert({
+          ...(reserved ? { id: reserved.userId } : {}),
           auth_uid: identity.uid,
           kind: 'citizen',
           email,
@@ -133,7 +134,7 @@ export class IdentityService {
         });
         const draft = {
           user_id: user.id,
-          resident_no: await refs.next('MM-RES'),
+          resident_no: reserved?.residentNo ?? await refs.next('MM-RES'),
           first_name: body.first_name,
           middle_name: body.middle_name ?? null,
           last_name: body.last_name,
@@ -153,9 +154,9 @@ export class IdentityService {
           terms_accepted_at: this.deps.clock.now().toISOString(),
           demo_scenario: null,
         };
-        let account = await tx.repo(C.residentAccounts).insert({ ...draft, profile_completeness: 0 });
+        let account = await tx.repo(C.residentAccounts).insert({ ...draft, ...(reserved ? { id: reserved.accountId } : {}), profile_completeness: 0 });
         // The master profile starts from the registration answers; completeness is computed from it (Sprint 8).
-        const individual = await tx.repo(C.individuals).insert(individualFromAccount(account));
+        const individual = await tx.repo(C.individuals).insert({ ...individualFromAccount(account), ...(reserved ? { id: reserved.individualId } : {}) });
         account = await tx.repo(C.residentAccounts).update(account.id, { profile_completeness: completeness(individual).overall });
         await this.deps.events.emit(tx, { type: 'account.registered', entity: 'resident_account', entity_id: account.id, payload: { user_id: user.id, resident_no: account.resident_no } }, { actor_user_id: user.id });
         return { identity, user };

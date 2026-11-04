@@ -53,6 +53,7 @@ const isoDate = z.iso.date().meta({ example: '2001-02-04' });
 
 export const RegisterBody = z
   .object({
+    client_uuid: z.uuidv4().optional().meta({ description: 'Required for enabled Firebase onboarding: stable operation UUIDv4; retain with frozen registration details during recovery.' }),
     first_name: z.string().trim().min(1).max(80),
     middle_name: z.string().trim().max(80).optional(),
     last_name: z.string().trim().min(1).max(80),
@@ -70,7 +71,7 @@ export const RegisterBody = z
       .min(8)
       .max(128)
       .optional()
-      .meta({ description: 'Mock auth only: creates the sign-in identity. Omit when calling with a Bearer token from the auth provider.' }),
+      .meta({ description: 'Required for mock password registration and enabled Firebase Email/Password onboarding. Never stored or logged.' }),
     terms_accepted: z.literal(true),
   })
   .meta({ id: 'RegisterRequest' });

@@ -20,6 +20,8 @@ import {
 
 const clone = <T>(v: T): T => structuredClone(v);
 const MAX_LIMIT = 500;
+/** Actual transaction changes and committed bases, captured under the existing write mutex. */
+export type CommitChanges = Map<string, Map<string, { before: Row | null; after: Row | null }>>;
 
 // ---------------------------------------------------------------- keys and ordering
 
@@ -209,6 +211,9 @@ export class MemoryEngine implements DataStore {
   private readonly als = new AsyncLocalStorage<Tx>();
   private readonly specs = new Map<string, CollectionSpec<Row>>();
   private closed = false;
+  /** Narrow cloud-authority seam; unset for every existing memory/file deployment. */
+  beforeProjectionCommit?: (changes: CommitChanges) => Promise<void>;
+  private readonly projecting = new AsyncLocalStorage<boolean>();
   /** Whether persist() needs the full rows of each changed collection (the file adapter does). */
   protected readonly persistsRows: boolean = false;
 
@@ -253,6 +258,11 @@ export class MemoryEngine implements DataStore {
       const result = await this.als.run(tx, () => fn(tx.factory));
       const changed = [...tx.deltas].filter(([, d]) => d.changes.size > 0);
       if (changed.length > 0) {
+        if (this.beforeProjectionCommit && !this.projecting.getStore()) {
+          const changes: CommitChanges = new Map();
+          for (const [name, delta] of changed) changes.set(name, new Map([...delta.changes].map(([id, after]) => [id, { before: this.coll(name).rows.get(id) ?? null, after }])));
+          await this.beforeProjectionCommit(changes);
+        }
         if (this.persistsRows) {
           const snapshot = new Map<string, Row[]>();
           for (const [name, d] of changed) snapshot.set(name, mergedRows(this.coll(name), d));
@@ -274,6 +284,19 @@ export class MemoryEngine implements DataStore {
 
   /** Hook for durable adapters; called with the full new rows of each changed collection, before the commit. */
   protected async persist(_changed: Map<string, Row[]>): Promise<void> {}
+
+  /** Import only externally verified authoritative rows, preserving versions and IDs. */
+  async projectAuthority(rows: Map<string, Row[]>, validate?: () => void, insertOnly: ReadonlySet<string> = new Set()): Promise<void> {
+    await this.projecting.run(true, () => this.run(async () => {
+      validate?.();
+      const tx = this.currentTx()!;
+      for (const [name, values] of rows) for (const row of values) {
+        // Registration event hydration must not rewind an existing local dispatch state.
+        if (insertOnly.has(name) && this.coll(name).rows.has(row.id)) continue;
+        tx.delta(name).changes.set(row.id, clone(row));
+      }
+    }));
+  }
 
   async ready(): Promise<boolean> {
     return !this.closed;

@@ -25,6 +25,8 @@ declare module 'fastify' {
      * refresh, sign-out, unregistering a device: things a client must be able to do with a stale token).
      */
     lenientAuth?: boolean;
+    /** Enabled Firebase registration proves its owner from the submitted password, not a prior session. */
+    onboardingRegistration?: boolean;
   }
 }
 
@@ -37,6 +39,7 @@ const BEARER = /^Bearer\s+(\S+)$/i;
 export function registerAuth(app: FastifyInstance): void {
   app.decorateRequest('auth', null);
   app.addHook('onRequest', async (req) => {
+    if (app.deps.onboarding && req.routeOptions.config.onboardingRegistration) return;
     const header = req.headers.authorization;
     if (!header) return;
     try {

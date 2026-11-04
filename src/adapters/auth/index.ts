@@ -5,6 +5,8 @@ import type { Clock } from '../../ports/clock.ts';
 import type { IdGen } from '../../ports/idgen.ts';
 import type { DataStore } from '../../ports/repository.ts';
 import { MockAuthProvider, NoAuthProvider } from './mock/mock-auth.ts';
+import { FirebaseAuthProvider } from './firebase/provider.ts';
+import { firebaseGateway } from './firebase/gateway.ts';
 
 export function createAuthProvider(
   config: Config,
@@ -12,8 +14,13 @@ export function createAuthProvider(
   clock: Clock,
   ids: IdGen,
   onOtp?: (phone: string, code: string) => void,
+  hydrate?: (uid: string) => Promise<void>,
 ): AuthProvider {
   if (config.AUTH_PROVIDER === 'none') return new NoAuthProvider();
+  if (config.AUTH_PROVIDER === 'firebase') return new FirebaseAuthProvider(
+    firebaseGateway(config.FIREBASE_PROJECT_ID!, config.FIREBASE_WEB_API_KEY!, config.FIREBASE_USER_MAPPING_COLLECTION, hydrate),
+    store, clock, ids, config.AUTH_TOKEN_TTL_S, config.AUTH_REFRESH_TTL_S,
+  );
   return new MockAuthProvider(store, clock, ids, mockSecret(config), config.AUTH_TOKEN_TTL_S, { refreshTtlSeconds: config.AUTH_REFRESH_TTL_S, otpCode: config.AUTH_MOCK_OTP_CODE, onOtp });
 }
 

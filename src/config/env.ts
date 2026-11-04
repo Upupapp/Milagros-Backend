@@ -37,7 +37,12 @@ export const ConfigSchema = z.object({
   DATA_ADAPTER: z.enum(['memory', 'file']).default('file'),
   DATA_DIR: z.string().min(1).default('./data'),
   /** `mock` = local demo identities + HS256 tokens. `none` = every token is rejected (no dev routes). Firebase comes later (L2). */
-  AUTH_PROVIDER: z.enum(['mock', 'none']).default('mock'),
+  AUTH_PROVIDER: z.enum(['mock', 'none', 'firebase']).default('mock'),
+  FIREBASE_CITIZEN_ONBOARDING: z.enum(['true', 'false']).default('false').transform(v => v === 'true'),
+  FIREBASE_ONBOARDING_EMAIL_ALLOWLIST: z.string().default(''),
+  FIREBASE_PROJECT_ID: z.string().regex(/^[a-z][a-z0-9-]+$/).optional(),
+  FIREBASE_WEB_API_KEY: z.string().min(1).optional(),
+  FIREBASE_USER_MAPPING_COLLECTION: z.string().regex(/^[A-Za-z0-9_-]+$/).default('milagros_user_mappings'),
   /** HS256 secret for mock tokens (≥32 chars). Unset: generated once into DATA_DIR/.secrets.json (file) or per process (memory). */
   AUTH_MOCK_SECRET: z.string().min(32).optional(),
   /** Load the demo citizens and staff on boot (mock auth only). Default: on in development, off otherwise. */
@@ -99,6 +104,14 @@ export const ConfigSchema = z.object({
   // Mock auth is not security: it must never run in production (plan §5 risk). There is no real provider yet.
   if (c.NODE_ENV === 'production' && c.AUTH_PROVIDER === 'mock') {
     ctx.addIssue({ code: 'custom', path: ['AUTH_PROVIDER'], message: 'mock auth is not allowed with NODE_ENV=production' });
+  }
+  if (c.FIREBASE_CITIZEN_ONBOARDING) {
+    const emails = c.FIREBASE_ONBOARDING_EMAIL_ALLOWLIST.split(',').map(v => v.trim().toLowerCase()).filter(Boolean);
+    if (!emails.length || emails.some(v => !z.email().safeParse(v).success || v.includes('*'))) ctx.addIssue({ code: 'custom', path: ['FIREBASE_ONBOARDING_EMAIL_ALLOWLIST'], message: 'Finite exact synthetic test email allowlist required for staging onboarding' });
+  }
+  if (c.AUTH_PROVIDER === 'firebase') {
+    if (!c.FIREBASE_PROJECT_ID || !c.FIREBASE_WEB_API_KEY) ctx.addIssue({ code: 'custom', path: ['FIREBASE_PROJECT_ID'], message: 'Firebase project and public app API key are required' });
+    if (c.SEED_DEMO_ON_BOOT || c.NODE_ENV === 'production') ctx.addIssue({ code: 'custom', path: ['AUTH_PROVIDER'], message: 'Firebase candidate is staging-only; demo seeding and production are not qualified' });
   }
 });
 

@@ -1,0 +1,11 @@
+{
+  "firestore": { "rules": "deny-client.rules" },
+  "emulators": {
+    "auth": { "host": "127.0.0.1", "port": 5909 },
+    "firestore": { "host": "127.0.0.1", "port": 5808 },
+    "hub": { "host": "127.0.0.1", "port": 5440 },
+    "logging": { "host": "127.0.0.1", "port": 5450 },
+    "ui": { "enabled": false },
+    "singleProjectMode": true
+  }
+}

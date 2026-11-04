@@ -47,6 +47,7 @@ export const identityRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post(
     '/citizen/register',
     {
+      config: { onboardingRegistration: true },
       schema: {
         tags: ['identity'],
         operationId: 'registerCitizen',
@@ -54,13 +55,21 @@ export const identityRoutes: FastifyPluginAsyncZod = async (app) => {
         description:
           'Creates the citizen user and resident account in one unit of work. The server assigns `resident_no` ' +
           '(MM-RES-YYYY-####). With mock auth, send `password` and no token: the identity is created and a token returned. ' +
-          'With a provider token (Firebase later), omit `password`. Verification (ID + selfie) comes in Sprint 9.',
+          'Enabled Firebase onboarding requires email, password and stable client_uuid; returns201 on creation or200 on exact owner recovery. ' +
+          'Incomplete registration returns503 REGISTRATION_PENDING; never repeat signup blindly. ID/selfie verification is separate.',
         security: [{}, ...bearer],
         body: RegisterBody,
-        response: { 201: RegisterResponse, ...errorResponses(400, 401, 409) },
+        response: { 200: RegisterResponse, 201: RegisterResponse, ...errorResponses(400, 401, 409, 503) },
       },
     },
     async (req, reply) => {
+      if (app.deps.onboarding) {
+        const result = await app.deps.onboarding.register(app.deps, req.body).catch(error => {
+          if (error instanceof AppError) throw error;
+          throw new AppError(503, 'REGISTRATION_PENDING', 'Registration is not finished. Retry with the same details.');
+        });
+        return reply.code(result.created ? 201 : 200).send({ ...sessionDto(result.issued), me: result.me });
+      }
       const { me, issued } = await service.register(req.body, req.auth);
       if (!issued) return reply.code(201).send({ token: null, token_type: 'Bearer' as const, expires_at: null, refresh_token: null, refresh_expires_at: null, session_id: req.auth?.session?.key ?? null, me });
       return reply.code(201).send({ ...sessionDto(issued), me });

@@ -1,3 +1,5 @@
+import { CitizenOnboarding } from './wiring/citizen-onboarding.ts';
+import { MemoryEngine } from './adapters/data/memory/engine.ts';
 import { validateRecoveryConfig } from './recovery/existing-store.ts';
 import { createAuthProvider } from './adapters/auth/index.ts';
 import { withVulnerabilityInvalidation } from './wiring/vulnerability-store.ts';
@@ -35,6 +37,7 @@ import {UnavailableReliefAuthority,type ReliefAuthority} from './ports/relief.ts
 
 /** Everything routes depend on, as ports. Real adapters (Postgres, Firebase, …) are swapped in here later. */
 export interface Deps {
+  onboarding?: CitizenOnboarding;
   reliefAuthority:ReliefAuthority;
   evacuationAuthority: EvacuationAuthority;
   alertTransport:AlertTransport;
@@ -84,8 +87,11 @@ export function createDeps(config: Config, overrides: DepOverrides = {}, hooks: 
   // Real time plus an offset, so POST /dev/clock can time-travel (tests pass a ManualClock).
   const clock = overrides.clock ?? new OffsetClock();
   const ids = overrides.ids ?? randomIdGen;
-  const store = withVulnerabilityInvalidation(overrides.store ?? createDataStore(config, clock, ids));
-  const auth = overrides.auth ?? createAuthProvider(config, store, clock, ids, hooks.onOtp);
+  const rawStore = overrides.store ?? createDataStore(config, clock, ids);
+  if (config.FIREBASE_CITIZEN_ONBOARDING && (config.AUTH_PROVIDER !== 'firebase' || config.NODE_ENV === 'production' || !(rawStore instanceof MemoryEngine))) throw new Error('Onboarding requires isolated Firebase staging store');
+  const onboarding = config.FIREBASE_CITIZEN_ONBOARDING ? new CitizenOnboarding(rawStore as MemoryEngine, config.FIREBASE_PROJECT_ID!, config.FIREBASE_USER_MAPPING_COLLECTION, new Set(config.FIREBASE_ONBOARDING_EMAIL_ALLOWLIST.split(',').map(v => v.trim().toLowerCase()).filter(Boolean))) : undefined;
+  const store = withVulnerabilityInvalidation(rawStore);
+  const auth = overrides.auth ?? createAuthProvider(config, store, clock, ids, hooks.onOtp, onboarding ? uid => onboarding.refresh(uid) : undefined);
   const storage = overrides.storage ?? createStorage(config, () => clock.now());
   const secrets = { filesUrl: localSecret(config, config.FILES_URL_SECRET, '.files-secret') };
   const jobs = new InProcessJobQueue(store, clock, hooks.log);
@@ -95,7 +101,7 @@ export function createDeps(config: Config, overrides: DepOverrides = {}, hooks: 
   const background = new Background(events, jobs, clock, hooks.log, config.RECOVERY_EXISTING_STORE);
   const payments = overrides.payments ?? new MockPaymentProvider(localSecret(config, config.PAYMENTS_WEBHOOK_SECRET, '.payments-secret'), '/api/v1');
   return {
-    deps: {reliefAuthority:overrides.reliefAuthority??new UnavailableReliefAuthority(), evacuationAuthority: overrides.evacuationAuthority ?? new NormalRecordedScope(),alertTransport:overrides.alertTransport??new UnavailableAlertTransport(),media:overrides.media??new LocalFfmpegInspector(),clock, ids, store, refs: new ReferenceSequences(store, clock, referenceFormats(config)), auth, storage, secrets, jobs, events, channel, notifier, background, outputs: overrides.outputs ?? pdfLibRenderer, payments, idSigner: overrides.idSigner ?? createIdSigner(config), cipher: new AesGcmCipher(localSecret(config, config.WALLET_ENC_KEY, '.wallet-key')) },
+    deps: {...(onboarding ? { onboarding } : {}),reliefAuthority:overrides.reliefAuthority??new UnavailableReliefAuthority(), evacuationAuthority: overrides.evacuationAuthority ?? new NormalRecordedScope(),alertTransport:overrides.alertTransport??new UnavailableAlertTransport(),media:overrides.media??new LocalFfmpegInspector(),clock, ids, store, refs: new ReferenceSequences(store, clock, referenceFormats(config)), auth, storage, secrets, jobs, events, channel, notifier, background, outputs: overrides.outputs ?? pdfLibRenderer, payments, idSigner: overrides.idSigner ?? createIdSigner(config), cipher: new AesGcmCipher(localSecret(config, config.WALLET_ENC_KEY, '.wallet-key')) },
     owned: { store: !overrides.store },
   };
 }

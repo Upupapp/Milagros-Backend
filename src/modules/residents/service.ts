@@ -115,6 +115,7 @@ export async function patchCitizenProfile(req: FastifyRequest, body: CitizenProf
   return store.run(async (tx) => {
     const ind = await ensureIndividual(tx, account);
     const verified = accessLevelOf(account.status) === 'Verified';
+    if (req.server.deps.onboarding && body.personal?.birthdate && body.personal.birthdate > clock.now().toISOString().slice(0, 10)) throw new AppError(400, 'INVALID_BIRTHDATE', 'Birthdate cannot be in the future');
     const personal = { ...(body.personal ?? {}) };
     // Name fields are locked once the account is verified (mobile and portal: a name change means registering again with an ID).
     if (verified) {

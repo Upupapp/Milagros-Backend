@@ -91,7 +91,7 @@ describe('S05 normal sourced readiness/opening boundaries',()=>{
  it('canonical people across rooms and active incoming reservations derive distinct families, with no raw external totals',async()=>{
   await canonicalPopulation();const v=await f.read();assert.equal(v.basis?.present.length,2);assert.equal(v.basis?.reservations.length,1);assert.equal(v.basis?.counts.present_families,1);assert.equal(v.basis?.counts.reserved_families,1);assert.deepEqual(v.basis?.counts.rooms.map(r=>r.present_families),[1,1]);assert.ok(v.basis?.present.every(p=>p.label.length));
   await f.save();await f.submit();await f.decide();assert.equal((await f.read()).applicability.available,true);
-  const pub=await f.publish(),publicView=await f.call('GET','/centre-profiles/'+f.id);assert.ok(pub.receipt);assert.equal(publicView.statusCode,200,publicView.body);for(const word of [f.material.source,'identity_key','material_basis','decision','medical'])assert.equal(publicView.body.includes(word),false);
+  const pub=await f.publish(),publicView=await f.call('GET','/centre-profiles/'+f.id);assert.ok(pub.receipt);assert.equal(publicView.statusCode,200,publicView.body);for(const word of [f.material.source,'identity_key','material_basis','decision','"medical":'])assert.equal(publicView.body.includes(word),false);assert.equal(publicView.json().reported_services.medical_support,'unknown');
  });
  it('unknown needs, missing office scope and canonical projection drift never become usable zero/opening',async()=>{
   const p=await canonicalPopulation(),needs=(await app.deps.store.repo(C.vulnerability).findOne({family_id:p.e.identity.family_id}))!;

@@ -205,6 +205,12 @@
       "RegisterRequestInput": {
         "type": "object",
         "properties": {
+          "client_uuid": {
+            "description": "Required for enabled Firebase onboarding: stable operation UUIDv4; retain with frozen registration details during recovery.",
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$"
+          },
           "first_name": {
             "type": "string",
             "minLength": 1,
@@ -270,7 +276,7 @@
             "maxLength": 240
           },
           "password": {
-            "description": "Mock auth only: creates the sign-in identity. Omit when calling with a Bearer token from the auth provider.",
+            "description": "Required for mock password registration and enabled Firebase Email/Password onboarding. Never stored or logged.",
             "type": "string",
             "minLength": 8,
             "maxLength": 128
@@ -2652,7 +2658,8 @@
             "type": "string",
             "enum": [
               "mock",
-              "none"
+              "none",
+              "firebase"
             ]
           },
           "password": {
@@ -11841,7 +11848,7 @@
         "tags": [
           "identity"
         ],
-        "description": "Creates the citizen user and resident account in one unit of work. The server assigns `resident_no` (MM-RES-YYYY-####). With mock auth, send `password` and no token: the identity is created and a token returned. With a provider token (Firebase later), omit `password`. Verification (ID + selfie) comes in Sprint 9.",
+        "description": "Creates the citizen user and resident account in one unit of work. The server assigns `resident_no` (MM-RES-YYYY-####). With mock auth, send `password` and no token: the identity is created and a token returned. Enabled Firebase onboarding requires email, password and stable client_uuid; returns201 on creation or200 on exact owner recovery. Incomplete registration returns503 REGISTRATION_PENDING; never repeat signup blindly. ID/selfie verification is separate.",
         "requestBody": {
           "required": true,
           "content": {
@@ -11859,6 +11866,16 @@
           }
         ],
         "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegisterResponse"
+                }
+              }
+            }
+          },
           "201": {
             "description": "Default Response",
             "content": {
@@ -11890,6 +11907,16 @@
             }
           },
           "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
             "description": "Default Response",
             "content": {
               "application/json": {
@@ -14496,6 +14523,26 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
           }
         }
       },
@@ -14710,6 +14757,16 @@
             }
           },
           "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
             "description": "Default Response",
             "content": {
               "application/json": {
@@ -15065,6 +15122,26 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
           }
         }
       }
@@ -15125,6 +15202,26 @@
             }
           },
           "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
             "description": "Default Response",
             "content": {
               "application/json": {

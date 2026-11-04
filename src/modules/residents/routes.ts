@@ -7,6 +7,7 @@ import { AppError, errorResponses } from '../../lib/errors.ts';
 import { normalizeMobile } from '../../ports/auth.ts';
 import { assertInScope, requireStaff, scopeList, staffGuard } from '../access/service.ts';
 import { fullName } from '../identity/service.ts';
+import { visibleBarangays, tabByKey } from '../access/engine.ts';
 import { barangayFilter } from '../reference/barangay-ref.ts';
 import { CLASS_LABELS, OPTIONS } from './options.ts';
 import { InfoRequest, ResidentRecord } from './schemas.ts';
@@ -183,7 +184,7 @@ export const residentRoutes: FastifyPluginAsyncZod = async (app) => {
     schema: {
       tags: ['residents'], operationId: 'getCitizenProfile', summary: 'My resident profile (mobile ResidentProfile fields)',
       description: 'The personal record uses the mobile Individual JSON keys. Completeness is computed by the server.',
-      security: bearer, response: { 200: CitizenProfile, ...errorResponses(401, 403) },
+      security: bearer, response: { 200: CitizenProfile, ...errorResponses(401, 403, 409, 503) },
     },
   }, async (req, reply) => withProfileEtag(reply, await citizenProfile(req)));
 
@@ -191,7 +192,7 @@ export const residentRoutes: FastifyPluginAsyncZod = async (app) => {
     schema: {
       tags: ['residents'], operationId: 'updateCitizenProfile', summary: 'Update my profile (partial)',
       description: 'Name fields are locked after verification (409 NAME_LOCKED); a verified resident cannot change barangay (409 BARANGAY_LOCKED; the LGU transfers). Every change is kept in the profile history. `version` (also sent as the `ETag` header, `"v<version>"`) moves on any change, including the emergency contact; send it back as `expected_version` (409 VERSION_CONFLICT if stale). Body keys are snake_case; camelCase is accepted, and snake_case wins if both forms of a field are sent.',
-      security: bearer, body: ProfilePatchBody, response: { 200: CitizenProfile.extend({ changed: z.array(z.string()) }), ...errorResponses(400, 401, 403, 409) },
+      security: bearer, body: ProfilePatchBody, response: { 200: CitizenProfile.extend({ changed: z.array(z.string()) }), ...errorResponses(400, 401, 403, 409, 503) },
     },
   }, async (req, reply) => {
     const b = req.body;
@@ -232,10 +233,11 @@ export const residentRoutes: FastifyPluginAsyncZod = async (app) => {
         barangay: z.string().optional(), barangay_id: z.uuid().optional(), status: z.string().optional(), q: z.string().trim().max(100).optional(),
         cursor: z.string().optional(), limit: z.coerce.number().int().min(1).max(200).default(50),
       }),
-      response: { 200: z.object({ items: z.array(ResidentListItem), total: z.number().int(), next_cursor: z.string().nullable() }), ...errorResponses(400, 401, 403) },
+      response: { 200: z.object({ items: z.array(ResidentListItem), total: z.number().int(), next_cursor: z.string().nullable() }), ...errorResponses(400, 401, 403, 409, 503) },
     },
   }, async (req) => {
     const ctx = await requireStaff(req);
+    if (app.deps.onboarding) await app.deps.onboarding.refreshRegistry(visibleBarangays(ctx.person, tabByKey('residents')) ?? (await store.repo(C.barangays).all()).map(b => b.name));
     const q = req.query;
     const brgy = await barangayFilter(store, { barangay: q.barangay, barangay_id: q.barangay_id });
     let accounts: ResidentAccountRow[] = await store.repo(C.residentAccounts).all(brgy ? { barangay: brgy } : {});
@@ -269,10 +271,11 @@ export const residentRoutes: FastifyPluginAsyncZod = async (app) => {
     schema: {
       tags: ['residents'], operationId: 'getResident', summary: 'One resident (record page)', security: bearer,
       params: z.object({ id: z.string().min(1).meta({ description: 'Account id or resident number' }) }),
-      response: { 200: ResidentDetail, ...errorResponses(401, 403, 404) },
+      response: { 200: ResidentDetail, ...errorResponses(401, 403, 404, 409, 503) },
     },
   }, async (req) => {
     const ctx = await requireStaff(req);
+    if (app.deps.onboarding) await app.deps.onboarding.refreshRegistry(visibleBarangays(ctx.person, tabByKey('residents')) ?? (await store.repo(C.barangays).all()).map(b => b.name));
     const a = await findResident(store, req.params.id);
     assertInScope(ctx.person, 'residents', a.barangay);
     const ind = await store.run((tx) => ensureIndividual(tx, a));

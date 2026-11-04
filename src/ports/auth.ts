@@ -64,7 +64,7 @@ export interface AuthMethods {
 export type TokenVersionLookup = (identity: Identity) => Promise<number>;
 
 export interface AuthProvider {
-  readonly kind: 'mock' | 'none';
+  readonly kind: 'mock' | 'none' | 'firebase';
   readonly methods: AuthMethods;
   /** Mock only: send (log) a one-time code to a PH mobile number. */
   startPhoneOtp(phone: string): Promise<OtpChallenge>;
