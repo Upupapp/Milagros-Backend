@@ -11,6 +11,15 @@ export interface FcmSender {
 const DEAD_TOKEN_CODES = new Set(['messaging/registration-token-not-registered', 'messaging/invalid-registration-token']);
 
 /**
+ * FCM HTTP v1 reports a malformed token as `messaging/invalid-argument` ("The registration token is not a valid FCM
+ * registration token", seen against milagros-mdrrmo on 2026-11-07). The same code also covers a bad payload, which
+ * must not drop the device, so it counts as dead only when the message is about the token.
+ */
+export function isDeadToken(code: string, message: string): boolean {
+  return DEAD_TOKEN_CODES.has(code) || (code === 'messaging/invalid-argument' && /registration token/i.test(message));
+}
+
+/**
  * The notifier builds the FCM HTTP v1 wire shape (snake_case `channel_id`, `thread-id`). The Admin SDK takes its
  * own camelCase names and renames them on the wire, so the message is restated here rather than passed through.
  */
@@ -54,7 +63,8 @@ export class FcmChannel implements NotificationChannel {
       return { ok: true, provider_ref: id, error: null };
     } catch (err) {
       const code = err && typeof err === 'object' && 'code' in err ? (err as { code: unknown }).code : null;
-      if (typeof code === 'string' && DEAD_TOKEN_CODES.has(code)) throw new DeadPushTokenError(code);
+      const message = err instanceof Error ? err.message : '';
+      if (typeof code === 'string' && isDeadToken(code, message)) throw new DeadPushTokenError(code);
       throw err;
     }
   }

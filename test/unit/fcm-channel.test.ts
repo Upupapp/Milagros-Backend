@@ -16,10 +16,13 @@ import { DeadPushTokenError, type PushMessage } from '../../src/ports/notify.ts'
 /** Stands in for Firebase Messaging: records what it is given, and fails tokens it was told to fail. */
 class FakeSender implements FcmSender {
   readonly sent: TokenMessage[] = [];
-  readonly failures = new Map<string, string>();
+  readonly failures = new Map<string, string | { code: string; message: string }>();
   async send(message: TokenMessage): Promise<string> {
-    const code = this.failures.get(message.token);
-    if (code) throw Object.assign(new Error(`fake ${code}`), { code });
+    const failure = this.failures.get(message.token);
+    if (failure) {
+      const { code, message: text } = typeof failure === 'string' ? { code: failure, message: `fake ${failure}` } : failure;
+      throw Object.assign(new Error(text), { code });
+    }
     this.sent.push(message);
     return `projects/milagros-test/messages/${this.sent.length}`;
   }
@@ -103,6 +106,15 @@ describe('FCM channel', () => {
       sender.failures.set('tok-1', code);
       await assert.rejects(new FcmChannel(sender).send({ transport: 'push', to: 'tok-1', message: wire }), (e: unknown) => e instanceof DeadPushTokenError && e.code === code);
     }
+  });
+
+  it('treats invalid-argument about the token as dead, but not about the payload', async () => {
+    // The exact error Firebase returned for a fake token against milagros-mdrrmo.
+    const sender = new FakeSender();
+    sender.failures.set('tok-1', { code: 'messaging/invalid-argument', message: 'The registration token is not a valid FCM registration token' });
+    await assert.rejects(new FcmChannel(sender).send({ transport: 'push', to: 'tok-1', message: wire }), (e: unknown) => e instanceof DeadPushTokenError);
+    sender.failures.set('tok-1', { code: 'messaging/invalid-argument', message: 'Invalid value at message.android.notification.channel_id' });
+    await assert.rejects(new FcmChannel(sender).send({ transport: 'push', to: 'tok-1', message: wire }), (e: unknown) => !(e instanceof DeadPushTokenError));
   });
 
   it('passes any other failure through, so the job is retried', async () => {
