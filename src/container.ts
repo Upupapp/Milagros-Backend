@@ -12,7 +12,7 @@ import { ReferenceSequences } from './modules/reference/sequences.ts';
 import type { AuthProvider } from './ports/auth.ts';
 import { OffsetClock, type Clock } from './ports/clock.ts';
 import { InProcessJobQueue } from './adapters/jobs/in-process.ts';
-import { MockChannel } from './adapters/notify/mock.ts';
+import { createChannel } from './adapters/notify/index.ts';
 import { Background } from './modules/events/background.ts';
 import { pdfLibRenderer, type OutputRenderer } from './modules/requests/output.ts';
 import { EventBus } from './modules/events/bus.ts';
@@ -96,7 +96,7 @@ export function createDeps(config: Config, overrides: DepOverrides = {}, hooks: 
   const secrets = { filesUrl: localSecret(config, config.FILES_URL_SECRET, '.files-secret') };
   const jobs = new InProcessJobQueue(store, clock, hooks.log);
   const events = new EventBus(store, jobs);
-  const channel = overrides.channel ?? new MockChannel();
+  const channel = overrides.channel ?? createChannel(config);
   const notifier = new Notifier(store, jobs, channel, clock);
   const background = new Background(events, jobs, clock, hooks.log, config.RECOVERY_EXISTING_STORE);
   const payments = overrides.payments ?? new MockPaymentProvider(localSecret(config, config.PAYMENTS_WEBHOOK_SECRET, '.payments-secret'), '/api/v1');

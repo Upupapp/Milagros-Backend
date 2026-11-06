@@ -79,7 +79,8 @@ export const ConfigSchema = z.object({
   IMAGE_ASPECT_TOLERANCE: z.coerce.number().min(0).max(0.5).default(0.03),
   /** Uploads never attached to a record are removed after this many hours (orphan cleanup). */
   FILES_ORPHAN_HOURS: z.coerce.number().int().min(1).max(24 * 90).default(24),
-  NOTIFY: z.enum(['mock']).default('mock'),
+  /** `mock` records each push; `fcm` sends it through Firebase Cloud Messaging (needs FIREBASE_PROJECT_ID and Google credentials). */
+  NOTIFY: z.enum(['mock', 'fcm']).default('mock'),
   PAYMENTS: z.enum(['mock']).default('mock'),
   /** Reference number formats (Aryhan, 4 Oct 2026: config-driven; PAY-YYYY-#### for now). */
   REF_FORMAT_DR: refFormat(DEFAULT_REFERENCE_FORMATS.DR),
@@ -113,6 +114,7 @@ export const ConfigSchema = z.object({
     if (!c.FIREBASE_PROJECT_ID || !c.FIREBASE_WEB_API_KEY) ctx.addIssue({ code: 'custom', path: ['FIREBASE_PROJECT_ID'], message: 'Firebase project and public app API key are required' });
     if (c.SEED_DEMO_ON_BOOT || c.NODE_ENV === 'production') ctx.addIssue({ code: 'custom', path: ['AUTH_PROVIDER'], message: 'Firebase candidate is staging-only; demo seeding and production are not qualified' });
   }
+  if (c.NOTIFY === 'fcm' && !c.FIREBASE_PROJECT_ID) ctx.addIssue({ code: 'custom', path: ['FIREBASE_PROJECT_ID'], message: 'NOTIFY=fcm needs the Firebase project id' });
 });
 
 export type Config = z.output<typeof ConfigSchema>;

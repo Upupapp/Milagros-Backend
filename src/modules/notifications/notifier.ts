@@ -2,8 +2,8 @@ import { C, type DeliveryLogRow, type NotificationCategory, type NotificationLev
 import { manilaMinutes } from '../../lib/time.ts';
 import type { Clock } from '../../ports/clock.ts';
 import type { JobQueue } from '../../ports/jobs.ts';
-import type { NotificationChannel, PushMessage } from '../../ports/notify.ts';
-import { UniqueViolationError, type DataStore, type RepositoryFactory } from '../../ports/repository.ts';
+import { DeadPushTokenError, type NotificationChannel, type PushMessage } from '../../ports/notify.ts';
+import { NotFoundError, UniqueViolationError, type DataStore, type RepositoryFactory } from '../../ports/repository.ts';
 
 export interface NewNotification {
   user_id: string;
@@ -156,6 +156,13 @@ export class Notifier {
         await this.channel.send(msg);
         await log({ device_id: d.id, to: d.push_token, status: 'sent', error: null, payload: msg.message });
       } catch (err) {
+        if (err instanceof DeadPushTokenError) {
+          // The app was uninstalled or the token was never real: forget the device and do not retry it.
+          await log({ device_id: d.id, to: d.push_token, status: 'failed', error: `unregistered (${err.code})`, payload: msg.message });
+          // Already gone (signed out meanwhile) is fine.
+          await this.store.repo(C.devices).delete(d.id).catch((e: unknown) => { if (!(e instanceof NotFoundError)) throw e; });
+          continue;
+        }
         failure = err instanceof Error ? err : new Error(String(err));
         await log({ device_id: d.id, to: d.push_token, status: 'failed', error: failure.message, payload: msg.message });
       }
