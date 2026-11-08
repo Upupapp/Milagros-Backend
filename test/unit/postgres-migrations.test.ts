@@ -40,6 +40,12 @@ describe('postgres migrations: files and collections.ts', () => {
     assert.throws(() => loadMigrations(folder({ '0001_a.sql': 'SELECT 1;', '0001_b.sql': 'SELECT 1;' })), /expected migration number 0002/);
     assert.throws(() => loadMigrations(folder({ '1_a.sql': 'SELECT 1;' })), /NNNN_slug\.sql/);
     assert.throws(() => loadMigrations(folder({ '0001_a.sql': 'BEGIN;\nSELECT 1;\nCOMMIT;' })), /must not control its own transaction/);
+    // A PL/pgSQL block opens with BEGIN inside its dollar-quoted body: that is not transaction control (QA D8).
+    const plpgsql = "DO $$\nBEGIN\n  UPDATE t SET x = 1;\nEND\n$$;\nCREATE FUNCTION f() RETURNS void LANGUAGE plpgsql AS $fn$\nBEGIN\n  RETURN;\nEND;\n$fn$;\n-- BEGIN in a comment\nSELECT 'BEGIN; COMMIT;';\n";
+    assert.equal(loadMigrations(folder({ '0001_a.sql': plpgsql })).length, 1);
+    for (const sql of ['SELECT 1;\nCOMMIT;', 'SELECT 1; ROLLBACK;', 'START TRANSACTION;\nSELECT 1;', 'DO $$ BEGIN END $$;\nBEGIN;\nSELECT 1;', 'SELECT 1;\nend;']) {
+      assert.throws(() => loadMigrations(folder({ '0001_a.sql': sql })), /must not control its own transaction/, sql);
+    }
     const ok = loadMigrations(folder({ '0001_a.sql': 'SELECT 1;\r\n', '0002_b.sql': 'SELECT 2;\n', 'notes.txt': 'ignored' }));
     assert.deepEqual(ok.map((m) => [m.version, m.name]), [[1, 'a'], [2, 'b']]);
     // Line endings do not change the checksum (a Windows checkout must not look like an edited migration).

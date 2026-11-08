@@ -138,6 +138,10 @@ describe('postgres store: instances, locks and failures', { skip: PG_SKIP }, () 
     // Reads: no stored value can contain U+0000, so such a filter matches nothing (as on the other adapters) ...
     assert.equal(await st.repo(Counters).findOne({ key: 'bad\u0000key' }), null);
     assert.deepEqual(await st.repo(Counters).find({ in: { key: ['good', 'bad\u0000key'] } }).then((r) => r.map((x) => x.key)), ['good']);
+    // ... also nested in an object or array value (QA D8: that check never matched, and Postgres answered 400 instead).
+    assert.deepEqual(await st.repo(Counters).find({ where: { key: { nested: 'bad\u0000' } as unknown as string } }), []);
+    assert.deepEqual(await st.repo(Counters).find({ where: { key: ['x', 'bad\u0000'] as unknown as string } }), []);
+    assert.deepEqual(await st.repo(Counters).find({ in: { key: [{ k: 'bad\u0000' } as unknown as string, 'good'] } }).then((r) => r.map((x) => x.key)), ['good']);
     // ... and a range bound is cut at it: `lt: s + U+0000` is "<= s" (the delivery log's inclusive cursor), `gte` is "> s".
     assert.deepEqual((await st.repo(Counters).find({ range: { field: 'key', lt: 'good\u0000' } })).map((x) => x.key), ['good']);
     assert.deepEqual(await st.repo(Counters).find({ range: { field: 'key', gte: 'good\u0000' } }), []);

@@ -97,7 +97,7 @@ It writes the statements the existing migrations do not have yet: new tables, ne
 `DROP INDEX` for an index no spec declares. It never drops a table: a collection removed from code keeps its table
 until someone writes that migration by hand. `test/unit/postgres-migrations.test.ts` fails while collections.ts and
 the migration files disagree, so a missing migration cannot pass `npm run check`. Never edit an applied migration;
-add a new one. Hand-written statements (data fixes) are fine in a migration; they must not contain `BEGIN`/`COMMIT`.
+add a new one. Hand-written statements (data fixes) are fine in a migration; they must not control the transaction (`BEGIN`, `COMMIT`, `ROLLBACK` as statements). A `DO $$ BEGIN ... END $$` block or a function body is fine: what is inside dollar quotes, strings and comments is not checked.
 `CREATE INDEX` on a large live table blocks writes to it while it builds; plan that for a quiet window
 (`CREATE INDEX CONCURRENTLY` cannot run inside a migration's transaction).
 

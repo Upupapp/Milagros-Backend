@@ -574,7 +574,17 @@ function buildWhere<T extends Row>(q: Pick<FindQuery<T>, 'where' | 'in' | 'range
 }
 
 const NUL = String.fromCharCode(0);
-const hasNul = (v: unknown): boolean => (typeof v === 'string' ? v.includes(NUL) : v !== null && typeof v === 'object' && JSON.stringify(v).includes('\u0000'));
+/**
+ * Whether a filter value holds U+0000 anywhere (in a string, or in a key or string inside an array or object). Such a
+ * value can never equal a stored one, so it matches nothing, as on the other adapters. (JSON.stringify escapes U+0000 as
+ * `\u0000`, so the serialised text cannot be searched for the character itself.)
+ */
+function hasNul(v: unknown): boolean {
+  if (typeof v === 'string') return v.includes(NUL);
+  if (Array.isArray(v)) return v.some(hasNul);
+  if (v !== null && typeof v === 'object') return Object.entries(v).some(([k, x]) => k.includes(NUL) || hasNul(x));
+  return false;
+}
 
 function encodeCursor(r: Row): string {
   return Buffer.from(JSON.stringify({ c: r.created_at, i: r.id })).toString('base64url');

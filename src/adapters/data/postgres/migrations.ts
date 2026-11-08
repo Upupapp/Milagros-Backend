@@ -49,13 +49,27 @@ export function loadMigrations(dir = MIGRATIONS_DIR): Migration[] {
     const m = FILE.exec(file);
     if (!m) throw new MigrationError(`${file}: migration files are named NNNN_slug.sql (lower-case slug)`);
     const sql = readFileSync(`${dir}/${file}`, 'utf8').replace(/\r\n/g, '\n');
-    if (/^\s*(BEGIN|COMMIT|ROLLBACK|START\s+TRANSACTION)\b/im.test(sql)) throw new MigrationError(`${file}: a migration must not control its own transaction`);
+    if (controlsTransaction(sql)) throw new MigrationError(`${file}: a migration must not control its own transaction`);
     out.push({ version: Number(m[1]), name: m[2]!, file, sql, checksum: createHash('sha256').update(sql).digest('hex') });
   }
   out.forEach((mig, i) => {
     if (mig.version !== i + 1) throw new MigrationError(`${mig.file}: expected migration number ${String(i + 1).padStart(4, '0')} (no gaps or duplicates)`);
   });
   return out;
+}
+
+/**
+ * Whether a statement of the migration begins, commits or rolls back a transaction. Dollar-quoted bodies (a
+ * `DO $$ BEGIN ... END $$` block or a function body, where BEGIN opens a PL/pgSQL block), quoted strings and comments
+ * are left out first, so they never count.
+ */
+function controlsTransaction(sql: string): boolean {
+  const code = sql
+    .replace(/\$([A-Za-z_][A-Za-z0-9_]*)?\$[\s\S]*?\$\1\$/g, ' ')
+    .replace(/'(?:[^']|'')*'/g, ' ')
+    .replace(/\/\*[\s\S]*?\*\//g, ' ')
+    .replace(/--[^\n]*/g, ' ');
+  return /(^|;)\s*(BEGIN|COMMIT|END|ROLLBACK|ABORT|START\s+TRANSACTION)\b/i.test(code);
 }
 
 export interface AppliedMigration {
