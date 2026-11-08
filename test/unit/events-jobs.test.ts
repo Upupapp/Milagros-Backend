@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { InProcessJobQueue, JOB_LEASE_MS, LEASE_EXPIRED_ERROR } from '../../src/adapters/jobs/in-process.ts';
+import { InProcessJobQueue, JOB_LEASE_MS, LEASE_EXPIRED_ERROR, RELEASED_ERROR } from '../../src/adapters/jobs/in-process.ts';
 import { MockChannel } from '../../src/adapters/notify/mock.ts';
 import { MemoryEngine } from '../../src/adapters/data/memory/engine.ts';
 import { C } from '../../src/data/collections.ts';
@@ -256,6 +256,71 @@ describe('transactional outbox', () => {
     await bg.drain();
     assert.equal(channel.sent.length, 0);
     assert.equal((await store.repo(C.deliveryLog).all())[0]!.status, 'no_device');
+  });
+});
+
+describe('shutdown with a backlog (QA D5)', () => {
+  it('stop() finishes the running job only; the rest stay pending with no attempt counted, and run later', async () => {
+    const { store, jobs, bg } = setup();
+    const ran: number[] = [];
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let started!: () => void;
+    const first = new Promise<void>((r) => (started = r));
+    jobs.register('work', async (p) => {
+      if (p['n'] === 0) {
+        started();
+        await gate;
+      }
+      ran.push(p['n'] as number);
+    });
+    for (let n = 0; n < 6; n++) await jobs.enqueue('work', { n });
+    const draining = bg.drain();
+    await first;
+    const stopped = bg.stop();
+    release();
+    await stopped;
+    await draining;
+    assert.deepEqual(ran, [0], 'only the job that was running finished');
+    const rows = await store.repo(C.jobs).all();
+    assert.deepEqual(rows.map((j) => j.status).sort(), ['done', 'pending', 'pending', 'pending', 'pending', 'pending']);
+    for (const j of rows.filter((x) => x.status === 'pending')) {
+      assert.equal(j.attempts, 0, 'not claimed, so no attempt counted toward dead-letter');
+      assert.equal(j.last_error, null);
+    }
+    // The next worker (or a later drain) runs the backlog.
+    await bg.drain();
+    assert.deepEqual(ran.sort(), [0, 1, 2, 3, 4, 5]);
+  });
+
+  it('a job cut off by the shutdown timeout is released, not counted, and runs again', async () => {
+    const { store, clock, jobs } = setup();
+    let started!: () => void;
+    const running = new Promise<void>((r) => (started = r));
+    const seen: number[] = [];
+    let hang = true;
+    jobs.register('slow', async (_p, job) => {
+      seen.push(job.attempts);
+      if (!hang) return;
+      started();
+      await new Promise(() => undefined); // never finishes in this process
+    });
+    const job = (await jobs.enqueue('slow', {}, { maxAttempts: 1 }))!;
+    void jobs.runDue();
+    await running;
+    assert.equal(await jobs.release(), true);
+    const row = (await store.repo(C.jobs).get(job.id))!;
+    assert.equal(row.status, 'pending');
+    assert.equal(row.attempts, 0, 'a released run is not an attempt');
+    assert.equal(row.last_error, RELEASED_ERROR);
+    // Another worker runs it: with max_attempts 1 it would be dead if the cut-off run had counted.
+    hang = false;
+    const other = new InProcessJobQueue(store, clock);
+    other.register('slow', async (_p, j) => void seen.push(j.attempts));
+    await other.runDue();
+    assert.deepEqual(seen, [0, 0]);
+    assert.equal((await store.repo(C.jobs).get(job.id))!.status, 'done');
+    assert.equal(await jobs.release(), false, 'nothing of this worker is left to release');
   });
 });
 

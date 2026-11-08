@@ -19,12 +19,17 @@ export const JOB_LEASE_MS = 10 * 60_000;
 /** `last_error` of a run whose worker stopped before recording an outcome. */
 export const LEASE_EXPIRED_ERROR = 'lease expired: the worker stopped during the job';
 
+/** `last_error` of a run given back at shutdown before it finished (not counted as an attempt). */
+export const RELEASED_ERROR = 'released at shutdown before it finished; not counted as an attempt';
+
 type Claim = { job: JobRow } | { dead: JobRow } | null;
 
 export class InProcessJobQueue implements JobQueue {
   private readonly handlers = new Map<string, JobHandler>();
   private readonly recurring: Array<{ name: string; intervalMs: number; payload: Record<string, unknown>; next: number }> = [];
   private running: Promise<number> | null = null;
+  /** The claimed job this worker is running, if any. */
+  private current: JobRow | null = null;
 
   constructor(
     private readonly store: DataStore,
@@ -55,15 +60,15 @@ export class InProcessJobQueue implements JobQueue {
   }
 
   /** Serialised: concurrent callers share the same pass. */
-  runDue(): Promise<number> {
+  runDue(opts: { shouldStop?: () => boolean } = {}): Promise<number> {
     if (this.running) return this.running;
-    this.running = this.pass().finally(() => {
+    this.running = this.pass(opts.shouldStop ?? (() => false)).finally(() => {
       this.running = null;
     });
     return this.running;
   }
 
-  private async pass(): Promise<number> {
+  private async pass(shouldStop: () => boolean): Promise<number> {
     const now = this.clock.now();
     for (const r of this.recurring) {
       // The clock moved back (dev time travel reset): re-align to the next slot from now.
@@ -81,6 +86,7 @@ export class InProcessJobQueue implements JobQueue {
       .sort((a, b) => (a.run_at === b.run_at ? a.created_at.localeCompare(b.created_at) : a.run_at.localeCompare(b.run_at)));
     let ran = 0;
     for (const candidate of due) {
+      if (shouldStop()) break; // shutdown: claim nothing more; unclaimed jobs stay pending with no attempt counted
       const handler = this.handlers.get(candidate.name);
       if (!handler) continue;
       const claim = await this.claim(candidate.id);
@@ -93,6 +99,7 @@ export class InProcessJobQueue implements JobQueue {
       const { job } = claim;
       const attempt = job.attempts + 1;
       let outcome: Partial<JobRow>;
+      this.current = job;
       try {
         await handler(job.payload, job);
         outcome = { status: 'done', attempts: attempt, finished_at: this.clock.now().toISOString(), last_error: null };
@@ -106,10 +113,24 @@ export class InProcessJobQueue implements JobQueue {
           finished_at: dead ? this.clock.now().toISOString() : null,
         };
       }
+      this.current = null;
       await this.record(job, outcome);
       ran++;
     }
     return ran;
+  }
+
+  async release(): Promise<boolean> {
+    const job = this.current;
+    if (!job) return false;
+    try {
+      await this.store.repo(C.jobs).update(job.id, { status: 'pending', run_at: this.clock.now().toISOString(), last_error: RELEASED_ERROR }, job.version);
+    } catch (err) {
+      if (err instanceof VersionConflictError) return false; // it finished (or was reclaimed) meanwhile
+      throw err;
+    }
+    this.log.error({ job: job.name, id: job.id, attempt: job.attempts + 1 }, 'job released at shutdown before it finished; it runs again (attempt not counted)');
+    return true;
   }
 
   /** Writes a run's outcome if this worker's claim still holds; otherwise the job was reclaimed and the newer claim owns it. */

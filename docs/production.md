@@ -162,8 +162,13 @@ survive restarts on the file and Postgres adapters.
   per slot, so several instances never schedule a slot twice). A run that outlives its lease could overlap the
   reclaimed run, so handlers are written to be idempotent (broadcast chunks per recipient, exports check their state);
   its outcome is written only while its claim holds, so a late run never overwrites the newer one's result.
-- **Shutdown.** The loop stops after the job it is running; that job's outcome is recorded before the database pool
-  closes. A job cut off by `SHUTDOWN_TIMEOUT_MS` or a crash is reclaimed after its lease.
+- **Shutdown.** The loop finishes the job it is running, records its outcome before the database pool closes, and
+  claims nothing more: due jobs it had not started (a backlog) stay `pending`, with no attempt counted, for the next
+  worker. A job still running when `SHUTDOWN_TIMEOUT_MS` runs out is given back to the queue before the process exits
+  (`pending`, due now, attempt not counted, `last_error` says it was released), with at most one more second for that
+  write; its handler may have done part of its work, which is safe because handlers are idempotent. Only a crash (or
+  a release that could not be written) leaves a job `running`; it is reclaimed after its lease and that run counts as
+  an attempt.
 - **Visibility.** Each failure is logged at error level (`job failed; will retry`, `job failed permanently`, with the job
   name, id, attempt and message). `npm run jobs:status` (read-only, safe next to a running server) prints counts per
   job and status, pending jobs overdue by more than a minute (no worker running?), runs that lost their worker, and the
@@ -259,10 +264,11 @@ answered `/health/live` 200 and `/health/ready` 200, the `HEALTHCHECK` command e
 to "shut down cleanly" and exit 0.
 
 **Shutdown** (`src/server.ts`, `src/app.ts`): SIGTERM or SIGINT stops accepting connections (a keep-alive request that
-arrives meanwhile gets 503), lets in-flight requests finish, stops the background loop after its current job, then
-closes the database pool and the storage client, in that order, and exits 0. After `SHUTDOWN_TIMEOUT_MS` (default 8 s,
-below Docker's default 10-second stop timeout; give the container a longer stop timeout if requests can be slow) it
-exits 1 anyway; a second signal exits at once. `test/routes/graceful-shutdown.test.ts` starts the real server on a
+arrives meanwhile gets 503), lets in-flight requests finish, stops the background loop after its current job (the rest of a
+backlog stays pending), then closes the database pool and the storage client, in that order, and exits 0. After
+`SHUTDOWN_TIMEOUT_MS` (default 8 s, below Docker's default 10-second stop timeout; give the container a longer stop
+timeout if requests or jobs can be slow) it gives a still-running job back to the queue and exits 1 within about one
+more second; a second signal exits at once. `test/routes/graceful-shutdown.test.ts` starts the real server on a
 free port. On Windows a child process cannot receive a POSIX signal, so the test delivers it through a test-only stdin
 bridge to the server's own handlers; the real-SIGTERM case runs on Linux and macOS only.
 

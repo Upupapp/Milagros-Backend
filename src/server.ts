@@ -31,8 +31,13 @@ const shutdown = async (signal: string) => {
   closing = true;
   app.log.info({ signal, timeout_ms: config.SHUTDOWN_TIMEOUT_MS }, 'shutting down: no new connections; finishing in-flight requests and background work');
   const timer = setTimeout(() => {
-    app.log.error({ timeout_ms: config.SHUTDOWN_TIMEOUT_MS }, 'shutdown timed out; exiting with work unfinished (a running job is reclaimed after its lease)');
-    process.exit(1);
+    app.log.error({ timeout_ms: config.SHUTDOWN_TIMEOUT_MS }, 'shutdown timed out; exiting with work unfinished');
+    // Give a job still running back to the queue (not counted as an attempt), allowing it at most one more second.
+    const released = app.deps.background.release().then(
+      () => undefined,
+      (err: unknown) => app.log.error({ err }, 'running job not released; it is reclaimed after its lease'),
+    );
+    void Promise.race([released, new Promise((r) => setTimeout(r, 1_000))]).finally(() => process.exit(1));
   }, config.SHUTDOWN_TIMEOUT_MS);
   timer.unref();
   try {

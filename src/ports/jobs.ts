@@ -21,6 +21,14 @@ export interface JobQueue {
   enqueue(name: string, payload: Record<string, unknown>, opts?: EnqueueOptions): Promise<JobRow | null>;
   /** Runs `name` every `intervalMs` (by the injected clock, so /dev/clock moves it too). */
   every(name: string, intervalMs: number, payload?: Record<string, unknown>): void;
-  /** Runs every job that is due now; returns how many ran. */
-  runDue(): Promise<number>;
+  /**
+   * Runs every job that is due now; returns how many ran. With `shouldStop`, checked before each job is claimed, the
+   * pass ends after the job it is running (shutdown): due jobs it did not claim stay pending, with no attempt counted.
+   */
+  runDue(opts?: { shouldStop?: () => boolean }): Promise<number>;
+  /**
+   * Gives the job this worker is running back to the queue without counting an attempt (pending, due now), when the
+   * process must exit before it finishes (shutdown timeout). False when nothing was running or it already finished.
+   */
+  release(): Promise<boolean>;
 }
