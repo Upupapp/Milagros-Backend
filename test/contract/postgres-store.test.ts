@@ -93,6 +93,34 @@ describe('postgres store: instances, locks and failures', { skip: PG_SKIP }, () 
     assert.equal(await holder.repo(Counters).count(), 1, 'the timed-out write left nothing');
   });
 
+  it('a connection the server closes mid-unit fails that unit of work and never crashes the process', async () => {
+    // QA D1: a unit idle past idle_in_transaction_session_timeout had its connection closed by the server (25P03); the
+    // checked-out client had no 'error' listener, so the event was unhandled and the process exited 1.
+    const schema = fresh();
+    const st = open(schema, { idleInTransactionTimeoutMs: 300 });
+    await st.repo(Counters).insert({ key: 'before', n: 0 });
+    const unhandled: unknown[] = [];
+    const onUncaught = (err: unknown) => unhandled.push(err);
+    process.on('uncaughtException', onUncaught);
+    try {
+      await assert.rejects(
+        st.run(async (tx) => {
+          await tx.repo(Counters).insert({ key: 'idle', n: 0 });
+          await new Promise((r) => setTimeout(r, 1_200)); // the server closes the connection meanwhile
+          await tx.repo(Counters).insert({ key: 'after-idle', n: 0 });
+        }),
+      );
+      // A pg 'error' event without a listener is thrown asynchronously: give it the chance to surface.
+      await new Promise((r) => setTimeout(r, 100));
+    } finally {
+      process.off('uncaughtException', onUncaught);
+    }
+    assert.deepEqual(unhandled, [], 'no unhandled connection error');
+    assert.deepEqual((await st.repo(Counters).all()).map((r) => r.key), ['before'], 'the failed unit left nothing');
+    await st.repo(Counters).insert({ key: 'next', n: 0 }); // the pool replaced the broken connection
+    assert.equal(await st.repo(Counters).count(), 2);
+  });
+
   it('an unreachable database fails fast: ready() is false and reads and writes reject', async () => {
     const down = open(fresh(), { connectionString: 'postgres://milagros@127.0.0.1:1/none', connectionTimeoutMs: 1_000 });
     assert.equal(await down.ready(), false);

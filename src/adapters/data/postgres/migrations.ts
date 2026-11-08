@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type pg from 'pg';
+import { checkout } from './checkout.ts';
 import { collectionDdl, IDENT, MIGRATIONS_TABLE, schemaLockKey, type DdlStatement, type SpecShape } from './ddl.ts';
 
 /**
@@ -115,7 +116,7 @@ export interface MigrateResult {
  */
 export async function migrate(pool: pg.Pool, schema: string, migrations = loadMigrations(), log: (line: string) => void = () => undefined): Promise<MigrateResult> {
   const s = q(schema);
-  const client = await pool.connect();
+  const { client, release } = await checkout(pool);
   let broken: Error | undefined;
   try {
     // Wait as long as another migrator needs (the API pool sets lock_timeout for request traffic); reset below.
@@ -156,7 +157,7 @@ export async function migrate(pool: pg.Pool, schema: string, migrations = loadMi
       }
     }
   } finally {
-    client.release(broken);
+    release(broken);
   }
 }
 

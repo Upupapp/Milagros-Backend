@@ -19,6 +19,7 @@ import {
   type RepositoryFactory,
   type Row,
 } from '../../../ports/repository.ts';
+import { checkout } from './checkout.ts';
 import { collectionDdl, IDENT, lit, MIGRATIONS_TABLE, schemaLockKey, SYSTEM, WRITE_LOCK } from './ddl.ts';
 import { migrate, migrationStatus, MigrationError } from './migrations.ts';
 
@@ -80,6 +81,8 @@ export interface PgStoreOptions {
   connectionTimeoutMs?: number;
   /** Milliseconds a unit of work waits for the write lock (or a row lock) before failing. Default 30 000. */
   lockTimeoutMs?: number;
+  /** Milliseconds a connection may sit idle inside a transaction before the server closes it. Default 60 000. */
+  idleInTransactionTimeoutMs?: number;
 }
 
 export class PgStore implements DataStore {
@@ -108,7 +111,7 @@ export class PgStore implements DataStore {
       connectionTimeoutMillis: options.connectionTimeoutMs ?? 10_000,
       lock_timeout: options.lockTimeoutMs ?? 30_000,
       // A connection left idle inside a transaction (a crashed handler) would hold the write lock for every instance.
-      idle_in_transaction_session_timeout: 60_000,
+      idle_in_transaction_session_timeout: options.idleInTransactionTimeoutMs ?? 60_000,
     });
     // An idle client that loses its connection must not crash the process; the next query reconnects.
     this.pool.on('error', () => undefined);
@@ -156,7 +159,9 @@ export class PgStore implements DataStore {
     this.assertOpen();
     if (this.als.getStore()) return fn(this); // nested: join the outer unit of work
     await this.init();
-    const client = await this.pool.connect();
+    // The checked-out client has its own 'error' listener: a connection the server closes mid-unit fails this unit of
+    // work instead of crashing the process.
+    const { client, release } = await checkout(this.pool);
     const tx: Tx = { client, created: new Set(), chain: Promise.resolve(), savepoints: 0, ended: false };
     /** Set when ROLLBACK itself fails: the connection is then broken and must not go back to the pool. */
     let broken: Error | undefined;
@@ -182,7 +187,7 @@ export class PgStore implements DataStore {
       throw err; // the caller's error, not the rollback's
     } finally {
       tx.ended = true;
-      client.release(broken);
+      release(broken);
     }
   }
 

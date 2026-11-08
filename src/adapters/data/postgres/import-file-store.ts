@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type pg from 'pg';
+import { checkout } from './checkout.ts';
 import { IDENT, MIGRATIONS_TABLE, schemaLockKey, SYSTEM, WRITE_LOCK, type SpecShape } from './ddl.ts';
 import { migrationStatus } from './migrations.ts';
 
@@ -135,7 +136,7 @@ export async function importFileStore(pool: pg.Pool, options: ImportOptions): Pr
   }
   if (report.problems.length) return report;
 
-  const client = await pool.connect();
+  const { client, release } = await checkout(pool);
   let broken: Error | undefined;
   try {
     await client.query('BEGIN');
@@ -165,7 +166,7 @@ export async function importFileStore(pool: pg.Pool, options: ImportOptions): Pr
     }
     throw err;
   } finally {
-    client.release(broken);
+    release(broken);
   }
 }
 
