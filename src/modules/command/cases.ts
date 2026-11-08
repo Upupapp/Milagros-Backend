@@ -93,8 +93,18 @@ export async function mutate(req:FastifyRequest,tx:RepositoryFactory,id:string,a
     if(!['received','validated'].includes(row.phase))throw new AppError(409,'INVALID_COMMAND_PHASE','Only received/validated content can be triaged');
     const b=(body as z.infer<typeof Verify>).triage;
     if(new Set(b.requirements.map(n=>`${n.capability}:${n.unit}`)).size!==b.requirements.length)throw new AppError(400,'DUPLICATE_CAPABILITY_REQUIREMENT','Reviewed capability/unit pairs must be unique');
-    if(!b.duplicates_checked)throw new AppError(400,'DUPLICATE_REVIEW_REQUIRED','Record duplicate review');
-    if(b.decision==='validate'&&(!b.location_reviewed||!b.source_checked||!b.needs_reviewed||b.severity==='unknown'||!b.requirements.length))throw new AppError(400,'TRIAGE_EVIDENCE_REQUIRED','Validation needs location/source/needs/duplicate review, severity and explicit capability requirements');
+    if(!b.duplicates_checked)throw new AppError(400,'DUPLICATE_REVIEW_REQUIRED','Confirm duplicates were checked before recording triage',[{path:'/triage/duplicates_checked',message:'Confirm duplicates were checked'}]);
+    if(b.decision==='validate'){
+      // details use the validation shape ({path,message}) so clients can point at each missing review item.
+      const missing=[
+        !b.location_reviewed&&{path:'/triage/location_reviewed',message:'Confirm the location was reviewed'},
+        !b.source_checked&&{path:'/triage/source_checked',message:'Confirm the source was checked'},
+        !b.needs_reviewed&&{path:'/triage/needs_reviewed',message:'Confirm the needs were reviewed'},
+        b.severity==='unknown'&&{path:'/triage/severity',message:'Choose a severity other than unknown'},
+        !b.requirements.length&&{path:'/triage/requirements',message:'Add at least one capability requirement'},
+      ].filter((x):x is {path:string;message:string}=>!!x);
+      if(missing.length)throw new AppError(400,'TRIAGE_EVIDENCE_REQUIRED',`Before validating: ${missing.map(m=>m.message.charAt(0).toLowerCase()+m.message.slice(1)).join('; ')}`,missing);
+    }
     if(b.decision==='duplicate'){
       if(!b.duplicate_of||b.duplicate_of===row.id)throw new AppError(400,'INVALID_DUPLICATE_REFERENCE','Select a different authorized canonical incident');
       let target=b.duplicate_of;const seen=new Set([row.id]);

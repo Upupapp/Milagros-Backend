@@ -14,7 +14,23 @@ export type ReportFieldsType=z.infer<typeof ReportFields>;
 export const Create=z.object({client_uuid:z.uuid(),barangay_id:z.uuid().optional(),event_id:z.uuid().nullable(),data:ReportFields.extend({evidence_ids:z.array(z.uuid()).max(3)})}).strict();
 export const StaffCreate=Create.extend({data:ReportFields,barangay_id:z.uuid(),office_id:z.uuid(),reporter:required(200),source:z.enum(['hotline','walk_in','responder','barangay','other'])});
 export const Need=z.object({capability:z.enum(['rescue','medical','transport','fire','assessment','communications','general']),quantity:z.number().int().min(1).max(100000),unit:z.enum(['persons','units'])}).strict();
-export const Triage=z.object({decision:z.enum(['validate','needs_information','duplicate','not_actionable']),severity:Severity,source:required(1000),notes:required(),location_reviewed:z.boolean(),source_checked:z.boolean(),needs_reviewed:z.boolean(),duplicates_checked:z.boolean(),duplicate_of:z.uuid().nullable(),requirements:z.array(Need).max(20)}).strict();
+/** A required text whose empty value gets a field-specific sentence (the 400's details[].message and top-level message). */
+const told=(empty:string,max=2000)=>z.string().trim().max(max).min(1,{error:empty});
+const Needs=z.object({
+  capability:z.enum(Need.shape.capability.options,{error:'Choose a capability for each requirement'}),
+  quantity:z.number({error:'Give a whole-number quantity for each requirement'}).int({error:'Give a whole-number quantity for each requirement'}).min(1,{error:'Each requirement needs a quantity of at least 1'}).max(100000),
+  unit:z.enum(Need.shape.unit.options,{error:'Choose persons or units for each requirement'}),
+}).strict();
+export const Triage=z.object({
+  decision:z.enum(['validate','needs_information','duplicate','not_actionable'],{error:'Choose a triage decision'}),
+  severity:z.enum(Severity.options,{error:'Choose a reviewed severity'}),
+  source:told('Add the triage source (who or what confirmed the report)',1000),
+  notes:told('Add private triage notes'),
+  location_reviewed:z.boolean({error:'Say whether the location was reviewed'}),source_checked:z.boolean({error:'Say whether the source was checked'}),
+  needs_reviewed:z.boolean({error:'Say whether the needs were reviewed'}),duplicates_checked:z.boolean({error:'Say whether duplicates were checked'}),
+  duplicate_of:z.uuid({error:'Select the incident this report duplicates, or send null'}).nullable(),
+  requirements:z.array(Needs,{error:'List the capability requirements'}).max(20,{error:'List at most 20 capability requirements'}),
+}).strict();
 export const Closure=z.object({outcome:z.enum(['resolved','referred','unable_to_complete']),summary:required(),people:count,evidence_ids:z.array(z.uuid()).max(5),exception:text(),handoff_required:z.boolean(),no_handoff_reason:text(1000),followup_owner_person_id:z.string().nullable(),followup:text(),admission_revision:z.number().int().positive().optional(),response_revision:z.number().int(),proposed_by_user_id:z.string(),proposed_at:z.string()});
 export const CaseData=z.object({
   incident_id:z.uuid(),ref:z.string(),owner_user_id:z.string().nullable(),office_id:z.uuid(),barangay_id:z.uuid(),barangay:z.string(),event_id:z.uuid().nullable(),

@@ -2,6 +2,10 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: readable validation messages
+
+`400 VALIDATION_FAILED` from a request schema now has a readable top-level `message` that names the first failing field (for example `Add private triage notes`, `Password is required`, `Client uuid must be a valid UUID`, `From: YYYY-MM-DD` where a schema's own message does not name the field), with ` (and N more problems)` when there are several; it used to be `Invalid body` / `Invalid querystring` / `Invalid params`. `code` and `details[]` (`path`, `message`, `params`) keep their shape, and `details[].message` is unchanged except where a schema now gives its own sentence. The command triage body (`POST /staff/command-incidents/:id/verify`) gives field-specific sentences (`/triage/notes` → `Add private triage notes`). `TRIAGE_EVIDENCE_REQUIRED` and `DUPLICATE_REVIEW_REQUIRED` keep their codes and now name each missing item in the message and in `details[]` (`{path, message}`, the same shape as a validation issue). Clients still branch on `code`, never on the message.
+
 ## Unreleased: actual staff batch metadata creation
 
 POST /staff/relief-lots explicitly rejects view-as with403 RELIEF_ACTUAL_ACTOR_REQUIRED before insertion/audit. Existing strict200 reference, current catalogue/scope guards, UUID-as-row-ID duplicate409 semantics and unknown opening/null stock readback remain. No idempotent command receipt, active-reference policy or item-version precondition is added. Opening/receiving remain separately authorized stock actions.

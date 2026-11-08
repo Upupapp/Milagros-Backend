@@ -1,5 +1,6 @@
 import type { FastifyError, FastifyInstance } from 'fastify';
 import { hasZodFastifySchemaValidationErrors, isResponseSerializationError } from 'fastify-type-provider-zod';
+import { z } from 'zod';
 import { AppError, type ErrorBody } from '../lib/errors.ts';
 import { InvalidCursorError, NotFoundError, UniqueViolationError, VersionConflictError } from '../ports/repository.ts';
 
@@ -10,6 +11,68 @@ function fromDataError(err: Error): AppError | null {
   if (err instanceof UniqueViolationError) return new AppError(409, 'DUPLICATE', err.message, { fields: err.fields });
   if (err instanceof InvalidCursorError) return new AppError(400, 'INVALID_CURSOR', 'Invalid cursor');
   return null;
+}
+
+type Issue = { instancePath: string; message?: string; keyword: string; params: Record<string, unknown> };
+const zodDefault = z.locales.en().localeError;
+const WHERE: Record<string, string> = { body: 'The request', querystring: 'The query', params: 'The address', headers: 'The headers' };
+const FORMATS: Record<string, string> = { uuid: 'UUID', datetime: 'date and time (ISO 8601)', date: 'date (YYYY-MM-DD)', email: 'email address', url: 'URL' };
+
+/** "/triage/requirements/0/unit" -> "triage requirements item 1 unit"; '' for the whole body. Field names are public API. */
+function fieldLabel(path: string): string {
+  return path.split('/').filter(Boolean).map((s) => (/^\d+$/.test(s) ? `item ${Number(s) + 1}` : s.replaceAll('_', ' '))).join(' ');
+}
+
+/** Whether a schema's own message already names the field (a word of 4+ letters from the last path segment). */
+function namesField(message: string, path: string): boolean {
+  const last = path.split('/').filter((s) => s && !/^\d+$/.test(s)).pop();
+  if (!last) return true;
+  const text = message.toLowerCase();
+  return last.toLowerCase().split('_').some((w) => w.length >= 4 && text.includes(w));
+}
+
+/** True when zod wrote the message itself, i.e. the schema did not give a custom, human one. */
+function isZodDefault(v: Issue): boolean {
+  if (v.keyword === 'invalid_type' && v.message?.startsWith('Invalid input: expected')) return true;
+  const d = zodDefault({ code: v.keyword, ...v.params, path: [] } as never);
+  return (typeof d === 'string' ? d : d?.message) === v.message;
+}
+
+/**
+ * One sentence naming the first failing field: a schema's own message when it names the field ("Add private triage
+ * notes"), else prefixed with the field ("From: YYYY-MM-DD"); zod's defaults are reworded ("Triage source is
+ * required"). `details` keep each issue's message unchanged.
+ */
+function validationMessage(context: string | undefined, issues: Issue[]): string {
+  const v = issues[0]!;
+  const label = fieldLabel(v.instancePath);
+  const subject = label || (WHERE[context ?? ''] ?? 'The request').toLowerCase();
+  const p = v.params;
+  const n = (k: string) => (typeof p[k] === 'number' || typeof p[k] === 'bigint' ? String(p[k]) : null);
+  let sentence: string | null = null;
+  if (v.message && !isZodDefault(v)) sentence = namesField(v.message, v.instancePath) ? v.message : `${subject}: ${v.message}`;
+  else if (v.keyword === 'invalid_type') {
+    const expected = typeof p.expected === 'string' ? p.expected : null;
+    sentence = v.message?.endsWith('received undefined') ? `${subject} is required` : `${subject} must be ${expected ? `${/^[aeiou]/.test(expected) ? 'an' : 'a'} ${expected}` : 'a different type'}`;
+  }
+  else if (v.keyword === 'too_small' || v.keyword === 'too_big') {
+    const small = v.keyword === 'too_small';
+    const bound = n(small ? 'minimum' : 'maximum');
+    const op = p.inclusive === false ? (small ? 'more than' : 'less than') : small ? 'at least' : 'at most';
+    if (bound !== null && p.origin === 'string') sentence = small && bound === '1' ? `${subject} is required` : `${subject} must be ${op} ${bound} characters`;
+    else if (bound !== null && p.origin === 'array') sentence = `${subject} needs ${op} ${bound} ${bound === '1' ? 'item' : 'items'}`;
+    else if (bound !== null && p.origin === 'number') sentence = `${subject} must be ${op} ${bound}`;
+  } else if (v.keyword === 'invalid_value' && Array.isArray(p.values)) {
+    const values = p.values.map((x) => JSON.stringify(x));
+    sentence = values.length === 1 ? `${subject} must be ${values[0]}` : `${subject} must be one of ${values.join(', ')}`;
+  } else if (v.keyword === 'invalid_format' && typeof p.format === 'string') sentence = `${subject} must be a valid ${FORMATS[p.format] ?? p.format}`;
+  else if (v.keyword === 'unrecognized_keys' && Array.isArray(p.keys)) {
+    const keys = p.keys.map((k) => `"${String(k)}"`).join(', ');
+    sentence = `Remove the unknown ${p.keys.length === 1 ? 'field' : 'fields'} ${keys}${label ? ` from ${label}` : ''}`;
+  }
+  sentence ??= `${subject}: ${v.message ?? 'invalid value'}`;
+  sentence = sentence.charAt(0).toUpperCase() + sentence.slice(1);
+  return issues.length > 1 ? `${sentence} (and ${issues.length - 1} more ${issues.length === 2 ? 'problem' : 'problems'})` : sentence;
 }
 
 /** Maps every thrown error to the envelope. Never leaks stack traces. */
@@ -27,7 +90,8 @@ export function registerErrorHandling(app: FastifyInstance, opts: { maxUploadByt
       body = {
         error: {
           code: 'VALIDATION_FAILED',
-          message: `Invalid ${err.validationContext ?? 'request'}`,
+          // A readable sentence naming the first failing field (was "Invalid body"); clients branch on the code.
+          message: validationMessage(err.validationContext, err.validation as Issue[]),
           details: err.validation.map((v) => ({ path: v.instancePath, message: v.message, params: v.params })),
         },
       };
