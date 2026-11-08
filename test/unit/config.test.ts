@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { generateKeyPairSync } from 'node:crypto';
 import { describe, it } from 'node:test';
 import { ConfigError, parseConfig } from '../../src/config/env.ts';
 
@@ -53,7 +54,9 @@ describe('config', () => {
 
   it('postgres needs a URL and fixed keys, because nothing can be kept in DATA_DIR', () => {
     const k = 'k'.repeat(40);
-    const keys = { WALLET_ENC_KEY: k, FILES_URL_SECRET: k, ID_SIGNING_KEY: k, PAYMENTS_WEBHOOK_SECRET: k, AUTH_MOCK_SECRET: k };
+    // ID_SIGNING_KEY must be a real Ed25519 key in every environment (a malformed one could never sign).
+    const idKey = Buffer.from(generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }).toString()).toString('base64');
+    const keys = { WALLET_ENC_KEY: k, FILES_URL_SECRET: k, ID_SIGNING_KEY: idKey, PAYMENTS_WEBHOOK_SECRET: k, AUTH_MOCK_SECRET: k };
     const url = 'postgres://app@db.internal:5432/milagros';
     assert.throws(() => parseConfig({ DATA_ADAPTER: 'postgres', ...keys }), /DATABASE_URL/);
     for (const missing of Object.keys(keys)) {

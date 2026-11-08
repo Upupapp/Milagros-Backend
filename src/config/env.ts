@@ -21,6 +21,19 @@ export function weakSecretReason(value: string): string | null {
   return null;
 }
 
+/** Why a CORS_ORIGINS entry can never match a browser's Origin header, or null. */
+function originProblem(o: string): string | null {
+  let u: URL;
+  try {
+    u = new URL(o);
+  } catch {
+    return 'not a URL; expected an origin like https://portal.example.org';
+  }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return 'must start with http:// or https://';
+  if (u.origin !== o) return `must be exactly an origin (${u.origin}), with no path, query or trailing slash`;
+  return null;
+}
+
 /** Whether ID_SIGNING_KEY is base64 of a PKCS#8 PEM holding an Ed25519 private key. Never echoes the value. */
 export function isEd25519PrivateKeyBase64(value: string): boolean {
   try {
@@ -57,10 +70,21 @@ export const ConfigSchema = z.object({
    */
   PUBLIC_BASE_URL: z.url({ protocol: /^https?$/ }).optional().transform((u) => (u ? u.replace(/\/+$/, '') : undefined)),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
+  /**
+   * Browser origins allowed by CORS (and to embed signed file links), comma-separated. Each must be an exact origin
+   * (scheme, host, optional port; no path, no trailing slash): the browser's Origin header is compared as a string, so
+   * anything else never matches. `*` is refused. With NODE_ENV=production each must be https. Empty = no browser origin.
+   */
   CORS_ORIGINS: z
     .string()
     .default('http://localhost:4200')
-    .transform((s) => s.split(',').map((o) => o.trim()).filter(Boolean)),
+    .transform((s) => s.split(',').map((o) => o.trim()).filter(Boolean))
+    .superRefine((origins, ctx) => {
+      for (const o of origins) {
+        const why = o === '*' ? 'a wildcard (*) is not allowed; list each portal origin' : originProblem(o);
+        if (why) ctx.addIssue({ code: 'custom', message: `${JSON.stringify(o)}: ${why}` });
+      }
+    }),
   DATA_ADAPTER: z.enum(['memory', 'file', 'postgres']).default('file'),
   DATA_DIR: z.string().min(1).default('./data'),
   /** Postgres (DATA_ADAPTER=postgres): connection URL, e.g. postgres://user:pass@host:5432/db. Keep it in the host's secrets. */
@@ -203,6 +227,11 @@ export const ConfigSchema = z.object({
     ctx.addIssue({ code: 'custom', path: ['ID_SIGNING_KEY'], message: 'ID_SIGNING_KEY must be base64 of an Ed25519 private key in PKCS#8 PEM (docs/production.md shows how to generate one)' });
   }
   if (c.NODE_ENV === 'production') {
+    // Trusting every hop lets any client choose its own IP (X-Forwarded-For), which defeats per-IP limits.
+    if (c.TRUST_PROXY === true) ctx.addIssue({ code: 'custom', path: ['TRUST_PROXY'], message: 'TRUST_PROXY=true trusts every hop, so any client could set its own IP; with NODE_ENV=production set the hop count (e.g. 1) or the proxy IPs/CIDRs' });
+    for (const o of c.CORS_ORIGINS) {
+      if (o.startsWith('http://')) ctx.addIssue({ code: 'custom', path: ['CORS_ORIGINS'], message: `${JSON.stringify(o)}: NODE_ENV=production needs https origins` });
+    }
     // No silent dev fallback: every signing and encryption key comes from the environment (docs/production.md).
     for (const key of PRODUCTION_KEYS) {
       if (!c[key]) ctx.addIssue({ code: 'custom', path: [key], message: `NODE_ENV=production needs ${key} set; generated keys are for development only` });

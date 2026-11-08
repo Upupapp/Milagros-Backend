@@ -81,6 +81,7 @@ import { scanAll } from './modules/duplicates/matcher.ts';
 import { registerDomainHandlers } from './wiring/domain-handlers.ts';
 import { registerErrorHandling } from './plugins/errors.ts';
 import { API_PREFIX, registerOpenApi } from './plugins/openapi.ts';
+import { LOG_REDACT_PATHS, serializeRequest } from './lib/log-redaction.ts';
 
 declare module 'fastify' {
   interface FastifyInstance {
@@ -233,9 +234,18 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
   return app;
 }
 
+/**
+ * The logger settings every environment uses. Request logs carry the method, path and client, never headers; query
+ * values are redacted unless listed as safe (signed link signatures, search terms and identifiers stay out of the
+ * logs). See src/lib/log-redaction.ts.
+ */
+export function baseLoggerOptions(config: Config) {
+  return { level: config.LOG_LEVEL, redact: LOG_REDACT_PATHS, serializers: { req: serializeRequest } };
+}
+
 function defaultLogger(config: Config): FastifyServerOptions['logger'] {
   if (config.NODE_ENV === 'test') return false;
-  const base = { level: config.LOG_LEVEL, redact: ['req.headers.authorization', 'req.headers.cookie'] };
+  const base = baseLoggerOptions(config);
   // pino-pretty is a dev dependency: an image built with `npm ci --omit=dev` logs plain JSON even on a terminal.
   if (config.NODE_ENV === 'development' && process.stdout.isTTY && canResolve('pino-pretty')) {
     return { ...base, transport: { target: 'pino-pretty', options: { translateTime: 'SYS:HH:MM:ss', ignore: 'pid,hostname' } } };

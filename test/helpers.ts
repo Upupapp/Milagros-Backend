@@ -14,8 +14,8 @@ let testSigningKey: string | undefined;
 const ed25519TestKey = () => (testSigningKey ??= Buffer.from(generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }).toString()).toString('base64'));
 
 function testConfig(overrides: ConfigInput = {}) {
-  // A production app needs every signing key set (no generated fallback); tests that pass their own keep them.
-  const production = overrides.NODE_ENV === 'production' ? { WALLET_ENC_KEY: TEST_WALLET_KEY, PAYMENTS_WEBHOOK_SECRET: TEST_WEBHOOK_SECRET, ID_SIGNING_KEY: ed25519TestKey() } : {};
+  // A production app needs every signing key set (no generated fallback) and https origins; tests that pass their own keep them.
+  const production = overrides.NODE_ENV === 'production' ? { CORS_ORIGINS: 'https://portal.example.test', WALLET_ENC_KEY: TEST_WALLET_KEY, PAYMENTS_WEBHOOK_SECRET: TEST_WEBHOOK_SECRET, ID_SIGNING_KEY: ed25519TestKey() } : {};
   return parseConfig({ NODE_ENV: 'test', DATA_ADAPTER: 'memory', LOG_LEVEL: 'silent', AUTH_MOCK_SECRET: TEST_SECRET, STORAGE: 'memory', FILES_URL_SECRET: TEST_SECRET, SEED_DEMO_REQUESTS: 'false', ...production, ...overrides });
 }
 
