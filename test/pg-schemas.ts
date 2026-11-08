@@ -25,9 +25,16 @@ async function withClient<R>(fn: (c: pg.Client) => Promise<R>): Promise<R> {
   }
 }
 
+/**
+ * The only schemas tests may drop: names made by `schemaName` with a test prefix, the route suite's `routes_pg_*`
+ * and the repository contract's fixed `contract_test`. Anything else (`demo`, `e2e`, `e2e2`, `public`, a deployment's
+ * `milagros`) is refused, whatever the caller passes.
+ */
+const DROPPABLE = /^(contract_test|(mig_test|pgstore_test|import_test|routes_pg|jobs_status)_[a-z0-9_]+)$/;
+
 export async function dropSchemas(...schemas: string[]): Promise<void> {
   if (!PG_URL || !schemas.length) return;
-  for (const s of schemas) if (!/^[a-z_][a-z0-9_]*$/.test(s) || s === 'demo' || s === 'public') throw new Error(`refusing to drop schema ${s}`);
+  for (const s of schemas) if (!DROPPABLE.test(s)) throw new Error(`refusing to drop schema ${s}: not a test schema`);
   // One statement (one transaction) per schema: a migrated schema has ~1,000 objects to lock.
   await withClient(async (c) => {
     for (const s of schemas) await c.query(`DROP SCHEMA IF EXISTS "${s}" CASCADE`);

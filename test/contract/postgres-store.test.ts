@@ -35,6 +35,12 @@ describe('postgres store: instances, locks and failures', { skip: PG_SKIP }, () 
     await dropSchemas(...schemas);
   });
 
+  it('the test helper refuses to drop any schema that is not a test schema (QA D10)', async () => {
+    for (const s of ['demo', 'e2e', 'e2e2', 'public', 'milagros', 'pgstore_test', 'routes_pg', 'Demo', 'e2e; DROP SCHEMA demo']) {
+      await assert.rejects(dropSchemas(s), /refusing to drop schema/, s);
+    }
+  });
+
   it('two instances on one schema never lose an update (read-modify-write under the shared write lock)', async () => {
     const schema = fresh();
     const a = open(schema);

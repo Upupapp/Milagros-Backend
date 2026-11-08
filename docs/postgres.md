@@ -134,7 +134,8 @@ npm run db:import -- --from ./data
 ## Tests on Postgres
 
 All of these need a scratch database (`MILAGROS_PG_TEST_URL`) and skip without it. They create throwaway schemas
-(`contract_test`, `mig_test_*`, `pgstore_test_*`, `import_test_*`, `routes_pg_*`) and drop them.
+(`contract_test`, `mig_test_*`, `pgstore_test_*`, `import_test_*`, `jobs_status_*`, `routes_pg_*`) and drop them; the
+helper that drops them (`test/pg-schemas.ts`) refuses any other name, so `demo`, `e2e`, `e2e2` or `public` can never be dropped by a test.
 
 | What | Command |
 |---|---|
