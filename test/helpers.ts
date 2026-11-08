@@ -7,9 +7,16 @@ import { parseConfig, type ConfigInput } from '../src/config/env.ts';
 import type { DepOverrides } from '../src/container.ts';
 
 const TEST_SECRET = 'test-secret-test-secret-test-secret-0123';
+/** Distinct per key: with NODE_ENV=production the config refuses reused or missing keys. Synthetic test values. */
+const TEST_WALLET_KEY = 'test-wallet-key-test-wallet-key-4567';
+const TEST_WEBHOOK_SECRET = 'test-webhook-secret-test-webhook-89ab';
+let testSigningKey: string | undefined;
+const ed25519TestKey = () => (testSigningKey ??= Buffer.from(generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }).toString()).toString('base64'));
 
 function testConfig(overrides: ConfigInput = {}) {
-  return parseConfig({ NODE_ENV: 'test', DATA_ADAPTER: 'memory', LOG_LEVEL: 'silent', AUTH_MOCK_SECRET: TEST_SECRET, STORAGE: 'memory', FILES_URL_SECRET: TEST_SECRET, SEED_DEMO_REQUESTS: 'false', ...overrides });
+  // A production app needs every signing key set (no generated fallback); tests that pass their own keep them.
+  const production = overrides.NODE_ENV === 'production' ? { WALLET_ENC_KEY: TEST_WALLET_KEY, PAYMENTS_WEBHOOK_SECRET: TEST_WEBHOOK_SECRET, ID_SIGNING_KEY: ed25519TestKey() } : {};
+  return parseConfig({ NODE_ENV: 'test', DATA_ADAPTER: 'memory', LOG_LEVEL: 'silent', AUTH_MOCK_SECRET: TEST_SECRET, STORAGE: 'memory', FILES_URL_SECRET: TEST_SECRET, SEED_DEMO_REQUESTS: 'false', ...production, ...overrides });
 }
 
 /**
@@ -24,16 +31,14 @@ function testConfig(overrides: ConfigInput = {}) {
 const PG_ROUTES = process.env['MILAGROS_TEST_DATA_ADAPTER'] === 'postgres' ? process.env['MILAGROS_PG_TEST_URL'] : undefined;
 if (process.env['MILAGROS_TEST_DATA_ADAPTER'] === 'postgres' && !PG_ROUTES) throw new Error('MILAGROS_TEST_DATA_ADAPTER=postgres needs MILAGROS_PG_TEST_URL');
 let pgSchemas = 0;
-let pgSigningKey: string | undefined;
 
 function postgresOverrides(production: boolean): { overrides: ConfigInput; schema: string } {
   const run = process.env['MILAGROS_TEST_PG_RUN'] ?? 'adhoc';
   const schema = `routes_pg_${run}_${process.pid}_${++pgSchemas}`;
   // Postgres refuses generated keys (they would change per restart): fixed per test process, like the file adapter's.
-  pgSigningKey ??= Buffer.from(generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }).toString()).toString('base64');
   return {
     schema,
-    overrides: { DATA_ADAPTER: 'postgres', DATABASE_URL: PG_ROUTES, DATABASE_SCHEMA: schema, DATABASE_POOL_MAX: 4, DATABASE_MIGRATIONS: production ? 'check' : 'off', WALLET_ENC_KEY: TEST_SECRET, PAYMENTS_WEBHOOK_SECRET: TEST_SECRET, ID_SIGNING_KEY: pgSigningKey },
+    overrides: { DATA_ADAPTER: 'postgres', DATABASE_URL: PG_ROUTES, DATABASE_SCHEMA: schema, DATABASE_POOL_MAX: 4, DATABASE_MIGRATIONS: production ? 'check' : 'off', WALLET_ENC_KEY: TEST_WALLET_KEY, PAYMENTS_WEBHOOK_SECRET: TEST_WEBHOOK_SECRET, ID_SIGNING_KEY: ed25519TestKey() },
   };
 }
 

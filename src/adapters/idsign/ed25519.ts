@@ -2,6 +2,7 @@ import { createPrivateKey, createPublicKey, generateKeyPairSync, sign, verify, t
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { Config } from '../../config/env.ts';
+import { refuseGeneratedKeyInProduction } from '../../lib/local-secret.ts';
 import { QrInvalidError, type IdQrPayload, type IdSigner } from '../../ports/id-signer.ts';
 
 const b64u = (b: Buffer | string) => Buffer.from(b).toString('base64url');
@@ -44,7 +45,7 @@ class Ed25519IdSigner implements IdSigner {
   }
 }
 
-/** The env key (base64 PKCS#8 PEM); else on the file adapter a key generated once into DATA_DIR; else a per-process key. */
+/** The env key (base64 PKCS#8 PEM); else on the file adapter a key generated once into DATA_DIR; else a per-process key (never in production). */
 export function createIdSigner(config: Config): IdSigner {
   if(config.RECOVERY_EXISTING_STORE){
     if(config.ID_SIGNING_KEY || config.DATA_ADAPTER!=='file')throw new Error('Recovery signing override forbidden');
@@ -53,6 +54,7 @@ export function createIdSigner(config: Config): IdSigner {
     return new Ed25519IdSigner(key);
   }
   if (config.ID_SIGNING_KEY) return new Ed25519IdSigner(createPrivateKey(Buffer.from(config.ID_SIGNING_KEY, 'base64').toString('utf8')));
+  refuseGeneratedKeyInProduction(config, '.id-signing-key.pem');
   if (config.DATA_ADAPTER === 'file') {
     const dir = resolve(config.DATA_DIR);
     const file = join(dir, '.id-signing-key.pem');

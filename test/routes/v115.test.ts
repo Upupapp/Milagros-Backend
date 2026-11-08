@@ -4,7 +4,7 @@
  * optional verification-respond message with a photo, and dev accounts on GET /auth/methods (never in production).
  */
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import { after, before, describe, it } from 'node:test';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../../src/app.ts';
@@ -210,7 +210,9 @@ describe('v1.1.5 (M3)', () => {
       } finally { await none.close(); }
       // The config refuses mock auth in production; build one anyway to prove the route's own guard.
       const cfg = parseConfig({ NODE_ENV: 'test', DATA_ADAPTER: 'memory', LOG_LEVEL: 'silent', AUTH_MOCK_SECRET: 'test-secret-test-secret-test-secret-0123', STORAGE: 'memory', FILES_URL_SECRET: 'test-secret-test-secret-test-secret-0123', SEED_DEMO_ON_BOOT: 'true', SEED_DEMO_REQUESTS: 'false' });
-      const prod = await buildApp({ config: { ...cfg, NODE_ENV: 'production' }, logger: false });
+      // Production never generates keys, so this hand-built config carries its own (synthetic) ones.
+      const keys = { WALLET_ENC_KEY: 'test-wallet-key-test-wallet-key-4567', PAYMENTS_WEBHOOK_SECRET: 'test-webhook-secret-test-webhook-89ab', ID_SIGNING_KEY: Buffer.from(generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }).toString()).toString('base64') };
+      const prod = await buildApp({ config: { ...cfg, ...keys, NODE_ENV: 'production' }, logger: false });
       try {
         await prod.ready();
         const m = (await prod.inject({ method: 'GET', url: '/api/v1/auth/methods' })).json();

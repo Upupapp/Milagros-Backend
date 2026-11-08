@@ -1,7 +1,34 @@
 import { definedOnly } from '../lib/objects.ts';
+import { createPrivateKey } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { z } from 'zod';
 import { DEFAULT_REFERENCE_FORMATS, validateReferenceFormat } from '../modules/reference/sequences.ts';
+
+/**
+ * Keys the server signs or encrypts with. Outside production an unset one is generated (file adapter: once, into
+ * DATA_DIR; otherwise per process). With NODE_ENV=production each must be set: a generated key would be lost with the
+ * container, and wallet numbers, signed links, webhooks and ID QR codes would stop verifying. AUTH_MOCK_SECRET is not
+ * here because mock auth is refused in production.
+ */
+export const PRODUCTION_KEYS = ['FILES_URL_SECRET', 'WALLET_ENC_KEY', 'PAYMENTS_WEBHOOK_SECRET', 'ID_SIGNING_KEY'] as const;
+const PRODUCTION_SYMMETRIC_KEYS = ['FILES_URL_SECRET', 'WALLET_ENC_KEY', 'PAYMENTS_WEBHOOK_SECRET'] as const;
+
+/** Why a symmetric secret is unfit for production, or null. Never includes the value. */
+export function weakSecretReason(value: string): string | null {
+  if (/\s/.test(value)) return 'must not contain spaces or line breaks';
+  if (/[<>]/.test(value)) return 'still holds the .env.example placeholder; generate a random value';
+  if (new Set(value).size < 10) return 'is not random enough (fewer than 10 different characters); generate a random value';
+  return null;
+}
+
+/** Whether ID_SIGNING_KEY is base64 of a PKCS#8 PEM holding an Ed25519 private key. Never echoes the value. */
+export function isEd25519PrivateKeyBase64(value: string): boolean {
+  try {
+    return createPrivateKey(Buffer.from(value, 'base64').toString('utf8')).asymmetricKeyType === 'ed25519';
+  } catch {
+    return false; // not a private key at all (the caller reports the setting by name)
+  }
+}
 
 const refFormat = (def: string) =>
   z
@@ -172,6 +199,25 @@ export const ConfigSchema = z.object({
     if (!c.S3_ACCESS_KEY_ID !== !c.S3_SECRET_ACCESS_KEY) ctx.addIssue({ code: 'custom', path: ['S3_ACCESS_KEY_ID'], message: 'Set both S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY, or neither' });
   }
   if (c.NOTIFY === 'fcm' && !c.FIREBASE_PROJECT_ID) ctx.addIssue({ code: 'custom', path: ['FIREBASE_PROJECT_ID'], message: 'NOTIFY=fcm needs the Firebase project id' });
+  if (c.ID_SIGNING_KEY && !isEd25519PrivateKeyBase64(c.ID_SIGNING_KEY)) {
+    ctx.addIssue({ code: 'custom', path: ['ID_SIGNING_KEY'], message: 'ID_SIGNING_KEY must be base64 of an Ed25519 private key in PKCS#8 PEM (docs/production.md shows how to generate one)' });
+  }
+  if (c.NODE_ENV === 'production') {
+    // No silent dev fallback: every signing and encryption key comes from the environment (docs/production.md).
+    for (const key of PRODUCTION_KEYS) {
+      if (!c[key]) ctx.addIssue({ code: 'custom', path: [key], message: `NODE_ENV=production needs ${key} set; generated keys are for development only` });
+    }
+    const seen = new Map<string, string>();
+    for (const key of PRODUCTION_SYMMETRIC_KEYS) {
+      const value = c[key];
+      if (!value) continue;
+      const weak = weakSecretReason(value);
+      if (weak) ctx.addIssue({ code: 'custom', path: [key], message: `${key} ${weak}` });
+      const same = seen.get(value);
+      if (same) ctx.addIssue({ code: 'custom', path: [key], message: `${key} must differ from ${same}; use a separate random value per key` });
+      else seen.set(value, key);
+    }
+  }
 });
 
 export type Config = z.output<typeof ConfigSchema>;

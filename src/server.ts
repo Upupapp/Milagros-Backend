@@ -1,10 +1,18 @@
 import { networkInterfaces } from 'node:os';
 import { buildApp } from './app.ts';
-import { loadConfig } from './config/env.ts';
+import { ConfigError, loadConfig, type Config } from './config/env.ts';
 
 // `npm run dev:lan` passes --lan so a phone or simulator on the same Wi-Fi can reach the API (binds 0.0.0.0).
 const lan = process.argv.includes('--lan');
-const config = loadConfig(lan ? { HOST: '0.0.0.0' } : {});
+let config: Config;
+try {
+  config = loadConfig(lan ? { HOST: '0.0.0.0' } : {});
+} catch (err) {
+  if (!(err instanceof ConfigError)) throw err;
+  // One line per setting, by name; the messages never contain a value (secrets stay out of the logs).
+  process.stderr.write(`Refusing to start: invalid configuration\n${err.issues.map((i) => `  ${i.path.join('.')}: ${i.message}`).join('\n')}\n`);
+  process.exit(1);
+}
 if(config.RECOVERY_EXISTING_STORE)throw new Error('Recovery requires separately reviewed dedicated launcher');
 const app = await buildApp({ config });
 
