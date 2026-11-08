@@ -10,11 +10,17 @@ import {
 import { STORAGE_KEY, StorageUnavailableError, assertKey, type StorageProvider, type StoredObject } from '../../ports/storage.ts';
 
 /**
- * Connection and per-request timeouts, so a storage outage becomes a 503 instead of a request that hangs. The SDK
- * retries a failed request (3 attempts in all) before giving up.
+ * Connection and inactivity timeouts and the number of attempts, so a storage outage becomes a 503 within a bounded
+ * time instead of a request that hangs. `requestTimeout` is socket inactivity, not a total: a large object that keeps
+ * moving is never cut off. A service that accepts connections but never answers fails an operation after at most
+ * S3_MAX_ATTEMPTS x (S3_CONNECT_TIMEOUT_MS + S3_REQUEST_TIMEOUT_MS), 20 s plus the SDK's short retry delay. Object
+ * storage is never called inside a database unit of work (src/lib/unit-objects.ts), so this bound does not hold the
+ * Postgres write lock; it is still kept well below the store's lock_timeout (30 s) and
+ * idle_in_transaction_session_timeout (60 s).
  */
-const S3_CONNECT_TIMEOUT_MS = 5_000;
-const S3_REQUEST_TIMEOUT_MS = 30_000;
+const S3_CONNECT_TIMEOUT_MS = 3_000;
+const S3_REQUEST_TIMEOUT_MS = 7_000;
+const S3_MAX_ATTEMPTS = 2;
 
 /** Content-Type stored with each object, from the server-generated key's extension (the bytes were sniffed at upload). */
 const CONTENT_TYPES: Record<string, string> = {
@@ -48,8 +54,8 @@ export interface S3StorageOptions {
   secretAccessKey?: string;
   /** Server-side encryption to request on every put (`AES256` or `aws:kms`), if the service supports it. */
   serverSideEncryption?: ServerSideEncryption;
-  /** Overrides S3_CONNECT_TIMEOUT_MS / S3_REQUEST_TIMEOUT_MS (tests). */
-  timeouts?: { connectMs: number; requestMs: number };
+  /** Overrides S3_CONNECT_TIMEOUT_MS / S3_REQUEST_TIMEOUT_MS / S3_MAX_ATTEMPTS (tests). */
+  timeouts?: { connectMs: number; requestMs: number; maxAttempts?: number };
 }
 
 export class S3Storage implements StorageProvider {
@@ -66,6 +72,7 @@ export class S3Storage implements StorageProvider {
       ...(options.accessKeyId && options.secretAccessKey
         ? { credentials: { accessKeyId: options.accessKeyId, secretAccessKey: options.secretAccessKey } }
         : {}),
+      maxAttempts: options.timeouts?.maxAttempts ?? S3_MAX_ATTEMPTS,
       // throwOnRequestTimeout: without it this SDK only logs a warning and the request keeps waiting.
       requestHandler: { connectionTimeout: options.timeouts?.connectMs ?? S3_CONNECT_TIMEOUT_MS, requestTimeout: options.timeouts?.requestMs ?? S3_REQUEST_TIMEOUT_MS, throwOnRequestTimeout: true },
     };
