@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import type { FastifyInstance } from 'fastify';
-import { bearer, buildDemoApp, signIn } from '../helpers.ts';
+import { bearer, buildDemoApp, buildTestApp, signIn } from '../helpers.ts';
+import { validationMessage } from '../../src/plugins/errors.ts';
 import { caller, staff } from '../request-helpers.ts';
 import { commandFixture } from '../command-fixtures.ts';
 
@@ -94,5 +95,37 @@ describe('readable validation messages', () => {
     r = await call('GET', '/staff/command-incidents/not-a-uuid', sa);
     assert.equal(r.statusCode, 400, r.body);
     assert.equal(r.json().error.message, 'Id must be a valid UUID');
+  });
+});
+
+// Phase 2a follow-up: the readable message is best effort. Whatever the issues look like, a validation failure stays a
+// 400 with the pre-Phase-1 generic message ("Invalid body") instead of becoming a 500.
+describe('validation message fallback', () => {
+  const zodIssue = (extra: object) => ({ [Symbol.for('ZodFastifySchemaValidationError')]: true, instancePath: '/x', keyword: 'too_small', message: undefined, ...extra });
+
+  it('falls back to "Invalid <context>" when the issues cannot be described', () => {
+    assert.equal(validationMessage('body', [zodIssue({ params: null })]), 'Invalid body');
+    assert.equal(validationMessage('querystring', [null]), 'Invalid querystring');
+    assert.equal(validationMessage('body', []), 'Invalid body');
+    assert.equal(validationMessage(undefined, 'not a list'), 'Invalid request');
+    // A describable issue still gets the readable sentence.
+    assert.equal(validationMessage('body', [zodIssue({ params: { origin: 'string', minimum: 1 } })]), 'X is required');
+  });
+
+  it('an issue the describer cannot handle is still a 400 VALIDATION_FAILED, never a 500', async () => {
+    const app = await buildTestApp({}, {}, (a) => {
+      a.get('/test/validation-fallback', async () => {
+        throw Object.assign(new Error('validation'), { validation: [zodIssue({ params: null })], validationContext: 'body' });
+      });
+    });
+    try {
+      const r = await app.inject({ method: 'GET', url: '/test/validation-fallback' });
+      assert.equal(r.statusCode, 400, r.body);
+      assert.equal(r.json().error.code, 'VALIDATION_FAILED');
+      assert.equal(r.json().error.message, 'Invalid body');
+      assert.equal(r.json().error.details[0].path, '/x');
+    } finally {
+      await app.close();
+    }
   });
 });

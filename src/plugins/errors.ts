@@ -43,7 +43,7 @@ function isZodDefault(v: Issue): boolean {
  * notes"), else prefixed with the field ("From: YYYY-MM-DD"); zod's defaults are reworded ("Triage source is
  * required"). `details` keep each issue's message unchanged.
  */
-function validationMessage(context: string | undefined, issues: Issue[]): string {
+function describeIssues(context: string | undefined, issues: Issue[]): string {
   const v = issues[0]!;
   const label = fieldLabel(v.instancePath);
   const subject = label || (WHERE[context ?? ''] ?? 'The request').toLowerCase();
@@ -75,6 +75,22 @@ function validationMessage(context: string | undefined, issues: Issue[]): string
   return issues.length > 1 ? `${sentence} (and ${issues.length - 1} more ${issues.length === 2 ? 'problem' : 'problems'})` : sentence;
 }
 
+/**
+ * The VALIDATION_FAILED message. Wording is best effort over zod/ajv issue shapes we do not control, so any surprise
+ * (an empty list, odd params, a throwing locale) falls back to the generic message instead of turning a 400 into a 500.
+ */
+export function validationMessage(context: string | undefined, issues: unknown): string {
+  try {
+    if (Array.isArray(issues) && issues.length > 0) {
+      const message = describeIssues(context, issues as Issue[]);
+      if (typeof message === 'string' && message.trim()) return message;
+    }
+  } catch {
+    // fall through to the generic message (the issues still go out in details[])
+  }
+  return `Invalid ${context ?? 'request'}`;
+}
+
 /** Maps every thrown error to the envelope. Never leaks stack traces. */
 export function registerErrorHandling(app: FastifyInstance, opts: { maxUploadBytes?: number } = {}): void {
   app.setErrorHandler((caught: FastifyError | AppError | Error, req, reply) => {
@@ -91,7 +107,7 @@ export function registerErrorHandling(app: FastifyInstance, opts: { maxUploadByt
         error: {
           code: 'VALIDATION_FAILED',
           // A readable sentence naming the first failing field (was "Invalid body"); clients branch on the code.
-          message: validationMessage(err.validationContext, err.validation as Issue[]),
+          message: validationMessage(err.validationContext, err.validation),
           details: err.validation.map((v) => ({ path: v.instancePath, message: v.message, params: v.params })),
         },
       };
