@@ -107,7 +107,12 @@ describe('postgres store: instances, locks and failures', { skip: PG_SKIP }, () 
       await tx.repo(Counters).insert({ key: 'good', n: 0 });
     });
     assert.equal(await st.repo(Counters).count(), 1);
-    await assert.rejects(st.repo(Counters).findOne({ key: 'bad\u0000key' }), InvalidValueError);
+    // Reads: no stored value can contain U+0000, so such a filter matches nothing (as on the other adapters) ...
+    assert.equal(await st.repo(Counters).findOne({ key: 'bad\u0000key' }), null);
+    assert.deepEqual(await st.repo(Counters).find({ in: { key: ['good', 'bad\u0000key'] } }).then((r) => r.map((x) => x.key)), ['good']);
+    // ... and a range bound is cut at it: `lt: s + U+0000` is "<= s" (the delivery log's inclusive cursor), `gte` is "> s".
+    assert.deepEqual((await st.repo(Counters).find({ range: { field: 'key', lt: 'good\u0000' } })).map((x) => x.key), ['good']);
+    assert.deepEqual(await st.repo(Counters).find({ range: { field: 'key', gte: 'good\u0000' } }), []);
   });
 
   it('a repository call issued after its unit of work ended is refused, never run outside the transaction', async () => {

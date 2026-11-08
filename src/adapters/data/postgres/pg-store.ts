@@ -519,6 +519,10 @@ function toRow<T extends Row>(r: { id: string; version: number; created_at: stri
  * WHERE for the portable query shape. Equality compares jsonb (strings, numbers, booleans, arrays and objects; a
  * missing field never equals null, as in the other adapters). IN with an empty list matches nothing. Range is a
  * half-open byte-order comparison on a string field.
+ *
+ * Postgres text and jsonb cannot hold U+0000, so no stored value contains it: an equality or IN value containing it
+ * matches nothing (rather than failing), and a range bound is cut at its first U+0000, which is exact for the
+ * strings that can be stored (an `lt` of `at` plus U+0000 means "<= at"; a `gte` of `at` plus U+0000 means "> at").
  */
 function buildWhere<T extends Row>(q: Pick<FindQuery<T>, 'where' | 'in' | 'range'>): { sql: string; params: unknown[] } {
   const parts: string[] = [];
@@ -529,7 +533,8 @@ function buildWhere<T extends Row>(q: Pick<FindQuery<T>, 'where' | 'in' | 'range
   };
   for (const [k, v] of Object.entries(q.where ?? {})) {
     if (v === undefined) continue;
-    if (SYSTEM.has(k)) parts.push(v === null ? 'FALSE' : `${k} = ${p(v)}`);
+    if (hasNul(v)) parts.push('FALSE');
+    else if (SYSTEM.has(k)) parts.push(v === null ? 'FALSE' : `${k} = ${p(v)}`);
     else parts.push(`data->${lit(k)} = ${p(JSON.stringify(v))}::jsonb`);
   }
   for (const [k, vs] of Object.entries((q.in ?? {}) as Record<string, ReadonlyArray<unknown> | undefined>)) {
@@ -539,25 +544,32 @@ function buildWhere<T extends Row>(q: Pick<FindQuery<T>, 'where' | 'in' | 'range
       continue;
     }
     if (SYSTEM.has(k)) {
-      parts.push(`${k} = ANY(${p(vs.filter((v) => v !== undefined))})`);
+      parts.push(`${k} = ANY(${p(vs.filter((v) => v !== undefined && !hasNul(v)))})`);
       continue;
     }
     // As in the other adapters, `undefined` in the list matches a row without the field (not an explicit null),
     // e.g. `{command_managed: [false, undefined]}` for rows written before the field existed.
-    const values = vs.filter((v) => v !== undefined);
+    const values = vs.filter((v) => v !== undefined && !hasNul(v));
     const terms = values.length ? [`data->${lit(k)} = ANY(${p(values.map((v) => JSON.stringify(v)))}::jsonb[])`] : [];
-    if (values.length < vs.length) terms.push(`NOT (data ? ${lit(k)})`);
-    parts.push(terms.length === 1 ? terms[0]! : `(${terms.join(' OR ')})`);
+    if (vs.includes(undefined)) terms.push(`NOT (data ? ${lit(k)})`);
+    parts.push(terms.length === 0 ? 'FALSE' : terms.length === 1 ? terms[0]! : `(${terms.join(' OR ')})`);
   }
   if (q.range) {
     const f = q.range.field;
     const col = SYSTEM.has(f) ? f : `(data->>${lit(f)}) COLLATE "C"`;
     if (!SYSTEM.has(f)) parts.push(`jsonb_typeof(data->${lit(f)}) = 'string'`);
-    if (q.range.gte !== undefined) parts.push(`${col} >= ${p(q.range.gte)}`);
-    if (q.range.lt !== undefined) parts.push(`${col} < ${p(q.range.lt)}`);
+    const bound = (v: string, open: string, closed: string) => {
+      const cut = v.indexOf(NUL);
+      parts.push(cut < 0 ? `${col} ${open} ${p(v)}` : `${col} ${closed} ${p(v.slice(0, cut))}`);
+    };
+    if (q.range.gte !== undefined) bound(q.range.gte, '>=', '>');
+    if (q.range.lt !== undefined) bound(q.range.lt, '<', '<=');
   }
   return { sql: parts.length ? ` WHERE ${parts.join(' AND ')}` : '', params };
 }
+
+const NUL = String.fromCharCode(0);
+const hasNul = (v: unknown): boolean => (typeof v === 'string' ? v.includes(NUL) : v !== null && typeof v === 'object' && JSON.stringify(v).includes('\u0000'));
 
 function encodeCursor(r: Row): string {
   return Buffer.from(JSON.stringify({ c: r.created_at, i: r.id })).toString('base64url');
