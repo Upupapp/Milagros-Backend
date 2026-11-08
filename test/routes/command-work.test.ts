@@ -49,6 +49,24 @@ describe('command cases in the staff dashboard and work queue', () => {
     assert.ok(!q.items.some((i) => i.kind === 'incident' && i.id === f.own.id), 'not also listed as a legacy incident');
   });
 
+  it('"New command reports" counts only received cases nobody has triaged; triaged ones stay active', async () => {
+    const counts = async () => { const cs = await cards(sa); return { received: card(cs, 'command_received') ?? 0, active: card(cs, 'command_active') ?? 0 }; };
+    const start = await counts();
+    const fresh = await commandFixture(app, sa);
+    const duplicate = await commandFixture(app, sa);
+    const notActionable = await commandFixture(app, sa);
+    const moreInfo = await commandFixture(app, sa);
+    assert.deepEqual(await counts(), { received: start.received + 4, active: start.active + 4 });
+    for (const [f, decision] of [[duplicate, 'duplicate'], [notActionable, 'not_actionable'], [moreInfo, 'needs_information']] as const) {
+      const triage = { ...f.triage, decision, requirements: [], duplicate_of: decision === 'duplicate' ? fresh.own.id : null };
+      const saved = await f.request('POST', `${f.path}/verify`, { client_uuid: randomUUID(), expected_version: f.bundle.incident.version, triage });
+      assert.equal(saved.incident.phase, 'received', `${decision} keeps the case in received`);
+    }
+    // Only the untriaged report is new; the three triaged ones still wait on staff (active).
+    assert.deepEqual(await counts(), { received: start.received + 1, active: start.active + 4 });
+    assert.equal((await queue(sa)).items.find((i) => i.id === fresh.own.id)?.action, 'Verify');
+  });
+
   it('names the next action per phase and drops closed cases', async () => {
     const action = async (id: string) => (await queue(sa)).items.find((i) => i.id === id)?.action;
     const validated = await commandFixture(app, sa, 'validated');

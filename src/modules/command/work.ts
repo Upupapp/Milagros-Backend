@@ -18,12 +18,18 @@ function nextAction(row: Pick<CommandCaseRow, 'phase' | 'triage'>): 'Verify' | '
   }
 }
 
-/** Dashboard counts of command cases in the person's offices, events and barangays; null without Command & response View. */
+/**
+ * Dashboard counts of command cases in the person's offices, events and barangays; null without Command & response View.
+ * `received` counts only reports waiting for triage (`triage` null: never triaged, or edited/reopened since): a received
+ * case already triaged as duplicate, not actionable (waiting on closure) or needs information is active, but not new.
+ */
 export async function commandCounts(person: Person, tx: RepositoryFactory) {
   const filters = await viewableFilters(person, tx);
   if (!filters) return null;
-  const byPhase = await tx.repo(C.commandCases).countBy('phase', { in: filters });
-  return { received: byPhase['received'] ?? 0, active: ACTIVE.reduce((s, p) => s + (byPhase[p] ?? 0), 0) };
+  const cases = tx.repo(C.commandCases);
+  const byPhase = await cases.countBy('phase', { in: filters });
+  const untriaged = await cases.countBy('phase', { in: { ...filters, phase: ['received'] }, where: { triage: null } });
+  return { received: untriaged['received'] ?? 0, active: ACTIVE.reduce((s, p) => s + (byPhase[p] ?? 0), 0) };
 }
 
 /** Active command cases waiting on an action this person holds, as work-queue items (portal opens them by case id). */
