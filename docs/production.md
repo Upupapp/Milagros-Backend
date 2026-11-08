@@ -189,8 +189,8 @@ worker must be the same process as the API (they cannot share a store); separate
 
 | Concern | Behaviour |
 |---|---|
-| Client IP | `TRUST_PROXY` = the hop count or proxy IPs/CIDRs; default `false` (directly exposed). `true` (trust every hop, so any client could set its own IP) is refused in production. |
-| CORS | Exact origins only (`scheme://host[:port]`, no path); `*` is refused; production needs https. Credentials off; explicit allowed headers. |
+| Client IP | `TRUST_PROXY` = the hop count or proxy IPs/CIDRs; default `false` (directly exposed). `true` and catch-all CIDRs (`0.0.0.0/0`, `::/0`, `::ffff:0:0/96`, also inside a list), which trust every hop so any client could set its own IP, are refused in production. |
+| CORS | Exact origins only (`scheme://host[:port]`, no path); `*` is refused, also inside a host (`https://*.example.org`); production needs https. Credentials off; explicit allowed headers. |
 | Headers | `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, a `default-src 'none'` CSP on API responses, CORP, `Permissions-Policy`, `no-store` on anything sent with a token, HSTS in production. |
 | Body size | JSON (and payment webhooks) 1 MB; multipart 1 file, 5 fields, per-purpose size up to 50 MB; the sandbox alert webhook 10,000 characters. |
 | Rate limits | Per user, else per IP (the real client behind a trusted proxy), per route class; auth also per identifier plus an IP ceiling. In process: with several instances each has its own budget (a shared store is an open item). |
@@ -203,7 +203,10 @@ Terminate TLS at the proxy or load balancer and forward plain HTTP to the API on
 
 - **Client IP.** The proxy must set `X-Forwarded-For` (append the client address) and `X-Forwarded-Proto`, and the API
   must trust exactly the proxies in front of it: `TRUST_PROXY=1` for one proxy, the number of hops for a chain (CDN →
-  load balancer → proxy = 3), or the proxies' addresses (`TRUST_PROXY=10.0.0.0/8`). Never expose the API port directly
+  load balancer → proxy = 3), or the proxies' addresses (`TRUST_PROXY=10.0.0.0/8`). A hop count must equal the real
+  number of proxies in front of the API: one too many lets a client add its own `X-Forwarded-For` entry and choose its
+  IP (and with it its per-IP rate limit); one too few makes every request look like it comes from a proxy. The server
+  cannot check the count, so prefer the proxies' addresses when they are fixed. Never expose the API port directly
   while trusting proxies: a direct client could then forge `X-Forwarded-For`.
 - **Public URL.** Set `PUBLIC_BASE_URL=https://api.<domain>` so signed links point at the public host, not the internal one.
 - **Upload size.** Allow request bodies a little over the largest upload (50 MB file + multipart overhead): nginx
@@ -290,7 +293,7 @@ named). "Secret" = keep it in the host's secret store; never commit, log or bake
 | `LOG_LEVEL` | | `info` | | |
 | `SHUTDOWN_TIMEOUT_MS` | | `8000` | | Graceful shutdown limit |
 | `CORS_ORIGINS` | https only | `http://localhost:4200` | | Exact origins; `*` refused |
-| `TRUST_PROXY` | not `true` | `false` | | Hop count or proxy IPs/CIDRs |
+| `TRUST_PROXY` | not `true` or `/0` | `false` | | Hop count (= the real number of proxies) or proxy IPs/CIDRs |
 | `DATA_ADAPTER` | | `file` | | `memory`, `file`, `postgres` |
 | `DATA_DIR` | | `./data` | | File adapter data |
 | `DATABASE_URL` | with postgres | | yes | Contains the password |

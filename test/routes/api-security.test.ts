@@ -34,9 +34,21 @@ describe('TRUST_PROXY and CORS_ORIGINS validation', () => {
     assert.equal(parseConfig({ NODE_ENV: 'development', TRUST_PROXY: 'true' }).TRUST_PROXY, true, 'unchanged outside production');
   });
 
+  it('production refuses catch-all CIDRs, alone or inside a list (they trust everyone, like true) (QA D6)', () => {
+    for (const v of ['0.0.0.0/0', '::/0', '10.0.0.0/8, 0.0.0.0/0', '192.0.2.7,::/0', '::ffff:0:0/96', '::ffff:0.0.0.0/96', '0.0.0.0/00']) {
+      assert.match(messages({ ...PROD_KEYS, TRUST_PROXY: v }), /TRUST_PROXY: .* trusts every address/, v);
+    }
+    for (const v of ['1', '3', '10.0.0.0/8', '0.0.0.0/8', '::1/128', 'fd00::/8', '10.0.0.0/8,127.0.0.1', '::ffff:10.0.0.0/104']) {
+      assert.doesNotMatch(messages({ ...PROD_KEYS, TRUST_PROXY: v }), /TRUST_PROXY/, v);
+    }
+    assert.deepEqual(parseConfig({ NODE_ENV: 'development', TRUST_PROXY: '0.0.0.0/0' }).TRUST_PROXY, ['0.0.0.0/0'], 'unchanged outside production');
+  });
+
   it('every CORS_ORIGINS entry must be an exact origin; * is refused everywhere', () => {
     assert.match(messages({ CORS_ORIGINS: '*' }), /wildcard/);
     assert.match(messages({ CORS_ORIGINS: 'http://localhost:4200,*' }), /wildcard/);
+    assert.match(messages({ CORS_ORIGINS: 'https://*.example.test' }), /wildcard/, 'no wildcard in the host either (QA D7)');
+    assert.match(messages({ CORS_ORIGINS: 'https://portal.example.test,https://*' }), /wildcard/);
     assert.match(messages({ CORS_ORIGINS: 'https://portal.example.test/' }), /exactly an origin \(https:\/\/portal\.example\.test\)/);
     assert.match(messages({ CORS_ORIGINS: 'https://portal.example.test/admin' }), /no path/);
     assert.match(messages({ CORS_ORIGINS: 'portal.example.test' }), /not a URL|http:\/\/ or https:\/\//);

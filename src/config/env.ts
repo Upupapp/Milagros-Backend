@@ -34,6 +34,18 @@ function originProblem(o: string): string | null {
   return null;
 }
 
+/**
+ * TRUST_PROXY entries that trust every client address, like `true`: a prefix length of 0 (`0.0.0.0/0`, `::/0`) or the
+ * whole IPv4-mapped range (`::ffff:0:0/96`, which proxy-addr applies to every IPv4 client).
+ */
+function trustsEveryone(entry: string): boolean {
+  const m = /^(.+)\/(\d{1,3})$/.exec(entry);
+  if (!m) return false;
+  const [, addr, bits] = m as unknown as [string, string, string];
+  if (Number(bits) === 0) return true;
+  return Number(bits) <= 96 && /^::ffff:(0+:0+|0+\.0+\.0+\.0+)$/i.test(addr);
+}
+
 /** Whether ID_SIGNING_KEY is base64 of a PKCS#8 PEM holding an Ed25519 private key. Never echoes the value. */
 function isEd25519PrivateKeyBase64(value: string): boolean {
   try {
@@ -81,7 +93,7 @@ export const ConfigSchema = z.object({
     .transform((s) => s.split(',').map((o) => o.trim()).filter(Boolean))
     .superRefine((origins, ctx) => {
       for (const o of origins) {
-        const why = o === '*' ? 'a wildcard (*) is not allowed; list each portal origin' : originProblem(o);
+        const why = o.includes('*') ? 'a wildcard (*) is not allowed, also not in a host name; list each portal origin' : originProblem(o);
         if (why) ctx.addIssue({ code: 'custom', message: `${JSON.stringify(o)}: ${why}` });
       }
     }),
@@ -235,6 +247,10 @@ export const ConfigSchema = z.object({
   if (c.NODE_ENV === 'production') {
     // Trusting every hop lets any client choose its own IP (X-Forwarded-For), which defeats per-IP limits.
     if (c.TRUST_PROXY === true) ctx.addIssue({ code: 'custom', path: ['TRUST_PROXY'], message: 'TRUST_PROXY=true trusts every hop, so any client could set its own IP; with NODE_ENV=production set the hop count (e.g. 1) or the proxy IPs/CIDRs' });
+    // A catch-all CIDR trusts every address just like `true`, also inside a list.
+    for (const entry of Array.isArray(c.TRUST_PROXY) ? c.TRUST_PROXY : []) {
+      if (trustsEveryone(entry)) ctx.addIssue({ code: 'custom', path: ['TRUST_PROXY'], message: `${entry} trusts every address, so any client could set its own IP; with NODE_ENV=production list only the proxies' IPs/CIDRs or set the hop count` });
+    }
     for (const o of c.CORS_ORIGINS) {
       if (o.startsWith('http://')) ctx.addIssue({ code: 'custom', path: ['CORS_ORIGINS'], message: `${JSON.stringify(o)}: NODE_ENV=production needs https origins` });
     }
