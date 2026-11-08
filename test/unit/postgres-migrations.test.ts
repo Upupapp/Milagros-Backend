@@ -46,6 +46,14 @@ describe('postgres migrations: files and collections.ts', () => {
     for (const sql of ['SELECT 1;\nCOMMIT;', 'SELECT 1; ROLLBACK;', 'START TRANSACTION;\nSELECT 1;', 'DO $$ BEGIN END $$;\nBEGIN;\nSELECT 1;', 'SELECT 1;\nend;']) {
       assert.throws(() => loadMigrations(folder({ '0001_a.sql': sql })), /must not control its own transaction/, sql);
     }
+    // Read as PostgreSQL reads it (QA3 M4): a `$$` or quote inside a -- comment starts nothing, block comments nest,
+    // E'' strings escape with a backslash, quoted identifiers and $1 parameters are not literals.
+    for (const sql of ['-- costs $$ here\nCOMMIT;\nSELECT 1; -- $$\n', "-- it's\nCOMMIT;\nSELECT 'x';\n", '/* a /* b */ c */ BEGIN;\n', 'SELECT 1; /* x */ ROLLBACK;\n', "SELECT E'it\\'s';\nCOMMIT;\n", 'SELECT "a""b";\nBEGIN;\n', 'PREPARE p AS SELECT $1;\nCOMMIT;\n']) {
+      assert.throws(() => loadMigrations(folder({ '0001_a.sql': sql })), /must not control its own transaction/, sql);
+    }
+    for (const sql of ["SELECT E'it\\'s; COMMIT; ok';\n", "SELECT e'\\\\'; SELECT 'a''; COMMIT; b';\n", '/* a /* b; COMMIT; */ still a comment; COMMIT; */ SELECT 1;\n', 'SELECT "x; COMMIT;";\n', 'CREATE FUNCTION g() RETURNS int LANGUAGE sql AS $body$ SELECT 1; $body$;\n', "SELECT U&'d\\0061t; COMMIT;';\n"]) {
+      assert.equal(loadMigrations(folder({ '0001_a.sql': sql })).length, 1, sql);
+    }
     const ok = loadMigrations(folder({ '0001_a.sql': 'SELECT 1;\r\n', '0002_b.sql': 'SELECT 2;\n', 'notes.txt': 'ignored' }));
     assert.deepEqual(ok.map((m) => [m.version, m.name]), [[1, 'a'], [2, 'b']]);
     // Line endings do not change the checksum (a Windows checkout must not look like an edited migration).

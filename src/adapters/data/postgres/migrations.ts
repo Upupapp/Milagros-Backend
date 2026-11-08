@@ -60,16 +60,76 @@ export function loadMigrations(dir = MIGRATIONS_DIR): Migration[] {
 
 /**
  * Whether a statement of the migration begins, commits or rolls back a transaction. Dollar-quoted bodies (a
- * `DO $$ BEGIN ... END $$` block or a function body, where BEGIN opens a PL/pgSQL block), quoted strings and comments
- * are left out first, so they never count.
+ * `DO $$ BEGIN ... END $$` block or a function body, where BEGIN opens a PL/pgSQL block), quoted strings and
+ * identifiers, and comments are left out first (`withoutLiterals`), so they never count.
  */
 function controlsTransaction(sql: string): boolean {
-  const code = sql
-    .replace(/\$([A-Za-z_][A-Za-z0-9_]*)?\$[\s\S]*?\$\1\$/g, ' ')
-    .replace(/'(?:[^']|'')*'/g, ' ')
-    .replace(/\/\*[\s\S]*?\*\//g, ' ')
-    .replace(/--[^\n]*/g, ' ');
-  return /(^|;)\s*(BEGIN|COMMIT|END|ROLLBACK|ABORT|START\s+TRANSACTION)\b/i.test(code);
+  return /(^|;)\s*(BEGIN|COMMIT|END|ROLLBACK|ABORT|START\s+TRANSACTION)\b/i.test(withoutLiterals(sql));
+}
+
+/**
+ * The SQL with every comment, string, quoted identifier and dollar-quoted body replaced by a space, read left to right
+ * the way PostgreSQL's lexer reads it (QA3 M4): `--` comments run to the end of the line (a `$$` or quote inside one
+ * starts nothing), block comments nest (each opening inside one needs its own close), `'...'` doubles a quote to
+ * escape it, `E'...'` also escapes with a backslash (`E'it\'s'`), `"..."` doubles a quote, and `$tag$...$tag$` (not
+ * after an identifier character, so `$1` and `a$b` are not tags) ends at the same tag. An unterminated one runs to the
+ * end of the file.
+ * Not handled: `standard_conforming_strings = off` (backslashes in plain strings), which migrations never set.
+ */
+function withoutLiterals(sql: string): string {
+  const identifierChar = (ch: string | undefined) => !!ch && /[A-Za-z0-9_$\u0080-\uffff]/.test(ch);
+  let out = '';
+  let i = 0;
+  const skipTo = (end: number) => {
+    i = end;
+    out += ' ';
+  };
+  while (i < sql.length) {
+    const ch = sql[i]!;
+    if (sql.startsWith('--', i)) {
+      const end = sql.indexOf('\n', i);
+      skipTo(end === -1 ? sql.length : end);
+    } else if (sql.startsWith('/*', i)) {
+      let depth = 0;
+      let j = i;
+      while (j < sql.length) {
+        if (sql.startsWith('/*', j)) {
+          depth++;
+          j += 2;
+        } else if (sql.startsWith('*/', j)) {
+          depth--;
+          j += 2;
+          if (depth === 0) break;
+        } else j++;
+      }
+      skipTo(j);
+    } else if (ch === "'" || ch === '"') {
+      const backslash = ch === "'" && /[eE]/.test(sql[i - 1] ?? '') && !identifierChar(sql[i - 2]);
+      let j = i + 1;
+      while (j < sql.length) {
+        if (backslash && sql[j] === '\\') j += 2;
+        else if (sql[j] === ch && sql[j + 1] === ch) j += 2;
+        else if (sql[j] === ch) {
+          j++;
+          break;
+        } else j++;
+      }
+      skipTo(Math.min(j, sql.length));
+    } else if (ch === '$' && !identifierChar(sql[i - 1])) {
+      const tag = /^\$(?:[A-Za-z_\u0080-\uffff][A-Za-z0-9_\u0080-\uffff]*)?\$/.exec(sql.slice(i, i + 64));
+      if (tag) {
+        const end = sql.indexOf(tag[0], i + tag[0].length);
+        skipTo(end === -1 ? sql.length : end + tag[0].length);
+      } else {
+        out += ch;
+        i++;
+      }
+    } else {
+      out += ch;
+      i++;
+    }
+  }
+  return out;
 }
 
 export interface AppliedMigration {
