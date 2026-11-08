@@ -14,7 +14,7 @@ export const PRODUCTION_KEYS = ['FILES_URL_SECRET', 'WALLET_ENC_KEY', 'PAYMENTS_
 const PRODUCTION_SYMMETRIC_KEYS = ['FILES_URL_SECRET', 'WALLET_ENC_KEY', 'PAYMENTS_WEBHOOK_SECRET'] as const;
 
 /** Why a symmetric secret is unfit for production, or null. Never includes the value. */
-export function weakSecretReason(value: string): string | null {
+function weakSecretReason(value: string): string | null {
   if (/\s/.test(value)) return 'must not contain spaces or line breaks';
   if (/[<>]/.test(value)) return 'still holds the .env.example placeholder; generate a random value';
   if (new Set(value).size < 10) return 'is not random enough (fewer than 10 different characters); generate a random value';
@@ -35,7 +35,7 @@ function originProblem(o: string): string | null {
 }
 
 /** Whether ID_SIGNING_KEY is base64 of a PKCS#8 PEM holding an Ed25519 private key. Never echoes the value. */
-export function isEd25519PrivateKeyBase64(value: string): boolean {
+function isEd25519PrivateKeyBase64(value: string): boolean {
   try {
     return createPrivateKey(Buffer.from(value, 'base64').toString('utf8')).asymmetricKeyType === 'ed25519';
   } catch {

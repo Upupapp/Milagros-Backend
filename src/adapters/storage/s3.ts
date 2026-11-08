@@ -13,8 +13,8 @@ import { STORAGE_KEY, StorageUnavailableError, assertKey, type StorageProvider, 
  * Connection and per-request timeouts, so a storage outage becomes a 503 instead of a request that hangs. The SDK
  * retries a failed request (3 attempts in all) before giving up.
  */
-export const S3_CONNECT_TIMEOUT_MS = 5_000;
-export const S3_REQUEST_TIMEOUT_MS = 30_000;
+const S3_CONNECT_TIMEOUT_MS = 5_000;
+const S3_REQUEST_TIMEOUT_MS = 30_000;
 
 /** Content-Type stored with each object, from the server-generated key's extension (the bytes were sniffed at upload). */
 const CONTENT_TYPES: Record<string, string> = {

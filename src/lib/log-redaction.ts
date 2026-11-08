@@ -12,7 +12,7 @@ const LOGGED_QUERY_KEYS = new Set([
   'exp', 'post_id', 'office_id', 'expected_version',
 ]);
 
-export const REDACTED = '[redacted]';
+const REDACTED = '[redacted]';
 
 /** The URL as it may be logged: the path unchanged, unlisted query values replaced by `[redacted]`. */
 export function redactUrl(url: string): string {
