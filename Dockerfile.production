@@ -1,0 +1,45 @@
+# Production image candidate (Phase 2b). NOT built or verified here: Docker was not available when this was written.
+# Nothing is pushed or deployed; the hosting provider is the LGU's decision (docs/production.md).
+#
+#   docker build -f Dockerfile.production -t milagros-backend:<version> .
+#   docker run --env-file <secrets from the host's secret store> -p 3000:3000 milagros-backend:<version>
+#
+# No secret, key or .env file is copied into the image (.dockerignore); every setting comes from the environment at run
+# time, and NODE_ENV=production refuses to start without the signing keys (docs/production.md lists them).
+# Pin the base image by digest (node:24-bookworm-slim@sha256:…) when the release process is set up.
+
+# ---- dependencies: production packages only, no lifecycle scripts (sharp ships prebuilt binaries)
+FROM node:24-bookworm-slim AS deps
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund && npm cache clean --force
+
+# ---- runtime
+FROM node:24-bookworm-slim AS runtime
+# ffmpeg/ffprobe: uploaded MP4 evidence is decoded and checked (src/adapters/media/local-ffmpeg.ts).
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ffmpeg \
+ && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+ENV NODE_ENV=production \
+    HOST=0.0.0.0 \
+    PORT=3000 \
+    ENV_FILE=/nonexistent \
+    DATA_DIR=/var/lib/milagros/data \
+    UPLOADS_DIR=/var/lib/milagros/uploads
+COPY --from=deps --chown=root:root /app/node_modules ./node_modules
+# Source is owned by root and read-only to the app user; only the data directories are writable.
+COPY --chown=root:root package.json package-lock.json tsconfig.json ./
+COPY --chown=root:root src ./src
+COPY --chown=root:root scripts ./scripts
+RUN mkdir -p /var/lib/milagros/data /var/lib/milagros/uploads \
+ && chown -R node:node /var/lib/milagros
+USER node
+EXPOSE 3000
+# Liveness only (the process answers). Point a load balancer at /api/v1/health/ready, which also checks the database.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+  CMD ["node", "-e", "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/api/v1/health/live').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+# SIGTERM: stop accepting connections, finish in-flight requests and the running job, close the pool, exit 0 within
+# SHUTDOWN_TIMEOUT_MS (default 8 s; keep the container stop timeout above it, e.g. docker stop -t 30).
+STOPSIGNAL SIGTERM
+CMD ["node", "--import", "tsx", "src/server.ts"]

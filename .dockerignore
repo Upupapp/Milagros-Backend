@@ -1,12 +1,26 @@
+# Keep the build context free of secrets, local data and anything the image does not run.
 .git
+.githooks
 node_modules
 .env*
+*.pem
+*.key
+*.p12
+*.pfx
+.secrets*
+service-account*.json
 data
 uploads
+backups
 build
 test
 docs
+bench
+load
+coverage
 *.log
 *.jsonl
 *.zip
 *.tar*
+.tmp*
+Dockerfile*
