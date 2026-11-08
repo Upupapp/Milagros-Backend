@@ -44,6 +44,28 @@ describe('TRUST_PROXY and CORS_ORIGINS validation', () => {
     assert.deepEqual(parseConfig({ NODE_ENV: 'development', TRUST_PROXY: '0.0.0.0/0' }).TRUST_PROXY, ['0.0.0.0/0'], 'unchanged outside production');
   });
 
+  it('production parses TRUST_PROXY addresses, refuses very broad ranges, full coverage and large hop counts (QA3 M2)', () => {
+    // Any IPv6 spelling of the IPv4-mapped space, ranges wider than /8 (IPv4, IPv6) or /104 (IPv4-mapped).
+    for (const v of ['0:0:0:0:0:ffff:0:0/96', '0:0:0:0:0:FFFF:0.0.0.0/96', '::FFFF:0:0/100', '::ffff:0:0/80', '0.0.0.0/1', '128.0.0.0/7', '::/1', '2000::/3', '10.0.0.1,0:0::ffff:0:0/96']) {
+      assert.match(messages({ ...PROD_KEYS, TRUST_PROXY: v }), /TRUST_PROXY: .* trusts every address or too many/, v);
+    }
+    // Ranges that are each narrow enough but together cover all of IPv4 or IPv6, IPv4-mapped ranges included.
+    const all8 = Array.from({ length: 256 }, (_, i) => `${i}.0.0.0/8`);
+    for (const v of [all8.join(','), [...all8.slice(0, 255), '::ffff:255.0.0.0/104'].join(','), Array.from({ length: 256 }, (_, i) => `${i.toString(16)}00::/8`).join(',')]) {
+      assert.match(messages({ ...PROD_KEYS, TRUST_PROXY: v }), /TRUST_PROXY: these ranges together trust every IPv(4|6) address/);
+    }
+    assert.doesNotMatch(messages({ ...PROD_KEYS, TRUST_PROXY: all8.slice(1).join(',') }), /TRUST_PROXY/, '255 of 256 /8s are not everything');
+    for (const v of ['6', '7', '99']) assert.match(messages({ ...PROD_KEYS, TRUST_PROXY: v }), /TRUST_PROXY: TRUST_PROXY=\d+ trusts more hops .*at most 5/, v);
+    for (const v of ['0', '5', '::ffff:10.0.0.0/104', '0:0:0:0:0:ffff:a00:0/104', '10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16', 'fd00::/8', '2001:db8::/32', '::1']) {
+      assert.doesNotMatch(messages({ ...PROD_KEYS, TRUST_PROXY: v }), /TRUST_PROXY/, v);
+    }
+    assert.equal(parseConfig({ NODE_ENV: 'development', TRUST_PROXY: '99' }).TRUST_PROXY, 99, 'unchanged outside production');
+    // Not an address at all: refused in every environment (proxy-addr would refuse it at start-up anyway).
+    for (const v of ['1.2.3.4/999', '999.1.1.1', '::1/129', '10.0.0.1/', 'fe80::1%eth0']) {
+      assert.match(messages({ NODE_ENV: 'development', TRUST_PROXY: v }), /TRUST_PROXY must be true, false, a hop count, or proxy IPs\/CIDRs/, v);
+    }
+  });
+
   it('every CORS_ORIGINS entry must be an exact origin; * is refused everywhere', () => {
     assert.match(messages({ CORS_ORIGINS: '*' }), /wildcard/);
     assert.match(messages({ CORS_ORIGINS: 'http://localhost:4200,*' }), /wildcard/);

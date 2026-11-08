@@ -1,7 +1,7 @@
 # Security notes (Sprint 28)
 
 - **Dependency audit:** at freeze (4 Oct 2026) `npm audit` and `npm audit --omit=dev` both reported 0 vulnerabilities. On 9 Nov 2026 they report 17 and 7 moderate advisories (`uuid` under `firebase-admin`, not reachable from this app; `minimatch` under ESLint, development only), with no non-breaking fix; the analysis is in [production.md](production.md#7-dependency-audit-9-nov-2026). Re-run on every dependency change.
-- **Production settings (Phase 2b):** the server refuses `NODE_ENV=production` without every signing and encryption key (no generated fallback), with `TRUST_PROXY=true`, or with a non-https or wildcard `CORS_ORIGINS`; request logs redact query values and never carry headers or bodies. Keys, rotation, storage, jobs, the reverse proxy and every setting: [production.md](production.md).
+- **Production settings (Phase 2b):** the server refuses `NODE_ENV=production` without every signing and encryption key (no generated fallback), with `TRUST_PROXY=true`, a hop count above 5 or a very broad proxy range, or with a non-https or wildcard `CORS_ORIGINS`; request logs redact query values and never carry headers or bodies. Keys, rotation, storage, jobs, the reverse proxy and every setting: [production.md](production.md).
 - **Headers:** set on every response by `src/plugins/security.ts` (see the API changelog). HSTS is sent only in production.
 - **Rate limits:** per user or IP and per route class, configured through `RATE_LIMIT*` env. They are off by default only under `NODE_ENV=test`.
 - **Body caps:** JSON bodies are limited to 1 MB. Multipart allows 1 file and 5 fields with per-purpose size limits, and file types are sniffed from the bytes.

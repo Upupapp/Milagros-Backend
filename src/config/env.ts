@@ -1,6 +1,7 @@
 import { definedOnly } from '../lib/objects.ts';
 import { createPrivateKey } from 'node:crypto';
 import { existsSync } from 'node:fs';
+import { isIPv4, isIPv6 } from 'node:net';
 import { z } from 'zod';
 import { DEFAULT_REFERENCE_FORMATS, validateReferenceFormat } from '../modules/reference/sequences.ts';
 
@@ -80,16 +81,106 @@ function originProblem(o: string): string | null {
   return null;
 }
 
+/** The most proxies a production TRUST_PROXY hop count may trust; a larger count trusts addresses clients choose. */
+export const MAX_TRUST_PROXY_HOPS = 5;
+
 /**
- * TRUST_PROXY entries that trust every client address, like `true`: a prefix length of 0 (`0.0.0.0/0`, `::/0`) or the
- * whole IPv4-mapped range (`::ffff:0:0/96`, which proxy-addr applies to every IPv4 client).
+ * The widest TRUST_PROXY range production accepts, as a prefix length: /8 for IPv4 (like `10.0.0.0/8`), /8 for IPv6
+ * (like the private `fd00::/8`) and /104 for IPv4-mapped IPv6 (`::ffff:10.0.0.0/104`, the same addresses as an IPv4
+ * /8). Proxies sit in a small, known range; anything wider trusts addresses that clients can use.
  */
-function trustsEveryone(entry: string): boolean {
-  const m = /^(.+)\/(\d{1,3})$/.exec(entry);
-  if (!m) return false;
-  const [, addr, bits] = m as unknown as [string, string, string];
-  if (Number(bits) === 0) return true;
-  return Number(bits) <= 96 && /^::ffff:(0+:0+|0+\.0+\.0+\.0+)$/i.test(addr);
+const MIN_PROXY_PREFIX = { ipv4: 8, ipv6: 8, mapped: 104 } as const;
+
+const IPV4_SPACE = 1n << 32n;
+const IPV6_SPACE = 1n << 128n;
+
+function ipv4Value(addr: string): bigint {
+  return addr.split('.').reduce((acc, part) => (acc << 8n) | BigInt(Number(part)), 0n);
+}
+
+/** An IPv6 address (any spelling `net.isIPv6` accepts, with or without a dotted IPv4 tail) as a 128-bit number. */
+function ipv6Value(addr: string): bigint {
+  let text = addr;
+  const dotted = /^(.*:)(\d+\.\d+\.\d+\.\d+)$/.exec(text);
+  if (dotted) {
+    const v4 = ipv4Value(dotted[2]!);
+    text = `${dotted[1]}${(v4 >> 16n).toString(16)}:${(v4 & 0xffffn).toString(16)}`;
+  }
+  const [head, tail] = text.includes('::') ? (text.split('::') as [string, string]) : [text, undefined];
+  const front = head ? head.split(':') : [];
+  const back = tail ? tail.split(':') : [];
+  const groups = tail === undefined ? front : [...front, ...Array<string>(8 - front.length - back.length).fill('0'), ...back];
+  return groups.reduce((acc, group) => (acc << 16n) | BigInt(parseInt(group, 16)), 0n);
+}
+
+interface ProxyRange {
+  family: 'ipv4' | 'ipv6' | 'mapped';
+  prefix: number;
+  start: bigint;
+  size: bigint;
+}
+
+/**
+ * One TRUST_PROXY address or CIDR, parsed (null when it is not one). proxy-addr reads an IPv4-mapped IPv6 client as
+ * IPv4 and lets an IPv4-mapped range of /96 or longer match IPv4 clients, so such a range is returned in IPv4 terms.
+ */
+function proxyRange(entry: string): ProxyRange | null {
+  const m = /^([^/]+)(?:\/(\d{1,3}))?$/.exec(entry);
+  if (!m) return null;
+  const addr = m[1]!;
+  if (isIPv4(addr)) {
+    const prefix = m[2] === undefined ? 32 : Number(m[2]);
+    if (prefix > 32) return null;
+    const size = 1n << BigInt(32 - prefix);
+    return { family: 'ipv4', prefix, start: ipv4Value(addr) - (ipv4Value(addr) % size), size };
+  }
+  if (!isIPv6(addr) || addr.includes('%')) return null; // no zone ids (fe80::1%eth0), which the old check refused too
+  const prefix = m[2] === undefined ? 128 : Number(m[2]);
+  if (prefix > 128) return null;
+  const value = ipv6Value(addr);
+  const size = 1n << BigInt(128 - prefix);
+  if (value >> 32n === 0xffffn) {
+    // IPv4-mapped (::ffff:a.b.c.d, however it is written). Below /96 it matches no client, and is refused as too broad.
+    if (prefix < 96) return { family: 'mapped', prefix, start: 0n, size: 0n };
+    const v4 = value & 0xffffffffn;
+    return { family: 'mapped', prefix, start: v4 - (v4 % size), size };
+  }
+  return { family: 'ipv6', prefix, start: value - (value % size), size };
+}
+
+/** Whether the ranges together cover the whole space [0, space). */
+function coversAll(ranges: ProxyRange[], space: bigint): boolean {
+  let covered = 0n;
+  for (const r of [...ranges].sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0))) {
+    if (r.start > covered) return false;
+    if (r.start + r.size > covered) covered = r.start + r.size;
+  }
+  return covered >= space;
+}
+
+/**
+ * Why a production TRUST_PROXY list trusts too much, one message per problem. Addresses are parsed (any IPv6
+ * spelling, IPv4-mapped included), never matched as text. A range wider than `MIN_PROXY_PREFIX` is refused (catch-alls
+ * such as `0.0.0.0/0`, `::/0` and `::ffff:0:0/96` included), and so are ranges that together cover every IPv4 or every
+ * IPv6 address (`0.0.0.0/1,128.0.0.0/1`, or 256 /8s).
+ */
+function proxyListProblems(entries: string[]): string[] {
+  const problems: string[] = [];
+  const v4: ProxyRange[] = [];
+  const v6: ProxyRange[] = [];
+  const advice = "so a client could set its own IP; list only the proxies' IPs/CIDRs or set the hop count";
+  for (const entry of entries) {
+    const range = proxyRange(entry);
+    if (!range) continue; // the schema already refuses it in every environment
+    if (range.prefix < MIN_PROXY_PREFIX[range.family]) {
+      problems.push(`${entry} trusts every address or too many of them (production accepts ranges up to /8 for IPv4 and IPv6, /104 for IPv4-mapped IPv6), ${advice}`);
+      continue;
+    }
+    (range.family === 'ipv6' ? v6 : v4).push(range);
+  }
+  if (coversAll(v4, IPV4_SPACE)) problems.push(`these ranges together trust every IPv4 address, ${advice}`);
+  if (coversAll(v6, IPV6_SPACE)) problems.push(`these ranges together trust every IPv6 address, ${advice}`);
+  return problems;
 }
 
 /** Whether ID_SIGNING_KEY is base64 of a PKCS#8 PEM holding an Ed25519 private key. Never echoes the value. */
@@ -242,12 +333,14 @@ export const ConfigSchema = z.object({
   /**
    * Behind a reverse proxy or load balancer, which hops to trust for the client IP (X-Forwarded-For): `false` (default,
    * direct exposure), a hop count such as `1`, or a comma-separated list of proxy IPs/CIDRs. Without it, every request
-   * looks like it comes from the proxy, and per-IP limits (sign-in) would throttle all residents together.
+   * looks like it comes from the proxy, and per-IP limits (sign-in) would throttle all residents together. With
+   * NODE_ENV=production a hop count may be at most `MAX_TRUST_PROXY_HOPS` and very broad ranges are refused
+   * (`proxyListProblems`).
    */
   TRUST_PROXY: z
     .string()
     .default('false')
-    .refine((v) => /^(true|false|\d{1,2})$/.test(v) || v.split(',').every((p) => /^[0-9a-fA-F:.]+(\/\d{1,3})?$/.test(p.trim())), 'TRUST_PROXY must be true, false, a hop count, or proxy IPs/CIDRs')
+    .refine((v) => /^(true|false|\d{1,2})$/.test(v) || v.split(',').every((p) => proxyRange(p.trim()) !== null), 'TRUST_PROXY must be true, false, a hop count, or proxy IPs/CIDRs')
     .transform((v): boolean | number | string[] => (v === 'true' ? true : v === 'false' ? false : /^\d+$/.test(v) ? Number(v) : v.split(',').map((p) => p.trim()))),
   /** Rate limits (Sprint 28): per client (user, else IP) per minute, by route class. Unset RATE_LIMIT: on, except NODE_ENV=test. */
   RATE_LIMIT: z.enum(['on', 'off']).optional(),
@@ -293,9 +386,13 @@ export const ConfigSchema = z.object({
   if (c.NODE_ENV === 'production') {
     // Trusting every hop lets any client choose its own IP (X-Forwarded-For), which defeats per-IP limits.
     if (c.TRUST_PROXY === true) ctx.addIssue({ code: 'custom', path: ['TRUST_PROXY'], message: 'TRUST_PROXY=true trusts every hop, so any client could set its own IP; with NODE_ENV=production set the hop count (e.g. 1) or the proxy IPs/CIDRs' });
-    // A catch-all CIDR trusts every address just like `true`, also inside a list.
-    for (const entry of Array.isArray(c.TRUST_PROXY) ? c.TRUST_PROXY : []) {
-      if (trustsEveryone(entry)) ctx.addIssue({ code: 'custom', path: ['TRUST_PROXY'], message: `${entry} trusts every address, so any client could set its own IP; with NODE_ENV=production list only the proxies' IPs/CIDRs or set the hop count` });
+    // A catch-all or very broad range trusts addresses clients use, just like `true`, also inside a list; so does a
+    // hop count larger than any real proxy chain.
+    for (const problem of Array.isArray(c.TRUST_PROXY) ? proxyListProblems(c.TRUST_PROXY) : []) {
+      ctx.addIssue({ code: 'custom', path: ['TRUST_PROXY'], message: `${problem} (NODE_ENV=production)` });
+    }
+    if (typeof c.TRUST_PROXY === 'number' && c.TRUST_PROXY > MAX_TRUST_PROXY_HOPS) {
+      ctx.addIssue({ code: 'custom', path: ['TRUST_PROXY'], message: `TRUST_PROXY=${c.TRUST_PROXY} trusts more hops than a real proxy chain has, so a client could set its own IP; with NODE_ENV=production set the real number of proxies (at most ${MAX_TRUST_PROXY_HOPS})` });
     }
     for (const o of c.CORS_ORIGINS) {
       if (o.startsWith('http://')) ctx.addIssue({ code: 'custom', path: ['CORS_ORIGINS'], message: `${JSON.stringify(o)}: NODE_ENV=production needs https origins` });
