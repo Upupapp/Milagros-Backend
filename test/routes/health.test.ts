@@ -23,7 +23,9 @@ describe('health and platform', () => {
     assert.equal(res.statusCode, 200);
     const body = res.json();
     assert.equal(body.status, 'ok');
-    assert.deepEqual(body.adapters, { data: 'memory', auth: 'mock', storage: 'memory', notify: 'mock', payments: 'mock' });
+    // npm run test:pg-routes runs this file with the Postgres store.
+    const data = process.env['MILAGROS_TEST_DATA_ADAPTER'] === 'postgres' ? 'postgres' : 'memory';
+    assert.deepEqual(body.adapters, { data, auth: 'mock', storage: 'memory', notify: 'mock', payments: 'mock' });
   });
 
   it('unknown routes use the error envelope', async () => {

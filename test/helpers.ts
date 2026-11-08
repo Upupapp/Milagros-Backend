@@ -1,4 +1,7 @@
+import { generateKeyPairSync } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
+import pg from 'pg';
+import { migrate } from '../src/adapters/data/postgres/migrations.ts';
 import { buildApp } from '../src/app.ts';
 import { parseConfig, type ConfigInput } from '../src/config/env.ts';
 import type { DepOverrides } from '../src/container.ts';
@@ -9,8 +12,54 @@ function testConfig(overrides: ConfigInput = {}) {
   return parseConfig({ NODE_ENV: 'test', DATA_ADAPTER: 'memory', LOG_LEVEL: 'silent', AUTH_MOCK_SECRET: TEST_SECRET, STORAGE: 'memory', FILES_URL_SECRET: TEST_SECRET, SEED_DEMO_REQUESTS: 'false', ...overrides });
 }
 
+/**
+ * Opt-in: run the route suite on Postgres (`npm run test:pg-routes`, which sets MILAGROS_TEST_DATA_ADAPTER=postgres and
+ * MILAGROS_TEST_PG_RUN). Every app that would get the default in-memory store gets a fresh schema instead
+ * (`routes_pg_<run>_<pid>_<n>`), dropped when the app closes; the runner drops any left over. The schema is migrated
+ * first, as in a deployment (MILAGROS_TEST_PG_MIGRATIONS=off skips that), and the app runs with DATABASE_MIGRATIONS=off
+ * so the one test-only collection (evacuation-fixtures.ts) still gets its table on first write. Tests that choose an
+ * adapter (file persistence tests) or pass their own store keep it.
+ */
+const PG_ROUTES = process.env['MILAGROS_TEST_DATA_ADAPTER'] === 'postgres' ? process.env['MILAGROS_PG_TEST_URL'] : undefined;
+if (process.env['MILAGROS_TEST_DATA_ADAPTER'] === 'postgres' && !PG_ROUTES) throw new Error('MILAGROS_TEST_DATA_ADAPTER=postgres needs MILAGROS_PG_TEST_URL');
+let pgSchemas = 0;
+let pgSigningKey: string | undefined;
+
+function postgresOverrides(): { overrides: ConfigInput; schema: string } {
+  const run = process.env['MILAGROS_TEST_PG_RUN'] ?? 'adhoc';
+  const schema = `routes_pg_${run}_${process.pid}_${++pgSchemas}`;
+  // Postgres refuses generated keys (they would change per restart): fixed per test process, like the file adapter's.
+  pgSigningKey ??= Buffer.from(generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }).toString()).toString('base64');
+  return {
+    schema,
+    overrides: { DATA_ADAPTER: 'postgres', DATABASE_URL: PG_ROUTES, DATABASE_SCHEMA: schema, DATABASE_POOL_MAX: 4, DATABASE_MIGRATIONS: 'off', WALLET_ENC_KEY: TEST_SECRET, PAYMENTS_WEBHOOK_SECRET: TEST_SECRET, ID_SIGNING_KEY: pgSigningKey },
+  };
+}
+
+async function dropTestSchema(schema: string): Promise<void> {
+  const client = new pg.Client({ connectionString: PG_ROUTES });
+  await client.connect();
+  try {
+    await client.query('SET client_min_messages = warning');
+    await client.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+  } finally {
+    await client.end();
+  }
+}
+
 export async function buildTestApp(overrides: ConfigInput = {}, deps: DepOverrides = {}, extend?: (app: FastifyInstance) => void | Promise<void>) {
-  const app = await buildApp({ config: testConfig(overrides), logger: false, deps });
+  const onPostgres = PG_ROUTES && overrides.DATA_ADAPTER === undefined && !deps.store ? postgresOverrides() : null;
+  const config = testConfig(onPostgres ? { ...onPostgres.overrides, ...overrides } : overrides);
+  if (onPostgres && process.env['MILAGROS_TEST_PG_MIGRATIONS'] !== 'off') {
+    const pool = new pg.Pool({ connectionString: PG_ROUTES, max: 1 });
+    try {
+      await migrate(pool, onPostgres.schema);
+    } finally {
+      await pool.end();
+    }
+  }
+  const app = await buildApp({ config, logger: false, deps });
+  if (onPostgres) app.addHook('onClose', async () => dropTestSchema(onPostgres.schema));
   if (extend) await extend(app);
   await app.ready();
   return app;
