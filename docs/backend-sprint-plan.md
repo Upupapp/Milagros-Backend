@@ -10,6 +10,15 @@ Revision 2, 4 Oct 2026 (Asia/Manila), with Paul's answers applied:
 
 Repo: `Upupapp/Milagros-Backend` (private, like `Milagros-Mobile` and `Milagros-Admin-Portal`). It is seeded with this plan only.
 
+> **Status note, 8 Nov 2026.** This is the 4 Oct 2026 plan, kept as written for history except where marked. Since then:
+> the core sprints and the v1 freeze are done (now 1.18.0); Firebase Auth exists as a **staging-only** adapter and FCM push
+> as `NOTIFY=fcm` (both on `main`); a Postgres data adapter, S3-compatible storage and multi-server settings exist on
+> `feature/postgres-adapter` (not on `main`). All are opt-in, tested only against local stand-ins, and **none is approved
+> for production**. Production sign-in is blocked: the config refuses mock and Firebase auth with `NODE_ENV=production`.
+> The hosting provider is **undecided** (the LGU's choice): the Linode/Caddy/pg-boss items below and the Google Cloud
+> services named in `docs/ports-checklist.md` are options, not decisions. Current status per item: the README's
+> "Infrastructure status" table.
+
 Read-only review of the clients:
 
 | Repo | Commit read | Last commit |
@@ -112,10 +121,10 @@ Grant items: 20 Dokyu services, 10 Tulong programs, 15 ID types (`TAB_ITEMS` in 
 | Layer | Now (core sprints) | Later (infrastructure phase, pending Paul) |
 |---|---|---|
 | Runtime | Node.js 24, TypeScript, ESM | same |
-| HTTP | **Fastify 5** + `zod` (`fastify-type-provider-zod`), `@fastify/swagger` + `@fastify/swagger-ui` at `/docs`, `@fastify/multipart`, `@fastify/rate-limit` | same |
+| HTTP | **Fastify 5** + `zod` (`fastify-type-provider-zod`), `@fastify/swagger` + `@fastify/swagger-ui` at `/docs`, `@fastify/multipart`; rate limiting by the backend's own in-process fixed-window limiter (`src/plugins/security.ts`, corrected 8 Nov 2026: `@fastify/rate-limit` was planned but never used) | a shared store when several servers run |
 | Data | **Repository interfaces** with two local adapters: `memory` (tests) and `file` (dev; one JSON file per collection under `./data/`, atomic write-rename, a single-writer lock). Seed loader + `npm run seed` / `npm run reset`. | `postgres` adapter (`pg` + numbered SQL migrations) passing the same repository contract tests |
 | Auth | **`AuthProvider` interface** → `MockAuthProvider`: demo users with password `demo`, local HS256 tokens, sign-in at `POST /api/v1/dev/auth/sign-in` (enabled only when `AUTH_PROVIDER=mock`). Demo staff and roles come straight from the Admin Portal (`core/access.ts` `PEOPLE`, `core/roles.ts`). | `FirebaseAuthProvider` (Admin SDK token verification). Roles and grants stay in our DB either way. |
-| Files | **`StorageProvider` interface** → `LocalDiskStorage` (`./uploads/`, HMAC-signed expiring URLs served by the API itself) | S3-compatible Linode Object Storage adapter |
+| Files | **`StorageProvider` interface** → `LocalDiskStorage` (`./uploads/`, HMAC-signed expiring URLs served by the API itself) | S3-compatible object storage adapter (planned for Linode Object Storage; hosting now undecided) |
 | Notifications | **`NotificationChannel` interface** → `MockChannel`: records every push/SMS/email to an in-memory + file log, viewable at `GET /api/v1/dev/notifications/sent` | FCM (push), SMS aggregator, email |
 | Payments | **`PaymentProvider` interface** → `MockPaymentProvider`: simulated GCash/Maya checkout page + simulated signed webhook; Onsite is handled manually by staff | PayMongo / Maya Business / Xendit adapter |
 | Jobs | `JobQueue` interface → in-process queue with `setInterval` scheduler (expiry, outbox, exports) | pg-boss on Postgres |
@@ -373,6 +382,8 @@ First end-to-end local demo (citizen registers → verified → files Dokyu → 
 ## 4. Later: infrastructure phase (outside the core sprints, PENDING PAUL'S APPROVAL)
 
 Nothing here starts until Paul approves each item. Each one is a new adapter or environment behind an existing port, so no API changes.
+
+*8 Nov 2026:* L1 (as one jsonb table per collection; no numbered SQL migrations and no JSON-file import script yet) and the S3 adapter of L4 are implemented on `feature/postgres-adapter`; L2 exists as a staging-only Firebase candidate (email/password, no OTP, no staff MFA; `/dev/*` stays mock-only) and the FCM part of L5 as `NOTIFY=fcm`, both on `main`. None is approved for production. L3 is not started and its provider (Linode) is no longer assumed: hosting is the LGU's choice. L6 and L7 are not started.
 
 | # | Item | What it involves | Gate |
 |---|---|---|---|

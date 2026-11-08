@@ -4,7 +4,7 @@
 - **Headers:** set on every response by `src/plugins/security.ts` (see the API changelog). HSTS is sent only in production.
 - **Rate limits:** per user or IP and per route class, configured through `RATE_LIMIT*` env. They are off by default only under `NODE_ENV=test`.
 - **Body caps:** JSON bodies are limited to 1 MB. Multipart allows 1 file and 5 fields with per-purpose size limits, and file types are sniffed from the bytes.
-- **Auth:** mock tokens are HS256 with `token_version` revocation. Mock auth is refused in production.
+- **Auth:** mock tokens are HS256 with `token_version` revocation. Mock auth is refused in production, and so is the staging-only Firebase adapter (`AUTH_PROVIDER=firebase`, see `firebase-staging-contract.md`); production sign-in therefore waits on the owner approving a provider.
 - **Audit:** every staff write writes exactly one audit row. This is enforced at runtime outside production (`AUDIT_INVARIANT`) and in `audit-coverage.test.ts`, which has a case for each staff write route.
 - **Personal data:**
   - Wallet ID numbers are AES-GCM sealed.

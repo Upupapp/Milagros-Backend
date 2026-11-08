@@ -50,7 +50,7 @@ npm run reset                  # wipe ./data and reseed
   - **ERPAT** is served (free). Keep it in the app.
   - **Verification respond:** `message` may be empty when you send a new photo. With no photo it is required (`400 MESSAGE_REQUIRED`).
   - **Dev sign-in picker:** `GET /auth/methods` has `dev_accounts.items` (identifier, kind, role, barangay) with mock auth outside production. The password is `demo`. It is never present in production.
-- **Push:** register the FCM token with `POST /devices`. Today the backend's mock channel only records the exact FCM v1 message it would send (see `GET /dev/notifications/sent`). Map level `urgent` to an `emergency` Android channel, and honour `data.quiet`.
+- **Push:** register the FCM token with `POST /devices`. With the default `NOTIFY=mock` the backend only records the exact FCM v1 message it would send (see `GET /dev/notifications/sent`); with `NOTIFY=fcm` it sends it through Firebase Cloud Messaging. Map level `urgent` to an `emergency` Android channel, and honour `data.quiet`.
 
 ## Admin Portal (Gaston)
 - **v1.1:** `GET /staff/users?include=access` embeds each person's access tree (the `GET /staff/users/:id` `person`) in one call. Roles can be saved with `POST /staff/roles`, `PATCH /staff/roles/:key` and `DELETE /staff/roles/:key`, each taking `expected_version`. `apply-role` and `DELETE /staff/users/:id` accept `expected_version`. CORS allows `X-View-As` and exposes `Retry-After`, `ratelimit-*` and `X-Request-Id`.

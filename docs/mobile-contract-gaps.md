@@ -8,7 +8,8 @@ Decisions come from Aryhan's round of 4 Oct 2026.
 
 The rows below are kept as written, for history. This section says where each Open row stands now. The app source was
 checked on 8 Nov 2026 against mobile `main` 5065b2b. Rows marked **(branch)** were connected on the mobile branch
-`feature/lgu-independent-mobile`, which is **not yet committed or merged**: the changes are only in the working copy.
+`feature/lgu-independent-mobile`, which is **committed but not merged to `main`** (corrected later on 8 Nov 2026: this
+line first said the changes were only in the working copy).
 Everything listed here is API mode only. The demo build is unchanged.
 
 **Done in the app on `main`:**

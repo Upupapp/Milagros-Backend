@@ -5,8 +5,12 @@
    Admin Portal's role-named sample people (`core/access.ts` `PEOPLE`).
 2. **Never invent a status label.** Statuses come from the mobile app's `lib/theme/app_status.dart` (17 canonical
    labels, pinned by `test/fixtures/app-status-labels.json` from Sprint 2). If a label is missing, raise it; do not add one.
-3. **No real infrastructure** in the core sprints: no cloud servers, Postgres, Firebase (Auth or FCM), payment
-   providers or deploys. Every external concern is a port in `src/ports/` with a local adapter.
+3. **Local by default, real adapters opt-in.** Every external concern is a port in `src/ports/`, and the local
+   adapters are the defaults (and what the tests run). Real adapters exist behind config but none is approved for
+   production: Firebase Auth (`AUTH_PROVIDER=firebase`, staging only; the config refuses it with `NODE_ENV=production`)
+   and FCM push (`NOTIFY=fcm`) are on `main`; Postgres (`DATA_ADAPTER=postgres`) and S3-compatible storage
+   (`STORAGE=s3`) are on `feature/postgres-adapter`, not yet on `main`. There is no payment provider and no SMS provider,
+   and the hosting provider is undecided (the LGU's choice). Do not stand up cloud servers or deploy (rule 7).
 4. **No secrets in git.** Only `.env.example` is committed. `.env.local`, `data/` and `uploads/` are ignored.
 5. **No GitHub Actions.** The gate is `npm run check` (typecheck + ESLint + node:test + Redocly OpenAPI lint), run by
    the pre-push hook in `.githooks/` (installed by `npm install`).

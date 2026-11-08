@@ -3,6 +3,37 @@
 API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); app-facing gaps in
 [`docs/mobile-contract-gaps.md`](docs/mobile-contract-gaps.md). This file records repository-level changes.
 
+## Unreleased — Phase 1 small fixes (branch `feature/phase1-small-fixes`, from `feature/postgres-adapter`)
+
+- **Validation errors:** `400 VALIDATION_FAILED` has a readable top-level message naming the first failing field; the command triage body has field-specific messages; `TRIAGE_EVIDENCE_REQUIRED` and `DUPLICATE_REVIEW_REQUIRED` list each missing item in `details[]`. Codes and the `details[]` shape are unchanged.
+- **Dashboard and work queue:** command cases (app-submitted incidents) appear as `command_received` / `command_active` cards and `command_incident` work items, for staff who may view Command & response only.
+- **Docs:** README, AGENTS, plan, ports checklist, client guide, security notes and contract gaps corrected against the code (infrastructure status, hosting undecided, production sign-in blocked).
+
+## Unreleased — Postgres, S3 and several servers (branch `feature/postgres-adapter`, not on `main`)
+
+- `DATA_ADAPTER=postgres` (one jsonb table per collection, advisory-lock transactions) passing the repository contract suite against a local Postgres 16; it refuses to start without fixed secrets.
+- `STORAGE=s3` (private bucket, any S3-compatible store) passing the storage contract suite against a local S3-compatible server.
+- `TRUST_PROXY`, `BACKGROUND_WORKER`, and leased job claims so several instances never run a job twice.
+- `docs/sms-handoff.md`; contract-gap and ports notes updated.
+- Not deployed, not production-approved; the hosting provider is undecided.
+
+## On `main` after 1.18.0 (version not bumped)
+
+Recorded from the git history (`b9cf683..f896cbd`), 22 Oct – 7 Nov 2026:
+- Command transport admission links and MDRRMO closure review; command operational overview projections.
+- Opaque relief QR lookup with physical guards; scoped current disaster report sources; assigned physical stock correction; staff identity required for empty stock batch creation; staff creation refused while viewing as another person.
+- QA-approved integrated candidate published (`be0d96e`).
+- Firebase Auth staging candidate (`AUTH_PROVIDER=firebase`, staging-only, refused in production) and reported centre services (`8264872`).
+- Push through Firebase Cloud Messaging with `NOTIFY=fcm`; a device is dropped when FCM rejects its token (`325dfb4`, `f896cbd`). Mock stays the default.
+
+## 1.18.0 — integrated local candidate (22 Oct 2026)
+
+`b9cf683` merged the accepted backend services into one local integration candidate. Its contents are described per sprint in `docs/api-changelog.md` and the `docs/be-s*-integration.md` / `docs/S0*` notes.
+
+## 1.5.0 – 1.17.0 — not recorded here
+
+Entries for these versions were not written in this file at the time. `docs/api-changelog.md` covers 1.5.0–1.8.1 and the later unreleased contract changes. The version bumps themselves are in git: 1.5.0 `d27526d` (command and response), 1.6.0 `420c44f` (advisories), 1.7.0 `61c43be` (S06 evacuation contracts), 1.8.0 `f631de0` (S07 relief references and drafts), 1.8.1 `ed0ad59` (citizen relief draft edits), 1.9.0 `c5f2b00` (coordination contacts), 1.10.0 `5f4af01` (reported centre profiles), 1.11.0 `d8d55e4` (centre CSV import), 1.12.0 `9574b4f` (centre configuration), 1.13.0 `ccea541` (centre originals), 1.14.0 `4374b56` (synthetic centre review), 1.15.0 `e8ca599` (synthetic evacuation planning), 1.16.0 `6f31cd3` (synthetic arrival), 1.17.0 `b5797bb` (synthetic checkout).
+
 ## 1.4.0 — BE-S09 frozen reports and improvements (15 Oct 2026)
 
 Adds scoped immutable disaster report snapshots, current/historical cutoff semantics, safe authenticated CSV/JSON, canonical provenance, guarded comparisons and versioned evidenced after-action plans. Missing historical/source metrics remain explicitly unavailable; no ungated operational sections or production infrastructure are introduced. See docs/be-s09-integration.md.

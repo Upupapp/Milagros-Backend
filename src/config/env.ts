@@ -137,7 +137,8 @@ export const ConfigSchema = z.object({
   RATE_LIMIT_WRITE_PER_MIN: z.coerce.number().int().min(1).max(100000).default(120),
   RATE_LIMIT_READ_PER_MIN: z.coerce.number().int().min(1).max(100000).default(600),
 }).superRefine((c, ctx) => {
-  // Mock auth is not security: it must never run in production (plan §5 risk). There is no real provider yet.
+  // Mock auth is not security: it must never run in production (plan §5 risk). Firebase is staging-only (below), so no
+  // provider signs anyone in under NODE_ENV=production until the owner approves one.
   if (c.NODE_ENV === 'production' && c.AUTH_PROVIDER === 'mock') {
     ctx.addIssue({ code: 'custom', path: ['AUTH_PROVIDER'], message: 'mock auth is not allowed with NODE_ENV=production' });
   }

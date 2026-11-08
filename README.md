@@ -3,16 +3,20 @@
 Node.js backend for the **Milagros, Masbate** citizen app ([`Upupapp/Milagros-Mobile`](https://github.com/Upupapp/Milagros-Mobile))
 and its admin portal ([`Upupapp/Milagros-Admin-Portal`](https://github.com/Upupapp/Milagros-Admin-Portal)).
 
-**Status: core sprints in progress (local only).** The full plan (codebase review, architecture, entities, API surface,
-sprints, open questions) is in [`docs/backend-sprint-plan.md`](docs/backend-sprint-plan.md). Repo rules: [`AGENTS.md`](AGENTS.md).
+**Status (8 Nov 2026): version 1.18.0, not deployed, not approved for production.** The 28 core sprints and the API v1
+freeze are done, followed by the BE-S01 to BE-S10 module work (see [`docs/api-changelog.md`](docs/api-changelog.md)).
+It runs locally on local adapters by default; some real adapters exist but are opt-in and unapproved (see
+[Infrastructure status](#infrastructure-status-8-nov-2026)). The original plan (codebase review, architecture, entities,
+API surface, sprints, open questions) is in [`docs/backend-sprint-plan.md`](docs/backend-sprint-plan.md). Repo rules:
+[`AGENTS.md`](AGENTS.md).
 
 ## Ground rules
 
 - **Fastify 5 + TypeScript** (Node 24), zod schemas, OpenAPI at `/docs`, tests in every sprint (`npm run check`).
-- **No real infrastructure in the core sprints:** no cloud servers, no real database, no Firebase, no payment provider,
-  no deploys. Everything runs locally behind interfaces (ports) with local adapters:
+- **Local adapters by default:** everything sits behind interfaces (ports), and the defaults are local:
   in-memory / JSON-file data layer, mock auth provider (demo users and roles from the Admin Portal access model),
-  local disk file storage, mock notification channel, mock payment provider.
+  local disk file storage, mock notification channel, mock payment provider. Real adapters (Firebase Auth staging,
+  FCM, Postgres, S3) are opt-in by config and none is approved for production; no cloud servers and no deploys.
 - **API shapes kept from the inherited contract:** `GET /api/v1/auth/me` (status, access_level, capabilities) and
   server-assigned references `DR-YYYY-####` (Dokyu), `AR-YYYY-####` (Tulong), `IR-YYYY-####` (Sakuna).
 - **No GitHub Actions** (no CI credits). The gate is a local pre-push hook running `npm run check`.
@@ -24,8 +28,8 @@ sprints, open questions) is in [`docs/backend-sprint-plan.md`](docs/backend-spri
 
 Code only sees the ports in `src/ports/` (`Repository<T>`, `UnitOfWork`, `Clock`, `IdGen`). Two adapters implement them:
 `memory` (tests) and `file` (dev: one `data/<collection>.json` per collection, temp-file + rename writes, a `.lock`
-single-writer lock). Both pass the contract suite in `test/contract/repository.contract.ts`, which a future Postgres
-adapter must also pass. Rows carry `version` for optimistic concurrency; `store.run(fn)` is all-or-nothing.
+single-writer lock). Both pass the contract suite in `test/contract/repository.contract.ts`; the Postgres adapter
+(`DATA_ADAPTER=postgres`, on `feature/postgres-adapter`) passes it too when `MILAGROS_PG_TEST_URL` points at a database. Rows carry `version` for optimistic concurrency; `store.run(fn)` is all-or-nothing.
 Reference numbers (`DR-/AR-/IR-/PAY-/MM-RES-YYYY-####`) come from gapless per-year counters in Manila time.
 
 ## Architecture and hot paths (v1 review sweep)
@@ -120,19 +124,28 @@ Each sprint ships its routes in OpenAPI, with tests, runnable via `npm run dev`.
 
 First end-to-end local demo (citizen registers → verified → files Dokyu → staff approves → released): **S1–S9 and S12–S15** (13 sprints).
 
-## Later: infrastructure phase (outside the core sprints, PENDING PAUL'S APPROVAL)
+## Infrastructure status (8 Nov 2026)
 
-Nothing here starts until Paul approves each item. Each one is a new adapter or environment behind an existing port, so no API changes.
+The original plan put all infrastructure in a later phase, each item pending Paul's approval. Where each item stands
+now, compared against the code. "Tested" means automated tests in this repo, against local stand-ins; nothing has run
+against a hosted service, and **nothing is production-approved**.
 
-| # | Item | What it involves | Gate |
-|---|---|---|---|
-| L1 | **PostgreSQL adapter** | `pg` adapter + numbered SQL migrations translated from the entities; pass the repository contract suite; JSON-file → Postgres import script | Paul approves a DB host |
-| L2 | **Firebase Auth** | `FirebaseAuthProvider`; citizen email/password (+ phone OTP?); staff MFA; migrate demo identities; disable `/dev/*` | Paul approves the Firebase project |
-| L3 | **Linode staging** | VM + Caddy TLS, Managed Postgres, deploy script, backups + restore drill, uptime check, CORS for Netlify admin | Paul approves spend + domain |
-| L4 | **Object storage** | S3 adapter for Linode Object Storage (private buckets, presigned URLs), malware scan | With L3 |
-| L5 | **Push (FCM) / SMS / email** | FCM HTTP v1 adapter for `NotificationChannel`; optional SMS aggregator; SMTP/Brevo email | Paul OKs FCM (beyond "Firebase only for Auth") and SMS cost |
-| L6 | **Real payments** | PayMongo / Maya Business / Xendit adapter, live webhooks, reconciliation import | LGU merchant account + Treasurer rules |
-| L7 | **Production launch** | Separate prod env and keys, security review, load test, remove demo controls from both clients, go-live runbook | Paul's go-live approval + LGU approvals (seal, QR, DPO, retention) |
+| Item | Implemented | Tested | External dependency | Production-approved |
+|---|---|---|---|---|
+| PostgreSQL data adapter (`DATA_ADAPTER=postgres`) | Yes, on `feature/postgres-adapter` (not on `main`): one jsonb table per collection; no import script from the JSON files | Repository contract suite against a local Postgres 16 (`MILAGROS_PG_TEST_URL`) | A Postgres host (not chosen) | No |
+| S3-compatible storage (`STORAGE=s3`) | Yes, on `feature/postgres-adapter` | Storage contract suite against a local S3-compatible server (`MILAGROS_S3_TEST_ENDPOINT`) | A private bucket (not chosen) | No |
+| Several servers (`TRUST_PROXY`, `BACKGROUND_WORKER`, leased jobs) | Yes, on `feature/postgres-adapter` | `hardening.test.ts`, `events-jobs.test.ts` | A proxy / load balancer | No |
+| Firebase Auth (`AUTH_PROVIDER=firebase`) | Yes, on `main`, as a **staging-only** candidate: email/password for pre-provisioned identities; phone OTP and sign-up answer `NOT_SUPPORTED` ([contract](docs/firebase-staging-contract.md)) | Unit and route tests with a fake gateway; an optional local emulator suite | Firebase project, Firestore user mapping, a service credential | No: the config refuses it with `NODE_ENV=production` |
+| Push (`NOTIFY=fcm`) | Yes, on `main` | `fcm-channel.test.ts` with a fake sender | Firebase project and a credential with the FCM Admin role | No |
+| Rate limits | In-process fixed window (`src/plugins/security.ts`), not `@fastify/rate-limit` | `hardening.test.ts` | A shared store if several servers run (open) | No |
+| SMS | No provider ([handoff](docs/sms-handoff.md)); sending answers `503 ADVISORY_PROVIDER_UNAVAILABLE` | n/a | An SMS aggregator (cost decision) | No |
+| Payments | Mock gateway only | `payments.test.ts` | LGU merchant account and Treasurer rules | No |
+| Hosting | **Undecided**: the LGU's choice. The older docs name both Linode (Caddy, pg-boss) and Google Cloud (Secret Manager, Cloud Armor, Cloud Tasks); neither is decided | n/a | The LGU | No |
+
+**Production sign-in is blocked.** With `NODE_ENV=production` the config refuses `AUTH_PROVIDER=mock` and
+`AUTH_PROVIDER=firebase` (staging-only), so the only production setting that starts is `AUTH_PROVIDER=none`, which signs
+nobody in. Approving a production identity provider is the owner's decision. Production launch also needs the LGU
+approvals the plan lists (seal, QR, DPO, retention periods).
 
 ## Local run
 
