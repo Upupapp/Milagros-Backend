@@ -4,16 +4,22 @@ import { AppError } from '../../lib/errors.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { requireCapability } from '../../plugins/auth.ts';
 import { assertCan, assertInScope, assertSub, requireStaff, scopeIn } from '../access/service.ts';
-import { can } from '../access/engine.ts';
+import { can, canOpenSub, canOpenTab, type Person } from '../access/engine.ts';
+import { subSlug } from '../access/portal/nav.ts';
 
 export const item='Command & response';
 export const guard={tab:'sakuna',sub:item,item,action:'View'};
 export async function access(req:FastifyRequest,tx:RepositoryFactory,action='View',municipal=false){
   const ctx=await requireStaff(req);assertSub(ctx.person,'sakuna',item);assertCan(ctx.person,'sakuna',item,'View');assertCan(ctx.person,'sakuna',item,action);
   if(municipal&&ctx.person.scope!=='lgu')throw new AppError(403,'MUNICIPAL_COMMAND_REQUIRED','Resource administration requires municipal scope');
-  const acl=await tx.repo(C.commandAccess).findOne({person_id:ctx.person.id});
-  return {...ctx,offices:ctx.person.superAdmin?null:acl?.office_ids??[],events:ctx.person.superAdmin?null:acl?.event_ids??null};
+  return {...ctx,...await assignment(ctx.person,tx)};
 }
+/** Explicit office/event assignment (null = unrestricted, Super Admin only; no office row = no offices). */
+async function assignment(person:Person,tx:RepositoryFactory){
+  const acl=await tx.repo(C.commandAccess).findOne({person_id:person.id});
+  return {offices:person.superAdmin?null:acl?.office_ids??[],events:person.superAdmin?null:acl?.event_ids??null};
+}
+const caseFilters=(person:Person,a:{offices:string[]|null;events:string[]|null})=>({...scopeIn<CommandCaseRow>(person,'sakuna'),...(a.offices?{office_id:a.offices}: {}),...(a.events?{event_id:[null,...a.events]}: {})});
 export function officeAllowed(offices:string[]|null,id:string){if(offices&&!offices.includes(id))throw new AppError(403,'COMMAND_OFFICE_OUT_OF_SCOPE','Command office assignment required');}
 export function eventAllowed(events:string[]|null,id:string|null){if(events&&id&&!events.includes(id))throw new AppError(403,'COMMAND_EVENT_OUT_OF_SCOPE','Command event assignment does not cover this incident');}
 export async function scoped(req:FastifyRequest,tx:RepositoryFactory,id:string,action='View'){
@@ -22,7 +28,12 @@ export async function scoped(req:FastifyRequest,tx:RepositoryFactory,id:string,a
 }
 export async function filters(req:FastifyRequest,tx:RepositoryFactory){
   const ctx=await access(req,tx);
-  return {...scopeIn<CommandCaseRow>(ctx.person,'sakuna'),...(ctx.offices?{office_id:ctx.offices}: {}),...(ctx.events?{event_id:[null,...ctx.events]}: {})};
+  return caseFilters(ctx.person,ctx);
+}
+/** The same case filters for the staff dashboard and work queue, or null (no error) without Command & response View. */
+export async function viewableFilters(person:Person,tx:RepositoryFactory){
+  if(!canOpenTab(person,'sakuna')||!canOpenSub(person,'sakuna',subSlug(item))||!can(person,'sakuna',item,'View'))return null;
+  return caseFilters(person,await assignment(person,tx));
 }
 export async function own(req:FastifyRequest,tx:RepositoryFactory,id:string){
   const who=await requireCapability(req,'sakuna_incident');const incident=await tx.repo(C.commandCases).require(id);

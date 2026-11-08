@@ -8,6 +8,7 @@ import { can, canOpenSub, canOpenTab, inScope, tabByKey, visibleBarangays, visib
 import { subSlug, TABS } from '../access/portal/nav.ts';
 import { assertCan, assertSub, requireStaff, scopeIn } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
+import { commandCounts, commandWorkItems } from '../command/work.ts';
 import { DAY_MS, manilaDate, manilaDays, manilaMonth } from '../../lib/time.ts';
 import { fullName } from '../identity/service.ts';
 import { OPEN_REQUEST_STATUSES } from '../requests/dto.ts';
@@ -69,6 +70,12 @@ export async function dashboard(req: FastifyRequest) {
     const inc = await store.repo(C.incidents).countBy('status', { in: {...scopeIn<IncidentRow>(person, 'sakuna'),command_managed:[false,undefined]} });
     card('sakuna', 'new_incidents', 'New incident reports', inc['New'] ?? 0);
     card('sakuna', 'open_incidents', 'Open incident reports', total(inc) - (inc['Closed'] ?? 0));
+    // App-submitted reports are command cases (Command & response), counted only for people who may view them.
+    const command = await commandCounts(person, store);
+    if (command) {
+      card('sakuna', 'command_received', 'New command reports', command.received);
+      card('sakuna', 'command_active', 'Active command incidents', command.active);
+    }
   }
   if (canOpenTab(person, 'payments')) {
     const scope = scopeIn<PaymentRow>(person, 'payments');
@@ -122,6 +129,7 @@ export async function workQueue(req: FastifyRequest, q: { limit?: number | undef
       items.push({ kind: 'incident', id: i.id, ref: i.ref, title: i.title, who: i.reporter_name, barangay: i.barangay, status: i.status, since: i.updated_at, action: 'Respond', link: `/sakuna/incident-reports?open=${i.ref}` });
     }
   }
+  items.push(...await commandWorkItems(person, store));
   if (canOpenSub(person, 'support', subSlug('Problem reports')) && can(person, 'support', 'Problem reports', 'Reply')) {
     for (const r of await store.repo(C.problemReports).find({ where: { status: 'New' }, in: scopeIn<ProblemReportRow>(person, 'support') })) {
       items.push({ kind: 'problem_report', id: r.id, ref: r.ref, title: r.screen ? `${r.category} · ${r.screen}` : r.category, who: r.name, barangay: r.barangay, status: r.status, since: r.created_at, action: 'Reply', link: `/support/problem-reports?open=${r.ref}` });
