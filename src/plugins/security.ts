@@ -64,7 +64,7 @@ export function authIdentifierOf(body: unknown): string | null {
   return null;
 }
 
-/** The signed-in user when the token parsed, else the client IP (behind a proxy, set trustProxy at deploy). */
+/** The signed-in user when the token parsed, else the client IP (behind a proxy, set TRUST_PROXY so this is the real client). */
 const clientOf = (req: FastifyRequest) => (req.auth?.user ? `u:${req.auth.user.id}` : `ip:${req.ip}`);
 /** Auth class: the identifier in the body; without one, the user or IP. */
 const authClientOf = (req: FastifyRequest) => { const id = authIdentifierOf(req.body); return id ? `id:${id}` : clientOf(req); };

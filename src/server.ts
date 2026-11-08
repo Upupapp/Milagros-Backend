@@ -18,8 +18,9 @@ process.once('SIGTERM', () => void shutdown('SIGTERM'));
 
 try {
   await app.listen({ host: config.HOST, port: config.PORT });
-  // Outbox dispatch + background jobs (in-process; Cloud Tasks / a worker later).
-  app.deps.background.start(1000);
+  // Outbox dispatch + background jobs (in-process). With several instances, only the one with BACKGROUND_WORKER=on.
+  if (config.BACKGROUND_WORKER === 'on') app.deps.background.start(1000);
+  else app.log.info('background worker off on this instance (BACKGROUND_WORKER=off)');
   const local = `http://localhost:${config.PORT}`;
   app.log.info(`API ${local}/api/v1 · docs ${local}/docs · spec ${local}/openapi.json`);
   if (config.HOST === '0.0.0.0') {

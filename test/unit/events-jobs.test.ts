@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { InProcessJobQueue } from '../../src/adapters/jobs/in-process.ts';
+import { InProcessJobQueue, JOB_LEASE_MS } from '../../src/adapters/jobs/in-process.ts';
 import { MockChannel } from '../../src/adapters/notify/mock.ts';
 import { MemoryEngine } from '../../src/adapters/data/memory/engine.ts';
 import { C } from '../../src/data/collections.ts';
@@ -22,6 +22,41 @@ function setup() {
 }
 
 describe('job queue (in-process)', () => {
+  it('two runners sharing one store (two API instances) run a job exactly once', async () => {
+    const { store, clock } = setup();
+    const a = new InProcessJobQueue(store, clock);
+    const b = new InProcessJobQueue(store, clock);
+    const ran: string[] = [];
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    a.register('send', async () => { ran.push('a'); await gate; });
+    b.register('send', async () => { ran.push('b'); await gate; });
+    await a.enqueue('send', {});
+    const both = Promise.all([a.runDue(), b.runDue()]);
+    await new Promise((r) => setTimeout(r, 20));
+    release();
+    const [na, nb] = await both;
+    assert.equal(ran.length, 1, `ran by ${ran.join(',')}`);
+    assert.equal(na + nb, 1);
+    assert.equal((await store.repo(C.jobs).all())[0]!.status, 'done');
+  });
+
+  it('a job left running by a worker that stopped is run again once its lease expires', async () => {
+    const { store, clock } = setup();
+    const q = new InProcessJobQueue(store, clock);
+    let runs = 0;
+    q.register('send', async () => void runs++);
+    const job = (await q.enqueue('send', {}))!;
+    // A worker claimed it (lease 10 minutes) and died before finishing.
+    await store.repo(C.jobs).update(job.id, { status: 'running', run_at: new Date(clock.now().getTime() + JOB_LEASE_MS).toISOString() });
+    await q.runDue();
+    assert.equal(runs, 0, 'not while the lease holds');
+    clock.advance(JOB_LEASE_MS + 1000);
+    await q.runDue();
+    assert.equal(runs, 1);
+    assert.equal((await store.repo(C.jobs).get(job.id))!.status, 'done');
+  });
+
   it('runs due jobs, holds future ones until the clock reaches them', async () => {
     const { jobs, clock } = setup();
     const ran: string[] = [];

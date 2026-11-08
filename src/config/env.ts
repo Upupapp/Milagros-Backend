@@ -34,8 +34,14 @@ export const ConfigSchema = z.object({
     .string()
     .default('http://localhost:4200')
     .transform((s) => s.split(',').map((o) => o.trim()).filter(Boolean)),
-  DATA_ADAPTER: z.enum(['memory', 'file']).default('file'),
+  DATA_ADAPTER: z.enum(['memory', 'file', 'postgres']).default('file'),
   DATA_DIR: z.string().min(1).default('./data'),
+  /** Postgres (DATA_ADAPTER=postgres): connection URL, e.g. postgres://user:pass@host:5432/db. Keep it in the host's secrets. */
+  DATABASE_URL: z.string().regex(/^postgres(ql)?:\/\//).optional(),
+  /** Schema that holds the collection tables (created if missing). */
+  DATABASE_SCHEMA: z.string().regex(/^[a-z_][a-z0-9_]{0,62}$/).default('milagros'),
+  /** Connections per API instance. */
+  DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(100).default(10),
   /** `mock` = local demo identities + HS256 tokens. `none` = every token is rejected (no dev routes). Firebase comes later (L2). */
   AUTH_PROVIDER: z.enum(['mock', 'none', 'firebase']).default('mock'),
   FIREBASE_CITIZEN_ONBOARDING: z.enum(['true', 'false']).default('false').transform(v => v === 'true'),
@@ -68,9 +74,22 @@ export const ConfigSchema = z.object({
   AUTH_TOKEN_TTL_S: z.coerce.number().int().min(60).max(30 * 86400).default(12 * 3600),
   /** v1.1: lifetime of a mock refresh token (sliding: each refresh issues a new one). */
   AUTH_REFRESH_TTL_S: z.coerce.number().int().min(300).max(365 * 86400).default(30 * 86400),
-  /** `local` = files on disk under UPLOADS_DIR. `memory` = in-process (tests). Object storage comes later (infra phase). */
-  STORAGE: z.enum(['local', 'memory']).default('local'),
+  /** `local` = files on disk under UPLOADS_DIR. `memory` = in-process (tests). `s3` = a private bucket over the S3 API. */
+  STORAGE: z.enum(['local', 'memory', 's3']).default('local'),
   UPLOADS_DIR: z.string().min(1).default('./uploads'),
+  /** STORAGE=s3: the private bucket. Works with AWS S3, Google Cloud Storage (HMAC keys), R2, Spaces and other S3-compatible stores. */
+  S3_BUCKET: z.string().regex(/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/).optional(),
+  S3_REGION: z.string().min(1).default('us-east-1'),
+  /** Non-AWS stores: their S3 endpoint, e.g. https://storage.googleapis.com. Unset for AWS. */
+  S3_ENDPOINT: z.url().optional(),
+  S3_FORCE_PATH_STYLE: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
+  /** Key prefix inside the bucket (e.g. `uploads/`), so one bucket can also hold backups. */
+  S3_PREFIX: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9/_-]*$/).optional(),
+  /** Static keys. Leave both unset to use the host's own identity (AWS_* env, instance or workload identity). */
+  S3_ACCESS_KEY_ID: z.string().min(1).optional(),
+  S3_SECRET_ACCESS_KEY: z.string().min(1).optional(),
+  /** Server-side encryption to request on every upload, where the store supports it. */
+  S3_SSE: z.enum(['AES256', 'aws:kms']).optional(),
   /** HMAC key for signed file URLs (≥32 chars). Unset: generated once into DATA_DIR/.files-secret (file) or per process. */
   FILES_URL_SECRET: z.string().min(32).optional(),
   /** Lifetime of a signed file URL. */
@@ -92,6 +111,22 @@ export const ConfigSchema = z.object({
   AUTH_MOCK_OTP_CODE: z.string().regex(/^\d{6}$/).default('123456'),
   /** Days a release claim code stays valid after Mark to Release (decision 1); staff can reissue it. */
   CLAIM_CODE_DAYS: z.coerce.number().int().min(1).max(365).default(30),
+  /**
+   * Whether this instance runs the background loop (outbox events and jobs: pushes, reminders, sweeps). Each job is
+   * claimed before it runs, so several instances with `on` never run the same job twice; `off` keeps background work
+   * off an instance anyway (its work waits in the database for an instance that has it `on`).
+   */
+  BACKGROUND_WORKER: z.enum(['on', 'off']).default('on'),
+  /**
+   * Behind a reverse proxy or load balancer, which hops to trust for the client IP (X-Forwarded-For): `false` (default,
+   * direct exposure), a hop count such as `1`, or a comma-separated list of proxy IPs/CIDRs. Without it, every request
+   * looks like it comes from the proxy, and per-IP limits (sign-in) would throttle all residents together.
+   */
+  TRUST_PROXY: z
+    .string()
+    .default('false')
+    .refine((v) => /^(true|false|\d{1,2})$/.test(v) || v.split(',').every((p) => /^[0-9a-fA-F:.]+(\/\d{1,3})?$/.test(p.trim())), 'TRUST_PROXY must be true, false, a hop count, or proxy IPs/CIDRs')
+    .transform((v): boolean | number | string[] => (v === 'true' ? true : v === 'false' ? false : /^\d+$/.test(v) ? Number(v) : v.split(',').map((p) => p.trim()))),
   /** Rate limits (Sprint 28): per client (user, else IP) per minute, by route class. Unset RATE_LIMIT: on, except NODE_ENV=test. */
   RATE_LIMIT: z.enum(['on', 'off']).optional(),
   /** Auth routes: per identifier (normalised email/mobile, OTP challenge, refresh token, push token) per minute. */
@@ -113,6 +148,19 @@ export const ConfigSchema = z.object({
   if (c.AUTH_PROVIDER === 'firebase') {
     if (!c.FIREBASE_PROJECT_ID || !c.FIREBASE_WEB_API_KEY) ctx.addIssue({ code: 'custom', path: ['FIREBASE_PROJECT_ID'], message: 'Firebase project and public app API key are required' });
     if (c.SEED_DEMO_ON_BOOT || c.NODE_ENV === 'production') ctx.addIssue({ code: 'custom', path: ['AUTH_PROVIDER'], message: 'Firebase candidate is staging-only; demo seeding and production are not qualified' });
+  }
+  if (c.DATA_ADAPTER === 'postgres') {
+    if (!c.DATABASE_URL) ctx.addIssue({ code: 'custom', path: ['DATABASE_URL'], message: 'DATA_ADAPTER=postgres needs DATABASE_URL' });
+    // Without the file adapter there is no DATA_DIR to keep generated keys in, so they would change on every restart:
+    // wallet ID numbers could no longer be decrypted, and signed links, sessions and ID QR codes would stop verifying.
+    for (const key of ['WALLET_ENC_KEY', 'FILES_URL_SECRET', 'ID_SIGNING_KEY', 'PAYMENTS_WEBHOOK_SECRET'] as const) {
+      if (!c[key]) ctx.addIssue({ code: 'custom', path: [key], message: `DATA_ADAPTER=postgres needs ${key} set (it cannot be generated per restart)` });
+    }
+    if (c.AUTH_PROVIDER === 'mock' && !c.AUTH_MOCK_SECRET) ctx.addIssue({ code: 'custom', path: ['AUTH_MOCK_SECRET'], message: 'DATA_ADAPTER=postgres with mock auth needs AUTH_MOCK_SECRET set' });
+  }
+  if (c.STORAGE === 's3') {
+    if (!c.S3_BUCKET) ctx.addIssue({ code: 'custom', path: ['S3_BUCKET'], message: 'STORAGE=s3 needs S3_BUCKET' });
+    if (!c.S3_ACCESS_KEY_ID !== !c.S3_SECRET_ACCESS_KEY) ctx.addIssue({ code: 'custom', path: ['S3_ACCESS_KEY_ID'], message: 'Set both S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY, or neither' });
   }
   if (c.NOTIFY === 'fcm' && !c.FIREBASE_PROJECT_ID) ctx.addIssue({ code: 'custom', path: ['FIREBASE_PROJECT_ID'], message: 'NOTIFY=fcm needs the Firebase project id' });
 });

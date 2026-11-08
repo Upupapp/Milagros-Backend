@@ -1,3 +1,4 @@
+import { createRequire } from 'node:module';
 import {qrRoutes} from './modules/relief-qr/routes.ts';
 import { centreImportRoutes } from './modules/centres/import-routes.ts';
 import { coordinationRoutes } from './modules/coordination/routes.ts';
@@ -109,6 +110,8 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
       return typeof h === 'string' && SAFE_REQUEST_ID.test(h) ? h : randomUUID();
     },
     bodyLimit: 1024 * 1024,
+    // Behind a proxy, read the client IP from X-Forwarded-For (TRUST_PROXY); never trust it when directly exposed.
+    trustProxy: trustProxyOption(config.TRUST_PROXY),
   }).withTypeProvider<ZodTypeProvider>();
 
   app.setValidatorCompiler(snakeInputValidatorCompiler);
@@ -233,8 +236,25 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
 function defaultLogger(config: Config): FastifyServerOptions['logger'] {
   if (config.NODE_ENV === 'test') return false;
   const base = { level: config.LOG_LEVEL, redact: ['req.headers.authorization', 'req.headers.cookie'] };
-  if (config.NODE_ENV === 'development' && process.stdout.isTTY) {
+  // pino-pretty is a dev dependency: an image built with `npm ci --omit=dev` logs plain JSON even on a terminal.
+  if (config.NODE_ENV === 'development' && process.stdout.isTTY && canResolve('pino-pretty')) {
     return { ...base, transport: { target: 'pino-pretty', options: { translateTime: 'SYS:HH:MM:ss', ignore: 'pid,hostname' } } };
   }
   return base;
+}
+
+/** TRUST_PROXY as Fastify takes it: a hop count becomes "trust the nearest n proxies". */
+function trustProxyOption(v: boolean | number | string[]): boolean | string[] | ((addr: string, hop: number) => boolean) {
+  return typeof v === 'number' ? (_addr: string, hop: number) => hop < v : v;
+}
+
+/** Whether an optional package is installed (dev-only tools are absent from production images). */
+function canResolve(name: string): boolean {
+  try {
+    createRequire(import.meta.url).resolve(name);
+    return true;
+  } catch (err) {
+    if ((err as { code?: string }).code === 'MODULE_NOT_FOUND') return false;
+    throw err;
+  }
 }

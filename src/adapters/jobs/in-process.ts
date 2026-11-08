@@ -1,9 +1,17 @@
 import { C, type JobRow } from '../../data/collections.ts';
 import type { Clock } from '../../ports/clock.ts';
 import type { EnqueueOptions, JobHandler, JobQueue } from '../../ports/jobs.ts';
-import { UniqueViolationError, type DataStore } from '../../ports/repository.ts';
+import { UniqueViolationError, VersionConflictError, type DataStore } from '../../ports/repository.ts';
 
-/** Retries back off 1 s, 2 s, 4 s … per attempt, up to max_attempts (default 5); then the job is "dead". */
+/**
+ * Retries back off 1 s, 2 s, 4 s … per attempt, up to max_attempts (default 5); then the job is "dead".
+ *
+ * Each job is claimed before it runs: a version-checked update to `running` inside a unit of work, so when several API
+ * instances share one database only one of them runs it. While running, `run_at` holds the claim's lease deadline;
+ * a job still `running` after its lease (its worker died) is claimed again. Handlers stay idempotent anyway.
+ */
+export const JOB_LEASE_MS = 10 * 60_000;
+
 export class InProcessJobQueue implements JobQueue {
   private readonly handlers = new Map<string, JobHandler>();
   private readonly recurring: Array<{ name: string; intervalMs: number; payload: Record<string, unknown>; next: number }> = [];
@@ -58,13 +66,16 @@ export class InProcessJobQueue implements JobQueue {
       }
     }
     const jobs = this.store.repo(C.jobs);
-    const due = (await jobs.all({ status: 'pending' }))
+    // Pending jobs that are due, and running jobs whose lease ran out (their worker stopped mid-job).
+    const due = (await jobs.find({ in: { status: ['pending', 'running'] } }))
       .filter((j) => j.run_at <= now.toISOString())
       .sort((a, b) => (a.run_at === b.run_at ? a.created_at.localeCompare(b.created_at) : a.run_at.localeCompare(b.run_at)));
     let ran = 0;
-    for (const job of due) {
-      const handler = this.handlers.get(job.name);
+    for (const candidate of due) {
+      const handler = this.handlers.get(candidate.name);
       if (!handler) continue;
+      const job = await this.claim(candidate.id);
+      if (!job) continue; // another instance claimed it first, or it changed meanwhile
       const attempt = job.attempts + 1;
       try {
         await handler(job.payload, job);
@@ -82,5 +93,21 @@ export class InProcessJobQueue implements JobQueue {
       ran++;
     }
     return ran;
+  }
+
+  /** Marks a due job `running` with a lease, if it is still due; null when someone else got it first. */
+  private claim(id: string): Promise<JobRow | null> {
+    return this.store.run(async (tx) => {
+      const jobs = tx.repo(C.jobs);
+      const now = this.clock.now();
+      const cur = await jobs.get(id);
+      if (!cur || (cur.status !== 'pending' && cur.status !== 'running') || cur.run_at > now.toISOString()) return null;
+      try {
+        return await jobs.update(id, { status: 'running', run_at: new Date(now.getTime() + JOB_LEASE_MS).toISOString() }, cur.version);
+      } catch (err) {
+        if (err instanceof VersionConflictError) return null;
+        throw err;
+      }
+    });
   }
 }

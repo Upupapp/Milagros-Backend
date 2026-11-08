@@ -1,6 +1,6 @@
 /**
- * Data-layer ports. The memory and file adapters implement them now; a Postgres adapter must pass the same
- * contract suite (test/contract/repository.contract.ts) later. Route and service code only ever sees these.
+ * Data-layer ports. The memory, file and Postgres adapters implement them, and each passes the same contract suite
+ * (test/contract/repository.contract.ts). Route and service code only ever sees these.
  */
 
 /** Columns every stored row carries. `version` drives optimistic concurrency. */
@@ -100,7 +100,7 @@ export interface UnitOfWork {
 }
 
 export interface DataStore extends RepositoryFactory, UnitOfWork {
-  readonly kind: 'memory' | 'file';
+  readonly kind: 'memory' | 'file' | 'postgres';
   ready(): Promise<boolean>;
   /**
    * A number that changes whenever the collection commits a write (for caching derived read models such as the

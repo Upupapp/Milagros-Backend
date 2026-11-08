@@ -38,6 +38,27 @@ describe('hardening (Sprint 28)', () => {
     assert.equal(routeClass('POST', '/api/v1/payments/webhooks/mock'), 'exempt');
   });
 
+  it('behind a trusted proxy, sign-in limits are per real client; a forged X-Forwarded-For is ignored when not trusted', async () => {
+    const hit = (app: Awaited<ReturnType<typeof buildDemoApp>>, xff: string) =>
+      app.inject({ method: 'POST', url: '/api/v1/dev/auth/sign-in', payload: { identifier: PERLITA, password: 'demo' }, headers: { 'x-forwarded-for': xff } });
+    const behindProxy = await buildDemoApp({ RATE_LIMIT: 'on', RATE_LIMIT_AUTH_PER_MIN: 100, RATE_LIMIT_AUTH_IP_PER_MIN: 2, TRUST_PROXY: '1' });
+    try {
+      for (let i = 0; i < 2; i++) assert.equal((await hit(behindProxy, '203.0.113.10')).statusCode, 200);
+      assert.equal((await hit(behindProxy, '203.0.113.10')).statusCode, 429, 'the same resident is limited');
+      assert.equal((await hit(behindProxy, '203.0.113.20')).statusCode, 200, 'another resident behind the same proxy is not');
+    } finally {
+      await behindProxy.close();
+    }
+    const direct = await buildDemoApp({ RATE_LIMIT: 'on', RATE_LIMIT_AUTH_PER_MIN: 100, RATE_LIMIT_AUTH_IP_PER_MIN: 2 });
+    try {
+      assert.equal((await hit(direct, '203.0.113.30')).statusCode, 200);
+      assert.equal((await hit(direct, '203.0.113.31')).statusCode, 200);
+      assert.equal((await hit(direct, '203.0.113.32')).statusCode, 429, 'a client cannot dodge the limit by inventing X-Forwarded-For');
+    } finally {
+      await direct.close();
+    }
+  });
+
   it('rate limits per client and route class, with Retry-After, resetting each minute', async () => {
     const clock = new ManualClock('2026-10-04T01:00:10.000Z');
     const app = await buildDemoApp({ RATE_LIMIT: 'on', RATE_LIMIT_AUTH_PER_MIN: 3, RATE_LIMIT_READ_PER_MIN: 5 }, { clock });
