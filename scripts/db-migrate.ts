@@ -8,10 +8,17 @@
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import pg from 'pg';
-import { loadMigrations, migrate, migrationStatus, MIGRATIONS_DIR, planCollections, renderMigration } from '../src/adapters/data/postgres/migrations.ts';
+import { loadMigrations, migrate, MigrationError, migrationStatus, MIGRATIONS_DIR, planCollections, renderMigration } from '../src/adapters/data/postgres/migrations.ts';
 import { C } from '../src/data/collections.ts';
 
 const args = process.argv.slice(2);
+
+/** A MigrationError is an expected refusal (a failed or changed migration): one clean line and exit 1, no stack trace. */
+function refuse(err: unknown): never {
+  if (!(err instanceof MigrationError)) throw err;
+  console.error(`db:migrate: ${err.message}`);
+  process.exit(1);
+}
 
 if (args[0] === 'new') {
   const slug = args[1];
@@ -19,7 +26,12 @@ if (args[0] === 'new') {
     console.error('usage: npm run db:migration:new -- <slug>   (lower-case letters, digits and _)');
     process.exit(2);
   }
-  const migrations = loadMigrations();
+  let migrations: ReturnType<typeof loadMigrations>;
+  try {
+    migrations = loadMigrations();
+  } catch (err) {
+    refuse(err);
+  }
   const plan = planCollections(Object.values(C), migrations);
   for (const t of plan.orphanTables) console.warn(`note: table ${t} is no longer in collections.ts; it is kept (drop it by hand in a migration if its data can go)`);
   if (!plan.statements.length) {
@@ -42,6 +54,7 @@ if (!url || !/^postgres(ql)?:\/\//.test(url)) {
   process.exit(2);
 }
 const pool = new pg.Pool({ connectionString: url, max: 1, connectionTimeoutMillis: 10_000 });
+let failure: unknown;
 try {
   if (args.includes('--status')) {
     const s = await migrationStatus(pool, schema);
@@ -54,6 +67,9 @@ try {
     const r = await migrate(pool, schema, loadMigrations(), (line) => console.log(line));
     console.log(r.applied.length ? `schema ${schema}: applied ${r.applied.length} migration(s)` : `schema ${schema}: up to date (${r.alreadyApplied} applied)`);
   }
+} catch (err) {
+  failure = err;
 } finally {
   await pool.end();
 }
+if (failure !== undefined) refuse(failure);

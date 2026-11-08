@@ -2,6 +2,7 @@
  * Numbered migrations against a real Postgres (MILAGROS_PG_TEST_URL), each test on its own throwaway schema.
  */
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -141,5 +142,21 @@ describe('postgres migrations', { skip: PG_SKIP }, () => {
     } finally {
       await checked.close();
     }
+  });
+  it('npm run db:migrate prints a refusal as one clean line and exits 1, without a stack trace (QA D9)', async () => {
+    const schema = fresh();
+    // A schema "newer than the code": an applied migration this code does not know.
+    await sql(`CREATE SCHEMA "${schema}"`);
+    await sql(`CREATE TABLE "${schema}".schema_migrations (version integer PRIMARY KEY, name text NOT NULL, checksum text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now())`);
+    await sql(`INSERT INTO "${schema}".schema_migrations (version, name, checksum) VALUES (9999, 'from_the_future', 'x')`);
+    const res = spawnSync(process.execPath, ['--import', 'tsx', 'scripts/db-migrate.ts'], {
+      env: { ...process.env, ENV_FILE: '/nonexistent', DATABASE_URL: PG_URL, DATABASE_SCHEMA: schema },
+      encoding: 'utf8',
+      timeout: 60_000,
+    });
+    assert.equal(res.status, 1, res.stderr);
+    assert.match(res.stderr, /^db:migrate: migration 9999 \(from_the_future\) is applied in .* but unknown to this code/);
+    assert.doesNotMatch(res.stderr, /\n\s+at /, 'no stack trace');
+    assert.equal(res.stderr.trim().split('\n').length, 1);
   });
 });
