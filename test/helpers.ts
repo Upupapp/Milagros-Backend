@@ -53,6 +53,26 @@ async function dropTestSchema(schema: string): Promise<void> {
   }
 }
 
+/**
+ * Drops the app's schema once `app.close()` has finished. Not an onClose hook: Fastify runs onClose hooks last-registered
+ * first, so a hook added here would drop the schema before the app's own hook stops the background loop (whose running
+ * job still records its outcome) and closes the store (QA D4: "relation ...jobs does not exist").
+ */
+function dropSchemaAfterClose(app: FastifyInstance, schema: string): void {
+  const close = app.close.bind(app) as () => Promise<undefined>;
+  let closed: Promise<undefined> | undefined;
+  const closeThenDrop = () => (closed ??= close().then(async () => {
+    await dropTestSchema(schema);
+    return undefined;
+  }));
+  app.close = ((listener?: () => void) => {
+    const done = closeThenDrop();
+    if (!listener) return done;
+    done.then(() => listener(), () => listener());
+    return app;
+  }) as typeof app.close;
+}
+
 export async function buildTestApp(overrides: ConfigInput = {}, deps: DepOverrides = {}, extend?: (app: FastifyInstance) => void | Promise<void>) {
   const onPostgres = PG_ROUTES && overrides.DATA_ADAPTER === undefined && !deps.store ? postgresOverrides(overrides.NODE_ENV === 'production') : null;
   const config = testConfig(onPostgres ? { ...onPostgres.overrides, ...overrides } : overrides);
@@ -65,7 +85,7 @@ export async function buildTestApp(overrides: ConfigInput = {}, deps: DepOverrid
     }
   }
   const app = await buildApp({ config, logger: false, deps });
-  if (onPostgres) app.addHook('onClose', async () => dropTestSchema(onPostgres.schema));
+  if (onPostgres) dropSchemaAfterClose(app, onPostgres.schema);
   if (extend) await extend(app);
   await app.ready();
   return app;
