@@ -176,6 +176,12 @@ export const ConfigSchema = z.object({
    */
   BACKGROUND_WORKER: z.enum(['on', 'off']).default('on'),
   /**
+   * On SIGTERM/SIGINT the server stops accepting connections, finishes in-flight requests and the running job, then
+   * closes the database pool. If that takes longer than this, it exits with code 1 anyway. Keep it below the
+   * orchestrator's grace period before SIGKILL (Docker's default stop timeout is 10 s).
+   */
+  SHUTDOWN_TIMEOUT_MS: z.coerce.number().int().min(1000).max(600_000).default(8000),
+  /**
    * Behind a reverse proxy or load balancer, which hops to trust for the client IP (X-Forwarded-For): `false` (default,
    * direct exposure), a hop count such as `1`, or a comma-separated list of proxy IPs/CIDRs. Without it, every request
    * looks like it comes from the proxy, and per-IP limits (sign-in) would throttle all residents together.

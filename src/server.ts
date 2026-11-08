@@ -16,13 +16,36 @@ try {
 if(config.RECOVERY_EXISTING_STORE)throw new Error('Recovery requires separately reviewed dedicated launcher');
 const app = await buildApp({ config });
 
+/**
+ * Graceful shutdown (SIGTERM from the orchestrator, SIGINT from Ctrl+C): stop accepting connections, let in-flight
+ * requests finish (keep-alive requests that arrive meanwhile get 503), stop the background loop after its current job,
+ * close the database pool and the storage client (app.ts onClose). Exit 0 when done, 1 if it takes longer than
+ * SHUTDOWN_TIMEOUT_MS or fails; a second signal exits at once.
+ */
+let closing = false;
 const shutdown = async (signal: string) => {
-  app.log.info({ signal }, 'shutting down');
-  await app.close();
-  process.exit(0);
+  if (closing) {
+    app.log.warn({ signal }, 'second signal during shutdown; exiting now');
+    process.exit(1);
+  }
+  closing = true;
+  app.log.info({ signal, timeout_ms: config.SHUTDOWN_TIMEOUT_MS }, 'shutting down: no new connections; finishing in-flight requests and background work');
+  const timer = setTimeout(() => {
+    app.log.error({ timeout_ms: config.SHUTDOWN_TIMEOUT_MS }, 'shutdown timed out; exiting with work unfinished (a running job is reclaimed after its lease)');
+    process.exit(1);
+  }, config.SHUTDOWN_TIMEOUT_MS);
+  timer.unref();
+  try {
+    await app.close();
+    app.log.info('shut down cleanly');
+    process.exit(0);
+  } catch (err) {
+    app.log.error({ err }, 'shutdown failed');
+    process.exit(1);
+  }
 };
-process.once('SIGINT', () => void shutdown('SIGINT'));
-process.once('SIGTERM', () => void shutdown('SIGTERM'));
+process.on('SIGINT', () => void shutdown('SIGINT'));
+process.on('SIGTERM', () => void shutdown('SIGTERM'));
 
 try {
   await app.listen({ host: config.HOST, port: config.PORT });

@@ -126,8 +126,14 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
   registerDomainHandlers(deps, config);
   app.decorate('deps', deps);
   app.addHook('onRequest', (req, _reply, done) => vulnerabilityRequest.run(req, done));
-  app.addHook('onClose', async () => deps.background.stop());
-  if (owned.store) app.addHook('onClose', async () => deps.store.close());
+  // One hook, in order: Fastify runs onClose hooks in reverse registration order, and the store must outlive the
+  // background loop (a job finishing during shutdown still writes its outcome). The HTTP server has already stopped
+  // accepting connections and drained in-flight requests when onClose hooks run.
+  app.addHook('onClose', async () => {
+    await deps.background.stop();
+    if (owned.store) await deps.store.close();
+    if (owned.storage) deps.storage.close?.();
+  });
   // After a response the change has committed: nudge the outbox (only when the dev server started the background loop).
   app.addHook('onResponse', async () => deps.background.nudge());
   // Reference data is idempotent and needed everywhere (barangays, statuses, offices, settings).
