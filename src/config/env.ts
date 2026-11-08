@@ -42,6 +42,13 @@ export const ConfigSchema = z.object({
   DATABASE_SCHEMA: z.string().regex(/^[a-z_][a-z0-9_]{0,62}$/).default('milagros'),
   /** Connections per API instance. */
   DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(100).default(10),
+  /**
+   * Who owns the Postgres schema. `check`: the numbered migrations (`npm run db:migrate`); the server refuses to start
+   * on an unmigrated or drifted schema and never runs DDL. `apply`: the same, but applies pending migrations at start.
+   * `off`: tables are created on first write (local development and tests). Default: `check` with
+   * NODE_ENV=production (where `off` is refused), `off` otherwise.
+   */
+  DATABASE_MIGRATIONS: z.enum(['check', 'apply', 'off']).optional(),
   /** `mock` = local demo identities + HS256 tokens. `none` = every token is rejected (no dev routes). Firebase comes later (L2). */
   AUTH_PROVIDER: z.enum(['mock', 'none', 'firebase']).default('mock'),
   FIREBASE_CITIZEN_ONBOARDING: z.enum(['true', 'false']).default('false').transform(v => v === 'true'),
@@ -158,6 +165,7 @@ export const ConfigSchema = z.object({
       if (!c[key]) ctx.addIssue({ code: 'custom', path: [key], message: `DATA_ADAPTER=postgres needs ${key} set (it cannot be generated per restart)` });
     }
     if (c.AUTH_PROVIDER === 'mock' && !c.AUTH_MOCK_SECRET) ctx.addIssue({ code: 'custom', path: ['AUTH_MOCK_SECRET'], message: 'DATA_ADAPTER=postgres with mock auth needs AUTH_MOCK_SECRET set' });
+    if (c.NODE_ENV === 'production' && c.DATABASE_MIGRATIONS === 'off') ctx.addIssue({ code: 'custom', path: ['DATABASE_MIGRATIONS'], message: 'NODE_ENV=production needs migrated schemas: DATABASE_MIGRATIONS=check (default) or apply' });
   }
   if (c.STORAGE === 's3') {
     if (!c.S3_BUCKET) ctx.addIssue({ code: 'custom', path: ['S3_BUCKET'], message: 'STORAGE=s3 needs S3_BUCKET' });
