@@ -7,7 +7,9 @@ The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod rout
 When object storage cannot be reached or refuses a request (network, timeout, credentials; `STORAGE=s3`), any route
 that reads or writes file bytes now answers `503 STORAGE_UNAVAILABLE` ("File storage is unavailable; try again
 shortly") instead of `500 INTERNAL` or a request that hung. A failed upload stores no file row. `DELETE /files/:id` and
-wallet photo replacement still succeed during an outage; the object is removed later by the orphan sweep. No route,
+wallet photo replacement still succeed during an outage; the object is removed later by the orphan sweep. A request
+waiting on storage gets its 503 within about 20 s and never holds up other requests (the database is never kept
+waiting on the bucket). No route,
 schema or success response changed; like `500 INTERNAL`, the code is not listed per route.
 
 ## Unreleased: command cases in the dashboard and work queue

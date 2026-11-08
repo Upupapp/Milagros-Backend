@@ -27,6 +27,16 @@ was not built (Docker is not installed on the build machine). Details: [docs/pro
   `.env.local` failed to start).
 - **Audit:** 17 moderate advisories (7 runtime), none fixable without a major upgrade; the `uuid` advisory under
   `firebase-admin` is not reachable. Nothing was upgraded.
+- **QA gate fixes (D1, D4 to D10):** object storage is never called inside a unit of work (uploads and generated files
+  store the object first and record it after; evidence checks read the object with no unit open and run the unit
+  again), so a hanging bucket no longer holds the Postgres write lock; every checked-out Postgres client has an error
+  listener, so a connection closed mid-transaction fails that unit instead of crashing the process; one S3 operation
+  is bounded at about 20 s (2 attempts, 3 s connect, 7 s inactivity). Shutdown finishes the running job only (a
+  backlog stays pending, no attempt counted) and gives a job cut off by the timeout back to the queue. Production
+  refuses catch-all `TRUST_PROXY` CIDRs, wildcard CORS hosts and symmetric keys below about 128 bits of estimated
+  entropy. Fixed: the Postgres U+0000 check for object filter values, the migration `BEGIN` check rejecting
+  `DO $$ BEGIN … $$` blocks, `db:migrate` printing a stack trace for a refused migration, the test helper dropping a
+  route-test schema before the app closed, and the test helper accepting `e2e`/`e2e2` for a drop.
 
 ## Unreleased — Phase 2a PostgreSQL readiness (branch `feature/production-readiness`, from `feature/phase1-small-fixes`)
 
