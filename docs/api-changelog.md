@@ -2,6 +2,14 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: 503 STORAGE_UNAVAILABLE (Phase 2b)
+
+When object storage cannot be reached or refuses a request (network, timeout, credentials; `STORAGE=s3`), any route
+that reads or writes file bytes now answers `503 STORAGE_UNAVAILABLE` ("File storage is unavailable; try again
+shortly") instead of `500 INTERNAL` or a request that hung. A failed upload stores no file row. `DELETE /files/:id` and
+wallet photo replacement still succeed during an outage; the object is removed later by the orphan sweep. No route,
+schema or success response changed; like `500 INTERNAL`, the code is not listed per route.
+
 ## Unreleased: command cases in the dashboard and work queue
 
 App-submitted incidents are command cases (`POST /citizen/command-reports`), which the legacy Sakuna cards and `incident` work items leave out (`command_managed`). `GET /staff/dashboard` now adds two `sakuna` cards, `command_received` ("New command reports", phase `received`) and `command_active` ("Active command incidents", phases `received`, `validated`, `dispatched`, `responding`, `closure_review`), and `GET /staff/work-queue` adds items of kind `command_incident` (`id` = command case id, `ref` = the case's `IR-` reference, `title` = assessed title, `who` = reporter, `status` = the command phase, `action` = `Verify` | `Dispatch` | `Respond` | `Close`, `link` = `/sakuna/command-and-response/incident/<id>`), counted under `counts.command_incident`. Both appear only for staff who may view Sakuna → Command & response, and use the same barangay, office and event assignment as `GET /staff/command-incidents`; an item appears only when the person holds its action. By default only the Super Admin has Command & response. Legacy cards and `incident` items are unchanged. No new route or schema change (`WorkItem.kind` and card keys were already free strings).

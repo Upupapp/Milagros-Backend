@@ -3,6 +3,31 @@
 API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); app-facing gaps in
 [`docs/mobile-contract-gaps.md`](docs/mobile-contract-gaps.md). This file records repository-level changes.
 
+## Unreleased — Phase 2b production readiness (branch `feature/production-readiness`)
+
+Implemented and tested locally, not production-approved; nothing was deployed or provisioned, and the container image
+was not built (Docker is not installed on the build machine). Details: [docs/production.md](docs/production.md).
+
+- **Keys:** `NODE_ENV=production` refuses to start without `FILES_URL_SECRET`, `WALLET_ENC_KEY`,
+  `PAYMENTS_WEBHOOK_SECRET` and `ID_SIGNING_KEY` (no generated fallback), or with a short, placeholder, low-variety or
+  reused symmetric key; `ID_SIGNING_KEY` must be an Ed25519 key in every environment. One line per setting, never a
+  value. Generation commands and the (not implemented) rotation approach are documented.
+- **API security:** production refuses `TRUST_PROXY=true` and non-https origins; every `CORS_ORIGINS` entry must be an
+  exact origin and `*` is refused; request logs redact query values (signed-link signatures, search terms). Reverse
+  proxy guidance (nginx/Caddy sketches, X-Forwarded-For, TLS, upload size).
+- **Storage:** S3 timeouts (the SDK only warned on a request timeout and kept waiting), `503 STORAGE_UNAVAILABLE` instead
+  of 500, deletes that survive an outage, a Content-Type on each object; presigned URLs weighed and not adopted.
+- **Jobs:** a run lost to a stopped worker counts as an attempt, so a job that crashes its worker is dead-lettered
+  instead of looping; outcomes are written only while the claim holds; `npm run jobs:status`.
+- **Shutdown and container:** the background loop now stops before the database pool closes (Fastify ran the hooks in
+  reverse); SIGTERM/SIGINT drain requests with `SHUTDOWN_TIMEOUT_MS`; `Dockerfile.production` and a stricter
+  `.dockerignore`.
+- **Settings:** `.env.example` and docs/production.md list every setting (required in production, default, secret),
+  kept in step by a test; the `REF_FORMAT_*` example values are quoted (unquoted, `#` started a comment and a copied
+  `.env.local` failed to start).
+- **Audit:** 17 moderate advisories (7 runtime), none fixable without a major upgrade; the `uuid` advisory under
+  `firebase-admin` is not reachable. Nothing was upgraded.
+
 ## Unreleased — Phase 2a PostgreSQL readiness (branch `feature/production-readiness`, from `feature/phase1-small-fixes`)
 
 Implemented and tested against a local Postgres 16 only; not deployed and not production-approved. `file` stays the

@@ -11,6 +11,8 @@
    and FCM push (`NOTIFY=fcm`) are on `main`; Postgres (`DATA_ADAPTER=postgres`) and S3-compatible storage
    (`STORAGE=s3`) are on `feature/postgres-adapter`, not yet on `main`. There is no payment provider and no SMS provider,
    and the hosting provider is undecided (the LGU's choice). Do not stand up cloud servers or deploy (rule 7).
+   Production settings, keys and every env var are in `docs/production.md`; a new setting needs a line in `.env.example`
+   and a row there (`test/unit/settings-docs.test.ts`).
 4. **No secrets in git.** Only `.env.example` is committed. `.env.local`, `data/` and `uploads/` are ignored.
 5. **No GitHub Actions.** The gate is `npm run check` (typecheck + ESLint + node:test + Redocly OpenAPI lint), run by
    the pre-push hook in `.githooks/` (installed by `npm install`).

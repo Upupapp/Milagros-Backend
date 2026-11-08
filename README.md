@@ -134,8 +134,9 @@ against a hosted service, and **nothing is production-approved**.
 | Item | Implemented | Tested | External dependency | Production-approved |
 |---|---|---|---|---|
 | PostgreSQL data adapter (`DATA_ADAPTER=postgres`) | Yes, not on `main` (`feature/postgres-adapter`, Phase 2a on `feature/production-readiness`): one jsonb table per collection; numbered migrations (`npm run db:migrate`, `DATABASE_MIGRATIONS`); JSON file store import (`npm run db:import`) ([docs](docs/postgres.md)). Firebase citizen onboarding still needs the in-memory store | Against a local Postgres 16 (`MILAGROS_PG_TEST_URL`): repository contract, Postgres-only store, migration and import tests in `npm run check`; the whole suite on Postgres with `npm run test:pg-routes` (results in the docs) | A Postgres host (not chosen) | No |
-| S3-compatible storage (`STORAGE=s3`) | Yes, on `feature/postgres-adapter` | Storage contract suite against a local S3-compatible server (`MILAGROS_S3_TEST_ENDPOINT`) | A private bucket (not chosen) | No |
-| Several servers (`TRUST_PROXY`, `BACKGROUND_WORKER`, leased jobs) | Yes, on `feature/postgres-adapter` | `hardening.test.ts`, `events-jobs.test.ts` | A proxy / load balancer | No |
+| S3-compatible storage (`STORAGE=s3`) | Yes, on `feature/postgres-adapter`; Phase 2b: timeouts, `503 STORAGE_UNAVAILABLE`, outage-safe deletes, Content-Type ([docs](docs/production.md#2-object-storage-storages3)) | Storage contract suite and `storage-s3.test.ts` against a local S3-compatible server (`MILAGROS_S3_TEST_ENDPOINT`) | A private bucket (not chosen) | No |
+| Several servers (`TRUST_PROXY`, `BACKGROUND_WORKER`, leased jobs) | Yes, on `feature/postgres-adapter`; Phase 2b: dead-letter for jobs that lose their worker, `npm run jobs:status`, separate worker instances ([docs](docs/production.md#3-background-jobs)) | `hardening.test.ts`, `events-jobs.test.ts`, `jobs-status.test.ts` | A proxy / load balancer | No |
+| Production settings and keys (Phase 2b) | `NODE_ENV=production` refuses missing or weak keys, `TRUST_PROXY=true` and loose CORS origins; redacted request logs; graceful shutdown; `Dockerfile.production` ([docs](docs/production.md)) | `production-keys`, `api-security`, `graceful-shutdown`, `settings-docs` tests; the server run directly with a production config. **The container image was not built** (no Docker on the build machine) | Hosting provider, secret store | No |
 | Firebase Auth (`AUTH_PROVIDER=firebase`) | Yes, on `main`, as a **staging-only** candidate: email/password for pre-provisioned identities; phone OTP and sign-up answer `NOT_SUPPORTED` ([contract](docs/firebase-staging-contract.md)) | Unit and route tests with a fake gateway; an optional local emulator suite | Firebase project, Firestore user mapping, a service credential | No: the config refuses it with `NODE_ENV=production` |
 | Push (`NOTIFY=fcm`) | Yes, on `main` | `fcm-channel.test.ts` with a fake sender | Firebase project and a credential with the FCM Admin role | No |
 | Rate limits | In-process fixed window (`src/plugins/security.ts`), not `@fastify/rate-limit` | `hardening.test.ts` | A shared store if several servers run (open) | No |
@@ -154,7 +155,7 @@ Node 20.19+ (24 recommended, see `.nvmrc`). No network access is needed at runti
 
 ```sh
 npm install                 # also installs the pre-push hook (.githooks/pre-push → npm run check)
-cp .env.example .env.local  # optional; defaults are the local adapters
+cp .env.example .env.local  # optional; defaults are the local adapters. Every setting: docs/production.md
 npm run seed                # reference + demo data into ./data (JSON files; reference data also auto-loads on boot)
 npm run dev                 # http://localhost:3000/api/v1 · /docs (Swagger UI) · /openapi.json
 npm run dev:lan             # same, bound to 0.0.0.0 so a phone on the same Wi-Fi can reach it; prints the LAN URL
@@ -169,6 +170,7 @@ npm run check               # typecheck + ESLint + node:test (fastify.inject) + 
 | `db:migrate [-- --status]` | apply (or list) the Postgres migrations for `DATABASE_URL` / `DATABASE_SCHEMA` ([docs/postgres.md](docs/postgres.md)) |
 | `db:migration:new -- <slug>` | write the next migration from `src/data/collections.ts` changes (no database needed) |
 | `db:import -- --from <DATA_DIR> [--dry-run] [--skip-existing]` | copy a JSON file store into a migrated, empty Postgres schema, all or nothing |
+| `jobs:status [-- --json | --check]` | read-only background job report: counts, overdue and lost runs, dead jobs ([docs/production.md](docs/production.md#3-background-jobs)) |
 | `test:pg-routes [filter]` | the test suite with the Postgres store instead of the in-memory one (needs `MILAGROS_PG_TEST_URL`, a scratch database) |
 | `typecheck` | `tsc --noEmit` |
 | `lint` | ESLint (typescript-eslint) |
