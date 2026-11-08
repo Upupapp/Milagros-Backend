@@ -115,6 +115,8 @@ export interface DataStore extends RepositoryFactory, UnitOfWork {
 export class DataError extends Error {}
 /** A `cursor` that the adapter did not issue (mapped to 400 INVALID_CURSOR). */
 export class InvalidCursorError extends DataError {}
+/** A value the store cannot hold (Postgres rejects U+0000 in text); mapped to 400 VALIDATION_FAILED. */
+export class InvalidValueError extends DataError {}
 export class NotFoundError extends DataError {
   constructor(public readonly collection: string, public readonly id: string) {
     super(`${collection} ${id} not found`);

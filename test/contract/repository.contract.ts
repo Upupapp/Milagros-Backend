@@ -75,6 +75,14 @@ export function repositoryContract(adapter: string, open: OpenStore) {
       assert.equal(b.updated_at, '2026-10-04T01:01:00.000Z');
     });
 
+    it('update with an undefined value removes that field; null is kept as null', async () => {
+      const a = await store.repo(Widgets).insert(w('A', { owner: 'ana' }));
+      const b = await store.repo(Widgets).update(a.id, { owner: undefined });
+      assert.equal(b.owner, undefined);
+      assert.equal((await store.repo(Widgets).get(a.id))?.owner, undefined);
+      assert.equal((await store.repo(Widgets).update(a.id, { owner: null })).owner, null);
+    });
+
     it('update with a stale expectedVersion throws VersionConflictError and changes nothing', async () => {
       const a = await store.repo(Widgets).insert(w('A'));
       await store.repo(Widgets).update(a.id, { name: 'v2' }, 1);
@@ -177,6 +185,23 @@ export function repositoryContract(adapter: string, open: OpenStore) {
       );
       assert.equal(await store.repo(Widgets).count(), 1);
       assert.equal((await store.repo(Widgets).get(kept.id))?.name, 'Widget KEEP');
+      assert.equal(await store.repo(Notes).count(), 0);
+    });
+
+    it('a unit that fails while sibling writes are still in flight (Promise.all) keeps none of them', async () => {
+      await assert.rejects(
+        store.run(async (tx) => {
+          await Promise.all([
+            tx.repo(Widgets).insert(w('A')),
+            Promise.reject(new Error('boom')),
+            tx.repo(Widgets).insert(w('B')),
+            tx.repo(Notes).insert({ widget_id: 'x', text: 'late' }),
+          ]);
+        }),
+        /boom/,
+      );
+      await new Promise((r) => setTimeout(r, 50)); // let any straggler run
+      assert.equal(await store.repo(Widgets).count(), 0);
       assert.equal(await store.repo(Notes).count(), 0);
     });
 

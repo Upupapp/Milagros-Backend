@@ -2,7 +2,7 @@ import type { FastifyError, FastifyInstance } from 'fastify';
 import { hasZodFastifySchemaValidationErrors, isResponseSerializationError } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { AppError, type ErrorBody } from '../lib/errors.ts';
-import { InvalidCursorError, NotFoundError, UniqueViolationError, VersionConflictError } from '../ports/repository.ts';
+import { InvalidCursorError, InvalidValueError, NotFoundError, UniqueViolationError, VersionConflictError } from '../ports/repository.ts';
 
 /** Data-layer errors → HTTP. Services may also catch and rethrow as AppError with a domain code. */
 function fromDataError(err: Error): AppError | null {
@@ -10,6 +10,7 @@ function fromDataError(err: Error): AppError | null {
   if (err instanceof VersionConflictError) return new AppError(409, 'VERSION_CONFLICT', 'The record changed; reload and retry', { expected: err.expected, actual: err.actual });
   if (err instanceof UniqueViolationError) return new AppError(409, 'DUPLICATE', err.message, { fields: err.fields });
   if (err instanceof InvalidCursorError) return new AppError(400, 'INVALID_CURSOR', 'Invalid cursor');
+  if (err instanceof InvalidValueError) return new AppError(400, 'VALIDATION_FAILED', 'Text must not contain the NUL character (U+0000)');
   return null;
 }
 

@@ -4,6 +4,7 @@ import type { Clock } from '../../../ports/clock.ts';
 import type { IdGen } from '../../../ports/idgen.ts';
 import {
   InvalidCursorError,
+  InvalidValueError,
   NotFoundError,
   UniqueViolationError,
   VersionConflictError,
@@ -18,30 +19,41 @@ import {
   type RepositoryFactory,
   type Row,
 } from '../../../ports/repository.ts';
+import { collectionDdl, hash32, IDENT, lit, MIGRATIONS_TABLE, SYSTEM } from './ddl.ts';
+import { migrate, migrationStatus, MigrationError } from './migrations.ts';
 
 /**
  * Postgres adapter for the data port (DATA_ADAPTER=postgres). It passes the same contract suite as the memory and file
  * adapters (test/contract/repository.contract.ts), so route and service code does not change.
  *
- * Storage: one table per collection, `(id, version, created_at, updated_at, data jsonb)`. Every other field lives in
- * `data`, so adding a field never needs a migration. The spec's `unique` keys become unique expression indexes,
- * `indexes` become btree indexes on the jsonb fields, and `sorted` fields get a btree for range filters. Tables and
- * indexes are created on the first write (CREATE ... IF NOT EXISTS), inside that write's unit of work.
+ * Storage: one table per collection, `(id, version, created_at, updated_at, data jsonb)` (see ddl.ts). Every other
+ * field lives in `data`, so adding a field never needs a migration. The spec's `unique` keys become unique expression
+ * indexes, `indexes` become btree indexes on the jsonb fields, and `sorted` fields get a btree for range filters.
+ *
+ * Schema management (`migrations` option, DATABASE_MIGRATIONS):
+ * - `off`: tables and indexes are created on the first write to a collection (CREATE ... IF NOT EXISTS, inside that
+ *   write's unit of work). Local development and tests. An existing table never gets new indexes this way.
+ * - `check`: the numbered migrations (migrations.ts, `npm run db:migrate`) own the schema. The first use of the store
+ *   verifies every migration is applied unchanged and fails otherwise; the store never runs DDL, so the database role
+ *   needs no CREATE privilege.
+ * - `apply`: like `check`, but the first use applies pending migrations (one instance at a time, advisory lock).
  *
  * Text order is byte order (COLLATE "C") everywhere, to match the JavaScript string comparison the other adapters use
  * for ISO timestamps, cursors and range filters.
  *
- * Units of work are Postgres transactions, and they are serialised with one transaction-scoped advisory lock (the
- * same guarantee the memory adapter's mutex gives: concurrent read-modify-write units never lose an update). That is
- * plenty for one municipality's traffic and holds across several API instances. Each write inside a unit runs in a
- * savepoint, so a rejected write (a duplicate, a version conflict) leaves the unit usable, as in the other adapters.
+ * Units of work are Postgres transactions, and they are serialised with one transaction-scoped advisory lock per
+ * schema (the same guarantee the memory adapter's mutex gives: concurrent read-modify-write units never lose an
+ * update). It holds across several API instances on the same schema. The cost is throughput: every write waits for
+ * the previous unit of work to commit, whatever it touched, and a waiting writer holds a pooled connection while it
+ * waits. That is plenty for one municipality's traffic (units take milliseconds); `lock_timeout` turns a stuck
+ * holder into an error instead of a hang. Reads outside a unit of work never wait for the lock. Each write inside a
+ * unit runs in a savepoint, so a rejected write (a duplicate, a version conflict) leaves the unit usable, as in the
+ * other adapters.
  */
 
 const MAX_LIMIT = 500;
-const SYSTEM = new Set(['id', 'version', 'created_at', 'updated_at']);
-/** Advisory lock key for "one writer at a time" (any constant; scoped to this database). */
+/** First key of the two-key advisory lock for "one writer at a time" (the second is the schema hash). */
 const WRITE_LOCK = 7_313_001;
-const IDENT = /^[a-z_][a-z0-9_]{0,62}$/;
 
 type Queryable = Pick<pg.PoolClient, 'query'>;
 
@@ -52,7 +64,11 @@ interface Tx {
   /** One statement sequence at a time on the transaction's connection (savepoints must not interleave). */
   chain: Promise<unknown>;
   savepoints: number;
+  /** Set once COMMIT or ROLLBACK is under way: a straggling statement must not run on a released connection. */
+  ended: boolean;
 }
+
+export type MigrationMode = 'off' | 'check' | 'apply';
 
 export interface PgStoreOptions {
   connectionString: string;
@@ -60,14 +76,23 @@ export interface PgStoreOptions {
   schema?: string;
   /** Pool size per API instance. */
   max?: number;
+  /** How the schema is managed (see the class comment). Default `off` (on-demand tables). */
+  migrations?: MigrationMode;
+  /** Milliseconds to wait for a connection (new or from the pool) before failing. Default 10 000. */
+  connectionTimeoutMs?: number;
+  /** Milliseconds a unit of work waits for the write lock (or a row lock) before failing. Default 30 000. */
+  lockTimeoutMs?: number;
 }
 
 export class PgStore implements DataStore {
   readonly kind = 'postgres' as const;
   readonly pool: pg.Pool;
   readonly schema: string;
+  readonly migrations: MigrationMode;
   private readonly als = new AsyncLocalStorage<Tx>();
   private readonly known = new Set<string>();
+  private readonly lockKey: number;
+  private initialised: Promise<void> | null = null;
   private closed = false;
 
   constructor(
@@ -77,32 +102,80 @@ export class PgStore implements DataStore {
   ) {
     this.schema = options.schema ?? 'milagros';
     if (!IDENT.test(this.schema)) throw new Error(`invalid schema name ${this.schema}`);
-    this.pool = new pg.Pool({ connectionString: options.connectionString, max: options.max ?? 10 });
+    this.migrations = options.migrations ?? 'off';
+    this.lockKey = hash32(this.schema) | 0;
+    this.pool = new pg.Pool({
+      connectionString: options.connectionString,
+      max: options.max ?? 10,
+      connectionTimeoutMillis: options.connectionTimeoutMs ?? 10_000,
+      lock_timeout: options.lockTimeoutMs ?? 30_000,
+      // A connection left idle inside a transaction (a crashed handler) would hold the write lock for every instance.
+      idle_in_transaction_session_timeout: 60_000,
+    });
     // An idle client that loses its connection must not crash the process; the next query reconnects.
     this.pool.on('error', () => undefined);
   }
 
   repo<T extends Row>(spec: CollectionSpec<T>): Repository<T> {
     if (!IDENT.test(spec.name)) throw new Error(`invalid collection name ${spec.name}`);
+    if (spec.name === MIGRATIONS_TABLE) throw new Error(`collection name ${MIGRATIONS_TABLE} is reserved`);
     return new PgRepository<T>(this, spec);
+  }
+
+  /**
+   * With migrations on: once, before the first statement, apply (`apply`) or verify (`check`) the migrations and learn
+   * the existing tables. A failure reaches every caller and is retried on the next use.
+   */
+  private init(): Promise<void> {
+    if (this.migrations === 'off') return Promise.resolve();
+    if (!this.initialised) {
+      const ready = this.prepare();
+      this.initialised = ready;
+      ready.then(
+        () => undefined,
+        () => {
+          if (this.initialised === ready) this.initialised = null;
+        },
+      );
+    }
+    return this.initialised;
+  }
+
+  private async prepare(): Promise<void> {
+    if (this.migrations === 'apply') await migrate(this.pool, this.schema);
+    const status = await migrationStatus(this.pool, this.schema);
+    const problems = [...status.problems];
+    if (!status.tracked) problems.push(`schema ${this.schema} has never been migrated`);
+    else if (status.pending.length) problems.push(`schema ${this.schema} is missing migrations ${status.pending.map((m) => m.file).join(', ')}`);
+    if (problems.length) {
+      throw new MigrationError(`${problems.join('; ')}. Run \`npm run db:migrate\` with DATABASE_URL and DATABASE_SCHEMA=${this.schema} (or set DATABASE_MIGRATIONS=apply).`);
+    }
+    const r = await this.pool.query<{ t: string }>('SELECT tablename AS t FROM pg_tables WHERE schemaname = $1', [this.schema]);
+    for (const { t } of r.rows) this.known.add(t);
   }
 
   async run<R>(fn: (tx: RepositoryFactory) => Promise<R>): Promise<R> {
     this.assertOpen();
     if (this.als.getStore()) return fn(this); // nested: join the outer unit of work
+    await this.init();
     const client = await this.pool.connect();
-    const tx: Tx = { client, created: new Set(), chain: Promise.resolve(), savepoints: 0 };
+    const tx: Tx = { client, created: new Set(), chain: Promise.resolve(), savepoints: 0, ended: false };
     /** Set when ROLLBACK itself fails: the connection is then broken and must not go back to the pool. */
     let broken: Error | undefined;
     try {
       await client.query('BEGIN');
-      await client.query('SELECT pg_advisory_xact_lock($1)', [WRITE_LOCK]);
+      await client.query('SELECT pg_advisory_xact_lock($1, $2)', [WRITE_LOCK, this.lockKey]);
       const result = await this.als.run(tx, () => fn(this));
       await tx.chain; // never rejects (see onConnection): only waits for statements still queued
+      tx.ended = true;
       await client.query('COMMIT');
       for (const t of tx.created) this.known.add(t);
       return result;
     } catch (err) {
+      // `fn` can fail while sibling statements (Promise.all) are still queued: let them finish on this connection
+      // first, so none of them runs after the ROLLBACK, outside the transaction or on a released connection.
+      await tx.chain;
+      tx.ended = true;
       try {
         await client.query('ROLLBACK');
       } catch (rollbackErr) {
@@ -110,6 +183,7 @@ export class PgStore implements DataStore {
       }
       throw err; // the caller's error, not the rollback's
     } finally {
+      tx.ended = true;
       client.release(broken);
     }
   }
@@ -123,8 +197,15 @@ export class PgStore implements DataStore {
   async onConnection<R>(fn: (db: Queryable, tx: Tx | undefined) => Promise<R>): Promise<R> {
     this.assertOpen();
     const tx = this.als.getStore();
-    if (!tx) return fn(this.pool, undefined);
-    const run = tx.chain.then(() => fn(tx.client, tx));
+    if (!tx) {
+      await this.init();
+      return fn(this.pool, undefined);
+    }
+    const run = tx.chain.then(() => {
+      // A statement issued after the unit committed or failed (a call that was not awaited inside `run`).
+      if (tx.ended) throw new Error('unit of work already ended: await every repository call inside store.run');
+      return fn(tx.client, tx);
+    });
     // The queue keeps going after a failed statement; the failure still reaches this statement's caller via `run`.
     tx.chain = run.catch(() => undefined);
     return run;
@@ -135,6 +216,8 @@ export class PgStore implements DataStore {
     if (!this.als.getStore()) return this.run(() => this.write(fn));
     return this.onConnection(async (db, tx) => {
       const sp = `sp${++tx!.savepoints}`;
+      // A table created inside this write disappears with the savepoint, so forget it too.
+      const created = new Set(tx!.created);
       await db.query(`SAVEPOINT ${sp}`);
       try {
         const out = await fn(db, tx!);
@@ -142,6 +225,7 @@ export class PgStore implements DataStore {
         return out;
       } catch (err) {
         await db.query(`ROLLBACK TO SAVEPOINT ${sp}`);
+        tx!.created = created;
         throw err;
       }
     });
@@ -154,43 +238,31 @@ export class PgStore implements DataStore {
   /** Whether the collection's table exists (reads of a collection never written are empty, not errors). */
   async exists(db: Queryable, tx: Tx | undefined, name: string): Promise<boolean> {
     if (this.known.has(name) || tx?.created.has(name)) return true;
-    const r = await db.query<{ t: string | null }>('SELECT to_regclass($1) AS t', [`${this.schema}.${name}`]);
+    const r = await db.query<{ t: string | null }>('SELECT to_regclass($1) AS t', [`"${this.schema}"."${name}"`]);
     const found = r.rows[0]?.t != null;
     if (found && !tx) this.known.add(name);
     else if (found) tx!.created.add(name);
     return found;
   }
 
-  /** Creates the table and its indexes inside the current write (rolled back with it). */
+  /**
+   * Makes sure the collection's table exists before a write. Without migrations it creates the table and its indexes
+   * inside the current write (rolled back with it); with migrations a missing table is a deployment error.
+   */
   async ensure(db: Queryable, tx: Tx, spec: CollectionSpec<Row>): Promise<void> {
     if (await this.exists(db, tx, spec.name)) return;
-    const t = this.table(spec.name);
+    if (this.migrations !== 'off') {
+      throw new MigrationError(`table ${this.schema}.${spec.name} does not exist: add a migration for it (npm run db:migration:new) and run npm run db:migrate`);
+    }
     await db.query(`CREATE SCHEMA IF NOT EXISTS "${this.schema}"`);
-    await db.query(
-      `CREATE TABLE IF NOT EXISTS ${t} (id text COLLATE "C" PRIMARY KEY, version integer NOT NULL, ` +
-        `created_at text COLLATE "C" NOT NULL, updated_at text COLLATE "C" NOT NULL, data jsonb NOT NULL)`,
-    );
-    await db.query(`CREATE INDEX IF NOT EXISTS "${idx(spec.name, 'order')}" ON ${t} (created_at, id)`);
-    // A unique key with a null part never collides (SQL semantics, as in the other adapters): NULLIF turns a JSON
-    // null into SQL NULL, and jsonb keeps 1 and "1" distinct.
-    for (const [i, fields] of (spec.unique ?? []).entries()) {
-      const cols = fields.map((f) => `(NULLIF(data->${lit(f)}, 'null'::jsonb))`).join(', ');
-      await db.query(`CREATE UNIQUE INDEX IF NOT EXISTS "${idx(spec.name, `u${i}`)}" ON ${t} (${cols})`);
-    }
-    for (const [i, fields] of (spec.indexes ?? []).entries()) {
-      const cols = fields.map((f) => (SYSTEM.has(f) ? f : `(data->${lit(f)})`)).join(', ');
-      await db.query(`CREATE INDEX IF NOT EXISTS "${idx(spec.name, `i${i}`)}" ON ${t} (${cols})`);
-    }
-    for (const [i, f] of (spec.sorted ?? []).entries()) {
-      if (SYSTEM.has(f)) continue;
-      await db.query(`CREATE INDEX IF NOT EXISTS "${idx(spec.name, `s${i}`)}" ON ${t} (((data->>${lit(f)}) COLLATE "C"))`);
-    }
+    for (const st of collectionDdl(spec, this.schema)) await db.query(st.sql);
     tx.created.add(spec.name);
   }
 
   async ready(): Promise<boolean> {
     if (this.closed) return false;
     try {
+      await this.init();
       await this.pool.query('SELECT 1');
       return true;
     } catch {
@@ -203,10 +275,23 @@ export class PgStore implements DataStore {
     return null;
   }
 
+  /**
+   * Drops every collection (dev reset / tests). Without migrations the schema is dropped; with migrations the tables
+   * are emptied and the schema and its migration history stay.
+   */
   async clear(): Promise<void> {
     this.assertOpen();
-    await this.pool.query(`DROP SCHEMA IF EXISTS "${this.schema}" CASCADE`);
-    this.known.clear();
+    if (this.migrations === 'off') {
+      await this.pool.query(`DROP SCHEMA IF EXISTS "${this.schema}" CASCADE`);
+      this.known.clear();
+      return;
+    }
+    await this.run(() =>
+      this.onConnection(async (db) => {
+        const r = await db.query<{ t: string }>('SELECT tablename AS t FROM pg_tables WHERE schemaname = $1 AND tablename <> $2', [this.schema, MIGRATIONS_TABLE]);
+        if (r.rows.length) await db.query(`TRUNCATE ${r.rows.map(({ t }) => this.table(t)).join(', ')}`);
+      }),
+    );
   }
 
   async close(): Promise<void> {
@@ -232,7 +317,14 @@ class PgRepository<T extends Row> implements Repository<T> {
 
   /** A read: empty when the table has never been written. */
   private read<R>(empty: R, fn: (db: Queryable) => Promise<R>): Promise<R> {
-    return this.store.onConnection(async (db, tx) => ((await this.store.exists(db, tx, this.spec.name)) ? fn(db) : empty));
+    return this.store.onConnection(async (db, tx) => {
+      if (!(await this.store.exists(db, tx, this.spec.name))) return empty;
+      try {
+        return await fn(db);
+      } catch (err) {
+        throw this.mapError(err);
+      }
+    });
   }
 
   async get(id: string): Promise<T | null> {
@@ -348,7 +440,7 @@ class PgRepository<T extends Row> implements Repository<T> {
       if (expectedVersion !== undefined && current.version !== expectedVersion) {
         throw new VersionConflictError(this.spec.name, id, expectedVersion, current.version);
       }
-      const merged = { ...dataOf(current), ...stripSystem(JSON.parse(JSON.stringify(patch ?? {})) as Record<string, unknown>) };
+      const merged = applyPatch(dataOf(current), patch);
       try {
         const r = await db.query(
           `UPDATE ${this.t} SET version = version + 1, updated_at = $2, data = $3::jsonb WHERE id = $1 ` +
@@ -381,9 +473,14 @@ class PgRepository<T extends Row> implements Repository<T> {
     return toRow<T>(r.rows[0]);
   }
 
-  /** Postgres unique violations become the port's UniqueViolationError, naming the key's fields. */
+  /**
+   * Postgres errors the port names: unique violations become UniqueViolationError (naming the key's fields), and text
+   * Postgres cannot store (jsonb and text reject U+0000, which JSON allows) becomes InvalidValueError (a 400, not a
+   * 500). Everything else (connection loss, timeouts) is rethrown unchanged.
+   */
   private mapError(err: unknown): unknown {
     const e = err as { code?: string; constraint?: string };
+    if (e?.code === '22P05' || e?.code === '22021') return new InvalidValueError(`${this.spec.name}: text must not contain the NUL character (U+0000)`);
     if (e?.code !== '23505') return err;
     if (e.constraint?.endsWith('_pkey')) return new UniqueViolationError(this.spec.name, ['id']);
     const m = /__u(\d+)$/.exec(e.constraint ?? '');
@@ -394,26 +491,22 @@ class PgRepository<T extends Row> implements Repository<T> {
 
 // ---------------------------------------------------------------- helpers
 
-/** A SQL string literal for a field name (field names are code, but quote them anyway). */
-function lit(s: string): string {
-  return `'${s.replace(/'/g, "''")}'`;
-}
-
-/** Index names: `<table>__<suffix>`, kept under Postgres's 63-byte limit. */
-function idx(table: string, suffix: string): string {
-  const name = `${table}__${suffix}`;
-  return name.length <= 63 ? name : `${table.slice(0, 63 - suffix.length - 11)}_${hash(table)}__${suffix}`;
-}
-
-function hash(s: string): string {
-  let h = 2166136261;
-  for (const ch of s) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
-  return (h >>> 0).toString(16).padStart(8, '0');
-}
-
 function stripSystem(o: Record<string, unknown>): Record<string, unknown> {
   const { id: _i, version: _v, created_at: _c, updated_at: _u, ...rest } = o;
   return rest;
+}
+
+/**
+ * The memory adapter's merge (`{...current, ...patch}`) on the jsonb body: a key patched to `undefined` is removed
+ * (as it reads back undefined there), every other value goes through JSON as it would be stored.
+ */
+function applyPatch(current: Record<string, unknown>, patch: object | null | undefined): Record<string, unknown> {
+  const out = { ...current };
+  for (const [k, v] of Object.entries(stripSystem((patch ?? {}) as Record<string, unknown>))) {
+    if (v === undefined) delete out[k];
+    else out[k] = JSON.parse(JSON.stringify(v)) as unknown;
+  }
+  return out;
 }
 
 function dataOf(row: Row): Record<string, unknown> {
