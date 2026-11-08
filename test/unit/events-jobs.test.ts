@@ -322,6 +322,68 @@ describe('shutdown with a backlog (QA D5)', () => {
     assert.equal((await store.repo(C.jobs).get(job.id))!.status, 'done');
     assert.equal(await jobs.release(), false, 'nothing of this worker is left to release');
   });
+
+  it('a release racing a handler that is returning never makes a finished job run again (QA3 M5)', async () => {
+    const { store, clock } = setup();
+    const errors: string[] = [];
+    const jobs = new InProcessJobQueue(store, clock, { error: (_o, m) => void errors.push(m) });
+    let releasing: Promise<boolean> | undefined;
+    let runs = 0;
+    jobs.register('edge', async () => {
+      runs++;
+      releasing = jobs.release(); // the shutdown timeout fires as the handler returns
+    });
+    const job = (await jobs.enqueue('edge', {}))!;
+    await jobs.runDue();
+    await releasing;
+    const row = (await store.repo(C.jobs).get(job.id))!;
+    assert.equal(row.status, 'done');
+    assert.equal(row.attempts, 1);
+    assert.equal(await jobs.runDue(), 0, 'nothing to run again');
+    assert.equal(runs, 1);
+    assert.ok(!errors.some((m) => /reclaimed/.test(m)), errors.join(' / '));
+  });
+
+  it('a handler that finishes after its release records its outcome over the release; a reclaimed one does not (QA3 M5)', async () => {
+    const { store, clock } = setup();
+    const errors: string[] = [];
+    const jobs = new InProcessJobQueue(store, clock, { error: (_o, m) => void errors.push(m) });
+    let finish!: () => void;
+    let started!: () => void;
+    const running = new Promise<void>((r) => (started = r));
+    jobs.register('slow', async () => {
+      started();
+      await new Promise<void>((r) => (finish = r));
+    });
+    const job = (await jobs.enqueue('slow', {}))!;
+    const pass = jobs.runDue();
+    await running;
+    assert.equal(await jobs.release(), true);
+    assert.equal((await store.repo(C.jobs).get(job.id))!.last_error, RELEASED_ERROR);
+    finish();
+    await pass;
+    const row = (await store.repo(C.jobs).get(job.id))!;
+    assert.deepEqual([row.status, row.attempts, row.last_error], ['done', 1, null]);
+    assert.deepEqual(errors, [
+      'job released at shutdown before it finished; it runs again (attempt not counted)',
+      'job finished after it was released at shutdown; its outcome is recorded over the release',
+    ]);
+
+    // Released and then claimed by another worker: that claim owns the job, and the late outcome is dropped.
+    errors.length = 0;
+    const second = (await jobs.enqueue('slow', { n: 2 }))!;
+    const late = jobs.runDue();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(await jobs.release(), true);
+    const other = new InProcessJobQueue(store, clock);
+    other.register('slow', async () => { throw new Error('synthetic failure on the other worker'); });
+    assert.equal(await other.runDue(), 1);
+    finish();
+    await late;
+    const reclaimed = (await store.repo(C.jobs).get(second.id))!;
+    assert.deepEqual([reclaimed.status, reclaimed.attempts, reclaimed.last_error], ['pending', 1, 'synthetic failure on the other worker']);
+    assert.equal(errors.at(-1), 'job outlived its lease and was reclaimed; outcome not recorded');
+  });
 });
 
 describe('offset clock', () => {

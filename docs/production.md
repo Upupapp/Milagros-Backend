@@ -172,7 +172,10 @@ survive restarts on the file and Postgres adapters.
   claims nothing more: due jobs it had not started (a backlog) stay `pending`, with no attempt counted, for the next
   worker. A job still running when `SHUTDOWN_TIMEOUT_MS` runs out is given back to the queue before the process exits
   (`pending`, due now, attempt not counted, `last_error` says it was released), with at most one more second for that
-  write; its handler may have done part of its work, which is safe because handlers are idempotent. Only a crash (or
+  write; its handler may have done part of its work, which is safe because handlers are idempotent. The release only
+  applies while the job is still running under this worker's claim with no outcome; a handler that returns while (or
+  after) it is being released still records its outcome over the release, so a finished job never runs again because
+  of a shutdown. Only a crash (or
   a release that could not be written) leaves a job `running`; it is reclaimed after its lease and that run counts as
   an attempt.
 - **Visibility.** Each failure is logged at error level (`job failed; will retry`, `job failed permanently`, with the job

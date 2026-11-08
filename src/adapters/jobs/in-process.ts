@@ -120,27 +120,55 @@ export class InProcessJobQueue implements JobQueue {
     return ran;
   }
 
+  /**
+   * Gives the running job back to the queue, only while this worker's claim on it still holds and its handler has not
+   * returned: the row must still be `running` at the claimed version (no outcome recorded, not reclaimed). A handler
+   * that returns while the release is being written still has its outcome recorded over the release (`record`), so a
+   * job that finished is never run again because of a shutdown.
+   */
   async release(): Promise<boolean> {
     const job = this.current;
     if (!job) return false;
-    try {
-      await this.store.repo(C.jobs).update(job.id, { status: 'pending', run_at: this.clock.now().toISOString(), last_error: RELEASED_ERROR }, job.version);
-    } catch (err) {
-      if (err instanceof VersionConflictError) return false; // it finished (or was reclaimed) meanwhile
-      throw err;
-    }
-    this.log.error({ job: job.name, id: job.id, attempt: job.attempts + 1 }, 'job released at shutdown before it finished; it runs again (attempt not counted)');
-    return true;
+    const released = await this.store.run(async (tx) => {
+      const jobs = tx.repo(C.jobs);
+      const row = await jobs.get(job.id);
+      if (this.current !== job || row?.status !== 'running' || row.version !== job.version) return false; // it finished, or was reclaimed
+      try {
+        await jobs.update(job.id, { status: 'pending', run_at: this.clock.now().toISOString(), last_error: RELEASED_ERROR }, job.version);
+        return true;
+      } catch (err) {
+        if (err instanceof VersionConflictError) return false;
+        throw err;
+      }
+    });
+    if (released) this.log.error({ job: job.name, id: job.id, attempt: job.attempts + 1 }, 'job released at shutdown before it finished; it runs again (attempt not counted)');
+    return released;
   }
 
-  /** Writes a run's outcome if this worker's claim still holds; otherwise the job was reclaimed and the newer claim owns it. */
+  /**
+   * Writes a run's outcome if this worker's claim still holds. If this worker released the job at shutdown while the
+   * handler was finishing (the row is exactly that release: one version on, pending, `RELEASED_ERROR`), the outcome is
+   * written over the release. Otherwise the job was reclaimed after its lease and the newer claim owns it.
+   */
   private async record(job: JobRow, outcome: Partial<JobRow>): Promise<void> {
+    const jobs = this.store.repo(C.jobs);
     try {
-      await this.store.repo(C.jobs).update(job.id, outcome, job.version);
+      await jobs.update(job.id, outcome, job.version);
+      return;
     } catch (err) {
       if (!(err instanceof VersionConflictError)) throw err;
-      this.log.error({ job: job.name, id: job.id, outcome: outcome.status }, 'job outlived its lease and was reclaimed; outcome not recorded');
     }
+    const row = await jobs.get(job.id);
+    if (row && row.status === 'pending' && row.last_error === RELEASED_ERROR && row.version === job.version + 1) {
+      try {
+        await jobs.update(job.id, outcome, row.version);
+        this.log.error({ job: job.name, id: job.id, outcome: outcome.status }, 'job finished after it was released at shutdown; its outcome is recorded over the release');
+        return;
+      } catch (err) {
+        if (!(err instanceof VersionConflictError)) throw err;
+      }
+    }
+    this.log.error({ job: job.name, id: job.id, outcome: outcome.status }, 'job outlived its lease and was reclaimed; outcome not recorded');
   }
 
   /**
