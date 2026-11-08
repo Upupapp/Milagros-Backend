@@ -24,7 +24,7 @@ npm run reset                  # wipe ./data and reseed
 - The real provider (Firebase or similar) replaces only the token issuer. `/auth/me` and every route stay the same.
 
 ## Rules every client should follow
-- **Errors:** read `error.code`, never the message. Field problems come as `details[]` with a JSON-pointer `path` and a `message`. For `VALIDATION_FAILED` the top-level `message` is a readable sentence about the first failing field (e.g. `Add private triage notes`), safe to show as a fallback.
+- **Errors:** decide what to do from `error.code` (and `details[]`), never from the message: never parse it, match on it or branch on it, because its wording can change without a version bump. Field problems come as `details[]` with a JSON-pointer `path` and a `message`. Displaying is different from deciding: for `VALIDATION_FAILED` the top-level `message` is a readable English sentence about the first failing field (e.g. `Add private triage notes`; the generic `Invalid body` when no sentence can be built), so a client that has no copy of its own for a code or field may show it to the user as a fallback. Prefer your own (translated) copy keyed by `code` and `details[].path` when you have it.
 - **Idempotency:** send a fresh `client_uuid` (UUID v4) per user action on creates (requests, incidents, problem reports), and resend the same one on retry.
 - **Versions:** edits send the `version` you loaded as `expected_version`. On `409 VERSION_CONFLICT`, reload and let the person retry. The resident profile also sends it as `ETag: "v<version>"` (v1.1.1).
 - **Casing:** send snake_case. camelCase body keys are still accepted (nested objects too); if both forms of one field are sent, snake_case wins.
