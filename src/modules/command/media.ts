@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
 import { C, type CommandCaseRow, type FileRow } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
-import { objectIntact, readObject } from '../../lib/unit-objects.ts';
+import { answersPending, objectIntact, readObject } from '../../lib/unit-objects.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { attachFile } from '../files/service.ts';
 import { hash } from '../damage/service.ts';
@@ -28,7 +28,8 @@ export async function attachStage(req:FastifyRequest,tx:RepositoryFactory,row:Co
     if(legacy){total+=file.size;continue;}
     if(citizen&&file.purpose!=='command_citizen_evidence')throw new AppError(403,'PRIVATE_RESPONSE_EVIDENCE','Citizen cannot attach staff originals');
     await attachFile(tx,id,{entity:'command_incident',entity_id:row.id},{purposes:['command_citizen_evidence','command_staff_evidence'],...(!file.attached_to?{ownerUserId:actorId}: {})});
-    if(!await intact(req,file))throw new AppError(409,'EVIDENCE_UNAVAILABLE','Original bytes unavailable; preserve other input and retry');
+    // A provisional false (answersPending) carries on, so the unit asks for every stage file in one run.
+    if(!await intact(req,file)&&!answersPending())throw new AppError(409,'EVIDENCE_UNAVAILABLE','Original bytes unavailable; preserve other input and retry');
     total+=file.size;
   }
   if(total>(citizen?30:50)*1024*1024)throw new AppError(400,'EVIDENCE_TOTAL_LIMIT','Stage evidence total exceeds its canonical limit');

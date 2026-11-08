@@ -35,5 +35,30 @@ describe('S05-OP-I bounded synthetic administrative review',()=>{
  it('current permission/session loss while reading bytes denies before decision commit with no partial rows',async()=>{const c=await f.prepare();await f.submit(c.id);const before=await totals(),get=app.deps.storage.get.bind(app.deps.storage);let once=true;app.deps.storage.get=async key=>{const bytes=await get(key);if(once){once=false;const user=await app.deps.store.repo(C.users).require(f.B.user);await app.deps.store.repo(C.users).update(user.id,{token_version:user.token_version+1});}return bytes;};try{const r=await f.call('POST','/cases/'+c.id+'/decide',f.B,{client_uuid:randomUUID(),expected_version:2,outcome:'administratively_approved',reason:'SYNTHETIC late authority loss'});assert.equal(r.statusCode,401,r.body);}finally{app.deps.storage.get=get;}assert.deepEqual(await totals(),before);});
  it('OP and original UUID terminal fences reject collisions in both directions without churn',async()=>{const uuid=randomUUID();assert.equal((await f.call('POST','/commands/'+uuid+'/fence',f.A,{kind:'prepare'})).statusCode,200);const p=await app.deps.store.repo(C.staffProfiles).findOne({user_id:f.A.user});assert.ok(p);const g=await app.deps.store.repo(C.staffGrants).findOne({staff_id:p.id,tab:'sakuna'});assert.ok(g);await app.deps.store.repo(C.staffGrants).update(g.id,{items:{...g.items,'Centre configuration':['View','View private configuration evidence','Record configuration evidence']}});const root='/api/v1'+f.configPath+'/evidence/'+f.evidenceId+'/originals/intents/',before=await totals();const blocked=await app.inject({method:'POST',url:root+uuid+'/cancel',headers:f.A.headers,payload:{}});assert.equal(blocked.statusCode,409,blocked.body);const other=randomUUID();assert.equal((await app.inject({method:'POST',url:root+other+'/cancel',headers:f.A.headers,payload:{}})).statusCode,200);const q=await f.call('POST','/commands/'+other+'/fence',f.A,{kind:'prepare'});assert.equal(q.statusCode,409,q.body);assert.equal((await totals())[1],before[1]);});
  it('post-decision history fault rolls back decision, head, case, command and audit in one unit',async()=>{const c=await f.prepare();await f.submit(c.id);const store=app.deps.store,run=store.run.bind(store),before=await totals();store.run=fn=>run(async tx=>fn({repo:spec=>{const repo=tx.repo(spec);return spec.name===C.reviewEvents.name?new Proxy(repo,{get(t,k){if(k==='insert')return async()=>{throw new AppError(409,'TEST_REVIEW_FAULT','SYNTHETIC post-write fault');};const v=Reflect.get(t,k);return typeof v==='function'?v.bind(t):v;}}):repo;}} as RepositoryFactory));try{const q=await f.call('POST','/cases/'+c.id+'/decide',f.B,{client_uuid:randomUUID(),expected_version:2,outcome:'administratively_approved',reason:'SYNTHETIC fault'});assert.equal(q.statusCode,409,q.body);}finally{store.run=run;}assert.deepEqual(await totals(),before);assert.equal((await app.deps.store.repo(C.reviewCases).require(c.id)).state,'submitted');});
+ it('a manifest over 50 required originals reads each once in one rerun, and a missing one still fails (QA3 M1)',async()=>{
+  const store=app.deps.store,storage=app.deps.storage,strip=<T extends {id:string;version:number;created_at:string;updated_at:string}>({id:_i,version:_v,created_at:_c,updated_at:_u,...rest}:T)=>rest;
+  const config=await store.repo(C.centreConfigurations).require(f.configurationId),first=config.evidence.find(e=>e.id===f.evidenceId)!;
+  const file=await store.repo(C.files).require(f.file),bytes=(await storage.get(file.key))!;
+  const link=(await store.repo(C.centreOriginalLinks).findOne({configuration_id:f.configurationId,evidence_id:f.evidenceId,active:true}))!;
+  const attach=(await store.repo(C.centreOriginalEvents).findOne({configuration_id:f.configurationId,evidence_id:f.evidenceId,file_id:f.file,action:'attach'}))!;
+  const ids=[f.evidenceId],evidence=[...config.evidence],keys=[file.key];
+  for(let i=1;i<50;i++){
+   const id=randomUUID(),key=file.key.replace(/[0-9a-f-]{36}/,randomUUID());ids.push(id);evidence.push({...structuredClone(first),id});keys.push(key);
+   await storage.put(key,bytes);
+   const copy=await store.repo(C.files).insert({...strip(file),key,attached_to:{entity:'centre_configuration_evidence',entity_id:id}});
+   await store.repo(C.centreOriginalLinks).insert({...strip(link),evidence_id:id,file_id:copy.id});
+   await store.repo(C.centreOriginalEvents).insert({...strip(attach),evidence_id:id,file_id:copy.id});
+  }
+  await store.repo(C.centreConfigurations).update(config.id,{evidence},config.version);
+  const policy=await store.repo(C.reviewTrust).require(f.policy.id);await store.repo(C.reviewTrust).update(policy.id,{required_evidence_ids:ids},policy.version);
+  const get=storage.get.bind(storage);let gets=0;storage.get=async key=>(gets++,get(key));
+  try{
+   const q=await f.call('GET','/manifest');assert.equal(q.statusCode,200,q.body);
+   assert.equal(q.json().evidence.filter((e:{original:unknown})=>e.original).length,50);
+   assert.equal(gets,50,'each original is read once');
+   await storage.delete(keys[41]!);
+   const missing=await f.call('GET','/manifest');assert.equal(missing.statusCode,503,missing.body);assert.equal(missing.json().error.code,'REVIEW_UNAVAILABLE');
+  }finally{storage.get=get;}
+ });
 });
 it('synthetic fixture cannot be enabled in production or nonmock runtime',async()=>{await assert.rejects(()=>buildDemoApp({NODE_ENV:'production',AUTH_PROVIDER:'none',CENTRE_REVIEW_SYNTHETIC:'true'}),/Synthetic review/);});
