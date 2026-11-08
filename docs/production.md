@@ -113,17 +113,38 @@ cost or memory problem; streaming objects through the API (instead of buffering)
 
 **Deletion and orphans.** Rows are soft-deleted (`deleted_at`) and the object is removed after the change commits.
 The hourly `files.cleanup` job marks uploads never attached within `FILES_ORPHAN_HOURS` as deleted and removes their
-objects, then removes every object under the prefix with no live row that is more than an hour old (an in-flight
-upload is never raced). Centre original upload intents are protected.
+objects, then removes every object under the prefix with no live row that is more than an hour old (an upload stores its
+object seconds before its row, so an in-flight upload is never raced). The age compares the bucket's last-modified time
+with the API's clock, so keep both on real time (NTP). Centre original upload intents are protected.
 
-**When storage is down.** Every S3 call has a 5-second connect timeout and a 30-second inactivity timeout, and the SDK
-tries 3 times. Any failure other than "no such object" is a `StorageUnavailableError`, which the API answers as
-`503 STORAGE_UNAVAILABLE` (the cause is logged with the request id, never sent). An upload that fails leaves no file
-row. A delete during an outage still succeeds for the client; the orphan sweep removes the object later. The readiness
-probe does not check storage (a bucket call on every probe has a cost); whether to add one is a hosting decision.
+**When storage is down.** Every S3 call has a 3-second connect timeout and a 7-second inactivity timeout (a large
+object that keeps moving is never cut off), and the SDK makes 2 attempts, so a service that accepts connections but
+never answers fails an operation after about 20 s. Any failure other than "no such object" is a
+`StorageUnavailableError`, which the API answers as `503 STORAGE_UNAVAILABLE` (the cause is logged with the request id,
+never sent).
+
+Object storage is never called inside a database unit of work (`src/lib/unit-objects.ts`; a call inside one fails the
+tests), so a slow or unreachable bucket never holds the Postgres write lock: other requests, writes included, carry on
+while an upload waits, and only that upload fails.
+
+- **Uploads and generated files** (exports, personal data copies, centre originals) store the object first and record
+  its row in a unit of work afterwards. Storage down: 503 and nothing is recorded. Recording fails: the object is removed
+  again; if that fails too, or the process stops in between, the orphan sweep removes it once it is an hour old (a
+  centre original is kept: its intent key protects it, as before).
+- **Reads that check original evidence inside a unit of work** (damage assessments, command incidents, centre originals
+  and reviews) read the object with no unit open and then run the unit again with the answer; with storage down they
+  answer 503, or report the original as unavailable where the screen already shows that.
+- **Deletes** remove the object after the change committed. A delete during an outage still succeeds for the client;
+  the orphan sweep removes the object later.
+
+The readiness probe does not check storage (a bucket call on every probe has a cost); whether to add one is a hosting
+decision.
 
 Tested: `test/routes/storage-s3.test.ts` (outage behaviour; `STORAGE=s3` end to end against s3rver under its own
-prefixes, which it removes) and the storage contract suite (`MILAGROS_S3_TEST_ENDPOINT`).
+prefixes, which it removes), `test/routes/storage-hang-postgres.test.ts` (Postgres with an S3 endpoint that never
+answers: the upload alone fails with 503 after about 20 s, another resident's sign-in succeeds at once, no row is left
+and the process keeps running), `test/unit/unit-objects.test.ts` and the storage contract suite
+(`MILAGROS_S3_TEST_ENDPOINT`).
 
 ## 3. Background jobs
 

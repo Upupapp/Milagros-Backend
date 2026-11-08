@@ -34,7 +34,12 @@ that span collections) and is not planned. Separate schemas on one database no l
 **Timeouts.** A connection is awaited for at most 10 s; a unit waits at most 30 s for the write lock (`lock_timeout`,
 SQLSTATE 55P03); a connection idle inside a transaction for 60 s is closed by the server
 (`idle_in_transaction_session_timeout`), releasing the lock. A stuck holder or a down database becomes an error (a 500
-`INTERNAL`, logged) instead of a hang; `GET /api/v1/health/ready` answers 503 `degraded`.
+`INTERNAL`, logged) instead of a hang; `GET /api/v1/health/ready` answers 503 `degraded`. A connection that fails while
+a unit of work holds it (the server closing it on that idle timeout, a restart) fails that unit and never the process:
+every checked-out client (store, migrations, import) has its own error listener, and the broken connection is
+discarded. Units of work never wait on object storage: uploads store the object before the unit that records it, and
+reads of stored objects happen with no unit open (production.md, "When storage is down"), so a slow bucket cannot hold
+the write lock.
 
 **Query semantics match the other adapters**, including the edge cases the route suite found: `undefined` in an `in`
 list matches rows without the field (used by `command_managed: [false, undefined]` filters), an explicit `null` matches
