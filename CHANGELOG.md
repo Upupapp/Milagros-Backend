@@ -37,6 +37,17 @@ was not built (Docker is not installed on the build machine). Details: [docs/pro
   entropy. Fixed: the Postgres U+0000 check for object filter values, the migration `BEGIN` check rejecting
   `DO $$ BEGIN … $$` blocks, `db:migrate` printing a stack trace for a refused migration, the test helper dropping a
   route-test schema before the app closed, and the test helper accepting `e2e`/`e2e2` for a drop.
+- **QA3 fixes (S1, M1 to M6):** a request that needs several stored objects gets its 503 after about one S3 timeout
+  during an outage, not one per object (objects are read four at a time and the first storage failure stops the
+  reading); a unit of work asks for every object it needs in one run, so a centre review over 10 to 50 required
+  originals no longer fails with 500 and command evidence checks run twice instead of once per file; an object that is
+  both checked and read (own centre original download) is read once. Production `TRUST_PROXY` addresses are parsed
+  (any IPv6 spelling), and ranges wider than /8 (/104 IPv4-mapped), ranges that together cover all of IPv4 or IPv6,
+  and hop counts above 5 are refused; an entry that is not an address is refused everywhere. Symmetric keys in which 8
+  or more characters repeat, or that walk the keyboard, are refused, and the docs say what the check cannot catch. The
+  migration transaction check reads SQL as PostgreSQL lexes it (nested comments, `E''` strings, `$$` in comments). A
+  shutdown release applies only to a job still running under its claim, and an outcome that races the release is
+  recorded instead of the job running again.
 
 ## Unreleased — Phase 2a PostgreSQL readiness (branch `feature/production-readiness`, from `feature/phase1-small-fixes`)
 

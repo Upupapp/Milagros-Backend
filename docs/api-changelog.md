@@ -8,8 +8,10 @@ When object storage cannot be reached or refuses a request (network, timeout, cr
 that reads or writes file bytes now answers `503 STORAGE_UNAVAILABLE` ("File storage is unavailable; try again
 shortly") instead of `500 INTERNAL` or a request that hung. A failed upload stores no file row. `DELETE /files/:id` and
 wallet photo replacement still succeed during an outage; the object is removed later by the orphan sweep. A request
-waiting on storage gets its 503 within about 20 s and never holds up other requests (the database is never kept
-waiting on the bucket). No route,
+waiting on storage gets its 503 within about 20 s, also when it needs several stored objects (the first failure
+ends it), and never holds up other requests (the database is never kept waiting on the bucket). A centre review
+manifest with 10 or more required originals, which failed with `500 INTERNAL` earlier on this branch, now succeeds up
+to the schema's limit of 50. No route,
 schema or success response changed; like `500 INTERNAL`, the code is not listed per route.
 
 ## Unreleased: command cases in the dashboard and work queue

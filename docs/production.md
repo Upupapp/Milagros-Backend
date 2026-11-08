@@ -139,7 +139,11 @@ while an upload waits, and only that upload fails.
   centre original is kept: its intent key protects it, as before).
 - **Reads that check original evidence inside a unit of work** (damage assessments, command incidents, centre originals
   and reviews) read the object with no unit open and then run the unit again with the answer; with storage down they
-  answer 503, or report the original as unavailable where the screen already shows that.
+  answer 503, or report the original as unavailable where the screen already shows that. A unit asks for all the
+  objects it needs in one run, so it runs twice however many originals it checks (a review over 50 required originals
+  included). The objects are then read four at a time, each object once (a download that checks and sends an original
+  reads it once), and the first storage failure stops the reading: a request that needs several objects gets its 503
+  after about one S3 timeout (about 20 s), not one per object.
 - **Deletes** remove the object after the change committed. A delete during an outage still succeeds for the client;
   the orphan sweep removes the object later.
 
