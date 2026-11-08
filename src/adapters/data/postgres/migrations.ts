@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type pg from 'pg';
-import { collectionDdl, hash32, IDENT, MIGRATIONS_TABLE, type DdlStatement, type SpecShape } from './ddl.ts';
+import { collectionDdl, IDENT, MIGRATIONS_TABLE, schemaLockKey, type DdlStatement, type SpecShape } from './ddl.ts';
 
 /**
  * Numbered SQL migrations for the Postgres data adapter.
@@ -118,7 +118,7 @@ export async function migrate(pool: pg.Pool, schema: string, migrations = loadMi
   const client = await pool.connect();
   let broken: Error | undefined;
   try {
-    await client.query('SELECT pg_advisory_lock($1, $2)', [MIGRATE_LOCK, hash32(schema) | 0]);
+    await client.query('SELECT pg_advisory_lock($1, $2)', [MIGRATE_LOCK, schemaLockKey(schema)]);
     try {
       await client.query(`CREATE SCHEMA IF NOT EXISTS ${s}`);
       await client.query(
@@ -148,7 +148,7 @@ export async function migrate(pool: pg.Pool, schema: string, migrations = loadMi
       }
       return { schema, applied, alreadyApplied: status.applied.length };
     } finally {
-      if (!broken) await client.query('SELECT pg_advisory_unlock($1, $2)', [MIGRATE_LOCK, hash32(schema) | 0]);
+      if (!broken) await client.query('SELECT pg_advisory_unlock($1, $2)', [MIGRATE_LOCK, schemaLockKey(schema)]);
     }
   } finally {
     client.release(broken);

@@ -19,7 +19,7 @@ import {
   type RepositoryFactory,
   type Row,
 } from '../../../ports/repository.ts';
-import { collectionDdl, hash32, IDENT, lit, MIGRATIONS_TABLE, SYSTEM } from './ddl.ts';
+import { collectionDdl, IDENT, lit, MIGRATIONS_TABLE, schemaLockKey, SYSTEM, WRITE_LOCK } from './ddl.ts';
 import { migrate, migrationStatus, MigrationError } from './migrations.ts';
 
 /**
@@ -52,8 +52,6 @@ import { migrate, migrationStatus, MigrationError } from './migrations.ts';
  */
 
 const MAX_LIMIT = 500;
-/** First key of the two-key advisory lock for "one writer at a time" (the second is the schema hash). */
-const WRITE_LOCK = 7_313_001;
 
 type Queryable = Pick<pg.PoolClient, 'query'>;
 
@@ -103,7 +101,7 @@ export class PgStore implements DataStore {
     this.schema = options.schema ?? 'milagros';
     if (!IDENT.test(this.schema)) throw new Error(`invalid schema name ${this.schema}`);
     this.migrations = options.migrations ?? 'off';
-    this.lockKey = hash32(this.schema) | 0;
+    this.lockKey = schemaLockKey(this.schema);
     this.pool = new pg.Pool({
       connectionString: options.connectionString,
       max: options.max ?? 10,

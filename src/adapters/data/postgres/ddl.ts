@@ -25,6 +25,13 @@ export interface DdlStatement {
   sql: string;
 }
 
+/**
+ * The two-key advisory lock that serialises units of work on one schema (`pg_advisory_xact_lock(WRITE_LOCK, key)`):
+ * every API instance and the file-store import take it, so they never interleave writes on the same schema.
+ */
+export const WRITE_LOCK = 7_313_001;
+export const schemaLockKey = (schema: string): number => hash32(schema) | 0;
+
 /** A SQL string literal for a field name (field names are code, but quote them anyway). */
 export function lit(s: string): string {
   return `'${s.replace(/'/g, "''")}'`;
