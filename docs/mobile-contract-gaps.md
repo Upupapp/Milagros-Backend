@@ -4,6 +4,66 @@ For Rhowel (Milagros-Mobile-App). This is a running list of where the API differ
 Each entry has a status: **Open** means it needs an app change or a decision, **Server-side** means the server already handles it, and **Decided** means a lead ruled on it.
 Decisions come from Aryhan's round of 4 Oct 2026.
 
+## Status on 8 Nov 2026 (read this first)
+
+The rows below are kept as written, for history. This section says where each Open row stands now. The app source was
+checked on 8 Nov 2026 against mobile `main` 5065b2b. Rows marked **(branch)** were connected on the mobile branch
+`feature/lgu-independent-mobile`, which is **not yet committed or merged**: the changes are only in the working copy.
+Everything listed here is API mode only. The demo build is unchanged.
+
+**Done in the app on `main`:**
+- 2: alias kept on purpose; demo data uses the old key.
+- 3: Resubmitted is shown as the server returns it.
+- 4: `push_token`. FCM tokens are sent on Android API builds.
+- 5: signed URLs.
+- 6: appeal copy depends on the mode.
+- 8: `milagros://` links.
+- 10: Tulong shown as Free.
+- 11, 12, 13, 14, 15, 18: as described in those rows.
+- 24, 61: payments and M3.
+- 33, 34: incidents use `/citizen/command-reports` and their own progress labels.
+- 35, 36: hotlines and centres are read from the server.
+- 37: advisories.
+- 46, 47, 48: preferences, quiet hours, and the `emergency` channel.
+- 57, 58.
+
+**Done (branch):**
+- 1: form answers are sent in snake_case.
+- 55: 429 messages say how long to wait.
+- 20: duplicates screen.
+- 45: server inbox, with an unread badge and push sync. A push carries `notification_id` and is marked read when it is opened.
+- 49: broadcasts reach the inbox.
+- 50: report a problem.
+- 38, 39, 42: Balita feed, likes, saves, views, comments. Picture paths come back as `/api/v1/public-files/:id`, and the app adds the server address in front.
+- 40: events.
+- 43: directory, with ETag. SB members come from `officials`, because the Vice Mayor's `handles` list is empty.
+- 51: FAQ, falling back to the bundled text offline.
+- 31: ID wallet.
+- 32: signature.
+- 29, 30: resident ID card and `shown_fields`.
+- 22: View document.
+- Request submission sends `client_uuid` and resumes safely after a lost reply. This is used for Food only for now.
+
+**Partly done (branch):**
+- 21 (master file): list and delete work. Reusing a saved document in a request needs `reuse: true` on submission, which isn't wired yet.
+- 41, 44 (app content): banners, tab posters and welcome screens come from the server. `texts` and `branding` are read but not shown. The bundled seal stays until `seal_url` is approved.
+- 31 (wallet): photos uploaded in the current session show, but not after an app restart. The server returns `front_file_id`/`back_file_id` with null photos, and the app doesn't yet fetch them through signed URLs.
+
+**Still open:**
+- 7: password or OTP-only registration. Product decision; email+password sign-up was left out on purpose.
+- 26: refunds. "Refunded" isn't a status label in `app_status.dart`, so it needs a decision.
+- 28: whether residents see the payout amount. Product decision.
+- 52: privacy requests. Needs the LGU's Data Protection Officer.
+- 53: delete account. Needs approval.
+
+**Small mismatches found while connecting:**
+- Comments inside the feed carry no `mine` field; only `GET /posts/:id/comments` does.
+- The app still requires Verified to like or comment, while the server allows any resident account.
+- Saving to the master file returns 200, not 201.
+- The ID card template offers `birthday`/`blood`, but the resident-ID response has no such values.
+- Event `category` is a key (`festival` is shown as "Fiesta").
+- Barangay halls, search and notification deep links still use bundled data.
+
 | # | Area | What the app does | What the API does | Status / ask |
 |---|---|---|---|---|
 | 1 | Casing of keys (decision 4) | Sends camelCase JSON keys and form-field keys (`dateOfBirth`, `party1FullName`) | **snake_case is canonical.** For now camelCase body/query keys are accepted and renamed to snake_case when the route declares the snake key (v1.1.1: in nested body objects too; snake_case wins if both are sent). Form-answer keys are normalized (`dateOfBirth` → `date_of_birth`). Catalogue `formSpec` field keys are served in snake_case. | Server-side for input. **Open:** move the app to snake_case, then we drop the shim. Response DTOs still use the app's camelCase request shape (`referenceNumber`, `statusHistory`); when to switch responses is an open item. |
