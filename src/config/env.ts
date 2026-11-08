@@ -16,27 +16,63 @@ const PRODUCTION_SYMMETRIC_KEYS = ['FILES_URL_SECRET', 'WALLET_ENC_KEY', 'PAYMEN
 
 /**
  * The floor for a symmetric production key's estimated entropy (`estimatedBits`): about 128 bits, with room for one
- * repeat that random 128-bit output (32 hex characters) sometimes contains by chance.
+ * repeat or run that random 128-bit output (32 hex characters) sometimes contains by chance.
  */
 const MIN_SECRET_BITS = 120;
 
-/** Why a symmetric secret is unfit for production, or null. Never includes the value. */
+/**
+ * Why a symmetric secret is unfit for production, or null. Never includes the value.
+ *
+ * What this catches: short values, few distinct characters, a stretch of 8 or more characters that appears twice (a
+ * value made of two copies, `MilagrosMasbate2026!MilagrosMasbate2026!`), and values made mostly of repeats, runs
+ * (`abcd`, `4321`, `0000`) or keyboard walks (`qwerty`, `asdf`, `7890`). What it cannot catch: a word, name or phrase
+ * that does none of these (it has no dictionary). Keys must come from a generator (docs/production.md); the check only
+ * stops the most common hand-made values.
+ */
 function weakSecretReason(value: string): string | null {
   if (/\s/.test(value)) return 'must not contain spaces or line breaks';
   if (/[<>]/.test(value)) return 'still holds the .env.example placeholder; generate a random value';
   if (new Set(value).size < 10) return 'is not random enough (fewer than 10 different characters); generate a random value';
-  if (estimatedBits(value) < MIN_SECRET_BITS) return `is not random enough (repeated or sequential parts, or too short for about 128 bits); generate a random value (docs/production.md)`;
+  if (hasRepeatedStretch(value)) return 'is not random enough (a stretch of 8 or more characters appears twice); generate a random value (docs/production.md)';
+  if (estimatedBits(value) < MIN_SECRET_BITS) return `is not random enough (repeated, sequential or keyboard parts, or too short for about 128 bits); generate a random value (docs/production.md)`;
   return null;
 }
 
 /**
- * A rough, conservative estimate of a secret's entropy in bits: the number of tokens times log2 of its alphabet. The
- * value is read left to right; a stretch of 4 or more characters that repeats one character or steps by one
- * (`aaaa`, `abcd`, `4321`) is one token, a stretch of 4 or more that already appeared earlier (`key-...key-`) is one
- * token, and any other character is one token. The alphabet is 16 for hex, otherwise the size of the character classes
- * the value uses (26 lower-case, 26 upper-case, 10 digits, 33 other printable). Random output of the documented
- * generators (32+ random bytes as base64, base64url or hex) is far above the floor; a word or a pattern typed by hand
- * is not.
+ * Whether some stretch of 8 or more characters appears twice. In the output of the documented generators (64 base64url
+ * or hex characters) the chance is below one in a million (hex, the worst case: about 1,600 pairs of positions, each
+ * matching with probability 16^-8).
+ */
+function hasRepeatedStretch(value: string): boolean {
+  for (let i = 0; i + 8 <= value.length; i++) if (value.indexOf(value.slice(i, i + 8), i + 1) !== -1) return true;
+  return false;
+}
+
+/** The unshifted keyboard rows (US layout), for keyboard walks such as `qwer` or `0987`. */
+const KEYBOARD_ROWS = ['1234567890', 'qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
+const KEY_POSITION = new Map(KEYBOARD_ROWS.flatMap((row, r) => [...row].map((ch, col) => [ch, { r, col }] as const)));
+
+/** How many characters from `i` walk along one keyboard row in one direction, ignoring case (1 when none do). */
+function keyboardWalk(chars: string[], i: number): number {
+  const at = (k: number) => (k < chars.length ? KEY_POSITION.get(chars[k]!.toLowerCase()) : undefined);
+  const first = at(i);
+  const second = at(i + 1);
+  if (!first || !second || first.r !== second.r || Math.abs(second.col - first.col) !== 1) return 1;
+  const step = second.col - first.col;
+  let run = 2;
+  for (let prev = second, next = at(i + run); next && next.r === prev.r && next.col - prev.col === step; prev = next, next = at(i + run)) run++;
+  return run;
+}
+
+/**
+ * A rough estimate of a secret's entropy in bits: the number of tokens times log2 of its alphabet. The value is read
+ * left to right; a stretch of 4 or more characters that repeats one character or steps by one (`aaaa`, `abcd`,
+ * `4321`) or walks along a keyboard row (`qwer`, `LKJH`, `7890`) is one token, a stretch of 4 or more that already
+ * appeared earlier (`key-...key-`) is one token, and any other character is one token. The alphabet is 16 for hex,
+ * otherwise the size of the character classes the value uses (26 lower-case, 26 upper-case, 10 digits, 33 other
+ * printable). Random output of the documented generators (32+ random bytes as base64, base64url or hex) is far above
+ * the floor. A word typed by hand is not detected as such: each of its letters counts in full, so a long enough phrase
+ * passes. This is a guard against common mistakes, not proof that a value is random.
  */
 function estimatedBits(value: string): number {
   const codes = [...value].map((ch) => ch.codePointAt(0)!);
@@ -46,6 +82,7 @@ function estimatedBits(value: string): number {
     const step = (codes[i + 1] ?? NaN) - codes[i]!;
     let run = 1;
     if (Math.abs(step) <= 1) while (i + run < codes.length && codes[i + run]! - codes[i + run - 1]! === step) run++;
+    run = Math.max(run, keyboardWalk(chars, i));
     if (run >= 4) {
       tokens++;
       i += run;

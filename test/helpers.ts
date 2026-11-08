@@ -9,7 +9,7 @@ import type { DepOverrides } from '../src/container.ts';
 const TEST_SECRET = 'synthetic-test-zqDHNHwLIPaFShQdQmE6Vs4glQQnjV54';
 /** Distinct per key: with NODE_ENV=production the config refuses reused or missing keys. Synthetic test values. */
 const TEST_WALLET_KEY = 'synthetic-wallet-8xe6Pv0tsr3eTXd-9LgxT6SsECHCx5db';
-const TEST_WEBHOOK_SECRET = 'test-webhook-secret-test-webhook-89ab';
+const TEST_WEBHOOK_SECRET = 'synthetic-webhook-Rq4vN8yT2kW7mZ5bX1cJ9hL3dF6g';
 let testSigningKey: string | undefined;
 const ed25519TestKey = () => (testSigningKey ??= Buffer.from(generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }).toString()).toString('base64'));
 

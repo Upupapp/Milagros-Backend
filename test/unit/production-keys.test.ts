@@ -81,6 +81,11 @@ describe('production keys: no silent dev fallback', () => {
       ['the alphabet in order', 'abcdefghijklmnopqrstuvwxyz0123456789ABCDEF'],
       ['a long run', 'Rk2mQ9vL0000000000000000000000000000000000'],
       ['few random characters around a run', 'key-0000000000000000000000000000-Q7mZx'],
+      // QA3 M3: two copies of a phrase, a partial copy, keyboard walks.
+      ['a phrase twice', 'MilagrosMasbate2026!MilagrosMasbate2026!'],
+      ['a phrase and most of it again', 'Synthetic#Wallet-Key-2026/Synthetic#Wallet-Key'],
+      ['keyboard rows', 'qwertyuiopasdfghjklzxcvbnm1234567890QWER'],
+      ['keyboard rows backwards with a few characters', 'poiuytrewq;lkjhgfdsa/mnbvcxz0987654321Xy'],
     ];
     for (const [label, value] of weak) {
       const raw = { ...PROD, ...KEYS, WALLET_ENC_KEY: value };
