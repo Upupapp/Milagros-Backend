@@ -17,7 +17,8 @@ function testConfig(overrides: ConfigInput = {}) {
  * MILAGROS_TEST_PG_RUN). Every app that would get the default in-memory store gets a fresh schema instead
  * (`routes_pg_<run>_<pid>_<n>`), dropped when the app closes; the runner drops any left over. The schema is migrated
  * first, as in a deployment (MILAGROS_TEST_PG_MIGRATIONS=off skips that), and the app runs with DATABASE_MIGRATIONS=off
- * so the one test-only collection (evacuation-fixtures.ts) still gets its table on first write. Tests that choose an
+ * so the one test-only collection (evacuation-fixtures.ts) still gets its table on first write (`check` for an app
+ * built with NODE_ENV=production, which refuses `off`). Tests that choose an
  * adapter (file persistence tests) or pass their own store keep it.
  */
 const PG_ROUTES = process.env['MILAGROS_TEST_DATA_ADAPTER'] === 'postgres' ? process.env['MILAGROS_PG_TEST_URL'] : undefined;
@@ -25,14 +26,14 @@ if (process.env['MILAGROS_TEST_DATA_ADAPTER'] === 'postgres' && !PG_ROUTES) thro
 let pgSchemas = 0;
 let pgSigningKey: string | undefined;
 
-function postgresOverrides(): { overrides: ConfigInput; schema: string } {
+function postgresOverrides(production: boolean): { overrides: ConfigInput; schema: string } {
   const run = process.env['MILAGROS_TEST_PG_RUN'] ?? 'adhoc';
   const schema = `routes_pg_${run}_${process.pid}_${++pgSchemas}`;
   // Postgres refuses generated keys (they would change per restart): fixed per test process, like the file adapter's.
   pgSigningKey ??= Buffer.from(generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }).toString()).toString('base64');
   return {
     schema,
-    overrides: { DATA_ADAPTER: 'postgres', DATABASE_URL: PG_ROUTES, DATABASE_SCHEMA: schema, DATABASE_POOL_MAX: 4, DATABASE_MIGRATIONS: 'off', WALLET_ENC_KEY: TEST_SECRET, PAYMENTS_WEBHOOK_SECRET: TEST_SECRET, ID_SIGNING_KEY: pgSigningKey },
+    overrides: { DATA_ADAPTER: 'postgres', DATABASE_URL: PG_ROUTES, DATABASE_SCHEMA: schema, DATABASE_POOL_MAX: 4, DATABASE_MIGRATIONS: production ? 'check' : 'off', WALLET_ENC_KEY: TEST_SECRET, PAYMENTS_WEBHOOK_SECRET: TEST_SECRET, ID_SIGNING_KEY: pgSigningKey },
   };
 }
 
@@ -48,7 +49,7 @@ async function dropTestSchema(schema: string): Promise<void> {
 }
 
 export async function buildTestApp(overrides: ConfigInput = {}, deps: DepOverrides = {}, extend?: (app: FastifyInstance) => void | Promise<void>) {
-  const onPostgres = PG_ROUTES && overrides.DATA_ADAPTER === undefined && !deps.store ? postgresOverrides() : null;
+  const onPostgres = PG_ROUTES && overrides.DATA_ADAPTER === undefined && !deps.store ? postgresOverrides(overrides.NODE_ENV === 'production') : null;
   const config = testConfig(onPostgres ? { ...onPostgres.overrides, ...overrides } : overrides);
   if (onPostgres && process.env['MILAGROS_TEST_PG_MIGRATIONS'] !== 'off') {
     const pool = new pg.Pool({ connectionString: PG_ROUTES, max: 1 });

@@ -5,7 +5,9 @@ import { buildTestApp } from '../helpers.ts';
 
 // Acceptance (S1): no network calls at runtime. Boot the app and exercise it with outbound fetch and
 // sockets trapped; any attempt fails the test.
-describe('no outbound network at runtime', () => {
+// Not on Postgres (npm run test:pg-routes): the data store is itself a network connection, which this test traps.
+const onPostgres = process.env['MILAGROS_TEST_DATA_ADAPTER'] === 'postgres';
+describe('no outbound network at runtime', { skip: onPostgres && 'the Postgres store needs a socket' }, () => {
   it('boots and serves without fetch or sockets', async () => {
     const fetchSpy = mock.method(globalThis, 'fetch', async () => {
       throw new Error('outbound fetch attempted');
