@@ -5,7 +5,7 @@
  */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { generateKeyPairSync } from 'node:crypto';
+import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { describe, it } from 'node:test';
 import { ConfigError, parseConfig, PRODUCTION_KEYS, type ConfigInput } from '../../src/config/env.ts';
 import { localSecret } from '../../src/lib/local-secret.ts';
@@ -71,6 +71,27 @@ describe('production keys: no silent dev fallback', () => {
       const raw = { ...PROD, ...KEYS, [key]: value };
       assert.match(issues(raw).get(key) ?? '', why, `${key}: ${why}`);
       assertNoValue(raw, value);
+    }
+  });
+
+  it('refuses repeated or sequential keys below about 128 bits, and accepts the documented generators (QA D7)', () => {
+    const weak: Array<[string, string]> = [
+      ['a word pattern repeated', 'test-secret-test-secret-test-secret-0123'],
+      ['a block repeated', 'Kq9-Zx4!Kq9-Zx4!Kq9-Zx4!Kq9-Zx4!Kq9-Zx4!'],
+      ['the alphabet in order', 'abcdefghijklmnopqrstuvwxyz0123456789ABCDEF'],
+      ['a long run', 'Rk2mQ9vL0000000000000000000000000000000000'],
+      ['few random characters around a run', 'key-0000000000000000000000000000-Q7mZx'],
+    ];
+    for (const [label, value] of weak) {
+      const raw = { ...PROD, ...KEYS, WALLET_ENC_KEY: value };
+      assert.match(issues(raw).get('WALLET_ENC_KEY') ?? '', /not random enough/, label);
+      assertNoValue(raw, value);
+    }
+    // `openssl rand -base64 32`, `openssl rand -hex 32` and the docs' 48-byte base64url, many times over.
+    for (let i = 0; i < 200; i++) {
+      for (const value of [randomBytes(32).toString('base64'), randomBytes(32).toString('hex'), randomBytes(48).toString('base64url')]) {
+        assert.equal(issues({ ...PROD, ...KEYS, WALLET_ENC_KEY: value }).get('WALLET_ENC_KEY'), undefined);
+      }
     }
   });
 

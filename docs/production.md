@@ -33,7 +33,10 @@ so local development needs no setup. With `NODE_ENV=production`:
   to start (`src/config/env.ts`), and the adapters refuse to generate a key even if a config is built by hand
   (`src/lib/local-secret.ts`, `src/adapters/idsign/ed25519.ts`).
 - The three symmetric keys need at least 32 characters, no whitespace, no `<` `>` (the `.env.example` placeholder), at
-  least 10 different characters, and a different value each.
+  least 10 different characters, an estimated entropy of about 128 bits (`src/config/env.ts`: repeated or sequential
+  stretches such as `key-...key-`, `abcd` or `0000` count as one character each, over the alphabet the value uses),
+  and a different value each. The generators below (32 or more random bytes) are far above that; 16 random bytes in hex
+  sit right at the floor and are occasionally refused, so generate 32 or more.
 - `ID_SIGNING_KEY` must decode to an Ed25519 private key (checked in every environment).
 - The server prints one line per bad setting, by name, and exits 1. No message or log line contains a key's value
   (`test/unit/production-keys.test.ts` checks the messages, the serialised errors and the process output).

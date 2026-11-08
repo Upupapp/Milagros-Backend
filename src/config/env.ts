@@ -13,12 +13,58 @@ import { DEFAULT_REFERENCE_FORMATS, validateReferenceFormat } from '../modules/r
 export const PRODUCTION_KEYS = ['FILES_URL_SECRET', 'WALLET_ENC_KEY', 'PAYMENTS_WEBHOOK_SECRET', 'ID_SIGNING_KEY'] as const;
 const PRODUCTION_SYMMETRIC_KEYS = ['FILES_URL_SECRET', 'WALLET_ENC_KEY', 'PAYMENTS_WEBHOOK_SECRET'] as const;
 
+/**
+ * The floor for a symmetric production key's estimated entropy (`estimatedBits`): about 128 bits, with room for one
+ * repeat that random 128-bit output (32 hex characters) sometimes contains by chance.
+ */
+const MIN_SECRET_BITS = 120;
+
 /** Why a symmetric secret is unfit for production, or null. Never includes the value. */
 function weakSecretReason(value: string): string | null {
   if (/\s/.test(value)) return 'must not contain spaces or line breaks';
   if (/[<>]/.test(value)) return 'still holds the .env.example placeholder; generate a random value';
   if (new Set(value).size < 10) return 'is not random enough (fewer than 10 different characters); generate a random value';
+  if (estimatedBits(value) < MIN_SECRET_BITS) return `is not random enough (repeated or sequential parts, or too short for about 128 bits); generate a random value (docs/production.md)`;
   return null;
+}
+
+/**
+ * A rough, conservative estimate of a secret's entropy in bits: the number of tokens times log2 of its alphabet. The
+ * value is read left to right; a stretch of 4 or more characters that repeats one character or steps by one
+ * (`aaaa`, `abcd`, `4321`) is one token, a stretch of 4 or more that already appeared earlier (`key-...key-`) is one
+ * token, and any other character is one token. The alphabet is 16 for hex, otherwise the size of the character classes
+ * the value uses (26 lower-case, 26 upper-case, 10 digits, 33 other printable). Random output of the documented
+ * generators (32+ random bytes as base64, base64url or hex) is far above the floor; a word or a pattern typed by hand
+ * is not.
+ */
+function estimatedBits(value: string): number {
+  const codes = [...value].map((ch) => ch.codePointAt(0)!);
+  const chars = [...value];
+  let tokens = 0;
+  for (let i = 0; i < codes.length; ) {
+    const step = (codes[i + 1] ?? NaN) - codes[i]!;
+    let run = 1;
+    if (Math.abs(step) <= 1) while (i + run < codes.length && codes[i + run]! - codes[i + run - 1]! === step) run++;
+    if (run >= 4) {
+      tokens++;
+      i += run;
+      continue;
+    }
+    let repeat = 0;
+    const seen = chars.slice(0, i).join('');
+    while (i + repeat < chars.length && seen.includes(chars.slice(i, i + repeat + 1).join(''))) repeat++;
+    if (repeat >= 4) {
+      tokens++;
+      i += repeat;
+      continue;
+    }
+    tokens++;
+    i++;
+  }
+  const alphabet = /^[0-9a-f]+$/.test(value) || /^[0-9A-F]+$/.test(value)
+    ? 16
+    : (/[a-z]/.test(value) ? 26 : 0) + (/[A-Z]/.test(value) ? 26 : 0) + (/[0-9]/.test(value) ? 10 : 0) + (/[^a-zA-Z0-9]/.test(value) ? 33 : 0);
+  return tokens * Math.log2(Math.max(alphabet, 2));
 }
 
 /** Why a CORS_ORIGINS entry can never match a browser's Origin header, or null. */

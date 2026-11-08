@@ -6,9 +6,9 @@ import { buildApp } from '../src/app.ts';
 import { parseConfig, type ConfigInput } from '../src/config/env.ts';
 import type { DepOverrides } from '../src/container.ts';
 
-const TEST_SECRET = 'test-secret-test-secret-test-secret-0123';
+const TEST_SECRET = 'synthetic-test-zqDHNHwLIPaFShQdQmE6Vs4glQQnjV54';
 /** Distinct per key: with NODE_ENV=production the config refuses reused or missing keys. Synthetic test values. */
-const TEST_WALLET_KEY = 'test-wallet-key-test-wallet-key-4567';
+const TEST_WALLET_KEY = 'synthetic-wallet-8xe6Pv0tsr3eTXd-9LgxT6SsECHCx5db';
 const TEST_WEBHOOK_SECRET = 'test-webhook-secret-test-webhook-89ab';
 let testSigningKey: string | undefined;
 const ed25519TestKey = () => (testSigningKey ??= Buffer.from(generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }).toString()).toString('base64'));
