@@ -6,7 +6,7 @@ import { requireCitizen } from '../../plugins/auth.ts';
 import { can } from '../access/engine.ts';
 import { assertSub, requireStaff, scopeList } from '../access/service.ts';
 import { manilaDate } from '../../lib/time.ts';
-import { attachFile } from '../files/service.ts';
+import { attachFile, removeStoredObjects } from '../files/service.ts';
 import { fullName } from '../identity/service.ts';
 
 /** The app's 14 wallet types (models/government_id_type.dart) and the portal item each is granted on. */
@@ -93,7 +93,7 @@ export async function addWalletId(req: FastifyRequest, body: WalletInput & { typ
 
 export async function updateWalletId(req: FastifyRequest, id: string, body: WalletInput) {
   const { account, user } = await requireCitizen(req);
-  const { store, cipher, storage, clock } = req.server.deps;
+  const { store, cipher, clock } = req.server.deps;
   const { dto, keys } = await store.run(async (tx) => {
     const w = await myWalletRow(tx, account.id, id);
     const repo = tx.repo(C.walletIds);
@@ -119,14 +119,14 @@ export async function updateWalletId(req: FastifyRequest, id: string, body: Wall
     const keys = await dropFiles(tx, replaced, clock.now().toISOString());
     return { dto: walletDto(await repo.update(w.id, patch, w.version), number), keys };
   });
-  for (const k of keys) await storage.delete(k);
+  await removeStoredObjects(req, keys);
   return dto;
 }
 
 /** Removing an ID deletes its photos; the next oldest ID becomes primary. */
 export async function removeWalletId(req: FastifyRequest, id: string) {
   const { account } = await requireCitizen(req);
-  const { store, storage, clock } = req.server.deps;
+  const { store, clock } = req.server.deps;
   const keys = await store.run(async (tx) => {
     const w = await myWalletRow(tx, account.id, id);
     const repo = tx.repo(C.walletIds);
@@ -137,7 +137,7 @@ export async function removeWalletId(req: FastifyRequest, id: string) {
     }
     return dropFiles(tx, [w.front_file_id, w.back_file_id], clock.now().toISOString());
   });
-  for (const k of keys) await storage.delete(k);
+  await removeStoredObjects(req, keys);
   return { id, deleted: true as const, files_deleted: keys.length };
 }
 
@@ -153,7 +153,7 @@ export async function mySignature(req: FastifyRequest) {
 /** Strokes are normalised 0..1 points (the app's signature pad), or an uploaded PNG (`signature` purpose). Replaces the old one. */
 export async function putSignature(req: FastifyRequest, body: { strokes?: number[][][] | undefined; file_id?: string | undefined }) {
   const { account, user } = await requireCitizen(req);
-  const { store, storage, clock } = req.server.deps;
+  const { store, clock } = req.server.deps;
   if (!body.strokes === !body.file_id) throw new AppError(400, 'SIGNATURE_INVALID', 'Send either strokes or file_id');
   if (body.strokes && body.strokes.some((st) => st.some((pt) => pt.length !== 2 || pt.some((v) => v < 0 || v > 1)))) throw new AppError(400, 'SIGNATURE_INVALID', 'Stroke points are [x, y] between 0 and 1', { field: 'strokes' });
   const { dto, keys } = await store.run(async (tx) => {
@@ -165,20 +165,20 @@ export async function putSignature(req: FastifyRequest, body: { strokes?: number
     const keys = old && old.file_id && old.file_id !== body.file_id ? await dropFiles(tx, [old.file_id], clock.now().toISOString()) : [];
     return { dto: signatureDto(row), keys };
   });
-  for (const k of keys) await storage.delete(k);
+  await removeStoredObjects(req, keys);
   return dto;
 }
 
 export async function removeSignature(req: FastifyRequest) {
   const { account } = await requireCitizen(req);
-  const { store, storage, clock } = req.server.deps;
+  const { store, clock } = req.server.deps;
   const keys = await store.run(async (tx) => {
     const old = await tx.repo(C.signatures).findOne({ account_id: account.id });
     if (!old) return [];
     await tx.repo(C.signatures).delete(old.id);
     return dropFiles(tx, [old.file_id], clock.now().toISOString());
   });
-  for (const k of keys) await storage.delete(k);
+  await removeStoredObjects(req, keys);
   return { deleted: true as const };
 }
 

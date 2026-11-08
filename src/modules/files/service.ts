@@ -5,6 +5,7 @@ import { C, type FilePurpose, type FileRow, type ResidentAccountRow, type UserRo
 import type { Deps } from '../../container.ts';
 import { AppError } from '../../lib/errors.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
+import { StorageUnavailableError } from '../../ports/storage.ts';
 import { canOpenTab, inScope } from '../access/engine.ts';
 import { requireStaff } from '../access/service.ts';
 import { processImage } from './image.ts';
@@ -138,6 +139,22 @@ export async function attachFile(
   }
   if (file.attached_to) return file;
   return tx.repo(C.files).update(file.id, { attached_to: to });
+}
+
+/**
+ * Removes the objects of file rows already marked deleted, after their unit of work committed. If storage is down the
+ * change still stands (the response does not fail): the object has no live row any more, so the orphan sweep removes
+ * it once storage is back.
+ */
+export async function removeStoredObjects(req: FastifyRequest, keys: string[]): Promise<void> {
+  for (const key of keys) {
+    try {
+      await req.server.deps.storage.delete(key);
+    } catch (err) {
+      if (!(err instanceof StorageUnavailableError)) throw err;
+      req.log.warn({ err, key }, 'stored object not deleted (storage unavailable); the orphan sweep removes it later');
+    }
+  }
 }
 
 /**

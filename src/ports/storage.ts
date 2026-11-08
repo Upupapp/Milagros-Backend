@@ -10,6 +10,19 @@ export interface StorageProvider {
   delete(key: string): Promise<void>;
   /** Every stored object with its last-modified time (orphan cleanup). */
   list(): Promise<StoredObject[]>;
+  /** Releases connections (S3's HTTP agent) when the app closes. */
+  close?(): void;
+}
+
+/**
+ * The storage service could not be reached or refused the request (network, timeout, 5xx, credentials). A missing
+ * object is not this: `get` answers null. The API answers 503 STORAGE_UNAVAILABLE; the cause is logged, never sent.
+ */
+export class StorageUnavailableError extends Error {
+  constructor(operation: string, options?: { cause?: unknown }) {
+    super(`object storage ${operation} failed`, options);
+    this.name = 'StorageUnavailableError';
+  }
 }
 
 export interface StoredObject {

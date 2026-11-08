@@ -3,6 +3,7 @@ import { hasZodFastifySchemaValidationErrors, isResponseSerializationError } fro
 import { z } from 'zod';
 import { AppError, type ErrorBody } from '../lib/errors.ts';
 import { InvalidCursorError, InvalidValueError, NotFoundError, UniqueViolationError, VersionConflictError } from '../ports/repository.ts';
+import { StorageUnavailableError } from '../ports/storage.ts';
 
 /** Data-layer errors → HTTP. Services may also catch and rethrow as AppError with a domain code. */
 function fromDataError(err: Error): AppError | null {
@@ -11,6 +12,7 @@ function fromDataError(err: Error): AppError | null {
   if (err instanceof UniqueViolationError) return new AppError(409, 'DUPLICATE', err.message, { fields: err.fields });
   if (err instanceof InvalidCursorError) return new AppError(400, 'INVALID_CURSOR', 'Invalid cursor');
   if (err instanceof InvalidValueError) return new AppError(400, 'VALIDATION_FAILED', 'Text must not contain the NUL character (U+0000)');
+  if (err instanceof StorageUnavailableError) return new AppError(503, 'STORAGE_UNAVAILABLE', 'File storage is unavailable; try again shortly');
   return null;
 }
 
@@ -133,7 +135,8 @@ export function registerErrorHandling(app: FastifyInstance, opts: { maxUploadByt
         body = { error: { code: 'INTERNAL', message: 'Internal server error' } };
       }
     }
-    if (status >= 500 && !isResponseSerializationError(err)) req.log.error({ err }, 'request failed');
+    // The original error (a StorageUnavailableError keeps the SDK's error as its cause); only the envelope goes out.
+    if (status >= 500 && !isResponseSerializationError(err)) req.log.error({ err: caught }, 'request failed');
     const rejection=req.physicalRejection??req.coverageRejection??req.normalTransferRejection??req.normalCheckoutRejection??req.normalArrivalRejection;
     if(rejection&&[400,403,404,409,422].includes(status))body.error.details={rejection,reason:body.error.details??null};
     void reply.code(status).send(body);

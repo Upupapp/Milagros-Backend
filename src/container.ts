@@ -72,7 +72,7 @@ interface DepHooks {
   log?: { error: (o: object, m: string) => void };
 }
 
-export function createDeps(config: Config, overrides: DepOverrides = {}, hooks: DepHooks = {}): { deps: Deps; owned: { store: boolean } } {
+export function createDeps(config: Config, overrides: DepOverrides = {}, hooks: DepHooks = {}): { deps: Deps; owned: { store: boolean; storage: boolean } } {
   if(config.RECOVERY_EXISTING_STORE){
     if(Object.keys(overrides).length)throw new Error('Recovery dependency overrides forbidden');
     validateRecoveryConfig(config);
@@ -102,7 +102,7 @@ export function createDeps(config: Config, overrides: DepOverrides = {}, hooks: 
   const payments = overrides.payments ?? new MockPaymentProvider(localSecret(config, config.PAYMENTS_WEBHOOK_SECRET, '.payments-secret'), '/api/v1');
   return {
     deps: {...(onboarding ? { onboarding } : {}),reliefAuthority:overrides.reliefAuthority??new UnavailableReliefAuthority(), evacuationAuthority: overrides.evacuationAuthority ?? new NormalRecordedScope(),alertTransport:overrides.alertTransport??new UnavailableAlertTransport(),media:overrides.media??new LocalFfmpegInspector(),clock, ids, store, refs: new ReferenceSequences(store, clock, referenceFormats(config)), auth, storage, secrets, jobs, events, channel, notifier, background, outputs: overrides.outputs ?? pdfLibRenderer, payments, idSigner: overrides.idSigner ?? createIdSigner(config), cipher: new AesGcmCipher(localSecret(config, config.WALLET_ENC_KEY, '.wallet-key')) },
-    owned: { store: !overrides.store },
+    owned: { store: !overrides.store, storage: !overrides.storage },
   };
 }
 

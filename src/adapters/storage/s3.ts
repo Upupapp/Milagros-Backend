@@ -7,7 +7,20 @@ import {
   type S3ClientConfig,
   type ServerSideEncryption,
 } from '@aws-sdk/client-s3';
-import { STORAGE_KEY, assertKey, type StorageProvider, type StoredObject } from '../../ports/storage.ts';
+import { STORAGE_KEY, StorageUnavailableError, assertKey, type StorageProvider, type StoredObject } from '../../ports/storage.ts';
+
+/**
+ * Connection and per-request timeouts, so a storage outage becomes a 503 instead of a request that hangs. The SDK
+ * retries a failed request (3 attempts in all) before giving up.
+ */
+export const S3_CONNECT_TIMEOUT_MS = 5_000;
+export const S3_REQUEST_TIMEOUT_MS = 30_000;
+
+/** Content-Type stored with each object, from the server-generated key's extension (the bytes were sniffed at upload). */
+const CONTENT_TYPES: Record<string, string> = {
+  jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp', pdf: 'application/pdf', mp4: 'video/mp4',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', zip: 'application/zip', csv: 'text/csv; charset=utf-8',
+};
 
 /**
  * Object storage over the S3 API (STORAGE=s3). One adapter covers AWS S3, Google Cloud Storage (XML API with HMAC
@@ -15,8 +28,10 @@ import { STORAGE_KEY, assertKey, type StorageProvider, type StoredObject } from 
  * S3-compatible servers, so it fits whatever the LGU hosts on.
  *
  * The bucket stays private: residents and staff never get bucket URLs. The files module streams objects through the
- * API and its own short-lived signed links, exactly as with local disk. Keys are the server-generated
- * `YYYY/MM/<uuid>.<ext>` keys (assertKey), stored under an optional prefix.
+ * API and its own short-lived signed links, exactly as with local disk (docs/production.md weighs presigned bucket URLs).
+ * Keys are the server-generated `YYYY/MM/<uuid>.<ext>` keys (assertKey), stored under an optional prefix, with no ACL
+ * (the bucket's own policy keeps them private) and a Content-Type from the extension. Any failure other than a missing
+ * object becomes StorageUnavailableError (503 STORAGE_UNAVAILABLE), with the SDK error as its cause.
  */
 export interface S3StorageOptions {
   bucket: string;
@@ -33,6 +48,8 @@ export interface S3StorageOptions {
   secretAccessKey?: string;
   /** Server-side encryption to request on every put (`AES256` or `aws:kms`), if the service supports it. */
   serverSideEncryption?: ServerSideEncryption;
+  /** Overrides S3_CONNECT_TIMEOUT_MS / S3_REQUEST_TIMEOUT_MS (tests). */
+  timeouts?: { connectMs: number; requestMs: number };
 }
 
 export class S3Storage implements StorageProvider {
@@ -49,6 +66,8 @@ export class S3Storage implements StorageProvider {
       ...(options.accessKeyId && options.secretAccessKey
         ? { credentials: { accessKeyId: options.accessKeyId, secretAccessKey: options.secretAccessKey } }
         : {}),
+      // throwOnRequestTimeout: without it this SDK only logs a warning and the request keeps waiting.
+      requestHandler: { connectionTimeout: options.timeouts?.connectMs ?? S3_CONNECT_TIMEOUT_MS, requestTimeout: options.timeouts?.requestMs ?? S3_REQUEST_TIMEOUT_MS, throwOnRequestTimeout: true },
     };
     this.client = client ?? new S3Client(config);
   }
@@ -60,13 +79,15 @@ export class S3Storage implements StorageProvider {
 
   async put(key: string, data: Buffer): Promise<void> {
     const Key = this.objectKey(key);
-    await this.client.send(new PutObjectCommand({
+    const type = CONTENT_TYPES[key.slice(key.lastIndexOf('.') + 1)];
+    await this.call('put', () => this.client.send(new PutObjectCommand({
       Bucket: this.options.bucket,
       Key,
       Body: data,
       ContentLength: data.length,
+      ...(type ? { ContentType: type } : {}),
       ...(this.options.serverSideEncryption ? { ServerSideEncryption: this.options.serverSideEncryption } : {}),
-    }));
+    })));
   }
 
   async get(key: string): Promise<Buffer | null> {
@@ -77,14 +98,14 @@ export class S3Storage implements StorageProvider {
       return Buffer.from(await res.Body.transformToByteArray());
     } catch (err) {
       if (isMissing(err)) return null;
-      throw err;
+      throw new StorageUnavailableError('get', { cause: err });
     }
   }
 
   /** Idempotent: S3 answers a delete of a missing key with success. */
   async delete(key: string): Promise<void> {
     const Key = this.objectKey(key);
-    await this.client.send(new DeleteObjectCommand({ Bucket: this.options.bucket, Key }));
+    await this.call('delete', () => this.client.send(new DeleteObjectCommand({ Bucket: this.options.bucket, Key })));
   }
 
   /** Every object under the prefix that has a server-generated key (anything else in the bucket is ignored). */
@@ -92,11 +113,12 @@ export class S3Storage implements StorageProvider {
     const out: StoredObject[] = [];
     let token: string | undefined;
     do {
-      const res = await this.client.send(new ListObjectsV2Command({
+      const page = token;
+      const res = await this.call('list', () => this.client.send(new ListObjectsV2Command({
         Bucket: this.options.bucket,
         ...(this.prefix ? { Prefix: this.prefix } : {}),
-        ...(token ? { ContinuationToken: token } : {}),
-      }));
+        ...(page ? { ContinuationToken: page } : {}),
+      })));
       for (const o of res.Contents ?? []) {
         if (!o.Key || !o.Key.startsWith(this.prefix)) continue;
         const key = o.Key.slice(this.prefix.length);
@@ -111,6 +133,15 @@ export class S3Storage implements StorageProvider {
   /** Releases the HTTP agent (tests, shutdown). */
   close(): void {
     this.client.destroy();
+  }
+
+  /** Runs one S3 call; any failure becomes StorageUnavailableError (keys are validated before this, so it is never the caller's input). */
+  private async call<T>(operation: string, fn: () => Promise<T>): Promise<T> {
+    try {
+      return await fn();
+    } catch (err) {
+      throw new StorageUnavailableError(operation, { cause: err });
+    }
   }
 }
 

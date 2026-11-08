@@ -5,7 +5,7 @@ import { AppError, errorResponses } from '../../lib/errors.ts';
 import { requireUser } from '../../plugins/auth.ts';
 import { registerMultipartBody } from '../../plugins/openapi.ts';
 import { canonicalPurpose, FILE_PURPOSES, MAX_UPLOAD_BYTES, PURPOSES, UPLOAD_PURPOSES } from './purposes.ts';
-import { assertCanRead, fileDto, signedFileUrl, storeUpload, tooLarge } from './service.ts';
+import { assertCanRead, fileDto, removeStoredObjects, signedFileUrl, storeUpload, tooLarge } from './service.ts';
 import { checkFileSignature } from './signing.ts';
 import { permissions } from '../damage/access.ts';
 import { isCommandPurpose, uploadAccess, protectedFile } from '../command/access.ts';
@@ -145,7 +145,7 @@ export const fileRoutes: FastifyPluginAsyncZod = async (app) => {
     if (file.purpose === 'centre_configuration_evidence'||file.purpose === 'damage_evidence'||await protectedFile(req,file)) await assertCanRead(req, file);
     if (file.attached_to) throw new AppError(409, 'FILE_IN_USE', 'The file is part of a record and cannot be deleted');
     await store.repo(C.files).update(file.id, { deleted_at: clock.now().toISOString() });
-    await storage.delete(file.key);
+    await removeStoredObjects(req, [file.key]);
     return reply.code(204).send(null);
   });
 };
