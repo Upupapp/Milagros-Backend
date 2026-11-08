@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { InProcessJobQueue, JOB_LEASE_MS } from '../../src/adapters/jobs/in-process.ts';
+import { InProcessJobQueue, JOB_LEASE_MS, LEASE_EXPIRED_ERROR } from '../../src/adapters/jobs/in-process.ts';
 import { MockChannel } from '../../src/adapters/notify/mock.ts';
 import { MemoryEngine } from '../../src/adapters/data/memory/engine.ts';
 import { C } from '../../src/data/collections.ts';
@@ -55,6 +55,62 @@ describe('job queue (in-process)', () => {
     await q.runDue();
     assert.equal(runs, 1);
     assert.equal((await store.repo(C.jobs).get(job.id))!.status, 'done');
+  });
+
+  it('a run lost to a stopped worker counts as an attempt (the handler sees it)', async () => {
+    const { store, clock } = setup();
+    const q = new InProcessJobQueue(store, clock);
+    const seen: number[] = [];
+    q.register('send', async (_p, job) => void seen.push(job.attempts));
+    const job = (await q.enqueue('send', {}, { maxAttempts: 3 }))!;
+    await store.repo(C.jobs).update(job.id, { status: 'running', run_at: new Date(clock.now().getTime() - 1).toISOString() });
+    await q.runDue();
+    assert.deepEqual(seen, [1], 'one earlier attempt (the lost run)');
+    const row = (await store.repo(C.jobs).get(job.id))!;
+    assert.equal(row.status, 'done');
+    assert.equal(row.attempts, 2);
+  });
+
+  it('a job whose worker keeps dying is dead-lettered after max_attempts instead of looping', async () => {
+    const { store, clock } = setup();
+    const errors: string[] = [];
+    const q = new InProcessJobQueue(store, clock, { error: (_o, m) => void errors.push(m) });
+    let runs = 0;
+    q.register('poison', async () => void runs++);
+    const job = (await q.enqueue('poison', {}, { maxAttempts: 2 }))!;
+    // The first run claimed it and took its worker down (attempts are recorded only by a finished run).
+    await store.repo(C.jobs).update(job.id, { status: 'running', attempts: 1, run_at: new Date(clock.now().getTime() - 1).toISOString() });
+    assert.equal(await q.runDue(), 0);
+    assert.equal(runs, 0, 'not run again');
+    const row = (await store.repo(C.jobs).get(job.id))!;
+    assert.equal(row.status, 'dead');
+    assert.equal(row.attempts, 2);
+    assert.equal(row.last_error, LEASE_EXPIRED_ERROR);
+    assert.ok(row.finished_at);
+    assert.deepEqual(errors, ['job failed permanently']);
+    clock.advance(JOB_LEASE_MS * 2);
+    assert.equal(await q.runDue(), 0, 'a dead job stays dead');
+  });
+
+  it('a run that outlived its lease does not overwrite the reclaimed run', async () => {
+    const { store, clock } = setup();
+    const errors: string[] = [];
+    const slow = new InProcessJobQueue(store, clock, { error: (_o, m) => void errors.push(m) });
+    const fast = new InProcessJobQueue(store, clock);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    slow.register('send', async () => { await gate; throw new Error('late failure'); });
+    fast.register('send', async () => {});
+    const job = (await slow.enqueue('send', {}))!;
+    const first = slow.runDue();
+    await new Promise((r) => setTimeout(r, 20));
+    clock.advance(JOB_LEASE_MS + 1000);
+    assert.equal(await fast.runDue(), 1, 'reclaimed after the lease');
+    release();
+    await first;
+    const row = (await store.repo(C.jobs).get(job.id))!;
+    assert.equal(row.status, 'done', 'the late failure did not reopen it');
+    assert.ok(errors.includes('job outlived its lease and was reclaimed; outcome not recorded'));
   });
 
   it('runs due jobs, holds future ones until the clock reaches them', async () => {

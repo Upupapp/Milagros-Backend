@@ -16,6 +16,7 @@
     "db:migrate": "tsx scripts/db-migrate.ts",
     "db:migration:new": "tsx scripts/db-migrate.ts new",
     "db:import": "tsx scripts/db-import.ts",
+    "jobs:status": "tsx scripts/jobs-status.ts",
     "typecheck": "tsc --noEmit -p .",
     "lint": "eslint .",
     "test": "node scripts/run-tests.mjs",

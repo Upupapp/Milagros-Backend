@@ -4,13 +4,22 @@ import type { EnqueueOptions, JobHandler, JobQueue } from '../../ports/jobs.ts';
 import { UniqueViolationError, VersionConflictError, type DataStore } from '../../ports/repository.ts';
 
 /**
- * Retries back off 1 s, 2 s, 4 s … per attempt, up to max_attempts (default 5); then the job is "dead".
+ * Retries back off 1 s, 2 s, 4 s … per attempt, up to max_attempts (default 5); then the job is "dead" (kept, with
+ * `last_error`, as the dead-letter record; `npm run jobs:status` lists them).
  *
  * Each job is claimed before it runs: a version-checked update to `running` inside a unit of work, so when several API
  * instances share one database only one of them runs it. While running, `run_at` holds the claim's lease deadline;
- * a job still `running` after its lease (its worker died) is claimed again. Handlers stay idempotent anyway.
+ * a job still `running` after its lease (its worker died) is claimed again, and that lost run counts as a failed
+ * attempt, so a job that kills its worker every time ends up dead instead of looping. The outcome is written only if
+ * the claim still holds (version check), so a run that outlived its lease never overwrites the newer claim's result.
+ * Handlers stay idempotent anyway: a run that outlives its lease can overlap the reclaimed one.
  */
 export const JOB_LEASE_MS = 10 * 60_000;
+
+/** `last_error` of a run whose worker stopped before recording an outcome. */
+export const LEASE_EXPIRED_ERROR = 'lease expired: the worker stopped during the job';
+
+type Claim = { job: JobRow } | { dead: JobRow } | null;
 
 export class InProcessJobQueue implements JobQueue {
   private readonly handlers = new Map<string, JobHandler>();
@@ -74,36 +83,63 @@ export class InProcessJobQueue implements JobQueue {
     for (const candidate of due) {
       const handler = this.handlers.get(candidate.name);
       if (!handler) continue;
-      const job = await this.claim(candidate.id);
-      if (!job) continue; // another instance claimed it first, or it changed meanwhile
+      const claim = await this.claim(candidate.id);
+      if (!claim) continue; // another instance claimed it first, or it changed meanwhile
+      if ('dead' in claim) {
+        const d = claim.dead;
+        this.log.error({ job: d.name, id: d.id, attempt: d.attempts, err: LEASE_EXPIRED_ERROR }, 'job failed permanently');
+        continue;
+      }
+      const { job } = claim;
       const attempt = job.attempts + 1;
+      let outcome: Partial<JobRow>;
       try {
         await handler(job.payload, job);
-        await jobs.update(job.id, { status: 'done', attempts: attempt, finished_at: this.clock.now().toISOString(), last_error: null });
+        outcome = { status: 'done', attempts: attempt, finished_at: this.clock.now().toISOString(), last_error: null };
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         const dead = attempt >= job.max_attempts;
         this.log.error({ job: job.name, id: job.id, attempt, err: message }, dead ? 'job failed permanently' : 'job failed; will retry');
-        await jobs.update(job.id, {
+        outcome = {
           status: dead ? 'dead' : 'pending', attempts: attempt, last_error: message.slice(0, 500),
           run_at: new Date(this.clock.now().getTime() + 1000 * 2 ** (attempt - 1)).toISOString(),
           finished_at: dead ? this.clock.now().toISOString() : null,
-        });
+        };
       }
+      await this.record(job, outcome);
       ran++;
     }
     return ran;
   }
 
-  /** Marks a due job `running` with a lease, if it is still due; null when someone else got it first. */
-  private claim(id: string): Promise<JobRow | null> {
-    return this.store.run(async (tx) => {
+  /** Writes a run's outcome if this worker's claim still holds; otherwise the job was reclaimed and the newer claim owns it. */
+  private async record(job: JobRow, outcome: Partial<JobRow>): Promise<void> {
+    try {
+      await this.store.repo(C.jobs).update(job.id, outcome, job.version);
+    } catch (err) {
+      if (!(err instanceof VersionConflictError)) throw err;
+      this.log.error({ job: job.name, id: job.id, outcome: outcome.status }, 'job outlived its lease and was reclaimed; outcome not recorded');
+    }
+  }
+
+  /**
+   * Marks a due job `running` with a lease, if it is still due; null when someone else got it first. A job found
+   * `running` past its lease lost its worker mid-run: that counts as a failed attempt, and the last one makes it dead.
+   */
+  private claim(id: string): Promise<Claim> {
+    return this.store.run(async (tx): Promise<Claim> => {
       const jobs = tx.repo(C.jobs);
       const now = this.clock.now();
       const cur = await jobs.get(id);
       if (!cur || (cur.status !== 'pending' && cur.status !== 'running') || cur.run_at > now.toISOString()) return null;
+      const lost = cur.status === 'running';
+      const attempts = lost ? cur.attempts + 1 : cur.attempts;
       try {
-        return await jobs.update(id, { status: 'running', run_at: new Date(now.getTime() + JOB_LEASE_MS).toISOString() }, cur.version);
+        if (lost && attempts >= cur.max_attempts) {
+          return { dead: await jobs.update(id, { status: 'dead', attempts, last_error: LEASE_EXPIRED_ERROR, finished_at: now.toISOString() }, cur.version) };
+        }
+        const lease = new Date(now.getTime() + JOB_LEASE_MS).toISOString();
+        return { job: await jobs.update(id, { status: 'running', run_at: lease, ...(lost ? { attempts, last_error: LEASE_EXPIRED_ERROR } : {}) }, cur.version) };
       } catch (err) {
         if (err instanceof VersionConflictError) return null;
         throw err;
