@@ -29,7 +29,8 @@ API surface, sprints, open questions) is in [`docs/backend-sprint-plan.md`](docs
 Code only sees the ports in `src/ports/` (`Repository<T>`, `UnitOfWork`, `Clock`, `IdGen`). Two adapters implement them:
 `memory` (tests) and `file` (dev: one `data/<collection>.json` per collection, temp-file + rename writes, a `.lock`
 single-writer lock). Both pass the contract suite in `test/contract/repository.contract.ts`; the Postgres adapter
-(`DATA_ADAPTER=postgres`, on `feature/postgres-adapter`) passes it too when `MILAGROS_PG_TEST_URL` points at a database. Rows carry `version` for optimistic concurrency; `store.run(fn)` is all-or-nothing.
+(`DATA_ADAPTER=postgres`, not on `main`) passes it too when `MILAGROS_PG_TEST_URL` points at a database, and has numbered
+migrations, a JSON-file import and a Postgres run of the whole suite ([docs/postgres.md](docs/postgres.md)). Rows carry `version` for optimistic concurrency; `store.run(fn)` is all-or-nothing.
 Reference numbers (`DR-/AR-/IR-/PAY-/MM-RES-YYYY-####`) come from gapless per-year counters in Manila time.
 
 ## Architecture and hot paths (v1 review sweep)
@@ -132,7 +133,7 @@ against a hosted service, and **nothing is production-approved**.
 
 | Item | Implemented | Tested | External dependency | Production-approved |
 |---|---|---|---|---|
-| PostgreSQL data adapter (`DATA_ADAPTER=postgres`) | Yes, on `feature/postgres-adapter` (not on `main`): one jsonb table per collection; no import script from the JSON files | Repository contract suite against a local Postgres 16 (`MILAGROS_PG_TEST_URL`) | A Postgres host (not chosen) | No |
+| PostgreSQL data adapter (`DATA_ADAPTER=postgres`) | Yes, not on `main` (`feature/postgres-adapter`, Phase 2a on `feature/production-readiness`): one jsonb table per collection; numbered migrations (`npm run db:migrate`, `DATABASE_MIGRATIONS`); JSON file store import (`npm run db:import`) ([docs](docs/postgres.md)). Firebase citizen onboarding still needs the in-memory store | Against a local Postgres 16 (`MILAGROS_PG_TEST_URL`): repository contract, Postgres-only store, migration and import tests in `npm run check`; the whole suite on Postgres with `npm run test:pg-routes` (results in the docs) | A Postgres host (not chosen) | No |
 | S3-compatible storage (`STORAGE=s3`) | Yes, on `feature/postgres-adapter` | Storage contract suite against a local S3-compatible server (`MILAGROS_S3_TEST_ENDPOINT`) | A private bucket (not chosen) | No |
 | Several servers (`TRUST_PROXY`, `BACKGROUND_WORKER`, leased jobs) | Yes, on `feature/postgres-adapter` | `hardening.test.ts`, `events-jobs.test.ts` | A proxy / load balancer | No |
 | Firebase Auth (`AUTH_PROVIDER=firebase`) | Yes, on `main`, as a **staging-only** candidate: email/password for pre-provisioned identities; phone OTP and sign-up answer `NOT_SUPPORTED` ([contract](docs/firebase-staging-contract.md)) | Unit and route tests with a fake gateway; an optional local emulator suite | Firebase project, Firestore user mapping, a service credential | No: the config refuses it with `NODE_ENV=production` |
@@ -165,6 +166,10 @@ npm run check               # typecheck + ESLint + node:test (fastify.inject) + 
 | `dev` / `dev:lan` | `tsx watch src/server.ts` (`--lan` binds 0.0.0.0) |
 | `start` | run once without watch |
 | `seed` / `reset` | load seed data into `DATA_DIR` (idempotent) / wipe it first. Stop the dev server before `reset` (the data dir is locked) |
+| `db:migrate [-- --status]` | apply (or list) the Postgres migrations for `DATABASE_URL` / `DATABASE_SCHEMA` ([docs/postgres.md](docs/postgres.md)) |
+| `db:migration:new -- <slug>` | write the next migration from `src/data/collections.ts` changes (no database needed) |
+| `db:import -- --from <DATA_DIR> [--dry-run] [--skip-existing]` | copy a JSON file store into a migrated, empty Postgres schema, all or nothing |
+| `test:pg-routes [filter]` | the test suite with the Postgres store instead of the in-memory one (needs `MILAGROS_PG_TEST_URL`, a scratch database) |
 | `typecheck` | `tsc --noEmit` |
 | `lint` | ESLint (typescript-eslint) |
 | `test [filter]` | node's built-in test runner over `test/**/*.test.ts` |

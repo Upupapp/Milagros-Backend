@@ -3,6 +3,32 @@
 API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); app-facing gaps in
 [`docs/mobile-contract-gaps.md`](docs/mobile-contract-gaps.md). This file records repository-level changes.
 
+## Unreleased — Phase 2a PostgreSQL readiness (branch `feature/production-readiness`, from `feature/phase1-small-fixes`)
+
+Implemented and tested against a local Postgres 16 only; not deployed and not production-approved. `file` stays the
+default data adapter. Details: [docs/postgres.md](docs/postgres.md).
+
+- **Postgres adapter fixes:** a unit of work that failed with sibling statements still queued (`Promise.all`) no longer
+  lets them run after the ROLLBACK (they were committed outside the transaction); `update` with a field set to
+  `undefined` removes it, and `undefined` in an `in` filter matches rows without the field (the legacy incident list
+  and dashboard filter `command_managed: [false, undefined]` returned nothing on Postgres), as in the other adapters; a write that created a table and then failed no longer leaves the
+  table marked as created; writing U+0000 in text is a 400 `VALIDATION_FAILED` instead of a 500, and a query value or
+  range bound containing it (the delivery log's cursor paging) no longer fails; the write lock is per schema;
+  connection (10 s), lock (30 s) and idle-in-transaction (60 s) timeouts.
+- **Migrations:** numbered SQL files with a `schema_migrations` table (checksums, one transaction each, advisory lock,
+  idempotent), `npm run db:migrate`, `npm run db:migration:new`, and `DATABASE_MIGRATIONS=check|apply|off` (`check` by
+  default with `NODE_ENV=production`, where `off` is refused; `off`, the previous on-demand tables, otherwise). A unit
+  test fails when `collections.ts` and the migrations disagree.
+- **Import:** `npm run db:import -- --from <DATA_DIR> [--dry-run] [--skip-existing]` copies a JSON file store into a
+  migrated schema, preserving ids, versions and timestamps, all or nothing.
+- **Postgres route suite:** `npm run test:pg-routes` runs the test suite with a fresh Postgres schema per app;
+  `test/routes/postgres-persistence.test.ts` covers restart persistence and two instances on one schema over HTTP.
+- **Firebase onboarding:** still requires the in-memory store; why, and what a Postgres version needs decided, is in
+  docs/postgres.md. No auth or provider setting changed.
+- **QA follow-ups:** the readable `VALIDATION_FAILED` message falls back to `Invalid <context>` if it cannot be built
+  (never a 500); the "New command reports" card counts only untriaged received cases; the client guide separates
+  "branch on the code" from "may display the message as a fallback".
+
 ## Unreleased — Phase 1 small fixes (branch `feature/phase1-small-fixes`, from `feature/postgres-adapter`)
 
 - **Validation errors:** `400 VALIDATION_FAILED` has a readable top-level message naming the first failing field; the command triage body has field-specific messages; `TRIAGE_EVIDENCE_REQUIRED` and `DUPLICATE_REVIEW_REQUIRED` list each missing item in `details[]`. Codes and the `details[]` shape are unchanged.

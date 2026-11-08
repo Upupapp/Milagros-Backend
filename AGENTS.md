@@ -24,6 +24,8 @@
    error leaves as `{error:{code,message,details}}`. Never swallow an error: catch only the specific error you
    handle (`UniqueViolationError`, a 404 `AppError`, an `AuthError` via `rethrowAuthError`) and rethrow the rest.
 10. **Queries.** Do not scan a whole collection on a request path. Use `find` / `countBy` / `project` and declare
-    the index in `src/data/collections.ts`. Anything that writes per resident (fan-out) goes through a job in chunks
-    of at most `FANOUT_CHUNK`. Re-run `npm run bench` when you touch a hot path.
+    the index in `src/data/collections.ts`, then add the Postgres migration for it (`npm run db:migration:new -- <slug>`;
+    `test/unit/postgres-migrations.test.ts` fails until you do); never edit a migration that has been applied anywhere.
+    Anything that writes per resident (fan-out) goes through a job in chunks of at most `FANOUT_CHUNK`. Re-run
+    `npm run bench` when you touch a hot path.
 11. **Dead code.** Run `npx -y knip@5` before a cleanup PR; do not export what only one file uses.
