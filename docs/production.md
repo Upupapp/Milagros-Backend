@@ -122,7 +122,7 @@ with the API's clock, so keep both on real time (NTP). Centre original upload in
 
 **When storage is down.** Every S3 call has a 3-second connect timeout and a 7-second inactivity timeout (a large
 object that keeps moving is never cut off), and the SDK makes 2 attempts, so a service that accepts connections but
-never answers fails an operation after about 20 s. Any failure other than "no such object" is a
+never answers fails an operation within about 20 s (14 s when the connection itself succeeds). Any failure other than "no such object" is a
 `StorageUnavailableError`, which the API answers as `503 STORAGE_UNAVAILABLE` (the cause is logged with the request id,
 never sent).
 
@@ -145,7 +145,7 @@ decision.
 
 Tested: `test/routes/storage-s3.test.ts` (outage behaviour; `STORAGE=s3` end to end against s3rver under its own
 prefixes, which it removes), `test/routes/storage-hang-postgres.test.ts` (Postgres with an S3 endpoint that never
-answers: the upload alone fails with 503 after about 20 s, another resident's sign-in succeeds at once, no row is left
+answers: the upload alone fails with 503 after about 14 s, another resident's sign-in succeeds at once, no row is left
 and the process keeps running), `test/unit/unit-objects.test.ts` and the storage contract suite
 (`MILAGROS_S3_TEST_ENDPOINT`).
 
