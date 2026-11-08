@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { FastifyRequest } from 'fastify';
 import { type Patch, type Repository, type RepositoryFactory, type Row, VersionConflictError } from '../../ports/repository.ts';
+import { undoOnRerun } from '../../lib/unit-objects.ts';
 import { appendAudit } from './audit.ts';
 
 declare module 'fastify' {
@@ -16,7 +17,11 @@ declare module 'fastify' {
  * `expected_version` is still checked first, so a stale edit is a 409 even when it would change nothing.
  */
 export function markNoChange(req: FastifyRequest): void {
+  const before = req.auditNoChange;
   req.auditNoChange = true;
+  undoOnRerun(() => {
+    req.auditNoChange = before;
+  });
 }
 
 /** The entries of `patch` that differ from `row` (deep comparison; `undefined` values are ignored). */

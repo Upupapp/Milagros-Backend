@@ -1,0 +1,112 @@
+/**
+ * Object storage never runs inside a unit of work (src/lib/unit-objects.ts, QA D1): direct calls inside one are
+ * refused, and reads made through readObject / objectIntact happen with no unit open, before the unit runs again.
+ */
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { describe, it } from 'node:test';
+import { MemoryEngine } from '../../src/adapters/data/memory/engine.ts';
+import { MemoryStorage } from '../../src/adapters/storage/memory.ts';
+import { C } from '../../src/data/collections.ts';
+import { objectIntact, readObject, undoOnRerun, withUnitObjects } from '../../src/lib/unit-objects.ts';
+import { ManualClock } from '../../src/ports/clock.ts';
+import { SequentialIdGen } from '../../src/ports/idgen.ts';
+import { StorageUnavailableError, type StorageProvider } from '../../src/ports/storage.ts';
+
+const KEY = '2026/11/0b5c3c4e-1d2a-4c1e-9f00-123456789abc.pdf';
+const BYTES = Buffer.from('%PDF-1.4 synthetic');
+const FILE = { key: KEY, size: BYTES.length, sha256: createHash('sha256').update(BYTES).digest('hex') };
+
+function setup(inner: StorageProvider = new MemoryStorage()) {
+  const misuse: string[] = [];
+  const raw = new MemoryEngine(new ManualClock(), new SequentialIdGen());
+  const { store, storage } = withUnitObjects(raw, inner, (op) => {
+    misuse.push(op);
+    throw new Error(`object storage ${op} inside a unit of work`);
+  });
+  return { store, storage, misuse, inner };
+}
+
+describe('object storage and units of work', () => {
+  it('refuses a direct storage call inside a unit of work, and allows it outside', async () => {
+    const { store, storage, misuse } = setup();
+    await storage.put(KEY, BYTES);
+    for (const call of [() => storage.put(KEY, BYTES), () => storage.get(KEY), () => storage.delete(KEY), () => storage.list()]) {
+      await assert.rejects(store.run(async () => call()), /inside a unit of work/);
+    }
+    assert.deepEqual(misuse, ['put', 'get', 'delete', 'list']);
+    assert.deepEqual(await storage.get(KEY), BYTES);
+  });
+
+  it('a unit that reads no object runs once', async () => {
+    const { store } = setup();
+    let runs = 0;
+    await store.run(async (tx) => {
+      runs++;
+      await tx.repo(C.jobs).count();
+    });
+    assert.equal(runs, 1);
+  });
+
+  it('objectIntact inside a unit: the unit runs again with the real answer, and only its last run commits', async () => {
+    const { store, storage, misuse } = setup();
+    await storage.put(KEY, BYTES);
+    const seen: boolean[] = [];
+    const out = await store.run(async (tx) => {
+      const ok = await objectIntact(storage, FILE);
+      seen.push(ok);
+      await tx.repo(C.jobs).insert({ name: 'probe', payload: {}, run_at: '2026-11-09T00:00:00.000Z', status: 'pending', attempts: 0, max_attempts: 1, last_error: null, key: null, finished_at: null });
+      return ok;
+    });
+    assert.equal(out, true);
+    assert.deepEqual(seen, [false, true], 'a provisional answer, then the real one');
+    assert.equal(await store.repo(C.jobs).count(), 1, 'the provisional run rolled back');
+    assert.deepEqual(misuse, []);
+    // A changed object no longer matches the recorded digest.
+    await storage.put(KEY, Buffer.from('corrupt'));
+    assert.equal(await store.run(() => objectIntact(storage, FILE)), false);
+  });
+
+  it('readObject inside a unit returns the bytes; a missing object is null', async () => {
+    const { store, storage } = setup();
+    await storage.put(KEY, BYTES);
+    assert.deepEqual(await store.run(() => readObject(storage, KEY)), BYTES);
+    assert.equal(await store.run(() => readObject(storage, KEY.replace('abc', 'abd'))), null);
+  });
+
+  it('a storage outage reaches the unit as StorageUnavailableError (503), read outside the unit', async () => {
+    const { store, storage } = setup({
+      kind: 'memory',
+      put: async () => undefined,
+      get: async () => { throw new StorageUnavailableError('get'); },
+      delete: async () => undefined,
+      list: async () => [],
+    });
+    await assert.rejects(store.run(() => objectIntact(storage, FILE)), StorageUnavailableError);
+    await assert.rejects(store.run(() => readObject(storage, KEY)), StorageUnavailableError);
+  });
+
+  it('request state a provisional run changed is undone before the unit runs again', async () => {
+    const { store, storage } = setup();
+    await storage.put(KEY, BYTES);
+    const req = { auditCount: 0 };
+    await store.run(async () => {
+      req.auditCount++;
+      undoOnRerun(() => void req.auditCount--);
+      await objectIntact(storage, FILE);
+    });
+    assert.equal(req.auditCount, 1);
+  });
+
+  it('a nested unit joins the outer one and its reads are answered by the outer rerun', async () => {
+    const { store, storage } = setup();
+    await storage.put(KEY, BYTES);
+    let outer = 0;
+    const ok = await store.run(async () => {
+      outer++;
+      return store.run(() => objectIntact(storage, FILE));
+    });
+    assert.equal(ok, true);
+    assert.equal(outer, 2);
+  });
+});

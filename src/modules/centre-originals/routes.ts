@@ -9,7 +9,7 @@ import {access,actions} from '../centre-config/service.ts';
 import {can} from '../access/engine.ts';
 import {Reserve,IntentView,LinkBody,UnlinkBody,FileView,OriginalsView,MAX_BYTES,Limits,limits} from './schemas.ts';
 import {inspectOriginal} from './validate.ts';
-import {reserve,getIntent,cancel,claim,publish,metadata,link,bundle,download,downloadIntent} from './service.ts';
+import {reserve,getIntent,cancel,claim,checkPublish,publish,metadata,link,bundle,download,downloadIntent} from './service.ts';
 const active=new WeakSet<object>(),params=z.object({id:z.uuid(),evidence_id:z.uuid()}),intentParams=params.extend({uuid:z.uuid()}),errors=errorResponses(400,401,403,404,409,413,422,503);
 registerMultipartBody('transferCentreOriginal',{type:'object',required:['file'],properties:{file:{type:'string',format:'binary',description:'Exactly one original, <=10 MiB; no fields or extra parts'}}});
 export const centreOriginalRoutes:FastifyPluginAsyncZod=async app=>{const store=app.deps.store,root='/staff/centre-configurations/:id/evidence/:evidence_id/originals',base={tags:['Centre originals'],security:[{bearerAuth:[]}]};
@@ -26,7 +26,13 @@ export const centreOriginalRoutes:FastifyPluginAsyncZod=async app=>{const store=
    let bytes:Buffer|undefined,count=0,total=0;const countBytes=(chunk:Buffer)=>{total+=chunk.length;if(total>MAX_BYTES+128*1024)req.raw.destroy(new AppError(413,'ORIGINAL_ENVELOPE_LIMIT','Multipart envelope exceeded'));};req.raw.on('data',countBytes);const parts=req.parts({limits:{fileSize:MAX_BYTES,files:1,fields:0,parts:1}});let timer:ReturnType<typeof setTimeout>|undefined;
    const collect=(async()=>{for await(const part of parts){if(part.type!=='file'||part.fieldname!=='file'||++count!==1)throw new AppError(400,'ORIGINAL_PARTS','Exactly one file and no fields');bytes=await part.toBuffer();}})();
    try{await Promise.race([collect,new Promise<never>((_resolve,reject)=>{timer=setTimeout(()=>{req.raw.destroy();reject(new AppError(413,'ORIGINAL_TRANSFER_TIMEOUT','Transfer exceeded 60 seconds; reconcile/cancel intent'));},60000);})]);}catch(error){const code=(error as {code?:string}).code;if(code==='FST_REQ_FILE_TOO_LARGE')throw new AppError(413,'FILE_TOO_LARGE','Original exceeds 10 MiB',{max_bytes:MAX_BYTES});if(code?.startsWith('FST_PARTS_LIMIT')||code==='FST_FILES_LIMIT'||code==='FST_FIELDS_LIMIT')throw new AppError(400,'ORIGINAL_PARTS','Exactly one file and no fields');throw error;}finally{clearTimeout(timer);req.raw.off('data',countBytes);}
-   if(!bytes)throw new AppError(400,'FILE_MISSING','Original file required');if(bytes.length!==row.declaration!.size||createHash('sha256').update(bytes).digest('hex')!==row.declaration!.sha256)throw new AppError(422,'ORIGINAL_DECLARATION_MISMATCH','Actual bytes differ from reserved declaration');const info=await inspectOriginal(bytes);return await store.run(tx=>publish(req,tx,req.params.id,req.params.evidence_id,req.params.uuid,row,bytes!,info));
+   if(!bytes)throw new AppError(400,'FILE_MISSING','Original file required');if(bytes.length!==row.declaration!.size||createHash('sha256').update(bytes).digest('hex')!==row.declaration!.sha256)throw new AppError(422,'ORIGINAL_DECLARATION_MISMATCH','Actual bytes differ from reserved declaration');const info=await inspectOriginal(bytes);
+   // The bytes are stored between two units of work, never inside one (a slow store would hold the write lock): the
+   // first checks that the intent may still publish, the second rechecks and records it. The object's durable intent
+   // key protects it from the orphan sweep even when the record fails.
+   await store.run(tx=>checkPublish(req,tx,req.params.id,req.params.evidence_id,req.params.uuid,row,bytes!));
+   await app.deps.storage.put(row.object_key,bytes!);
+   return await store.run(tx=>publish(req,tx,req.params.id,req.params.evidence_id,req.params.uuid,row,bytes!,info));
   }finally{active.delete(app.deps);}
  });
  app.get(root+'/intents/:uuid/file',{schema:{...base,operationId:'getOwnCentreOriginalMetadata',summary:'Current private metadata/byte availability after committed upload; separate from original intent receipt',params:intentParams,response:{200:FileView,...errors}}},req=>store.run(tx=>metadata(req,tx,req.params.id,req.params.evidence_id,req.params.uuid)));

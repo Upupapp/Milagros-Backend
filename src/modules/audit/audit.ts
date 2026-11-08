@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { C, type AuditLogRow } from '../../data/collections.ts';
 import type { RepositoryFactory, RowData } from '../../ports/repository.ts';
+import { undoOnRerun } from '../../lib/unit-objects.ts';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -45,6 +46,9 @@ export async function appendAudit(tx: RepositoryFactory, req: FastifyRequest, en
   };
   const saved = await tx.repo(C.auditLog).insert(row);
   req.auditCount = (req.auditCount ?? 0) + 1;
+  undoOnRerun(() => {
+    req.auditCount = (req.auditCount ?? 1) - 1;
+  });
   return saved;
 }
 

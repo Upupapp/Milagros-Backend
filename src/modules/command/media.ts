@@ -2,15 +2,21 @@ import { createHash } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
 import { C, type CommandCaseRow, type FileRow } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
+import { objectIntact, readObject } from '../../lib/unit-objects.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { attachFile } from '../files/service.ts';
 import { hash } from '../damage/service.ts';
 import { isCommandPurpose } from './access.ts';
 
+const retained=(req:FastifyRequest,file:FileRow|null):file is FileRow=>!!file&&!file.deleted_at&&!(file.retention_until&&file.retention_until<req.server.deps.clock.now().toISOString());
 export async function bytes(req:FastifyRequest,file:FileRow|null){
-  if(!file||file.deleted_at||(file.retention_until&&file.retention_until<req.server.deps.clock.now().toISOString()))return null;
-  const data=await req.server.deps.storage.get(file.key);
+  if(!retained(req,file))return null;
+  const data=await readObject(req.server.deps.storage,file.key);
   return data&&data.length===file.size&&createHash('sha256').update(data).digest('hex')===file.sha256?data:null;
+}
+/** Availability only (inside a unit of work no bytes are kept, see lib/unit-objects.ts). */
+async function intact(req:FastifyRequest,file:FileRow|null){
+  return retained(req,file)&&await objectIntact(req.server.deps.storage,file);
 }
 export async function attachStage(req:FastifyRequest,tx:RepositoryFactory,row:CommandCaseRow,ids:string[],actorId:string,citizen=false){
   if(new Set(ids).size!==ids.length||ids.length>(citizen?3:5))throw new AppError(400,'EVIDENCE_COUNT','Stage evidence must be unique and within its count limit');
@@ -22,7 +28,7 @@ export async function attachStage(req:FastifyRequest,tx:RepositoryFactory,row:Co
     if(legacy){total+=file.size;continue;}
     if(citizen&&file.purpose!=='command_citizen_evidence')throw new AppError(403,'PRIVATE_RESPONSE_EVIDENCE','Citizen cannot attach staff originals');
     await attachFile(tx,id,{entity:'command_incident',entity_id:row.id},{purposes:['command_citizen_evidence','command_staff_evidence'],...(!file.attached_to?{ownerUserId:actorId}: {})});
-    if(!await bytes(req,file))throw new AppError(409,'EVIDENCE_UNAVAILABLE','Original bytes unavailable; preserve other input and retry');
+    if(!await intact(req,file))throw new AppError(409,'EVIDENCE_UNAVAILABLE','Original bytes unavailable; preserve other input and retry');
     total+=file.size;
   }
   if(total>(citizen?30:50)*1024*1024)throw new AppError(400,'EVIDENCE_TOTAL_LIMIT','Stage evidence total exceeds its canonical limit');
@@ -35,7 +41,7 @@ export async function evidence(req:FastifyRequest,tx:RepositoryFactory,row:Comma
   for(const id of ids){
     const file=await tx.repo(C.files).get(id);
     const belongs=file?.attached_to?.entity_id===row.id&&['incident','command_incident'].includes(file.attached_to.entity);
-    result.push({id,mime:file?.mime??'',size:file?.size??0,sha256:file?.sha256??'',original_name:file?.original_name??null,available:!!(belongs&&await bytes(req,file)),representation:file?.purpose==='incident_photo'||(row.legacy_origin?.normalized_photo&&row.intake.evidence_ids.includes(id))?'legacy_normalized_copy' as const:'original' as const});
+    result.push({id,mime:file?.mime??'',size:file?.size??0,sha256:file?.sha256??'',original_name:file?.original_name??null,available:!!(belongs&&await intact(req,file)),representation:file?.purpose==='incident_photo'||(row.legacy_origin?.normalized_photo&&row.intake.evidence_ids.includes(id))?'legacy_normalized_copy' as const:'original' as const});
   }
   return {evidence:result,evidence_digest:hash(result)};
 }

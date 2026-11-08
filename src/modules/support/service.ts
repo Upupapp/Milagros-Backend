@@ -10,6 +10,7 @@ import { requireCitizen } from '../../plugins/auth.ts';
 import { inScope } from '../access/engine.ts';
 import { assertCan, assertInScope, assertSub, requireStaff, type StaffContext } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
+import { discardUnrecorded, storeThenRecord } from '../files/service.ts';
 import { citizenDto as citizenCommandDto } from '../command/media.ts';
 import {currentMembership} from '../alerts/audience.ts';
 import { safeEvacuationExport } from '../evacuees/service.ts';
@@ -314,7 +315,7 @@ async function collectResidentData(tx: RepositoryFactory, userId: string, accoun
   };
 }
 export async function buildExport(deps: Deps, id: string) {
-  const { store, clock, storage, ids, notifier } = deps;
+  const { store, clock, ids, notifier } = deps;
   const r = await store.repo(C.privacyRequests).get(id);
   if (!r || r.type !== 'access' || r.status !== 'Released' || r.export_file_id) return;
   const now = clock.now();
@@ -328,18 +329,21 @@ export async function buildExport(deps: Deps, id: string) {
   const bytes = zip([{ name: 'README.txt', data: readme }, ...Object.entries(data).map(([name, v]) => ({ name, data: JSON.stringify(v, null, 2) }))], now);
   const fileId = ids.uuid();
   const key = `${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, '0')}/${fileId}.zip`;
-  await store.run(async (tx) => {
+  // The zip is stored before the unit of work that records it (never storage I/O inside one); if another run recorded
+  // its copy first, this one is removed again.
+  const recorded = await storeThenRecord(deps, key, bytes, async (tx) => {
     const fresh = (await tx.repo(C.privacyRequests).get(id))!;
-    if (fresh.export_file_id) return;
+    if (fresh.export_file_id) return false;
     await tx.repo(C.files).insert({
       id: fileId, owner_user_id: r.user_id, subject_user_id: r.user_id, barangay: r.barangay, barangay_id: null, purpose: 'privacy_export', key, mime: 'application/zip', size: bytes.length,
       sha256: createHash('sha256').update(bytes).digest('hex'), width: null, height: null, original_name: `milagros-data-${r.ref}.zip`, scan_status: 'skipped',
       attached_to: { entity: 'privacy_request', entity_id: r.id }, retention_until: new Date(now.getTime() + PRIVACY_DUE_DAYS * DAY).toISOString(), deleted_at: null,
     });
-    await storage.put(key, bytes);
     await tx.repo(C.privacyRequests).update(r.id, { export_file_id: fileId });
     await notifier.notify(tx, { user_id: r.user_id, category: 'account', kind: 'privacy.export_ready', level: 'success', title: 'Your data copy is ready', body: `${r.ref}: download it from the app within ${PRIVACY_DUE_DAYS} days.`, deep_link: `milagros://privacy/${r.id}`, data: { privacy_request_id: r.id, file_id: fileId }, dedupe_key: `privacy:${r.id}:export` });
+    return true;
   });
+  if (!recorded) await discardUnrecorded(deps, key);
 }
 
 // ---------------------------------------------------------------- erasure (delete), retention-aware

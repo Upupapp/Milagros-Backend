@@ -56,30 +56,52 @@ export async function storeUpload(deps: Deps, who: Uploader, purpose: FilePurpos
   const id = deps.ids.uuid();
   const now = deps.clock.now();
   const key = `${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, '0')}/${id}.${EXT[mime]}`;
-  return deps.store.run(async (tx) => {
-    const row = await tx.repo(C.files).insert({
-      id,
-      owner_user_id: who.user.id,
-      subject_user_id: who.user.kind === 'citizen' ? who.user.id : null,
-      barangay: who.account?.barangay ?? null,
-      barangay_id: who.account?.barangay_id ?? null,
-      purpose,
-      key,
-      mime,
-      size: data.length,
-      sha256: createHash('sha256').update(data).digest('hex'),
-      width,
-      height,
-      original_name: originalName ? originalName.slice(0, 200) : null,
-      scan_status: 'skipped',
-      attached_to: null,
-      retention_until: null,
-      deleted_at: null,
-    });
-    // Written inside the unit of work: if the row insert fails the object is never written; if this write fails the row rolls back.
-    await deps.storage.put(key, data);
-    return row;
-  });
+  return storeThenRecord(deps, key, data, (tx) => tx.repo(C.files).insert({
+    id,
+    owner_user_id: who.user.id,
+    subject_user_id: who.user.kind === 'citizen' ? who.user.id : null,
+    barangay: who.account?.barangay ?? null,
+    barangay_id: who.account?.barangay_id ?? null,
+    purpose,
+    key,
+    mime,
+    size: data.length,
+    sha256: createHash('sha256').update(data).digest('hex'),
+    width,
+    height,
+    original_name: originalName ? originalName.slice(0, 200) : null,
+    scan_status: 'skipped',
+    attached_to: null,
+    retention_until: null,
+    deleted_at: null,
+  }));
+}
+
+/**
+ * Stores an object, then records it: `record` is the unit of work that writes the row pointing at `key`. The object is
+ * written first, outside any unit of work, so a slow or unreachable bucket never holds the Postgres write lock (other
+ * writers would wait for it); a storage failure is a 503 STORAGE_UNAVAILABLE and nothing is recorded. If the unit of
+ * work fails, the object is removed again (best effort). An object that stays behind without a row (that removal also
+ * failed, or the process stopped in between) is removed by the orphan sweep, which leaves objects younger than an hour
+ * alone, so it never races the few seconds between the two steps.
+ */
+export async function storeThenRecord<R>(deps: Pick<Deps, 'store' | 'storage'>, key: string, data: Buffer, record: (tx: RepositoryFactory) => Promise<R>): Promise<R> {
+  await deps.storage.put(key, data);
+  try {
+    return await deps.store.run(record);
+  } catch (err) {
+    await discardUnrecorded(deps, key);
+    throw err;
+  }
+}
+
+/** Removes an object no row points to (best effort: with storage down, the orphan sweep removes it later). */
+export async function discardUnrecorded(deps: Pick<Deps, 'storage'>, key: string): Promise<void> {
+  try {
+    await deps.storage.delete(key);
+  } catch (err) {
+    if (!(err instanceof StorageUnavailableError)) throw err;
+  }
 }
 
 /** v1.1.1 fix: an oversize file is 413 (it was 422; a wrong type stays 422 FILE_TYPE_NOT_ALLOWED). */

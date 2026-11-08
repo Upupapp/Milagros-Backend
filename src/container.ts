@@ -6,6 +6,7 @@ import { withVulnerabilityInvalidation } from './wiring/vulnerability-store.ts';
 import { createDataStore } from './adapters/data/index.ts';
 import { createStorage } from './adapters/storage/index.ts';
 import { localSecret } from './lib/local-secret.ts';
+import { withUnitObjects } from './lib/unit-objects.ts';
 import type { StorageProvider } from './ports/storage.ts';
 import type { Config } from './config/env.ts';
 import { ReferenceSequences } from './modules/reference/sequences.ts';
@@ -90,9 +91,13 @@ export function createDeps(config: Config, overrides: DepOverrides = {}, hooks: 
   const rawStore = overrides.store ?? createDataStore(config, clock, ids);
   if (config.FIREBASE_CITIZEN_ONBOARDING && (config.AUTH_PROVIDER !== 'firebase' || config.NODE_ENV === 'production' || !(rawStore instanceof MemoryEngine))) throw new Error('Onboarding requires isolated Firebase staging store');
   const onboarding = config.FIREBASE_CITIZEN_ONBOARDING ? new CitizenOnboarding(rawStore as MemoryEngine, config.FIREBASE_PROJECT_ID!, config.FIREBASE_USER_MAPPING_COLLECTION, new Set(config.FIREBASE_ONBOARDING_EMAIL_ALLOWLIST.split(',').map(v => v.trim().toLowerCase()).filter(Boolean))) : undefined;
-  const store = withVulnerabilityInvalidation(rawStore);
+  // Object storage never runs inside a unit of work (it would hold the Postgres write lock for as long as the bucket
+  // takes): units read objects before they run again, and a direct call inside one fails the tests (src/lib/unit-objects.ts).
+  const { store, storage } = withUnitObjects(withVulnerabilityInvalidation(rawStore), overrides.storage ?? createStorage(config, () => clock.now()), (operation) => {
+    if (config.NODE_ENV === 'test') throw new Error(`object storage ${operation} inside a unit of work: store the object before the unit, or read it with readObject/objectIntact`);
+    hooks.log?.error({ operation }, 'object storage called inside a unit of work; it holds the write lock while it waits');
+  });
   const auth = overrides.auth ?? createAuthProvider(config, store, clock, ids, hooks.onOtp, onboarding ? uid => onboarding.refresh(uid) : undefined);
-  const storage = overrides.storage ?? createStorage(config, () => clock.now());
   const secrets = { filesUrl: localSecret(config, config.FILES_URL_SECRET, '.files-secret') };
   const jobs = new InProcessJobQueue(store, clock, hooks.log);
   const events = new EventBus(store, jobs);

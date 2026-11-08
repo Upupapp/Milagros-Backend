@@ -8,6 +8,7 @@ import { can, canOpenSub, canOpenTab, inScope, tabByKey, visibleBarangays, visib
 import { subSlug, TABS } from '../access/portal/nav.ts';
 import { assertCan, assertSub, requireStaff, scopeIn } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
+import { storeThenRecord } from '../files/service.ts';
 import { commandCounts, commandWorkItems } from '../command/work.ts';
 import { DAY_MS, manilaDate, manilaDays, manilaMonth } from '../../lib/time.ts';
 import { fullName } from '../identity/service.ts';
@@ -308,7 +309,7 @@ async function datasetRows(deps: Deps, e: StaffExportRow): Promise<{ head: strin
 }
 /** Job: writes the CSV with the scope frozen at request time and links it to the export. */
 export async function runExport(deps: Deps, id: string) {
-  const { store, clock, storage, ids } = deps;
+  const { store, clock, ids } = deps;
   const e = await store.repo(C.staffExports).get(id);
   if (!e || e.status !== 'Queued') return;
   try {
@@ -317,13 +318,13 @@ export async function runExport(deps: Deps, id: string) {
     const now = clock.now();
     const fileId = ids.uuid();
     const key = `${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, '0')}/${fileId}.csv`;
-    await store.run(async (tx) => {
+    // The CSV is stored before the unit of work that records it (never storage I/O inside one).
+    await storeThenRecord(deps, key, bytes, async (tx) => {
       await tx.repo(C.files).insert({
         id: fileId, owner_user_id: e.requested_by_user_id, subject_user_id: null, barangay: null, barangay_id: null, purpose: 'staff_export', key, mime: 'text/csv', size: bytes.length,
         sha256: createHash('sha256').update(bytes).digest('hex'), width: null, height: null, original_name: `milagros-${e.dataset}-${manilaDate(now)}.csv`, scan_status: 'skipped',
         attached_to: { entity: 'staff_export', entity_id: e.id }, retention_until: new Date(now.getTime() + 7 * DAY_MS).toISOString(), deleted_at: null,
       });
-      await storage.put(key, bytes);
       await tx.repo(C.staffExports).update(e.id, { status: 'Ready', rows: rows.length, file_id: fileId });
     });
   } catch (err) {

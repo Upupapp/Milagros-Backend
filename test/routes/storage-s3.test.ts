@@ -83,7 +83,7 @@ describe('object storage outages', () => {
       const failed = await app.inject({ method: 'POST', url: '/api/v1/files', headers: { ...h, 'content-type': 'multipart/form-data; boundary=b' }, payload: mp });
       assert.equal(failed.statusCode, 503, failed.body);
       assert.deepEqual(failed.json(), { error: { code: 'STORAGE_UNAVAILABLE', message: 'File storage is unavailable; try again shortly' } });
-      assert.equal(await files(), before, 'the file row rolled back with the failed write');
+      assert.equal(await files(), before, 'no file row: the object is stored before the row, and that failed');
 
       storage.down = false;
       const id = await uploadAs(app, h, 'requirement');

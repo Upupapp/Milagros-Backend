@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
 import { C, type DamageRow, type FileRow } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
+import { objectIntact, readObject } from '../../lib/unit-objects.ts';
 import { manilaDate } from '../../lib/time.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { attachFile } from '../files/service.ts';
@@ -55,14 +56,18 @@ export async function validateContent(req: FastifyRequest,tx:RepositoryFactory,r
 }
 export async function fileBytes(req:FastifyRequest,file:FileRow|null) {
   if(!file || file.deleted_at || file.purpose!=='damage_evidence') return null;
-  const bytes=await req.server.deps.storage.get(file.key);
+  const bytes=await readObject(req.server.deps.storage,file.key);
   return bytes && bytes.length===file.size && createHash('sha256').update(bytes).digest('hex')===file.sha256 ? bytes : null;
+}
+/** Availability only (inside a unit of work no bytes are kept, see lib/unit-objects.ts). */
+async function intact(req:FastifyRequest,file:FileRow|null) {
+  return !!file && !file.deleted_at && file.purpose==='damage_evidence' && await objectIntact(req.server.deps.storage,file);
 }
 export async function evidenceBundle(req:FastifyRequest,tx:RepositoryFactory,row:DamageRow) {
   const evidence=[];
   for(const id of row.data.evidence_ids) {
     const file=await tx.repo(C.files).get(id);
-    const available=!!(file?.attached_to?.entity==='damage_assessment' && file.attached_to.entity_id===row.id && await fileBytes(req,file));
+    const available=!!(file?.attached_to?.entity==='damage_assessment' && file.attached_to.entity_id===row.id && await intact(req,file));
     evidence.push({id,mime:file?.mime??'',size:file?.size??0,sha256:file?.sha256??'',original_name:file?.original_name??null,available});
   }
   return {evidence,evidence_digest:hash(evidence)};
