@@ -8,7 +8,7 @@ import { describe, it } from 'node:test';
 import { MemoryEngine } from '../../src/adapters/data/memory/engine.ts';
 import { MemoryStorage } from '../../src/adapters/storage/memory.ts';
 import { C } from '../../src/data/collections.ts';
-import { objectIntact, readObject, undoOnRerun, withUnitObjects } from '../../src/lib/unit-objects.ts';
+import { answersPending, objectIntact, readObject, undoOnRerun, withUnitObjects } from '../../src/lib/unit-objects.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
 import { SequentialIdGen } from '../../src/ports/idgen.ts';
 import { StorageUnavailableError, type StorageProvider } from '../../src/ports/storage.ts';
@@ -108,5 +108,82 @@ describe('object storage and units of work', () => {
     });
     assert.equal(ok, true);
     assert.equal(outer, 2);
+  });
+
+  it('a storage outage fails a 5-object unit after about one timeout, not one per object (QA3 S1)', async () => {
+    const DELAY = 300;
+    let gets = 0;
+    const { store, storage } = setup({
+      kind: 'memory',
+      put: async () => undefined,
+      get: async () => {
+        gets++;
+        await new Promise((resolve) => setTimeout(resolve, DELAY));
+        throw new StorageUnavailableError('get');
+      },
+      delete: async () => undefined,
+      list: async () => [],
+    });
+    const files = Array.from({ length: 5 }, (_, i) => ({ ...FILE, key: KEY.replace('abc', `ab${i}`) }));
+    const started = Date.now();
+    await assert.rejects(
+      store.run(async () => {
+        for (const file of files) if (!(await objectIntact(storage, file)) && !answersPending()) throw new Error('unavailable');
+      }),
+      StorageUnavailableError,
+    );
+    const elapsed = Date.now() - started;
+    assert.ok(elapsed < 2 * DELAY, `failed after ${elapsed} ms; one timeout is ${DELAY} ms`);
+    assert.ok(gets <= 4, `${gets} reads were started; reading stops at the first outage`);
+  });
+
+  it('a unit that checks 50 objects asks for all of them in one run, so it runs twice (QA3 M1)', async () => {
+    const { store, storage } = setup();
+    const files = Array.from({ length: 50 }, (_, i) => ({ ...FILE, key: KEY.replace('abc', String(100 + i)) }));
+    for (const file of files) await storage.put(file.key, BYTES);
+    let runs = 0;
+    const out = await store.run(async () => {
+      runs++;
+      let intact = 0;
+      for (const file of files) {
+        if (!(await objectIntact(storage, file)) && !answersPending()) throw new Error(`unavailable: ${file.key}`);
+        intact++;
+      }
+      return intact;
+    });
+    assert.equal(out, 50);
+    assert.equal(runs, 2);
+    assert.equal(answersPending(), false, 'always false outside a unit of work');
+    // A really missing object still fails the unit, on its second run.
+    await storage.delete(files[37]!.key);
+    await assert.rejects(
+      store.run(async () => {
+        for (const file of files) if (!(await objectIntact(storage, file)) && !answersPending()) throw new Error(`unavailable: ${file.key}`);
+      }),
+      new RegExp(`unavailable: ${files[37]!.key}`),
+    );
+  });
+
+  it('an object checked and read in the same unit is read once (QA3 M6)', async () => {
+    const inner = new MemoryStorage();
+    let gets = 0;
+    const counting: StorageProvider = { kind: 'memory', put: (k, d) => inner.put(k, d), delete: (k) => inner.delete(k), list: () => inner.list(), get: (k) => (gets++, inner.get(k)) };
+    const { store, storage } = setup(counting);
+    await storage.put(KEY, BYTES);
+    // Checked, then read: one rerun reads the key once for both.
+    const first = await store.run(async () => ({ ok: await objectIntact(storage, FILE), bytes: await readObject(storage, KEY) }));
+    assert.deepEqual(first, { ok: true, bytes: BYTES });
+    assert.equal(gets, 1);
+    // Read, then checked: the check is answered from the bytes already read.
+    gets = 0;
+    let runs = 0;
+    const second = await store.run(async () => {
+      runs++;
+      const bytes = await readObject(storage, KEY);
+      return { ok: await objectIntact(storage, FILE), bytes };
+    });
+    assert.deepEqual(second, { ok: true, bytes: BYTES });
+    assert.equal(gets, 1);
+    assert.equal(runs, 2);
   });
 });

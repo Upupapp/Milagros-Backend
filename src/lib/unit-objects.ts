@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
 import type { CollectionSpec, DataStore, Repository, RepositoryFactory, Row } from '../ports/repository.ts';
-import type { StorageProvider } from '../ports/storage.ts';
+import { StorageUnavailableError, type StorageProvider } from '../ports/storage.ts';
 
 /**
  * Object storage is never called inside a unit of work.
@@ -18,6 +18,12 @@ import type { StorageProvider } from '../ports/storage.ts';
  *   (`withUnitObjects`). A unit that reads no object runs once, exactly as before. A unit that reads some runs at
  *   least twice, so it must not have effects outside the data store (units already must not: a rolled-back unit
  *   would leave them behind too); request state it counts (the audit invariant's rows) registers an `undoOnRerun`.
+ * - A unit asks for every object it needs in one run where it can: code that fails on an unavailable object checks
+ *   `answersPending()` first and carries on while an answer is still provisional, so a unit over 50 originals runs
+ *   twice, not 51 times (QA3 M1). `MAX_ROUNDS` stays as a safety cap.
+ * - Between runs the objects are read a few at a time (`READ_CONCURRENCY`), each key once even when the unit asked
+ *   for both its bytes and an integrity check (QA3 M6). The first `StorageUnavailableError` stops the reading and
+ *   fails the unit with it, so a storage outage costs about one S3 timeout, not one per object (QA3 S1).
  * - Every other storage call made inside a unit of work is a programming error (`onMisuse`): the tests fail on it;
  *   elsewhere it is logged and still runs.
  */
@@ -47,8 +53,14 @@ interface UnitObjects {
 
 const unit = new AsyncLocalStorage<UnitObjects>();
 
-/** How often one unit of work may be run again for objects it had not asked for before. */
+/** How often one unit of work may be run again for objects it had not asked for before (a safety cap; see above). */
 const MAX_ROUNDS = 10;
+
+/**
+ * How many objects are read at once between runs. Memory stays bounded: an integrity check holds at most this many
+ * objects while it hashes them and keeps only a boolean; requested bytes are kept until the unit ends, as before.
+ */
+const READ_CONCURRENCY = 4;
 
 const intactId = (f: StoredFile) => `${f.key}\n${f.size}\n${f.sha256}`;
 
@@ -89,8 +101,24 @@ export async function objectIntact(storage: StorageProvider, file: StoredFile): 
     if (known instanceof Error) throw known;
     return known;
   }
+  if (objects.bytes.has(file.key)) {
+    // The unit already read these bytes: answer from them rather than reading the object again.
+    const known = objects.bytes.get(file.key)!;
+    if (known instanceof Error) throw known;
+    return digestMatches(known, file);
+  }
   objects.missing.set(`intact\n${id}`, { kind: 'intact', key: file.key, size: file.size, sha256: file.sha256 });
   return false;
+}
+
+/**
+ * Whether this unit of work is still waiting for stored objects, so an `objectIntact` false may only be provisional.
+ * Code that fails on an unavailable object checks this first and carries on instead: the unit asks for every object
+ * in one run, then runs again with the real answers and fails then if one is really unavailable. Always false outside
+ * a unit of work.
+ */
+export function answersPending(): boolean {
+  return (unit.getStore()?.missing.size ?? 0) > 0;
 }
 
 /** Inside a unit of work: `undo` reverts a change to request state if the unit is rolled back to run again. */
@@ -115,19 +143,39 @@ export function withUnitObjects(store: DataStore, storage: StorageProvider, onMi
     ...(storage.close ? { close: () => storage.close!() } : {}),
   };
 
-  /** Reads what the rolled-back run asked for, with no unit of work open (through `guarded`, so tests can wrap it). */
+  /**
+   * Reads what the rolled-back run asked for, with no unit of work open (through `guarded`, so tests can wrap it): each
+   * key once, `READ_CONCURRENCY` at a time. The first `StorageUnavailableError` stops it: no further object is read,
+   * the reads already under way finish, and the error fails the unit.
+   */
   async function fetch(objects: UnitObjects): Promise<void> {
-    for (const need of objects.missing.values()) {
-      let bytes: Buffer | null | Error;
-      try {
-        bytes = await guarded.get(need.key);
-      } catch (err) {
-        bytes = err instanceof Error ? err : new Error(String(err));
-      }
-      if (need.kind === 'bytes') objects.bytes.set(need.key, bytes);
-      else objects.intact.set(intactId(need), bytes instanceof Error ? bytes : digestMatches(bytes, need));
-    }
+    const byKey = new Map<string, Need[]>();
+    for (const need of objects.missing.values()) byKey.set(need.key, [...(byKey.get(need.key) ?? []), need]);
     objects.missing.clear();
+    const keys = [...byKey.keys()];
+    let next = 0;
+    let outage: StorageUnavailableError | undefined;
+    const worker = async () => {
+      while (!outage && next < keys.length) {
+        const key = keys[next++]!;
+        let bytes: Buffer | null | Error;
+        try {
+          bytes = await guarded.get(key);
+        } catch (err) {
+          if (err instanceof StorageUnavailableError) {
+            outage ??= err;
+            return;
+          }
+          bytes = err instanceof Error ? err : new Error(String(err));
+        }
+        for (const need of byKey.get(key)!) {
+          if (need.kind === 'bytes') objects.bytes.set(key, bytes);
+          else objects.intact.set(intactId(need), bytes instanceof Error ? bytes : digestMatches(bytes, need));
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(READ_CONCURRENCY, keys.length) }, worker));
+    if (outage) throw outage;
   }
 
   async function run<R>(fn: (tx: RepositoryFactory) => Promise<R>): Promise<R> {
