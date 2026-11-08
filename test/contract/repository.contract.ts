@@ -115,6 +115,20 @@ export function repositoryContract(adapter: string, open: OpenStore) {
       assert.equal(await store.repo(Widgets).get(a.id), null);
     });
 
+    it('IN with undefined matches rows without the field, never an explicit null (with and without an index)', async () => {
+      for (const spec of [Widgets, IndexedWidgets]) {
+        const a = await store.repo(spec).insert(w('A', { owner: 'ana' }));
+        await store.repo(spec).insert(w('B', { owner: null }));
+        const c = await store.repo(spec).insert(w('C', { owner: undefined as unknown as null }));
+        const skus = async (owners: ReadonlyArray<string | null | undefined>) => (await store.repo(spec).find({ in: { owner: owners as Array<string | null> } })).map((r) => r.sku).sort();
+        assert.deepEqual(await skus(['ana', undefined]), ['A', 'C'], spec.name);
+        assert.deepEqual(await skus([undefined]), ['C'], spec.name);
+        assert.deepEqual(await skus([null]), ['B'], spec.name);
+        assert.deepEqual(await store.repo(spec).countBy('sku', { in: { owner: [false as unknown as string, undefined as unknown as string] } }), { C: 1 }, spec.name);
+        assert.ok(a.id && c.id);
+      }
+    });
+
     it('findOne / all / count filter by equality, including arrays', async () => {
       const repo = store.repo(Widgets);
       await repo.insert(w('A', { owner: 'u1', tags: ['x'] }));

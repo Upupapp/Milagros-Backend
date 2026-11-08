@@ -28,7 +28,10 @@ async function withClient<R>(fn: (c: pg.Client) => Promise<R>): Promise<R> {
 export async function dropSchemas(...schemas: string[]): Promise<void> {
   if (!PG_URL || !schemas.length) return;
   for (const s of schemas) if (!/^[a-z_][a-z0-9_]*$/.test(s) || s === 'demo' || s === 'public') throw new Error(`refusing to drop schema ${s}`);
-  await withClient((c) => c.query(schemas.map((s) => `DROP SCHEMA IF EXISTS "${s}" CASCADE;`).join('\n')));
+  // One statement (one transaction) per schema: a migrated schema has ~1,000 objects to lock.
+  await withClient(async (c) => {
+    for (const s of schemas) await c.query(`DROP SCHEMA IF EXISTS "${s}" CASCADE`);
+  });
 }
 
 export async function sql<T extends pg.QueryResultRow = Record<string, unknown>>(text: string, params: unknown[] = []): Promise<T[]> {

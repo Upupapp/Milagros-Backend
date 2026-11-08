@@ -538,8 +538,16 @@ function buildWhere<T extends Row>(q: Pick<FindQuery<T>, 'where' | 'in' | 'range
       parts.push('FALSE');
       continue;
     }
-    if (SYSTEM.has(k)) parts.push(`${k} = ANY(${p(vs)})`);
-    else parts.push(`data->${lit(k)} = ANY(${p(vs.map((v) => JSON.stringify(v ?? null)))}::jsonb[])`);
+    if (SYSTEM.has(k)) {
+      parts.push(`${k} = ANY(${p(vs.filter((v) => v !== undefined))})`);
+      continue;
+    }
+    // As in the other adapters, `undefined` in the list matches a row without the field (not an explicit null),
+    // e.g. `{command_managed: [false, undefined]}` for rows written before the field existed.
+    const values = vs.filter((v) => v !== undefined);
+    const terms = values.length ? [`data->${lit(k)} = ANY(${p(values.map((v) => JSON.stringify(v)))}::jsonb[])`] : [];
+    if (values.length < vs.length) terms.push(`NOT (data ? ${lit(k)})`);
+    parts.push(terms.length === 1 ? terms[0]! : `(${terms.join(' OR ')})`);
   }
   if (q.range) {
     const f = q.range.field;

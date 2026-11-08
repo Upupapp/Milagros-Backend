@@ -118,6 +118,8 @@ export async function migrate(pool: pg.Pool, schema: string, migrations = loadMi
   const client = await pool.connect();
   let broken: Error | undefined;
   try {
+    // Wait as long as another migrator needs (the API pool sets lock_timeout for request traffic); reset below.
+    await client.query('SET lock_timeout = 0');
     await client.query('SELECT pg_advisory_lock($1, $2)', [MIGRATE_LOCK, schemaLockKey(schema)]);
     try {
       await client.query(`CREATE SCHEMA IF NOT EXISTS ${s}`);
@@ -148,7 +150,10 @@ export async function migrate(pool: pg.Pool, schema: string, migrations = loadMi
       }
       return { schema, applied, alreadyApplied: status.applied.length };
     } finally {
-      if (!broken) await client.query('SELECT pg_advisory_unlock($1, $2)', [MIGRATE_LOCK, schemaLockKey(schema)]);
+      if (!broken) {
+        await client.query('SELECT pg_advisory_unlock($1, $2)', [MIGRATE_LOCK, schemaLockKey(schema)]);
+        await client.query('RESET lock_timeout');
+      }
     }
   } finally {
     client.release(broken);
