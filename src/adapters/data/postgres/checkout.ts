@@ -1,7 +1,7 @@
 import type pg from 'pg';
 
 /** A pooled client checked out for a transaction, with a connection-error listener for as long as it is out. */
-export interface CheckedOut {
+interface CheckedOut {
   client: pg.PoolClient;
   /** Returns the client to the pool, or destroys it when `err` is given or the connection failed while it was out. */
   release(err?: Error): void;
