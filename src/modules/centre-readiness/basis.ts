@@ -22,12 +22,47 @@ export async function centreScope(tx:RepositoryFactory,ctx:Context,id:string){
   const row=await tx.repo(C.evacuationCentres).require(id);assertInScope(ctx.person,'sakuna',row.barangay);
   const history=await tx.repo(C.centreHistory).find({where:{centre_id:id},limit:501});bounded(history.length);for(const h of history)assertInScope(ctx.person,'sakuna',h.snapshot.barangay);return row;
 }
-export async function savedScope(tx:RepositoryFactory,ctx:Context,b:BasisType){
+/**
+ * Scope over a saved basis. `full` (the default) is for callers that may expose the saved people: every saved centre,
+ * barangay and family must be in the actor's scope. `counts` is for callers that only bind to the saved source and
+ * never return its people (arrival, transfer and checkout authority): the saved centre stays scope-checked and every
+ * other saved reference must still resolve, but other families' barangays and stay histories are not the actor's scope.
+ */
+export async function savedScope(tx:RepositoryFactory,ctx:Context,b:BasisType,view:'full'|'counts'='full'){
+  if(view==='counts'){
+    await centreScope(tx,ctx,b.centre_id);for(const id of b.scope_centre_ids)await tx.repo(C.evacuationCentres).require(id);for(const id of b.scope_barangay_ids)await tx.repo(C.barangays).require(id);
+    for(const family_id of new Set([...b.present,...b.reservations].map(p=>p.family_id)))await tx.repo(C.families).require(family_id);return;
+  }
   for(const id of b.scope_centre_ids)await centreScope(tx,ctx,id);
   for(const id of b.scope_barangay_ids)assertInScope(ctx.person,'sakuna',(await tx.repo(C.barangays).require(id)).name);
   for(const family_id of new Set([...b.present,...b.reservations].map(p=>p.family_id))){const family=await tx.repo(C.families).require(family_id);assertInScope(ctx.person,'sakuna',(await tx.repo(C.barangays).require(family.barangay_id)).name);}
 }
+/** One room's distinct support-need combinations among present and reserved people: no member, family or label. */
+export type RoomSupport={room_id:string;mobility:BasisType['present'][number]['mobility'];medical:BasisType['present'][number]['medical'];assisted:BasisType['present'][number]['assisted']};
+/**
+ * Count-only opening: the same source binding, hashes and room/centre counts as `openingBasis`, built from the whole
+ * canonical population with every integrity check (index hash, projections, identity, overlap, bounds), but with no
+ * person rows and no scope over other families. `support` keeps only what `blockers` needs.
+ */
+export type CountBasis=Omit<BasisType,'present'|'reservations'|'scope_centre_ids'|'scope_barangay_ids'>&{view:'counts';support:RoomSupport[]};
+/**
+ * Full private opening, including each present and reserved person's label and support needs. Requires scope over every
+ * family in it (office and barangay) and every centre in their histories; a missing scope is a 403, never an omission.
+ * Use it only where people are shown or a readiness decision is bound (S05).
+ */
 export async function openingBasis(req:FastifyRequest,tx:RepositoryFactory,ctx:Context,centreId:string,exit=false):Promise<BasisType>{
+  return await build(req,tx,ctx,centreId,exit,'full') as BasisType;
+}
+/**
+ * Count-only opening for placement steps (arrival options and commands, transfer, checkout) that need capacity and
+ * occupancy, not identities. Another office's or barangay's family is counted and integrity-checked but neither
+ * returned nor scope-checked, so it cannot block an actor who is authorised for their own family. The centre itself is
+ * still scope-checked, and anything inconsistent still refuses: no assumed zero, no silent truncation.
+ */
+export async function openingCounts(req:FastifyRequest,tx:RepositoryFactory,ctx:Context,centreId:string,exit=false):Promise<CountBasis>{
+  return await build(req,tx,ctx,centreId,exit,'counts') as CountBasis;
+}
+async function build(req:FastifyRequest,tx:RepositoryFactory,ctx:Context,centreId:string,exit:boolean,view:'full'|'counts'):Promise<BasisType|CountBasis>{
   const centre=await centreScope(tx,ctx,centreId);if(!centre.managed_profile||!centre.profile_state)throw new AppError(404,'READINESS_MANAGED_REQUIRED','Managed canonical centre required');
   const cfg=await tx.repo(C.centreConfigurations).findOne({centre_id:centreId});if(!cfg)throw new AppError(409,'READINESS_CONFIGURATION_REQUIRED','Current centre configuration required');
   if(!exit&&cfg.profile_revision!==centre.profile_state.content_revision)throw new AppError(409,'READINESS_SOURCE_CHANGED','Rebind the configuration to its current profile');
@@ -42,7 +77,7 @@ export async function openingBasis(req:FastifyRequest,tx:RepositoryFactory,ctx:C
     assertSub(ctx.person,'sakuna','Evacuee monitoring');assertCan(ctx.person,'sakuna','Evacuee monitoring','View');assertCan(ctx.person,'sakuna','Evacuee monitoring','View evacuee needs');
     const agg=await tx.repo(C.evacuationFamilies).require(ref.aggregate_id),index=await tx.repo(C.evacuationStateIndex).findOne({aggregate_id:agg.id});
     if(!index||index.state_hash!==hash(agg.state))throw new AppError(409,'READINESS_INDEX_INCONSISTENT','Canonical placement index requires reconciliation');validateState(agg.state);if(agg.state.stays.some(s=>s.family_id!==agg.family_id)||agg.state.transfers.some(t=>t.family_id!==agg.family_id))throw new AppError(409,'READINESS_IDENTITY_CHANGED','Aggregate family ownership mismatch');
-    const acl=await tx.repo(C.evacuationAccess).findOne({person_id:ctx.person.id});if(!ctx.person.superAdmin&&!acl?.office_ids.includes(agg.office_id))throw new AppError(403,'READINESS_MEMBER_SCOPE','Current family office scope required');
+    if(view==='full'){const acl=await tx.repo(C.evacuationAccess).findOne({person_id:ctx.person.id});if(!ctx.person.superAdmin&&!acl?.office_ids.includes(agg.office_id))throw new AppError(403,'READINESS_MEMBER_SCOPE','Current family office scope required');}
     const identity=await canonicalFamily(tx,agg.family_id);if(identity.owner_user_id!==agg.owner_user_id||identity.owner_account_id!==agg.owner_account_id||identity.household_id!==agg.household_id)throw new AppError(409,'READINESS_IDENTITY_CHANGED','Canonical owner/household changed');
     bars.add(agg.barangay_id);bars.add(identity.barangay_id);
     const histories=await tx.repo(C.evacuationHistory).find({where:{aggregate_id:agg.id},limit:1001});bounded(histories.length,1000);
@@ -58,7 +93,8 @@ export async function openingBasis(req:FastifyRequest,tx:RepositoryFactory,ctx:C
     for(const s of agg.state.stays){if(s.state==='departed')continue;const projection=await tx.repo(C.evacuationMembers).findOne({member_id:s.member_id});if(!projection||projection.aggregate_id!==agg.id||projection.family_id!==agg.family_id||projection.state!==s.state||projection.identity_key!==identity.member_keys[s.member_id]||projection.centre_id!==(s.placement?.centre_id??null)||projection.room_id!==(s.placement?.room_id??null))throw new AppError(409,'READINESS_PROJECTION_MISMATCH','Canonical member projection requires reconciliation');if(s.state==='present'&&s.placement?.centre_id===centreId)present.push(await person(s.member_id,s.placement.room_id));}
     for(const t of agg.state.transfers)if(['reserved','in_transit'].includes(t.state)&&t.destination.centre_id===centreId)for(const id of t.member_ids)reservations.push({...await person(id,t.destination.room_id),transfer_id:t.id});
   }
-  for(const id of centres)await centreScope(tx,ctx,id);for(const id of bars)assertInScope(ctx.person,'sakuna',(await tx.repo(C.barangays).require(id)).name);
+  if(view==='full'){for(const id of centres)await centreScope(tx,ctx,id);for(const id of bars)assertInScope(ctx.person,'sakuna',(await tx.repo(C.barangays).require(id)).name);}
+  else{for(const id of centres)await tx.repo(C.evacuationCentres).require(id);for(const id of bars)await tx.repo(C.barangays).require(id);}
   const all=[...present,...reservations];if(new Set(all.map(p=>p.member_id)).size!==all.length||new Set(all.map(p=>p.identity_key)).size!==all.length)throw new AppError(409,'READINESS_OVERLAP','Canonical presence/reservations overlap; no opening can be inferred');
   present.sort((a,b)=>a.member_id.localeCompare(b.member_id));reservations.sort((a,b)=>a.member_id.localeCompare(b.member_id));
   const totals=(room?:string)=>{const p=present.filter(m=>!room||m.room_id===room),r=reservations.filter(m=>!room||m.room_id===room);return{present:p.length,present_families:new Set(p.map(m=>m.family_id)).size,reserved:r.length,reserved_families:new Set(r.map(m=>m.family_id)).size};};
@@ -68,9 +104,13 @@ export async function openingBasis(req:FastifyRequest,tx:RepositoryFactory,ctx:C
     const reasons:string[]=[];if(e.withdrawn)reasons.push('EVIDENCE_WITHDRAWN');if(e.bindings.profile_revision!==centre.profile_state!.content_revision||e.bindings.inventory_revision!==cfg.inventory_revision||e.bindings.policy_revision!==cfg.policy_revision)reasons.push('EVIDENCE_BINDING_CHANGED');if(e.effective&&Date.parse(e.effective)>now)reasons.push('EVIDENCE_NOT_EFFECTIVE');if(e.expires&&Date.parse(e.expires)<=now)reasons.push('EVIDENCE_ENDED');
     return{id:e.id,version:e.version,kind:e.kind,room_id:e.room_id,subject:e.subject,status:e.status,source:e.source,source_revision:e.source_revision,effective:e.effective,expires:e.expires,withdrawn:e.withdrawn,bindings:e.bindings,authorization:'unverified' as const,current:reasons.length===0,reasons};
   });
-  return {centre_id:centreId,configuration_id:cfg.id,profile_revision:centre.profile_state.content_revision,configuration_version:cfg.version,inventory_revision:cfg.inventory_revision,dependency_revision:cfg.dependency_revision,policy_revision:cfg.policy_revision,source_hash,membership_hash,needs_hash,population_hash,basis_hash:hash({source_hash,population_hash,counter_version:counter?.version??0,opening_generation:counter?.generation??0}),counter_version:counter?.version??0,opening_generation:counter?.generation??0,rooms,evidence,present,reservations,scope_centre_ids:[...centres].sort(),scope_barangay_ids:[...bars].sort(),counts,checked_at:req.server.deps.clock.now().toISOString()};
+  const common={centre_id:centreId,configuration_id:cfg.id,profile_revision:centre.profile_state.content_revision,configuration_version:cfg.version,inventory_revision:cfg.inventory_revision,dependency_revision:cfg.dependency_revision,policy_revision:cfg.policy_revision,source_hash,membership_hash,needs_hash,population_hash,basis_hash:hash({source_hash,population_hash,counter_version:counter?.version??0,opening_generation:counter?.generation??0}),counter_version:counter?.version??0,opening_generation:counter?.generation??0,rooms,evidence,counts,checked_at:req.server.deps.clock.now().toISOString()};
+  if(view==='full')return{...common,present,reservations,scope_centre_ids:[...centres].sort(),scope_barangay_ids:[...bars].sort()};
+  const support=new Map<string,RoomSupport>();for(const p of [...present,...reservations])support.set(JSON.stringify([p.room_id,p.mobility,p.medical,p.assisted]),{room_id:p.room_id,mobility:p.mobility,medical:p.medical,assisted:p.assisted});
+  return{...common,view:'counts',support:[...support.values()]};
 }
-export async function blockers(req:FastifyRequest,tx:RepositoryFactory,b:BasisType,m:MaterialType){
+export async function blockers(req:FastifyRequest,tx:RepositoryFactory,b:BasisType|CountBasis,m:MaterialType){
+  const people:RoomSupport[]='support' in b?b.support:[...b.present,...b.reservations];
   const reasons:string[]=[],cfg=await tx.repo(C.centreConfigurations).require(b.configuration_id),now=req.server.deps.clock.now().getTime();
   if(Date.parse(m.effective)>now)reasons.push('SOURCE_NOT_EFFECTIVE');if(m.expires&&(Date.parse(m.expires)<=now||Date.parse(m.expires)<=Date.parse(m.effective)))reasons.push('SOURCE_ENDED');
   if(new Set(m.evidence.map(e=>e.id)).size!==m.evidence.length)reasons.push('DUPLICATE_EVIDENCE');
@@ -79,6 +119,6 @@ export async function blockers(req:FastifyRequest,tx:RepositoryFactory,b:BasisTy
   if(!m.opening.basis_reviewed||!m.opening.non_overlap||m.opening.remaining_present!==0||m.opening.remaining_reserved!==0)reasons.push('OPENING_NOT_FULLY_RECONCILED');
   if(!b.rooms.length)reasons.push('ACTIVE_ROOM_REQUIRED');if(new Set(m.rooms.map(r=>r.room_id)).size!==m.rooms.length||m.rooms.length!==b.rooms.length||m.rooms.some(r=>!b.rooms.some(v=>v.room_id===r.room_id)))reasons.push('ROOM_SET_CHANGED');
   if(m.centre_limit!==null&&b.counts.present+b.counts.reserved>m.centre_limit)reasons.push('CENTRE_OVER_CAPACITY');
-  for(const room of b.rooms){const facts=m.rooms.find(r=>r.room_id===room.room_id),count=b.counts.rooms.find(r=>r.room_id===room.room_id)!;if(!facts||facts.limit===null||facts.ready!=='yes'||[facts.accessible,facts.medical,facts.assisted].includes('unknown')){reasons.push('ROOM_FACTS_UNKNOWN_OR_NOT_READY');continue;}if(count.present+count.reserved>facts.limit)reasons.push('ROOM_OVER_CAPACITY');for(const p of [...b.present,...b.reservations].filter(p=>p.room_id===room.room_id)){if([p.mobility,p.medical,p.assisted].includes('unknown'))reasons.push('PERSON_NEEDS_UNKNOWN');if(p.mobility==='required'&&facts.accessible!=='yes'||p.medical==='required'&&facts.medical!=='yes'||p.assisted==='required'&&facts.assisted!=='yes')reasons.push('PERSON_SUPPORT_UNAVAILABLE');}}
+  for(const room of b.rooms){const facts=m.rooms.find(r=>r.room_id===room.room_id),count=b.counts.rooms.find(r=>r.room_id===room.room_id)!;if(!facts||facts.limit===null||facts.ready!=='yes'||[facts.accessible,facts.medical,facts.assisted].includes('unknown')){reasons.push('ROOM_FACTS_UNKNOWN_OR_NOT_READY');continue;}if(count.present+count.reserved>facts.limit)reasons.push('ROOM_OVER_CAPACITY');for(const p of people.filter(p=>p.room_id===room.room_id)){if([p.mobility,p.medical,p.assisted].includes('unknown'))reasons.push('PERSON_NEEDS_UNKNOWN');if(p.mobility==='required'&&facts.accessible!=='yes'||p.medical==='required'&&facts.medical!=='yes'||p.assisted==='required'&&facts.assisted!=='yes')reasons.push('PERSON_SUPPORT_UNAVAILABLE');}}
   return [...new Set(reasons)];
 }
