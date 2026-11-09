@@ -5,6 +5,10 @@ API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); 
 
 ## Unreleased: Sakuna v2 (branch `p2/sakuna-v2`)
 
+- Dokyu end-to-end fixes: the claim code is returned only at Mark to Release (E2E2-06); setting a fee emits the
+  `request.fee_assessed` case notice, still off by default (E2E2-07); the dev mock checkout page can be finished in a
+  browser (E2E2-10, server part).
+
 - §2 incident register over both incident stores (`src/modules/sakuna-insights/`), the legacy photo read and the
   policy-gated reporter contact. Two new settings, both off: `INCIDENT_REPORTER_CONTACT`, `SAKUNA_EXPORT_PERSONAL`
   (Q-17). See docs/api-changelog.md.

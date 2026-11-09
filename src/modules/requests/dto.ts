@@ -59,6 +59,11 @@ export function feeView(r: RequestRow) {
   };
 }
 
+/** The claim code while the request waits at Mark to Release (not yet released), else null (E2E2-06). */
+export function liveClaimCode(r: Pick<RequestRow, 'status' | 'release'>): string | null {
+  return r.status === 'Mark to Release' && r.release && !r.release.released_at ? r.release.claim_code ?? null : null;
+}
+
 /** The mobile ServiceRequest JSON (ServiceRequest.fromJson keys), plus server fields (snake_case) the app may ignore. */
 export function toMobileRequest(r: RequestRow) {
   return {
@@ -97,9 +102,11 @@ export function toMobileRequest(r: RequestRow) {
     barangay: r.barangay,
     barangay_id: r.barangay_id,
     source: r.source,
-    claim_code: r.release?.claim_code ?? null,
+    // E2E2-06: the claim code is shown only while the document waits at Mark to Release; once the request is Released
+    // or Rejected it no longer opens anything, so it is not returned.
+    claim_code: liveClaimCode(r),
     pickup: r.release?.pickup ?? null,
-    claim_code_expires_at: r.release && !r.release.released_at ? r.release.expires_at : null,
+    claim_code_expires_at: liveClaimCode(r) ? r.release!.expires_at : null,
     appeal_until: r.status === 'Rejected' && !r.appeal ? appealDeadline(r) : null,
     ...feeView(r),
     version: r.version,

@@ -2,6 +2,23 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: Dokyu fixes from the end-to-end regression (E2E2-06, E2E2-07, E2E2-10)
+
+- **Claim code (E2E2-06).** `claim_code` and `claim_code_expires_at` on the citizen request replies (`GET
+  /citizen/requests[/{id}]` and every other reply carrying a `ServiceRequest`) are set only while the request waits at
+  Mark to Release; after Released or Rejected they are `null`. The status notices after Mark to Release no longer carry
+  the code. The staff release check (`claim_code` on `POST /staff/requests/{id}/transition`) is unchanged. Clients that
+  show the code only when it is non-null (the mobile app) need no change; the portal never reads it.
+- **Fee-assessed notice (E2E2-07).** `POST /staff/requests/{id}/fee` now emits `request.fee_assessed` (payload adds `fee`
+  and `corrected`) for a request with a resident account. The case notice stays **off** unless the deployment lists it
+  in `resident_case_notices` (Q-06); wording: "a fee was added. Open the request to see the amount and pay." (a
+  correction says "the fee was changed").
+- **Mock checkout page (E2E2-10, server part; dev only).** `GET /dev/payment-checkouts/{providerRef}` answers a plain HTML
+  page to a browser (Accept: text/html without application/json) with "Pay (simulated)" and "Cancel payment" buttons;
+  API clients still get the JSON. New `POST /dev/payment-checkouts/{providerRef}/complete` (form post `outcome=paid|failed`)
+  sends the signed mock webhook and answers a page saying what happened and to return to the app. No money moves; live
+  gateways wait on Q-20.
+
 ## Unreleased: Sakuna v2 QA fixes after milestone 4
 
 - Family profiling column V (Permanent Address) never duplicates or drops a part: the stored full address as entered

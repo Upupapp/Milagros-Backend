@@ -16,7 +16,8 @@ import { hasCapability } from '../identity/access-level.ts';
 import { findResident } from '../residents/service.ts';
 import { recordCounterPayment } from '../payments/service.ts';
 import { assertCashierFor } from '../payments/cashier.ts';
-import { isOpenRequest, toMobileRequest } from './dto.ts';
+import { isOpenRequest, liveClaimCode, toMobileRequest } from './dto.ts';
+import { CASE_EVENTS } from '../notifications/case-notices.ts';
 import { nextSteps, stageOf, type Step } from './portal/workflow.ts';
 import { checkFiling, createRequest, isAssessedFee, liveServiceFor, type AttachmentInput } from './service.ts';
 
@@ -262,7 +263,7 @@ export function statusPayload(r: RequestRow, remarks: string) {
   const flag = r.status === 'Under Review' ? openFlags(r).at(-1) : undefined;
   return {
     user_id: r.applicant_user_id, reference: r.reference_no, type_name: r.type_name, kind: r.kind, status: r.status, remarks,
-    guidance: r.rejection_guidance, appeal_state: r.appeal?.state ?? null, flag: flag ? `${flag.requirement_label}: ${flag.reason}` : null, claim_code: r.release?.claim_code ?? null,
+    guidance: r.rejection_guidance, appeal_state: r.appeal?.state ?? null, flag: flag ? `${flag.requirement_label}: ${flag.reason}` : null, claim_code: liveClaimCode(r),
   };
 }
 
@@ -305,6 +306,11 @@ export async function assessFee(req: FastifyRequest, id: string, amount: number)
       fee, fee_assessed: true, status_history: noted(r, actorName(ctx), ctx.user.id, `${r.fee_assessed ? 'Fee corrected to ' : 'Fee assessed at '}${fee}.`, at),
     }, r.version);
     await appendAudit(tx, req, { action: 'request.fee', entity: 'request', entity_id: r.id, before: { fee: r.fee }, after: { fee } });
+    // E2E2-07: tell the resident there is a fee to pay. The notice is a case notice: off unless the deployment lists
+    // `request.fee_assessed` in resident_case_notices (Q-06). Walk-in requests have no resident account to notify.
+    if (r.applicant_user_id) {
+      await req.server.deps.events.emit(tx, { type: CASE_EVENTS.fee, entity: 'request', entity_id: r.id, payload: { user_id: r.applicant_user_id, reference: r.reference_no, type_name: r.type_name, fee, corrected: r.fee_assessed } }, { actor_user_id: ctx.user.id, request_id: req.id });
+    }
     return staffDetailDto(tx, ctx, updated, clock.now());
   });
 }
