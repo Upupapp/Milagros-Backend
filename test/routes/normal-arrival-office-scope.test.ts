@@ -99,12 +99,40 @@ describe('Placement counts across evacuation offices (H-1)',()=>{
   const now=(await app.deps.store.repo(C.evacuationStateIndex).require(index.id));await app.deps.store.repo(C.evacuationStateIndex).delete(now.id);await blocked('READINESS_INDEX_INCOMPLETE');
  });
 
- it('the other office\'s unknown support needs still block the room, reported only as a reason code',async()=>{
-  const o=await twoOffices(),before=Options.parse((await o.options()).json()).items.find(c=>c.centre_id===f.id)!.rooms[0]!.selection!,needs=(await app.deps.store.repo(C.vulnerability).findOne({family_id:f.familyId}))!;
-  await app.deps.store.repo(C.vulnerability).update(needs.id,{dependency_revision:needs.dependency_revision+1,members:needs.members.map(m=>({...m,medical:{status:'unknown',help:''}}))},needs.version);
+ it('a centre in the stay history of another family keeps the 500-row history bound in count-only mode; no silent truncation',async()=>{
+  const o=await twoOffices(),store=app.deps.store,elsewhere=(await store.repo(C.evacuationCentres).find({})).find(c=>c.id!==f.id)!;assert.ok(elsewhere);
+  // A past stay of the MDRRMO family at another centre (synthetic history row; the current state and its index are untouched).
+  const past=(await store.repo(C.evacuationHistory).find({where:{aggregate_id:o.mdrrmoAggregate}})).at(-1)!,snapshot=structuredClone(await store.repo(C.evacuationFamilies).require(o.mdrrmoAggregate));assert.ok(snapshot.state.stays.some(st=>st.placement));
+  snapshot.state.stays=snapshot.state.stays.map(st=>st.placement?{...st,placement:{...st.placement,centre_id:elsewhere.id}}:st);
+  await store.repo(C.evacuationHistory).insert({aggregate_id:past.aggregate_id,action:past.action,actor_user_id:past.actor_user_id,acting_person_id:past.acting_person_id,snapshot,detail:past.detail});
+  assert.equal((await o.options()).statusCode,200);
+  for(let i=await store.repo(C.centreHistory).count({centre_id:elsewhere.id});i<501;i++)await store.repo(C.centreHistory).insert({centre_id:elsewhere.id,action:'SYNTHETIC bound probe',actor_user_id:randomUUID(),snapshot:elsewhere});
+  const r=await o.options();assert.equal(r.statusCode,200,r.body);assertNoMdrrmoIdentity(r.body,o);const centre=Options.parse(r.json()).items.find(c=>c.centre_id===f.id)!;
+  assert.equal(centre.available,false,r.body);assert.ok(centre.reasons.includes('READINESS_LOCAL_LIMIT'),r.body);assert.equal(centre.counts,null);
+ });
+
+ /** Sets the present MDRRMO member's medical need to unknown (only that member, so the MDRRMO family's other members stay known). */
+ async function unknownNeed(){const needs=(await app.deps.store.repo(C.vulnerability).findOne({family_id:f.familyId}))!;await app.deps.store.repo(C.vulnerability).update(needs.id,{dependency_revision:needs.dependency_revision+1,members:needs.members.map(m=>m.individual_id===f.memberIds[0]?{...m,medical:{status:'unknown' as const,help:''}}:m)},needs.version);}
+ const draftWith=(headers:Record<string,string>,key:()=>object,aggregateId:string,selection:{aggregate_version:number})=>f.call('POST',f.root+'/drafts',headers,{...key(),aggregate_id:aggregateId,expected_version:selection.aggregate_version,draft_id:null,expected_draft_version:0,selection});
+
+ it('another office\'s unknown support need blocks the room but is reported to an out-of-scope officer only as a generic code',async()=>{
+  const o=await twoOffices(),before=Options.parse((await o.options()).json()).items.find(c=>c.centre_id===f.id)!.rooms[0]!.selection!;await unknownNeed();
   const r=await o.options();assert.equal(r.statusCode,200,r.body);assertNoMdrrmoIdentity(r.body,o);const centre=Options.parse(r.json()).items.find(c=>c.centre_id===f.id)!;
   assert.equal(centre.available,false,r.body);assert.deepEqual(centre.reasons,['ARRIVAL_UNAVAILABLE']);assert.ok(centre.rooms.every(x=>!x.selection));
-  const draft=await f.call('POST',f.root+'/drafts',o.officer,{...o.key(),aggregate_id:o.aggregateId,expected_version:before.aggregate_version,draft_id:null,expected_draft_version:0,selection:before});
-  assert.equal(draft.statusCode,409,draft.body);assert.equal(draft.json().error.code,'ARRIVAL_UNAVAILABLE',draft.body);assert.ok(draft.json().error.details.reason.reasons.includes('PERSON_NEEDS_UNKNOWN'),draft.body);assertNoMdrrmoIdentity(draft.body,o);
+  const draft=await draftWith(o.officer,o.key,o.aggregateId,before);
+  assert.equal(draft.statusCode,409,draft.body);assert.equal(draft.json().error.code,'ARRIVAL_UNAVAILABLE',draft.body);assert.deepEqual(draft.json().error.details.reason.reasons,['ROOM_SUPPORT_REVIEW_REQUIRED'],draft.body);
+  for(const code of ['PERSON_NEEDS_UNKNOWN','PERSON_SUPPORT_UNAVAILABLE','medical'])assert.equal(draft.body.includes(code),false,code);assertNoMdrrmoIdentity(draft.body,o);
+ });
+
+ it('an officer with scope over the family keeps the specific support code',async()=>{
+  const o=await twoOffices(),own=await f.selected([f.memberIds[1]!]),before=Options.parse((await o.options()).json()).items.find(c=>c.centre_id===f.id)!.rooms[0]!.selection!;await unknownNeed();
+  // The MDRRMO-office operator has scope over the MDRRMO family.
+  let draft=await draftWith(f.operator,f.key,f.aggregateId,own);
+  assert.equal(draft.statusCode,409,draft.body);assert.equal(draft.json().error.code,'ARRIVAL_UNAVAILABLE',draft.body);assert.deepEqual(draft.json().error.details.reason.reasons,['PERSON_NEEDS_UNKNOWN'],draft.body);
+  // So does the MSWDO officer once also assigned to the MDRRMO evacuation office (a synthetic test grant only).
+  const profile=(await app.deps.store.repo(C.staffProfiles).findOne({person_id:'mswdo2'}))!,acl=(await app.deps.store.repo(C.evacuationAccess).findOne({person_id:'mswdo2'}))!;
+  const r=await f.call('PUT','/staff/evacuation-office-access/'+profile.id,f.sa,{expected_version:acl.version,office_ids:[o.mswdo.id,f.office.id],receiving_centre_ids:[]});assert.equal(r.statusCode,200,r.body);
+  draft=await draftWith(o.officer,o.key,o.aggregateId,before);
+  assert.equal(draft.statusCode,409,draft.body);assert.deepEqual(draft.json().error.details.reason.reasons,['PERSON_NEEDS_UNKNOWN'],draft.body);
  });
 });
