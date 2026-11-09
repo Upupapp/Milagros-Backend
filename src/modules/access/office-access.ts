@@ -70,6 +70,17 @@ export async function assignmentTarget(tx: RepositoryFactory, ctx: StaffContext,
   return { profile, user, disabled: !!user.disabled_at };
 }
 
+/**
+ * The staff member an evacuation or relief scope write is for. Only the turned-off rule applies here: relief stock and
+ * the evacuation receiving and arrival flows need an explicit scope even for the Super Admin, so the Super Admin may
+ * still hold one (whether that should change is an owner decision, Q-01).
+ */
+export async function scopeTarget(tx: RepositoryFactory, profile: StaffProfileRow): Promise<AssignmentTarget> {
+  const user = await tx.repo(C.users).get(profile.user_id);
+  if (!user || user.kind !== 'staff') throw new AppError(404, 'NOT_FOUND', 'Registered staff required');
+  return { profile, user, disabled: !!user.disabled_at };
+}
+
 /** Refuses a change that gives a turned-off account anything; taking offices away stays allowed. */
 export function assertNoGrantToDisabled(target: AssignmentTarget, gives: boolean) {
   if (target.disabled && gives) throw new AppError(409, 'ASSIGNMENT_TARGET_DISABLED', 'A turned-off staff account can only have offices taken away');

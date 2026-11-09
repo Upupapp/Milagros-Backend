@@ -1,7 +1,8 @@
 // Office assignment reads and write rules (IG-09, P1-PRE-01): the GET lists the portal reads instead of the audit log,
 // and the access-control rules on the command, alert, damage and report writes (no self, no Super Admin, no view-as).
-// I-10: the evacuation and relief writes follow the same target rules, and every write refuses giving a turned-off
-// account anything while still letting offices be taken away. All people and data are synthetic demo seed.
+// I-10: every write refuses giving a turned-off account anything while still letting offices be taken away. The
+// evacuation and relief writes still let the Super Admin hold an explicit scope, which relief stock and the evacuation
+// receiving flows require even for them (Q-01). All people and data are synthetic demo seed.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, it } from 'node:test';
@@ -217,18 +218,18 @@ describe('office assignments: reads and write rules', () => {
     }
   });
 
-  it('evacuation and relief refuse the Super Admin as target, themself included, writing nothing', async () => {
+  it('evacuation and relief still let the Super Admin hold their own explicit scope (Q-01)', async () => {
+    // Relief stock and the evacuation receiving flows require an explicit scope even for the Super Admin, so these two
+    // writes do not take the SUPER_ADMIN_IMMUTABLE / SELF_EDIT rule of the other four until the owner decides otherwise.
     const own = (await app.deps.store.repo(C.staffProfiles).findOne({ person_id: 'sa' }))!;
-    const before = { audit: await auditCount(), evac: await app.deps.store.repo(C.evacuationAccess).count(), relief: await app.deps.store.repo(C.reliefAccess).count() };
     for (const [path, body] of [
       ['/staff/evacuation-office-access/', { expected_version: 0, office_ids: [offices[0]], receiving_centre_ids: [] }],
       ['/staff/relief-access/', { expected_version: 0, office_ids: [offices[0]], warehouse_ids: [] }],
     ] as const) {
       const self = await call('PUT', path + own.id, sa, body);
-      assert.equal(self.statusCode, 403, `${path} ${self.body}`);
-      assert.ok(['SUPER_ADMIN_IMMUTABLE', 'SELF_EDIT'].includes(self.json().error.code), self.body);
+      assert.equal(self.statusCode, 200, `${path} ${self.body}`);
+      assert.equal(self.json().version, 1, path);
     }
-    assert.deepEqual({ audit: await auditCount(), evac: await app.deps.store.repo(C.evacuationAccess).count(), relief: await app.deps.store.repo(C.reliefAccess).count() }, before);
   });
 
   it('evacuation and relief take offices, centres and warehouses away from a turned-off staff member, never give them', async () => {

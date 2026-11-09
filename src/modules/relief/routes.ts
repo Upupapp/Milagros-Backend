@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { isDeepStrictEqual } from 'node:util';
 import { C } from '../../data/collections.ts';
 import { AppError, errorResponses } from '../../lib/errors.ts';
-import { OfficeAccessItem, OfficeAccessPaging, addsOffice, assertNoGrantToDisabled, assignmentTarget, listOfficeAccess, officeAccessList } from '../access/office-access.ts';
+import { OfficeAccessItem, OfficeAccessPaging, addsOffice, assertNoGrantToDisabled, listOfficeAccess, scopeTarget, officeAccessList } from '../access/office-access.ts';
 import { requireStaff } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, markNoChange } from '../audit/no-change.ts';
@@ -41,8 +41,8 @@ export const reliefRoutes: FastifyPluginAsyncZod = async app => {
   app.put('/staff/relief-access/:id',{schema:{...base,operationId:'assignReliefScope',summary:'Actual Super Admin assigns explicit relief offices and warehouses; no action grants',params,body:z.object({expected_version:z.number().int().nonnegative(),office_ids:z.array(z.uuid()).max(100),warehouse_ids:z.array(z.uuid()).max(100)}).strict(),response:{200:z.object({id:z.uuid(),version:z.number().int()}),...errors}}},req=>store.run(async tx=>{
     const ctx=await access(req,tx);
     if(!ctx.actor.superAdmin||ctx.viewingAs)throw new AppError(403,'SUPER_ADMIN_ONLY','Actual Super Admin required');
-    // Same target rules as the other office assignments: never the Super Admin (oneself included), never more for a turned-off account.
-    const profile=await tx.repo(C.staffProfiles).require(req.params.id),target=await assignmentTarget(tx,ctx,profile.person_id);
+    // Never more for a turned-off account; taking scope away stays allowed.
+    const profile=await tx.repo(C.staffProfiles).require(req.params.id),target=await scopeTarget(tx,profile);
     for(const id of req.body.office_ids)await tx.repo(C.offices).require(id);
     for(const id of req.body.warehouse_ids){const w=await tx.repo(C.reliefWarehouses).require(id);if(!req.body.office_ids.includes(w.office_id))throw new AppError(422,'RELIEF_ACCESS_PARENT','Warehouse office must be assigned');}
     const old=await tx.repo(C.reliefAccess).findOne({person_id:profile.person_id});

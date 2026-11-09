@@ -5,7 +5,7 @@ import { C } from '../../data/collections.ts';
 import { AppError, errorResponses } from '../../lib/errors.ts';
 import { can } from '../access/engine.ts';
 import { assertInScope } from '../access/service.ts';
-import { OfficeAccessItem, OfficeAccessPaging, addsOffice, assertNoGrantToDisabled, assignmentTarget, listOfficeAccess, officeAccessList } from '../access/office-access.ts';
+import { OfficeAccessItem, OfficeAccessPaging, addsOffice, assertNoGrantToDisabled, listOfficeAccess, scopeTarget, officeAccessList } from '../access/office-access.ts';
 import { assertVersion } from '../audit/no-change.ts';
 import { canonicalFamily, qrFamily } from './identity.ts';
 import { access, ownAssistance, assistance, bundle, commandReceipt, ownRequests, completeAssistance, confirmDraft, createDraft, editDraft, item, office, operate, ownBundle, ownHistory, register, requestAssistance, scoped, transfer } from './service.ts';
@@ -42,8 +42,8 @@ export const evacuationRoutes: FastifyPluginAsyncZod = async app => {
   app.put('/staff/evacuation-office-access/:id', { schema: { ...base, operationId: 'assignEvacuationOfficeAccess', summary: 'Super Admin only; explicit assignments never grant actions', params, body: z.object({ expected_version: z.number().int().nonnegative(), office_ids: z.array(z.uuid()).max(100), receiving_centre_ids: z.array(z.uuid()).max(100) }).strict(), response: { 200: z.object({ id: z.uuid(), version: z.number().int() }), ...errors } } }, async req => store.run(async tx => {
     const { requireStaff } = await import('../access/service.ts'); const ctx = await requireStaff(req);
     if (!ctx.actor.superAdmin || ctx.viewingAs) throw new AppError(403,'SUPER_ADMIN_ONLY','Actual Super Admin required');
-    // Same target rules as the other office assignments: never the Super Admin (oneself included), never more for a turned-off account.
-    const profile = await tx.repo(C.staffProfiles).require(req.params.id); const target = await assignmentTarget(tx, ctx, profile.person_id);
+    // Never more for a turned-off account; taking scope away stays allowed.
+    const profile = await tx.repo(C.staffProfiles).require(req.params.id); const target = await scopeTarget(tx, profile);
     for (const id of req.body.office_ids) await tx.repo(C.offices).require(id);
     const existing = await tx.repo(C.evacuationAccess).findOne({ person_id: profile.person_id });
     if (existing) assertVersion('evacuation_office_access', existing, req.body.expected_version);

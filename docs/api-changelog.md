@@ -19,9 +19,10 @@ centre-profile reads and writes, and `reported_services` with `services_checked_
 `PUT /staff/alert-office-access/{personId}`, `/staff/damage-office-access/{personId}` and
 `/staff/report-office-access/{personId}` refuse giving a turned-off staff member an office they did not hold
 (`409 ASSIGNMENT_TARGET_DISABLED`), as the command write does; taking offices away still works.
-`PUT /staff/evacuation-office-access/{id}` and `/staff/relief-access/{id}` now refuse a Super Admin target, oneself
-included (`403 SUPER_ADMIN_IMMUTABLE`), an id whose account is not staff (`404 NOT_FOUND`), and giving a turned-off
-staff member more offices, receiving centres or warehouses (`409 ASSIGNMENT_TARGET_DISABLED`).
+`PUT /staff/evacuation-office-access/{id}` and `/staff/relief-access/{id}` now refuse an id whose account is not staff
+(`404 NOT_FOUND`) and giving a turned-off staff member more offices, receiving centres or warehouses
+(`409 ASSIGNMENT_TARGET_DISABLED`). They still accept the Super Admin, oneself included: relief stock and the evacuation
+receiving flows need an explicit scope even for the Super Admin (pending Q-01).
 `GET /staff/relief-access` refuses anyone but the actual Super Admin with `403 SUPER_ADMIN_ONLY` (it answered
 `403 NO_ACCESS` to a caller without the relief permission), like `GET /staff/evacuation-office-access`. A refusal writes
 nothing. No schema change.
