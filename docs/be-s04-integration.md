@@ -26,7 +26,7 @@ Review and approval are separate commands/actions; an authorized person may hold
 
 | Group | Routes (staff paths begin /staff) |
 | --- | --- |
-| Context/access | GET alert-context; PUT alert-office-access/:personId |
+| Context/access | GET alert-context, alert-office-access (View on Access / Permissions); PUT alert-office-access/:personId (no self, Super Admin or view-as writes) |
 | Canonical targeting | GET/POST alert-communities; GET/PATCH alert-communities/:id; GET/PUT alert-memberships/:userId |
 | Minimal references | GET alert-target-accounts/:userId?community_id=; GET alert-followup-owners/:personId?community_id= |
 | Target source history | GET alert-targeting-history/:kind/:id, kind community or membership, ID is source record ID |

@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { isDeepStrictEqual } from 'node:util';
 import { C } from '../../data/collections.ts';
 import { AppError, errorResponses } from '../../lib/errors.ts';
+import { OfficeAccessItem, OfficeAccessPaging, listOfficeAccess, officeAccessList } from '../access/office-access.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, markNoChange } from '../audit/no-change.ts';
 import { atoms } from './quantity.ts';
@@ -27,6 +28,11 @@ export const reliefRoutes: FastifyPluginAsyncZod = async app => {
   app.addHook('onSend',async (_req,reply,payload) => {reply.header('Cache-Control','private, no-store');return payload;});
   app.get('/staff/relief-access-targets/:person_id',{schema:{...base,operationId:'getReliefAccessTarget',summary:'Actual controller discovers target profile UUID and current explicit relief scope without writes',params:z.object({person_id:z.string().min(1).max(120)}),response:{200:z.object({contract:z.literal('S07-RELIEF-ACCESS-1'),actor:z.object({user_id:z.uuid(),person_id:z.string()}),target:z.object({user_id:z.uuid(),person_id:z.string(),profile_id:z.uuid(),disabled:z.boolean()}),access:z.object({id:z.uuid().nullable(),version:z.number().int().nonnegative(),office_ids:z.array(z.uuid()),warehouse_ids:z.array(z.uuid())}),capabilities:z.object({assign:z.object({allowed:z.boolean(),reasons:z.array(z.object({code:z.string(),detail:z.string()}))})})}),...errors}}},req=>store.run(tx=>reliefAccessTarget(req,tx,req.params.person_id)));
   app.get('/staff/relief-context',{schema:{...base,operationId:'getReliefContext',summary:'Explicit relief scope and unavailable operational policy; references are proposals',response:{200:z.object({inventory:InventoryContext,office_ids:z.array(z.uuid()).nullable(),warehouse_ids:z.array(z.uuid()).nullable(),policy:z.literal('unavailable'),submission:z.literal('unavailable'),stock:z.literal('unavailable'),centre_dependency:z.literal('unavailable'),server_time:z.string()}),...errors}}},req=>store.run(async tx=>{const ctx=await access(req,tx);return {inventory:await stockContext(req,tx),office_ids:ctx.offices,warehouse_ids:ctx.warehouses,policy:'unavailable' as const,submission:'unavailable' as const,stock:'unavailable' as const,centre_dependency:'unavailable' as const,server_time:app.deps.clock.now().toISOString()};}));
+  app.get('/staff/relief-access',{schema:{...base,operationId:'listReliefAccess',summary:'Actual Super Admin reads current explicit relief office/warehouse scopes with versions, and the office catalogue; no writes',querystring:OfficeAccessPaging,response:{200:officeAccessList(OfficeAccessItem.extend({warehouse_ids:z.array(z.uuid())})),...errors}}},req=>store.run(async tx=>{
+    const ctx=await access(req,tx);
+    if(!ctx.actor.superAdmin||ctx.viewingAs)throw new AppError(403,'SUPER_ADMIN_ONLY','Actual Super Admin required');
+    return listOfficeAccess(tx,C.reliefAccess,req.query,r=>({warehouse_ids:[...r.warehouse_ids].sort()}));
+  }));
   app.put('/staff/relief-access/:id',{schema:{...base,operationId:'assignReliefScope',summary:'Actual Super Admin assigns explicit relief offices and warehouses; no action grants',params,body:z.object({expected_version:z.number().int().nonnegative(),office_ids:z.array(z.uuid()).max(100),warehouse_ids:z.array(z.uuid()).max(100)}).strict(),response:{200:z.object({id:z.uuid(),version:z.number().int()}),...errors}}},req=>store.run(async tx=>{
     const ctx=await access(req,tx);
     if(!ctx.actor.superAdmin||ctx.viewingAs)throw new AppError(403,'SUPER_ADMIN_ONLY','Actual Super Admin required');
