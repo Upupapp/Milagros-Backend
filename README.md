@@ -177,7 +177,7 @@ npm run check               # typecheck + ESLint + node:test (fastify.inject) + 
 | `test [filter]` | node's built-in test runner over `test/**/*.test.ts` |
 | `lint:openapi` | exports `build/openapi.json` from the route schemas and runs `redocly lint` |
 | `check` | all of the above; the pre-push gate |
-| `parity:refresh` | after re-vendoring a client file, record `test/fixtures/client-parity.json` (needs both client clones; see "Client parity" below) |
+| `parity:refresh` | after re-vendoring a client file, record `test/fixtures/client-parity.json` (needs both client clones; prints the commit and branch it records and warns about a detached HEAD or local-only commits; see "Client parity" below) |
 | `bench [residents] [dupAccounts]` | hot-path benchmark on synthetic data (memory adapter), JSON on stdout |
 
 ### Client parity (vendored files)

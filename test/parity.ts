@@ -37,7 +37,8 @@ export const SNAPSHOT_URL = new URL('./fixtures/client-parity.json', import.meta
 
 export interface Snapshot {
   note: string;
-  clients: Record<Client, { repo: string; commit: string }>;
+  /** The clone's HEAD when the snapshot was recorded; `branch` is null for a detached HEAD. */
+  clients: Record<Client, { repo: string; commit: string; branch?: string | null }>;
   checks: Record<string, { client: Client; source: string; sha256: string }>;
 }
 

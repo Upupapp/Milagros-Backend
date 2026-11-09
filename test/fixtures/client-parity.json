@@ -3,11 +3,13 @@
   "clients": {
     "admin": {
       "repo": "Upupapp/Milagros-Admin-Portal",
-      "commit": "1ac6e0f43458221155985e0b4b09e7d8f4ec8a66"
+      "commit": "1ac6e0f43458221155985e0b4b09e7d8f4ec8a66",
+      "branch": "feature/phase1-small-fixes"
     },
     "mobile": {
       "repo": "Upupapp/Milagros-Mobile",
-      "commit": "690df78046e234a43117e79756b0180d011d6472"
+      "commit": "690df78046e234a43117e79756b0180d011d6472",
+      "branch": "feature/phase1-small-fixes"
     }
   },
   "checks": {
