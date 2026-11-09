@@ -180,6 +180,8 @@ export async function mutate(req:FastifyRequest,tx:RepositoryFactory,id:string,a
   const saved=await tx.repo(C.commandCases).update(id,patch,row.version);
   await legacySync(req,tx,saved,publicMessage);await record(req,tx,saved,action==='response'?`response:${(body as z.infer<typeof Response>).action}`:action,source,ctx,occurred);
   await appendAudit(tx,req,{action:`command.${action}`,entity:'command_incident',entity_id:id,before:row,after:saved});
+  // Resident case update (P1-MDR-01): only a real phase change on a resident-owned report; notices are off by default (Q-06).
+  if(saved.owner_user_id&&saved.phase!==row.phase)await req.server.deps.events.emit(tx,{type:'command.phase_changed',entity:'incident',entity_id:saved.id,payload:{user_id:saved.owner_user_id,ref:saved.ref,phase:saved.phase,previous_phase:row.phase,action}},{actor_user_id:ctx.user.id,request_id:req.id});
   await tx.repo(C.commandCommands).insert({actor_user_id:ctx.user.id,client_uuid:body.client_uuid,request_hash:digest,result_kind:'case',result:saved});
   return {...await staffBundle(req,tx,saved),dependencies};
 }
