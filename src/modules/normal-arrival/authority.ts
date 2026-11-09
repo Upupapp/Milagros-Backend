@@ -5,7 +5,7 @@ import type {RepositoryFactory} from '../../ports/repository.ts';
 import type {EvacuationAuthority} from '../../ports/evacuation-authority.ts';
 import {AppError} from '../../lib/errors.ts';
 import {assertInScope,loadPerson} from '../access/service.ts';
-import {openingBasis,blockers,centreScope,savedScope,bounded} from '../centre-readiness/basis.ts';
+import {openingCounts,blockers,centreScope,savedScope,bounded} from '../centre-readiness/basis.ts';
 import {canonicalFamily} from '../evacuees/identity.ts';
 import {arrive,type Placement} from '../evacuees/transitions.ts';
 import {hash} from '../damage/service.ts';
@@ -23,10 +23,15 @@ export class NormalRecordedScope implements EvacuationAuthority{
  }
  async apply():Promise<never>{throw new AppError(503,'EVAC_CENTRE_AUTHORITY_UNAVAILABLE','Use the separately versioned normal arrival command; other physical operations remain unavailable');}
 }
+/**
+ * Placement authority for one centre. It needs capacity and occupancy only, so it uses the count-only opening and the
+ * count-only saved scope: another office's family in the centre is counted and integrity-checked, never returned, and
+ * does not need the actor's scope. The centre itself, its approval and its counter must still be current.
+ */
 export async function centreAuthority(req:FastifyRequest,tx:RepositoryFactory,ctx:Context,id:string,matchCounter=true){
- const basis=await openingBasis(req,tx,ctx,id),d=await tx.repo(C.readinessDeclarations).findOne({centre_id:id}),counter=await tx.repo(C.readinessCounters).findOne({centre_id:id});
+ const basis=await openingCounts(req,tx,ctx,id),d=await tx.repo(C.readinessDeclarations).findOne({centre_id:id}),counter=await tx.repo(C.readinessCounters).findOne({centre_id:id});
  if(!d||d.state!=='approved'||d.decision?.kind!=='approved'||!counter)throw unavailable('ARRIVAL_APPROVAL_REQUIRED','Current approved source and established normal opening required');
- await savedScope(tx,ctx,d.material_basis);const histories=await tx.repo(C.readinessHistory).find({where:{centre_id:id},limit:501});bounded(histories.length);for(const h of histories)await savedScope(tx,ctx,h.snapshot.material_basis);
+ await savedScope(tx,ctx,d.material_basis,'counts');const histories=await tx.repo(C.readinessHistory).find({where:{centre_id:id},limit:501});bounded(histories.length);for(const h of histories)await savedScope(tx,ctx,h.snapshot.material_basis,'counts');
  if(d.decision.material_version!==d.material_version||d.decision.source_hash!==basis.source_hash||d.decision.opening_generation!==counter.generation)throw unavailable('ARRIVAL_SOURCE_CHANGED','Approved material/source/opening changed');
  const reasons=await blockers(req,tx,basis,d.material);if(reasons.length)throw new AppError(409,'ARRIVAL_UNAVAILABLE','Current source or canonical suitability unavailable',{reasons});
  if(matchCounter&&(counter.population_hash!==basis.population_hash||!isDeepStrictEqual(counter.counts,basis.counts)))throw unavailable('ARRIVAL_COUNTER_RECONCILIATION','Canonical population and opening counter must match');

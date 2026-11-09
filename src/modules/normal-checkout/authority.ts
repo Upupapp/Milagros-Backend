@@ -3,7 +3,7 @@ import {isDeepStrictEqual} from 'node:util';
 import {C,type EvacuationRow} from '../../data/collections.ts';
 import type {RepositoryFactory} from '../../ports/repository.ts';
 import {AppError} from '../../lib/errors.ts';
-import {openingBasis,centreScope,bounded} from '../centre-readiness/basis.ts';
+import {openingCounts,centreScope,bounded} from '../centre-readiness/basis.ts';
 import {canonicalFamily} from '../evacuees/identity.ts';
 import {checkout,validateState} from '../evacuees/transitions.ts';
 import {hash} from '../damage/service.ts';
@@ -22,7 +22,7 @@ export async function recordedSource(tx:RepositoryFactory,ctx:Context,row:Evacua
  return prior?Source.parse({...p,centre_label:prior.centre_label,room_label:prior.room_label,label_source:'recorded_snapshot',inventory_status:'unresolved',readonly:true}):null;
 }
 export async function exitCounter(req:FastifyRequest,tx:RepositoryFactory,ctx:Context,id:string,match=true){
- const b=await openingBasis(req,tx,ctx,id,true),c=await tx.repo(C.readinessCounters).findOne({centre_id:id});
+ const b=await openingCounts(req,tx,ctx,id,true),c=await tx.repo(C.readinessCounters).findOne({centre_id:id});
  if(!c||c.generation<1||match&&(c.population_hash!==b.population_hash||!isDeepStrictEqual(c.counts,b.counts)))throw reconciliation();
  return{basis:b,counter:c,binding:Binding.parse({centre_id:id,counter_id:c.id,opening_generation:c.generation,counter_version:c.version,population_hash:b.population_hash}),result:{centre_id:id,opening_generation:c.generation,counter_version:c.version,counts:c.counts}};
 }

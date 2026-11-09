@@ -43,11 +43,12 @@ export async function write(req:FastifyRequest,tx:RepositoryFactory,id:string,ki
  const a=await load(req,tx,id),actor=a.staff.actor,identity={actor_user_id:actor.user_id,client_uuid:b.client_uuid},digest=bodyHash({namespace:S.PHYSICAL,kind,id,actor,request_hash:req.intakeBodyHash??bodyHash(b)}),prior=await tx.repo(C.reliefPhysicalCommands).findOne(identity);
  if(prior){if(prior.digest!==digest||prior.acting_person_id!==actor.person_id)throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID belongs to a different physical invocation');await originalScope(req,tx,prior);markNoChange(req);return S.Outcome.parse({original:prior.original,current:a.context});}
  if(await collision(tx,actor.user_id,b.client_uuid))throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID belongs to another relief namespace');
+ // A missing permission is named (403 MISSING_ACTION with the action) before any state check; PHYSICAL_ACTION_UNAVAILABLE is for state only.
+ assertCan(a.who.person,'sakuna','Relief & logistics',actions[kind]);
  let qrReference:{id:string;version:number}|null=null;
  if((kind==='release'||kind==='receive')&&'distribution_reference' in b&&b.distribution_reference)qrReference=await physicalGuard(req,tx,id,b.distribution_reference,'recipient' in b?b.recipient:undefined);
  changed(b.expected_intake_version===a.intake.version&&b.expected_operation_version===a.op.version&&b.expected_claim_id===a.claim.id&&b.expected_claim_version===a.claim.version&&b.expected_physical_version===(a.stored?.version??0)&&b.expected_decision_id===a.decision.id&&b.expected_decision_version===a.decision.version&&b.expected_binding===a.context.binding);
  if(!a.context.capabilities[kind].allowed)throw new AppError(403,'PHYSICAL_ACTION_UNAVAILABLE',a.context.capabilities[kind].reasons.map(r=>r.detail).join('; '));
- assertCan(a.who.person,'sakuna','Relief & logistics',actions[kind]);
  const data=structuredClone(a.state),makeRef=()=>({id:req.server.deps.ids.uuid(),version:1});
  let stage=a.intake.stage,claimState=a.claim.state,effect:z.infer<typeof S.Effect>=null,eventQuantity:string|null=null,citizenReason:string|null=null;
  const close=(closeKind:'cancel'|'expire'|'release',source:string|null,reason:string|null)=>{

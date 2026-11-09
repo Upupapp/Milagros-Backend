@@ -8,12 +8,23 @@ import {centreAuthority} from '../normal-arrival/authority.ts';
 import {exitCounter,affected,identity,reads as exitReads,requestHash} from '../normal-checkout/authority.ts';
 import {centreScope,bounded} from '../centre-readiness/basis.ts';
 import {reserveTransfer,moveTransfer,type Placement} from '../evacuees/transitions.ts';
+import {hash} from '../damage/service.ts';
 import {Selection,Destination,Reason,type SelectionType,type PhaseType,type ReasonType} from './schemas.ts';
 export {identity,requestHash};
 export type ActorContext=Awaited<ReturnType<typeof actual>>;
 export const reason=(code:ReasonType['code'],source:ReasonType['source'],detail:string):ReasonType=>({code,source,detail});
 export function failure(code:ReasonType['code'],source:ReasonType['source'],detail:string,status=409){return new AppError(status,'TRANSFER_'+code,detail,{reasons:[reason(code,source,detail)]});}
 export function reasons(e:AppError):ReasonType[]{const supplied=Reason.array().safeParse((e.details as {reasons?:unknown}|undefined)?.reasons);if(supplied.success)return supplied.data;const code:ReasonType['code']=e.statusCode===403?'SCOPE_REQUIRED':e.statusCode===503?'DEPENDENCY_UNAVAILABLE':e.code==='EVAC_MEMBER_LOCKED'?'MEMBER_TRANSFER_LOCKED':e.code==='EVAC_SAME_CENTRE'?'DIFFERENT_CENTRE_REQUIRED':e.code==='EVAC_PLACEMENT_MISMATCH'?'ONE_SOURCE_ROOM_REQUIRED':e.code.startsWith('ARRIVAL_')?'DESTINATION_UNAVAILABLE':e.code==='EVAC_TRANSFER_TRANSITION'?'TRANSFER_STATE_CHANGED':'POPULATION_RECONCILIATION_REQUIRED';return[reason(code,e.statusCode===403?'scope':code==='DESTINATION_UNAVAILABLE'?'destination':'population',e.message)];}
+/**
+ * Receiving-inbox entry for a family outside the actor's office or barangay scope. Its canonical state and placement
+ * index are still checked (no assumed zero), but only the number of its incoming transfers to this centre is returned:
+ * no family, member, label or transfer identity. Direct actions on it still refuse through `scoped`.
+ */
+export async function restrictedIncoming(tx:RepositoryFactory,aggregateId:string,centreId:string,state?:'reserved'|'in_transit'){
+ const row=await tx.repo(C.evacuationFamilies).require(aggregateId),index=await tx.repo(C.evacuationStateIndex).findOne({aggregate_id:row.id});affected(row);
+ if(!index||index.state_hash!==hash(row.state))throw failure('POPULATION_RECONCILIATION_REQUIRED','population','Canonical placement index needs reconciliation');
+ return row.state.transfers.filter(t=>t.destination.centre_id===centreId&&['reserved','in_transit'].includes(t.state)&&(!state||state===t.state)).length;
+}
 export async function receiving(tx:RepositoryFactory,ctx:ActorContext,id:string){const acl=await tx.repo(C.evacuationAccess).findOne({person_id:ctx.person.id});if(!acl?.receiving_centre_ids.includes(id))throw failure('RECEIVING_ASSIGNMENT_REQUIRED','scope','Current explicit receiving-centre assignment required',403);await centreScope(tx,ctx,id);}
 export async function sourceLabel(tx:RepositoryFactory,ctx:ActorContext,row:EvacuationRow,p:Placement){
  const centre=await centreScope(tx,ctx,p.centre_id),cfg=await tx.repo(C.centreConfigurations).findOne({centre_id:p.centre_id}),room=cfg?.inventory.rooms.find(r=>r.id===p.room_id);
