@@ -98,6 +98,30 @@ Roadmap P1-PRE-02 · gap IG-29 · requirements PLT-13, MSW-15, TUL-27.
   gets them is open (P1-PRE-03; Q-01, Q-02, Q-03, Q-15; portal PENDING.md item 13). So `roles.ts` and `people.ts`
   build their defaults from the new `src/modules/access/portal/defaults.ts`, which leaves them out
   (`WITHHELD_FROM_DEFAULTS`). This is the one behavioural vendoring edit; `test/unit/access-defaults.test.ts` holds it.
+  QA follow-up: the withholding applies only to the broad defaults (`everyTab` and the sample `viewer` walk the
+  filtered tab list; every explicit role line and sample grant looks its tab up in the portal's own list), so it can
+  never take anything from an office role. The test pins the exact list and loads the vendored `roles.ts` and
+  `people.ts` a second time with nothing withheld (the portal's grants), then checks that only `mayor`,
+  `administrator`, `auditor` and the sample `viewer` differ, and only by the withheld sub functions.
+- **Existing data: who gets ERPAT, and when.** New and freshly seeded data has it at once. Existing data:
+  - built-in roles in the `roles` collection that nobody edited are updated on the next boot (the reference seed
+    updates what drifted unless `customized_at` is set); edited roles keep their edits;
+  - staff who already hold `mswdo`, `mswdo-staff` (or `mayor`, `administrator`, `auditor`) keep the grants they
+    were given and **do not get ERPAT until the role is applied again** (Access control › Admin users › apply role).
+    Nothing changes a staff member's stored access on its own;
+  - the seeded sample staff (`viewer` gains ERPAT View) are brought up to date by the demo seed (`SEED_DEMO_ON_BOOT`,
+    `npm run seed`) only when nobody has changed them: a demo user whose staff profile is still at version 1, whose
+    grant rows were never updated in place, and who holds nothing the sample lacks. The sync only adds. Any edited
+    sample is left alone; the Super Admin can put it back with `POST /staff/access/reset` (Reset sample access).
+- **`parity:refresh` says what it records:** it prints each clone's commit and branch and warns when HEAD is detached
+  or has commits on no remote-tracking branch (as of the last fetch; nothing is fetched or pushed), naming any such
+  commit that touches a vendored file. The snapshot records the branch too. The current snapshot's client commits
+  (portal `1ac6e0f`, mobile `690df78`) are each 7 commits ahead of their remote-tracking branches on the machine that
+  recorded them; none of those 7 touches a vendored file.
+- **Test isolation on a shared Postgres:** the repository contract used one fixed `contract_test` schema, so two gates
+  running at the same time on one database failed each other's tests. It now uses its own
+  `contract_test_<pid>_<random>_<n>` schema and drops it at the end, and every `schemaName()` carries a random
+  per-process token as well as the pid. The drop guard still refuses anything that is not a test schema.
 - **Mobile catalogue re-vendored** from Milagros-Mobile `690df78` (`scripts/import-mobile-catalog.ts`): the app now
   shows Social Pension as `Free`, matching decision 5. The served catalogue does not change (Tulong was already free).
 - **Client parity is in the gate:** `test/unit/portal-parity.test.ts` and `catalog-parity.test.ts` now always check
