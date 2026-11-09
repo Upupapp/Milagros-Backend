@@ -1,4 +1,5 @@
 import type {FastifyRequest} from 'fastify';
+import {resolveOfficeLabel} from '../reference/offices.ts';
 import type {z} from 'zod';
 import {C} from '../../data/collections.ts';
 import {AppError} from '../../lib/errors.ts';
@@ -32,8 +33,8 @@ export async function program(req:FastifyRequest,tx:RepositoryFactory,key:string
  if(!assignment)throw new AppError(403,'RULE_ASSIGNMENT_REQUIRED','Actual programme or overall assignment required');
  assertCan(who.ctx.person,'tulong',svc.item,'View');assertCan(who.ctx.person,'tulong',svc.item,'Approve');
  if(write)assertCan(who.ctx.person,'sakuna','Relief & logistics','Approve relief');
- const officeRow=await tx.repo(C.offices).findOne({key:def.office.toLowerCase()})??await tx.repo(C.offices).findOne({name:def.office});
- if(!officeRow)throw new AppError(503,'RULE_OFFICE_SOURCE_UNAVAILABLE','Programme office must resolve to an authoritative reference');
+ const officeRow=await resolveOfficeLabel(tx,def.office);
+ if(!officeRow)throw new AppError(503,'RULE_OFFICE_SOURCE_UNAVAILABLE',`The programme's office "${def.office}" is not in the office directory`,{office:def.office});
  const acl=await tx.repo(C.reliefAccess).findOne({person_id:who.ctx.person.id});
  if(!acl?.office_ids.includes(officeRow.id))throw new AppError(403,'RULE_OFFICE_OUT_OF_SCOPE','Explicit office assignment required, including for controller accounts');
  const window=await tx.repo(C.programWindows).findOne({service_key:key});
@@ -60,7 +61,11 @@ export async function ruleContext(req:FastifyRequest,tx:RepositoryFactory,key:st
 }
 export async function rulePrograms(req:FastifyRequest,tx:RepositoryFactory,q:z.infer<typeof S.RuleQuery>){
  const who=await staff(req,tx),all=await tx.repo(C.services).find({where:{kind:'tulong'},limit:501});bound(all.length);const rows=[];
- for(const svc of all){if(svc.published_version===null||svc.status==='Archived')continue;try{const p=await program(req,tx,svc.key);rows.push({id:svc.id,program:p.label,applicable_assignment:p.assignment,can_open:cap(true)});}catch(e){if(e instanceof AppError&&e.statusCode===403)continue;throw e;}}
+ for(const svc of all){if(svc.published_version===null||svc.status==='Archived')continue;try{const p=await program(req,tx,svc.key);rows.push({id:svc.id,program:p.label,applicable_assignment:p.assignment,can_open:cap(true)});}catch(e){if(e instanceof AppError&&e.statusCode===403)continue;
+  // E2E1-04: one programme whose office is not in the office directory must not take the whole list down. It is listed,
+  // not openable, with the reason (an LGU data fix: name the office as the directory does, or add it).
+  if(e instanceof AppError&&e.code==='RULE_OFFICE_SOURCE_UNAVAILABLE'){const def=await liveDefinition(tx,svc);const assignment=who.context.assignments.find(a=>a.scope.kind==='tulong_overall'||a.scope.program.key===svc.key)??null;rows.push({id:svc.id,program:{key:svc.key,label:def?.name??svc.item,label_source:'current_lookup' as const},applicable_assignment:assignment,can_open:cap(false,'RULE_OFFICE_SOURCE_UNAVAILABLE',`The programme's office "${def?.office??''}" is not in the office directory; ask the LGU to name it as the directory does, or add it`)});continue;}
+  throw e;}}
  const page=pageAfterId(rows,q.cursor,q.limit,bodyHash({actor:who.actor,person:who.ctx.person,assignments:who.context.assignments,rows})+':');
  return S.RulePrograms.parse({contract:S.RULES,actor:who.actor,...page,items:page.items.map(({id,...row})=>{void id;return row;}),complete_page:true,server_time:now(req)});
 }

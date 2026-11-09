@@ -5,6 +5,8 @@ API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); 
 
 ## Unreleased: Sakuna v2 (branch `p2/sakuna-v2`)
 
+- E2E-1 fixes: programme office labels resolve and the rules list stays up (E2E1-04); assistance form messages name the
+  field (E2E1-06); readable analytics workbooks (E2E1-14); members share the family address (E2E1-20).
 - Staff payments carry `handled_by` (barangay or lgu), the level the cashier rule uses (E2E QA).
 - Dokyu end-to-end fixes: the claim code is returned only at Mark to Release (E2E2-06); setting a fee emits the
   `request.fee_assessed` case notice, still off by default (E2E2-07); the dev mock checkout page can be finished in a

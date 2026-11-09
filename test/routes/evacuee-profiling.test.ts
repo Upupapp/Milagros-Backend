@@ -174,6 +174,34 @@ describe('family profiling workbook (Sakuna v2 §5)', () => {
     beforeEach(async () => { app = await buildDemoApp(); });
     afterEach(() => app.close());
 
+    it('E2E1-20: members without an address of their own share the family address; none stored means blank', async () => {
+      const f = await normalArrivalFixture(app);
+      await f.arrive(f.memberIds);
+      await f.grantOps(['View', 'Register evacuees', 'Manage evacuation', 'View evacuee needs', 'Export reports']);
+      const exporter = await f.login('viewer@milagros-admin.test');
+      const family = await app.deps.store.repo(C.families).require(f.familyId);
+      const heads = app.deps.store.repo(C.individuals);
+      const columnV = async () => {
+        const r = await app.inject({ method: 'GET', url: `/api/v1/staff/evacuee-profiling/centres/${f.id}/export`, headers: exporter });
+        assert.equal(r.statusCode, 200, r.body);
+        const rows = rowsOf(unzip(r.rawPayload).get('xl/worksheets/sheet1.xml')!.toString('utf8'));
+        return [7, 8, 9].map((n) => /<t xml:space="preserve">([^<]*)<\/t>/.exec(cell(rows.get(n)!, `V${n}`))?.[1] ?? null);
+      };
+      let head = await heads.require(family.head_individual_id);
+      await heads.update(head.id, { sitio_purok: 'Purok 2', complete_address: '123 Rizal St. (SYNTHETIC), Purok 2, Barangay Matanglad, Milagros, Masbate' }, head.version);
+      const shared = await columnV();
+      assert.equal(shared[0], '123 Rizal St. (SYNTHETIC), Purok 2, Barangay Matanglad, Milagros, Masbate');
+      assert.deepEqual(shared.slice(1), [shared[0], shared[0]], 'one family reads one way');
+      // No stored address anywhere (head or household form): members are blank, never built from the barangay alone.
+      head = await heads.require(family.head_individual_id);
+      await heads.update(head.id, { sitio_purok: null, complete_address: null }, head.version);
+      const hh = await app.deps.store.repo(C.households).require(family.household_id);
+      await app.deps.store.repo(C.households).update(hh.id, { info: { ...hh.info, complete_address: null, sitio_purok: null } }, hh.version);
+      const bare = await columnV();
+      assert.equal(bare[1], null);
+      assert.equal(bare[2], null);
+    });
+
     it('exports the people present, gated, audited, and refused attempts are audited too', async () => {
       const f = await normalArrivalFixture(app);
       await f.arrive();

@@ -1,4 +1,5 @@
 import type {FastifyRequest} from 'fastify';
+import {resolveOfficeLabel} from '../reference/offices.ts';
 import type {z} from 'zod';
 import {C} from '../../data/collections.ts';
 import type {RepositoryFactory} from '../../ports/repository.ts';
@@ -59,7 +60,7 @@ export async function load(req:FastifyRequest,tx:RepositoryFactory,id:string){
  const identity=await canonicalFamily(tx,intake.family_id);
  if(identity.owner_account_id!==intake.owner_account_id||identity.owner_user_id!==intake.owner_user_id)throw new AppError(409,'PHYSICAL_CANONICAL_OWNER','Current canonical intake owner requires reconciliation');
  for(const bar of new Set([intake.barangay_id,identity.barangay_id]))assertInScope(who.person,'sakuna',(await tx.repo(C.barangays).require(bar)).name);
- const def=await liveDefinition(tx,svc),window=await tx.repo(C.programWindows).findOne({service_key:key}),currentOffice=def?(await tx.repo(C.offices).findOne({key:def.office.toLowerCase()})??await tx.repo(C.offices).findOne({name:def.office})):null;
+ const def=await liveDefinition(tx,svc),window=await tx.repo(C.programWindows).findOne({service_key:key}),currentOffice=def?(await resolveOfficeLabel(tx,def.office)):null;
  if(currentOffice&&!acl.office_ids.includes(currentOffice.id))throw new AppError(403,'PHYSICAL_CURRENT_OFFICE_SCOPE','Explicit current programme office access required');
  const publication=await tx.repo(C.reliefRulePublications).require(decision.publication.id),policy=Material.parse(publication.material.material);
  const item=await tx.repo(C.reliefItems).require(decision.line.item_id),cycle=await tx.repo(C.reliefCycles).require(op.mapping.cycle.id),active=(await tx.repo(C.reliefRuleHeads).findOne({program_key:key}))?.active;

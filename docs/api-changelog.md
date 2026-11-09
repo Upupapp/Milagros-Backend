@@ -2,6 +2,27 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: fixes from the E2E-1 run (E2E1-04, E2E1-06, E2E1-14, E2E1-20)
+
+- **Programme rules (E2E1-04).** A Tulong programme's office label now resolves to the office directory by key, exact
+  name, or the same name without "Municipal", "Office", "of", "the", "and"/"&", "for" (only when exactly one office
+  matches; never guessed). "Office of the Municipal Mayor", "Municipal Disaster Risk Reduction and Management Office" and
+  "Municipal Public Employment Service Office" now resolve. `GET /staff/relief-program-rule-context` no longer fails with
+  503 for everyone when one programme's office is not in the directory: that programme is listed with
+  `can_open.allowed:false` and reason `RULE_OFFICE_SOURCE_UNAVAILABLE` (today: Social Pension, "Office for Senior
+  Citizens Affairs", an LGU data fix). Opening such a programme still answers 503 `RULE_OFFICE_SOURCE_UNAVAILABLE`, now
+  naming the office (`details.office`). The same resolution is used by relief QR binding and relief physical authority.
+- **Evacuee assistance (E2E1-06).** `POST /staff/evacuation-families/{id}/assistance` names the field in
+  `VALIDATION_FAILED` messages as the portal labels it ("Assistance kind is required", "Recorded provider is required",
+  "Required follow-up is required", "Performed at" for the time, "Private staff note must be at most 4000 characters").
+  What is accepted is unchanged.
+- **Analytics workbooks (E2E1-14).** The `*-analytics` exports use readable block and figure names ("App and staff
+  reports (Command & response)", "By phase · received", "Time to first validation · Median (minutes)", "By barangay:
+  Matanglad"); stored status words are kept as stored; ids are no longer written.
+- **Family profiling address (E2E1-20).** A member without an address of their own shares the family address: the
+  head's stored address, else the household form's stored address, else blank (a barangay alone is not written for a
+  member). The head and members with their own stored address are unchanged.
+
 ## Unreleased: staff payments carry the fee level (`handled_by`)
 
 Additive. `StaffPayment` (`GET /staff/payments`, `GET /staff/payments/{id}`, and the `mark-paid` and `refund` replies)

@@ -1,4 +1,5 @@
 import type {RepositoryFactory} from '../../ports/repository.ts';
+import {resolveOfficeLabel} from '../reference/offices.ts';
 import {C} from '../../data/collections.ts';
 import {AppError} from '../../lib/errors.ts';
 import {canonicalFamily} from '../evacuees/identity.ts';
@@ -28,7 +29,7 @@ export async function recipientBinding(tx:RepositoryFactory,id:string,at:string)
   const members=await tx.repo(C.reliefCoverageClaimMembers).find({where:{claim_id:claim.id},limit:501});if(members.length>500)throw new AppError(503,'RELIEF_QR_SOURCE_UNAVAILABLE','Bounded complete recipient lineage required');
   recipientOkay=!aliases.ambiguous&&!headAliases.ambiguous&&members.some(m=>headAliases.keys.includes(m.member_key));
   const svc=await tx.repo(C.services).findOne({key:op.mapping.program.key,kind:'tulong'}),def=svc?await liveDefinition(tx,svc):null,window=await tx.repo(C.programWindows).findOne({service_key:op.mapping.program.key});
-  const office=def?(await tx.repo(C.offices).findOne({key:def.office.toLowerCase()})??await tx.repo(C.offices).findOne({name:def.office})):null;
+  const office=def?(await resolveOfficeLabel(tx,def.office)):null;
   const publication=await tx.repo(C.reliefRulePublications).require(decision.publication.id),policy=Material.parse(publication.material.material),item=await tx.repo(C.reliefItems).require(decision.line.item_id),cycle=await tx.repo(C.reliefCycles).require(op.mapping.cycle.id),active=(await tx.repo(C.reliefRuleHeads).findOne({program_key:op.mapping.program.key}))?.active;
   sourceCurrent=svc?.status==='Published'&&!!def&&office?.id===op.mapping.line.item.office.id&&active?.id===decision.publication.id&&active.material_hash===decision.publication.material_hash&&active.revision===decision.publication.revision&&policy.eligibility.service_version===svc.published_version&&policy.eligibility.window_version===(window?.version??0)&&op.mapping.eligibility.source_hash===bodyHash({definition:def,window})&&identity.fingerprint===decision.identity_fingerprint&&identity.identity==='verified_account'&&!aliases.ambiguous&&item.version===decision.line.unit.item_version&&item.active&&cycle.active&&cycle.version===op.mapping.cycle.version&&[item,cycle].every(r=>Date.parse(r.provenance.checked_at)<=Date.parse(at)&&Date.parse(r.provenance.expires_at)>Date.parse(at))&&Date.parse(at)>=Date.parse(cycle.opens_at)&&Date.parse(at)<=Date.parse(cycle.closes_at);
   sourceFacts={active,service:svc?.published_version,definition:def,window,item_version:item.version,cycle_version:cycle.version};

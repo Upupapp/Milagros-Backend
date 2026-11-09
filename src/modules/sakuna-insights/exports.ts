@@ -57,27 +57,86 @@ async function incidentRegister(req: FastifyRequest, q: RegisterFilters): Promis
   };
 }
 
-function flatten(prefix: string, v: unknown, out: Array<[string, Cell]>) {
-  if (v === null || v === undefined) { out.push([prefix, null]); return; }
-  if (typeof v !== 'object') { out.push([prefix, v as Cell]); return; }
-  if (Array.isArray(v)) { v.forEach((x, i) => flatten(`${prefix}[${i + 1}]`, x, out)); return; }
-  for (const [k, x] of Object.entries(v)) flatten(prefix ? `${prefix}.${k}` : k, x, out);
+/** Readable names for figure keys (E2E1-14). Category keys under a "by_…" dimension are stored words, kept as they are. */
+const FIGURE_NAMES: Record<string, string> = {
+  total: 'Total', by_phase: 'By phase', by_type: 'By type', by_barangay: 'By barangay', by_source: 'By source',
+  by_staff_channel: 'By staff channel', by_reported_urgency: 'By reported urgency', by_reviewed_severity: 'By reviewed severity',
+  by_status: 'By status', by_level: 'By level', by_audience: 'By audience', by_reported_status: 'By reported status',
+  resolution: 'Resolution', trend: 'Trend', published_trend: 'Publications', timings: 'Timings', points: '',
+  to_first_validation: 'Time to first validation', to_first_dispatch: 'Time to first dispatch', to_closure_approved: 'Time to approved closure',
+  to_reported_arrival: 'Time to reported arrival (staff-entered)', to_acknowledge: 'Time to acknowledge', to_close: 'Time to close',
+  excluded_adopted_legacy: 'Adopted older-app reports left out of timings', n: 'Cases timed', median_minutes: 'Median (minutes)', p90_minutes: '90th percentile (minutes)',
+  basis: 'Basis', bucket: 'Bucket', count: 'Count', active: 'Active', closed_resolved: 'Closed: resolved', closed_referred: 'Closed: referred',
+  closed_unable_to_complete: 'Closed: unable to complete', legacy_closed: 'Closed before command review (older app)',
+  sample: 'Sample rows', sample_origin: 'Sample profiles', excluded_synthetic: 'Synthetic centres left out', manual_occupancy: 'Typed-in occupancy (not admissions)',
+  label: 'Label', items: '', capacity: 'Capacity', reported_occupancy: 'Reported occupancy (typed in)', reported_status: 'Reported status', is_sample: 'Sample',
+  reported_capacity: 'Reported capacity (not approved)', people: 'People', unknown_centres: 'Centres with no figure', scope: 'Scope',
+  present_people: 'People present', present_families: 'Families present', reserved_people: 'People reserved', reserved: 'Reserved', present: 'Present',
+  assigned_centres: 'Assigned centres', evaluated_centres: 'Centres evaluated', reported_open_centres: 'Centres reported open', current_approved_centres: 'Centres with current approval',
+  approved_capacity_people: 'Approved capacity (people)', capacity_residual_people: 'Capacity left (people)', residual: 'Capacity left', limit: 'Room limit',
+  by_centre: 'By centre', rooms: 'Rooms', excluded: 'Not counted', reasons: 'Reasons',
+  arrived_people: 'People arrived', checked_out_people: 'People checked out', transfer_departed_people: 'People leaving on transfer', transfer_received_people: 'People received on transfer',
+  created_in_range: 'Created in range', in_effect_now: 'In effect now', expired_published: 'Published but expired', notices_addressed: 'Inbox notices addressed (not deliveries)',
+  excluded_by_filter: 'Left out by a filter',
+};
+const nice = (k: string) => FIGURE_NAMES[k] ?? (k.charAt(0).toUpperCase() + k.slice(1).replace(/_/g, ' '));
+/** The readable name of one array entry: its barangay, name, label or bucket start; ids are never shown. */
+const entryName = (o: Record<string, unknown>) => String(o['name'] ?? o['label'] ?? o['barangay'] ?? o['start'] ?? '');
+const IDS = new Set(['barangay_id', 'centre_id', 'room_id', 'barangay', 'name', 'label', 'start']);
+/** Machine values written as words (E2E1-14); a `label` code that only restates its dimension's name is left out. */
+const VALUE_NAMES: Record<string, string> = {
+  server_recorded_at: 'Server-recorded times', staff_reported_occurred_at: 'Times entered by staff', server_recorded_history: 'Server-recorded history',
+  server_received_at: 'Server receipt time', your_evacuation_offices_and_barangays: 'Your evacuation offices and barangays', day: 'Daily', week: 'Weekly (from Monday)',
+};
+const SILENT_LABELS = new Set(['reported_manual_not_admissions', 'reported_not_approved']);
+
+function flatten(prefix: string, key: string | null, v: unknown, out: Array<[string, Cell]>, categories = false) {
+  const here = key === null ? prefix : [prefix, categories ? key : nice(key)].filter(Boolean).join(' · ');
+  if (v === null || v === undefined) { out.push([here, null]); return; }
+  if (typeof v !== 'object') {
+    if (key === 'label' && typeof v === 'string' && SILENT_LABELS.has(v)) return;
+    out.push([here, typeof v === 'string' && VALUE_NAMES[v] ? VALUE_NAMES[v]! : v as Cell]);
+    return;
+  }
+  if (Array.isArray(v)) {
+    for (const x of v) {
+      if (x === null || typeof x !== 'object') { out.push([here, x as Cell]); continue; }
+      const o = x as Record<string, unknown>;
+      const fields = Object.entries(o).filter(([f]) => !IDS.has(f));
+      const name = [here, entryName(o)].filter(Boolean).join(': ');
+      if (fields.length === 1 && fields[0]![0] === 'count') out.push([name, fields[0]![1] as Cell]);
+      else for (const [f, y] of fields) flatten(name, f, Array.isArray(y) && y.every((z) => typeof z === 'string') ? y.join(', ') : y, out);
+    }
+    return;
+  }
+  const byDimension = key !== null && key.startsWith('by_') && !Array.isArray(v);
+  for (const [k, x] of Object.entries(v as Record<string, unknown>)) flatten(here, k, x, out, byDimension);
 }
-/** Analytics as a two-column table (figure, value) per block, with each block's status; nothing is reshaped or estimated. */
-function analyticsTable(title: string, body: Record<string, unknown>, blocks: string[]): Built {
+
+/** Readable block names per dataset (E2E1-14). */
+const BLOCK_NAMES: Record<string, Record<string, string>> = {
+  'incident-analytics': { command: 'App and staff reports (Command & response)', legacy: 'Older app reports' },
+  'centre-analytics': { listing: 'Legacy centre listing', profiles: 'Centre profiles (as reported)', roster: 'People present (your scope)', managed: 'Approved centres (readiness)', flows: 'Evacuee flows' },
+  'advisory-analytics': { managed: 'Advisories (S04)', legacy: 'Older advisories' },
+};
+
+/** Analytics as a table (block, figure, value) with each block's status; nothing is reshaped or estimated. */
+function analyticsTable(dataset: string, title: string, body: Record<string, unknown>, blocks: string[]): Built {
   const rows: Cell[][] = [];
   const included: string[] = [], excluded: string[] = [];
+  const names = BLOCK_NAMES[dataset] ?? {};
   for (const b of blocks) {
     const block = body[b] as { status: string; reasons: string[]; data: unknown };
-    rows.push([b, 'status', block.status + (block.reasons.length ? ` (${block.reasons.join(', ')})` : '')]);
-    if (block.status === 'denied' || block.status === 'unavailable') { excluded.push(`${b}: ${block.reasons.join(', ')}`); continue; }
-    included.push(b);
+    const label = names[b] ?? nice(b);
+    rows.push([label, 'Status', block.status + (block.reasons.length ? ` (${block.reasons.join(', ')})` : '')]);
+    if (block.status === 'denied' || block.status === 'unavailable') { excluded.push(`${label}: ${block.reasons.join(', ')}`); continue; }
+    included.push(label);
     const flat: Array<[string, Cell]> = [];
-    flatten('', block.data, flat);
-    for (const [k, v] of flat) rows.push([b, k, v]);
+    flatten('', null, block.data, flat);
+    for (const [k, v] of flat) rows.push([label, k, v]);
   }
-  for (const na of (body['not_available'] as Array<{ metric: string; reason: string }>) ?? []) rows.push(['not available', na.metric, na.reason]);
-  return { title, columns: [{ header: 'Block', width: 14 }, { header: 'Figure', width: 60 }, { header: 'Value', width: 40 }], rows, included, excluded, filters: { ...(body['filters'] as object), range: body['range'] } };
+  for (const na of (body['not_available'] as Array<{ metric: string; reason: string }>) ?? []) rows.push(['Not available', nice(na.metric), na.reason]);
+  return { title, columns: [{ header: 'Block', width: 30 }, { header: 'Figure', width: 60 }, { header: 'Value', width: 40 }], rows, included, excluded, filters: { ...(body['filters'] as object), range: body['range'] } };
 }
 
 async function centreList(req: FastifyRequest, q: { barangay_id?: string | undefined }): Promise<Built> {
@@ -156,11 +215,11 @@ export async function sakunaExport(req: FastifyRequest, dataset: Dataset, format
   let built: Built;
   switch (dataset) {
     case 'incident-register': built = await incidentRegister(req, q as RegisterFilters); break;
-    case 'incident-analytics': built = analyticsTable('Sakuna: Incident analytics', await incidentAnalytics(req, q as RegisterFilters), ['command', 'legacy']); break;
+    case 'incident-analytics': built = analyticsTable(dataset, 'Sakuna: Incident analytics', await incidentAnalytics(req, q as RegisterFilters), ['command', 'legacy']); break;
     case 'evacuation-centres': built = await centreList(req, q); break;
-    case 'centre-analytics': built = analyticsTable('Sakuna: Evacuation centre analytics', await centreAnalytics(req, q), ['listing', 'profiles', 'roster', 'managed', 'flows']); break;
+    case 'centre-analytics': built = analyticsTable(dataset, 'Sakuna: Evacuation centre analytics', await centreAnalytics(req, q), ['listing', 'profiles', 'roster', 'managed', 'flows']); break;
     case 'advisories': built = await advisoryList(req, q as Parameters<typeof advisoryList>[1]); break;
-    case 'advisory-analytics': built = analyticsTable('Sakuna: Advisory analytics', await advisoryAnalytics(req, q as Parameters<typeof advisoryAnalytics>[1]), ['managed', 'legacy']); break;
+    case 'advisory-analytics': built = analyticsTable(dataset, 'Sakuna: Advisory analytics', await advisoryAnalytics(req, q as Parameters<typeof advisoryAnalytics>[1]), ['managed', 'legacy']); break;
   }
   if (built.rows.length > EXPORT_MAX_ROWS) throw new AppError(409, 'EXPORT_TOO_LARGE', `More than ${EXPORT_MAX_ROWS} rows; narrow the range`, { rows: built.rows.length, max: EXPORT_MAX_ROWS });
   req.staffCtx = undefined;
