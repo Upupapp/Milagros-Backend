@@ -19,9 +19,12 @@ The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod rout
 - **Analytics workbooks (E2E1-14).** The `*-analytics` exports use readable block and figure names ("App and staff
   reports (Command & response)", "By phase · received", "Time to first validation · Median (minutes)", "By barangay:
   Matanglad"); stored status words are kept as stored; ids are no longer written.
-- **Family profiling address (E2E1-20).** A member without an address of their own shares the family address: the
-  head's stored address, else the household form's stored address, else blank (a barangay alone is not written for a
-  member). The head and members with their own stored address are unchanged.
+- **Family profiling address (E2E1-20, with QA's follow-ups).** One family reads one way. The family address is the
+  head's stored address, else the household form's, else the household's stored barangay with "Milagros, Masbate". The
+  head and every member without an address of their own share it; a linked member whose own record names a different
+  barangay (and no address) is left blank. Anyone with their own stored address keeps it.
+- **Analytics workbooks** also write this module's own category keys as words ("Resident app", "Staff intake",
+  "Adopted older-app report", "Not triaged yet"); stored status words stay exactly as stored.
 
 ## Unreleased: staff payments carry the fee level (`handled_by`)
 

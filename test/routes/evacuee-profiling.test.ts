@@ -8,7 +8,7 @@ import type { FastifyInstance } from 'fastify';
 import { C } from '../../src/data/collections.ts';
 import { readZip, unzip } from '../../src/lib/zip.ts';
 import { ageCell, datedif, fillParts, headerClass, templateBands, templateDifferences, type PersonRow } from '../../src/modules/evacuee-profiling/workbook.ts';
-import { permanentAddress, TEMPLATE_FILE, TEMPLATE_SHA256, templateBytes } from '../../src/modules/evacuee-profiling/service.ts';
+import { addressCell, permanentAddress, TEMPLATE_FILE, TEMPLATE_SHA256, templateBytes } from '../../src/modules/evacuee-profiling/service.ts';
 import { buildDemoApp } from '../helpers.ts';
 import { normalArrivalFixture } from '../normal-arrival-fixtures.ts';
 
@@ -80,6 +80,18 @@ describe('family profiling workbook (Sakuna v2 §5)', () => {
     assert.equal(permanentAddress(null, 'Tawad', 'Tawad, Milagros, Masbate'), 'Tawad, Milagros, Masbate');
     // "Purok 2" is not taken as contained in "Purok 21".
     assert.equal(permanentAddress('Purok 2', 'Bacolod', 'Purok 21, Bacolod, Milagros, Masbate'), 'Purok 21, Bacolod, Milagros, Masbate, Purok 2');
+  });
+
+  it('E2E1-20: a person without their own address takes the family address unless their record names another barangay', () => {
+    const fam = 'Purok 2, Matanglad, Milagros, Masbate';
+    const rec = (barangay: string | null, complete_address: string | null = null, sitio_purok: string | null = null) => ({ barangay: barangay as string, complete_address, sitio_purok });
+    assert.equal(addressCell(true, rec('Matanglad'), fam, 'Matanglad'), fam, 'head without own address');
+    assert.equal(addressCell(false, null, fam, 'Matanglad'), fam, 'unlinked member');
+    assert.equal(addressCell(false, rec('matanglad'), fam, 'Matanglad'), fam, 'linked member, same barangay');
+    assert.equal(addressCell(false, rec(''), fam, 'Matanglad'), fam, 'linked member, no barangay');
+    assert.equal(addressCell(false, rec('Tawad'), fam, 'Matanglad'), null, 'linked member, different barangay: blank (QA note 1)');
+    assert.equal(addressCell(false, rec('Tawad', '9 Luna St.'), fam, 'Matanglad'), '9 Luna St., Tawad, Milagros, Masbate', 'own address wins');
+    assert.equal(addressCell(false, null, 'Matanglad, Milagros, Masbate', 'Matanglad'), 'Matanglad, Milagros, Masbate', 'barangay-only family value is shared (QA note 2)');
   });
 
   it('the template formula semantics match Excel, defects included (Q-25)', () => {
@@ -197,9 +209,11 @@ describe('family profiling workbook (Sakuna v2 §5)', () => {
       await heads.update(head.id, { sitio_purok: null, complete_address: null }, head.version);
       const hh = await app.deps.store.repo(C.households).require(family.household_id);
       await app.deps.store.repo(C.households).update(hh.id, { info: { ...hh.info, complete_address: null, sitio_purok: null } }, hh.version);
+      // Nothing stored but the household's barangay: head and members show the same barangay-only value (QA note 2).
       const bare = await columnV();
-      assert.equal(bare[1], null);
-      assert.equal(bare[2], null);
+      assert.equal(bare[0], 'Matanglad, Milagros, Masbate');
+      assert.deepEqual(bare.slice(1), [bare[0], bare[0]]);
+
     });
 
     it('exports the people present, gated, audited, and refused attempts are audited too', async () => {

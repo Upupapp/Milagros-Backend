@@ -89,9 +89,13 @@ const VALUE_NAMES: Record<string, string> = {
   server_received_at: 'Server receipt time', your_evacuation_offices_and_barangays: 'Your evacuation offices and barangays', day: 'Daily', week: 'Weekly (from Monday)',
 };
 const SILENT_LABELS = new Set(['reported_manual_not_admissions', 'reported_not_approved']);
+/** Category keys that are this module's own (not stored status words) and read as words. Stored words stay as stored. */
+const OWN_CATEGORIES: Record<string, string> = {
+  resident_app: 'Resident app', staff_intake: 'Staff intake', legacy_adopted: 'Adopted older-app report', not_triaged: 'Not triaged yet',
+};
 
 function flatten(prefix: string, key: string | null, v: unknown, out: Array<[string, Cell]>, categories = false) {
-  const here = key === null ? prefix : [prefix, categories ? key : nice(key)].filter(Boolean).join(' · ');
+  const here = key === null ? prefix : [prefix, categories ? OWN_CATEGORIES[key] ?? key : nice(key)].filter(Boolean).join(' · ');
   if (v === null || v === undefined) { out.push([here, null]); return; }
   if (typeof v !== 'object') {
     if (key === 'label' && typeof v === 'string' && SILENT_LABELS.has(v)) return;
