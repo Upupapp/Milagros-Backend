@@ -54,6 +54,7 @@ import { residentIdRoutes } from './modules/residentid/routes.ts';
 import { backfillResidentIds } from './modules/residentid/service.ts';
 import { sakunaRoutes } from './modules/sakuna/routes.ts';
 import { sakunaInsightRoutes } from './modules/sakuna-insights/routes.ts';
+import { sakunaAnalyticsRoutes } from './modules/sakuna-insights/analytics-routes.ts';
 import { contentRoutes } from './modules/content/routes.ts';
 import { appContentRoutes } from './modules/appcontent/routes.ts';
 import { directoryRoutes } from './modules/directory/routes.ts';
@@ -226,6 +227,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
       await api.register(residentIdRoutes);
       await api.register(sakunaRoutes);
       await api.register(sakunaInsightRoutes);
+      await api.register(sakunaAnalyticsRoutes);
       await api.register(contentRoutes);
       await api.register(appContentRoutes);
       await api.register(directoryRoutes);

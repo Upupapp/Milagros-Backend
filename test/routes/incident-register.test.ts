@@ -127,6 +127,12 @@ describe('incident register (Sakuna v2 §2)', () => {
     assert.equal((await call('GET', '/staff/incident-register?from=2026-02-01&to=2026-01-01', sa)).statusCode, 400);
     assert.equal((await call('GET', '/staff/incident-register?type=volcano', sa)).statusCode, 400);
     assert.equal((await call('GET', '/staff/incident-register?barangay_id=nope', sa)).statusCode, 400);
+    for (const bad of ['2026-02-31', '2026-13-01', '2026-00-10', '2025-02-29']) {
+      const r = await call('GET', `/staff/incident-register?from=${bad}`, sa);
+      assert.equal(r.statusCode, 400, `${bad} is not a real date`);
+      assert.equal((await call('GET', `/staff/incident-register/summary?to=${bad}`, sa)).statusCode, 400);
+    }
+    assert.equal((await call('GET', '/staff/incident-register?from=2024-02-29&to=2024-02-29', sa)).statusCode, 200, 'a real leap day');
     const q = await list(sa, `?q=${encodeURIComponent(legacy.ref)}`);
     assert.deepEqual(ids(q), [legacy.id]);
   });
@@ -228,7 +234,15 @@ describe('incident register (Sakuna v2 §2)', () => {
     const none = await grant('viewer', 'lgu', { subs: ['hotlines'], items: { Hotlines: ['View'] } });
     assert.equal((await call('GET', `/staff/incidents/${legacy.id}/photo`, none)).statusCode, 403);
     const tawad = bearer(await signIn(app, staff('tawad1')));
-    if (f.bundle.incident.barangay !== 'Tawad') assert.equal((await call('GET', `/staff/incidents/${legacy.id}/photo`, tawad)).json().error.code, 'OUT_OF_SCOPE');
+    assert.notEqual(f.bundle.incident.barangay, 'Tawad', 'the synthetic reporter lives outside Tawad');
+    assert.equal((await call('GET', `/staff/incidents/${legacy.id}/photo`, tawad)).json().error.code, 'OUT_OF_SCOPE');
+    // Scope is checked before "is this an app report?": an out-of-scope caller cannot tell an app report from any other.
+    for (const path of [`/staff/incidents/${f.bundle.incident.ref}/photo`, `/staff/incidents/${f.bundle.incident.ref}`, `/staff/incidents/${f.own.id}`]) {
+      const r = await call('GET', path, tawad);
+      assert.equal(r.statusCode, 403, path);
+      assert.equal(r.json().error.code, 'OUT_OF_SCOPE', path);
+    }
+    assert.equal((await call('GET', `/staff/incidents/${f.bundle.incident.ref}`, sa)).json().error.code, 'COMMAND_ENDPOINT_REQUIRED', 'in scope: still told to use the command route');
   });
 
   it('withholds the reporter contact until the policy is on, then gives it to responders with an audit row', async () => {

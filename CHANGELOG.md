@@ -8,6 +8,8 @@ API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); 
 - §2 incident register over both incident stores (`src/modules/sakuna-insights/`), the legacy photo read and the
   policy-gated reporter contact. Two new settings, both off: `INCIDENT_REPORTER_CONTACT`, `SAKUNA_EXPORT_PERSONAL`
   (Q-17). See docs/api-changelog.md.
+- §3 analytics for incidents, evacuation centres and advisories (`sakuna-insights/analytics.ts`); legacy single reads
+  check scope before saying a report is command-managed; register dates must be real calendar dates.
 
 ## Unreleased — Phase 2b production readiness (branch `feature/production-readiness`)
 

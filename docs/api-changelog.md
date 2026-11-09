@@ -2,6 +2,30 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: Sakuna v2 analytics (§3), and scope before existence on legacy reads
+
+Additive. Three read-only analytics endpoints compute figures from stored records only, one block per data source
+(`available`, `partial`, `denied` or `unavailable`, with reasons; a denied block carries no figures and missing data is
+never zero). Ranges are inclusive Asia/Manila dates, default the last 30 days, at most 366; daily buckets, weekly over
+92 days.
+- `GET /staff/sakuna-analytics/incidents`: `command` and `legacy` blocks: totals, by phase/status, type, barangay,
+  source, reported urgency, reviewed severity, resolution, trend, and timings (median and p90 minutes with n) from server
+  receipt to the first server-recorded validation, dispatch and approved closure. Adopted legacy cases are excluded from
+  timings; "arrived" is labelled staff-reported. View without a command office: `denied` / `COMMAND_OFFICE_UNASSIGNED`.
+- `GET /staff/sakuna-analytics/evacuation-centres`: `listing` (legacy centres; occupancy labelled as typed in by hand),
+  `profiles` (managed centre profiles as reported; Centre profiles), `roster` (people recorded present per centre in the
+  caller's evacuation scope), `managed` (assigned centres with approved readiness and a counter; others excluded with
+  reasons) and `flows` (people arriving, checking out and transferring per day from the evacuation history). Empty
+  assignments are `denied` with `EVAC_OFFICE_UNASSIGNED` / `READINESS_CENTRE_UNASSIGNED`. Synthetic-arrival centres are
+  excluded.
+- `GET /staff/sakuna-analytics/advisories`: `managed` (S04; `ALERT_OFFICE_UNASSIGNED` without an advisory office) and
+  `legacy` blocks: state, level, audience, in effect now, publication trend. No scheduled state, no category and no real
+  delivery exist (`not_available`).
+
+`GET /staff/incidents/{id}` and `GET /staff/incidents/{id}/photo` now check barangay scope before answering
+`COMMAND_ENDPOINT_REQUIRED`, so an out-of-scope caller gets 403 `OUT_OF_SCOPE` and cannot tell an app report from an
+older one. `from`/`to` on the register (and the new endpoints) must be real calendar dates (`2026-02-31` is 400).
+
 ## Unreleased: Sakuna v2 incident register, legacy photo read, reporter contact (§2)
 
 Additive. `GET /staff/incident-register` lists the incident reports of both stores for the Incident reports page,

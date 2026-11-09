@@ -5,7 +5,11 @@ import { commandReporter, legacyPhoto } from './incident-support.ts';
 import { COMMAND_PHASES, LEGACY_STATUSES, SOURCES, listRegister, registerCounts } from './register.ts';
 
 const base = { tags: ['sakuna'], security: [{ bearerAuth: [] }] };
-const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'YYYY-MM-DD');
+/** A real calendar date (YYYY-MM-DD); 2026-02-31 is refused, never rolled over. */
+export const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'YYYY-MM-DD').refine((d) => {
+  const t = Date.parse(`${d}T00:00:00Z`);
+  return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === d;
+}, 'Not a real calendar date');
 export const RegisterFilters = {
   from: Day.optional(), to: Day.optional(), source: z.enum(SOURCES).optional(), phase: z.enum(COMMAND_PHASES).optional(),
   legacy_status: z.enum(LEGACY_STATUSES).optional(), type: z.string().max(40).optional(), barangay_id: z.string().min(1).max(64).optional(),

@@ -104,8 +104,9 @@ async function incidentForStaff(tx: RepositoryFactory, ctx: StaffContext, id: st
   const repo = tx.repo(C.incidents);
   const r = (await repo.get(id)) ?? (await repo.findOne({ ref: id }));
   if (!r) throw new AppError(404, 'NOT_FOUND', `No incident report "${id}"`);
-  if(r.command_managed)throw new AppError(409,'COMMAND_ENDPOINT_REQUIRED','Use the dedicated command incident endpoint and its permissions');
+  // Scope first (Sakuna v2 QA): an out-of-scope caller must not learn whether the report is command-managed.
   assertInScope(ctx.person, TAB, r.barangay);
+  if(r.command_managed)throw new AppError(409,'COMMAND_ENDPOINT_REQUIRED','Use the dedicated command incident endpoint and its permissions');
   return r;
 }
 

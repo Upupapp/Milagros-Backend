@@ -17,8 +17,9 @@ export async function legacyPhoto(req: FastifyRequest, idOrRef: string) {
   const { store } = req.server.deps;
   const r = (await store.repo(C.incidents).get(idOrRef)) ?? (await store.repo(C.incidents).findOne({ ref: idOrRef }));
   if (!r) throw new AppError(404, 'NOT_FOUND', `No incident report "${idOrRef}"`);
-  if (r.command_managed) throw new AppError(409, 'COMMAND_ENDPOINT_REQUIRED', 'Use the command incident evidence route');
+  // Scope first: an out-of-scope caller learns nothing about whether the report is command-managed.
   assertInScope(ctx.person, 'sakuna', r.barangay);
+  if (r.command_managed) throw new AppError(409, 'COMMAND_ENDPOINT_REQUIRED', 'Use the command incident evidence route');
   if (!r.photo_file_id) throw new AppError(404, 'NO_PHOTO', 'This report has no photo');
   const file = await store.repo(C.files).get(r.photo_file_id);
   const data = file && file.attached_to?.entity === 'incident' && file.attached_to.entity_id === r.id ? await bytes(req, file) : null;
