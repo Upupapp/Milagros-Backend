@@ -158,7 +158,7 @@ export const sakunaRoutes: FastifyPluginAsyncZod = async (app) => {
     preValidation: async (req) => { const q = req.query as Record<string, unknown>; if (typeof q['level'] === 'string') q['level'] = q['level'].trim().toLowerCase(); },
     schema: {
       tags, operationId: 'staffAdvisoryAudienceCount', summary: 'How many residents an advisory would reach (v1.1.4; preview for the publish confirm)',
-      description: '`barangays`: comma-separated names or ids; empty = all barangays (LGU-wide staff only; others 403 OUT_OF_SCOPE). `level` defaults to `info` (any casing). Everyone gets the inbox notice; `push_recipients` excludes residents who turned General advisories off, unless `level` is `danger` (Emergency, always on). `devices` counts registered push devices of those recipients. A Paused template holds non-emergency pushes.',
+      description: '`barangays`: comma-separated names or ids; empty = all barangays (LGU-wide staff only; others 403 OUT_OF_SCOPE). `level` defaults to `info` (any casing). Everyone gets the inbox notice; `push_recipients` excludes residents who turned General advisories off, unless `level` is `danger` (Emergency, always on). `devices` counts registered push devices of those recipients (not `placeholder-` tokens, which are no phone). A Paused template holds non-emergency pushes.',
       security: bearer, querystring: z.object({ level: Level.optional(), barangays: z.string().max(2000).optional() }),
       response: {
         200: z.object({

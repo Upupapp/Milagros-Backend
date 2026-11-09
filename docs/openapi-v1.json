@@ -11936,7 +11936,7 @@
         "tags": [
           "identity"
         ],
-        "description": "Upsert by push token. Stored only: the mock notification channel (Sprint 7) records what a push would carry. v1.1: the device is tied to the calling session and is unregistered when that session signs out (or the account signs out everywhere / is disabled).",
+        "description": "Upsert by push token. Stored only: the mock notification channel (Sprint 7) records what a push would carry. v1.1: the device is tied to the calling session and is unregistered when that session signs out (or the account signs out everywhere / is disabled). A `placeholder-` token (the stand-in older app builds sent where they had no push token) is no phone: pushes skip it and it is not counted as a device, and an account keeps only the latest one.",
         "requestBody": {
           "required": true,
           "content": {
@@ -301922,7 +301922,7 @@
         "tags": [
           "sakuna"
         ],
-        "description": "`barangays`: comma-separated names or ids; empty = all barangays (LGU-wide staff only; others 403 OUT_OF_SCOPE). `level` defaults to `info` (any casing). Everyone gets the inbox notice; `push_recipients` excludes residents who turned General advisories off, unless `level` is `danger` (Emergency, always on). `devices` counts registered push devices of those recipients. A Paused template holds non-emergency pushes.",
+        "description": "`barangays`: comma-separated names or ids; empty = all barangays (LGU-wide staff only; others 403 OUT_OF_SCOPE). `level` defaults to `info` (any casing). Everyone gets the inbox notice; `push_recipients` excludes residents who turned General advisories off, unless `level` is `danger` (Emergency, always on). `devices` counts registered push devices of those recipients (not `placeholder-` tokens, which are no phone). A Paused template holds non-emergency pushes.",
         "parameters": [
           {
             "schema": {

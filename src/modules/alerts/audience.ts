@@ -2,6 +2,7 @@ import {C,type AlertRow,type AlertCommunityRow,type AlertMembershipRow,type User
 import type {RepositoryFactory} from '../../ports/repository.ts';
 import {AppError} from '../../lib/errors.ts';
 import {hash} from '../damage/service.ts';
+import {phoneDevices} from '../identity/devices.ts';
 import type {ContentType} from './schemas.ts';
 export const normalizedContent=(c:ContentType):ContentType=>({...c,community_ids:[...c.community_ids].sort(),issued_at:new Date(c.issued_at).toISOString(),expires_at:new Date(c.expires_at).toISOString()});
 export const currentProvenance=(p:{checked_at:string;expires_at:string},now:string)=>p.checked_at<=now&&p.expires_at>now;
@@ -30,7 +31,7 @@ export async function audience(tx:RepositoryFactory,c:ContentType,now:string){
     if(current)eligible.push(a);else unresolved++;
   }
   const prefs=await tx.repo(C.notificationPreferences).find({in:{user_id:eligible.map(a=>a.user_id)}});const muted=new Set(prefs.filter(p=>p.channels.general_advisories===false).map(p=>p.user_id));
-  const devices=await tx.repo(C.devices).find({in:{user_id:eligible.map(a=>a.user_id)}});const deviceUsers=new Set(devices.map(d=>d.user_id));
+  const devices=phoneDevices(await tx.repo(C.devices).find({in:{user_id:eligible.map(a=>a.user_id)}}));const deviceUsers=new Set(devices.map(d=>d.user_id));
   const template=await tx.repo(C.notificationTemplates).findOne({key:'advisory.published'});const templatePaused=c.level!=='danger'&&template?.status==='Paused';
   const coverage=communities.map(community=>{const members=memberships.filter(m=>m.community_id===community.id&&currentByUser.get(m.user_id));const ids=new Set(members.map(m=>m.user_id));const ready=community.active&&currentProvenance(community.provenance,now);return{community_id:community.id,current:ready,reason:ready?null:'community_source_unavailable_or_expired',known_registered_eligible:members.length,unresolved_registered:null,missing_phone:eligible.filter(a=>ids.has(a.user_id)&&!a.mobile).length,missing_device:members.filter(m=>!deviceUsers.has(m.user_id)).length,muted_push:c.level==='danger'?0:members.filter(m=>muted.has(m.user_id)).length,paused_push:templatePaused?members.length:0,provider_delivered:null,outreach_confirmed:false};});
   const fingerprint=hash({content_scope:[c.office_id,c.audience,c.community_ids],communities:communities.map(x=>[x.id,x.version,x.active,currentProvenance(x.provenance,now)]).sort((a,b)=>String(a[0]).localeCompare(String(b[0]))),memberships:fingerprints.sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)))});
