@@ -2,6 +2,119 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: Sakuna v2 QA fixes after milestone 4
+
+- Family profiling column V (Permanent Address) never duplicates or drops a part: the stored full address as entered
+  (it holds the house, block, lot and street), followed only by the sitio/purok, barangay, municipality and province
+  it does not already contain (case-insensitive). The barangay counts as present only as a whole comma-separated
+  segment "X", "Barangay X", "Brgy. X" or "Brgy X" (a street named after it does not count), and the municipality and
+  province only as whole segments; with no full address, the parts joined.
+- `GET /staff/evacuee-profiling/centres/{id}/summary` `rooms[]` entries gain `room_id` (the value `room_id` accepts),
+  counted over the people the caller may see.
+- `GET /staff/evacuee-profiling/centres` counts only the people the caller may see (their evacuation offices and
+  barangays); a centre with none in scope is not listed.
+- Export file headers print a barangay filter by its name with the id in brackets (and an office filter likewise).
+- The analytics endpoints (and their exports) default to the last 90 days when no range is given, as the register does
+  (was 30).
+- `SAKUNA_EXPORT_PERSONAL` adds reporter names to the incident-register export; the report description is never
+  exported (wording corrected).
+
+## Unreleased: Sakuna v2 evacuee family profiling (§5)
+
+Additive. The LGU's `Pre-DisasterProfile` template (committed under `src/modules/evacuee-profiling/template/`, with only
+the author, last-modified-by and local-path properties blanked; SHA-256 pinned) filled with the people recorded present
+in one managed evacuation centre.
+- `GET /staff/evacuee-profiling/centres`: the centre picker (Evacuee monitoring View with an evacuation office).
+- `GET /staff/evacuee-profiling/centres/{id}/summary`: before download, without names: families, people, withheld,
+  rows added, rooms, the age distribution by the template's header classes, `template_differences` (people the
+  template's own formulas count differently: defects D-1, D-2, Q-25), `data_gaps` (including `member_name_unplaced`)
+  and whether the caller may export. Needs View evacuee needs.
+- `GET /staff/evacuee-profiling/centres/{id}/export`: the `.xlsx`. Needs View evacuee needs, Export reports on Evacuee
+  monitoring (no built-in role, Q-17), the actual actor, the evacuation office and barangay scope of every family and
+  the centre in scope. Families outside scope: 409 `PROFILING_SCOPE_INCOMPLETE` unless `accept_partial=true`; a partial
+  file ends `-PARTIAL` and carries `SakunaExportPartial` / `SakunaExportWithheldFamilies` file properties (never in the
+  sheet). Nobody present: 409 `PROFILING_EMPTY`; over 2,000 people: 409 `PROFILING_TOO_LARGE` (use `room_id`);
+  synthetic-arrival centres: 409 `SYNTHETIC_SOURCE`; a changed asset: 503 `PROFILING_TEMPLATE_CHANGED`. Headers
+  `X-Export-Rows`, `X-Export-Families`, `X-Export-Partial`. Audited: `evacuee_profiling.export` (counts, partial,
+  template hash) and every refused attempt `evacuee_profiling.export_refused` (code only); no personal values.
+- The sheet keeps every style, formula, merge, drop-down, conditional format and the Folio landscape setup. Over 30
+  people, rows are copies of row 36 and the TOTAL row, its ranges, merges, formats, drop-downs, calcChain and dimension
+  move with them. Columns waiting on the LGU and fields Sakuna does not store stay blank (FIELD-MAPPING.md).
+
+`src/lib/zip.ts` gains `readZip`, a central-directory reader for ordinary zip files.
+
+## Unreleased: Sakuna v2 exports (§4)
+
+Additive. `GET /staff/sakuna-exports/{dataset}?format=xlsx|pdf` returns what a Sakuna page shows, as a file, with the
+page's own filters, permission and scope (the same service functions the page reads). Datasets: `incident-register`,
+`incident-analytics`, `evacuation-centres`, `centre-analytics`, `advisories`, `advisory-analytics`.
+- Record datasets need the page's View plus `Export reports` on the same Sakuna sub (Incident reports or Command &
+  response; Evacuation centres or Centre profiles; Advisories & alerts). No built-in role holds it (Q-17, Q-01). A source
+  the caller cannot export is named under "Not included" in the file header, never silently dropped; none: 403
+  `EXPORT_NOT_GRANTED`. Analytics datasets need only View and keep each block's status (a denied block is written as
+  denied, not zero).
+- Actual actor only: 403 `ACTUAL_ACTOR_REQUIRED` under view-as.
+- More than 5,000 rows: 409 `EXPORT_TOO_LARGE` (`details: {rows, max}`), never truncated.
+- Files: a header block (title, filters and dates, generated time in Asia/Manila, actor, scope, row count, included and
+  not-included sources). `.xlsx`: inline text only (never a formula), real dates, frozen and filtered header, landscape,
+  fit to width, print titles. `.pdf`: landscape A4, wrapped cells, header repeated per page, "Page x of y"; Helvetica
+  (WinAnsi), so characters outside it print as "?".
+- Reporter names are left out unless `SAKUNA_EXPORT_PERSONAL=on` (Q-17); the report description is never exported.
+  Location description and title are resident free text and are included (Q-17 to confirm).
+- Audited as `sakuna.export` with dataset, format, filters (the search text by its length only), rows, and sources
+  included and not included. Headers: `Content-Disposition`, `X-Export-Rows`, `Cache-Control: no-store`.
+
+## Unreleased: Sakuna v2 analytics (§3), and scope before existence on legacy reads
+
+Additive. Three read-only analytics endpoints compute figures from stored records only, one block per data source
+(`available`, `partial`, `denied` or `unavailable`, with reasons; a denied block carries no figures and missing data is
+never zero). Ranges are inclusive Asia/Manila dates, default the last 90 days (the register's default), at most 366; daily buckets, weekly over
+92 days.
+- `GET /staff/sakuna-analytics/incidents`: `command` and `legacy` blocks: totals, by phase/status, type, barangay,
+  source, reported urgency, reviewed severity, resolution, trend, and timings (median and p90 minutes with n) from server
+  receipt to the first server-recorded validation, dispatch and approved closure. Adopted legacy cases are excluded from
+  timings; "arrived" is labelled staff-reported. View without a command office: `denied` / `COMMAND_OFFICE_UNASSIGNED`.
+- `GET /staff/sakuna-analytics/evacuation-centres`: `listing` (legacy centres; occupancy labelled as typed in by hand),
+  `profiles` (managed centre profiles as reported; Centre profiles), `roster` (people recorded present per centre in the
+  caller's evacuation scope), `managed` (assigned centres with approved readiness and a counter; others excluded with
+  reasons) and `flows` (people arriving, checking out and transferring per day from the evacuation history). Empty
+  assignments are `denied` with `EVAC_OFFICE_UNASSIGNED` / `READINESS_CENTRE_UNASSIGNED`. Synthetic-arrival centres are
+  excluded.
+- `GET /staff/sakuna-analytics/advisories`: `managed` (S04; `ALERT_OFFICE_UNASSIGNED` without an advisory office) and
+  `legacy` blocks: state, level, audience, in effect now, publication trend. No scheduled state, no category and no real
+  delivery exist (`not_available`).
+
+`GET /staff/incidents/{id}` and `GET /staff/incidents/{id}/photo` now check barangay scope before answering
+`COMMAND_ENDPOINT_REQUIRED`, so an out-of-scope caller gets 403 `OUT_OF_SCOPE` and cannot tell an app report from an
+older one. `from`/`to` on the register (and the new endpoints) must be real calendar dates (`2026-02-31` is 400).
+
+## Unreleased: Sakuna v2 incident register, legacy photo read, reporter contact (§2)
+
+Additive. `GET /staff/incident-register` lists the incident reports of both stores for the Incident reports page,
+newest first by server receipt time (`received_at`; for an adopted legacy case, the original report's time, with
+`adopted_at` the adoption). Command & response cases (resident app, staff intake, adopted legacy) are read under the
+same permission, office, event and barangay filters as `GET /staff/command-incidents`; unadopted legacy reports under
+Incident reports and barangay scope, as `GET /staff/incidents`. Each item says its store (`kind`) and source
+(`source.channel`: `resident_app`, `staff_intake` with `staff_channel`, `legacy_resident`, `legacy_adopted`). A store
+the caller cannot read is `denied` in `sources` with its reason, never silently empty: no permission (`NO_ACCESS`), or
+Command & response View without an office assignment (`COMMAND_OFFICE_UNASSIGNED`). Neither store is 403 `NO_ACCESS`.
+Filters: `from`/`to` (inclusive Manila dates; with neither, the last 90 days, echoed in `range` with `defaulted:true`),
+`source`, `phase`, `legacy_status`, `type`, `barangay_id`, `event_id`, `q`. More than 5,000 rows from one store in the
+range is 409 `REGISTER_LOCAL_LIMIT` (never truncated; narrow the range). `GET /staff/incident-register/summary` gives the
+counts per store for the same filters. Phases and statuses are returned as stored keys (Q-05). The register never
+returns the reporter mobile or the description that the legacy mirror rows of command cases hold (Q-17).
+
+`GET /staff/incidents/{id}/photo` returns a legacy report's photo as authenticated bytes under the report's own gate
+(Incident reports + barangay scope); `{id}` may be the ref. 404 `NO_PHOTO` / `EVIDENCE_UNAVAILABLE`; 409
+`COMMAND_ENDPOINT_REQUIRED` for command-managed rows. `GET /files/{id}/url` is unchanged.
+
+`GET /staff/command-incidents/{id}/reporter` gives a resident reporter's name and mobile only, for a call-back, to
+Command & response Respond on an in-scope case, and audits each read (`command.reporter_read`, fields not values). It
+answers 403 `POLICY_PENDING` until `INCIDENT_REPORTER_CONTACT=on`. New settings, both default `off` and parsed strictly
+(`on`/`off`; anything else stops start-up): `INCIDENT_REPORTER_CONTACT`, `SAKUNA_EXPORT_PERSONAL` (reserved for the
+Sakuna exports), Q-17. Each applies to every holder of the permission. CORS now exposes `X-Export-Rows`,
+`X-Export-Families` and `X-Export-Partial` for the Sakuna exports.
+
 ## Unreleased: placeholder push devices are not phones, and advisory field messages (Final-QA F-4, L-2)
 
 A `push_token` starting with `placeholder-` (the stand-in older mobile builds sent where they had no push token: web,
