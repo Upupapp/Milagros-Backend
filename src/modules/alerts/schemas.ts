@@ -1,16 +1,30 @@
 import {z} from 'zod';
 const required=(max=2000)=>z.string().trim().min(1).max(max);
+/**
+ * Final-QA L-2: a required text whose 400 names the field the way the portal form labels it, in details[].message and
+ * the top-level message ("Authority verification source is required", not zod's "Too small: expected string to have
+ * >=1 characters"). Validation itself is unchanged: trimmed, at least 1 and at most `max` characters.
+ */
+const told=(name:string,max=2000)=>z.string({error:`${name} is required`}).trim().min(1,{error:`${name} is required`}).max(max,{error:`${name} must be at most ${max} characters`});
 export const Instant=z.iso.datetime({offset:true});
+const instant=(what:string)=>z.iso.datetime({offset:true,error:`Give the ${what} as a date and time with its UTC offset`});
 const row={id:z.uuid(),version:z.number().int(),created_at:z.string(),updated_at:z.string()};
 export const Key=z.object({client_uuid:z.uuid(),expected_version:z.number().int().min(1)}).strict();
-export const Provenance=z.object({source:required(1000),checked_at:Instant,expires_at:Instant}).strict();
-export const CommunityData=z.object({office_id:z.uuid(),barangay_id:z.uuid(),name:required(200),provenance:Provenance,active:z.boolean()}).strict();
+export const Provenance=z.object({source:told('Targeting source',1000),checked_at:instant('source check time (checked_at)'),expires_at:instant('source expiry time (expires_at)')}).strict();
+export const CommunityData=z.object({office_id:z.uuid(),barangay_id:z.uuid(),name:told('Community name',200),provenance:Provenance,active:z.boolean()}).strict();
 export const Community=CommunityData.extend(row);
 export type CommunityDataType=z.infer<typeof CommunityData>;
 export const MembershipData=z.object({user_id:z.uuid(),community_id:z.uuid(),provenance:Provenance,active:z.boolean(),account_fingerprint:z.string()});
 export const Membership=MembershipData.extend(row);
 export type MembershipDataType=z.infer<typeof MembershipData>;
-export const Content=z.object({office_id:z.uuid(),title:required(140),authority:required(200),authority_source:required(1000),level:z.enum(['info','warning','danger']),audience:z.enum(['communities','municipality_public']),community_ids:z.array(z.uuid()).max(27),body:required(4000),protective_action:required(2000),assistance:required(1000),assistance_source:required(1000),source_url:z.url({protocol:/^https$/}).nullable(),issued_at:Instant,expires_at:Instant,push_text:required(1000),sms_text:required(1000)}).strict();
+export const Content=z.object({
+  office_id:z.uuid({error:'Choose the advisory office'}),title:told('Title',140),authority:told('Authority',200),authority_source:told('Authority verification source',1000),
+  level:z.enum(['info','warning','danger'],{error:'Choose the severity level: info, warning or danger'}),audience:z.enum(['communities','municipality_public'],{error:'Choose the audience: communities or municipality_public'}),
+  community_ids:z.array(z.uuid({error:'Each target community must be a community ID'}),{error:'List the target community IDs'}).max(27,{error:'List at most 27 community IDs'}),
+  body:told('Authoritative body',4000),protective_action:told('Protective action',2000),assistance:told('Assistance path',1000),assistance_source:told('Assistance verification source',1000),
+  source_url:z.url({protocol:/^https$/,error:'The source reference must be an https:// address, or null'}).nullable(),
+  issued_at:instant('issue time (issued_at)'),expires_at:instant('expiry time (expires_at)'),push_text:told('Equivalent push text',1000),sms_text:told('Equivalent SMS text',1000),
+}).strict();
 export type ContentType=z.infer<typeof Content>;
 export const Checks=z.object({audience:z.literal(true),action:z.literal(true),equivalence:z.literal(true)}).strict();
 const actor={actor_user_id:z.string(),acting_person_id:z.string(),recorded_at:z.string()};
@@ -19,18 +33,18 @@ export const AlertData=z.object({advisory_id:z.uuid(),office_id:z.uuid(),content
 export const Alert=AlertData.extend(row);
 export type AlertDataType=z.infer<typeof AlertData>;
 export const Create=z.object({client_uuid:z.uuid(),content:Content}).strict();
-export const Edit=Key.extend({content:Content,reason:required(1000)}).strict();
-export const Review=Key.extend({checks:Checks,source:required(1000)}).strict();
-export const Decision=Key.extend({reason:required(1000)}).strict();
+export const Edit=Key.extend({content:Content,reason:told('Correction reason',1000)}).strict();
+export const Review=Key.extend({checks:Checks,source:told('Review/approval evidence source',1000)}).strict();
+export const Decision=Key.extend({reason:told('Publication/withdrawal/supersession reason',1000)}).strict();
 export const Supersede=Decision.extend({replacement_id:z.uuid()}).strict();
 export const OutreachData=z.object({advisory_id:z.uuid(),advisory_version:z.number().int(),community_id:z.uuid(),office_id:z.uuid(),content_revision:z.number().int(),community_version:z.number().int(),source:required(2000),occurred_at:Instant,...actor});
 export const Outreach=OutreachData.extend(row);
 export type OutreachDataType=z.infer<typeof OutreachData>;
-export const OutreachInput=Key.extend({community_id:z.uuid(),source:required(2000),occurred_at:Instant}).strict();
+export const OutreachInput=Key.extend({community_id:z.uuid(),source:told('Confirmation source',2000),occurred_at:instant('actual confirmation time (occurred_at)')}).strict();
 export const FollowupData=z.object({advisory_id:z.uuid(),office_id:z.uuid(),community_id:z.uuid(),content_revision:z.number().int(),owner_person_id:z.string(),finding:required(),action:required(),due_on:z.iso.date(),state:z.enum(['open','completed']),completion_source:z.string().nullable(),...actor});
 export const Followup=FollowupData.extend(row);
 export type FollowupDataType=z.infer<typeof FollowupData>;
-export const FollowupInput=Key.extend({community_id:z.uuid(),owner_person_id:required(100),finding:required(),action:required(),due_on:z.iso.date()}).strict();
+export const FollowupInput=Key.extend({community_id:z.uuid(),owner_person_id:told('Owner person ID',100),finding:told('Finding'),action:told('Action'),due_on:z.iso.date({error:'Give the due date (due_on) as YYYY-MM-DD'})}).strict();
 export const History=z.object({...row,advisory_id:z.uuid(),action:z.string(),reason:z.string(),...actor,snapshot:Alert});
 export const DeliveryState=z.enum(['queued','sending','provider_accepted','provider_delivered','failed','unknown','cancelled']);
 export const DeliveryData=z.object({advisory_id:z.uuid(),office_id:z.uuid(),content_revision:z.number().int(),audience_fingerprint:z.string(),user_id:z.uuid(),channel:z.enum(['push','sms']),state:DeliveryState,provider:z.literal('sandbox'),attempt_id:z.uuid(),attempt_started_at:z.string(),attempt_number:z.number().int(),idempotency_key:z.string(),requested_by_user_id:z.string(),acting_person_id:z.string(),provider_ref:z.string().nullable(),accepted_at:z.string().nullable(),delivered_at:z.string().nullable(),error:z.string().nullable(),retry_eligible:z.boolean(),last_receipt_at:z.string().nullable()});

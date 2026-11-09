@@ -8,6 +8,7 @@ import { STATUS } from '../reference/data.ts';
 import { completeness, individualFromAccount } from '../residents/profile.ts';
 import { resolveBarangayRef } from '../reference/barangay-ref.ts';
 import { accessLevelOf, capabilitiesFor, type Capabilities } from './access-level.ts';
+import { isPlaceholderPushToken } from './devices.ts';
 import type { z } from 'zod';
 import type { Me, RegisterBody, ResidentAccount } from './schemas.ts';
 
@@ -177,6 +178,9 @@ export class IdentityService {
       const devices = tx.repo(C.devices);
       const existing = await devices.findOne({ push_token: input.push_token });
       const data = { user_id: user.id, push_token: input.push_token, platform: input.platform, app_version: input.app_version ?? null, last_seen_at: now, session_id: sessionKey };
+      // Final-QA F-4: a placeholder token is no phone, so the account keeps none but the one registering now. Each
+      // fresh web sign-in used to leave one behind (47 rows for 2 residents). Real tokens are never touched here.
+      for (const d of await devices.all({ user_id: user.id })) if (d.id !== existing?.id && isPlaceholderPushToken(d.push_token)) await devices.delete(d.id);
       // A token moves with the phone: signing in as someone else on the same device re-points it.
       if (existing) return { device: await devices.update(existing.id, data), created: false };
       return { device: await devices.insert(data), created: true };

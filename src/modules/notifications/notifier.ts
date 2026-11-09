@@ -4,6 +4,7 @@ import type { Clock } from '../../ports/clock.ts';
 import type { JobQueue } from '../../ports/jobs.ts';
 import { DeadPushTokenError, type NotificationChannel, type PushMessage } from '../../ports/notify.ts';
 import { NotFoundError, UniqueViolationError, type DataStore, type RepositoryFactory } from '../../ports/repository.ts';
+import { phoneDevices } from '../identity/devices.ts';
 
 export interface NewNotification {
   user_id: string;
@@ -142,7 +143,9 @@ export class Notifier {
       await log({ device_id: null, to: null, status: suppress, error: null, payload: null });
       return;
     }
-    const devices = await this.store.repo(C.devices).all({ user_id: n.user_id });
+    // Final-QA F-4: a placeholder token (web, iOS before Firebase, no provider) is not a phone, so it is never sent to
+    // or counted as "sent"; a resident with only those has no device.
+    const devices = phoneDevices(await this.store.repo(C.devices).all({ user_id: n.user_id }));
     if (devices.length === 0) {
       await log({ device_id: null, to: null, status: 'no_device', error: null, payload: null });
       return;

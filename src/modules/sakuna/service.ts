@@ -11,6 +11,7 @@ import { assertVersion, saveChange } from '../audit/no-change.ts';
 import { optionalPageAfterId } from '../../lib/pagination.ts';
 import { attachFile } from '../files/service.ts';
 import { fullName } from '../identity/service.ts';
+import { phoneDevices } from '../identity/devices.ts';
 import { resolveBarangayRef } from '../reference/barangay-ref.ts';
 import {assertLegacyChannel,assertLegacyRow,legacyPublicRows} from '../coordination/service.ts';
 import {assertLegacyCentreIdentity} from '../centres/service.ts';
@@ -402,7 +403,8 @@ export async function advisoryAudienceCount(req: FastifyRequest, q: { level?: Ad
   const tpl = await store.repo(C.notificationTemplates).findOne({ key: 'advisory.published' });
   const paused = !emergency && tpl?.status === 'Paused';
   const pushTo = paused ? [] : emergency ? userIds : userIds.filter((u) => !muted.has(u));
-  const devices = pushTo.length ? await store.repo(C.devices).project({ in: { user_id: pushTo } }, ['user_id']) : [];
+  // Placeholder tokens are not phones (Final-QA F-4), so they are not counted as devices.
+  const devices = pushTo.length ? phoneDevices(await store.repo(C.devices).project({ in: { user_id: pushTo } }, ['user_id', 'push_token'])) : [];
   return {
     level, emergency, audience_barangays: audience, audience: audience.length ? audience.join(', ') : 'All barangays',
     residents: userIds.length, inbox: userIds.length, push_recipients: pushTo.length, devices: devices.length,

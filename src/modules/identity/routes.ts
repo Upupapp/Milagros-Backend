@@ -85,7 +85,8 @@ export const identityRoutes: FastifyPluginAsyncZod = async (app) => {
         summary: 'Register this device for notifications',
         description:
           'Upsert by push token. Stored only: the mock notification channel (Sprint 7) records what a push would carry. ' +
-          'v1.1: the device is tied to the calling session and is unregistered when that session signs out (or the account signs out everywhere / is disabled).',
+          'v1.1: the device is tied to the calling session and is unregistered when that session signs out (or the account signs out everywhere / is disabled). ' +
+          'A `placeholder-` token (the stand-in older app builds sent where they had no push token) is no phone: pushes skip it and it is not counted as a device, and an account keeps only the latest one.',
         security: bearer,
         body: DeviceBody,
         response: { 200: Device, 201: Device, ...errorResponses(400, 401, 403) },
