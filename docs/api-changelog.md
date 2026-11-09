@@ -2,7 +2,7 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
-## Unreleased: placeholder push devices are not phones (Final-QA F-4)
+## Unreleased: placeholder push devices are not phones, and advisory field messages (Final-QA F-4, L-2)
 
 A `push_token` starting with `placeholder-` (the stand-in older mobile builds sent where they had no push token: web,
 iOS before Firebase, a build where Firebase did not start; the app now registers real FCM tokens only) is no phone. Pushes skip it: a resident with only such devices
@@ -12,6 +12,13 @@ resident with only placeholders counts in `missing_device` of the S04 advisory a
 placeholder per account: registering any token removes the account's other `placeholder-` rows (a fresh web sign-in
 left one behind each time; 2 residents showed "47 sent to a phone"). Real tokens are untouched, upsert by token and the
 200/201 replies are unchanged, and `progress` already counted residents. No schema change; two descriptions changed.
+
+The S04 advisory writes (`POST /staff/alert-advisories`, `PATCH /staff/alert-advisories/{id}` and the review,
+approve, publish, withdraw, supersede, outreach and follow-up bodies, plus alert communities and memberships) give each field its own
+`VALIDATION_FAILED` message in `details[].message` and the top-level message, named as the portal form labels it
+("Authority verification source is required", "Title must be at most 140 characters") instead of zod's
+"Too small: expected string to have >=1 characters". Code, `path` and `params` keep their shape; what is accepted is
+unchanged.
 
 ## Unreleased: receiving inbox `restricted_incoming`, and the snapshot refreeze (I-11)
 
