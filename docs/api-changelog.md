@@ -13,6 +13,11 @@ placeholder per account: registering any token removes the account's other `plac
 left one behind each time; 2 residents showed "47 sent to a phone"). Real tokens are untouched, upsert by token and the
 200/201 replies are unchanged, and `progress` already counted residents. No schema change; two descriptions changed.
 
+Workflow effect: because a placeholder-only resident now counts in `missing_device`, publishing a community-targeted S04
+advisory answers `409 COVERAGE_FOLLOWUP_REQUIRED` until a coverage follow-up is recorded whenever a targeted member has
+no real device. Today that is every web- or iOS-only member, so most community advisories will need the follow-up until
+real push tokens exist. Municipality-wide advisories are not affected.
+
 The S04 advisory writes (`POST /staff/alert-advisories`, `PATCH /staff/alert-advisories/{id}` and the review,
 approve, publish, withdraw, supersede, outreach and follow-up bodies, plus alert communities and memberships) give each field its own
 `VALIDATION_FAILED` message in `details[].message` and the top-level message, named as the portal form labels it
