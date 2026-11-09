@@ -8,22 +8,30 @@
 //   npx tsx scripts/advisory-push.ts --on     push S04 advisories (only with the owner's approval, Q-06)
 //   npx tsx scripts/advisory-push.ts --off    back to inbox only
 //
+// Each real change writes one audit row (settings.advisory_push.update, actor "system (scripts/advisory-push.ts)").
 // The switch applies to advisories published after it changes; it never re-sends an advisory already published.
 import { buildApp } from '../src/app.ts';
 import { loadConfig } from '../src/config/env.ts';
 import { advisoryPushEnabled, setAdvisoryPush } from '../src/modules/alerts/push.ts';
 
+const USAGE = 'Usage: npx tsx scripts/advisory-push.ts [--on | --off]\n  (no argument) show the switch\n  --on           push S04 advisories (owner approval, Q-06)\n  --off          inbox only (the default)';
+const ACTOR = 'system (scripts/advisory-push.ts)';
+
 const args = process.argv.slice(2);
-const next = args.includes('--on') ? true : args.includes('--off') ? false : null;
-if (args.includes('--on') && args.includes('--off')) {
-  console.error('Choose one of --on or --off');
-  process.exit(2);
+const unknown = args.filter((a) => a !== '--on' && a !== '--off');
+if (unknown.length || args.length > 1) {
+  console.error(`${unknown.length ? `Unknown argument: ${unknown.join(' ')}` : 'Choose one of --on or --off'}\n${USAGE}`);
+  process.exit(1);
 }
+const next = args[0] === '--on' ? true : args[0] === '--off' ? false : null;
 const app = await buildApp({ config: loadConfig({ BACKGROUND_WORKER: 'off', LOG_LEVEL: 'silent' }), logger: false });
 try {
   await app.ready();
   const { store } = app.deps;
-  if (next !== null) await store.run((tx) => setAdvisoryPush(tx, next));
+  if (next !== null) {
+    const result = await store.run((tx) => setAdvisoryPush(tx, next, ACTOR));
+    if (!result.changed) console.log('No change (already set); nothing audited.');
+  }
   const on = await store.run((tx) => advisoryPushEnabled(tx));
   console.log(on
     ? 'advisory_push ON: S04 advisories write the inbox row and push it through the Notifier (general advisories channel and quiet hours apply). Danger level: inbox only, pending Q-06.'

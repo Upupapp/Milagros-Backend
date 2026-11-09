@@ -8,6 +8,7 @@ import {ManualClock} from '../../src/ports/clock.ts';
 import {MockChannel} from '../../src/adapters/notify/mock.ts';
 import type {OutboundMessage,SendResult} from '../../src/ports/notify.ts';
 import {ADVISORY_PUSH_SETTING,advisoryPushEnabled,advisoryRoute,dangerAdvisoryRoute,noticePublished,setAdvisoryPush} from '../../src/modules/alerts/push.ts';
+import {spawnSync} from 'node:child_process';
 import {bearer,buildDemoApp,NICANOR,PERLITA,signIn} from '../helpers.ts';
 import {alertFixture} from '../alert-fixtures.ts';
 
@@ -85,11 +86,17 @@ describe('P1-MDR-03 S04 advisory push through the Notifier',()=>{
     await app.deps.store.run(tx=>setAdvisoryPush(tx,true));assert.equal(dangerAdvisoryRoute(),'inbox_only');
     const perlita=await resident(PERLITA,{token:'synthetic-danger-'+randomUUID(),prefs:{channels:{general_advisories:false},quiet_hours:{enabled:true,start:'07:00',end:'09:00'}}});
     const danger=await alertFixture(app,sa,'Approved',true,{level:'danger'});const d=(await publish(danger)).bundle;const dangerRows=await notices(d.advisory.id);
-    const mine=dangerRows.find(n=>n.user_id===perlita.userId)!;assert.deepEqual(stripped(mine),preChangeRow(d.advisory,perlita.userId));assert.equal(mine.level,'urgent');
+    const mine=dangerRows.find(n=>n.user_id===perlita.userId)!;assert.deepEqual(stripped(mine),preChangeRow(d.advisory,perlita.userId));assert.equal(mine.level,'urgent');assert.equal((await logFor(dangerRows.map(n=>n.id))).length,0);
     assert.equal(notifyCalls,0);await app.deps.jobs.runDue();assert.equal(channel.sent.length,0);
     const paused=await app.inject({method:'PATCH',url:'/api/v1/staff/notification-templates/advisory.published',headers:sa,payload:{status:'Paused'}});assert.equal(paused.statusCode,200,paused.body);
     const info=await alertFixture(app,sa,'Approved',true,{level:'info'});const i=(await publish(info)).bundle;
-    assert.ok((await notices(i.advisory.id)).length>=1);assert.equal(notifyCalls,0);await app.deps.jobs.runDue();assert.equal(channel.sent.length,0);
+    const infoRows=await notices(i.advisory.id);assert.ok(infoRows.length>=1);assert.equal(notifyCalls,0);await app.deps.jobs.runDue();assert.equal(channel.sent.length,0);
+    // Paused template: one delivery-log row per notice, as the Notifier logs a paused template (a muted resident stays muted).
+    const held=await logFor(infoRows.map(n=>n.id));assert.equal(held.length,infoRows.length);
+    for(const d of held){assert.equal(d.status,d.user_id===perlita.userId?'muted':'paused');assert.deepEqual([d.transport,d.device_id,d.to,d.payload,d.error,d.provider],['push',null,null,null,null,'mock']);assert.ok(d.barangay);}
+    for(const n of infoRows)assert.deepEqual(stripped(n),preChangeRow(i.advisory,n.user_id));
+    // With the switch off a paused template logs nothing: there is no push to hold.
+    await app.deps.store.run(tx=>setAdvisoryPush(tx,false));const off=(await publish(await alertFixture(app,sa,'Approved',true,{level:'info'}))).bundle;const offRows=await notices(off.advisory.id);assert.ok(offRows.length>=1);assert.equal((await logFor(offRows.map(n=>n.id))).length,0);
     const sample={id:'x',content_revision:1,content:{level:'danger'}} as unknown as AlertRow;
     assert.deepEqual(advisoryRoute(sample,false,false),{route:'inbox_only',reason:'push_switch_off'});assert.deepEqual(advisoryRoute(sample,true,false),{route:'inbox_only',reason:'danger_pending_q06'});
     assert.deepEqual(advisoryRoute({...sample,content:{level:'warning'}} as unknown as AlertRow,true,true),{route:'inbox_only',reason:'template_paused'});assert.deepEqual(advisoryRoute({...sample,content:{level:'warning'}} as unknown as AlertRow,true,false),{route:'notifier',reason:'push'});
@@ -110,7 +117,7 @@ describe('P1-MDR-03 S04 advisory push through the Notifier',()=>{
     clock.advance(60_000);await app.deps.jobs.runDue();assert.equal(channel.sent.length,2);
     // Running the publish notice again (a retried step) finds the rows and queues nothing.
     const stored=await app.deps.store.repo(C.alertAdvisories).require(bundle.advisory.id);const eligible=rows.map(n=>({user_id:n.user_id}));
-    await app.deps.store.run(tx=>noticePublished(tx,app.deps.notifier,stored,eligible,false));assert.equal((await notices(bundle.advisory.id)).length,rows.length);assert.equal((await pushJobs()).length,jobs);
+    await app.deps.store.run(tx=>noticePublished(tx,app.deps,stored,{eligible,templatePaused:false,muted:new Set()}));assert.equal((await notices(bundle.advisory.id)).length,rows.length);assert.equal((await pushJobs()).length,jobs);
     await app.deps.jobs.runDue();assert.equal(channel.sent.length,2);
     // A second publish of the same revision is refused; withdrawal notifies nobody.
     const again=await app.inject({method:'POST',url:'/api/v1'+f.path+'/publish',headers:sa,payload:{client_uuid:randomUUID(),expected_version:bundle.advisory.version,reason:'Synthetic second publish'}});assert.equal(again.statusCode,409,again.body);
@@ -125,5 +132,28 @@ describe('P1-MDR-03 S04 advisory push through the Notifier',()=>{
     await app.deps.store.run(tx=>setAdvisoryPush(tx,true));assert.equal(await read(),true);await app.deps.store.run(tx=>setAdvisoryPush(tx,false));assert.equal(await read(),false);
     const row=(await app.deps.store.repo(C.systemSettings).findOne({key:ADVISORY_PUSH_SETTING}))!;assert.deepEqual(row.value,{enabled:false});
     await app.deps.store.repo(C.systemSettings).update(row.id,{value:{enabled:'true'}});assert.equal(await read(),false);
+  });
+
+  it('audits each real change of the switch with a system actor and skips no-ops',async()=>{
+    const audits=async()=>(await app.deps.store.repo(C.auditLog).all({})).filter(r=>r.entity==='system_setting'&&r.entity_id===ADVISORY_PUSH_SETTING);
+    const set=(on:boolean)=>app.deps.store.run(tx=>setAdvisoryPush(tx,on,'system (scripts/advisory-push.ts)'));
+    assert.deepEqual(await set(false),{enabled:false,changed:false});assert.equal(await app.deps.store.repo(C.systemSettings).findOne({key:ADVISORY_PUSH_SETTING}),null);assert.equal((await audits()).length,0);
+    assert.deepEqual(await set(true),{enabled:true,changed:true});assert.deepEqual(await set(true),{enabled:true,changed:false});
+    assert.deepEqual(await set(false),{enabled:false,changed:true});assert.deepEqual(await set(false),{enabled:false,changed:false});
+    const rows=await audits();assert.equal(rows.length,2);
+    const pick=(r:typeof rows[number])=>({action:r.action,entity:r.entity,entity_id:r.entity_id,before:r.before,after:r.after,actor_name:r.actor_name,actor_user_id:r.actor_user_id,actor_person_id:r.actor_person_id,request_id:r.request_id});
+    const on=rows.find(r=>(r.after as {enabled:boolean}).enabled)!,offRow=rows.find(r=>!(r.after as {enabled:boolean}).enabled)!;
+    assert.deepEqual(pick(on),{action:'settings.advisory_push.update',entity:'system_setting',entity_id:'advisory_push',before:null,after:{enabled:true},actor_name:'system (scripts/advisory-push.ts)',actor_user_id:null,actor_person_id:null,request_id:null});
+    assert.deepEqual(pick(offRow),{...pick(on),before:{enabled:true},after:{enabled:false}});
+    // A malformed row is repaired, and that is a real change.
+    const row=(await app.deps.store.repo(C.systemSettings).findOne({key:ADVISORY_PUSH_SETTING}))!;await app.deps.store.repo(C.systemSettings).update(row.id,{value:{enabled:'true'}});
+    assert.deepEqual(await set(false),{enabled:false,changed:true});const last=(await audits()).find(r=>JSON.stringify(r.before)===JSON.stringify({enabled:'true'}));assert.ok(last);assert.deepEqual(last.after,{enabled:false});
+  });
+
+  it('refuses unknown or conflicting script arguments with usage and exit 1, before touching any data',()=>{
+    for(const args of [['--bogus'],['on'],['--on','--off'],['--on','--on'],['--off','--verbose']]){
+      const r=spawnSync(process.execPath,['--import','tsx','scripts/advisory-push.ts',...args],{encoding:'utf8',env:{...process.env,ENV_FILE:'/nonexistent',DATA_ADAPTER:'memory'},timeout:60000});
+      assert.equal(r.status,1,`${args.join(' ')}: ${r.stdout}${r.stderr}`);assert.match(r.stderr,/Usage: npx tsx scripts\/advisory-push\.ts \[--on \| --off\]/);assert.equal(r.stdout,'');
+    }
   });
 });
