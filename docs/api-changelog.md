@@ -2,6 +2,18 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: office assignment reads and write rules (IG-09)
+
+Adds `GET /staff/command-office-access`, `/staff/alert-office-access`, `/staff/damage-office-access` and
+`/staff/report-office-access` (View on Access control › Permissions, the view level of the Grant and Revoke the writes
+need), plus `GET /staff/evacuation-office-access` and `/staff/relief-access` (actual Super Admin, like their writes).
+Each pages the current rows (`person_id`, `office_ids`, the events, receiving centres or warehouses, `version` for
+`expected_version`, `updated_at`) and returns the office catalogue; a person with no row sends `expected_version: 0`.
+The command, alert, damage and report PUTs now refuse a write while viewing as someone
+(`403 OFFICE_ACCESS_ACTUAL_ACTOR_REQUIRED`), a Super Admin target (`403 SUPER_ADMIN_IMMUTABLE`) and oneself
+(`403 SELF_EDIT`); an unknown target is `404 NOT_FOUND` (command answered `400 INVALID_RESPONDER`). A turned-off staff
+member's command offices and events can now be taken away; giving them more is `409 ASSIGNMENT_TARGET_DISABLED`.
+
 ## Unreleased: 503 STORAGE_UNAVAILABLE (Phase 2b)
 
 When object storage cannot be reached or refuses a request (network, timeout, credentials; `STORAGE=s3`), any route

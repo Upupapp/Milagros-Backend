@@ -9,7 +9,8 @@ All routes require Sakuna sub `reports-and-executive` and item `Reports & execut
 | Route | Action beyond View | Contract |
 | --- | --- | --- |
 | GET /staff/disaster-report-context | — | Canonical allowed offices/barangays, minimal role refs, recent100 events; role refs bounded500 |
-| PUT /staff/report-office-access/:personId | Access / Permissions Grant AND Revoke | `{expected_version,office_ids}`; initial version0 |
+| GET /staff/report-office-access | Access / Permissions View | Current rows with `version` and `updated_at`, plus the office catalogue; paged |
+| PUT /staff/report-office-access/:personId | Access / Permissions Grant AND Revoke | `{expected_version,office_ids}`; initial version0; no self, Super Admin or view-as writes (403) |
 | POST /staff/disaster-reports | Generate reports | Immutable snapshot; 201; UUID-idempotent |
 | GET /staff/disaster-reports | — | Exact full scope/event library, cursor pagination |
 | GET /staff/disaster-reports/:id | — | Frozen DTO after current authorization |

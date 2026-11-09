@@ -5,6 +5,7 @@ import { C } from '../../data/collections.ts';
 import { AppError, errorResponses } from '../../lib/errors.ts';
 import { can } from '../access/engine.ts';
 import { assertInScope } from '../access/service.ts';
+import { OfficeAccessItem, OfficeAccessPaging, listOfficeAccess, officeAccessList } from '../access/office-access.ts';
 import { assertVersion } from '../audit/no-change.ts';
 import { canonicalFamily, qrFamily } from './identity.ts';
 import { access, ownAssistance, assistance, bundle, commandReceipt, ownRequests, completeAssistance, confirmDraft, createDraft, editDraft, item, office, operate, ownBundle, ownHistory, register, requestAssistance, scoped, transfer } from './service.ts';
@@ -33,6 +34,11 @@ export const evacuationRoutes: FastifyPluginAsyncZod = async app => {
   app.get('/citizen/own-evacuation/assistance-commands/:id', { schema: { ...base, operationId: 'recoverOwnEvacuationAssistanceRequestCommand', summary: 'Own current family UUID-only request receipt; no replay', params, response: { 200: CommandReceipt, ...errors } } }, req => store.run(tx => commandReceipt(req, tx, req.params.id, true)));
   app.get('/citizen/own-evacuation/assistance-requests', { schema: { ...base, operationId: 'listOwnEvacuationAssistanceRequests', summary: 'Current owner safe request history before paging; no staff fields', querystring: paging, response: { 200: z.object({ items: z.array(OwnRequest), next_cursor: z.string().nullable() }), ...errors } } }, req => store.run(tx => ownRequests(req, tx, req.query)));
   app.get('/staff/evacuation-context', { schema: { ...base, operationId: 'getEvacuationContext', summary: 'Current explicit scope and unavailable S05 authority; no capacity or arrival assertion', response: { 200: z.object({ office_ids: z.array(z.uuid()).nullable(), receiving_centre_ids: z.array(z.uuid()).nullable(), admission: z.enum(['unavailable','test_only']), relief: z.literal('unavailable'), server_time: z.string() }), ...errors } } }, req => store.run(async tx => { const ctx = await access(req, tx); return { office_ids: ctx.offices, receiving_centre_ids: ctx.receiving, admission: app.deps.evacuationAuthority.kind, relief: 'unavailable' as const, server_time: app.deps.clock.now().toISOString() }; }));
+  app.get('/staff/evacuation-office-access', { schema: { ...base, operationId: 'listEvacuationOfficeAccess', summary: 'Actual Super Admin reads current explicit office/receiving-centre assignments with versions, and the office catalogue', querystring: OfficeAccessPaging, response: { 200: officeAccessList(OfficeAccessItem.extend({ receiving_centre_ids: z.array(z.uuid()) })), ...errors } } }, async req => store.run(async tx => {
+    const { requireStaff } = await import('../access/service.ts'); const ctx = await requireStaff(req);
+    if (!ctx.actor.superAdmin || ctx.viewingAs) throw new AppError(403,'SUPER_ADMIN_ONLY','Actual Super Admin required');
+    return listOfficeAccess(tx, C.evacuationAccess, req.query, r => ({ receiving_centre_ids: [...r.receiving_centre_ids].sort() }));
+  }));
   app.put('/staff/evacuation-office-access/:id', { schema: { ...base, operationId: 'assignEvacuationOfficeAccess', summary: 'Super Admin only; explicit assignments never grant actions', params, body: z.object({ expected_version: z.number().int().nonnegative(), office_ids: z.array(z.uuid()).max(100), receiving_centre_ids: z.array(z.uuid()).max(100) }).strict(), response: { 200: z.object({ id: z.uuid(), version: z.number().int() }), ...errors } } }, async req => store.run(async tx => {
     const { requireStaff } = await import('../access/service.ts'); const ctx = await requireStaff(req);
     if (!ctx.actor.superAdmin || ctx.viewingAs) throw new AppError(403,'SUPER_ADMIN_ONLY','Actual Super Admin required');

@@ -8,14 +8,14 @@ An incident uses the existing canonical incident ID and reference. A command ext
 
 Staff require Sakuna sub `command-and-response`, item `Command & response`, View plus the specific Edit/Verify/Dispatch/Respond/Close action. Existing roles receive no automatic grants. Non-SA staff also need explicit command office access. Office, barangay, event and object scope apply before pagination and to direct IDs, history, evidence, assignments and overview. `/staff/command-context` supplies allowed canonical references and server time. Resources are shared across events to prevent double allocation.
 
-`PUT /staff/command-office-access/:personId` requires existing Access Grant AND Revoke authority and `{expected_version,office_ids,event_ids?}`; initial version is 0. Omitted event_ids preserves existing selection; null permits all events within other scope; [] permits unassociated intake only. Dedicated permissions remain necessary. Receiving acknowledgement and independent closure require the actual authenticated user, not view-as impersonation.
+`PUT /staff/command-office-access/:personId` requires existing Access Grant AND Revoke authority and `{expected_version,office_ids,event_ids?}`; initial version is 0. Omitted event_ids preserves existing selection; null permits all events within other scope; [] permits unassociated intake only. Writes are refused while viewing as someone (403 OFFICE_ACCESS_ACTUAL_ACTOR_REQUIRED), for the Super Admin (403 SUPER_ADMIN_IMMUTABLE) and for oneself (403 SELF_EDIT). `GET /staff/command-office-access` (View on Access / Permissions) pages every current row with `version` and `updated_at`, plus the office catalogue. A turned-off staff member's offices and events can be taken away; giving more is 409 ASSIGNMENT_TARGET_DISABLED. Dedicated permissions remain necessary. Receiving acknowledgement and independent closure require the actual authenticated user, not view-as impersonation.
 
 ## Endpoints
 
 | Group | Routes |
 | --- | --- |
 | Citizen | GET command-context; POST/GET command-reports; GET command-reports/:id; GET :id/evidence and :id/evidence/:fileId/raw |
-| Staff context | GET command-context, command-events, command-people/:personId?office_id=; PUT command-office-access/:personId |
+| Staff context | GET command-context, command-events, command-people/:personId?office_id=; GET command-office-access; PUT command-office-access/:personId |
 | Incidents | GET/POST command-incidents; GET/PATCH command-incidents/:id; POST :id/verify, dispatch, cancel, response, closure, review |
 | Incident reads | GET :id/history, assignments, relation, handoff, evidence/:fileId/raw |
 | Resources | GET/POST command-resources; GET/PATCH command-resources/:id; POST :id/readiness; GET :id/history |

@@ -7,6 +7,7 @@ import { AppError, errorResponses } from '../../lib/errors.ts';
 import { manilaDate } from '../../lib/time.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { assertCan, assertInScope, requireStaff, staffGuard } from '../access/service.ts';
+import { OfficeAccessItem, OfficeAccessPaging, assignmentTarget, listOfficeAccess, officeAccessList, officeAccessReadGuard } from '../access/office-access.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, markNoChange } from '../audit/no-change.ts';
 import { filters, guard, permissions, scoped } from './access.ts';
@@ -110,10 +111,10 @@ export const damageRoutes:FastifyPluginAsyncZod=async(app)=>{
     if(!owner||(!owner.super_admin&&!acl?.office_ids.includes(req.query.office_id))||(owner.scope!=='lgu'&&!owner.scope.includes(barangay.name)))throw new AppError(404,'NOT_FOUND','No eligible accountable staff owner');
     return {person_id:owner.person_id,name:owner.display_name};
   });
+  app.get('/staff/damage-office-access',{preHandler:staffGuard(officeAccessReadGuard),schema:{...base,operationId:'listDamageOfficeAccess',summary:'Current explicit assessment office assignments with versions, and the office catalogue; never grants actions',querystring:OfficeAccessPaging,response:{200:officeAccessList(OfficeAccessItem),...errors}}},async req=>listOfficeAccess(store,C.damageAccess,req.query,()=>({})));
   app.put('/staff/damage-office-access/:personId',{preHandler:staffGuard({tab:'access',sub:'Permissions',item:'Permissions',action:'Grant'}),schema:{...base,operationId:'putDamageOfficeAccess',summary:'Explicit versioned assessment office assignment',params:z.object({personId:z.string().min(1)}),body:z.object({expected_version:z.number().int().min(0),office_ids:z.array(z.uuid()).max(100)}).strict(),response:{200:Access,...errors}}},(req)=>store.run(async tx=>{
     const ctx=await requireStaff(req);assertCan(ctx.person,'access','Permissions','Revoke');
-    const staff=await tx.repo(C.staffProfiles).findOne({person_id:req.params.personId});
-    if(!staff)throw new AppError(404,'NOT_FOUND','Registered staff required');
+    const staff=(await assignmentTarget(tx,ctx,req.params.personId)).profile;
     const ids=[...new Set(req.body.office_ids)].sort();
     for(const id of ids)await tx.repo(C.offices).require(id);
     const old=await tx.repo(C.damageAccess).findOne({person_id:staff.person_id});

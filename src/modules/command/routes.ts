@@ -17,6 +17,7 @@ import { acknowledgeHandoff, requestHandoff } from './handoffs.ts';
 import { adopt } from './legacy.ts';
 import { bytes, evidence, staffBundle } from './media.ts';
 import { canonicalPerson, effectiveReady, resourceScoped, writeResource } from './resources.ts';
+import { OfficeAccessItem, OfficeAccessPaging, addsOffice, assertNoGrantToDisabled, assignmentTarget, listOfficeAccess, officeAccessList, officeAccessReadGuard } from '../access/office-access.ts';
 import { Assignment, Bundle, Case, CaseHistory, Citizen, Create, Dispatch, Edit, Handoff, HandoffAck, HandoffRequest, Key, Phase, ProposeClosure, Resource, ResourceCheck, ResourceCreate, ResourceEdit, Response, Review, StaffCreate, Verify } from './schemas.ts';
 
 const bearer=[{bearerAuth:[]}],tags=['sakuna'];
@@ -55,12 +56,16 @@ export const commandRoutes:FastifyPluginAsyncZod=async app=>{
     const ctx=await access(req,store);const offices=await store.repo(C.offices).find(ctx.offices?{in:{id:ctx.offices}}:{});const bs=await store.repo(C.barangays).find(ctx.person.scope==='lgu'?{}:{in:{name:ctx.person.scope}});
     return {person_id:ctx.person.id,offices:offices.map(o=>({id:o.id,name:o.name})),barangays:bs.map(b=>({id:b.id,name:b.name})),event_ids:ctx.events,server_time:app.deps.clock.now().toISOString(),media:policy};
   });
+  app.get('/staff/command-office-access',{preHandler:staffGuard(officeAccessReadGuard),schema:{...base,operationId:'listCommandOfficeAccess',summary:'Current explicit office/event assignments with versions, and the office catalogue; never grants actions',querystring:OfficeAccessPaging,response:{200:officeAccessList(OfficeAccessItem.extend({event_ids:z.array(z.uuid()).nullable()})),...errors}}},async req=>
+    listOfficeAccess(store,C.commandAccess,req.query,r=>({event_ids:r.event_ids?[...r.event_ids].sort():null})));
   app.put('/staff/command-office-access/:personId',{preHandler:staffGuard({tab:'access',sub:'Permissions',item:'Permissions',action:'Grant'}),schema:{...base,operationId:'putCommandOfficeAccess',summary:'Explicit versioned office/event assignment; omitted event setting preserves existing scope',params:z.object({personId:z.string().min(1)}),body:z.object({expected_version:z.number().int().min(0),office_ids:z.array(z.uuid()).max(100),event_ids:z.array(z.uuid()).max(100).nullable().optional()}).strict(),response:{200:z.object({person_id:z.string(),office_ids:z.array(z.uuid()),event_ids:z.array(z.uuid()).nullable(),version:z.number().int()}),...errors}}},req=>store.run(async tx=>{
     const ctx=await requireStaff(req);assertCan(ctx.person,'access','Permissions','Revoke');
-    const p=await canonicalPerson(tx,req.params.personId);const ids=[...new Set(req.body.office_ids)].sort();for(const id of ids)await tx.repo(C.offices).require(id);
+    const t=await assignmentTarget(tx,ctx,req.params.personId),p=t.profile;const ids=[...new Set(req.body.office_ids)].sort();for(const id of ids)await tx.repo(C.offices).require(id);
     const old=await tx.repo(C.commandAccess).findOne({person_id:p.person_id});assertVersion('command_office_access',old??{id:p.person_id,version:0},req.body.expected_version);
     const events=req.body.event_ids===undefined?old?.event_ids??null:req.body.event_ids===null?null:[...new Set(req.body.event_ids)].sort();
     for(const id of events??[])await tx.repo(C.damageEvents).require(id);
+    // A turned-off account can still have offices and events taken away, never given (more offices, or wider events).
+    const before=old?.event_ids??null;assertNoGrantToDisabled(t,addsOffice(old?.office_ids??[],ids)||(events===null?before!==null:before!==null&&addsOffice(before,events)));
     if(old&&isDeepStrictEqual(old.office_ids,ids)&&isDeepStrictEqual(old.event_ids??null,events)){markNoChange(req);return {...old,event_ids:old.event_ids??null};}
     const saved=old?await tx.repo(C.commandAccess).update(old.id,{office_ids:ids,event_ids:events},old.version):await tx.repo(C.commandAccess).insert({person_id:p.person_id,office_ids:ids,event_ids:events});
     await appendAudit(tx,req,{action:'command.office_access',entity:'command_office_access',entity_id:saved.id,before:old,after:saved});return {...saved,event_ids:saved.event_ids??null};
