@@ -2,6 +2,13 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: staff payments carry the fee level (`handled_by`)
+
+Additive. `StaffPayment` (`GET /staff/payments`, `GET /staff/payments/{id}`, and the `mark-paid` and `refund` replies)
+gains `handled_by`: `barangay` or `lgu`, the paid request's level, the value the cashier rule checks (a Barangay
+Treasurer never takes or refunds an `lgu` fee: 403 `WRONG_LEVEL`). The portal can now offer "Mark paid" and refunds
+only to the right cashier. Null only if the request no longer exists. The citizen `Payment` shape is unchanged.
+
 ## Unreleased: Dokyu fixes from the end-to-end regression (E2E2-06, E2E2-07, E2E2-10)
 
 - **Claim code (E2E2-06).** `claim_code` and `claim_code_expires_at` on the citizen request replies (`GET

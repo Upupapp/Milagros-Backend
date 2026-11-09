@@ -14,7 +14,8 @@ const Payment = z.object({
   checkout_url: z.string().nullable().meta({ description: 'Pending online payments only. v1.1.5: an absolute URL (PUBLIC_BASE_URL, else the origin the request came in on, e.g. the LAN address under dev:lan); it was a server-relative path for the mock gateway.' }), expires_at: z.string().nullable(), paid_at: z.string().nullable(), refunded_centavos: z.number().int(), created_at: z.string(),
 }).meta({ id: 'Payment', description: 'A payment for a request. Amounts are integer centavos; `amount` is the display label.' });
 const StaffPayment = Payment.extend({
-  barangay: z.string(), item: z.string(), provider_ref: z.string().nullable(), recorded_by_user_id: z.string().nullable(),
+  barangay: z.string(), handled_by: z.enum(['barangay', 'lgu']).nullable().meta({ description: "Sakuna v2 (E2E QA): the paid request's level, as the cashier rule uses it: a `lgu` (municipal) fee is taken and refunded only by the municipal Treasurer's Office, never a Barangay Treasurer (403 WRONG_LEVEL). Null only if the request no longer exists." }),
+  item: z.string(), provider_ref: z.string().nullable(), recorded_by_user_id: z.string().nullable(),
   refunds: z.array(z.object({ refund_ref: z.string(), amount_centavos: z.number().int(), reason: z.string(), by: z.string(), at: z.string() })),
   reconciliation_id: z.string().nullable(), events: z.array(z.object({ type: z.string(), at: z.string(), provider_event_id: z.string().nullable() })), version: z.number().int(),
 }).meta({ id: 'StaffPayment' });

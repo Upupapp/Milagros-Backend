@@ -8708,6 +8708,21 @@
           "barangay": {
             "type": "string"
           },
+          "handled_by": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "barangay",
+                  "lgu"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Sakuna v2 (E2E QA): the paid request's level, as the cashier rule uses it: a `lgu` (municipal) fee is taken and refunded only by the municipal Treasurer's Office, never a Barangay Treasurer (403 WRONG_LEVEL). Null only if the request no longer exists."
+          },
           "item": {
             "type": "string"
           },
@@ -8811,6 +8826,7 @@
           "refunded_centavos",
           "created_at",
           "barangay",
+          "handled_by",
           "item",
           "provider_ref",
           "recorded_by_user_id",

@@ -8,7 +8,7 @@ import type { FastifyInstance } from 'fastify';
 import { C } from '../../src/data/collections.ts';
 import { setEnabledCaseNotices } from '../../src/modules/notifications/case-notices.ts';
 import { bearer, buildDemoApp, signIn } from '../helpers.ts';
-import { caller, staff, verifiedCitizen, type H } from '../request-helpers.ts';
+import { caller, staff, uploadAs, verifiedCitizen, type H } from '../request-helpers.ts';
 
 describe('Dokyu E2E-2 fixes', () => {
   let app: FastifyInstance; let call: ReturnType<typeof caller>; let sa: H; let tawad1: H;
@@ -98,6 +98,33 @@ describe('Dokyu E2E-2 fixes', () => {
       n = await notes();
       assert.equal(n.length, 2);
       assert.ok(n.some((x) => /the fee was changed/.test(x.body)));
+    });
+  });
+
+  describe('QA: payments carry the fee level the cashier rule uses (handled_by)', () => {
+    it('the staff payment list and detail say barangay or lgu, as the request does', async () => {
+      const pay = async (body: Record<string, unknown>, fee?: number) => {
+        const r = await call('POST', '/citizen/requests', ben.h, { client_uuid: randomUUID(), payment_method: 'GCash', ...body });
+        assert.equal(r.statusCode, 201, r.body);
+        if (fee) assert.equal((await call('POST', `/staff/requests/${r.json().id}/fee`, sa, { amount: fee })).statusCode, 200);
+        const intent = (await call('POST', `/citizen/payments/${r.json().id}/intent`, ben.h, { method: 'GCash' })).json();
+        const done = await app.inject({ method: 'POST', url: `${new URL(intent.payment.checkout_url).pathname}/complete`, headers: { 'content-type': 'application/x-www-form-urlencoded' }, payload: 'outcome=paid' });
+        assert.equal(done.statusCode, 200);
+        return { request: r.json().id as string, payment: intent.payment.id as string };
+      };
+      const municipal = await pay({ service_key: 'dokyu_cedula' }, 300);
+      const barangay = await pay({ service_key: 'dokyu_barangay_certification', form_fields: { purpose: 'Synthetic scholarship application' }, attachments: [{ requirement: 'One (1) valid government-issued ID', file_id: await uploadAs(app, ben.h) }] });
+      const level = async (id: string) => (await app.deps.store.repo(C.requests).require(id)).handled_by;
+      assert.equal(await level(municipal.request), 'lgu');
+      assert.equal(await level(barangay.request), 'barangay');
+      const list = (await call('GET', '/staff/payments?limit=50', sa)).json();
+      const byId = new Map(list.items.map((p: { id: string; handled_by: string }) => [p.id, p.handled_by]));
+      assert.equal(byId.get(municipal.payment), 'lgu');
+      assert.equal(byId.get(barangay.payment), 'barangay');
+      assert.equal((await call('GET', `/staff/payments/${municipal.payment}`, sa)).json().handled_by, 'lgu');
+      assert.equal((await call('GET', `/staff/payments/${barangay.payment}`, sa)).json().handled_by, 'barangay');
+      // The citizen's own payment view does not change shape.
+      assert.ok(!('handled_by' in (await call('GET', '/citizen/payments', ben.h)).json().items[0]));
     });
   });
 

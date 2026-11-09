@@ -5,6 +5,7 @@ API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); 
 
 ## Unreleased: Sakuna v2 (branch `p2/sakuna-v2`)
 
+- Staff payments carry `handled_by` (barangay or lgu), the level the cashier rule uses (E2E QA).
 - Dokyu end-to-end fixes: the claim code is returned only at Mark to Release (E2E2-06); setting a fee emits the
   `request.fee_assessed` case notice, still off by default (E2E2-07); the dev mock checkout page can be finished in a
   browser (E2E2-10, server part).
