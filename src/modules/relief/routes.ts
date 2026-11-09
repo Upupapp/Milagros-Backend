@@ -2,6 +2,7 @@ import {stockRoutes} from './stock-routes.ts';
 import {stockContext,stockLot} from './stock.ts';
 import {InventoryContext,LotBalance} from './stock-schemas.ts';
 import {reviewRoutes} from './review-routes.ts';
+import {editReference,listCycles,scopedOffices,catalogueWarehouse,resentWarehouse} from './catalogue.ts';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { isDeepStrictEqual } from 'node:util';
@@ -20,6 +21,9 @@ const params = z.object({id:z.uuid()});
 const paging = z.object({limit:z.coerce.number().int().min(1).max(50).default(25),cursor:z.string().optional()});
 const LotReference=Lot.omit({on_hand_atoms:true,reserved_atoms:true,quarantined_atoms:true}).extend({authority:z.literal('unavailable')});
 const referenceBody = <T extends z.ZodRawShape>(data: z.ZodObject<T>) => z.object({client_uuid:z.uuid(),data}).strict();
+// Full replacement of the record's data: the client sends back every field it read, with its changes.
+const referenceEdit = <T extends z.ZodRawShape>(data: z.ZodObject<T>) => z.object({client_uuid:z.uuid(),expected_version:z.number().int().nonnegative(),data}).strict();
+const OfficeName = z.object({id:z.uuid(),name:z.string()});
 
 export const reliefRoutes: FastifyPluginAsyncZod = async app => {
   const {store} = app.deps;
@@ -27,7 +31,7 @@ export const reliefRoutes: FastifyPluginAsyncZod = async app => {
   await app.register(reviewRoutes);
   app.addHook('onSend',async (_req,reply,payload) => {reply.header('Cache-Control','private, no-store');return payload;});
   app.get('/staff/relief-access-targets/:person_id',{schema:{...base,operationId:'getReliefAccessTarget',summary:'Actual controller discovers target profile UUID and current explicit relief scope without writes',params:z.object({person_id:z.string().min(1).max(120)}),response:{200:z.object({contract:z.literal('S07-RELIEF-ACCESS-1'),actor:z.object({user_id:z.uuid(),person_id:z.string()}),target:z.object({user_id:z.uuid(),person_id:z.string(),profile_id:z.uuid(),disabled:z.boolean()}),access:z.object({id:z.uuid().nullable(),version:z.number().int().nonnegative(),office_ids:z.array(z.uuid()),warehouse_ids:z.array(z.uuid())}),capabilities:z.object({assign:z.object({allowed:z.boolean(),reasons:z.array(z.object({code:z.string(),detail:z.string()}))})})}),...errors}}},req=>store.run(tx=>reliefAccessTarget(req,tx,req.params.person_id)));
-  app.get('/staff/relief-context',{schema:{...base,operationId:'getReliefContext',summary:'Explicit relief scope and unavailable operational policy; references are proposals',response:{200:z.object({inventory:InventoryContext,office_ids:z.array(z.uuid()).nullable(),warehouse_ids:z.array(z.uuid()).nullable(),policy:z.literal('unavailable'),submission:z.literal('unavailable'),stock:z.literal('unavailable'),centre_dependency:z.literal('unavailable'),server_time:z.string()}),...errors}}},req=>store.run(async tx=>{const ctx=await access(req,tx);return {inventory:await stockContext(req,tx),office_ids:ctx.offices,warehouse_ids:ctx.warehouses,policy:'unavailable' as const,submission:'unavailable' as const,stock:'unavailable' as const,centre_dependency:'unavailable' as const,server_time:app.deps.clock.now().toISOString()};}));
+  app.get('/staff/relief-context',{schema:{...base,operationId:'getReliefContext',summary:'Explicit relief scope and unavailable operational policy; references are proposals',response:{200:z.object({inventory:InventoryContext,office_ids:z.array(z.uuid()).nullable(),offices:z.array(OfficeName).meta({description:'Names of the offices the caller holds relief scope for (every office for Super Admin); no other offices'}),warehouse_ids:z.array(z.uuid()).nullable(),policy:z.literal('unavailable'),submission:z.literal('unavailable'),stock:z.literal('unavailable'),centre_dependency:z.literal('unavailable'),server_time:z.string()}),...errors}}},req=>store.run(async tx=>{const ctx=await access(req,tx);return {inventory:await stockContext(req,tx),office_ids:ctx.offices,offices:await scopedOffices(tx,ctx),warehouse_ids:ctx.warehouses,policy:'unavailable' as const,submission:'unavailable' as const,stock:'unavailable' as const,centre_dependency:'unavailable' as const,server_time:app.deps.clock.now().toISOString()};}));
   app.get('/staff/relief-access',{schema:{...base,operationId:'listReliefAccess',summary:'Actual Super Admin reads current explicit relief office/warehouse scopes with versions, and the office catalogue; no writes',querystring:OfficeAccessPaging,response:{200:officeAccessList(OfficeAccessItem.extend({warehouse_ids:z.array(z.uuid())})),...errors}}},req=>store.run(async tx=>{
     const ctx=await access(req,tx);
     if(!ctx.actor.superAdmin||ctx.viewingAs)throw new AppError(403,'SUPER_ADMIN_ONLY','Actual Super Admin required');
@@ -46,15 +50,16 @@ export const reliefRoutes: FastifyPluginAsyncZod = async app => {
     const row=old?await tx.repo(C.reliefAccess).update(old.id,data,old.version):await tx.repo(C.reliefAccess).insert(data);
     await appendAudit(tx,req,{action:'relief.assign_scope',entity:'relief_access',entity_id:row.id,after:data});return {id:row.id,version:row.version};
   }));
-  app.post('/staff/relief-warehouses',{schema:{...base,operationId:'createReliefWarehouseReference',summary:'Proposed local warehouse reference; not operational custody approval',body:referenceBody(WarehouseData),response:{200:Warehouse,...errors}}},req=>store.run(async tx=>{
+  app.post('/staff/relief-warehouses',{schema:{...base,operationId:'createReliefWarehouseReference',summary:'Proposed local warehouse reference; not operational custody approval. Same client_uuid and data again answers the stored record; otherwise 409 RELIEF_REFERENCE_EXISTS with the current record',body:referenceBody(WarehouseData),response:{200:Warehouse,...errors}}},req=>store.run(async tx=>{
     const ctx=await access(req,tx,'Manage relief catalogue');await warehouseReference(req,tx,ctx,req.body.data);
     // Caller-generated reference IDs make retries deterministic without private response snapshots.
-    const old=await tx.repo(C.reliefWarehouses).get(req.body.client_uuid);
-    if(old)throw new AppError(409,'RELIEF_REFERENCE_EXISTS','Reference already exists; read it before another command');
+    const old=await resentWarehouse(req,tx,ctx,req.body.client_uuid,req.body.data);
+    if(old)return old;
     const row=await tx.repo(C.reliefWarehouses).insert({...req.body.data,id:req.body.client_uuid});
     await appendAudit(tx,req,{action:'relief.warehouse_reference',entity:'relief_warehouse',entity_id:row.id,after:{version:row.version}});return row;
   }));
-  app.get('/staff/relief-warehouses/:id',{schema:{...base,operationId:'getReliefWarehouseReference',summary:'Current office, warehouse and barangay scope',params,response:{200:Warehouse,...errors}}},req=>store.run(async tx=>warehouse(tx,await access(req,tx),req.params.id)));
+  app.get('/staff/relief-warehouses/:id',{schema:{...base,operationId:'getReliefWarehouseReference',summary:'Current office, warehouse and barangay scope; Manage relief catalogue also reads unassigned warehouses in own relief offices',params,response:{200:Warehouse,...errors}}},req=>store.run(async tx=>catalogueWarehouse(tx,await access(req,tx),req.params.id)));
+  app.patch('/staff/relief-warehouses/:id',{schema:{...base,operationId:'editReliefWarehouseReference',summary:'Edit a proposed warehouse reference; office fixed while stock, drafts or staff assignments use it',params,body:referenceEdit(WarehouseData),response:{200:Warehouse,...errors}}},req=>store.run(tx=>editReference(req,tx,'warehouse',req.params.id,req.body)));
   app.post('/staff/relief-items',{schema:{...base,operationId:'createReliefItemReference',summary:'Proposed unit and precision metadata; never accepted stock policy',body:referenceBody(ItemData),response:{200:Item,...errors}}},req=>store.run(async tx=>{
     const ctx=await access(req,tx,'Manage relief catalogue');office(ctx,req.body.data.office_id);await tx.repo(C.offices).require(req.body.data.office_id);
     if(atoms(req.body.data.low_buffer,req.body.data.precision)<0n)throw new AppError(422,'RELIEF_NEGATIVE_BUFFER','Buffer cannot be negative');
@@ -63,6 +68,7 @@ export const reliefRoutes: FastifyPluginAsyncZod = async app => {
     await appendAudit(tx,req,{action:'relief.item_reference',entity:'relief_item',entity_id:row.id,after:{version:row.version}});return row;
   }));
   app.get('/staff/relief-items/:id',{schema:{...base,operationId:'getReliefItemReference',summary:'Current explicit office scope; precision is proposed only',params,response:{200:Item,...errors}}},req=>store.run(async tx=>{const ctx=await access(req,tx);const row=await tx.repo(C.reliefItems).require(req.params.id);office(ctx,row.office_id);return row;}));
+  app.patch('/staff/relief-items/:id',{schema:{...base,operationId:'editReliefItemReference',summary:'Edit a proposed item reference; unit, decimal places and office fixed once stock batches or other records use it',params,body:referenceEdit(ItemData),response:{200:Item,...errors}}},req=>store.run(tx=>editReference(req,tx,'item',req.params.id,req.body)));
   app.post('/staff/relief-cycles',{schema:{...base,operationId:'createReliefCycleReference',summary:'Proposed cycle metadata; no eligibility or exception approval',body:referenceBody(CycleData),response:{200:Cycle,...errors}}},req=>store.run(async tx=>{
     const ctx=await access(req,tx,'Manage relief catalogue');office(ctx,req.body.data.office_id);await tx.repo(C.offices).require(req.body.data.office_id);
     if(Date.parse(req.body.data.opens_at)>=Date.parse(req.body.data.closes_at))throw new AppError(422,'RELIEF_CYCLE_WINDOW','Cycle closing must follow opening');
@@ -72,6 +78,8 @@ export const reliefRoutes: FastifyPluginAsyncZod = async app => {
     await appendAudit(tx,req,{action:'relief.cycle_reference',entity:'relief_cycle',entity_id:row.id,after:{version:row.version}});return row;
   }));
   app.get('/staff/relief-cycles/:id',{schema:{...base,operationId:'getReliefCycleReference',summary:'Current explicit office scope; cycle is proposed only',params,response:{200:Cycle,...errors}}},req=>store.run(async tx=>{const ctx=await access(req,tx);const row=await tx.repo(C.reliefCycles).require(req.params.id);office(ctx,row.office_id);return row;}));
+  app.patch('/staff/relief-cycles/:id',{schema:{...base,operationId:'editReliefCycleReference',summary:'Edit a proposed cycle reference; office and code fixed once drafts, coverage or published rules use it',params,body:referenceEdit(CycleData),response:{200:Cycle,...errors}}},req=>store.run(tx=>editReference(req,tx,'cycle',req.params.id,req.body)));
+  app.get('/staff/relief-cycles',{schema:{...base,operationId:'listReliefCycleReferences',summary:'Cycles in the caller relief offices, optionally one office; cursor paged',querystring:paging.extend({office_id:z.uuid().optional()}),response:{200:z.object({items:z.array(Cycle),next_cursor:z.string().nullable(),server_time:z.string()}),...errors}}},req=>store.run(tx=>listCycles(req,tx,req.query)));
   app.post('/staff/relief-lots',{schema:{...base,operationId:'createReliefLotReference',summary:'Empty local lot metadata; creates no observed stock or available balance',body:z.object({client_uuid:z.uuid(),data:LotInput}).strict(),response:{200:LotReference,...errors}}},req=>store.run(async tx=>{
     const ctx=await access(req,tx,'Manage relief catalogue');
     if(ctx.viewingAs)throw new AppError(403,'RELIEF_ACTUAL_ACTOR_REQUIRED','Use the actual staff identity to create a batch');

@@ -14,6 +14,10 @@ The command, alert, damage and report PUTs now refuse a write while viewing as s
 (`403 SELF_EDIT`); an unknown target is `404 NOT_FOUND` (command answered `400 INVALID_RESPONDER`). A turned-off staff
 member's command offices and events can now be taken away; giving them more is `409 ASSIGNMENT_TARGET_DISABLED`.
 
+## Unreleased: relief catalogue edits, office names and cycle list (P1 lane E)
+
+Adds `PATCH /staff/relief-warehouses/{id}` (`editReliefWarehouseReference`), `PATCH /staff/relief-items/{id}` (`editReliefItemReference`) and `PATCH /staff/relief-cycles/{id}` (`editReliefCycleReference`), body `{client_uuid, expected_version, data}` with the full create `data`, answering the updated record. Same action and office scope as create (Manage relief catalogue plus explicit relief office), 409 `VERSION_CONFLICT` on a stale version, one audit row per change. Conservative in-use rule, pending an owner/LGU decision (Q-26, Q-13): 409 `RELIEF_ITEM_IN_USE` (unit, decimal places, office), `RELIEF_WAREHOUSE_IN_USE` (office) and `RELIEF_CYCLE_IN_USE` (office, code) once other records reference the row; `RELIEF_CYCLE_CODE_EXISTS` for a duplicate code. Adds `GET /staff/relief-cycles` (`listReliefCycleReferences`, optional `office_id`, cursor paged, caller's relief offices only). `GET /staff/relief-context` gains `offices: [{id, name}]` for the caller's relief offices (all for Super Admin). Lost warehouse create replies: Manage relief catalogue now reads an unassigned warehouse in the caller's own relief offices (stock use still needs the assignment), and resending `POST /staff/relief-warehouses` with the same `client_uuid` and data answers 200 with the stored record instead of 409; a differing resend stays 409 `RELIEF_REFERENCE_EXISTS`, now with `details.current`. Additive; no migration. See [BE-S07 catalogue reference edits](be-s07-integration.md#catalogue-reference-edits).
+
 ## Unreleased: 503 STORAGE_UNAVAILABLE (Phase 2b)
 
 When object storage cannot be reached or refuses a request (network, timeout, credentials; `STORAGE=s3`), any route
