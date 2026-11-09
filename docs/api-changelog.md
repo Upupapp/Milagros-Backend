@@ -2,6 +2,30 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: Sakuna v2 evacuee family profiling (§5)
+
+Additive. The LGU's `Pre-DisasterProfile` template (committed under `src/modules/evacuee-profiling/template/`, with only
+the author, last-modified-by and local-path properties blanked; SHA-256 pinned) filled with the people recorded present
+in one managed evacuation centre.
+- `GET /staff/evacuee-profiling/centres`: the centre picker (Evacuee monitoring View with an evacuation office).
+- `GET /staff/evacuee-profiling/centres/{id}/summary`: before download, without names: families, people, withheld,
+  rows added, rooms, the age distribution by the template's header classes, `template_differences` (people the
+  template's own formulas count differently: defects D-1, D-2, Q-25), `data_gaps` (including `member_name_unplaced`)
+  and whether the caller may export. Needs View evacuee needs.
+- `GET /staff/evacuee-profiling/centres/{id}/export`: the `.xlsx`. Needs View evacuee needs, Export reports on Evacuee
+  monitoring (no built-in role, Q-17), the actual actor, the evacuation office and barangay scope of every family and
+  the centre in scope. Families outside scope: 409 `PROFILING_SCOPE_INCOMPLETE` unless `accept_partial=true`; a partial
+  file ends `-PARTIAL` and carries `SakunaExportPartial` / `SakunaExportWithheldFamilies` file properties (never in the
+  sheet). Nobody present: 409 `PROFILING_EMPTY`; over 2,000 people: 409 `PROFILING_TOO_LARGE` (use `room_id`);
+  synthetic-arrival centres: 409 `SYNTHETIC_SOURCE`; a changed asset: 503 `PROFILING_TEMPLATE_CHANGED`. Headers
+  `X-Export-Rows`, `X-Export-Families`, `X-Export-Partial`. Audited: `evacuee_profiling.export` (counts, partial,
+  template hash) and every refused attempt `evacuee_profiling.export_refused` (code only); no personal values.
+- The sheet keeps every style, formula, merge, drop-down, conditional format and the Folio landscape setup. Over 30
+  people, rows are copies of row 36 and the TOTAL row, its ranges, merges, formats, drop-downs, calcChain and dimension
+  move with them. Columns waiting on the LGU and fields Sakuna does not store stay blank (FIELD-MAPPING.md).
+
+`src/lib/zip.ts` gains `readZip`, a central-directory reader for ordinary zip files.
+
 ## Unreleased: Sakuna v2 exports (§4)
 
 Additive. `GET /staff/sakuna-exports/{dataset}?format=xlsx|pdf` returns what a Sakuna page shows, as a file, with the

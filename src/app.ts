@@ -56,6 +56,7 @@ import { sakunaRoutes } from './modules/sakuna/routes.ts';
 import { sakunaInsightRoutes } from './modules/sakuna-insights/routes.ts';
 import { sakunaAnalyticsRoutes } from './modules/sakuna-insights/analytics-routes.ts';
 import { sakunaExportRoutes } from './modules/sakuna-insights/exports-routes.ts';
+import { evacueeProfilingRoutes } from './modules/evacuee-profiling/routes.ts';
 import { contentRoutes } from './modules/content/routes.ts';
 import { appContentRoutes } from './modules/appcontent/routes.ts';
 import { directoryRoutes } from './modules/directory/routes.ts';
@@ -230,6 +231,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
       await api.register(sakunaInsightRoutes);
       await api.register(sakunaAnalyticsRoutes);
       await api.register(sakunaExportRoutes);
+      await api.register(evacueeProfilingRoutes);
       await api.register(contentRoutes);
       await api.register(appContentRoutes);
       await api.register(directoryRoutes);

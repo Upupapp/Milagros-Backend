@@ -1,0 +1,206 @@
+import { readFileSync } from 'node:fs';
+import type { FastifyRequest } from 'fastify';
+import { C, type FamilyMemberRow, type IndividualRow } from '../../data/collections.ts';
+import { AppError } from '../../lib/errors.ts';
+import { manilaDate } from '../../lib/time.ts';
+import type { RepositoryFactory } from '../../ports/repository.ts';
+import { can, inScope } from '../access/engine.ts';
+import { appendAudit } from '../audit/audit.ts';
+import { centreScope, type Context as ReadinessContext } from '../centre-readiness/basis.ts';
+import { access as evacuationAccess, item as EVACUEES } from '../evacuees/service.ts';
+import { buildWorkbook, headerClass, sha256, templateDifferences, TEMPLATE_ROWS, type PersonRow, type Sex } from './workbook.ts';
+
+/**
+ * Sakuna v2 §5: the LGU's Pre-DisasterProfile template filled with the people currently recorded present in one
+ * managed evacuation centre. The most sensitive export: actual actor only; Evacuee monitoring View + View evacuee needs
+ * + Export reports; evacuation office and barangay scope on every family; the centre in scope. Every export and every
+ * refused attempt is audited (who, centre, counts; never personal values). Nothing is invented: fields Sakuna does not
+ * store, and columns that wait on the LGU (Q-25), stay blank (FIELD-MAPPING.md).
+ */
+export const TEMPLATE_FILE = new URL('./template/Pre-DisasterProfile-template.xlsx', import.meta.url);
+/** SHA-256 of the committed asset (the LGU file with only author, last-modified-by and the local path blanked). */
+export const TEMPLATE_SHA256 = 'a323370bb82fdff4206970505f7f87f0a1dd04c65b3a87bf41e969ab5fd1860a';
+export const MAX_PEOPLE = 2000;
+let template: Buffer | null = null;
+export function templateBytes() {
+  template ??= readFileSync(TEMPLATE_FILE);
+  if (sha256(template) !== TEMPLATE_SHA256) throw new AppError(503, 'PROFILING_TEMPLATE_CHANGED', 'The family-profiling template asset does not match its pinned checksum');
+  return template;
+}
+
+const SEX: Record<string, Sex> = { Male: 'MALE', Female: 'FEMALE' };
+const join = (parts: Array<string | null | undefined>) => parts.map((p) => p?.trim()).filter(Boolean).join(', ') || null;
+const validDate = (d: string | null | undefined, today: string) => (d && /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(`${d}T00:00:00Z`)) && d <= today ? d : null);
+
+type Ctx = Awaited<ReturnType<typeof evacuationAccess>>;
+/** The gate shared by the summary (needs, no export) and the export (needs + Export reports + actual actor). */
+async function gate(req: FastifyRequest, tx: RepositoryFactory, centreId: string, exporting: boolean) {
+  const ctx = await evacuationAccess(req, tx);
+  if (!can(ctx.person, 'sakuna', EVACUEES, 'View evacuee needs')) throw new AppError(403, 'NEEDS_FIELD_REQUIRED', 'Family profiling needs View evacuee needs');
+  if (exporting) {
+    if (ctx.viewingAs) throw new AppError(403, 'ACTUAL_ACTOR_REQUIRED', 'Export as yourself, not while viewing as someone else');
+    if (!can(ctx.person, 'sakuna', EVACUEES, 'Export reports')) throw new AppError(403, 'EXPORT_NOT_GRANTED', 'Exporting family profiles needs Export reports on Evacuee monitoring (Q-17)');
+  }
+  if (ctx.offices && ctx.offices.length === 0) throw new AppError(403, 'EVAC_OFFICE_UNASSIGNED', 'No evacuation office is assigned to you');
+  const centre = await tx.repo(C.evacuationCentres).get(centreId);
+  if (!centre || !centre.managed_profile || !centre.profile_state) throw new AppError(404, 'NOT_FOUND', 'No managed evacuation centre with that id');
+  await centreScope(tx, ctx as unknown as ReadinessContext, centreId);
+  if (await tx.repo(C.arrivalSources).findOne({ centre_id: centreId })) throw new AppError(409, 'SYNTHETIC_SOURCE', 'This centre is a synthetic arrival baseline, not an operational centre');
+  return { ctx, centre };
+}
+
+interface Person { row: PersonRow; family_id: string; room: string; member_name_unplaced: boolean; flags_without_sex: boolean; birthdate_invalid: boolean }
+
+/** The people present in the centre that the caller may see, in template order, plus what was withheld. */
+async function roster(req: FastifyRequest, tx: RepositoryFactory, ctx: Ctx, centreId: string, centreName: string, roomId: string | undefined) {
+  const today = manilaDate(req.server.deps.clock.now());
+  const present = await tx.repo(C.evacuationMembers).find({ where: { centre_id: centreId, state: 'present', ...(roomId ? { room_id: roomId } : {}) }, limit: MAX_PEOPLE + 1 });
+  if (present.length > MAX_PEOPLE) throw new AppError(409, 'PROFILING_TOO_LARGE', `More than ${MAX_PEOPLE} people are present; export one room at a time (room_id)`, { max: MAX_PEOPLE });
+  const cfg = await tx.repo(C.centreConfigurations).findOne({ centre_id: centreId });
+  const roomName = new Map((cfg?.inventory.rooms ?? []).map((r) => [r.id, r.name]));
+  const barangays = new Map((await tx.repo(C.barangays).find({})).map((b) => [b.id, b.name]));
+  const aggregates = new Map<string, Awaited<ReturnType<typeof getAggregate>>>();
+  async function getAggregate(id: string) { return tx.repo(C.evacuationFamilies).get(id); }
+  for (const id of new Set(present.map((m) => m.aggregate_id))) aggregates.set(id, await getAggregate(id));
+  const visible = (id: string) => {
+    const a = aggregates.get(id);
+    if (!a) return false;
+    const name = barangays.get(a.barangay_id);
+    return !!name && inScope(ctx.person, 'sakuna', name) && (!ctx.offices || ctx.offices.includes(a.office_id));
+  };
+  const withheld = [...aggregates.keys()].filter((id) => !visible(id));
+  const people: Person[] = [];
+  for (const [aggregateId, a] of aggregates) {
+    if (!a || !visible(aggregateId)) continue;
+    const here = present.filter((m) => m.aggregate_id === aggregateId);
+    const family = await tx.repo(C.families).require(a.family_id);
+    const household = await tx.repo(C.households).get(family.household_id);
+    const needs = await tx.repo(C.vulnerability).findOne({ family_id: family.id });
+    const needPwd = (id: string) => needs?.members.find((m) => m.individual_id === id)?.pwd === 'yes';
+    const barangay = barangays.get(family.barangay_id) ?? family.barangay;
+    const head = await tx.repo(C.individuals).get(family.head_individual_id);
+    const members = await tx.repo(C.familyMembers).find({ where: { family_id: family.id } });
+    const order = [family.head_individual_id, ...members.sort((x, y) => x.position - y.position).map((m) => m.id)];
+    for (const memberId of order) {
+      const stay = here.find((m) => m.member_id === memberId);
+      if (!stay) continue;
+      const room = (stay.room_id && roomName.get(stay.room_id)) || null;
+      const A = room ? `${centreName} / ${room}` : centreName;
+      let ind: IndividualRow | null = null, member: FamilyMemberRow | null = null;
+      if (memberId === family.head_individual_id) ind = head;
+      else {
+        member = members.find((m) => m.id === memberId) ?? null;
+        if (member?.linked_account_id) ind = await tx.repo(C.individuals).findOne({ account_id: member.linked_account_id });
+      }
+      const rawDate = ind?.birthdate ?? member?.birthdate ?? null;
+      const H = validDate(rawDate, today);
+      const sexText = ind?.sex ?? member?.sex ?? null;
+      const K = (sexText && SEX[sexText]) || null;
+      const pwd = !!(ind?.is_pwd || member?.is_pwd || needPwd(memberId));
+      const solo = !!(ind?.is_solo_parent || member?.is_solo_parent);
+      const row: PersonRow = {
+        A, C: ind?.last_name ?? null, D: ind?.first_name ?? null, E: ind?.middle_name ?? null, F: ind?.suffix ?? null,
+        G: memberId === family.head_individual_id ? 'Head' : member?.relationship_to_head ?? null,
+        H, J: ind?.place_of_birth ?? null, K, L: ind?.civil_status ?? member?.civil_status ?? null,
+        O: ind?.educational_attainment ?? member?.educational_attainment ?? null, P: ind?.occupation ?? member?.occupation ?? null,
+        T: ind?.mobile ?? null,
+        V: ind ? join([ind.complete_address, ind.sitio_purok, ind.barangay, 'Milagros, Masbate']) : join([household?.info.complete_address, household?.info.sitio_purok, barangay, 'Milagros, Masbate']),
+        pwd, solo_parent: solo, four_ps: !!(ind?.is_four_ps_beneficiary || member?.is_four_ps_beneficiary),
+      };
+      people.push({ row, family_id: family.id, room: room ?? '', member_name_unplaced: !ind, flags_without_sex: !K && (pwd || solo), birthdate_invalid: !!rawDate && !H });
+    }
+  }
+  // Grouped by room, then family, keeping each family's head-first order.
+  const firstRoom = new Map<string, string>();
+  for (const p of people) if (!firstRoom.has(p.family_id) || p.room < firstRoom.get(p.family_id)!) firstRoom.set(p.family_id, p.room);
+  const famOrder = [...new Set(people.map((p) => p.family_id))].sort((x, y) => firstRoom.get(x)!.localeCompare(firstRoom.get(y)!) || x.localeCompare(y));
+  people.sort((x, y) => famOrder.indexOf(x.family_id) - famOrder.indexOf(y.family_id));
+  return { people, withheld_families: withheld.length, withheld_people: present.filter((m) => withheld.includes(m.aggregate_id)).length, rooms: roomName, today, present };
+}
+
+export async function profilingSummary(req: FastifyRequest, centreId: string, roomId?: string) {
+  const { store } = req.server.deps;
+  return store.run(async (tx) => {
+    const { ctx, centre } = await gate(req, tx, centreId, false);
+    const name = centre.profile_state!.profile.name;
+    const r = await roster(req, tx, ctx, centreId, name, roomId);
+    const today = r.today;
+    const mf = () => ({ male: 0, female: 0 });
+    const dist = { infant_0_6m: mf(), toddler_7m_2y: mf(), preschool_3_5: mf(), school_6_12: mf(), teen_13_17: mf(), adult_18_59: mf(), senior_60_plus: mf() };
+    let unknownDate = 0, unknownSex = 0;
+    for (const p of r.people) {
+      const cls = headerClass(p.row.H, today);
+      if (!cls) { unknownDate++; continue; }
+      if (!p.row.K) { unknownSex++; continue; }
+      dist[cls][p.row.K === 'MALE' ? 'male' : 'female']++;
+    }
+    const rooms = new Map<string, number>();
+    for (const p of r.people) rooms.set(p.room, (rooms.get(p.room) ?? 0) + 1);
+    const rowsNeeded = r.people.length;
+    const reasons: string[] = [];
+    if (!can(ctx.person, 'sakuna', EVACUEES, 'Export reports')) reasons.push('EXPORT_NOT_GRANTED');
+    if (ctx.viewingAs) reasons.push('ACTUAL_ACTOR_REQUIRED');
+    if (!rowsNeeded) reasons.push('PROFILING_EMPTY');
+    if (r.withheld_families) reasons.push('PROFILING_SCOPE_INCOMPLETE');
+    return {
+      centre: { id: centre.id, name, barangay: centre.barangay }, as_of: today, timezone: 'Asia/Manila' as const,
+      families: new Set(r.people.map((p) => p.family_id)).size, people: rowsNeeded, withheld_families: r.withheld_families, withheld_people: r.withheld_people,
+      rows: { template_rows: TEMPLATE_ROWS, rows_needed: rowsNeeded, rows_added: Math.max(0, rowsNeeded - TEMPLATE_ROWS) },
+      rooms: [...rooms].map(([label, people]) => ({ label: label || null, people })),
+      distribution: { ...dist, not_classified: { unknown_birthdate: unknownDate, unknown_sex: unknownSex } },
+      template_differences: templateDifferences(r.people.map((p) => p.row), today),
+      data_gaps: {
+        member_name_unplaced: r.people.filter((p) => p.member_name_unplaced).length,
+        missing_birthdate: r.people.filter((p) => !p.row.H).length, invalid_or_future_birthdate: r.people.filter((p) => p.birthdate_invalid).length,
+        missing_sex: r.people.filter((p) => !p.row.K).length, flags_without_sex: r.people.filter((p) => p.flags_without_sex).length,
+        missing_place_of_birth: r.people.filter((p) => !p.row.J).length,
+      },
+      export: { allowed: reasons.length === 0 || (reasons.length === 1 && reasons[0] === 'PROFILING_SCOPE_INCOMPLETE'), needs_partial_confirmation: r.withheld_families > 0, reasons },
+    };
+  });
+}
+
+/** The filled workbook, or a refusal that is itself audited. */
+export async function profilingExport(req: FastifyRequest, centreId: string, q: { accept_partial: boolean; room_id?: string | undefined }) {
+  const { store, clock } = req.server.deps;
+  try {
+    return await store.run(async (tx) => {
+      const { ctx, centre } = await gate(req, tx, centreId, true);
+      const name = centre.profile_state!.profile.name;
+      const r = await roster(req, tx, ctx, centreId, name, q.room_id);
+      if (!r.people.length) throw new AppError(409, 'PROFILING_EMPTY', 'Nobody in your scope is recorded present in this centre; no file is made');
+      if (r.withheld_families && !q.accept_partial) throw new AppError(409, 'PROFILING_SCOPE_INCOMPLETE', 'Some families present here are outside your scope; confirm a partial export', { withheld_families: r.withheld_families, withheld_people: r.withheld_people });
+      const partial = r.withheld_families ? { withheld_families: r.withheld_families } : null;
+      const bytes = buildWorkbook(templateBytes(), r.people.map((p) => p.row), { today: r.today, partial }, clock.now());
+      const families = new Set(r.people.map((p) => p.family_id)).size;
+      await appendAudit(tx, req, { action: 'evacuee_profiling.export', entity: 'evacuation_centre', entity_id: centre.id, after: { centre_name: name, families, people: r.people.length, partial: !!partial, withheld_families: r.withheld_families, room_id: q.room_id ?? null, template_sha256: TEMPLATE_SHA256 } });
+      const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'centre';
+      return { bytes, families, people: r.people.length, partial: !!partial, filename: `Pre-DisasterProfile-${slug}-${r.today}${partial ? '-PARTIAL' : ''}.xlsx` };
+    });
+  } catch (e) {
+    // Refused attempts by signed-in staff are audited too (code only), in their own unit of work.
+    if (e instanceof AppError && [403, 404, 409].includes(e.statusCode) && req.staffCtx) {
+      await store.run((tx) => appendAudit(tx, req, { action: 'evacuee_profiling.export_refused', entity: 'evacuation_centre', entity_id: centreId, after: { code: e.code } }));
+    }
+    throw e;
+  }
+}
+
+export async function profilingCentres(req: FastifyRequest) {
+  const { store } = req.server.deps;
+  return store.run(async (tx) => {
+    const ctx = await evacuationAccess(req, tx);
+    if (ctx.offices && ctx.offices.length === 0) throw new AppError(403, 'EVAC_OFFICE_UNASSIGNED', 'No evacuation office is assigned to you');
+    const synthetic = new Set((await tx.repo(C.arrivalSources).find({ limit: 1001 })).map((s) => s.centre_id));
+    const centres = (await tx.repo(C.evacuationCentres).find({ where: { managed_profile: true }, limit: 1001 })).filter((c) => c.profile_state && inScope(ctx.person, 'sakuna', c.barangay) && !synthetic.has(c.id));
+    const canExport = can(ctx.person, 'sakuna', EVACUEES, 'Export reports') && can(ctx.person, 'sakuna', EVACUEES, 'View evacuee needs') && !ctx.viewingAs;
+    const items = [];
+    for (const c of centres) {
+      const present = await tx.repo(C.evacuationMembers).project({ where: { centre_id: c.id, state: 'present' } }, ['aggregate_id']);
+      if (!present.length) continue;
+      const reasons = [...(can(ctx.person, 'sakuna', EVACUEES, 'View evacuee needs') ? [] : ['NEEDS_FIELD_REQUIRED']), ...(can(ctx.person, 'sakuna', EVACUEES, 'Export reports') ? [] : ['EXPORT_NOT_GRANTED']), ...(ctx.viewingAs ? ['ACTUAL_ACTOR_REQUIRED'] : [])];
+      items.push({ centre_id: c.id, name: c.profile_state!.profile.name, barangay: c.barangay, present_people: present.length, present_families: new Set(present.map((p) => p.aggregate_id)).size, can_export: canExport, reasons });
+    }
+    return { items: items.sort((a, b) => a.name.localeCompare(b.name)) };
+  });
+}

@@ -92,3 +92,30 @@ export function unzip(b: Buffer): Map<string, Buffer> {
   }
   return out;
 }
+
+/**
+ * Reads any ordinary ZIP (an .xlsx from Excel, for example) through its central directory: entries in their stored
+ * order, deflated or stored, with or without data descriptors. No zip64, no encryption (refused, never guessed).
+ */
+export function readZip(b: Buffer): Map<string, Buffer> {
+  let eocd = -1;
+  for (let i = b.length - 22; i >= Math.max(0, b.length - 22 - 0xffff); i--) if (b.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
+  if (eocd < 0) throw new Error('Not a zip file');
+  const count = b.readUInt16LE(eocd + 10);
+  let p = b.readUInt32LE(eocd + 16);
+  const out = new Map<string, Buffer>();
+  for (let n = 0; n < count; n++) {
+    if (b.readUInt32LE(p) !== 0x02014b50) throw new Error('Bad zip central directory');
+    const flags = b.readUInt16LE(p + 8), method = b.readUInt16LE(p + 10), packed = b.readUInt32LE(p + 20);
+    const nameLen = b.readUInt16LE(p + 28), extraLen = b.readUInt16LE(p + 30), commentLen = b.readUInt16LE(p + 32), local = b.readUInt32LE(p + 42);
+    if (flags & 1) throw new Error('Encrypted zip entries are not supported');
+    const name = b.toString('utf8', p + 46, p + 46 + nameLen);
+    const start = local + 30 + b.readUInt16LE(local + 26) + b.readUInt16LE(local + 28);
+    const data = b.subarray(start, start + packed);
+    if (method === 0) out.set(name, Buffer.from(data));
+    else if (method === 8) out.set(name, inflateRawSync(data));
+    else throw new Error(`Unsupported zip method ${method}`);
+    p += 46 + nameLen + extraLen + commentLen;
+  }
+  return out;
+}

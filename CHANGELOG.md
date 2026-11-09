@@ -12,6 +12,8 @@ API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); 
   check scope before saying a report is command-managed; register dates must be real calendar dates.
 - §4 `.xlsx` and `.pdf` exports of the Sakuna pages (`sakuna-insights/exports.ts`), with a dependency-free SpreadsheetML
   writer (`src/lib/xlsx.ts`) and a pdf-lib table writer (`src/lib/pdf-table.ts`).
+- §5 evacuee family profiling (`src/modules/evacuee-profiling/`): the LGU template asset (author and local path
+  blanked, hash pinned), filled by XML without changing its structure; `readZip` in `src/lib/zip.ts`.
 
 ## Unreleased — Phase 2b production readiness (branch `feature/production-readiness`)
 
