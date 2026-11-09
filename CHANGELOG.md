@@ -10,6 +10,8 @@ API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); 
   (Q-17). See docs/api-changelog.md.
 - §3 analytics for incidents, evacuation centres and advisories (`sakuna-insights/analytics.ts`); legacy single reads
   check scope before saying a report is command-managed; register dates must be real calendar dates.
+- §4 `.xlsx` and `.pdf` exports of the Sakuna pages (`sakuna-insights/exports.ts`), with a dependency-free SpreadsheetML
+  writer (`src/lib/xlsx.ts`) and a pdf-lib table writer (`src/lib/pdf-table.ts`).
 
 ## Unreleased — Phase 2b production readiness (branch `feature/production-readiness`)
 

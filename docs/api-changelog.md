@@ -2,6 +2,27 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: Sakuna v2 exports (§4)
+
+Additive. `GET /staff/sakuna-exports/{dataset}?format=xlsx|pdf` returns what a Sakuna page shows, as a file, with the
+page's own filters, permission and scope (the same service functions the page reads). Datasets: `incident-register`,
+`incident-analytics`, `evacuation-centres`, `centre-analytics`, `advisories`, `advisory-analytics`.
+- Record datasets need the page's View plus `Export reports` on the same Sakuna sub (Incident reports or Command &
+  response; Evacuation centres or Centre profiles; Advisories & alerts). No built-in role holds it (Q-17, Q-01). A source
+  the caller cannot export is named under "Not included" in the file header, never silently dropped; none: 403
+  `EXPORT_NOT_GRANTED`. Analytics datasets need only View and keep each block's status (a denied block is written as
+  denied, not zero).
+- Actual actor only: 403 `ACTUAL_ACTOR_REQUIRED` under view-as.
+- More than 5,000 rows: 409 `EXPORT_TOO_LARGE` (`details: {rows, max}`), never truncated.
+- Files: a header block (title, filters and dates, generated time in Asia/Manila, actor, scope, row count, included and
+  not-included sources). `.xlsx`: inline text only (never a formula), real dates, frozen and filtered header, landscape,
+  fit to width, print titles. `.pdf`: landscape A4, wrapped cells, header repeated per page, "Page x of y"; Helvetica
+  (WinAnsi), so characters outside it print as "?".
+- Reporter names and free-text descriptions are left out unless `SAKUNA_EXPORT_PERSONAL=on` (Q-17). Location
+  description and title are resident free text and are included (Q-17 to confirm).
+- Audited as `sakuna.export` with dataset, format, filters (the search text by its length only), rows, and sources
+  included and not included. Headers: `Content-Disposition`, `X-Export-Rows`, `Cache-Control: no-store`.
+
 ## Unreleased: Sakuna v2 analytics (§3), and scope before existence on legacy reads
 
 Additive. Three read-only analytics endpoints compute figures from stored records only, one block per data source

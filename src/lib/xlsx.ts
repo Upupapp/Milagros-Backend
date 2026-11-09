@@ -1,0 +1,62 @@
+import { zip } from './zip.ts';
+
+/**
+ * A minimal SpreadsheetML (.xlsx) writer for report tables, so exports need no extra dependency. One sheet: a title
+ * block, a bold header row (frozen, auto-filtered, repeated on printed pages) and the data. Every text cell is an inline
+ * string, so a value such as "=HYPERLINK(...)" is shown as text and never evaluated. Landscape, fit to one page wide.
+ */
+export type Cell = string | number | boolean | null | undefined | { datetime: string } | { date: string };
+export interface Column { header: string; width: number }
+export interface Table { sheet: string; title: string; meta: string[]; columns: Column[]; rows: Cell[][] }
+
+/** Characters XML 1.0 forbids (C0 controls other than tab, LF and CR; lone surrogates; U+FFFE/FFFF) are dropped. */
+const xmlAllowed = (ch: string) => { const c = ch.codePointAt(0)!; return c === 0x09 || c === 0x0a || c === 0x0d || (c >= 0x20 && c <= 0xd7ff) || (c >= 0xe000 && c <= 0xfffd) || c >= 0x10000; };
+export const xmlText = (s: string) => [...s].filter(xmlAllowed).join('').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+export const colName = (i: number) => { let s = '', n = i + 1; while (n > 0) { const r = (n - 1) % 26; s = String.fromCharCode(65 + r) + s; n = Math.floor((n - 1) / 26); } return s; };
+
+const MANILA_MS = 8 * 3600_000;
+/** Excel 1900-system serial of an instant, in Asia/Manila wall time. */
+export const serialOf = (iso: string) => (Date.parse(iso) + MANILA_MS) / 86_400_000 + 25569;
+/** Excel serial of a calendar date (YYYY-MM-DD). */
+export const dateSerial = (day: string) => Date.parse(`${day}T00:00:00Z`) / 86_400_000 + 25569;
+
+// Styles: 0 default · 1 title · 2 meta · 3 header · 4 text · 5 number · 6 date-time · 7 date.
+const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="2"><numFmt numFmtId="164" formatCode="yyyy\\-mm\\-dd hh:mm"/><numFmt numFmtId="165" formatCode="yyyy\\-mm\\-dd"/></numFmts><fonts count="4"><font><sz val="10"/><name val="Arial"/><family val="2"/></font><font><b/><sz val="13"/><name val="Arial"/><family val="2"/></font><font><i/><sz val="9"/><color rgb="FF555555"/><name val="Arial"/><family val="2"/></font><font><b/><sz val="10"/><name val="Arial"/><family val="2"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE7ECF2"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color rgb="FFBFC7D1"/></left><right style="thin"><color rgb="FFBFC7D1"/></right><top style="thin"><color rgb="FFBFC7D1"/></top><bottom style="thin"><color rgb="FFBFC7D1"/></bottom><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="8"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="0" fontId="3" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf><xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf><xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment vertical="top"/></xf><xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment vertical="top"/></xf><xf numFmtId="165" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment vertical="top"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+
+function cell(ref: string, v: Cell, style = 4): string {
+  if (v === null || v === undefined || v === '') return `<c r="${ref}" s="${style}"/>`;
+  if (typeof v === 'number') return Number.isFinite(v) ? `<c r="${ref}" s="5"><v>${v}</v></c>` : `<c r="${ref}" s="${style}"/>`;
+  if (typeof v === 'boolean') return `<c r="${ref}" s="5" t="b"><v>${v ? 1 : 0}</v></c>`;
+  if (typeof v === 'object' && 'datetime' in v) return Number.isFinite(Date.parse(v.datetime)) ? `<c r="${ref}" s="6"><v>${serialOf(v.datetime)}</v></c>` : `<c r="${ref}" s="${style}"/>`;
+  if (typeof v === 'object' && 'date' in v) return /^\d{4}-\d{2}-\d{2}$/.test(v.date) ? `<c r="${ref}" s="7"><v>${dateSerial(v.date)}</v></c>` : `<c r="${ref}" s="${style}"/>`;
+  return `<c r="${ref}" s="${style}" t="inlineStr"><is><t xml:space="preserve">${xmlText(String(v))}</t></is></c>`;
+}
+
+export function xlsx(t: Table, at: Date = new Date()): Buffer {
+  const last = colName(Math.max(0, t.columns.length - 1));
+  const rows: string[] = [];
+  let r = 1;
+  rows.push(`<row r="${r}" ht="20" customHeight="1">${cell(`A${r}`, t.title, 1)}</row>`); r++;
+  for (const m of t.meta) { rows.push(`<row r="${r}">${cell(`A${r}`, m, 2)}</row>`); r++; }
+  r++; // one blank row
+  const headerRow = r;
+  rows.push(`<row r="${r}" ht="28" customHeight="1">${t.columns.map((c, i) => cell(`${colName(i)}${r}`, c.header, 3)).join('')}</row>`); r++;
+  for (const row of t.rows) { rows.push(`<row r="${r}">${t.columns.map((_, i) => cell(`${colName(i)}${r}`, row[i])).join('')}</row>`); r++; }
+  const lastRow = Math.max(headerRow, r - 1);
+  const sheetName = xmlText(t.sheet.replace(/[\\/?*[\]:]/g, ' ').slice(0, 31) || 'Sheet1');
+  const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:${last}${lastRow}"/><sheetViews><sheetView workbookViewId="0"><pane ySplit="${headerRow}" topLeftCell="A${headerRow + 1}" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A${headerRow + 1}" sqref="A${headerRow + 1}"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="13"/><cols>${t.columns.map((c, i) => `<col min="${i + 1}" max="${i + 1}" width="${c.width}" customWidth="1"/>`).join('')}</cols><sheetData>${rows.join('')}</sheetData>${t.columns.length ? `<autoFilter ref="A${headerRow}:${last}${lastRow}"/>` : ''}<pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/><headerFooter><oddFooter>&amp;L${xmlText(t.title).replace(/&amp;/g, '&amp;&amp;')}&amp;RPage &amp;P of &amp;N</oddFooter></headerFooter></worksheet>`;
+  const workbook = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${sheetName}" sheetId="1" r:id="rId1"/></sheets><definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">'${sheetName.replace(/'/g, "''")}'!$A$${headerRow}:$${last}$${lastRow}</definedName><definedName name="_xlnm.Print_Titles" localSheetId="0">'${sheetName.replace(/'/g, "''")}'!$${headerRow}:$${headerRow}</definedName></definedNames></workbook>`;
+  const iso = at.toISOString().replace(/\.\d{3}Z$/, 'Z');
+  return zip([
+    { name: '[Content_Types].xml', data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>' },
+    { name: '_rels/.rels', data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>' },
+    { name: 'docProps/core.xml', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${xmlText(t.title)}</dc:title><dc:creator>Milagros Backend</dc:creator><dcterms:created xsi:type="dcterms:W3CDTF">${iso}</dcterms:created></cp:coreProperties>` },
+    { name: 'xl/workbook.xml', data: workbook },
+    { name: 'xl/_rels/workbook.xml.rels', data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>' },
+    { name: 'xl/styles.xml', data: STYLES },
+    { name: 'xl/worksheets/sheet1.xml', data: sheet },
+  ], at);
+}
