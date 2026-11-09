@@ -30,22 +30,34 @@ export function templateBytes() {
 
 const SEX: Record<string, Sex> = { Male: 'MALE', Female: 'FEMALE' };
 const join = (parts: Array<string | null | undefined>) => parts.map((p) => p?.trim()).filter(Boolean).join(', ') || null;
+const norm = (x: string) => x.toLowerCase().replace(/[^a-z0-9ñ]+/g, ' ').trim();
 /** True when `text` already holds `part` as whole words, ignoring case, spacing and punctuation around it. */
 function holds(text: string, part: string) {
-  const norm = (x: string) => ` ${x.toLowerCase().replace(/[^a-z0-9ñ]+/g, ' ').trim()} `;
-  return norm(text).includes(norm(part));
+  return ` ${norm(text)} `.includes(` ${norm(part)} `);
+}
+/** True when a whole comma-separated segment of `text` is `name`, or (for a barangay) "Barangay/Brgy./Brgy name". */
+function hasSegment(text: string, name: string, barangay = false) {
+  const n = norm(name);
+  return text.split(',').map(norm).some((seg) => seg === n || (barangay && (seg === `barangay ${n}` || seg === `brgy ${n}`)));
 }
 /**
  * Column V (QA m4): never duplicate a part, never drop one. With a stored full address, it is written as entered (it
  * holds the house, block, lot and street the template asks for), followed only by the parts it does not already
- * contain: sitio/purok, barangay ("Barangay X" counts as X), then the municipality and province. With no full address,
- * the parts are joined. Matching ignores case and punctuation.
+ * contain. The sitio/purok counts as present when its words appear; the barangay only as a whole comma-separated
+ * segment "X", "Barangay X", "Brgy. X" or "Brgy X" (so "12 Bacolod St." does not hide barangay Bacolod); the
+ * municipality and province only as whole segments. Matching ignores case and punctuation. With no full address, the
+ * parts are joined.
  */
 export function permanentAddress(sitio: string | null | undefined, barangay: string | null | undefined, full: string | null | undefined) {
-  const parts = [sitio?.trim(), barangay?.trim(), 'Milagros', 'Masbate'].filter((p): p is string => !!p);
+  const s = sitio?.trim(), b = barangay?.trim();
   const base = full?.trim();
-  if (!base) return parts.length > 2 ? join(parts) : null;
-  const missing = parts.filter((p) => !holds(base, p));
+  if (!base) return b || s ? join([s, b, 'Milagros', 'Masbate']) : null;
+  const missing = [
+    s && !holds(base, s) ? s : null,
+    b && !hasSegment(base, b, true) ? b : null,
+    hasSegment(base, 'Milagros') ? null : 'Milagros',
+    hasSegment(base, 'Masbate') ? null : 'Masbate',
+  ];
   return join([base.replace(/[\s,]+$/, ''), ...missing]);
 }
 const validDate = (d: string | null | undefined, today: string) => (d && /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(`${d}T00:00:00Z`)) && d <= today ? d : null);

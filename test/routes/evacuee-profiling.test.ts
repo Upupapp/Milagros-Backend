@@ -71,6 +71,13 @@ describe('family profiling workbook (Sakuna v2 §5)', () => {
     assert.equal(permanentAddress('Purok 2', 'Matanglad', null), 'Purok 2, Matanglad, Milagros, Masbate');
     assert.equal(permanentAddress('  ', 'Bacolod', '  '), 'Bacolod, Milagros, Masbate');
     assert.equal(permanentAddress(null, null, null), null);
+    // A street named after the barangay does not hide it; "Brgy." / "Brgy" / "Barangay" forms and bare segments count.
+    assert.equal(permanentAddress('Purok 1', 'Bacolod', '12 Bacolod St., Purok 1'), '12 Bacolod St., Purok 1, Bacolod, Milagros, Masbate');
+    assert.equal(permanentAddress('Purok 1', 'Bacolod', '12 Bacolod St., Purok 1, Brgy. Bacolod, Milagros, Masbate'), '12 Bacolod St., Purok 1, Brgy. Bacolod, Milagros, Masbate');
+    assert.equal(permanentAddress(null, 'Bacolod', 'Brgy Bacolod, Milagros, Masbate'), 'Brgy Bacolod, Milagros, Masbate');
+    // The municipality and province count only as whole segments.
+    assert.equal(permanentAddress(null, 'Tawad', '3 Milagros St., Tawad'), '3 Milagros St., Tawad, Milagros, Masbate');
+    assert.equal(permanentAddress(null, 'Tawad', 'Tawad, Milagros, Masbate'), 'Tawad, Milagros, Masbate');
     // "Purok 2" is not taken as contained in "Purok 21".
     assert.equal(permanentAddress('Purok 2', 'Bacolod', 'Purok 21, Bacolod, Milagros, Masbate'), 'Purok 21, Bacolod, Milagros, Masbate, Purok 2');
   });

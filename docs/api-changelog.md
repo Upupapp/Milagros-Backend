@@ -6,7 +6,9 @@ The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod rout
 
 - Family profiling column V (Permanent Address) never duplicates or drops a part: the stored full address as entered
   (it holds the house, block, lot and street), followed only by the sitio/purok, barangay, municipality and province
-  it does not already contain (case-insensitive; "Barangay X" counts as X); with no full address, the parts joined.
+  it does not already contain (case-insensitive). The barangay counts as present only as a whole comma-separated
+  segment "X", "Barangay X", "Brgy. X" or "Brgy X" (a street named after it does not count), and the municipality and
+  province only as whole segments; with no full address, the parts joined.
 - `GET /staff/evacuee-profiling/centres/{id}/summary` `rooms[]` entries gain `room_id` (the value `room_id` accepts),
   counted over the people the caller may see.
 - `GET /staff/evacuee-profiling/centres` counts only the people the caller may see (their evacuation offices and
