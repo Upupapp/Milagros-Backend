@@ -12,6 +12,7 @@ import {assertVersion,markNoChange} from '../audit/no-change.ts';
 import {hash} from '../damage/service.ts';
 import {access,actor,communityScope,officeAllowed,scoped,snapshotScope} from './access.ts';
 import {applicable,audience,currentMembership,normalizedContent,validateProvenance} from './audience.ts';
+import {noticePublished} from './push.ts';
 import type {ContentType,Create,Edit,Review,Decision,Supersede,OutreachInput,FollowupInput} from './schemas.ts';
 
 const now=(req:FastifyRequest)=>req.server.deps.clock.now().toISOString();
@@ -95,7 +96,8 @@ export async function mutate(req:FastifyRequest,tx:RepositoryFactory,id:string,a
     const followups=await tx.repo(C.alertFollowups).find({where:{advisory_id:id}});
     for(const c of scope.dto.communities){if(scope.dto.unresolved_registered>0||c.missing_phone>0||c.missing_device>0){const community=await tx.repo(C.alertCommunities).require(c.community_id);const barangay=await tx.repo(C.barangays).require(community.barangay_id);let valid=false;for(const f of followups)if(f.community_id===c.community_id&&f.content_revision===a.content_revision&&f.state==='open'&&f.due_on>=manilaDate(req.server.deps.clock.now())&&await followupOwner(tx,f.owner_person_id,a.office_id,barangay.name))valid=true;if(!valid)throw new AppError(409,'COVERAGE_FOLLOWUP_REQUIRED','Record current accountable follow-up for unresolved membership/missing channels before publishing');}}
     next.state='Published';next.published_at=at;next.published_by_user_id=ctx.user.id;
-    for(const account of scope.eligible){const key=`alert:${a.id}:${a.content_revision}`;if(!await tx.repo(C.notifications).findOne({user_id:account.user_id,dedupe_key:key}))await tx.repo(C.notifications).insert({user_id:account.user_id,category:'advisories',kind:'alert.published',level:a.content.level==='danger'?'urgent':a.content.level,title:'Advisory update available',body:'Open to check the current authorized advisory. This notice does not prove delivery or completed outreach.',deep_link:`milagros://advisories/${a.id}`,data:{advisory_id:a.id,content_revision:String(a.content_revision),contract:'S04-1'},event_id:null,dedupe_key:key,read_at:null});}
+    // Same inbox row as before P1-MDR-03; push only when the advisory_push switch is on (Q-06). See ./push.ts.
+    await noticePublished(tx,req.server.deps.notifier,a,scope.eligible,scope.templatePaused);
   }else if(action==='withdraw'||action==='supersede'){
     if(['Withdrawn','Superseded'].includes(a.state))throw new AppError(409,'ADVISORY_TERMINAL','Terminal advisory cannot be revived or silently replaced');
     if(action==='supersede'){const b=body as z.infer<typeof Supersede>;if(b.replacement_id===id)throw new AppError(400,'INVALID_SUPERSESSION','Replacement must be another advisory');const replacement=(await scoped(req,tx,b.replacement_id)).advisory;const ready=await applicable(tx,replacement,at);if(replacement.state!=='Published'||!ready.approved||replacement.content.expires_at<=at||replacement.content.issued_at>at||replacement.office_id!==a.office_id)throw new AppError(409,'REPLACEMENT_NOT_CURRENT','Publish a currently approved replacement in the same issuing office');next.superseded_by=replacement.id;}
