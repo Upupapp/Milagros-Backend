@@ -8,7 +8,7 @@ import type { FastifyInstance } from 'fastify';
 import { C } from '../../src/data/collections.ts';
 import { readZip, unzip } from '../../src/lib/zip.ts';
 import { ageCell, datedif, fillParts, headerClass, templateBands, templateDifferences, type PersonRow } from '../../src/modules/evacuee-profiling/workbook.ts';
-import { TEMPLATE_FILE, TEMPLATE_SHA256, templateBytes } from '../../src/modules/evacuee-profiling/service.ts';
+import { permanentAddress, TEMPLATE_FILE, TEMPLATE_SHA256, templateBytes } from '../../src/modules/evacuee-profiling/service.ts';
 import { buildDemoApp } from '../helpers.ts';
 import { normalArrivalFixture } from '../normal-arrival-fixtures.ts';
 
@@ -57,6 +57,16 @@ describe('family profiling workbook (Sakuna v2 §5)', () => {
     assert.match(original, /<conditionalFormatting sqref="J7:J36 L7:M36 O7:AJ36">/);
     assert.match(original, /<pageSetup paperSize="14" orientation="landscape"\/>/);
     assert.equal([...template.get('xl/calcChain.xml')!.toString('utf8').matchAll(/<c /g)].length, 478);
+  });
+
+  it('writes the permanent address once: structured parts, else the stored full address as entered (QA m4)', () => {
+    assert.equal(permanentAddress('Purok 4', 'Bacolod', 'Purok 4, Barangay Bacolod, Milagros, Masbate'), 'Purok 4, Bacolod, Milagros, Masbate');
+    assert.equal(permanentAddress(null, 'Bacolod', 'Blk 2 Lot 5, Sample St., Barangay Bacolod, Milagros, Masbate'), 'Blk 2 Lot 5, Sample St., Barangay Bacolod, Milagros, Masbate');
+    assert.equal(permanentAddress('  ', 'Bacolod', null), 'Bacolod, Milagros, Masbate');
+    assert.equal(permanentAddress(null, null, null), null);
+    for (const v of [permanentAddress('Purok 4', 'Bacolod', 'Purok 4, Bacolod, Milagros, Masbate'), permanentAddress(null, 'Bacolod', 'Purok 4, Bacolod, Milagros, Masbate')]) {
+      assert.equal(v!.split('Milagros').length - 1, 1, `no part written twice: ${v}`);
+    }
   });
 
   it('the template formula semantics match Excel, defects included (Q-25)', () => {
@@ -161,6 +171,10 @@ describe('family profiling workbook (Sakuna v2 §5)', () => {
       const s = r.json();
       assert.equal(s.people, 1);
       assert.deepEqual(s.export.reasons, ['EXPORT_NOT_GRANTED']);
+      const stay0 = (await app.deps.store.repo(C.evacuationMembers).find({ where: { aggregate_id: f.aggregateId, state: 'present' } }))[0]!;
+      assert.deepEqual(s.rooms.map((x: { room_id: string; people: number }) => [x.room_id, x.people]), [[stay0.room_id, 1]], 'rooms carry room_id for the room choice');
+      const byRoom = await f.call('GET', `${url}/summary?room_id=${stay0.room_id}`, f.operator);
+      assert.equal(byRoom.json().people, 1);
       assert.ok(Array.isArray(s.template_differences) && s.template_differences.length === 4);
       r = await f.call('GET', `${url}/export`, f.operator);
       assert.equal(r.statusCode, 403);
@@ -199,6 +213,12 @@ describe('family profiling workbook (Sakuna v2 §5)', () => {
       const ghost = await app.deps.store.repo(C.evacuationFamilies).insert({ ...structuredClone(own), id: undefined, family_id: randomUUID(), office_id: otherOffice.id, state: { stays: [], transfers: [] } } as never);
       const stay = (await app.deps.store.repo(C.evacuationMembers).find({ where: { aggregate_id: f.aggregateId } }))[0]!;
       await app.deps.store.repo(C.evacuationMembers).insert({ member_id: randomUUID(), identity_key: `member:${randomUUID()}`, aggregate_id: ghost.id, family_id: ghost.family_id, state: 'present', centre_id: f.id, room_id: stay.room_id });
+      // The picker counts only the families in the caller's scope (QA m4): the other office's family is not counted.
+      const picker = (await f.call('GET', '/staff/evacuee-profiling/centres', exporter)).json().items.find((c: { centre_id: string }) => c.centre_id === f.id);
+      assert.equal(picker.present_families, 1);
+      assert.equal(picker.present_people, (await app.deps.store.repo(C.evacuationMembers).find({ where: { aggregate_id: f.aggregateId, state: 'present' } })).length);
+      const superAdmin = await f.call('GET', '/staff/evacuee-profiling/centres', f.sa);
+      assert.equal(superAdmin.json().items.find((c: { centre_id: string }) => c.centre_id === f.id).present_families, 2, 'an unrestricted caller sees both');
       r = await f.call('GET', `${url}/export`, exporter);
       assert.equal(r.statusCode, 409, r.body);
       assert.equal(r.json().error.code, 'PROFILING_SCOPE_INCOMPLETE');

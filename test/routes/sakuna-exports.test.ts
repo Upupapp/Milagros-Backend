@@ -81,6 +81,10 @@ describe('Sakuna exports (Sakuna v2 §4)', () => {
         assert.equal(r.statusCode, 200, `${d} ${format}: ${r.body}`);
       }
     }
+    // Filters print a barangay by its name, with the id in brackets (QA m4).
+    const tawad = (await app.deps.store.repo(C.barangays).findOne({ name: 'Tawad' }))!;
+    const byBarangay = sheetOf((await download(`/staff/sakuna-exports/incident-analytics?format=xlsx&barangay_id=${tawad.id}`, sa)).rawPayload);
+    assert.ok(byBarangay.includes(`barangay=Tawad [${tawad.id}]`), 'barangay name in the header');
     const centres = sheetOf((await download('/staff/sakuna-exports/evacuation-centres?format=xlsx', sa)).rawPayload);
     assert.ok(centres.includes('reported (manual)'));
     assert.equal((await download('/staff/sakuna-exports/nope?format=xlsx', sa)).statusCode, 400);

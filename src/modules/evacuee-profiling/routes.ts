@@ -14,7 +14,7 @@ export const evacueeProfilingRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get('/staff/evacuee-profiling/centres', {
     schema: {
       ...base, operationId: 'listProfilingCentres', summary: 'Managed centres with people recorded present, for the family-profiling picker (Sakuna v2 §5)',
-      description: 'Evacuee monitoring View with an evacuation office assignment. Counts are of everyone recorded present at the centre (counts only). `can_export` says whether the caller holds View evacuee needs and Export reports and is the actual actor.',
+      description: 'Evacuee monitoring View with an evacuation office assignment. Counts are of the people recorded present that the caller may see (their evacuation offices and barangays); centres with none are not listed. `can_export` says whether the caller holds View evacuee needs and Export reports and is the actual actor.',
       response: { 200: z.object({ items: z.array(z.object({ centre_id: z.string(), name: z.string(), barangay: z.string(), present_people: n, present_families: n, can_export: z.boolean(), reasons: z.array(z.string()) })) }), ...errorResponses(401, 403) },
     },
   }, async (req) => profilingCentres(req));
@@ -29,7 +29,7 @@ export const evacueeProfilingRoutes: FastifyPluginAsyncZod = async (app) => {
           centre: z.object({ id: z.string(), name: z.string(), barangay: z.string() }), as_of: z.string(), timezone: z.literal('Asia/Manila'),
           families: n, people: n, withheld_families: n, withheld_people: n,
           rows: z.object({ template_rows: n, rows_needed: n, rows_added: n }),
-          rooms: z.array(z.object({ label: z.string().nullable(), people: n })),
+          rooms: z.array(z.object({ room_id: z.string().nullable(), label: z.string().nullable(), people: n })),
           distribution: z.object({ infant_0_6m: MF, toddler_7m_2y: MF, preschool_3_5: MF, school_6_12: MF, teen_13_17: MF, adult_18_59: MF, senior_60_plus: MF, not_classified: z.object({ unknown_birthdate: n, unknown_sex: n }) }),
           template_differences: z.array(z.object({ code: z.string(), people: n })),
           data_gaps: z.object({ member_name_unplaced: n, missing_birthdate: n, invalid_or_future_birthdate: n, missing_sex: n, flags_without_sex: n, missing_place_of_birth: n }),

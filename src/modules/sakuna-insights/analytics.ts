@@ -25,11 +25,13 @@ export const MAX_RANGE_DAYS = 366;
 const WEEKLY_AFTER_DAYS = 92;
 
 export interface Range { from: string; to: string; basis: string }
-/** The requested range, or the last 30 Manila days ending today. */
+/** Days analytics cover when no range is given: the same as the register (and so the Incident reports page). */
+export const ANALYTICS_DEFAULT_DAYS = 90;
+/** The requested range, or the last 90 Manila days ending today. */
 export function rangeOf(req: FastifyRequest, q: { from?: string | undefined; to?: string | undefined }, basis: string): Range {
   const today = manilaDate(req.server.deps.clock.now());
   const to = q.to ?? (q.from && q.from > today ? q.from : today);
-  const from = q.from ?? new Date(Date.parse(`${to}T00:00:00Z`) - 29 * DAY_MS).toISOString().slice(0, 10);
+  const from = q.from ?? new Date(Date.parse(`${to}T00:00:00Z`) - (ANALYTICS_DEFAULT_DAYS - 1) * DAY_MS).toISOString().slice(0, 10);
   checkDates(from, to, MAX_RANGE_DAYS);
   return { from, to, basis };
 }

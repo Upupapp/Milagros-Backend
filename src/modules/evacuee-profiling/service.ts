@@ -30,6 +30,16 @@ export function templateBytes() {
 
 const SEX: Record<string, Sex> = { Male: 'MALE', Female: 'FEMALE' };
 const join = (parts: Array<string | null | undefined>) => parts.map((p) => p?.trim()).filter(Boolean).join(', ') || null;
+/**
+ * Column V, written once (QA m4): the structured parts (sitio/purok, barangay, the municipality) when a sitio/purok is
+ * stored; otherwise the stored full address exactly as entered; otherwise the barangay and municipality. Parts are never
+ * appended to a full address that already contains them.
+ */
+export function permanentAddress(sitio: string | null | undefined, barangay: string | null | undefined, full: string | null | undefined) {
+  if (sitio?.trim()) return join([sitio, barangay, 'Milagros, Masbate']);
+  if (full?.trim()) return full.trim();
+  return barangay?.trim() ? join([barangay, 'Milagros, Masbate']) : null;
+}
 const validDate = (d: string | null | undefined, today: string) => (d && /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(`${d}T00:00:00Z`)) && d <= today ? d : null);
 
 type Ctx = Awaited<ReturnType<typeof evacuationAccess>>;
@@ -49,7 +59,7 @@ async function gate(req: FastifyRequest, tx: RepositoryFactory, centreId: string
   return { ctx, centre };
 }
 
-interface Person { row: PersonRow; family_id: string; room: string; member_name_unplaced: boolean; flags_without_sex: boolean; birthdate_invalid: boolean }
+interface Person { row: PersonRow; family_id: string; room: string; room_id: string | null; member_name_unplaced: boolean; flags_without_sex: boolean; birthdate_invalid: boolean }
 
 /** The people present in the centre that the caller may see, in template order, plus what was withheld. */
 async function roster(req: FastifyRequest, tx: RepositoryFactory, ctx: Ctx, centreId: string, centreName: string, roomId: string | undefined) {
@@ -104,10 +114,10 @@ async function roster(req: FastifyRequest, tx: RepositoryFactory, ctx: Ctx, cent
         H, J: ind?.place_of_birth ?? null, K, L: ind?.civil_status ?? member?.civil_status ?? null,
         O: ind?.educational_attainment ?? member?.educational_attainment ?? null, P: ind?.occupation ?? member?.occupation ?? null,
         T: ind?.mobile ?? null,
-        V: ind ? join([ind.complete_address, ind.sitio_purok, ind.barangay, 'Milagros, Masbate']) : join([household?.info.complete_address, household?.info.sitio_purok, barangay, 'Milagros, Masbate']),
+        V: ind ? permanentAddress(ind.sitio_purok, ind.barangay, ind.complete_address) : permanentAddress(household?.info.sitio_purok, barangay, household?.info.complete_address),
         pwd, solo_parent: solo, four_ps: !!(ind?.is_four_ps_beneficiary || member?.is_four_ps_beneficiary),
       };
-      people.push({ row, family_id: family.id, room: room ?? '', member_name_unplaced: !ind, flags_without_sex: !K && (pwd || solo), birthdate_invalid: !!rawDate && !H });
+      people.push({ row, family_id: family.id, room: room ?? '', room_id: stay.room_id ?? null, member_name_unplaced: !ind, flags_without_sex: !K && (pwd || solo), birthdate_invalid: !!rawDate && !H });
     }
   }
   // Grouped by room, then family, keeping each family's head-first order.
@@ -134,8 +144,9 @@ export async function profilingSummary(req: FastifyRequest, centreId: string, ro
       if (!p.row.K) { unknownSex++; continue; }
       dist[cls][p.row.K === 'MALE' ? 'male' : 'female']++;
     }
-    const rooms = new Map<string, number>();
-    for (const p of r.people) rooms.set(p.room, (rooms.get(p.room) ?? 0) + 1);
+    // Rooms of the people the caller may see (scoped like the rest): room_id lets the page offer the room choice.
+    const rooms = new Map<string, { room_id: string | null; label: string | null; people: number }>();
+    for (const p of r.people) { const k = p.room_id ?? ''; const x = rooms.get(k) ?? { room_id: p.room_id, label: p.room || null, people: 0 }; x.people++; rooms.set(k, x); }
     const rowsNeeded = r.people.length;
     const reasons: string[] = [];
     if (!can(ctx.person, 'sakuna', EVACUEES, 'Export reports')) reasons.push('EXPORT_NOT_GRANTED');
@@ -146,7 +157,7 @@ export async function profilingSummary(req: FastifyRequest, centreId: string, ro
       centre: { id: centre.id, name, barangay: centre.barangay }, as_of: today, timezone: 'Asia/Manila' as const,
       families: new Set(r.people.map((p) => p.family_id)).size, people: rowsNeeded, withheld_families: r.withheld_families, withheld_people: r.withheld_people,
       rows: { template_rows: TEMPLATE_ROWS, rows_needed: rowsNeeded, rows_added: Math.max(0, rowsNeeded - TEMPLATE_ROWS) },
-      rooms: [...rooms].map(([label, people]) => ({ label: label || null, people })),
+      rooms: [...rooms.values()].sort((a, b) => (a.label ?? '').localeCompare(b.label ?? '')),
       distribution: { ...dist, not_classified: { unknown_birthdate: unknownDate, unknown_sex: unknownSex } },
       template_differences: templateDifferences(r.people.map((p) => p.row), today),
       data_gaps: {
@@ -194,9 +205,21 @@ export async function profilingCentres(req: FastifyRequest) {
     const synthetic = new Set((await tx.repo(C.arrivalSources).find({ limit: 1001 })).map((s) => s.centre_id));
     const centres = (await tx.repo(C.evacuationCentres).find({ where: { managed_profile: true }, limit: 1001 })).filter((c) => c.profile_state && inScope(ctx.person, 'sakuna', c.barangay) && !synthetic.has(c.id));
     const canExport = can(ctx.person, 'sakuna', EVACUEES, 'Export reports') && can(ctx.person, 'sakuna', EVACUEES, 'View evacuee needs') && !ctx.viewingAs;
+    const barangays = new Map((await tx.repo(C.barangays).find({})).map((b) => [b.id, b.name]));
+    const visible = new Map<string, boolean>();
+    const inMyScope = async (aggregateId: string) => {
+      if (!visible.has(aggregateId)) {
+        const a = await tx.repo(C.evacuationFamilies).get(aggregateId);
+        const name = a ? barangays.get(a.barangay_id) : undefined;
+        visible.set(aggregateId, !!a && !!name && inScope(ctx.person, 'sakuna', name) && (!ctx.offices || ctx.offices.includes(a.office_id)));
+      }
+      return visible.get(aggregateId)!;
+    };
     const items = [];
     for (const c of centres) {
-      const present = await tx.repo(C.evacuationMembers).project({ where: { centre_id: c.id, state: 'present' } }, ['aggregate_id']);
+      // Only people the caller may see are counted (QA m4): families outside their office or barangay scope are not.
+      const present = [];
+      for (const m of await tx.repo(C.evacuationMembers).project({ where: { centre_id: c.id, state: 'present' } }, ['aggregate_id'])) if (await inMyScope(m.aggregate_id)) present.push(m);
       if (!present.length) continue;
       const reasons = [...(can(ctx.person, 'sakuna', EVACUEES, 'View evacuee needs') ? [] : ['NEEDS_FIELD_REQUIRED']), ...(can(ctx.person, 'sakuna', EVACUEES, 'Export reports') ? [] : ['EXPORT_NOT_GRANTED']), ...(ctx.viewingAs ? ['ACTUAL_ACTOR_REQUIRED'] : [])];
       items.push({ centre_id: c.id, name: c.profile_state!.profile.name, barangay: c.barangay, present_people: present.length, present_families: new Set(present.map((p) => p.aggregate_id)).size, can_export: canExport, reasons });

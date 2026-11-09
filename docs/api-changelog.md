@@ -2,6 +2,21 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: Sakuna v2 QA fixes after milestone 4
+
+- Family profiling column V (Permanent Address) is written once: the structured parts (sitio/purok, barangay,
+  "Milagros, Masbate") when a sitio/purok is stored, otherwise the stored full address as entered. It no longer
+  appends the parts to a full address that already holds them.
+- `GET /staff/evacuee-profiling/centres/{id}/summary` `rooms[]` entries gain `room_id` (the value `room_id` accepts),
+  counted over the people the caller may see.
+- `GET /staff/evacuee-profiling/centres` counts only the people the caller may see (their evacuation offices and
+  barangays); a centre with none in scope is not listed.
+- Export file headers print a barangay filter by its name with the id in brackets (and an office filter likewise).
+- The analytics endpoints (and their exports) default to the last 90 days when no range is given, as the register does
+  (was 30).
+- `SAKUNA_EXPORT_PERSONAL` adds reporter names to the incident-register export; the report description is never
+  exported (wording corrected).
+
 ## Unreleased: Sakuna v2 evacuee family profiling (§5)
 
 Additive. The LGU's `Pre-DisasterProfile` template (committed under `src/modules/evacuee-profiling/template/`, with only
@@ -42,8 +57,8 @@ page's own filters, permission and scope (the same service functions the page re
   not-included sources). `.xlsx`: inline text only (never a formula), real dates, frozen and filtered header, landscape,
   fit to width, print titles. `.pdf`: landscape A4, wrapped cells, header repeated per page, "Page x of y"; Helvetica
   (WinAnsi), so characters outside it print as "?".
-- Reporter names and free-text descriptions are left out unless `SAKUNA_EXPORT_PERSONAL=on` (Q-17). Location
-  description and title are resident free text and are included (Q-17 to confirm).
+- Reporter names are left out unless `SAKUNA_EXPORT_PERSONAL=on` (Q-17); the report description is never exported.
+  Location description and title are resident free text and are included (Q-17 to confirm).
 - Audited as `sakuna.export` with dataset, format, filters (the search text by its length only), rows, and sources
   included and not included. Headers: `Content-Disposition`, `X-Export-Rows`, `Cache-Control: no-store`.
 
@@ -51,7 +66,7 @@ page's own filters, permission and scope (the same service functions the page re
 
 Additive. Three read-only analytics endpoints compute figures from stored records only, one block per data source
 (`available`, `partial`, `denied` or `unavailable`, with reasons; a denied block carries no figures and missing data is
-never zero). Ranges are inclusive Asia/Manila dates, default the last 30 days, at most 366; daily buckets, weekly over
+never zero). Ranges are inclusive Asia/Manila dates, default the last 90 days (the register's default), at most 366; daily buckets, weekly over
 92 days.
 - `GET /staff/sakuna-analytics/incidents`: `command` and `legacy` blocks: totals, by phase/status, type, barangay,
   source, reported urgency, reviewed severity, resolution, trend, and timings (median and p90 minutes with n) from server

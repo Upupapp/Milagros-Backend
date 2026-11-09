@@ -18,7 +18,7 @@ import { inScope } from '../access/engine.ts';
  * scope (the same service functions the page reads). Record datasets need the page's View plus Export reports on the
  * same Sakuna sub (no built-in role holds it: Q-17 / Q-01); analytics datasets need only View. Actual actor only. Above
  * 5,000 rows: 409 EXPORT_TOO_LARGE, never truncated. Each export is audited (dataset, format, filters, rows; the search
- * text by its length only). Personal fields (reporter name, description) only with SAKUNA_EXPORT_PERSONAL=on.
+ * text by its length only). Reporter names only with SAKUNA_EXPORT_PERSONAL=on; the report description is never exported.
  */
 export const EXPORT_MAX_ROWS = 5000;
 export const DATASETS = ['incident-register', 'incident-analytics', 'evacuation-centres', 'centre-analytics', 'advisories', 'advisory-analytics'] as const;
@@ -167,7 +167,13 @@ export async function sakunaExport(req: FastifyRequest, dataset: Dataset, format
   const me = await requireStaff(req);
   const now = req.server.deps.clock.now();
   const scope = visibleBarangays(me.person, tabByKey('sakuna'));
-  const filterText = Object.entries(built.filters).filter(([k, v]) => v !== undefined && v !== null && k !== 'q_length' && k !== 'range').map(([k, v]) => `${k}=${String(v)}`).join(', ');
+  // Filters as people read them: a barangay by its name (id in brackets), not its id alone (QA m4).
+  const named = async (k: string, v: unknown) => {
+    if (k === 'barangay_id' && typeof v === 'string') { const b = await req.server.deps.store.repo(C.barangays).get(v); return `barangay=${b ? `${b.name} [${v}]` : v}`; }
+    if (k === 'office_id' && typeof v === 'string') { const o = await req.server.deps.store.repo(C.offices).get(v); return `office=${o ? `${o.name} [${v}]` : v}`; }
+    return `${k}=${String(v)}`;
+  };
+  const filterText = (await Promise.all(Object.entries(built.filters).filter(([k, v]) => v !== undefined && v !== null && k !== 'q_length' && k !== 'range').map(([k, v]) => named(k, v)))).join(', ');
   const range = built.filters['range'] as { from?: string | null; to?: string | null } | undefined;
   const meta = [
     `Filters: ${filterText || 'none'}${range ? `; dates ${range.from ?? 'open'} to ${range.to ?? 'open'} (Asia/Manila)` : ''}`,

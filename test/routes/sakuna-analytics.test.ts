@@ -91,6 +91,9 @@ describe('Sakuna analytics (Sakuna v2 §3)', () => {
     assert.equal(unassigned.command.status, 'denied');
     assert.deepEqual(unassigned.command.reasons, ['COMMAND_OFFICE_UNASSIGNED']);
     assert.equal(unassigned.command.data, null);
+    // No range: the last 90 Manila days, the register's default.
+    const def = (await get('/staff/sakuna-analytics/incidents', sa)).range;
+    assert.equal((Date.parse(def.to) - Date.parse(def.from)) / 86_400_000, 89);
     const editor = bearer(await signIn(app, staff('editor1')));
     assert.equal((await call('GET', '/staff/sakuna-analytics/incidents', editor)).statusCode, 403);
   });
