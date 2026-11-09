@@ -74,7 +74,7 @@ export function projectStaff(ctx: Context, row: RequestRow) {
 function notes(ctx: Context, value: string) {
   if (value) assertCan(ctx.person,'sakuna',item,'View relief notes');
 }
-async function replay(req: FastifyRequest, tx: RepositoryFactory, actor: string, uuid: string, body: unknown) {
+export async function replay(req: FastifyRequest, tx: RepositoryFactory, actor: string, uuid: string, body: unknown) {
   if(await tx.repo(C.reliefPhysicalCommands).findOne({actor_user_id:actor,client_uuid:uuid})||await tx.repo(C.reliefCoverageCommands).findOne({actor_user_id:actor,client_uuid:uuid}))throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID belongs to a coverage or decision command');
   if(await tx.repo(C.reliefRuleCommands).findOne({actor_user_id:actor,client_uuid:uuid}))throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID belongs to a rule or mapping command');
   const digest = hash({path:req.routeOptions.url,params:req.params,acting_person:req.staffCtx?.person.id ?? null,body});
@@ -83,7 +83,7 @@ async function replay(req: FastifyRequest, tx: RepositoryFactory, actor: string,
   if(prior&&!('entity_id' in prior.result))throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID belongs to another command kind');
   return {digest,prior:prior&&'entity_id' in prior.result?{...prior,result:prior.result}:null};
 }
-async function remember(req: FastifyRequest, tx: RepositoryFactory, actor: string, uuid: string, digest: string, row: {id:string;version:number}, kind: ReceiptType['kind']) {
+export async function remember(req: FastifyRequest, tx: RepositoryFactory, actor: string, uuid: string, digest: string, row: {id:string;version:number}, kind: ReceiptType['kind']) {
   const result: ReceiptType = {entity_id:row.id,version:row.version,kind,command_uuid:uuid,recorded_at:time(req)};
   await tx.repo(C.reliefCommands).insert({actor_user_id:actor,client_uuid:uuid,digest,resource_kind:kind,resource_id:row.id,result}); return result;
 }
