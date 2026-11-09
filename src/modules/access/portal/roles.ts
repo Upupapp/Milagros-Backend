@@ -1,6 +1,9 @@
-// VENDORED from Upupapp/Milagros-Admin-Portal src/app/core/roles.ts @ b1d66a5 (read-only copy; OFFICES/OfficeSpec exported for the offices seed). Minimal edits for strict TS (non-null assertions, .ts import paths).
+// VENDORED from Upupapp/Milagros-Admin-Portal src/app/core/roles.ts @ 1ac6e0f (read-only copy; keep in sync, see test/unit/portal-parity.test.ts and npm run parity:refresh).
+// VENDORED edits, each undone by the parity test: OFFICES, OfficeSpec and Line exported for the offices seed; non-null assertions and .ts
+// VENDORED import paths for strict TS; TabGrant from ./types.ts; and the tab list comes from ./defaults.ts instead of ./nav.ts, so the broad
+// VENDORED defaults leave out the withheld disaster-response sub functions (see defaults.ts; P1-PRE-03, Q-01, Q-02, Q-03, Q-15).
 import type { TabGrant } from './types.ts';
-import { TABS, TAB_ITEMS, tabByKey } from './nav.ts';
+import { TABS, TAB_ITEMS, tabByKey, roleDefaultItems } from './defaults.ts';
 
 /**
  * Roles, by office and position, as a Philippine municipality is organised.
@@ -45,8 +48,8 @@ export interface OfficeSpec { key: string; group: RoleGroup; office: string; hea
 
 /** Actions that decide something. The head of an office holds them; its staff do the work up to that point. */
 const DECIDING = ['Approve', 'Refund', 'Publish', 'Grant', 'Revoke', 'Suspend', 'Issue', 'Close'];
-const CIVIL = TAB_ITEMS['dokyu']![1]!.items;
-const BARANGAY_DOCS = TAB_ITEMS['dokyu']![0]!.items;
+const CIVIL = roleDefaultItems('dokyu')![1]!.items;
+const BARANGAY_DOCS = roleDefaultItems('dokyu')![0]!.items;
 const LGC_A = 'RA 7160, Sec. 443(a): mandatory';
 const LGC_B = 'RA 7160, Sec. 443(b): optional';
 const BRGY = 'RA 7160, Sec. 387';
@@ -142,7 +145,8 @@ function grantOf(lines: Line[], drop: string[]): Record<string, TabGrant> {
   for (const [tabKey, subs, items, actions] of lines) {
     const tab = tabByKey(tabKey)!;
     const allowed = actions.filter((a) => !drop.includes(a));
-    const names = TAB_ITEMS[tabKey] ? (items === '*' ? TAB_ITEMS[tabKey].flatMap((g) => g.items) : items) : subs;
+    const defaults = roleDefaultItems(tabKey);
+    const names = defaults ? (items === '*' ? defaults.flatMap((g) => g.items) : items) : subs;
     out[tabKey] = { subs: tab.subs.filter((s) => subs.includes(s.label)).map((s) => s.slug), items: Object.fromEntries(names.map((n) => [n, [...allowed]])) };
   }
   return out;

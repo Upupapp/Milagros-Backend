@@ -59,8 +59,8 @@ export const PORTAL_ITEM: Record<string, { item: string; group: string }> = {
   tulong_pwd_registration: { item: 'PWD Registration', group: 'Social welfare' },
   /**
    * v1.1.5: ERPAT (MSWDO fathers' programme, LGU form "MSWD - ERPAT FORMS.docx") is published; it was a draft for lack of a
-   * portal item. "ERPAT" is not in the portal's TAB_ITEMS yet (nav.ts is vendored verbatim), so until the portal adds it
-   * only the Super Admin, or staff granted through the service builder, can work its applications.
+   * portal item. P1-PRE-02 re-vendored the portal's nav.ts (1ac6e0f), which lists ERPAT under Social welfare, so the
+   * MSWDO roles now cover it.
    */
   tulong_erpat_registration: { item: 'ERPAT', group: 'Social welfare' },
   tulong_tupad: { item: 'TUPAD', group: 'Livelihood & skills' },
@@ -101,7 +101,7 @@ export function uniqueLabels(steps: FormStep[]): FormStep[] {
 function definitionFromMobile(kind: 'dokyu' | 'tulong', m: MobileCatalogItem): ServiceDefinition {
   const mapped = PORTAL_ITEM[m.key];
   const barangay = m.office === 'Barangay Hall' || mapped?.group === 'Barangay';
-  // Residents never pay for Tulong (decision 5): the app's ₱100 on Social Pension is dropped.
+  // Residents never pay for Tulong (decision 5). The app showed ₱100 on Social Pension until mobile 690df78 (now Free).
   const fee = kind === 'tulong' ? { required: false, amount: null } : parseFee(m.fee);
   return normalizeDefinitionKeys({
     key: m.key, kind, name: m.name, group: mapped?.group ?? (kind === 'tulong' ? 'Social welfare' : 'Barangay'), office: m.office,

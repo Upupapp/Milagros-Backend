@@ -177,4 +177,24 @@ npm run check               # typecheck + ESLint + node:test (fastify.inject) + 
 | `test [filter]` | node's built-in test runner over `test/**/*.test.ts` |
 | `lint:openapi` | exports `build/openapi.json` from the route schemas and runs `redocly lint` |
 | `check` | all of the above; the pre-push gate |
+| `parity:refresh` | after re-vendoring a client file, record `test/fixtures/client-parity.json` (needs both client clones; see "Client parity" below) |
 | `bench [residents] [dupAccounts]` | hot-path benchmark on synthetic data (memory adapter), JSON on stdout |
+
+### Client parity (vendored files)
+
+The backend keeps read-only copies of client files: the Admin Portal's access model
+(`src/modules/access/portal/{nav,roles,people}.ts` from `src/app/core/{nav,roles,access}.ts`), its service-definition
+schema (`src/modules/catalog/portal/service-definition.schema.json`), and the mobile catalogue
+(`src/seed/mobile-catalog.json`, generated from `lib/services/mock_catalog.dart`). Current sources: portal `1ac6e0f`,
+mobile `690df78`. `npm test` checks them two ways (`test/parity.ts`):
+
+- **always:** each copy must hash to `test/fixtures/client-parity.json`, so a hand edit to a vendored file fails the gate;
+- **with the clones:** each copy must equal the live client file. Point at them with `MILAGROS_ADMIN_REPO` and
+  `MILAGROS_MOBILE_REPO` (or `MILAGROS_CLIENTS_DIR` holding `Milagros-Admin-Portal` and `Milagros-Mobile`; default
+  `../src`). Without them the run ends with a `PARITY SKIPPED` banner: client drift was not checked.
+
+To re-vendor: copy the portal files with only the documented edits (header lines, `.ts` imports, exports, non-null
+assertions, the `./defaults.ts` import), or run `npx tsx scripts/import-mobile-catalog.ts <mock_catalog.dart>`, then
+`npm run parity:refresh` with both clones configured. The vendored role list builds its defaults without the
+disaster-response sub functions listed in `src/modules/access/portal/defaults.ts` until the owner decides who gets
+them (P1-PRE-03).

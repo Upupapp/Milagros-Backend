@@ -1,6 +1,8 @@
-// VENDORED from Upupapp/Milagros-Admin-Portal src/app/core/access.ts @ b1d66a5: itemsOf + the PEOPLE sample admins (role-named, no real people).
-// Minimal edits for strict TS (non-null assertions, .ts import paths). The access engine (can, visibleBarangays, …) is ported in Sprint 4.
-import { TABS, TAB_ITEMS, type Tab, tabByKey } from './nav.ts';
+// VENDORED from Upupapp/Milagros-Admin-Portal src/app/core/access.ts @ 1ac6e0f: itemsOf + the PEOPLE sample admins (role-named, no real people).
+// VENDORED edits, each undone by the parity test: non-null assertions and .ts import paths for strict TS; the tab list comes from ./defaults.ts
+// VENDORED instead of ./nav.ts, so the sample viewer leaves out the withheld disaster-response sub functions (see defaults.ts). The portal's
+// VENDORED /staff/me client helpers between itemsOf and the samples are not vendored. The access engine (can, visibleBarangays, …) is ported in engine.ts.
+import { TABS, TAB_ITEMS, type Tab, tabByKey } from './defaults.ts';
 import type { Person, TabGrant } from './types.ts';
 
 export function itemsOf(tab: Tab): string[] {
@@ -19,7 +21,7 @@ const grant = (key: string, subs: string[], items: Record<string, string[]>): Ta
 };
 const each = (names: string[], actions: string[]) => Object.fromEntries(names.map((n) => [n, actions]));
 
-/** Sample admin users. Names are roles, not real people. */
+/** Sample admin users, for local mode only (no backend). Names are roles, not real people. The backend seeds the same five. */
 export const PEOPLE: Person[] = [
   { id: 'sa', name: 'Super Admin', role: 'Super Admin', superAdmin: true, scope: 'lgu', tabs: {} },
   {
