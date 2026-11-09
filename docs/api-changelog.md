@@ -2,6 +2,18 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: the same target rules on every office assignment write (I-10)
+
+`PUT /staff/alert-office-access/{personId}`, `/staff/damage-office-access/{personId}` and
+`/staff/report-office-access/{personId}` refuse giving a turned-off staff member an office they did not hold
+(`409 ASSIGNMENT_TARGET_DISABLED`), as the command write does; taking offices away still works.
+`PUT /staff/evacuation-office-access/{id}` and `/staff/relief-access/{id}` now refuse a Super Admin target, oneself
+included (`403 SUPER_ADMIN_IMMUTABLE`), an id whose account is not staff (`404 NOT_FOUND`), and giving a turned-off
+staff member more offices, receiving centres or warehouses (`409 ASSIGNMENT_TARGET_DISABLED`).
+`GET /staff/relief-access` refuses anyone but the actual Super Admin with `403 SUPER_ADMIN_ONLY` (it answered
+`403 NO_ACCESS` to a caller without the relief permission), like `GET /staff/evacuation-office-access`. A refusal writes
+nothing. No schema change.
+
 ## Unreleased: office assignment reads and write rules (IG-09)
 
 Adds `GET /staff/command-office-access`, `/staff/alert-office-access`, `/staff/damage-office-access` and
