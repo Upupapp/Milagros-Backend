@@ -121831,6 +121831,98 @@
                       "items": {
                         "type": "object",
                         "properties": {
+                          "reported_services": {
+                            "type": "object",
+                            "properties": {
+                              "water": {
+                                "type": "string",
+                                "enum": [
+                                  "unknown",
+                                  "available",
+                                  "unavailable"
+                                ]
+                              },
+                              "hygiene": {
+                                "type": "string",
+                                "enum": [
+                                  "unknown",
+                                  "available",
+                                  "unavailable"
+                                ]
+                              },
+                              "medical_support": {
+                                "type": "string",
+                                "enum": [
+                                  "unknown",
+                                  "available",
+                                  "unavailable"
+                                ]
+                              },
+                              "generator": {
+                                "type": "string",
+                                "enum": [
+                                  "unknown",
+                                  "available",
+                                  "unavailable"
+                                ]
+                              },
+                              "food": {
+                                "type": "string",
+                                "enum": [
+                                  "unknown",
+                                  "available",
+                                  "unavailable"
+                                ]
+                              },
+                              "child_friendly_space": {
+                                "type": "string",
+                                "enum": [
+                                  "unknown",
+                                  "available",
+                                  "unavailable"
+                                ]
+                              },
+                              "accessible_zones": {
+                                "type": "string",
+                                "enum": [
+                                  "unknown",
+                                  "available",
+                                  "unavailable"
+                                ]
+                              },
+                              "security": {
+                                "type": "string",
+                                "enum": [
+                                  "unknown",
+                                  "available",
+                                  "unavailable"
+                                ]
+                              },
+                              "relief": {
+                                "type": "string",
+                                "enum": [
+                                  "unknown",
+                                  "available",
+                                  "unavailable"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "water",
+                              "hygiene",
+                              "medical_support",
+                              "generator",
+                              "food",
+                              "child_friendly_space",
+                              "accessible_zones",
+                              "security",
+                              "relief"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "services_checked_at": {
+                            "type": "string"
+                          },
                           "id": {
                             "type": "string",
                             "format": "uuid",
@@ -121926,6 +122018,8 @@
                           }
                         },
                         "required": [
+                          "reported_services",
+                          "services_checked_at",
                           "id",
                           "version",
                           "content_revision",
@@ -122091,6 +122185,98 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "reported_services": {
+                      "type": "object",
+                      "properties": {
+                        "water": {
+                          "type": "string",
+                          "enum": [
+                            "unknown",
+                            "available",
+                            "unavailable"
+                          ]
+                        },
+                        "hygiene": {
+                          "type": "string",
+                          "enum": [
+                            "unknown",
+                            "available",
+                            "unavailable"
+                          ]
+                        },
+                        "medical_support": {
+                          "type": "string",
+                          "enum": [
+                            "unknown",
+                            "available",
+                            "unavailable"
+                          ]
+                        },
+                        "generator": {
+                          "type": "string",
+                          "enum": [
+                            "unknown",
+                            "available",
+                            "unavailable"
+                          ]
+                        },
+                        "food": {
+                          "type": "string",
+                          "enum": [
+                            "unknown",
+                            "available",
+                            "unavailable"
+                          ]
+                        },
+                        "child_friendly_space": {
+                          "type": "string",
+                          "enum": [
+                            "unknown",
+                            "available",
+                            "unavailable"
+                          ]
+                        },
+                        "accessible_zones": {
+                          "type": "string",
+                          "enum": [
+                            "unknown",
+                            "available",
+                            "unavailable"
+                          ]
+                        },
+                        "security": {
+                          "type": "string",
+                          "enum": [
+                            "unknown",
+                            "available",
+                            "unavailable"
+                          ]
+                        },
+                        "relief": {
+                          "type": "string",
+                          "enum": [
+                            "unknown",
+                            "available",
+                            "unavailable"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "water",
+                        "hygiene",
+                        "medical_support",
+                        "generator",
+                        "food",
+                        "child_friendly_space",
+                        "accessible_zones",
+                        "security",
+                        "relief"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "services_checked_at": {
+                      "type": "string"
+                    },
                     "id": {
                       "type": "string",
                       "format": "uuid",
@@ -122186,6 +122372,8 @@
                     }
                   },
                   "required": [
+                    "reported_services",
+                    "services_checked_at",
                     "id",
                     "version",
                     "content_revision",
@@ -122495,6 +122683,95 @@
                               "profile": {
                                 "type": "object",
                                 "properties": {
+                                  "reported_services": {
+                                    "type": "object",
+                                    "properties": {
+                                      "water": {
+                                        "type": "string",
+                                        "enum": [
+                                          "unknown",
+                                          "available",
+                                          "unavailable"
+                                        ]
+                                      },
+                                      "hygiene": {
+                                        "type": "string",
+                                        "enum": [
+                                          "unknown",
+                                          "available",
+                                          "unavailable"
+                                        ]
+                                      },
+                                      "medical_support": {
+                                        "type": "string",
+                                        "enum": [
+                                          "unknown",
+                                          "available",
+                                          "unavailable"
+                                        ]
+                                      },
+                                      "generator": {
+                                        "type": "string",
+                                        "enum": [
+                                          "unknown",
+                                          "available",
+                                          "unavailable"
+                                        ]
+                                      },
+                                      "food": {
+                                        "type": "string",
+                                        "enum": [
+                                          "unknown",
+                                          "available",
+                                          "unavailable"
+                                        ]
+                                      },
+                                      "child_friendly_space": {
+                                        "type": "string",
+                                        "enum": [
+                                          "unknown",
+                                          "available",
+                                          "unavailable"
+                                        ]
+                                      },
+                                      "accessible_zones": {
+                                        "type": "string",
+                                        "enum": [
+                                          "unknown",
+                                          "available",
+                                          "unavailable"
+                                        ]
+                                      },
+                                      "security": {
+                                        "type": "string",
+                                        "enum": [
+                                          "unknown",
+                                          "available",
+                                          "unavailable"
+                                        ]
+                                      },
+                                      "relief": {
+                                        "type": "string",
+                                        "enum": [
+                                          "unknown",
+                                          "available",
+                                          "unavailable"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "water",
+                                      "hygiene",
+                                      "medical_support",
+                                      "generator",
+                                      "food",
+                                      "child_friendly_space",
+                                      "accessible_zones",
+                                      "security",
+                                      "relief"
+                                    ],
+                                    "additionalProperties": false
+                                  },
                                   "name": {
                                     "type": "string",
                                     "minLength": 1,
@@ -122821,6 +123098,95 @@
                   "profile": {
                     "type": "object",
                     "properties": {
+                      "reported_services": {
+                        "type": "object",
+                        "properties": {
+                          "water": {
+                            "type": "string",
+                            "enum": [
+                              "unknown",
+                              "available",
+                              "unavailable"
+                            ]
+                          },
+                          "hygiene": {
+                            "type": "string",
+                            "enum": [
+                              "unknown",
+                              "available",
+                              "unavailable"
+                            ]
+                          },
+                          "medical_support": {
+                            "type": "string",
+                            "enum": [
+                              "unknown",
+                              "available",
+                              "unavailable"
+                            ]
+                          },
+                          "generator": {
+                            "type": "string",
+                            "enum": [
+                              "unknown",
+                              "available",
+                              "unavailable"
+                            ]
+                          },
+                          "food": {
+                            "type": "string",
+                            "enum": [
+                              "unknown",
+                              "available",
+                              "unavailable"
+                            ]
+                          },
+                          "child_friendly_space": {
+                            "type": "string",
+                            "enum": [
+                              "unknown",
+                              "available",
+                              "unavailable"
+                            ]
+                          },
+                          "accessible_zones": {
+                            "type": "string",
+                            "enum": [
+                              "unknown",
+                              "available",
+                              "unavailable"
+                            ]
+                          },
+                          "security": {
+                            "type": "string",
+                            "enum": [
+                              "unknown",
+                              "available",
+                              "unavailable"
+                            ]
+                          },
+                          "relief": {
+                            "type": "string",
+                            "enum": [
+                              "unknown",
+                              "available",
+                              "unavailable"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "water",
+                          "hygiene",
+                          "medical_support",
+                          "generator",
+                          "food",
+                          "child_friendly_space",
+                          "accessible_zones",
+                          "security",
+                          "relief"
+                        ],
+                        "additionalProperties": false
+                      },
                       "name": {
                         "type": "string",
                         "minLength": 1,
@@ -123111,6 +123477,95 @@
                         "profile": {
                           "type": "object",
                           "properties": {
+                            "reported_services": {
+                              "type": "object",
+                              "properties": {
+                                "water": {
+                                  "type": "string",
+                                  "enum": [
+                                    "unknown",
+                                    "available",
+                                    "unavailable"
+                                  ]
+                                },
+                                "hygiene": {
+                                  "type": "string",
+                                  "enum": [
+                                    "unknown",
+                                    "available",
+                                    "unavailable"
+                                  ]
+                                },
+                                "medical_support": {
+                                  "type": "string",
+                                  "enum": [
+                                    "unknown",
+                                    "available",
+                                    "unavailable"
+                                  ]
+                                },
+                                "generator": {
+                                  "type": "string",
+                                  "enum": [
+                                    "unknown",
+                                    "available",
+                                    "unavailable"
+                                  ]
+                                },
+                                "food": {
+                                  "type": "string",
+                                  "enum": [
+                                    "unknown",
+                                    "available",
+                                    "unavailable"
+                                  ]
+                                },
+                                "child_friendly_space": {
+                                  "type": "string",
+                                  "enum": [
+                                    "unknown",
+                                    "available",
+                                    "unavailable"
+                                  ]
+                                },
+                                "accessible_zones": {
+                                  "type": "string",
+                                  "enum": [
+                                    "unknown",
+                                    "available",
+                                    "unavailable"
+                                  ]
+                                },
+                                "security": {
+                                  "type": "string",
+                                  "enum": [
+                                    "unknown",
+                                    "available",
+                                    "unavailable"
+                                  ]
+                                },
+                                "relief": {
+                                  "type": "string",
+                                  "enum": [
+                                    "unknown",
+                                    "available",
+                                    "unavailable"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "water",
+                                "hygiene",
+                                "medical_support",
+                                "generator",
+                                "food",
+                                "child_friendly_space",
+                                "accessible_zones",
+                                "security",
+                                "relief"
+                              ],
+                              "additionalProperties": false
+                            },
                             "name": {
                               "type": "string",
                               "minLength": 1,
@@ -123428,6 +123883,95 @@
                   "profile": {
                     "type": "object",
                     "properties": {
+                      "reported_services": {
+                        "type": "object",
+                        "properties": {
+                          "water": {
+                            "type": "string",
+                            "enum": [
+                              "unknown",
+                              "available",
+                              "unavailable"
+                            ]
+                          },
+                          "hygiene": {
+                            "type": "string",
+                            "enum": [
+                              "unknown",
+                              "available",
+                              "unavailable"
+                            ]
+                          },
+                          "medical_support": {
+                            "type": "string",
+                            "enum": [
+                              "unknown",
+                              "available",
+                              "unavailable"
+                            ]
+                          },
+                          "generator": {
+                            "type": "string",
+                            "enum": [
+                              "unknown",
+                              "available",
+                              "unavailable"
+                            ]
+                          },
+                          "food": {
+                            "type": "string",
+                            "enum": [
+                              "unknown",
+                              "available",
+                              "unavailable"
+                            ]
+                          },
+                          "child_friendly_space": {
+                            "type": "string",
+                            "enum": [
+                              "unknown",
+                              "available",
+                              "unavailable"
+                            ]
+                          },
+                          "accessible_zones": {
+                            "type": "string",
+                            "enum": [
+                              "unknown",
+                              "available",
+                              "unavailable"
+                            ]
+                          },
+                          "security": {
+                            "type": "string",
+                            "enum": [
+                              "unknown",
+                              "available",
+                              "unavailable"
+                            ]
+                          },
+                          "relief": {
+                            "type": "string",
+                            "enum": [
+                              "unknown",
+                              "available",
+                              "unavailable"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "water",
+                          "hygiene",
+                          "medical_support",
+                          "generator",
+                          "food",
+                          "child_friendly_space",
+                          "accessible_zones",
+                          "security",
+                          "relief"
+                        ],
+                        "additionalProperties": false
+                      },
                       "name": {
                         "type": "string",
                         "minLength": 1,
@@ -123704,6 +124248,95 @@
                   "profile": {
                     "type": "object",
                     "properties": {
+                      "reported_services": {
+                        "type": "object",
+                        "properties": {
+                          "water": {
+                            "type": "string",
+                            "enum": [
+                              "unknown",
+                              "available",
+                              "unavailable"
+                            ]
+                          },
+                          "hygiene": {
+                            "type": "string",
+                            "enum": [
+                              "unknown",
+                              "available",
+                              "unavailable"
+                            ]
+                          },
+                          "medical_support": {
+                            "type": "string",
+                            "enum": [
+                              "unknown",
+                              "available",
+                              "unavailable"
+                            ]
+                          },
+                          "generator": {
+                            "type": "string",
+                            "enum": [
+                              "unknown",
+                              "available",
+                              "unavailable"
+                            ]
+                          },
+                          "food": {
+                            "type": "string",
+                            "enum": [
+                              "unknown",
+                              "available",
+                              "unavailable"
+                            ]
+                          },
+                          "child_friendly_space": {
+                            "type": "string",
+                            "enum": [
+                              "unknown",
+                              "available",
+                              "unavailable"
+                            ]
+                          },
+                          "accessible_zones": {
+                            "type": "string",
+                            "enum": [
+                              "unknown",
+                              "available",
+                              "unavailable"
+                            ]
+                          },
+                          "security": {
+                            "type": "string",
+                            "enum": [
+                              "unknown",
+                              "available",
+                              "unavailable"
+                            ]
+                          },
+                          "relief": {
+                            "type": "string",
+                            "enum": [
+                              "unknown",
+                              "available",
+                              "unavailable"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "water",
+                          "hygiene",
+                          "medical_support",
+                          "generator",
+                          "food",
+                          "child_friendly_space",
+                          "accessible_zones",
+                          "security",
+                          "relief"
+                        ],
+                        "additionalProperties": false
+                      },
                       "name": {
                         "type": "string",
                         "minLength": 1,
@@ -124451,6 +125084,95 @@
                                   "profile": {
                                     "type": "object",
                                     "properties": {
+                                      "reported_services": {
+                                        "type": "object",
+                                        "properties": {
+                                          "water": {
+                                            "type": "string",
+                                            "enum": [
+                                              "unknown",
+                                              "available",
+                                              "unavailable"
+                                            ]
+                                          },
+                                          "hygiene": {
+                                            "type": "string",
+                                            "enum": [
+                                              "unknown",
+                                              "available",
+                                              "unavailable"
+                                            ]
+                                          },
+                                          "medical_support": {
+                                            "type": "string",
+                                            "enum": [
+                                              "unknown",
+                                              "available",
+                                              "unavailable"
+                                            ]
+                                          },
+                                          "generator": {
+                                            "type": "string",
+                                            "enum": [
+                                              "unknown",
+                                              "available",
+                                              "unavailable"
+                                            ]
+                                          },
+                                          "food": {
+                                            "type": "string",
+                                            "enum": [
+                                              "unknown",
+                                              "available",
+                                              "unavailable"
+                                            ]
+                                          },
+                                          "child_friendly_space": {
+                                            "type": "string",
+                                            "enum": [
+                                              "unknown",
+                                              "available",
+                                              "unavailable"
+                                            ]
+                                          },
+                                          "accessible_zones": {
+                                            "type": "string",
+                                            "enum": [
+                                              "unknown",
+                                              "available",
+                                              "unavailable"
+                                            ]
+                                          },
+                                          "security": {
+                                            "type": "string",
+                                            "enum": [
+                                              "unknown",
+                                              "available",
+                                              "unavailable"
+                                            ]
+                                          },
+                                          "relief": {
+                                            "type": "string",
+                                            "enum": [
+                                              "unknown",
+                                              "available",
+                                              "unavailable"
+                                            ]
+                                          }
+                                        },
+                                        "required": [
+                                          "water",
+                                          "hygiene",
+                                          "medical_support",
+                                          "generator",
+                                          "food",
+                                          "child_friendly_space",
+                                          "accessible_zones",
+                                          "security",
+                                          "relief"
+                                        ],
+                                        "additionalProperties": false
+                                      },
                                       "name": {
                                         "type": "string",
                                         "minLength": 1,
@@ -173062,6 +173784,27 @@
                         "additionalProperties": false
                       }
                     },
+                    "restricted_incoming": {
+                      "type": "object",
+                      "properties": {
+                        "families": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "transfers": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "families",
+                        "transfers"
+                      ],
+                      "additionalProperties": false,
+                      "description": "Incoming transfers to this centre held by families outside your office or barangay scope, across all pages: counted, never listed or identified"
+                    },
                     "next_cursor": {
                       "type": [
                         "string",
@@ -173083,6 +173826,7 @@
                     "actor",
                     "centre_id",
                     "items",
+                    "restricted_incoming",
                     "next_cursor",
                     "complete_page",
                     "server_time"

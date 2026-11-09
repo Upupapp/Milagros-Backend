@@ -2,6 +2,18 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: receiving inbox `restricted_incoming`, and the snapshot refreeze (I-11)
+
+`GET /staff/normal-transfer/receiving-inbox` gains `restricted_incoming: {families, transfers}`: incoming transfers of
+families outside the caller's office and barangay scope are counted there, across all pages and honouring the state
+filter, instead of refusing the inbox (`403 EVAC_OFFICE_OUT_OF_SCOPE`). No family, member, label or transfer identity of
+those families is returned; `items` lists only in-scope transfers. Additive.
+
+`docs/openapi-v1.json` is refrozen. Besides `restricted_incoming`, it now records the centre-profile fields shipped
+without a refreeze: `reported_services` (each service `unknown`, `available` or `unavailable`) on the staff
+centre-profile reads and writes, and `reported_services` with `services_checked_at` on the public
+`GET /centre-profiles` and `GET /centre-profiles/{id}`.
+
 ## Unreleased: the same target rules on every office assignment write (I-10)
 
 `PUT /staff/alert-office-access/{personId}`, `/staff/damage-office-access/{personId}` and
