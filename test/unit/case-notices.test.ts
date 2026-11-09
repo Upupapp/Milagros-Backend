@@ -2,6 +2,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { CASE_EVENTS, CASE_NOTICES, COMMAND_PHASE_LABEL, caseNotice, caseNoticeKey } from '../../src/modules/notifications/case-notices.ts';
+import { Phase } from '../../src/modules/command/schemas.ts';
+import { DecisionOriginal } from '../../src/modules/relief-coverage/schemas.ts';
+import { Kind as PhysicalKind } from '../../src/modules/relief-physical/schemas.ts';
+import { Original as ArrivalOriginal } from '../../src/modules/normal-arrival/schemas.ts';
+import { Kind as TransferKind } from '../../src/modules/normal-transfer/schemas.ts';
+import { Original as CheckoutOriginal } from '../../src/modules/normal-checkout/schemas.ts';
 
 /** P1-PRE-04: the registry's shape and its wording rules (app_status.dart labels only; none for relief/evacuation, Q-05). */
 const fixture = JSON.parse(readFileSync(new URL('../fixtures/app-status-labels.json', import.meta.url), 'utf8')) as { canonical: { label: string }[]; mobile_only_pending_decision: { label: string }[] };
@@ -56,5 +62,33 @@ describe('resident case notices registry', () => {
 
   it('describes when every notice would fire, for the owner (Q-06)', () => {
     for (const [key, def] of Object.entries(CASE_NOTICES)) assert.ok(def.when.length > 10, key);
+  });
+});
+
+describe('resident case notices cannot drift from what the services emit', () => {
+  const staffOnly = (k: string) => k !== 'draft' && k !== 'confirm';
+  const emitted = {
+    command: Phase.options.filter((p) => p !== 'legacy_closed'),
+    relief: [...DecisionOriginal.shape.kind.options, ...PhysicalKind.options],
+    evacuation: [
+      ...ArrivalOriginal.shape.kind.options.filter(staffOnly),
+      ...TransferKind.options.filter(staffOnly).map((k) => `transfer_${k}`),
+      ...CheckoutOriginal.shape.kind.options.filter(staffOnly),
+    ],
+  };
+
+  it('every change a service can emit maps to a registered key', () => {
+    for (const phase of emitted.command) assert.equal(caseNoticeKey(CASE_EVENTS.command, { phase }), `command.${phase}`, phase);
+    for (const change of emitted.relief) assert.equal(caseNoticeKey(CASE_EVENTS.relief, { change }), `relief.${change}`, change);
+    for (const change of emitted.evacuation) assert.equal(caseNoticeKey(CASE_EVENTS.evacuation, { change }), `evacuation.${change}`, change);
+    assert.ok(emitted.relief.includes('resolve_variance'), 'the physical schema names it resolve_variance');
+  });
+
+  it('every registered key is something a service emits (no dead keys)', () => {
+    const live = new Set([
+      ...emitted.command.map((p) => `command.${p}`), ...emitted.relief.map((c) => `relief.${c}`), ...emitted.evacuation.map((c) => `evacuation.${c}`),
+      'request.fee_assessed', // emitter lands with P2-TUL-08
+    ]);
+    assert.deepEqual(Object.keys(CASE_NOTICES).filter((k) => !live.has(k)), []);
   });
 });

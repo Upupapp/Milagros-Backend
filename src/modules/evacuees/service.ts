@@ -86,6 +86,9 @@ export async function register(req: FastifyRequest, tx: RepositoryFactory, body:
   const row = await tx.repo(C.evacuationFamilies).insert({ family_id: identity.family_id, household_id: identity.household_id, owner_account_id: identity.owner_account_id, owner_user_id: identity.owner_user_id, barangay_id: identity.barangay_id, office_id: body.office_id, state: { stays: [], transfers: [] } });
   await indexEvacuationCentres(tx,row);
   await record(req, tx, row, ctx, 'register_identity_only'); await remember(tx, ctx.user.id, body.client_uuid, cmd.digest, row.id, row);
+  // Resident case update (P1-MSW-03): one emit for every registry path (staff route and normal-arrival), only for a
+  // family with a resident owner; a replay returns above and emits nothing. Notices are off by default (Q-06).
+  if (row.owner_user_id) await req.server.deps.events.emit(tx, { type: 'evacuation.family_changed', entity: 'evacuation_family', entity_id: row.id, payload: { user_id: row.owner_user_id, aggregate_id: row.id, change: 'registry' } }, { actor_user_id: ctx.user.id, request_id: req.id });
   return { snapshot: row, current: await bundle(req, tx, row) };
 }
 async function fingerprint(tx: RepositoryFactory, row: EvacuationRow, ids: string[]) {

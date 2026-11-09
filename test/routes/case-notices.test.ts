@@ -7,7 +7,7 @@ import type { MockChannel } from '../../src/adapters/notify/mock.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
 import { CASE_NOTICES, CASE_NOTICE_SETTING, setEnabledCaseNotices } from '../../src/modules/notifications/case-notices.ts';
 import { bearer, buildDemoApp, PERLITA, signIn } from '../helpers.ts';
-import { staff } from '../request-helpers.ts';
+import { staff, verifiedCitizen } from '../request-helpers.ts';
 import { commandData, commandFixture } from '../command-fixtures.ts';
 import { physicalFixture } from '../relief-physical-fixtures.ts';
 import { normalArrivalFixture } from '../normal-arrival-fixtures.ts';
@@ -217,5 +217,102 @@ describe('resident case-update notices: relief and family evacuation', () => {
     assert.deepEqual(await changes(), ['arrive', 'checkout', 'registry', 'transfer_reserve']);
     assert.ok((await events(app, 'evacuation.family_changed')).every((e) => e.payload['user_id'] === perlita));
     assert.deepEqual(await caseNotes(app, perlita), [], 'off by default');
+  });
+});
+
+describe('resident case-update notices: QA follow-up paths', () => {
+  let app: FastifyInstance;
+  afterEach(() => app.close());
+
+  it('a relief variance resolution notifies under relief.resolve_variance, the kind the service emits', async () => {
+    app = await buildDemoApp({}, { clock: new ManualClock('2026-10-19T00:00:00.250Z') });
+    await enable(app, ['relief.resolve_variance']);
+    const f = await physicalFixture(app), { id, root } = await f.approved();
+    await f.reserve(id);
+    await f.release(id);
+    await f.okay('POST', root + '/receipts', f.reviewer, await f.receiveBody(id));
+    const c = await f.context(id);
+    await f.okay('POST', root + '/variance-resolutions', f.reviewer, { ...f.expected(c), expected_receipt: { id: c.receipt.id, version: c.receipt.version }, expected_variance: { id: c.variance.id, version: c.variance.version }, resolution: { kind: 'acknowledged_no_stock_change', source: 'SYNTHETIC variance evidence', citizen_reason: 'SYNTHETIC follow-up acknowledged' } });
+    assert.ok((await events(app, 'relief.tracking_changed')).some((e) => e.payload['change'] === 'resolve_variance'));
+    const notes = await caseNotes(app, await userIdOf(app, PERLITA));
+    assert.deepEqual(notes.map((n) => [n.kind, n.deep_link]), [['case.relief.resolve_variance', `milagros://relief/${id}`]]);
+  });
+
+  it('transfer depart and receive notify with the family-evacuation link', async () => {
+    app = await buildDemoApp({}, { clock: new ManualClock('2026-10-18T00:00:00Z') });
+    await enable(app, ['evacuation.transfer_depart', 'evacuation.transfer_receive']);
+    const f = await normalTransferFixture(app);
+    const r = await f.reserve();
+    await f.physical('depart', r.body.transfer_id);
+    await f.physical('receive', r.body.transfer_id);
+    const notes = await caseNotes(app, await userIdOf(app, PERLITA));
+    assert.deepEqual(notes.map((n) => [n.kind, n.deep_link]), [['case.evacuation.transfer_depart', 'milagros://family-evacuation'], ['case.evacuation.transfer_receive', 'milagros://family-evacuation']]);
+  });
+
+  it('the legacy staff registry route notifies once; the normal-arrival registry still emits exactly once', async () => {
+    app = await buildDemoApp({}, { clock: new ManualClock('2026-10-18T00:00:00Z') });
+    await enable(app, ['evacuation.registry']);
+    const f = await normalArrivalFixture(app);
+    assert.equal((await events(app, 'evacuation.family_changed')).filter((e) => e.entity_id === f.aggregateId).length, 1, 'normal-arrival registry: one emit, not two');
+    assert.deepEqual((await caseNotes(app, await userIdOf(app, PERLITA))).map((n) => n.kind), ['case.evacuation.registry']);
+    // POST /staff/evacuation-families (the portal's evacuees page), by the fixture's non-Super-Admin operator.
+    const who = await verifiedCitizen(app, { first: 'Registry', last: 'Synthetic', mobile: '09178887771', barangay: 'Matanglad' });
+    const household = await f.call('GET', '/citizen/household', who.h);
+    assert.equal(household.statusCode, 200, household.body);
+    const body = { client_uuid: randomUUID(), family_id: household.json().family.familyId, office_id: f.office.id };
+    const reg = await f.call('POST', '/staff/evacuation-families', f.operator, body);
+    assert.equal(reg.statusCode, 200, reg.body);
+    const id = reg.json().snapshot.id as string;
+    const replay = await f.call('POST', '/staff/evacuation-families', f.operator, body);
+    assert.equal(replay.statusCode, 200, replay.body);
+    assert.equal((await events(app, 'evacuation.family_changed')).filter((e) => e.entity_id === id).length, 1, 'a replay emits nothing');
+    const notes = await caseNotes(app, who.userId);
+    assert.deepEqual(notes.map((n) => [n.kind, n.deep_link]), [['case.evacuation.registry', 'milagros://family-evacuation']]);
+  });
+
+  it('an admission confirmation that moves closure review back to responding notifies; one that keeps the phase does not', async () => {
+    const clock = new ManualClock('2026-10-18T00:00:00Z');
+    app = await buildDemoApp({}, { clock });
+    const okay = async (method: 'GET' | 'POST' | 'PUT', path: string, h: Record<string, string>, body?: unknown) => { const r = await app.inject({ method, url: '/api/v1' + path, headers: h, ...(body ? { payload: body as object } : {}) }); assert.ok(r.statusCode < 300, r.body); return r.json(); };
+    const f = await normalArrivalFixture(app);
+    const c = await commandFixture(app, f.sa, 'responding');
+    await okay('PUT', '/staff/users/viewer/grants', f.sa, { scope: 'lgu', tabs: { sakuna: { subs: ['command-and-response', 'centre-readiness', 'evacuee-monitoring'], items: { 'Command & response': ['View', 'Respond', 'Close'], 'Centre readiness': ['View'], 'Evacuee monitoring': ['View', 'Register evacuees', 'Manage evacuation', 'Receive evacuation', 'View evacuee needs'] } } } });
+    const acl = await app.deps.store.repo(C.commandAccess).findOne({ person_id: 'viewer' });
+    await okay('PUT', '/staff/command-office-access/viewer', f.sa, { expected_version: acl?.version ?? 0, office_ids: [c.office.id] });
+    await okay('POST', c.path + '/response', f.sa, { client_uuid: randomUUID(), expected_version: (await okay('GET', c.path, f.sa)).incident.version, action: 'evacuees_transported', occurred_at: clock.now().toISOString(), notes: 'SYNTHETIC transport', people: 1, evidence_ids: [] });
+    clock.advance(1000);
+    const original = (await f.arrive()).outcome.original;
+    await app.deps.background.drain(); // deliver everything emitted so far while the notice is still off
+    await enable(app, ['command.responding']);
+    const perlita = await userIdOf(app, PERLITA);
+    const confirm = async () => {
+      const x = await okay('GET', c.path + '/admission', f.operator);
+      return okay('POST', c.path + '/admission', f.operator, { client_uuid: randomUUID(), expected_version: x.case_version, expected_link_revision: x.link_revision, transport_history_id: x.anchors[0].history_id, family_id: f.familyId, aggregate_id: f.aggregateId, member_ids: [f.memberIds[0]!], source_contract: 'S06-ARRIVAL-1', original_command_uuid: original.client_uuid, event_association_source: 'SYNTHETIC explicit association', correction_reason: x.link_revision ? 'SYNTHETIC deliberate reconfirmation' : '', selection_attested: true });
+    };
+    assert.equal((await confirm()).incident.phase, 'responding');
+    assert.deepEqual(await caseNotes(app, perlita), [], 'responding to responding is not a phase change');
+    const b = await okay('GET', c.path, f.operator), x = await okay('GET', c.path + '/admission', f.operator);
+    const proposal = await okay('POST', c.path + '/closure', f.operator, { client_uuid: randomUUID(), expected_version: b.incident.version, expected_admission_revision: x.link_revision, closure: { outcome: 'resolved', summary: 'SYNTHETIC transport resolved', people: 1, evidence_ids: [], exception: 'SYNTHETIC justified exercise evidence exception', handoff_required: false, no_handoff_reason: 'Admission separately verified; no handoff requested', followup_owner_person_id: null, followup: '' } });
+    assert.equal(proposal.incident.phase, 'closure_review');
+    await app.deps.background.drain();
+    assert.deepEqual(await caseNotes(app, perlita), [], 'closure_review is not enabled');
+    assert.equal((await confirm()).incident.phase, 'responding');
+    const notes = await caseNotes(app, perlita);
+    assert.deepEqual(notes.map((n) => [n.kind, n.data['status']]), [['case.command.responding', 'Processing']]);
+    const emitted = (await events(app, 'command.phase_changed')).filter((e) => e.payload['action'] === 'admission');
+    assert.deepEqual(emitted.map((e) => [e.payload['previous_phase'], e.payload['phase']]), [['closure_review', 'responding']]);
+  });
+
+  it('every change to the setting leaves one audit row with before and after; an unchanged list leaves none', async () => {
+    app = await buildDemoApp({}, { clock: new ManualClock('2026-11-09T01:00:00.000Z') });
+    const rows = () => app.deps.store.repo(C.auditLog).all({ entity: 'system_setting', entity_id: CASE_NOTICE_SETTING });
+    await app.deps.store.run((tx) => setEnabledCaseNotices(tx, ['command.closed', 'command.validated'], 'system (test)'));
+    await app.deps.store.run((tx) => setEnabledCaseNotices(tx, ['command.validated', 'command.closed'], 'system (test)'));
+    await app.deps.store.run((tx) => setEnabledCaseNotices(tx, [], 'system (test)'));
+    const audit = await rows();
+    assert.equal(audit.length, 2);
+    const first = audit.find((r) => r.before === null)!, second = audit.find((r) => r.before !== null)!;
+    assert.deepEqual([first.action, first.actor_name, first.actor_user_id, first.after], ['settings.resident_case_notices.update', 'system (test)', null, { enabled: ['command.closed', 'command.validated'] }]);
+    assert.deepEqual([second.before, second.after], [{ enabled: ['command.closed', 'command.validated'] }, { enabled: [] }]);
   });
 });
