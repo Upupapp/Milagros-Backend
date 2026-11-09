@@ -1,4 +1,4 @@
-// VENDORED from Upupapp/Milagros-Admin-Portal src/app/core/nav.ts @ b1d66a5 (read-only copy; keep in sync, see test/unit/portal-parity.test.ts).
+// VENDORED from Upupapp/Milagros-Admin-Portal src/app/core/nav.ts @ 1ac6e0f (read-only copy; keep in sync, see test/unit/portal-parity.test.ts and npm run parity:refresh).
 /** The portal's structure: 5 clusters, 14 tabs, and each tab's sub functions. */
 export interface SubFunction {
   label: string;
@@ -26,11 +26,11 @@ export const CLUSTERS = ['Overview', 'People', 'Services', 'Communication', 'Adm
 
 export const TABS: Tab[] = [
   tab('dashboard', 'Dashboard', 'dash', 'Overview', ['View', 'Export'], ['Overview', 'My work queue', 'Reports & exports']),
-  tab('residents', 'Residents', 'users', 'People', ['View', 'Verify', 'Edit', 'Export'], ['Resident registry', 'Verification queue', 'Duplicate accounts', 'Households', 'Rejected & appeals']),
+  tab('residents', 'Residents', 'users', 'People', ['View', 'Verify', 'Edit', 'Export'], ['Resident registry', 'Verification queue', 'Duplicate accounts', 'Households', 'Rejected & appeals', 'Household vulnerability']),
   tab('digital-id', 'Digital ID', 'id', 'People', ['View', 'Issue', 'Suspend'], ['Resident IDs', 'Government ID wallet', 'QR scan log', 'ID card templates']),
   tab('dokyu', 'Dokyu', 'doc', 'Services', ['View', 'Process', 'Approve', 'Release'], ['Request queue', 'Services catalogue', 'Requirements & forms', 'Fees', 'Release & pickup']),
   tab('tulong', 'Tulong', 'heart', 'Services', ['View', 'Process', 'Approve', 'Release'], ['Applications', 'Programs', 'Windows & eligibility', 'Payouts']),
-  tab('sakuna', 'Sakuna', 'alert', 'Services', ['View', 'Respond', 'Publish'], ['Incident reports', 'Hotlines', 'Evacuation centres', 'Advisories & alerts']),
+  tab('sakuna', 'Sakuna', 'alert', 'Services', ['View', 'Respond', 'Publish', 'Edit', 'Verify', 'Dispatch', 'Close', 'Check in', 'Assist', 'Transfer', 'Receive', 'Check out', 'Receive stock', 'Adjust stock', 'Request relief', 'Approve relief', 'Release relief', 'Distribute relief', 'Receive relief', 'Edit assessment', 'Submit assessment', 'Validate assessment', 'Consolidate assessments', 'Generate reports', 'Export reports', 'Edit improvements', 'Close improvements'], ['Incident reports', 'Hotlines', 'Evacuation centres', 'Advisories & alerts', 'Barangay preparedness', 'Command & response', 'Evacuee monitoring', 'Relief & logistics', 'Damage & needs', 'Reports & executive']),
   tab('payments', 'Payments', 'card', 'Services', ['View', 'Reconcile', 'Refund'], ['Transactions', 'Payment methods', 'Reconciliation']),
   tab('balita', 'Balita & Events', 'news', 'Communication', ['View', 'Write', 'Publish'], ['Balita posts', 'Events', 'Categories & tags'], true),
   tab('app-content', 'App content', 'layout', 'Communication', ['View', 'Edit', 'Publish'], ['Home banners', 'Tab pop-up posters', 'Welcome screens', 'App text & labels'], true),
@@ -60,7 +60,7 @@ export const TAB_ITEMS: Record<string, { group: string; items: string[] }[]> = {
   ],
   tulong: [
     { group: 'AICS', items: ['Medical AICS', 'Burial AICS', 'Educational AICS', 'Financial AICS', 'Food AICS'] },
-    { group: 'Social welfare', items: ['Social Pension', 'Solo Parent', 'PWD Registration'] },
+    { group: 'Social welfare', items: ['Social Pension', 'Solo Parent', 'PWD Registration', 'ERPAT'] },
     { group: 'Livelihood & skills', items: ['TUPAD', 'TESDA'] },
   ],
   'digital-id': [
@@ -68,3 +68,8 @@ export const TAB_ITEMS: Record<string, { group: string; items: string[] }[]> = {
     { group: 'Government ID wallet', items: ['PhilSys', "Driver's License", 'PRC', 'Passport', 'Postal', 'UMID', 'PhilHealth', 'TIN', 'SSS', 'Pag-IBIG', "Voter's", 'Senior Citizen', 'PWD', 'NBI Clearance'] },
   ],
 };
+
+// Capture built-in role defaults before ServiceStore can mutate the live catalogue.
+// Custom services require explicit staff assignment in the service builder.
+const BUILTIN_ROLE_ITEMS = structuredClone(TAB_ITEMS);
+export const roleDefaultItems = (key: string) => BUILTIN_ROLE_ITEMS[key]?.map(g => ({ group: g.group, items: [...g.items] }));

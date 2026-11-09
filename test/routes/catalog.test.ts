@@ -55,7 +55,7 @@ describe('service catalogue (Sprint 12)', () => {
       // Decision 4: the server serves canonical snake_case keys; the mobile JSON is compared after the same normalization.
       const keyed = m.formSpec ? normalizeDefinitionKeys(m as never) as typeof m : { ...m, key: canonicalServiceKey(m.key) };
       // Repeated labels (Marriage License parties) are made unique so the item passes the publish checks.
-      // Decision 5: the Tulong rule wins over the app's ₱100.00 Social Pension fee (logged in docs/mobile-contract-gaps.md).
+      // Decision 5: Tulong is served free whatever the app catalogue says (the app shows Social Pension as Free since 690df78).
       if (keyed.key.startsWith('tulong_')) keyed.fee = 'Free';
       const norm = keyed.formSpec ? { ...keyed, formSpec: { ...keyed.formSpec, steps: uniqueLabels(structuredClone(keyed.formSpec.steps) as never) } } : keyed;
       const item = served.get(norm.key) as Record<string, unknown>;

@@ -31,3 +31,8 @@
     Anything that writes per resident (fan-out) goes through a job in chunks of at most `FANOUT_CHUNK`. Re-run
     `npm run bench` when you touch a hot path.
 11. **Dead code.** Run `npx -y knip@5` before a cleanup PR; do not export what only one file uses.
+12. **Vendored client files.** `src/modules/access/portal/{nav,roles,people}.ts`, the service-definition schema and
+    `src/seed/mobile-catalog.json` are copies of Admin Portal and mobile files. Do not edit them by hand: change the
+    client, re-vendor, and run `npm run parity:refresh` (README, "Client parity"). The gate fails on a vendored file
+    that no longer matches `test/fixtures/client-parity.json`. Who gets a withheld sub function
+    (`src/modules/access/portal/defaults.ts`) is an owner decision, never a code change on its own.

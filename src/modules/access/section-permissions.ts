@@ -1,5 +1,7 @@
 // Initialize historical role/sample grants before extending the catalog. Existing broad defaults must not
-// automatically inherit access to newly introduced sensitive functionality.
+// automatically inherit access to newly introduced sensitive functionality. The portal's own nav.ts now lists Sakuna's 10
+// sub functions and Household vulnerability, so roles.ts and people.ts build their defaults from ./portal/defaults.ts,
+// which withholds those (P1-PRE-03); the registrations below add the backend-only ones and are no-ops for the rest.
 import './portal/people.ts';
 import './portal/roles.ts';
 import { tabByKey } from './portal/nav.ts';

@@ -9,10 +9,11 @@ import { can, canAny, canOpenSub, canOpenTab, inScope, itemsOf, normaliseActions
 const by = (id: string) => PEOPLE.find((p) => p.id === id)!;
 
 describe('access model (ported access.spec.ts)', () => {
-  it('has 14 tabs in 5 clusters and 54 sub functions', () => {
+  // P1-PRE-02 (portal 1ac6e0f): Residents + Household vulnerability, Sakuna 4 -> 10 sub functions (54 -> 61).
+  it('has 14 tabs in 5 clusters and 61 sub functions', () => {
     assert.equal(TABS.length, 14);
     assert.equal(new Set(TABS.map((t) => t.cluster)).size, 5);
-    assert.equal(TABS.reduce((n, t) => n + t.subs.length, 0), 54);
+    assert.equal(TABS.reduce((n, t) => n + t.subs.length, 0), 61);
   });
 
   it('lets the Super Admin open and do everything', () => {
@@ -57,9 +58,9 @@ describe('access model (ported access.spec.ts)', () => {
     assert.deepEqual(toggleAction(['View', 'Process', 'Approve'], 'View'), []);
   });
 
-  it('names the 20 Dokyu services, 10 Tulong programs and 15 IDs as grantable items', () => {
+  it('names the 20 Dokyu services, 11 Tulong programs (ERPAT since portal 1ac6e0f) and 15 IDs as grantable items', () => {
     assert.equal(itemsOf(tabByKey('dokyu')!).length, 20);
-    assert.equal(itemsOf(tabByKey('tulong')!).length, 10);
+    assert.equal(itemsOf(tabByKey('tulong')!).length, 11);
     assert.equal(itemsOf(tabByKey('digital-id')!).length, 15);
     assert.deepEqual(itemsOf(tabByKey('payments')!), ['Transactions', 'Payment methods', 'Reconciliation']);
   });

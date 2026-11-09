@@ -2,6 +2,7 @@
 import { spawnSync } from 'node:child_process';
 import { readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { ADMIN_REPO, MOBILE_REPO, adminPresent, mobilePresent } from './parity-clients.mjs';
 
 function find(dir) {
   return readdirSync(dir).flatMap((name) => {
@@ -22,4 +23,22 @@ const r = spawnSync(process.execPath, ['--import', 'tsx', '--test', `--test-conc
   stdio: 'inherit',
   env: { ...process.env, NODE_ENV: 'test', ENV_FILE: '/nonexistent' },
 });
+
+// Client parity (test/parity.ts): the vendored copies are always checked against the recorded snapshot; the live
+// clients only when they are here. Say which, after the run, where it cannot be missed.
+if (files.some((f) => /parity\.test\.ts$|reference\.test\.ts$/.test(f))) {
+  const missing = [
+    !adminPresent() && `Admin Portal clone not found at ${ADMIN_REPO} (set MILAGROS_ADMIN_REPO)`,
+    !mobilePresent() && `Mobile clone not found at ${MOBILE_REPO} (set MILAGROS_MOBILE_REPO)`,
+  ].filter(Boolean);
+  if (missing.length) {
+    const bar = '!'.repeat(100);
+    console.warn(`\n${bar}\n!! PARITY SKIPPED: drift in the client repos was NOT checked.`);
+    for (const m of missing) console.warn(`!!   ${m}`);
+    console.warn('!! The vendored copies were checked against test/fixtures/client-parity.json only. Or set MILAGROS_CLIENTS_DIR');
+    console.warn(`!! to a folder holding Milagros-Admin-Portal and Milagros-Mobile. See test/parity.ts.\n${bar}\n`);
+  } else {
+    console.warn(`\nPARITY CHECKED against the live clients: ${ADMIN_REPO} and ${MOBILE_REPO}\n`);
+  }
+}
 process.exit(r.status ?? 1);

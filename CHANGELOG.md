@@ -75,6 +75,63 @@ default data adapter. Details: [docs/postgres.md](docs/postgres.md).
   (never a 500); the "New command reports" card counts only untriaged received cases; the client guide separates
   "branch on the code" from "may display the message as a fallback".
 
+## Unreleased — P1-PRE-02 access model and catalogue re-vendor (branch `p1/lane-b-access-parity`)
+
+Roadmap P1-PRE-02 · gap IG-29 · requirements PLT-13, MSW-15, TUL-27.
+
+- **Portal access model re-vendored** from Admin Portal `1ac6e0f` (was `b1d66a5`): `src/modules/access/portal/nav.ts`,
+  `roles.ts` and `people.ts`. What came across:
+  - Tulong › Social welfare lists **ERPAT**, so the grants that hold every Tulong item now cover it: `mswdo` (View,
+    Process, Approve, Release), `mswdo-staff` (View, Process, Release), and View for `mayor`, `administrator`,
+    `auditor` and the sample `viewer`. No other grant changed (checked role by role and person by person).
+  - Sakuna lists the portal's 10 sub functions statically (Barangay preparedness, Command & response, Evacuee
+    monitoring, Relief & logistics, Damage & needs and Reports & executive were registered at runtime before) and the
+    portal's Sakuna actions, which adds `Check in`, `Assist`, `Transfer`, `Receive` and `Check out` to the
+    catalogue. Residents lists Household vulnerability statically. The Super Admin's sidebar has the same Sakuna sub
+    functions as before, the portal's 10 first.
+  - `nav.ts` has the portal's `roleDefaultItems` (a copy of `TAB_ITEMS` taken at load), which `roles.ts` now uses.
+  - `people.ts` vendors `itemsOf` and the sample people; the portal's `/staff/me` client helpers that now sit
+    between them in `access.ts` are not vendored. The sample people are unchanged apart from a doc comment.
+- **Withheld from the defaults (no DRM grant):** the portal's broad defaults (`everyTab` for the Mayor, the Municipal
+  Administrator and the View-only auditor, and the sample `viewer`) would give View on the six new Sakuna sub
+  functions and on Household vulnerability. The backend never gave them to any built-in role or sample person, and who
+  gets them is open (P1-PRE-03; Q-01, Q-02, Q-03, Q-15; portal PENDING.md item 13). So `roles.ts` and `people.ts`
+  build their defaults from the new `src/modules/access/portal/defaults.ts`, which leaves them out
+  (`WITHHELD_FROM_DEFAULTS`). This is the one behavioural vendoring edit; `test/unit/access-defaults.test.ts` holds it.
+  QA follow-up: the withholding applies only to the broad defaults (`everyTab` and the sample `viewer` walk the
+  filtered tab list; every explicit role line and sample grant looks its tab up in the portal's own list), so it can
+  never take anything from an office role. The test pins the exact list and loads the vendored `roles.ts` and
+  `people.ts` a second time with nothing withheld (the portal's grants), then checks that only `mayor`,
+  `administrator`, `auditor` and the sample `viewer` differ, and only by the withheld sub functions.
+- **Existing data: who gets ERPAT, and when.** New and freshly seeded data has it at once. Existing data:
+  - built-in roles in the `roles` collection that nobody edited are updated on the next boot (the reference seed
+    updates what drifted unless `customized_at` is set); edited roles keep their edits;
+  - staff who already hold `mswdo`, `mswdo-staff` (or `mayor`, `administrator`, `auditor`) keep the grants they
+    were given and **do not get ERPAT until the role is applied again** (Access control › Admin users › apply role).
+    Nothing changes a staff member's stored access on its own;
+  - the seeded sample staff (`viewer` gains ERPAT View) are brought up to date by the demo seed (`SEED_DEMO_ON_BOOT`,
+    `npm run seed`) only when nobody has changed them: a demo user whose staff profile is still at version 1, whose
+    grant rows were never updated in place, and who holds nothing the sample lacks. The sync only adds. Any edited
+    sample is left alone; the Super Admin can put it back with `POST /staff/access/reset` (Reset sample access).
+- **`parity:refresh` says what it records:** it prints each clone's commit and branch and warns when HEAD is detached
+  or has commits on no remote-tracking branch (as of the last fetch; nothing is fetched or pushed), naming any such
+  commit that touches a vendored file. The snapshot records the branch too. The current snapshot's client commits
+  (portal `1ac6e0f`, mobile `690df78`) are each 7 commits ahead of their remote-tracking branches on the machine that
+  recorded them; none of those 7 touches a vendored file.
+- **Test isolation on a shared Postgres:** the repository contract used one fixed `contract_test` schema, so two gates
+  running at the same time on one database failed each other's tests. It now uses its own
+  `contract_test_<pid>_<random>_<n>` schema and drops it at the end, and every `schemaName()` carries a random
+  per-process token as well as the pid. The drop guard still refuses anything that is not a test schema.
+- **Mobile catalogue re-vendored** from Milagros-Mobile `690df78` (`scripts/import-mobile-catalog.ts`): the app now
+  shows Social Pension as `Free`, matching decision 5. The served catalogue does not change (Tulong was already free).
+- **Client parity is in the gate:** `test/unit/portal-parity.test.ts` and `catalog-parity.test.ts` now always check
+  each vendored file against `test/fixtures/client-parity.json` (a hash of the normalised copy, recorded with the
+  client commit), so a hand edit to a vendored file fails `npm run check` on any machine. With the clones present they
+  also compare with the live client files. Clones are found through `MILAGROS_ADMIN_REPO`, `MILAGROS_MOBILE_REPO` or
+  `MILAGROS_CLIENTS_DIR` (`scripts/parity-clients.mjs`); without them `npm test` ends with a loud
+  `PARITY SKIPPED` banner. After a re-vendor, `npm run parity:refresh` records the snapshot; it refuses unless every
+  vendored copy equals its committed client file.
+
 ## Unreleased — Phase 1 small fixes (branch `feature/phase1-small-fixes`, from `feature/postgres-adapter`)
 
 - **Validation errors:** `400 VALIDATION_FAILED` has a readable top-level message naming the first failing field; the command triage body has field-specific messages; `TRIAGE_EVIDENCE_REQUIRED` and `DUPLICATE_REVIEW_REQUIRED` list each missing item in `details[]`. Codes and the `details[]` shape are unchanged.

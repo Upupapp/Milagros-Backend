@@ -134,8 +134,12 @@ npm run db:import -- --from ./data
 ## Tests on Postgres
 
 All of these need a scratch database (`MILAGROS_PG_TEST_URL`) and skip without it. They create throwaway schemas
-(`contract_test`, `mig_test_*`, `pgstore_test_*`, `import_test_*`, `jobs_status_*`, `routes_pg_*`) and drop them; the
+(`contract_test_*`, `mig_test_*`, `pgstore_test_*`, `import_test_*`, `jobs_status_*`, `routes_pg_*`) and drop them; the
 helper that drops them (`test/pg-schemas.ts`) refuses any other name, so `demo`, `e2e`, `e2e2` or `public` can never be dropped by a test.
+Every name carries the process id and a random per-process token (`<prefix>_<pid>_<random>_<n>`), so gates running at
+the same time against one database never share a schema. (The repository contract used one fixed `contract_test`
+schema until P1-PRE-02 follow-up; two concurrent gates then failed each other's tests. A leftover `contract_test` is
+still droppable.)
 
 | What | Command |
 |---|---|

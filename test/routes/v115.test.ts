@@ -124,7 +124,7 @@ describe('v1.1.5 (M3)', () => {
   });
 
   describe('4. ERPAT', () => {
-    it('is published to citizens, free, item "ERPAT" (not in the portal TAB_ITEMS yet)', async () => {
+    it('is published to citizens, free, item "ERPAT", which the MSWDO roles cover', async () => {
       const cat = (await call('GET', '/catalog?kind=tulong', ben.h)).json();
       const e = cat.tulong.find((i: { key: string }) => i.key === 'tulong_erpat_registration');
       assert.ok(e, 'served');
@@ -140,8 +140,10 @@ describe('v1.1.5 (M3)', () => {
       assert.deepEqual({ k: r.category, s: r.fee_status, p: r.requiresPayment }, { k: 'tulong', s: 'free', p: false });
       const q = (await call('GET', '/staff/requests?kind=tulong', sa)).json();
       assert.ok(q.items.some((x: { id: string }) => x.id === r.id));
-      // Portal gap: nav.ts (vendored verbatim from the portal) has no "ERPAT" item, so office roles do not cover it yet.
-      assert.equal(roleByKey('mswdo')!.grant['tulong']!.items['ERPAT'], undefined);
+      // P1-PRE-02: the portal added ERPAT to TAB_ITEMS (Tulong › Social welfare) and nav.ts is re-vendored, so the roles
+      // that hold every Tulong item now cover it: the MSWDO head decides, its staff do the work up to the decision.
+      assert.deepEqual(roleByKey('mswdo')!.grant['tulong']!.items['ERPAT'], ['View', 'Process', 'Approve', 'Release']);
+      assert.deepEqual(roleByKey('mswdo-staff')!.grant['tulong']!.items['ERPAT'], ['View', 'Process', 'Release']);
     });
     it('an existing store with the untouched seed draft is upgraded; a staff-edited draft is left alone', async () => {
       const a = await buildTestApp();
