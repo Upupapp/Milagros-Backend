@@ -4,9 +4,9 @@ The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod rout
 
 ## Unreleased: Sakuna v2 QA fixes after milestone 4
 
-- Family profiling column V (Permanent Address) is written once: the structured parts (sitio/purok, barangay,
-  "Milagros, Masbate") when a sitio/purok is stored, otherwise the stored full address as entered. It no longer
-  appends the parts to a full address that already holds them.
+- Family profiling column V (Permanent Address) never duplicates or drops a part: the stored full address as entered
+  (it holds the house, block, lot and street), followed only by the sitio/purok, barangay, municipality and province
+  it does not already contain (case-insensitive; "Barangay X" counts as X); with no full address, the parts joined.
 - `GET /staff/evacuee-profiling/centres/{id}/summary` `rooms[]` entries gain `room_id` (the value `room_id` accepts),
   counted over the people the caller may see.
 - `GET /staff/evacuee-profiling/centres` counts only the people the caller may see (their evacuation offices and

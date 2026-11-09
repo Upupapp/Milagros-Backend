@@ -30,15 +30,23 @@ export function templateBytes() {
 
 const SEX: Record<string, Sex> = { Male: 'MALE', Female: 'FEMALE' };
 const join = (parts: Array<string | null | undefined>) => parts.map((p) => p?.trim()).filter(Boolean).join(', ') || null;
+/** True when `text` already holds `part` as whole words, ignoring case, spacing and punctuation around it. */
+function holds(text: string, part: string) {
+  const norm = (x: string) => ` ${x.toLowerCase().replace(/[^a-z0-9ñ]+/g, ' ').trim()} `;
+  return norm(text).includes(norm(part));
+}
 /**
- * Column V, written once (QA m4): the structured parts (sitio/purok, barangay, the municipality) when a sitio/purok is
- * stored; otherwise the stored full address exactly as entered; otherwise the barangay and municipality. Parts are never
- * appended to a full address that already contains them.
+ * Column V (QA m4): never duplicate a part, never drop one. With a stored full address, it is written as entered (it
+ * holds the house, block, lot and street the template asks for), followed only by the parts it does not already
+ * contain: sitio/purok, barangay ("Barangay X" counts as X), then the municipality and province. With no full address,
+ * the parts are joined. Matching ignores case and punctuation.
  */
 export function permanentAddress(sitio: string | null | undefined, barangay: string | null | undefined, full: string | null | undefined) {
-  if (sitio?.trim()) return join([sitio, barangay, 'Milagros, Masbate']);
-  if (full?.trim()) return full.trim();
-  return barangay?.trim() ? join([barangay, 'Milagros, Masbate']) : null;
+  const parts = [sitio?.trim(), barangay?.trim(), 'Milagros', 'Masbate'].filter((p): p is string => !!p);
+  const base = full?.trim();
+  if (!base) return parts.length > 2 ? join(parts) : null;
+  const missing = parts.filter((p) => !holds(base, p));
+  return join([base.replace(/[\s,]+$/, ''), ...missing]);
 }
 const validDate = (d: string | null | undefined, today: string) => (d && /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(`${d}T00:00:00Z`)) && d <= today ? d : null);
 

@@ -59,14 +59,20 @@ describe('family profiling workbook (Sakuna v2 §5)', () => {
     assert.equal([...template.get('xl/calcChain.xml')!.toString('utf8').matchAll(/<c /g)].length, 478);
   });
 
-  it('writes the permanent address once: structured parts, else the stored full address as entered (QA m4)', () => {
-    assert.equal(permanentAddress('Purok 4', 'Bacolod', 'Purok 4, Barangay Bacolod, Milagros, Masbate'), 'Purok 4, Bacolod, Milagros, Masbate');
-    assert.equal(permanentAddress(null, 'Bacolod', 'Blk 2 Lot 5, Sample St., Barangay Bacolod, Milagros, Masbate'), 'Blk 2 Lot 5, Sample St., Barangay Bacolod, Milagros, Masbate');
-    assert.equal(permanentAddress('  ', 'Bacolod', null), 'Bacolod, Milagros, Masbate');
+  it('writes the permanent address with every part once: the full address as entered, plus only what it lacks (QA m4)', () => {
+    // QA's example: house and street are kept; nothing is repeated.
+    assert.equal(permanentAddress('Purok 2', 'Bacolod', '123 Rizal St., Purok 2, Barangay Bacolod, Milagros, Masbate'), '123 Rizal St., Purok 2, Barangay Bacolod, Milagros, Masbate');
+    // A full address with nothing missing is written as entered (case and "Barangay X" vs "X" do not matter).
+    assert.equal(permanentAddress('purok 4', 'BACOLOD', 'Blk 2 Lot 5, Purok 4, Bacolod, MILAGROS, Masbate'), 'Blk 2 Lot 5, Purok 4, Bacolod, MILAGROS, Masbate');
+    // A full address missing the barangay (and the municipality) gets only those parts appended.
+    assert.equal(permanentAddress('Purok 4', 'Bacolod', '45 Mabini St., Purok 4'), '45 Mabini St., Purok 4, Bacolod, Milagros, Masbate');
+    assert.equal(permanentAddress(null, 'Tawad', '7 Luna St., Milagros, Masbate'), '7 Luna St., Milagros, Masbate, Tawad');
+    // Parts only.
+    assert.equal(permanentAddress('Purok 2', 'Matanglad', null), 'Purok 2, Matanglad, Milagros, Masbate');
+    assert.equal(permanentAddress('  ', 'Bacolod', '  '), 'Bacolod, Milagros, Masbate');
     assert.equal(permanentAddress(null, null, null), null);
-    for (const v of [permanentAddress('Purok 4', 'Bacolod', 'Purok 4, Bacolod, Milagros, Masbate'), permanentAddress(null, 'Bacolod', 'Purok 4, Bacolod, Milagros, Masbate')]) {
-      assert.equal(v!.split('Milagros').length - 1, 1, `no part written twice: ${v}`);
-    }
+    // "Purok 2" is not taken as contained in "Purok 21".
+    assert.equal(permanentAddress('Purok 2', 'Bacolod', 'Purok 21, Bacolod, Milagros, Masbate'), 'Purok 21, Bacolod, Milagros, Masbate, Purok 2');
   });
 
   it('the template formula semantics match Excel, defects included (Q-25)', () => {
