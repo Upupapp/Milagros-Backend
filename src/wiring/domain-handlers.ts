@@ -10,6 +10,7 @@ import { autoCloseWindows } from '../modules/tulong/service.ts';
 import { notifyAdvisory } from '../modules/sakuna/service.ts';
 import { audienceUserIds, fanOut, queueFanOut, remindEvents, runFanOutChunk, sendBroadcast, sendBroadcastChunk, recordFailedBroadcastChunk } from '../modules/notifications/service.ts';
 import type { NewNotification } from '../modules/notifications/notifier.ts';
+import { CASE_EVENTS, caseNotice, enabledCaseNotices } from '../modules/notifications/case-notices.ts';
 import { buildExport, eraseResident } from '../modules/support/service.ts';
 import { runExport } from '../modules/reports/service.ts';
 import { retentionSweep } from '../modules/retention/sweep.ts';
@@ -216,6 +217,20 @@ export function registerDomainHandlers(deps: Deps, config: Config): void {
       deep_link: `milagros://incidents/${ref}`, data: { ref, status: String(e.payload['status_label']) },
     }));
   });
+  // ---- Resident case updates (P1-PRE-04, IG-39): command stages, relief stages, family evacuation, fee assessed.
+  // One handler per source event. Each notice is OFF until its key is enabled in the `resident_case_notices`
+  // setting (Q-06 is open); wording is a draft (notifications/case-notices.ts). The Notifier dedupes per event,
+  // so a retried job or a replayed event never writes a second row, and preferences decide the push.
+  for (const type of Object.values(CASE_EVENTS)) {
+    events.on(type, `notify-case-${type}`, async (e) => {
+      const n = caseNotice(e);
+      if (!n) return;
+      await store.run(async (tx) => {
+        if (!(await enabledCaseNotices(tx)).has(n.key)) return;
+        await notifier.notify(tx, n.notice);
+      });
+    });
+  }
   events.on('advisory.published', 'notify-advisory-audience', async (e) => {
     const advisoryId = e.entity_id;
     if (!advisoryId) return;

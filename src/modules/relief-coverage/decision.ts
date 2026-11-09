@@ -78,6 +78,8 @@ export async function decide(req:FastifyRequest,tx:RepositoryFactory,id:string,b
  const row=await tx.repo(C.reliefIntakes).update(id,{stage:b.decision==='approve'?'approved':'declined'},a.d.row.version),op=await tx.repo(C.reliefOperations).update(a.op.id,{mapping:m},a.op.version);
  await tx.repo(C.reliefIntakeHistory).insert({intake_id:id,intake_version:row.version,stage:row.stage,recorded_at:a.server_time,actor_user_id:a.p.actor.user_id,acting_person_id:a.p.actor.person_id});
  await advancePublicTracking(tx,id,a.d.row.version);
+ // Resident case update (P1-MSW-03); notices are off by default (Q-06).
+ await req.server.deps.events.emit(tx,{type:'relief.tracking_changed',entity:'relief_intake',entity_id:id,payload:{user_id:row.owner_user_id,intake_id:id,change:b.decision}},{actor_user_id:a.p.actor.user_id,request_id:req.id});
  const original=S.DecisionOriginal.parse({namespace:S.DECISION,kind:b.decision,client_uuid:b.client_uuid,attempt_id:b.attempt_id,actor_user_id:a.p.actor.user_id,acting_person_id:a.p.actor.person_id,intake_id:id,before_intake_version:a.d.row.version,intake_version:row.version,before_operation_version:a.op.version,operation_version:op.version,decision_id:decision.id,decision_version:decision.version,claim_id:claim?.id??null,claim_version:claim?.version??null,recorded_at:a.server_time});
  await remember(req,tx,a,b,S.DECISION,b.decision,cmd.digest,original);return S.DecisionOutcome.parse({original,current:await detail(req,tx,id)});
 }
