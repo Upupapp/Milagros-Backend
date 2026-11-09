@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { C, type ResidentAccountRow, type Sex } from '../data/collections.ts';
 import { DEMO_PASSWORD } from '../ports/auth.ts';
 import { DEMO_STAFF } from './demo-staff.ts';
@@ -5,6 +6,7 @@ import { resolveBarangayRef } from '../modules/reference/barangay-ref.ts';
 import type { AuthProvider } from '../ports/auth.ts';
 import { completeness, individualFromAccount } from '../modules/residents/profile.ts';
 import type { DataStore } from '../ports/repository.ts';
+import type { Person } from '../modules/access/portal/types.ts';
 
 /**
  * Demo identities. ALL SYNTHETIC:
@@ -149,9 +151,13 @@ export async function seedDemoUsers(store: DataStore, auth: AuthProvider) {
     });
     citizens++;
   }
+  let staffSynced = 0;
   for (const p of DEMO_STAFF) {
     const email = staffEmail(p.id);
-    if (await auth.findIdentity(email)) continue;
+    if (await auth.findIdentity(email)) {
+      if (await syncUntouchedSampleGrants(store, p)) staffSynced++;
+      continue;
+    }
     await store.run(async (tx) => {
       const identity = await auth.createIdentity({ email, phone: null, password: DEMO_PASSWORD, displayName: p.name });
       const user = await tx.repo(C.users).insert({
@@ -168,5 +174,45 @@ export async function seedDemoUsers(store: DataStore, auth: AuthProvider) {
     });
     staff++;
   }
-  return { citizens, staff };
+  return { citizens, staff, staff_synced: staffSynced };
+}
+
+/**
+ * P1-PRE-02: brings an existing sample staff member up to the vendored sample (people.ts, demo-staff.ts) when the sample
+ * gained access, e.g. ERPAT for the viewer after the re-vendor, so the demo does not need the role applied again.
+ * Additive only, and only for a sample nobody has changed:
+ * - a demo user whose staff profile is still at version 1 (apply-role, grant edits, renames and the sample reset all
+ *   bump it);
+ * - every grant row still at version 1 (the service builder's staff step updates rows in place);
+ * - nothing stored that the sample lacks (a service-builder grant inserts a tab or item the sample does not have).
+ * Anything else counts as customised and is left alone, as is every non-sample staff member. The Super Admin can bring
+ * edited samples back with POST /staff/access/reset; holders of a role get its new grants when the role is applied again.
+ * Changed tabs are rewritten as fresh rows (version 1), so the same check still holds on the next boot.
+ */
+async function syncUntouchedSampleGrants(store: DataStore, p: Person): Promise<boolean> {
+  if (p.superAdmin) return false;
+  return store.run(async (tx) => {
+    const profile = await tx.repo(C.staffProfiles).findOne({ person_id: p.id });
+    if (!profile || profile.version !== 1) return false;
+    const user = await tx.repo(C.users).get(profile.user_id);
+    if (!user?.demo) return false;
+    const grants = tx.repo(C.staffGrants);
+    const rows = await grants.all({ staff_id: profile.id });
+    if (rows.some((r) => r.version !== 1)) return false;
+    const within = rows.every((r) => {
+      const want = p.tabs[r.tab];
+      return !!want && r.subs.every((s) => want.subs.includes(s))
+        && Object.entries(r.items).every(([item, actions]) => isDeepStrictEqual(want.items[item], actions));
+    });
+    if (!within) return false;
+    let changed = false;
+    for (const [tab, g] of Object.entries(p.tabs)) {
+      const row = rows.find((r) => r.tab === tab);
+      if (row && isDeepStrictEqual({ subs: row.subs, items: row.items }, g)) continue;
+      if (row) await grants.delete(row.id);
+      await grants.insert({ staff_id: profile.id, tab, subs: [...g.subs], items: structuredClone(g.items) });
+      changed = true;
+    }
+    return changed;
+  });
 }
