@@ -312,6 +312,10 @@ export const ConfigSchema = z.object({
   ID_SIGNING_KEY: z.string().min(40).optional(),
   /** The app keeps its "DEMO ONLY" QR notice until the LGU approves the signed QR (LGU / Paul decision). */
   ID_QR_APPROVED: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
+  /** Sakuna v2 (Q-17): staff with Command & response Respond may read a resident reporter's contact (audited). Off until the DPO decides. */
+  INCIDENT_REPORTER_CONTACT: z.enum(['on', 'off']).default('off'),
+  /** Sakuna v2 (Q-17): Sakuna record exports also carry reporter names and free-text descriptions. Off until the DPO decides. */
+  SAKUNA_EXPORT_PERSONAL: z.enum(['on', 'off']).default('off'),
   /** Wallet ID numbers are sealed with AES-256-GCM under this secret (≥32 chars). Unset: generated into DATA_DIR (file) or per process. */
   WALLET_ENC_KEY: z.string().min(32).optional(),
   SEED_DEMO_REQUESTS: z.enum(['true', 'false']).default('true').transform((v) => v === 'true'),

@@ -3,6 +3,12 @@
 API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); app-facing gaps in
 [`docs/mobile-contract-gaps.md`](docs/mobile-contract-gaps.md). This file records repository-level changes.
 
+## Unreleased: Sakuna v2 (branch `p2/sakuna-v2`)
+
+- §2 incident register over both incident stores (`src/modules/sakuna-insights/`), the legacy photo read and the
+  policy-gated reporter contact. Two new settings, both off: `INCIDENT_REPORTER_CONTACT`, `SAKUNA_EXPORT_PERSONAL`
+  (Q-17). See docs/api-changelog.md.
+
 ## Unreleased — Phase 2b production readiness (branch `feature/production-readiness`)
 
 Implemented and tested locally, not production-approved; nothing was deployed or provisioned, and the container image

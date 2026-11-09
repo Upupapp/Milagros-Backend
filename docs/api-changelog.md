@@ -2,6 +2,33 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: Sakuna v2 incident register, legacy photo read, reporter contact (§2)
+
+Additive. `GET /staff/incident-register` lists the incident reports of both stores for the Incident reports page,
+newest first by server receipt time (`received_at`; for an adopted legacy case, the original report's time, with
+`adopted_at` the adoption). Command & response cases (resident app, staff intake, adopted legacy) are read under the
+same permission, office, event and barangay filters as `GET /staff/command-incidents`; unadopted legacy reports under
+Incident reports and barangay scope, as `GET /staff/incidents`. Each item says its store (`kind`) and source
+(`source.channel`: `resident_app`, `staff_intake` with `staff_channel`, `legacy_resident`, `legacy_adopted`). A store
+the caller cannot read is `denied` in `sources` with its reason, never silently empty: no permission (`NO_ACCESS`), or
+Command & response View without an office assignment (`COMMAND_OFFICE_UNASSIGNED`). Neither store is 403 `NO_ACCESS`.
+Filters: `from`/`to` (inclusive Manila dates; with neither, the last 90 days, echoed in `range` with `defaulted:true`),
+`source`, `phase`, `legacy_status`, `type`, `barangay_id`, `event_id`, `q`. More than 5,000 rows from one store in the
+range is 409 `REGISTER_LOCAL_LIMIT` (never truncated; narrow the range). `GET /staff/incident-register/summary` gives the
+counts per store for the same filters. Phases and statuses are returned as stored keys (Q-05). The register never
+returns the reporter mobile or the description that the legacy mirror rows of command cases hold (Q-17).
+
+`GET /staff/incidents/{id}/photo` returns a legacy report's photo as authenticated bytes under the report's own gate
+(Incident reports + barangay scope); `{id}` may be the ref. 404 `NO_PHOTO` / `EVIDENCE_UNAVAILABLE`; 409
+`COMMAND_ENDPOINT_REQUIRED` for command-managed rows. `GET /files/{id}/url` is unchanged.
+
+`GET /staff/command-incidents/{id}/reporter` gives a resident reporter's name and mobile only, for a call-back, to
+Command & response Respond on an in-scope case, and audits each read (`command.reporter_read`, fields not values). It
+answers 403 `POLICY_PENDING` until `INCIDENT_REPORTER_CONTACT=on`. New settings, both default `off` and parsed strictly
+(`on`/`off`; anything else stops start-up): `INCIDENT_REPORTER_CONTACT`, `SAKUNA_EXPORT_PERSONAL` (reserved for the
+Sakuna exports), Q-17. Each applies to every holder of the permission. CORS now exposes `X-Export-Rows`,
+`X-Export-Families` and `X-Export-Partial` for the Sakuna exports.
+
 ## Unreleased: placeholder push devices are not phones, and advisory field messages (Final-QA F-4, L-2)
 
 A `push_token` starting with `placeholder-` (the stand-in older mobile builds sent where they had no push token: web,

@@ -363,6 +363,8 @@ named). "Secret" = keep it in the host's secret store; never commit, log or bake
 | `RESIDENT_ID_YEARS` | | `3` | | 1, 3 or 5 |
 | `OUTPUT_SEAL_APPROVED` | | `false` | | LGU approval |
 | `ID_QR_APPROVED` | | `false` | | LGU approval |
+| `INCIDENT_REPORTER_CONTACT` | | `off` | | Q-17 (DPO) decision |
+| `SAKUNA_EXPORT_PERSONAL` | | `off` | | Q-17 (DPO) decision |
 | `CENTRE_REVIEW_SYNTHETIC` | (refused) | `false` | | Synthetic fixture |
 | `EVAC_PLANNING_SYNTHETIC` | (refused) | `false` | | Synthetic fixture |
 | `SYNTHETIC_ARRIVAL` | (refused) | `false` | | Synthetic fixture |
