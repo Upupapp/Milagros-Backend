@@ -72,6 +72,20 @@ export function addressCell(isHead: boolean, own: Pick<IndividualRow, 'complete_
   const b = own?.barangay?.trim();
   return isHead || !b || b.toLowerCase() === (familyBarangay ?? '').trim().toLowerCase() ? familyAddress : null;
 }
+/**
+ * The family address and the barangay it was built from (E2E1-20; QA on fe14a4a): the head's stored address with the
+ * head's barangay; else the household form's stored address with the family record's barangay; else that barangay alone
+ * (it is stored on the family record) with the municipality. Members are compared against this same barangay.
+ */
+export function familyAddressOf(
+  head: Pick<IndividualRow, 'complete_address' | 'sitio_purok' | 'barangay'> | null,
+  household: { complete_address: string | null; sitio_purok: string | null } | null,
+  familyRecordBarangay: string,
+): { address: string | null; barangay: string } {
+  if (head && hasOwnAddress(head)) return { address: permanentAddress(head.sitio_purok, head.barangay, head.complete_address), barangay: head.barangay };
+  if (household && (household.complete_address?.trim() || household.sitio_purok?.trim())) return { address: permanentAddress(household.sitio_purok, familyRecordBarangay, household.complete_address), barangay: familyRecordBarangay };
+  return { address: permanentAddress(null, familyRecordBarangay, null), barangay: familyRecordBarangay };
+}
 const validDate = (d: string | null | undefined, today: string) => (d && /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(`${d}T00:00:00Z`)) && d <= today ? d : null);
 
 type Ctx = Awaited<ReturnType<typeof evacuationAccess>>;
@@ -124,10 +138,7 @@ async function roster(req: FastifyRequest, tx: RepositoryFactory, ctx: Ctx, cent
     // E2E1-20 (and QA's two notes): one family reads one way. The family address is the head's stored address, else the
     // household form's, else the household's stored barangay with the municipality. The head and every member without an
     // address of their own share it, unless that member's own record names a different barangay: then the cell is blank.
-    const familyBarangay = head?.barangay ?? barangay;
-    const familyAddress = head && hasOwnAddress(head) ? permanentAddress(head.sitio_purok, head.barangay, head.complete_address)
-      : household && (household.info.complete_address?.trim() || household.info.sitio_purok?.trim()) ? permanentAddress(household.info.sitio_purok, barangay, household.info.complete_address)
-        : permanentAddress(null, familyBarangay, null);
+    const { address: familyAddress, barangay: familyBarangay } = familyAddressOf(head, household?.info ?? null, barangay);
     const members = await tx.repo(C.familyMembers).find({ where: { family_id: family.id } });
     const order = [family.head_individual_id, ...members.sort((x, y) => x.position - y.position).map((m) => m.id)];
     for (const memberId of order) {

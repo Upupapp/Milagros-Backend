@@ -23,6 +23,15 @@ The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod rout
   head's stored address, else the household form's, else the household's stored barangay with "Milagros, Masbate". The
   head and every member without an address of their own share it; a linked member whose own record names a different
   barangay (and no address) is left blank. Anyone with their own stored address keeps it.
+- **Tulong refusal code (additive).** `POST /citizen/requests` now answers 409 `TULONG_ACTIVE_APPLICATION` ("You already
+  have an active application for this assistance.") when the resident's latest application for that assistance is
+  Approved or Mark to Release. `TULONG_RECEIVED` now means Released or Completed only; `TULONG_ACTIVE` is unchanged for
+  open applications before approval. Which applications are refused is unchanged; all three carry `details.request_id`
+  and `details.reference`. Clients that do not know the new code should treat it like `TULONG_ACTIVE`.
+- **Family address barangay check:** members are compared against the barangay the family address was built from (the
+  head's when it is the head's address; else the family record's).
+- **Analytics notes and statuses in words:** the `not_available` reasons no longer quote field keys; workbook block
+  statuses read "Not available to you: no readiness centre is assigned to you (READINESS_CENTRE_UNASSIGNED)".
 - **Analytics workbooks** also write this module's own category keys as words ("Resident app", "Staff intake",
   "Adopted older-app report", "Not triaged yet"); stored status words stay exactly as stored.
 

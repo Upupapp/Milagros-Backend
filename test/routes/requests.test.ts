@@ -147,6 +147,22 @@ describe('request submission (Sprint 13)', () => {
     assert.equal((await file(perlita, { service_key: 'tulong_medical', purpose: 'Dental treatment' })).statusCode, 201);
   });
 
+  it('Tulong refusal codes: approved but not released is an active application; released or completed is received', async () => {
+    const first = await file(perlita, { service_key: 'tulong_burial', purpose: 'TEST synthetic burial aid' });
+    assert.equal(first.statusCode, 201, first.body);
+    const setStatus = (status: string) => app.deps.store.run((tx) => tx.repo(C.requests).update(first.json().id, { status }));
+    const expected: Array<[string, string]> = [['Approved', 'TULONG_ACTIVE_APPLICATION'], ['Mark to Release', 'TULONG_ACTIVE_APPLICATION'], ['Released', 'TULONG_RECEIVED'], ['Completed', 'TULONG_RECEIVED']];
+    for (const [status, code] of expected) {
+      await setStatus(status);
+      const again = await file(perlita, { service_key: 'tulong_burial', purpose: 'Again' });
+      assert.equal(again.statusCode, 409, `${status}: ${again.body}`);
+      assert.equal(again.json().error.code, code, status);
+      assert.equal(again.json().error.details.reference, first.json().referenceNumber);
+    }
+    await setStatus('Approved');
+    assert.equal((await file(perlita, { service_key: 'tulong_burial', purpose: 'Again' })).json().error.message, 'You already have an active application for this assistance.');
+  });
+
   it('eligibility and windows from the definition: age, once a year, slots', async () => {
     // Senior Citizen ID: 60 and above.
     await call('PUT', '/staff/services/dokyu_senior_citizen_id/draft', sa, { definition: { eligibility: { minAge: 60, maxAge: null, barangays: [], oncePer: 'none' } } });

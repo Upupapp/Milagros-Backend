@@ -117,6 +117,17 @@ function flatten(prefix: string, key: string | null, v: unknown, out: Array<[str
   for (const [k, x] of Object.entries(v as Record<string, unknown>)) flatten(here, k, x, out, byDimension);
 }
 
+/** Block statuses and reason codes in words, the code kept in brackets (E2E1-14, QA on fe14a4a). */
+const STATUS_WORDS: Record<string, string> = { available: 'Available', partial: 'Partial', denied: 'Not available to you', unavailable: 'Unavailable' };
+const REASON_WORDS: Record<string, string> = {
+  NO_ACCESS: 'no access to this page', COMMAND_OFFICE_UNASSIGNED: 'no Command & response office is assigned to you', ALERT_OFFICE_UNASSIGNED: 'no advisory office is assigned to you',
+  EVAC_OFFICE_UNASSIGNED: 'no evacuation office is assigned to you', READINESS_CENTRE_UNASSIGNED: 'no readiness centre is assigned to you',
+  ANALYTICS_LOCAL_LIMIT: 'too many records for one report; narrow the date range', SOME_CENTRES_UNKNOWN: 'some centres could not be counted',
+  EXPORT_NOT_GRANTED: 'Export reports is not granted',
+};
+const reasonText = (codes: string[]) => codes.map((c) => (REASON_WORDS[c] ? `${REASON_WORDS[c]} (${c})` : c)).join('; ');
+const statusText = (status: string, codes: string[]) => (STATUS_WORDS[status] ?? status) + (codes.length ? `: ${reasonText(codes)}` : '');
+
 /** Readable block names per dataset (E2E1-14). */
 const BLOCK_NAMES: Record<string, Record<string, string>> = {
   'incident-analytics': { command: 'App and staff reports (Command & response)', legacy: 'Older app reports' },
@@ -132,8 +143,8 @@ function analyticsTable(dataset: string, title: string, body: Record<string, unk
   for (const b of blocks) {
     const block = body[b] as { status: string; reasons: string[]; data: unknown };
     const label = names[b] ?? nice(b);
-    rows.push([label, 'Status', block.status + (block.reasons.length ? ` (${block.reasons.join(', ')})` : '')]);
-    if (block.status === 'denied' || block.status === 'unavailable') { excluded.push(`${label}: ${block.reasons.join(', ')}`); continue; }
+    rows.push([label, 'Status', statusText(block.status, block.reasons)]);
+    if (block.status === 'denied' || block.status === 'unavailable') { excluded.push(`${label}: ${reasonText(block.reasons)}`); continue; }
     included.push(label);
     const flat: Array<[string, Cell]> = [];
     flatten('', null, block.data, flat);

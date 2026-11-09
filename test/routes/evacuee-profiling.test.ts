@@ -8,7 +8,7 @@ import type { FastifyInstance } from 'fastify';
 import { C } from '../../src/data/collections.ts';
 import { readZip, unzip } from '../../src/lib/zip.ts';
 import { ageCell, datedif, fillParts, headerClass, templateBands, templateDifferences, type PersonRow } from '../../src/modules/evacuee-profiling/workbook.ts';
-import { addressCell, permanentAddress, TEMPLATE_FILE, TEMPLATE_SHA256, templateBytes } from '../../src/modules/evacuee-profiling/service.ts';
+import { addressCell, familyAddressOf, permanentAddress, TEMPLATE_FILE, TEMPLATE_SHA256, templateBytes } from '../../src/modules/evacuee-profiling/service.ts';
 import { buildDemoApp } from '../helpers.ts';
 import { normalArrivalFixture } from '../normal-arrival-fixtures.ts';
 
@@ -92,6 +92,14 @@ describe('family profiling workbook (Sakuna v2 §5)', () => {
     assert.equal(addressCell(false, rec('Tawad'), fam, 'Matanglad'), null, 'linked member, different barangay: blank (QA note 1)');
     assert.equal(addressCell(false, rec('Tawad', '9 Luna St.'), fam, 'Matanglad'), '9 Luna St., Tawad, Milagros, Masbate', 'own address wins');
     assert.equal(addressCell(false, null, 'Matanglad, Milagros, Masbate', 'Matanglad'), 'Matanglad, Milagros, Masbate', 'barangay-only family value is shared (QA note 2)');
+    // QA on fe14a4a: members are compared against the barangay the family address was built from.
+    const head = { barangay: 'Tawad', complete_address: null, sitio_purok: null };
+    const fromHousehold = familyAddressOf(head, { complete_address: '5 Mabini St.', sitio_purok: 'Purok 3' }, 'Matanglad');
+    assert.deepEqual(fromHousehold, { address: '5 Mabini St., Purok 3, Matanglad, Milagros, Masbate', barangay: 'Matanglad' });
+    assert.equal(addressCell(false, rec('Matanglad'), fromHousehold.address, fromHousehold.barangay), fromHousehold.address, 'same barangay as the address: shared');
+    assert.equal(addressCell(false, rec('Tawad'), fromHousehold.address, fromHousehold.barangay), null, 'the barangay of the head is not what the address was built from');
+    assert.deepEqual(familyAddressOf({ barangay: 'Tawad', complete_address: '1 Rizal St.', sitio_purok: null }, null, 'Matanglad'), { address: '1 Rizal St., Tawad, Milagros, Masbate', barangay: 'Tawad' });
+    assert.deepEqual(familyAddressOf(null, null, 'Matanglad'), { address: 'Matanglad, Milagros, Masbate', barangay: 'Matanglad' });
   });
 
   it('the template formula semantics match Excel, defects included (Q-25)', () => {

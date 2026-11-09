@@ -63,7 +63,7 @@ describe('Sakuna exports (Sakuna v2 §4)', () => {
     assert.equal(JSON.parse(r.body).error.code, 'EXPORT_NOT_GRANTED');
     const a = await download('/staff/sakuna-exports/incident-analytics?format=xlsx', auditor);
     assert.equal(a.statusCode, 200, a.body);
-    assert.ok(sheetOf(a.rawPayload).includes('denied'), 'the denied command block is shown as denied, not zero');
+    assert.ok(sheetOf(a.rawPayload).includes('Not available to you: no access to this page (NO_ACCESS)'), 'the denied command block is shown in words, not as zero');
     // Synthetic grant in this throwaway backend only (Q-17 / Q-01).
     assert.equal((await call('PUT', '/staff/users/viewer/grants', sa, { scope: 'lgu', tabs: { sakuna: { subs: ['incident-reports'], items: { 'Incident reports': ['View', 'Export reports'] } } } })).statusCode, 200);
     const granted = bearer(await signIn(app, staff('viewer')));
@@ -100,6 +100,9 @@ describe('Sakuna exports (Sakuna v2 §4)', () => {
     const centreFigures = sheetOf((await download('/staff/sakuna-exports/centre-analytics?format=xlsx', sa)).rawPayload);
     assert.ok(centreFigures.includes('Typed-in occupancy (not admissions): Poblacion East Covered Court · Capacity'));
     assert.ok(!centreFigures.includes('reported_manual_not_admissions'));
+    assert.ok(centreFigures.includes('Not available to you: no readiness centre is assigned to you (READINESS_CENTRE_UNASSIGNED)'));
+    const advisoryFigures = sheetOf((await download('/staff/sakuna-exports/advisory-analytics?format=xlsx', sa)).rawPayload);
+    assert.ok(!/by_level|notices_addressed|by_audience/.test(advisoryFigures), 'notes use readable words');
     const centres = sheetOf((await download('/staff/sakuna-exports/evacuation-centres?format=xlsx', sa)).rawPayload);
     assert.ok(centres.includes('reported (manual)'));
     assert.equal((await download('/staff/sakuna-exports/nope?format=xlsx', sa)).statusCode, 400);
