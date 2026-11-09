@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { C } from '../../data/collections.ts';
 import { AppError, errorResponses } from '../../lib/errors.ts';
 import { assertCan, requireStaff, staffGuard } from '../access/service.ts';
-import { OfficeAccessItem, OfficeAccessPaging, assignmentTarget, listOfficeAccess, officeAccessList, officeAccessReadGuard } from '../access/office-access.ts';
+import { OfficeAccessItem, OfficeAccessPaging, addsOffice, assertNoGrantToDisabled, assignmentTarget, listOfficeAccess, officeAccessList, officeAccessReadGuard } from '../access/office-access.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, markNoChange } from '../audit/no-change.ts';
 import { hash } from '../damage/service.ts';
@@ -36,10 +36,11 @@ export const executiveRoutes:FastifyPluginAsyncZod=async app=>{
   app.get('/staff/report-office-access',{preHandler:staffGuard(officeAccessReadGuard),schema:{...base,operationId:'listReportOfficeAccess',summary:'Current explicit report office assignments with versions, and the office catalogue; never grants actions',querystring:OfficeAccessPaging,response:{200:officeAccessList(OfficeAccessItem),...responseErrors}}},async req=>listOfficeAccess(store,C.reportAccess,req.query,()=>({})));
   app.put('/staff/report-office-access/:personId',{preHandler:staffGuard({tab:'access',sub:'Permissions',item:'Permissions',action:'Grant'}),schema:{...base,operationId:'putReportOfficeAccess',summary:'Explicit versioned report office assignment',params:z.object({personId:z.string().min(1)}),body:z.object({expected_version:z.number().int().min(0),office_ids:z.array(z.uuid()).max(100)}).strict(),response:{200:z.object({person_id:z.string(),office_ids:z.array(z.uuid()),version:z.number()}),...responseErrors}}},req=>store.run(async tx=>{
     const ctx=await requireStaff(req);assertCan(ctx.person,'access','Permissions','Revoke');
-    const profile=(await assignmentTarget(tx,ctx,req.params.personId)).profile;
+    const t=await assignmentTarget(tx,ctx,req.params.personId),profile=t.profile;
     const ids=[...new Set(req.body.office_ids)].sort();for(const id of ids)await tx.repo(C.offices).require(id);
     const before=await tx.repo(C.reportAccess).findOne({person_id:profile.person_id});
     assertVersion('report_office_access',before??{id:profile.person_id,version:0},req.body.expected_version);
+    assertNoGrantToDisabled(t,addsOffice(before?.office_ids??[],ids));
     if(before&&isDeepStrictEqual(ids,before.office_ids)){markNoChange(req);return before;}
     const after=before?await tx.repo(C.reportAccess).update(before.id,{office_ids:ids},before.version):await tx.repo(C.reportAccess).insert({person_id:profile.person_id,office_ids:ids});
     await appendAudit(tx,req,{action:'report.office_access',entity:'report_office_access',entity_id:after.id,before,after});return after;

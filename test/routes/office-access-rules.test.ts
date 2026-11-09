@@ -1,10 +1,14 @@
 // Office assignment reads and write rules (IG-09, P1-PRE-01): the GET lists the portal reads instead of the audit log,
 // and the access-control rules on the command, alert, damage and report writes (no self, no Super Admin, no view-as).
+// I-10: the evacuation and relief writes follow the same target rules, and every write refuses giving a turned-off
+// account anything while still letting offices be taken away. All people and data are synthetic demo seed.
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import type { FastifyInstance } from 'fastify';
 import { C } from '../../src/data/collections.ts';
 import { PERLITA, bearer, buildDemoApp, signIn } from '../helpers.ts';
+import { reliefFixture } from '../relief-fixtures.ts';
 
 type H = Record<string, string>;
 const email = (id: string) => `${id}@milagros-admin.test`;
@@ -164,7 +168,100 @@ describe('office assignments: reads and write rules', () => {
       for (const headers of [admin, { ...sa, 'x-view-as': 'editor1' }]) {
         const denied = await call('GET', path, headers);
         assert.equal(denied.statusCode, 403, `${path} ${denied.body}`);
+        // Both lists name the rule, never a missing relief or evacuation permission (I-10).
+        assert.equal(denied.json().error.code, 'SUPER_ADMIN_ONLY', `${path} ${denied.body}`);
       }
     }
+  });
+
+  // I-10: the same rules on every office assignment write, through the shared helpers in office-access.ts.
+  async function turnOff(person: string) {
+    const user = (await call('GET', `/staff/users/${person}`, sa)).json();
+    const off = await call('PATCH', `/staff/users/${person}`, sa, { expected_version: user.version, disabled: true });
+    assert.equal(off.statusCode, 200, off.body);
+  }
+  const auditCount = () => app.deps.store.repo(C.auditLog).count();
+
+  it('a turned-off staff member can have alert, damage and report offices taken away, never given', async () => {
+    const third = (await app.deps.store.repo(C.offices).find({ limit: 3 }))[2]!.id;
+    for (const d of FOUR.slice(1)) {
+      assert.equal((await call('PUT', `${d.path}/viewer`, sa, { expected_version: 0, office_ids: offices })).statusCode, 200, d.key);
+    }
+    // mswdo2 has no row yet: a first row that gives offices is refused too.
+    await turnOff('viewer');
+    await turnOff('mswdo2');
+    for (const d of FOUR.slice(1)) {
+      const audits = await auditCount();
+      const give = await call('PUT', `${d.path}/viewer`, sa, { expected_version: 1, office_ids: [...offices, third] });
+      assert.equal(give.statusCode, 409, `${d.key} ${give.body}`);
+      assert.equal(give.json().error.code, 'ASSIGNMENT_TARGET_DISABLED', d.key);
+      // A swap gives an office the person did not have, so it is refused as well.
+      const swap = await call('PUT', `${d.path}/viewer`, sa, { expected_version: 1, office_ids: [offices[0], third] });
+      assert.equal(swap.statusCode, 409, `${d.key} ${swap.body}`);
+      const first = await call('PUT', `${d.path}/mswdo2`, sa, { expected_version: 0, office_ids: [offices[0]] });
+      assert.equal(first.statusCode, 409, `${d.key} ${first.body}`);
+      assert.equal(first.json().error.code, 'ASSIGNMENT_TARGET_DISABLED', d.key);
+      assert.equal(await version(d.spec, 'viewer'), 1, `${d.key}: refusal wrote nothing`);
+      assert.equal(await app.deps.store.repo(d.spec).findOne({ person_id: 'mswdo2' }), null, d.key);
+      assert.equal(await auditCount(), audits, `${d.key}: refusal audited nothing`);
+      // Taking away still works, and an unchanged resend is a no-op.
+      const narrow = await call('PUT', `${d.path}/viewer`, sa, { expected_version: 1, office_ids: [offices[0]] });
+      assert.equal(narrow.statusCode, 200, `${d.key} ${narrow.body}`);
+      assert.deepEqual(narrow.json().office_ids, [offices[0]], d.key);
+      assert.equal(narrow.json().version, 2, d.key);
+      assert.equal((await call('PUT', `${d.path}/viewer`, sa, { expected_version: 2, office_ids: [offices[0]] })).statusCode, 200, d.key);
+      const clear = await call('PUT', `${d.path}/viewer`, sa, { expected_version: 2, office_ids: [] });
+      assert.equal(clear.statusCode, 200, `${d.key} ${clear.body}`);
+      assert.deepEqual(clear.json().office_ids, [], d.key);
+      assert.equal(await auditCount(), audits + 2, `${d.key}: one audit row per change`);
+    }
+  });
+
+  it('evacuation and relief refuse the Super Admin as target, themself included, writing nothing', async () => {
+    const own = (await app.deps.store.repo(C.staffProfiles).findOne({ person_id: 'sa' }))!;
+    const before = { audit: await auditCount(), evac: await app.deps.store.repo(C.evacuationAccess).count(), relief: await app.deps.store.repo(C.reliefAccess).count() };
+    for (const [path, body] of [
+      ['/staff/evacuation-office-access/', { expected_version: 0, office_ids: [offices[0]], receiving_centre_ids: [] }],
+      ['/staff/relief-access/', { expected_version: 0, office_ids: [offices[0]], warehouse_ids: [] }],
+    ] as const) {
+      const self = await call('PUT', path + own.id, sa, body);
+      assert.equal(self.statusCode, 403, `${path} ${self.body}`);
+      assert.ok(['SUPER_ADMIN_IMMUTABLE', 'SELF_EDIT'].includes(self.json().error.code), self.body);
+    }
+    assert.deepEqual({ audit: await auditCount(), evac: await app.deps.store.repo(C.evacuationAccess).count(), relief: await app.deps.store.repo(C.reliefAccess).count() }, before);
+  });
+
+  it('evacuation and relief take offices, centres and warehouses away from a turned-off staff member, never give them', async () => {
+    const f = await reliefFixture(app);
+    const office = f.office.id, other = offices.find((o) => o !== office)!;
+    const profile = (await app.deps.store.repo(C.staffProfiles).findOne({ person_id: 'viewer' }))!;
+    const centre = randomUUID(), centre2 = randomUUID();
+    const evac = `/staff/evacuation-office-access/${profile.id}`, relief = `/staff/relief-access/${profile.id}`;
+    assert.equal((await call('PUT', evac, sa, { expected_version: 0, office_ids: [office, other], receiving_centre_ids: [centre] })).statusCode, 200);
+    assert.equal((await call('PUT', relief, sa, { expected_version: 0, office_ids: [office, other], warehouse_ids: [] })).statusCode, 200);
+    await turnOff('viewer');
+    const rows = async () => ({
+      audit: await auditCount(),
+      evac: (await app.deps.store.repo(C.evacuationAccess).findOne({ person_id: 'viewer' }))!.version,
+      relief: (await app.deps.store.repo(C.reliefAccess).findOne({ person_id: 'viewer' }))!.version,
+    });
+    const before = await rows();
+    for (const [path, body] of [
+      [evac, { expected_version: 1, office_ids: [office, other, (await app.deps.store.repo(C.offices).find({ limit: 3 }))[2]!.id], receiving_centre_ids: [centre] }],
+      [evac, { expected_version: 1, office_ids: [office, other], receiving_centre_ids: [centre, centre2] }],
+      [relief, { expected_version: 1, office_ids: [office, other], warehouse_ids: [f.w.id] }],
+    ] as const) {
+      const give = await call('PUT', path, sa, body);
+      assert.equal(give.statusCode, 409, `${path} ${give.body}`);
+      assert.equal(give.json().error.code, 'ASSIGNMENT_TARGET_DISABLED', path);
+    }
+    assert.deepEqual(await rows(), before, 'refusals wrote nothing');
+    const evacNarrow = await call('PUT', evac, sa, { expected_version: 1, office_ids: [office], receiving_centre_ids: [] });
+    assert.equal(evacNarrow.statusCode, 200, evacNarrow.body);
+    assert.equal(evacNarrow.json().version, 2);
+    const reliefNarrow = await call('PUT', relief, sa, { expected_version: 1, office_ids: [office], warehouse_ids: [] });
+    assert.equal(reliefNarrow.statusCode, 200, reliefNarrow.body);
+    assert.equal(reliefNarrow.json().version, 2);
+    assert.equal(await auditCount(), before.audit + 2);
   });
 });
