@@ -303585,6 +303585,18 @@
             "in": "query",
             "name": "source",
             "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "previous"
+              ]
+            },
+            "in": "query",
+            "name": "compare",
+            "required": false,
+            "description": "previous: also return the previous period of equal length (API-DASHBOARDS §0.3)"
           }
         ],
         "security": [
@@ -303634,6 +303646,117 @@
                         "basis"
                       ],
                       "additionalProperties": false
+                    },
+                    "test_data": {
+                      "type": "boolean",
+                      "description": "True when any figure comes from test or synthetic data (API-DASHBOARDS §0.4)"
+                    },
+                    "test_data_reasons": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "NON_PRODUCTION, MOCK_SIGN_IN, MOCK_PAYMENTS, TEST_STOCK"
+                    },
+                    "compare": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "basis": {
+                              "type": "string",
+                              "enum": [
+                                "previous_period"
+                              ]
+                            },
+                            "range": {
+                              "type": "object",
+                              "properties": {
+                                "from": {
+                                  "type": "string"
+                                },
+                                "to": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "from",
+                                "to"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "blocks": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {
+                                "type": "object",
+                                "properties": {
+                                  "status": {
+                                    "type": "string",
+                                    "enum": [
+                                      "available",
+                                      "partial",
+                                      "denied",
+                                      "unavailable"
+                                    ]
+                                  },
+                                  "reasons": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "complete": {
+                                    "type": "boolean"
+                                  },
+                                  "checked_at": {
+                                    "type": "string"
+                                  },
+                                  "data": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "propertyNames": {
+                                          "type": "string"
+                                        },
+                                        "additionalProperties": {
+                                          "type": [
+                                            "number",
+                                            "null"
+                                          ]
+                                        }
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "status",
+                                  "reasons",
+                                  "complete",
+                                  "checked_at",
+                                  "data"
+                                ],
+                                "additionalProperties": false
+                              }
+                            }
+                          },
+                          "required": [
+                            "basis",
+                            "range",
+                            "blocks"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "compare=previous: the same range-based figures for the previous period of equal length (API-DASHBOARDS §0.3); null without it"
                     },
                     "filters": {
                       "type": "object",
@@ -304043,6 +304166,71 @@
                                         "excluded_adopted_legacy"
                                       ],
                                       "additionalProperties": false
+                                    },
+                                    "step_timings": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "step": {
+                                            "type": "string"
+                                          },
+                                          "from_phase": {
+                                            "type": "string"
+                                          },
+                                          "to_phase": {
+                                            "type": "string"
+                                          },
+                                          "n": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "median_minutes": {
+                                            "anyOf": [
+                                              {
+                                                "type": "integer",
+                                                "minimum": -9007199254740991,
+                                                "maximum": 9007199254740991
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "p90_minutes": {
+                                            "anyOf": [
+                                              {
+                                                "type": "integer",
+                                                "minimum": -9007199254740991,
+                                                "maximum": 9007199254740991
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "basis": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "step",
+                                          "from_phase",
+                                          "to_phase",
+                                          "n",
+                                          "median_minutes",
+                                          "p90_minutes",
+                                          "basis"
+                                        ],
+                                        "additionalProperties": false
+                                      },
+                                      "description": "DB-11: per-step median and p90 (minutes) from the case phase timeline; null figures when n < step_timings_min_n; adopted legacy excluded"
+                                    },
+                                    "step_timings_min_n": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
                                     }
                                   },
                                   "required": [
@@ -304056,7 +304244,9 @@
                                     "by_reviewed_severity",
                                     "resolution",
                                     "trend",
-                                    "timings"
+                                    "timings",
+                                    "step_timings",
+                                    "step_timings_min_n"
                                   ],
                                   "additionalProperties": false
                                 },
@@ -304375,6 +304565,9 @@
                     "generated_at",
                     "timezone",
                     "range",
+                    "test_data",
+                    "test_data_reasons",
+                    "compare",
                     "filters",
                     "command",
                     "legacy",
@@ -304454,6 +304647,18 @@
             "in": "query",
             "name": "barangay_id",
             "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "previous"
+              ]
+            },
+            "in": "query",
+            "name": "compare",
+            "required": false,
+            "description": "previous: also return the previous period of equal length (API-DASHBOARDS §0.3)"
           }
         ],
         "security": [
@@ -304503,6 +304708,117 @@
                         "basis"
                       ],
                       "additionalProperties": false
+                    },
+                    "test_data": {
+                      "type": "boolean",
+                      "description": "True when any figure comes from test or synthetic data (API-DASHBOARDS §0.4)"
+                    },
+                    "test_data_reasons": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "NON_PRODUCTION, MOCK_SIGN_IN, MOCK_PAYMENTS, TEST_STOCK"
+                    },
+                    "compare": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "basis": {
+                              "type": "string",
+                              "enum": [
+                                "previous_period"
+                              ]
+                            },
+                            "range": {
+                              "type": "object",
+                              "properties": {
+                                "from": {
+                                  "type": "string"
+                                },
+                                "to": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "from",
+                                "to"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "blocks": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {
+                                "type": "object",
+                                "properties": {
+                                  "status": {
+                                    "type": "string",
+                                    "enum": [
+                                      "available",
+                                      "partial",
+                                      "denied",
+                                      "unavailable"
+                                    ]
+                                  },
+                                  "reasons": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "complete": {
+                                    "type": "boolean"
+                                  },
+                                  "checked_at": {
+                                    "type": "string"
+                                  },
+                                  "data": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "propertyNames": {
+                                          "type": "string"
+                                        },
+                                        "additionalProperties": {
+                                          "type": [
+                                            "number",
+                                            "null"
+                                          ]
+                                        }
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "status",
+                                  "reasons",
+                                  "complete",
+                                  "checked_at",
+                                  "data"
+                                ],
+                                "additionalProperties": false
+                              }
+                            }
+                          },
+                          "required": [
+                            "basis",
+                            "range",
+                            "blocks"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "compare=previous: the same range-based figures for the previous period of equal length (API-DASHBOARDS §0.3); null without it"
                     },
                     "filters": {
                       "type": "object",
@@ -305220,12 +305536,45 @@
                                     ],
                                     "additionalProperties": false
                                   }
+                                },
+                                "totals": {
+                                  "type": "object",
+                                  "properties": {
+                                    "arrived_people": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "checked_out_people": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "transfer_departed_people": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "transfer_received_people": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "arrived_people",
+                                    "checked_out_people",
+                                    "transfer_departed_people",
+                                    "transfer_received_people"
+                                  ],
+                                  "additionalProperties": false
                                 }
                               },
                               "required": [
                                 "bucket",
                                 "basis",
-                                "points"
+                                "points",
+                                "totals"
                               ],
                               "additionalProperties": false
                             },
@@ -305269,6 +305618,9 @@
                     "generated_at",
                     "timezone",
                     "range",
+                    "test_data",
+                    "test_data_reasons",
+                    "compare",
                     "filters",
                     "listing",
                     "profiles",
@@ -305364,6 +305716,18 @@
             "in": "query",
             "name": "level",
             "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "previous"
+              ]
+            },
+            "in": "query",
+            "name": "compare",
+            "required": false,
+            "description": "previous: also return the previous period of equal length (API-DASHBOARDS §0.3)"
           }
         ],
         "security": [
@@ -305413,6 +305777,117 @@
                         "basis"
                       ],
                       "additionalProperties": false
+                    },
+                    "test_data": {
+                      "type": "boolean",
+                      "description": "True when any figure comes from test or synthetic data (API-DASHBOARDS §0.4)"
+                    },
+                    "test_data_reasons": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "NON_PRODUCTION, MOCK_SIGN_IN, MOCK_PAYMENTS, TEST_STOCK"
+                    },
+                    "compare": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "basis": {
+                              "type": "string",
+                              "enum": [
+                                "previous_period"
+                              ]
+                            },
+                            "range": {
+                              "type": "object",
+                              "properties": {
+                                "from": {
+                                  "type": "string"
+                                },
+                                "to": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "from",
+                                "to"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "blocks": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {
+                                "type": "object",
+                                "properties": {
+                                  "status": {
+                                    "type": "string",
+                                    "enum": [
+                                      "available",
+                                      "partial",
+                                      "denied",
+                                      "unavailable"
+                                    ]
+                                  },
+                                  "reasons": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "complete": {
+                                    "type": "boolean"
+                                  },
+                                  "checked_at": {
+                                    "type": "string"
+                                  },
+                                  "data": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "propertyNames": {
+                                          "type": "string"
+                                        },
+                                        "additionalProperties": {
+                                          "type": [
+                                            "number",
+                                            "null"
+                                          ]
+                                        }
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "status",
+                                  "reasons",
+                                  "complete",
+                                  "checked_at",
+                                  "data"
+                                ],
+                                "additionalProperties": false
+                              }
+                            }
+                          },
+                          "required": [
+                            "basis",
+                            "range",
+                            "blocks"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "compare=previous: the same range-based figures for the previous period of equal length (API-DASHBOARDS §0.3); null without it"
                     },
                     "filters": {
                       "type": "object",
@@ -305498,7 +305973,24 @@
                                   "minimum": -9007199254740991,
                                   "maximum": 9007199254740991
                                 },
+                                "in_effect_by_level": {
+                                  "type": "object",
+                                  "propertyNames": {
+                                    "type": "string"
+                                  },
+                                  "additionalProperties": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "description": "info, warning and danger; they add up to in_effect_now"
+                                },
                                 "expired_published": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "published_in_range": {
                                   "type": "integer",
                                   "minimum": -9007199254740991,
                                   "maximum": 9007199254740991
@@ -305548,7 +306040,9 @@
                                 "by_level",
                                 "by_audience",
                                 "in_effect_now",
+                                "in_effect_by_level",
                                 "expired_published",
+                                "published_in_range",
                                 "published_trend"
                               ],
                               "additionalProperties": false
@@ -305629,7 +306123,24 @@
                                   "minimum": -9007199254740991,
                                   "maximum": 9007199254740991
                                 },
+                                "in_effect_by_level": {
+                                  "type": "object",
+                                  "propertyNames": {
+                                    "type": "string"
+                                  },
+                                  "additionalProperties": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "description": "info, warning and danger; they add up to in_effect_now"
+                                },
                                 "notices_addressed": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "published_in_range": {
                                   "type": "integer",
                                   "minimum": -9007199254740991,
                                   "maximum": 9007199254740991
@@ -305678,7 +306189,9 @@
                                 "by_status",
                                 "by_level",
                                 "in_effect_now",
+                                "in_effect_by_level",
                                 "notices_addressed",
+                                "published_in_range",
                                 "published_trend"
                               ],
                               "additionalProperties": false
@@ -305723,6 +306236,9 @@
                     "generated_at",
                     "timezone",
                     "range",
+                    "test_data",
+                    "test_data_reasons",
+                    "compare",
                     "filters",
                     "managed",
                     "legacy",

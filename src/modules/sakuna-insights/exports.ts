@@ -78,11 +78,17 @@ const FIGURE_NAMES: Record<string, string> = {
   arrived_people: 'People arrived', checked_out_people: 'People checked out', transfer_departed_people: 'People leaving on transfer', transfer_received_people: 'People received on transfer',
   created_in_range: 'Created in range', in_effect_now: 'In effect now', expired_published: 'Published but expired', notices_addressed: 'Inbox notices addressed (not deliveries)',
   excluded_by_filter: 'Left out by a filter',
+  step_timings: 'Time per step', step_timings_min_n: 'Fewest cases for a step figure', from_phase: 'From phase', to_phase: 'To phase',
+  totals: 'Totals', in_effect_by_level: 'In effect now, by level', published_in_range: 'Published in range',
 };
 const nice = (k: string) => FIGURE_NAMES[k] ?? (k.charAt(0).toUpperCase() + k.slice(1).replace(/_/g, ' '));
 /** The readable name of one array entry: its barangay, name, label or bucket start; ids are never shown. */
-const entryName = (o: Record<string, unknown>) => String(o['name'] ?? o['label'] ?? o['barangay'] ?? o['start'] ?? '');
-const IDS = new Set(['barangay_id', 'centre_id', 'room_id', 'barangay', 'name', 'label', 'start']);
+const STEP_NAMES: Record<string, string> = {
+  received_to_validated: 'Received to validated', validated_to_dispatched: 'Validated to dispatched', dispatched_to_responding: 'Dispatched to responding',
+  responding_to_closure_review: 'Responding to closure review', closure_review_to_closed: 'Closure review to closed',
+};
+const entryName = (o: Record<string, unknown>) => (typeof o['step'] === 'string' ? STEP_NAMES[o['step']] ?? o['step'] : String(o['name'] ?? o['label'] ?? o['barangay'] ?? o['start'] ?? ''));
+const IDS = new Set(['barangay_id', 'centre_id', 'room_id', 'barangay', 'name', 'label', 'start', 'step', 'from_phase', 'to_phase']);
 /** Machine values written as words (E2E1-14); a `label` code that only restates its dimension's name is left out. */
 const VALUE_NAMES: Record<string, string> = {
   server_recorded_at: 'Server-recorded times', staff_reported_occurred_at: 'Times entered by staff', server_recorded_history: 'Server-recorded history',

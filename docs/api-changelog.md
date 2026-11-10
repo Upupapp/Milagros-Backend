@@ -2,6 +2,21 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: dashboard conventions on the Sakuna analytics (DB-04, DB-10, DB-11)
+
+Additive; the contract names are unchanged and a v1.5 client reads what it read before. Full shapes:
+`implementation/sprint-plan/API-DASHBOARDS.md` §0–§1.
+- **All three `GET /staff/sakuna-analytics/*`:** new query `compare=previous` and new reply fields `test_data`,
+  `test_data_reasons` (`NON_PRODUCTION`, `MOCK_SIGN_IN`, …) and `compare` (null unless asked). `compare` holds the
+  previous period of equal length (ending the day before `from`) as `blocks.<block>: Source<{<figure path>: number|null}>`
+  with range-based figures only; a block denied now is denied there too, never 0.
+- **Incidents:** `command.data.step_timings[]` (received → validated → dispatched → responding → closure review →
+  closed; median and p90 minutes with `n`, null figures below `step_timings_min_n` = 5; adopted legacy cases excluded).
+- **Advisories:** `in_effect_by_level {info, warning, danger}` (adds up to `in_effect_now`) and `published_in_range`
+  on both blocks.
+- **Evacuation centres:** `flows.data.totals` (the sums of the daily points). Only `flows` is compared.
+- The analytics workbooks name the new figures in words ("Time per step: Received to validated").
+
 ## Unreleased: fixes from the E2E-1 run (E2E1-04, E2E1-06, E2E1-14, E2E1-20)
 
 - **Programme rules (E2E1-04).** A Tulong programme's office label now resolves to the office directory by key, exact
