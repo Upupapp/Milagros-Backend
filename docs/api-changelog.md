@@ -2,6 +2,23 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: Residents and Payments overview figures; Digital ID claimed and registration channel (DB-30, DB-32, Q-17, Q-20, Q-52, Q-53)
+
+Additive. Shapes: `implementation/sprint-plan/API-DASHBOARDS.md` §3.
+- **New `GET /staff/resident-analytics`** (contract `resident-analytics-v1`): `registrations` (registered now and per
+  week, per barangay; counts only, **no population or census figure**, Q-52), `verification`, `funnel`,
+  `digital_id`, `channels`, `households` and `demographics` (age × sex with cells 1–4 shown as "<5" and complementary
+  suppression, applied on the server, Q-17).
+- **New `GET /staff/payment-analytics`** (contract `payment-analytics-v1`): `collections`, `states`, `pending`,
+  `reconciliation`; always `test_data` with `MOCK_PAYMENTS` and `test_payments_only: true` (Q-20).
+- **Digital ID claimed (Q-53):** `GET /citizen/resident-id` records, once per resident, the first successful fetch
+  (new collection `resident_id_claims`, migration `0003_resident_id_claims`). The reply is unchanged.
+- **Registration channel (Q-53, Q-60):** `POST /staff/households/{id}/members` accepts optional
+  `registration_channel: "walk_in" | "outreach"` (stored on the member). Omitted, it is recorded as not recorded.
+  Resident accounts are all self-registered in the app and count as App.
+- **Recording start:** the server stores once, at start-up, when it began recording these two
+  (`system_settings` key `dashboards_recording_since`); the overview reports it as `recorded_since`.
+
 ## Unreleased: Dokyu and Tulong overview figures, processing days and programme budgets (DB-20, DB-21, Q-49, Q-58)
 
 Additive. Shapes: `implementation/sprint-plan/API-DASHBOARDS.md` §2.

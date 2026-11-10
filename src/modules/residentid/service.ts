@@ -13,6 +13,7 @@ import { assertVersion, markNoChange } from '../audit/no-change.ts';
 import { manilaDate } from '../../lib/time.ts';
 import { accessLevelOf } from '../identity/access-level.ts';
 import { fullName } from '../identity/service.ts';
+import { recordIdClaim } from '../overview/resident-analytics.ts';
 
 const ITEM = 'Milagros Resident ID';
 /** Portal id-issue.ts WHY_ACTIVE, plus renewal of an expired card. */
@@ -96,6 +97,8 @@ export async function myResidentId(req: FastifyRequest) {
     let row = await tx.repo(C.residentIds).findOne({ account_id: account.id });
     if (!row && accessLevelOf(account.status) === 'Verified') row = await issueOnVerification(tx, account, clock.now().toISOString(), cfg.RESIDENT_ID_YEARS);
     if (!row) throw new AppError(409, 'NOT_ISSUED', 'Your Resident ID is issued once your identity is verified');
+    // Q-53: the first successful fetch of the resident's own ID is recorded once, for the Residents overview.
+    await recordIdClaim(tx, row, clock.now().toISOString());
     const today = manilaDate(clock.now());
     const status = cardStatus(row, today);
     const fields = await template(tx);

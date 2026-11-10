@@ -598,6 +598,8 @@ export interface FamilyMemberRow extends Row {
   /** Set when the member has a resident account of their own (linked by staff or a later match). */
   linked_account_id: string | null;
   source: string;
+  /** Dashboards (Q-53): how staff met the person they entered, recorded from the dashboards release on; absent on older rows ("not recorded"). */
+  registration_channel?: 'walk_in' | 'outreach' | null;
 }
 
 // ---- Duplicate accounts (Sprint 11). Portal pages/duplicates.ts + resident-store settleDuplicate/reopenDuplicate; mobile duplicate screens.
@@ -1308,7 +1310,10 @@ export interface ProgrammeBudgetRow extends Row {
   set_by: string;
   set_by_user_id: string;
 }
+/** Q-53: the first successful fetch of a resident's own Digital ID (one row per account; the card row is never touched). */
+export interface ResidentIdClaimRow extends Row { account_id: string; resident_id: string; barangay: string; claimed_at: string }
 const OverviewCollections = {
+  residentIdClaims: defineCollection<ResidentIdClaimRow>('resident_id_claims', [['account_id']], { indexes: [['barangay']] }),
   serviceTargets: defineCollection<ServiceTargetRow>('service_targets', [['service_key']]),
   programmeBudgets: defineCollection<ProgrammeBudgetRow>('tulong_programme_budgets', [['service_key', 'period_from']], { indexes: [['service_key']] }),
 } as const;

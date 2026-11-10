@@ -52,6 +52,7 @@ npm run reset                  # wipe ./data and reseed
   - **Dev sign-in picker:** `GET /auth/methods` has `dev_accounts.items` (identifier, kind, role, barangay) with mock auth outside production. The password is `demo`. It is never present in production.
 - **Push:** register the FCM token with `POST /devices`. With the default `NOTIFY=mock` the backend only records the exact FCM v1 message it would send (see `GET /dev/notifications/sent`); with `NOTIFY=fcm` it sends it through Firebase Cloud Messaging. Map level `urgent` to an `emergency` Android channel, and honour `data.quiet`.
 
+- **Dashboards (p3/dashboards):** no app change is needed. `GET /citizen/resident-id` now records, once, that the resident opened their Digital ID (for the Residents overview, Q-53); the reply is unchanged.
 ## Admin Portal (Gaston)
 - **v1.1:** `GET /staff/users?include=access` embeds each person's access tree (the `GET /staff/users/:id` `person`) in one call. Roles can be saved with `POST /staff/roles`, `PATCH /staff/roles/:key` and `DELETE /staff/roles/:key`, each taking `expected_version`. `apply-role` and `DELETE /staff/users/:id` accept `expected_version`. CORS allows `X-View-As` and exposes `Retry-After`, `ratelimit-*` and `X-Request-Id`.
 - **v1.1.1 (A2):**
@@ -96,6 +97,10 @@ npm run reset                  # wipe ./data and reseed
   - **Role detail:** `GET /staff/roles/:key`.
   - **Delivery log:** page with `limit` and `cursor` (= the previous `next_cursor`) until `next_cursor` is null.
   - **Broadcasts:** the create reply already has `progress`; start polling `GET /staff/broadcasts/:id` from it.
+- **Dashboards (p3/dashboards, additive; shapes in `sprint-plan/API-DASHBOARDS.md`):**
+  - Overview reads: `GET /staff/sakuna-analytics/{incidents,evacuation-centres,advisories,summary}`, `/staff/service-analytics?kind=`, `/staff/resident-analytics`, `/staff/payment-analytics`. Each block is a `Source<>`: show `denied` / `unavailable` / `partial` as such, never as 0. Show "Test data" when `test_data` is true and "Test payments only" when `test_data_reasons` has `MOCK_PAYMENTS`.
+  - **Add household member:** send `registration_channel` (`walk_in` or `outreach`) on `POST /staff/households/:id/members`; make the choice required in the form (Q-53). The server still accepts it missing (older clients) and records "not recorded".
+  - **Staff inputs:** "Processing time (working days)" on a service (`PUT /staff/services/:key/processing-days`) and a programme budget (`PUT /staff/tulong-programmes/:key/budget`), shown to the service's managers only (Approve on the item, or Super Admin; Q-57).
 - `GET /staff/me` returns the grants tree and scope that the portal's `core/access.ts` uses. Every list is already filtered to the person's barangays and items, so do not filter again client-side.
 - Each portal page has a staff route under `/staff/...`, and the operation summary names the action it needs (for example "(Publish)"). A missing action returns `403 NO_ACCESS` / `MISSING_ACTION`, and an out-of-scope barangay `403 OUT_OF_SCOPE`.
 - Every staff write is audited (`GET /staff/audit-log`). View-as (`POST /staff/view-as/:id`) applies the viewed person's access, but audit rows name the real actor.

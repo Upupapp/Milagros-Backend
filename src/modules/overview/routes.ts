@@ -4,6 +4,8 @@ import { errorResponses } from '../../lib/errors.ts';
 import { block, CompareOut, CompareQuery, TestDataOut } from './envelope.ts';
 import { getProcessingDays, listBudgets, removeBudget, setBudget, setProcessingDays } from './inputs.ts';
 import { serviceAnalytics } from './service-analytics.ts';
+import { residentAnalytics } from './resident-analytics.ts';
+import { paymentAnalytics } from './payment-analytics.ts';
 
 /** A real calendar date (YYYY-MM-DD); 2026-02-31 is refused. */
 export const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'YYYY-MM-DD').refine((d) => {
@@ -53,6 +55,7 @@ const Target = z.object({ service_key: z.string(), kind: z.string(), processing_
 const Budget = z.object({ id: z.string(), version: n, service_key: z.string(), period: z.object({ from: z.string(), to: z.string() }), amount_centavos: n, set_by: z.string(), updated_at: z.string() });
 
 export const overviewRoutes: FastifyPluginAsyncZod = async (app) => {
+  await app.register(sectionRoutes);
   app.get('/staff/service-analytics', {
     schema: {
       ...base, operationId: 'getServiceAnalytics', summary: 'Dokyu or Tulong overview figures from each request\'s status history (DB-20, DB-21)',
@@ -98,4 +101,67 @@ export const overviewRoutes: FastifyPluginAsyncZod = async (app) => {
       response: { 200: z.object({ removed: z.literal(true) }), ...errorResponses(400, 401, 403, 404, 409) },
     },
   }, async (req) => removeBudget(req, req.params.key, req.query.period_from, req.query.expected_version));
+};
+
+// ---------------------------------------------------------------- D3: residents and payments
+const SCell = z.object({ value: n.nullable(), display: z.string(), suppressed: z.enum(['under_5', 'complementary']).nullable() });
+const Suppressed = z.object({ rows: z.array(z.string()), columns: z.array(z.string()), cells: z.array(z.array(SCell)), row_totals: z.array(SCell), column_totals: z.array(SCell), total: n, rule: z.object({ primary: z.string(), complementary: z.string() }) })
+  .meta({ description: 'Q-17: cells 1–4 read "<5"; a line with exactly one hidden cell hides its next smallest ("hidden"). Hidden cells have value null' });
+const Registrations = z.object({ registered: n, registered_in_range: n, by_week: Trend, by_barangay: z.array(z.object({ barangay_id: z.string(), barangay: z.string(), registered: n })), note: z.literal('counts_only_no_population') });
+const Verification = z.object({
+  waiting: n, by_status: z.record(z.string(), n), oldest_waiting_days: nn, waiting_by_age: z.array(z.object({ band: z.string(), count: n })),
+  verified_in_range: n, rejected_in_range: n, time_to_verify: Days,
+});
+const Funnel = z.object({
+  basis: z.string(), signed_up: n, submitted_verification: n, verified: n, id_issued: n.nullable(), id_issued_reason: z.literal('NO_ACCESS').nullable(),
+  id_claimed: n.nullable(), id_claimed_reason: z.enum(['NO_ACCESS', 'NOT_RECORDED']).nullable(), id_claimed_recorded_since: z.string().nullable(),
+});
+const DigitalId = z.object({ issued: n, by_status: z.record(z.string(), n), claimed: n.nullable(), not_claimed: n.nullable(), not_recorded: n, recorded_since: z.string().nullable(), claimed_basis: z.string(), verified_without_id: n });
+const Channels = z.object({
+  resident_accounts: z.object({ app: n, basis: z.string() }),
+  staff_entered_people: z.object({ walk_in: n, outreach: n, not_recorded: n, basis: z.string() }), recorded_since: z.string().nullable(),
+});
+const Households = z.object({ households: n, with_another_member_on_the_app: n, note: z.string() });
+const Demographics = z.object({ basis: z.string(), age_by_sex: Suppressed });
+const PayRow = z.object({ ref: z.string(), request_ref: z.string(), item: z.string(), barangay: z.string(), method: z.string(), amount_centavos: n, refunded_centavos: n, status: z.string(), created_at: z.string(), paid_at: z.string().nullable() });
+const Collections = z.object({
+  basis: z.literal('paid_at'), payments: n, gross_centavos: n, refunded_centavos: n, net_centavos: n, average_centavos: n.nullable(),
+  by_method: z.array(z.object({ method: z.string(), payments: n, net_centavos: n })), e_wallet_share: z.object({ e_wallet_net_centavos: n, of_net_centavos: n }).nullable(),
+  by_service: z.array(z.object({ item: z.string(), payments: n, net_centavos: n })), net_by_day: z.object({ bucket: z.literal('day'), points: z.array(z.object({ start: z.string(), net_centavos: n })) }), recent: z.array(PayRow),
+});
+const States = z.object({ basis: z.literal('created_at'), started: n, by_status: z.record(z.string(), n), problems: z.object({ failed: n, expired: n, refunded: n }) });
+const Pending = z.object({ meaning: z.literal('started_not_yet_paid'), pending: n, oldest: z.array(PayRow) });
+const Recon = z.object({ basis: z.string(), days_in_range: n, days_reconciled: n, matched: n, discrepancies: n, by_kind: z.record(z.string(), n) });
+const RangeQuery = { from: Day.optional(), to: Day.optional(), barangay_id: z.string().min(1).max(64).optional(), compare: CompareQuery };
+
+const sectionRoutes: FastifyPluginAsyncZod = async (app) => {
+  app.get('/staff/resident-analytics', {
+    schema: {
+      ...base, operationId: 'getResidentAnalytics', summary: 'Residents overview figures: registered, verification, funnel, Digital IDs, channels, age × sex (DB-30)',
+      description: 'Counts only: no census or population figure (Q-52). Blocks: `registrations`, `funnel`, `channels`, `demographics` (Resident registry), `verification` (Verification queue), `households` (Households), `digital_id` (Digital ID → Resident IDs). Age × sex is suppressed on the server (Q-17). Digital ID claimed and the staff registration channel are recorded from `recorded_since`; older records are "not recorded" (Q-53, Q-60). Default range 30 days. API-DASHBOARDS.md §3.',
+      querystring: z.object(RangeQuery),
+      response: {
+        200: z.object({
+          contract: z.literal('resident-analytics-v1'), ...Head, registrations: block(Registrations), verification: block(Verification), funnel: block(Funnel),
+          digital_id: block(DigitalId), channels: block(Channels), households: block(Households), demographics: block(Demographics),
+        }),
+        ...errorResponses(400, 401, 403),
+      },
+    },
+  }, async (req, reply) => { reply.header('cache-control', 'private, no-store'); return residentAnalytics(req, req.query); });
+
+  app.get('/staff/payment-analytics', {
+    schema: {
+      ...base, operationId: 'getPaymentAnalytics', summary: 'Payments overview figures; test payments only (DB-32, Q-20)',
+      description: 'Blocks `collections` (paid in range, net of refunds, by method and service), `states` (payments started in range by stored state), `pending` (now; "started, not yet paid"), all under Transactions; `reconciliation` (Reconciliation, LGU-wide only). Always test_data with MOCK_PAYMENTS and test_payments_only. No bank transfer, deposits or treasury confirmation. API-DASHBOARDS.md §3.2.',
+      querystring: z.object(RangeQuery),
+      response: {
+        200: z.object({
+          contract: z.literal('payment-analytics-v1'), ...Head, test_payments_only: z.literal(true),
+          collections: block(Collections), states: block(States), reconciliation: block(Recon), pending: block(Pending),
+        }),
+        ...errorResponses(400, 401, 403),
+      },
+    },
+  }, async (req, reply) => { reply.header('cache-control', 'private, no-store'); return paymentAnalytics(req, req.query); });
 };

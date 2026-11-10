@@ -108,6 +108,7 @@ const StaffMemberCreate = z.object({
   ...memberFields,
   full_name: memberFields.full_name.optional().meta({ description: 'Required unless `linked_account_id` is given (then it defaults to that resident\'s name)' }),
   linked_account_id: linkedRef.optional(),
+  registration_channel: z.enum(['walk_in', 'outreach']).optional().meta({ description: 'Dashboards (Q-53): how staff met this person, Walk-in or Outreach. The portal form requires it; older clients that omit it are recorded as "not recorded"' }),
   expected_version: z.number().int().min(1).optional().meta({ description: 'The household `version` you last read' }),
 });
 const StaffMemberPatch = MemberPatch.extend({
@@ -445,7 +446,7 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
       security: bearer, params: z.object({ id: z.string().min(1) }), body: StaffMemberCreate, response: { 201: StaffHousehold, ...errorResponses(400, 401, 403, 404, 409) },
     },
   }, async (req, reply) => {
-    const { expected_version, linked_account_id, ...b } = req.body;
+    const { expected_version, linked_account_id, registration_channel, ...b } = req.body;
     const h0 = await householdOf(store, req.params.id);
     const ctx = await editor(req, h0.barangay);
     assertBirthdate(b.birthdate);
@@ -465,7 +466,7 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
         owner_account_id: h.owner_account_id, family_id: family.id, household_id: h.id, position: nextPosition(members), full_name, relationship_to_head: b.relationship_to_head,
         sex: b.sex !== undefined ? b.sex : (linked?.sex ?? null), birthdate: birthdate ?? null, civil_status: b.civil_status ?? null, occupation: b.occupation ?? null,
         educational_attainment: b.educational_attainment ?? null, is_senior_citizen: b.is_senior_citizen ?? false, is_pwd: b.is_pwd ?? false, is_solo_parent: b.is_solo_parent ?? false,
-        is_voter: b.is_voter ?? false, is_four_ps_beneficiary: b.is_four_ps_beneficiary ?? false, linked_account_id: linked?.id ?? null, source: 'Admin Portal',
+        is_voter: b.is_voter ?? false, is_four_ps_beneficiary: b.is_four_ps_beneficiary ?? false, linked_account_id: linked?.id ?? null, source: 'Admin Portal', registration_channel: registration_channel ?? null,
       });
       await tx.repo(C.households).update(h.id, {});
       const summary = { id: m.id, full_name: m.full_name, relationship_to_head: m.relationship_to_head, linked_account_id: m.linked_account_id };
