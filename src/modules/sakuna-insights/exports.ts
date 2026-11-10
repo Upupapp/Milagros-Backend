@@ -23,7 +23,7 @@ import { inScope } from '../access/engine.ts';
 export const EXPORT_MAX_ROWS = 5000;
 export const DATASETS = ['incident-register', 'incident-analytics', 'evacuation-centres', 'centre-analytics', 'advisories', 'advisory-analytics'] as const;
 export type Dataset = (typeof DATASETS)[number];
-type Built = { title: string; columns: Column[]; rows: Cell[][]; included: string[]; excluded: string[]; filters: Record<string, unknown> };
+export type Built = { title: string; columns: Column[]; rows: Cell[][]; included: string[]; excluded: string[]; filters: Record<string, unknown> };
 
 const at = (iso: string | null | undefined): Cell => (iso ? { datetime: iso } : null);
 const pdfCell = (c: Cell): string => c === null || c === undefined ? '' : typeof c === 'object' ? ('datetime' in c ? manilaStamp(c.datetime) : c.date) : String(c);
@@ -142,10 +142,10 @@ const BLOCK_NAMES: Record<string, Record<string, string>> = {
 };
 
 /** Analytics as a table (block, figure, value) with each block's status; nothing is reshaped or estimated. */
-function analyticsTable(dataset: string, title: string, body: Record<string, unknown>, blocks: string[]): Built {
+export function analyticsTable(dataset: string, title: string, body: Record<string, unknown>, blocks: string[], blockNames?: Record<string, string>): Built {
   const rows: Cell[][] = [];
   const included: string[] = [], excluded: string[] = [];
-  const names = BLOCK_NAMES[dataset] ?? {};
+  const names = blockNames ?? BLOCK_NAMES[dataset] ?? {};
   for (const b of blocks) {
     const block = body[b] as { status: string; reasons: string[]; data: unknown };
     const label = names[b] ?? nice(b);

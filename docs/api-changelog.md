@@ -2,6 +2,16 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: overview exports with "Prepared for" (Q-50, Q-56)
+
+- **New `GET /staff/overview-exports/{page}?format=pdf|xlsx|docx`** for `sakuna`, `dokyu`, `tulong`, `residents`
+  and `payments`, with the page's filters and an optional `prepared_for` (trimmed, at most 120 characters, escaped),
+  printed in the header and recorded in the audit (`overview.export`). Built from the same reads and gates as the
+  overview: denied blocks are written as not available, and age × sex keeps its suppression.
+- **Who may export (interim, Q-56):** Sakuna, Export reports; Residents, the Export action; Dokyu, Tulong and Payments
+  are 403 `EXPORT_POLICY_PENDING` for now. Refusals are audited (`overview.export_refused`).
+- Word files are written with the repo's own zip (`src/lib/docx.ts`); no new dependency.
+
 ## Unreleased: the Merged dashboard's figures and urgent-task candidates (DB-40, Q-47)
 
 Additive on `GET /staff/dashboard`; existing cards keep their shape and values. Shapes:

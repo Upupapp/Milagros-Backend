@@ -6,6 +6,8 @@ import { getProcessingDays, listBudgets, removeBudget, setBudget, setProcessingD
 import { serviceAnalytics } from './service-analytics.ts';
 import { residentAnalytics } from './resident-analytics.ts';
 import { paymentAnalytics } from './payment-analytics.ts';
+import { overviewExport, type Format } from './exports.ts';
+import { OVERVIEW_PAGES } from './policy.ts';
 
 /** A real calendar date (YYYY-MM-DD); 2026-02-31 is refused. */
 export const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'YYYY-MM-DD').refine((d) => {
@@ -56,6 +58,7 @@ const Budget = z.object({ id: z.string(), version: n, service_key: z.string(), p
 
 export const overviewRoutes: FastifyPluginAsyncZod = async (app) => {
   await app.register(sectionRoutes);
+  await app.register(overviewExportRoutes);
   app.get('/staff/service-analytics', {
     schema: {
       ...base, operationId: 'getServiceAnalytics', summary: 'Dokyu or Tulong overview figures from each request\'s status history (DB-20, DB-21)',
@@ -164,4 +167,28 @@ const sectionRoutes: FastifyPluginAsyncZod = async (app) => {
       },
     },
   }, async (req, reply) => { reply.header('cache-control', 'private, no-store'); return paymentAnalytics(req, req.query); });
+};
+
+// ---------------------------------------------------------------- Q-50: overview exports
+const EXPORT_TYPES: Record<Format, string> = {
+  pdf: 'application/pdf', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+};
+const overviewExportRoutes: FastifyPluginAsyncZod = async (app) => {
+  app.get('/staff/overview-exports/:page', {
+    schema: {
+      ...base, operationId: 'exportOverview', summary: 'An overview\'s figures as .pdf, .xlsx or .docx, with the page\'s filters, gates and scope (Q-50; audited)',
+      description: 'Pages: sakuna, dokyu, tulong, residents, payments. The same reads as the overview, so a block the caller cannot see is written as not available, and age × sex keeps its suppression. `prepared_for` (optional, trimmed, at most 120 characters) is printed in the header and recorded in the audit (overview.export). Who may export (Q-56, interim): Sakuna, Export reports; Residents, the Export action; Dokyu, Tulong and Payments: 403 EXPORT_POLICY_PENDING. A refused export is audited (overview.export_refused). Actual actor only. Above 5,000 rows: 409 EXPORT_TOO_LARGE.',
+      params: z.object({ page: z.enum(OVERVIEW_PAGES) }),
+      querystring: z.object({
+        format: z.enum(['pdf', 'xlsx', 'docx']), prepared_for: z.string().max(200).optional().meta({ description: 'Free text, at most 120 characters after trimming' }),
+        from: Day.optional(), to: Day.optional(), barangay_id: z.string().min(1).max(64).optional(), service_key: z.string().min(1).max(120).optional(),
+      }),
+      response: { 200: z.any().meta({ description: 'The file bytes' }), ...errorResponses(400, 401, 403, 409) },
+    },
+  }, async (req, reply) => {
+    const { format, ...q } = req.query;
+    const r = await overviewExport(req, req.params.page, format, q);
+    return reply.header('content-type', EXPORT_TYPES[format]).header('content-disposition', `attachment; filename="${r.filename}"`).header('x-export-rows', String(r.rows))
+      .header('cache-control', 'no-store').header('x-content-type-options', 'nosniff').send(Buffer.from(r.bytes));
+  });
 };

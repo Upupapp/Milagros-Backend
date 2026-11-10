@@ -322774,6 +322774,151 @@
         }
       }
     },
+    "/api/v1/staff/overview-exports/{page}": {
+      "get": {
+        "operationId": "exportOverview",
+        "summary": "An overview's figures as .pdf, .xlsx or .docx, with the page's filters, gates and scope (Q-50; audited)",
+        "tags": [
+          "overview"
+        ],
+        "description": "Pages: sakuna, dokyu, tulong, residents, payments. The same reads as the overview, so a block the caller cannot see is written as not available, and age × sex keeps its suppression. `prepared_for` (optional, trimmed, at most 120 characters) is printed in the header and recorded in the audit (overview.export). Who may export (Q-56, interim): Sakuna, Export reports; Residents, the Export action; Dokyu, Tulong and Payments: 403 EXPORT_POLICY_PENDING. A refused export is audited (overview.export_refused). Actual actor only. Above 5,000 rows: 409 EXPORT_TOO_LARGE.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "pdf",
+                "xlsx",
+                "docx"
+              ]
+            },
+            "in": "query",
+            "name": "format",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "in": "query",
+            "name": "prepared_for",
+            "required": false,
+            "description": "Free text, at most 120 characters after trimming"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            },
+            "in": "query",
+            "name": "from",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            },
+            "in": "query",
+            "name": "to",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "in": "query",
+            "name": "barangay_id",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120
+            },
+            "in": "query",
+            "name": "service_key",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "sakuna",
+                "dokyu",
+                "tulong",
+                "residents",
+                "payments"
+              ]
+            },
+            "in": "path",
+            "name": "page",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file bytes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "The file bytes"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/staff/service-analytics": {
       "get": {
         "operationId": "getServiceAnalytics",
