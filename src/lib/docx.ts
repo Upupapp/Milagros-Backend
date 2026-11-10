@@ -5,7 +5,7 @@ import { zip } from './zip.ts';
  * A minimal Word document (.docx, WordprocessingML) written with the repo's own zip: a title, header lines and one
  * table with a repeating header row, landscape A4. Text only and escaped, so no field, macro or link can be injected.
  */
-export interface DocxTable { title: string; meta: string[]; columns: Array<{ header: string; width: number }>; rows: string[][]; footer: string }
+interface DocxTable { title: string; meta: string[]; columns: Array<{ header: string; width: number }>; rows: string[][]; footer: string }
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const run = (text: string, o: { bold?: boolean; size?: number } = {}) =>

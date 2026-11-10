@@ -5,7 +5,7 @@
  *   too ("hidden"), so the hidden value can't be worked out from the total. Repeated until no line has exactly one.
  * The grand total is never hidden (it is the registered count shown elsewhere). Hidden cells carry no value.
  */
-export const SUPPRESS_BELOW = 5;
+const SUPPRESS_BELOW = 5;
 export type Cell = { value: number | null; display: string; suppressed: null | 'under_5' | 'complementary' };
 export interface SuppressedTable { rows: string[]; columns: string[]; cells: Cell[][]; row_totals: Cell[]; column_totals: Cell[]; total: number; rule: { primary: string; complementary: string } }
 

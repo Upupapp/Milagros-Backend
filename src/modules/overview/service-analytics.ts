@@ -17,7 +17,7 @@ import { ANALYTICS_LIMIT, available, compareHead, comparedBlock, denied, figures
  * the payouts and payments, under the same scope as GET /staff/requests (barangays and items). Every block has its own
  * sub; a figure that is not stored is null with its reason, never 0.
  */
-export type Kind = 'dokyu' | 'tulong';
+type Kind = 'dokyu' | 'tulong';
 const DEFAULT_DAYS = 30;
 const REQUEST_FIELDS = ['id', 'reference_no', 'kind', 'service_key', 'item', 'type_name', 'barangay', 'barangay_id', 'status', 'status_history', 'submitted_at', 'applicant_name', 'applicant_account_id', 'flagged_requirements', 'release'] as const;
 type Req = Pick<RequestRow, (typeof REQUEST_FIELDS)[number]>;
@@ -83,7 +83,7 @@ export async function targetsFor(tx: RepositoryFactory, keys: string[]) {
 }
 
 /** The queue block: counts now, flow in range, stage times and the per-service table. */
-export async function queueFigures(req: FastifyRequest, tx: RepositoryFactory, s: Scope, range: Range) {
+async function queueFigures(req: FastifyRequest, tx: RepositoryFactory, s: Scope, range: Range) {
   const today = manilaDate(req.server.deps.clock.now());
   const byStatus = await tx.repo(C.requests).countBy('status', { where: { kind: s.kind }, in: requestIn(s) as never });
   const open = await requestRows(tx, s, { in: { status: OPEN_REQUEST_STATUSES } });
@@ -225,7 +225,7 @@ async function budgetFigures(tx: RepositoryFactory, s: Scope, range: Range) {
 }
 
 // ---------------------------------------------------------------- the endpoint
-export interface ServiceQuery { kind: Kind; from?: string | undefined; to?: string | undefined; barangay_id?: string | undefined; service_key?: string | undefined; compare?: 'previous' | undefined }
+interface ServiceQuery { kind: Kind; from?: string | undefined; to?: string | undefined; barangay_id?: string | undefined; service_key?: string | undefined; compare?: 'previous' | undefined }
 
 export async function resolveBarangay(tx: RepositoryFactory, p: Person, tab: string, id: string | undefined) {
   if (!id) return undefined;
@@ -287,4 +287,4 @@ export async function serviceAnalytics(req: FastifyRequest, q: ServiceQuery) {
   };
 }
 
-export { DECIDED, RELEASED };
+

@@ -10,7 +10,7 @@ import { DAY_MS, manilaDate } from '../../lib/time.ts';
 export interface SourceBlock<T> { status: 'available' | 'partial' | 'denied' | 'unavailable'; reasons: string[]; complete: boolean; checked_at: string; data: T | null }
 
 export const denied = <T>(at: string, code = 'NO_ACCESS'): SourceBlock<T> => ({ status: 'denied', reasons: [code], complete: false, checked_at: at, data: null });
-export const unavailable = <T>(at: string, code: string): SourceBlock<T> => ({ status: 'unavailable', reasons: [code], complete: false, checked_at: at, data: null });
+const unavailable = <T>(at: string, code: string): SourceBlock<T> => ({ status: 'unavailable', reasons: [code], complete: false, checked_at: at, data: null });
 export const available = <T>(at: string, data: T, reasons: string[] = []): SourceBlock<T> => ({ status: reasons.length ? 'partial' : 'available', reasons, complete: !reasons.length, checked_at: at, data });
 
 /** Runs one block's read; a permission refusal becomes `denied`, a local bound or a failed source `unavailable`. */
@@ -24,7 +24,7 @@ export async function guarded<T>(at: string, read: () => Promise<SourceBlock<T>>
 
 /** Rows one source may read for one figure set before the caller must narrow the range; never truncated. */
 export const ANALYTICS_LIMIT = 5000;
-export const MAX_RANGE_DAYS = 366;
+const MAX_RANGE_DAYS = 366;
 
 export interface Range { from: string; to: string; basis: string }
 
@@ -37,8 +37,8 @@ export function rangeOf(req: FastifyRequest, q: { from?: string | undefined; to?
   if (daysIn({ from, to }) > MAX_RANGE_DAYS) throw new AppError(400, 'VALIDATION_FAILED', `Choose a range of at most ${MAX_RANGE_DAYS} days`, { field: 'to' });
   return { from, to, basis };
 }
-export const shiftDay = (day: string, days: number) => new Date(Date.parse(`${day}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
-export const daysIn = (r: { from: string; to: string }) => Math.round((Date.parse(r.to) - Date.parse(r.from)) / DAY_MS) + 1;
+const shiftDay = (day: string, days: number) => new Date(Date.parse(`${day}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
+const daysIn = (r: { from: string; to: string }) => Math.round((Date.parse(r.to) - Date.parse(r.from)) / DAY_MS) + 1;
 /** The same number of days, ending the day before `from` (§0.3). */
 export function previousRange(r: Range): Range {
   const to = shiftDay(r.from, -1);

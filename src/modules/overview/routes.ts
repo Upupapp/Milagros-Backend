@@ -10,19 +10,19 @@ import { overviewExport, type Format } from './exports.ts';
 import { OVERVIEW_PAGES } from './policy.ts';
 
 /** A real calendar date (YYYY-MM-DD); 2026-02-31 is refused. */
-export const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'YYYY-MM-DD').refine((d) => {
+const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'YYYY-MM-DD').refine((d) => {
   const t = Date.parse(`${d}T00:00:00Z`);
   return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === d;
 }, 'Not a real calendar date');
 const base = { tags: ['overview'], security: [{ bearerAuth: [] }] };
 const n = z.number().int();
 const nn = z.number().nullable();
-export const Head = {
+const Head = {
   generated_at: z.string(), timezone: z.literal('Asia/Manila'), range: z.object({ from: z.string(), to: z.string(), basis: z.string() }),
   filters: z.record(z.string(), z.string().nullable()), ...TestDataOut, compare: CompareOut,
   not_available: z.array(z.object({ metric: z.string(), reason: z.string() })),
 };
-export const Trend = z.object({ bucket: z.enum(['day', 'week']), points: z.array(z.object({ start: z.string(), count: n })) });
+const Trend = z.object({ bucket: z.enum(['day', 'week']), points: z.array(z.object({ start: z.string(), count: n })) });
 const Oldest = z.object({ id: z.string(), reference_no: z.string(), type_name: z.string(), barangay: z.string(), since: z.string(), days_waiting: z.number() }).nullable();
 const Days = z.object({ basis: z.string(), n, median_days: nn, p90_days: nn });
 

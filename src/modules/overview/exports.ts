@@ -22,9 +22,9 @@ import type { SuppressedTable } from './suppress.ts';
  * filters, gates and scope as the page (so a denied block is written as denied, and age × sex keeps its suppression).
  * Who may export is exportAllowed (Q-56). "Prepared for" is free text, printed in the header and kept in the audit.
  */
-export const EXPORT_MAX_ROWS = 5000;
+const EXPORT_MAX_ROWS = 5000;
 export type Format = 'pdf' | 'xlsx' | 'docx';
-export interface ExportQuery { from?: string | undefined; to?: string | undefined; barangay_id?: string | undefined; service_key?: string | undefined; prepared_for?: string | undefined }
+interface ExportQuery { from?: string | undefined; to?: string | undefined; barangay_id?: string | undefined; service_key?: string | undefined; prepared_for?: string | undefined }
 
 const TAB: Record<OverviewPage, string> = { sakuna: 'sakuna', dokyu: 'dokyu', tulong: 'tulong', residents: 'residents', payments: 'payments' };
 const TITLES: Record<OverviewPage, string> = { sakuna: 'Sakuna overview', dokyu: 'Dokyu overview', tulong: 'Tulong overview', residents: 'Residents overview', payments: 'Payments overview' };

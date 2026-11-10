@@ -20,7 +20,7 @@ import { isOverdue, sinceOf, targetsFor } from './service-analytics.ts';
 type Kind = 'dokyu' | 'tulong';
 const KINDS: Kind[] = ['dokyu', 'tulong'];
 const QUEUE: Record<Kind, string> = { dokyu: 'Request queue', tulong: 'Applications' };
-export interface Item { kind: string; id: string; ref: string; title: string; barangay: string | null; status: string; since: string; days_waiting: number; link: string }
+interface Item { kind: string; id: string; ref: string; title: string; barangay: string | null; status: string; since: string; days_waiting: number; link: string }
 type Category = 'safety' | 'overdue' | 'pickup' | 'oldest_open';
 const RANK: Category[] = ['safety', 'overdue', 'pickup', 'oldest_open'];
 const WHY: Record<Category, (i: Item, extra?: number) => string> = {
