@@ -8534,6 +8534,53 @@
         ],
         "additionalProperties": false
       },
+      "DashboardItem": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "ref": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "barangay": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "since": {
+            "type": "string"
+          },
+          "days_waiting": {
+            "type": "number"
+          },
+          "link": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "ref",
+          "title",
+          "barangay",
+          "status",
+          "since",
+          "days_waiting",
+          "link"
+        ],
+        "additionalProperties": false
+      },
       "Payment": {
         "type": "object",
         "properties": {
@@ -319769,16 +319816,326 @@
                           },
                           "value": {
                             "type": "number"
+                          },
+                          "oldest_waiting_days": {
+                            "description": "DB-40: days the oldest item behind this card has waited; null where not applicable",
+                            "type": [
+                              "number",
+                              "null"
+                            ]
                           }
                         },
                         "required": [
                           "tab",
                           "key",
                           "label",
-                          "value"
+                          "value",
+                          "oldest_waiting_days"
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "incidents": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "oldest_unvalidated": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/DashboardItem"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "newest_unvalidated": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/DashboardItem"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "unvalidated": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "oldest_unvalidated",
+                            "newest_unvalidated",
+                            "unvalidated"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "DB-40: incident reports not yet validated (legacy New + command received) the person can read; null without either incident page"
+                    },
+                    "requests": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "type": "object",
+                        "properties": {
+                          "mark_to_release": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "oldest_mark_to_release": {
+                            "anyOf": [
+                              {
+                                "$ref": "#/components/schemas/DashboardItem"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "overdue": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "count": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "reason": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "oldest": {
+                                    "anyOf": [
+                                      {
+                                        "$ref": "#/components/schemas/DashboardItem"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "count",
+                                  "reason",
+                                  "oldest"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "oldest_open": {
+                            "anyOf": [
+                              {
+                                "$ref": "#/components/schemas/DashboardItem"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "mark_to_release",
+                          "oldest_mark_to_release",
+                          "overdue",
+                          "oldest_open"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "description": "DB-40 per kind the person can open; null fields where the page is not open to them. Overdue needs a published processing time (Q-58)"
+                    },
+                    "verification": {
+                      "type": "object",
+                      "properties": {
+                        "oldest_waiting": {
+                          "anyOf": [
+                            {
+                              "$ref": "#/components/schemas/DashboardItem"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "oldest_waiting"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "urgent": {
+                      "type": "object",
+                      "properties": {
+                        "rule": {
+                          "type": "string",
+                          "enum": [
+                            "safety_then_overdue_then_pickup_then_oldest_open"
+                          ]
+                        },
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "no_sources",
+                            "has_tasks",
+                            "partial",
+                            "all_clear"
+                          ]
+                        },
+                        "sources": {
+                          "type": "object",
+                          "properties": {
+                            "safety": {
+                              "type": "string",
+                              "enum": [
+                                "available",
+                                "denied",
+                                "unavailable"
+                              ]
+                            },
+                            "overdue": {
+                              "type": "string",
+                              "enum": [
+                                "available",
+                                "denied",
+                                "unavailable"
+                              ]
+                            },
+                            "pickup": {
+                              "type": "string",
+                              "enum": [
+                                "available",
+                                "denied",
+                                "unavailable"
+                              ]
+                            },
+                            "oldest_open": {
+                              "type": "string",
+                              "enum": [
+                                "available",
+                                "denied",
+                                "unavailable"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "safety",
+                            "overdue",
+                            "pickup",
+                            "oldest_open"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "candidates": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string"
+                              },
+                              "id": {
+                                "type": "string"
+                              },
+                              "ref": {
+                                "type": "string"
+                              },
+                              "title": {
+                                "type": "string"
+                              },
+                              "barangay": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "status": {
+                                "type": "string"
+                              },
+                              "since": {
+                                "type": "string"
+                              },
+                              "days_waiting": {
+                                "type": "number"
+                              },
+                              "link": {
+                                "type": "string"
+                              },
+                              "rank": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "category": {
+                                "type": "string",
+                                "enum": [
+                                  "safety",
+                                  "overdue",
+                                  "pickup",
+                                  "oldest_open"
+                                ]
+                              },
+                              "why": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "id",
+                              "ref",
+                              "title",
+                              "barangay",
+                              "status",
+                              "since",
+                              "days_waiting",
+                              "link",
+                              "rank",
+                              "category",
+                              "why"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "rule",
+                        "state",
+                        "sources",
+                        "candidates"
+                      ],
+                      "additionalProperties": false,
+                      "description": "Q-47: up to 10 candidates from the person's own sources, ranked safety → overdue → pickup → oldest open, oldest first within each"
                     }
                   },
                   "required": [
@@ -319786,7 +320143,11 @@
                     "figures",
                     "note",
                     "scope",
-                    "cards"
+                    "cards",
+                    "incidents",
+                    "requests",
+                    "verification",
+                    "urgent"
                   ],
                   "additionalProperties": false
                 }

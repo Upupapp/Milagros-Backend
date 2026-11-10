@@ -2,6 +2,17 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: the Merged dashboard's figures and urgent-task candidates (DB-40, Q-47)
+
+Additive on `GET /staff/dashboard`; existing cards keep their shape and values. Shapes:
+`implementation/sprint-plan/API-DASHBOARDS.md` §4.
+- Every card gains `oldest_waiting_days` (null where it doesn't apply). New `mark_to_release` cards per kind, only for
+  people with Release & pickup / Payouts.
+- New `incidents` (oldest and newest unvalidated report), `requests.<kind>` (oldest open, Mark to Release, overdue
+  against the published processing time; null fields where a page isn't open to the person), `verification`.
+- New `urgent`: up to 10 candidates from the person's own sources, ranked safety → overdue → pickup → oldest open,
+  oldest first, each with a fixed plain-words `why`; `state` is `has_tasks`, `all_clear`, `partial` or `no_sources`.
+
 ## Unreleased: Residents and Payments overview figures; Digital ID claimed and registration channel (DB-30, DB-32, Q-17, Q-20, Q-52, Q-53)
 
 Additive. Shapes: `implementation/sprint-plan/API-DASHBOARDS.md` §3.

@@ -16,6 +16,7 @@ import { OPEN_REQUEST_STATUSES } from '../requests/dto.ts';
 import { nextSteps } from '../requests/portal/workflow.ts';
 import { wrongLevel } from '../requests/staff.ts';
 import { didYouMean, highlight, index, search, type Entry } from './search-text.ts';
+import { dashboardExtras } from '../overview/dashboard.ts';
 
 const TAB = 'dashboard';
 const PENDING_VERIFICATION: VerificationStatus[] = ['Pending Review', 'Resubmitted'];
@@ -47,8 +48,10 @@ export async function dashboard(req: FastifyRequest) {
   const { store, clock } = req.server.deps;
   const now = clock.now();
   const today = manilaDate(now);
-  const cards: Array<{ tab: string; key: string; label: string; value: number }> = [];
-  const card = (tab: string, key: string, label: string, value: number) => cards.push({ tab, key, label, value });
+  const cards: Array<{ tab: string; key: string; label: string; value: number; oldest_waiting_days: number | null }> = [];
+  const card = (tab: string, key: string, label: string, value: number, oldest: number | null = null) => cards.push({ tab, key, label, value, oldest_waiting_days: oldest });
+  // Dashboards DB-40 / Q-47: oldest waiting, Mark to Release, overdue and the urgent-task candidates, from the same sources.
+  const extra = await dashboardExtras(store, person, now);
   if (canOpenTab(person, 'residents')) {
     const scope = scopeIn<ResidentAccountRow>(person, 'residents');
     const byStatus = await store.repo(C.residentAccounts).countBy('status', { in: scope });
@@ -56,13 +59,15 @@ export async function dashboard(req: FastifyRequest) {
     const dups = await store.repo(C.duplicateCandidates).count({ status: 'open' });
     card('residents', 'registered', 'Registered residents', total(byStatus));
     card('residents', 'verified', 'Verified', byStatus['Approved'] ?? 0);
-    card('residents', 'pending_verification', 'Waiting for verification', total(pending));
+    card('residents', 'pending_verification', 'Waiting for verification', total(pending), extra.verification.oldest_waiting?.days_waiting ?? null);
     card('residents', 'open_duplicates', 'Possible duplicates', visibleBarangays(person, tabByKey('residents')) === null ? dups : (await store.repo(C.duplicateCandidates).find({ where: { status: 'open' }, in: scopeIn<DuplicateCandidateRow>(person, 'residents') })).length);
   }
   for (const kind of kinds) {
     if (!canOpenTab(person, kind)) continue;
     const open = await openRequests(store, person, kind);
-    card(kind, 'open', kind === 'dokyu' ? 'Open requests' : 'Open applications', open.length);
+    card(kind, 'open', kind === 'dokyu' ? 'Open requests' : 'Open applications', open.length, extra.requests[kind]?.oldest_open?.days_waiting ?? null);
+    const marked = extra.requests[kind]?.mark_to_release;
+    if (marked !== null && marked !== undefined) card(kind, 'mark_to_release', kind === 'dokyu' ? 'Ready for pickup' : 'Waiting for payout', marked, extra.requests[kind]?.oldest_mark_to_release?.days_waiting ?? null);
     card(kind, 'needs_attention', 'Waiting on staff', open.filter((r) => nextSteps(kind, r.status).some((s) => can(person, kind, r.item, s.action)) && !wrongLevel(person, r)).length);
     card(kind, 'submitted_today', 'Filed today', (await requestsFor(store, person, kind, { range: { field: 'submitted_at', ...manilaDays(today, today) } })).length);
     card(kind, 'released_this_month', kind === 'dokyu' ? 'Released this month' : 'Completed this month', (await requestsFor(store, person, kind, { in: { status: ['Released', 'Completed'] }, range: { field: 'updated_at', ...manilaMonth(today.slice(0, 7)) } })).length);
@@ -93,6 +98,7 @@ export async function dashboard(req: FastifyRequest) {
     generated_at: now.toISOString(), figures: 'live' as const,
     note: 'Counts of the records you can open, in your barangays. Computed from local data; the portal may still show illustrative figures until that is decided.',
     scope: visibleBarangays(person, tabByKey(TAB)), cards,
+    incidents: extra.incidents, requests: extra.requests, verification: extra.verification, urgent: extra.urgent,
   };
 }
 
