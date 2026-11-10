@@ -2,6 +2,7 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { errorResponses } from '../../lib/errors.ts';
 import { advisoryAnalytics, centreAnalytics, incidentAnalytics } from './analytics.ts';
+import { sakunaSummary } from './summary.ts';
 import { Day, RegisterFilters } from './routes.ts';
 import { CompareOut, CompareQuery, TestDataOut } from '../overview/envelope.ts';
 
@@ -64,6 +65,7 @@ const LegacyAdvisories = z.object({ created_in_range: n, by_status: counts, by_l
 
 export const sakunaAnalyticsRoutes: FastifyPluginAsyncZod = async (app) => {
   app.addHook('onSend', async (_req, reply, payload) => { reply.header('cache-control', 'private, no-store'); return payload; });
+  await app.register(summaryRoutes);
   app.get('/staff/sakuna-analytics/incidents', {
     schema: {
       ...base, operationId: 'getIncidentAnalytics', summary: 'Incident figures per store from stored records, with server-recorded timings (Sakuna v2 §3)',
@@ -90,4 +92,22 @@ export const sakunaAnalyticsRoutes: FastifyPluginAsyncZod = async (app) => {
       response: { 200: z.object({ contract: z.literal('sakuna-analytics-advisories-v1'), ...head, filters: z.record(z.string(), z.string().nullable()), managed: block(ManagedAdvisories), legacy: block(LegacyAdvisories), not_available: NotAvailable }), ...errorResponses(400, 401, 403) },
     },
   }, async (req) => advisoryAnalytics(req, req.query));
+};
+
+const DamageSummary = z.object({ basis: z.string(), barangays_assessed: n, assessments_submitted: n, barangays_in_scope: n, by_barangay: z.array(z.object({ barangay_id: z.string(), barangay: z.string(), submitted: n })) });
+const StockSummary = z.object({
+  authority: z.literal('test_only'), lots: n, low_stock_lots: n, unknown_lots: n.meta({ description: 'Lots with no declared opening: low stock unknown, never counted as not low (the block is partial)' }),
+  items_low: z.array(z.object({ lot_id: z.string(), lot_code: z.string(), item_id: z.string(), item: z.string(), warehouse_id: z.string(), warehouse: z.string(), available: z.string().nullable(), line: z.string(), unit_code: z.string() })),
+});
+const ReliefSummary = z.object({ basis: z.string(), authority: z.literal('test_only'), releases_in_range: n, by_warehouse: z.array(z.object({ warehouse_id: z.string(), warehouse: z.string(), releases: n })) });
+
+const summaryRoutes: FastifyPluginAsyncZod = async (app) => {
+  app.get('/staff/sakuna-analytics/summary', {
+    schema: {
+      ...base, operationId: 'getSakunaSummaryAnalytics', summary: 'Damage assessments submitted, low-stock lots and relief releases for the Sakuna overview (DB-12)',
+      description: '`damage`: barangays with a submitted or validated assessment whose latest submission falls in the range (Damage & needs View + damage office; none: denied DAMAGE_OFFICE_UNASSIGNED). `stock`: lots at or below their item low-stock line, now (Relief & logistics View + relief office; test_only until Q-26; lots with no opening make it partial SOME_LOTS_UNKNOWN). `relief`: physical relief releases recorded in the range (Relief & logistics). Each block has its own gate; 403 NO_ACCESS only with neither sub. Range default: the last 90 days.',
+      querystring: z.object({ from: Day.optional(), to: Day.optional(), barangay_id: z.string().min(1).max(64).optional(), compare: CompareQuery }),
+      response: { 200: z.object({ contract: z.literal('sakuna-analytics-summary-v1'), ...head, filters: z.record(z.string(), z.string().nullable()), damage: block(DamageSummary), stock: block(StockSummary), relief: block(ReliefSummary), not_available: NotAvailable }), ...errorResponses(400, 401, 403) },
+    },
+  }, async (req, reply) => { reply.header('cache-control', 'private, no-store'); return sakunaSummary(req, req.query); });
 };

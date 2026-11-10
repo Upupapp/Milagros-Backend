@@ -16,6 +16,12 @@ Additive; the contract names are unchanged and a v1.5 client reads what it read 
   on both blocks.
 - **Evacuation centres:** `flows.data.totals` (the sums of the daily points). Only `flows` is compared.
 - The analytics workbooks name the new figures in words ("Time per step: Received to validated").
+- **New `GET /staff/sakuna-analytics/summary` (DB-12):** blocks `damage` (barangays with a submitted or validated
+  assessment whose latest submission is in range; Damage & needs + damage office, else `denied`
+  `DAMAGE_OFFICE_UNASSIGNED`), `stock` (lots at or below their item's low-stock line now, `authority: "test_only"`;
+  lots with no declared opening make it `partial` `SOME_LOTS_UNKNOWN`) and `relief` (physical relief releases recorded
+  in range); stock and relief need Relief & logistics and a relief office (else `RELIEF_OFFICE_UNASSIGNED`). Same head,
+  `compare` and default range (90 days) as the other Sakuna analytics.
 
 ## Unreleased: fixes from the E2E-1 run (E2E1-04, E2E1-06, E2E1-14, E2E1-20)
 

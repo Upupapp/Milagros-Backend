@@ -303517,6 +303517,614 @@
         }
       }
     },
+    "/api/v1/staff/sakuna-analytics/summary": {
+      "get": {
+        "operationId": "getSakunaSummaryAnalytics",
+        "summary": "Damage assessments submitted, low-stock lots and relief releases for the Sakuna overview (DB-12)",
+        "tags": [
+          "sakuna"
+        ],
+        "description": "`damage`: barangays with a submitted or validated assessment whose latest submission falls in the range (Damage & needs View + damage office; none: denied DAMAGE_OFFICE_UNASSIGNED). `stock`: lots at or below their item low-stock line, now (Relief & logistics View + relief office; test_only until Q-26; lots with no opening make it partial SOME_LOTS_UNKNOWN). `relief`: physical relief releases recorded in the range (Relief & logistics). Each block has its own gate; 403 NO_ACCESS only with neither sub. Range default: the last 90 days.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            },
+            "in": "query",
+            "name": "from",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            },
+            "in": "query",
+            "name": "to",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "in": "query",
+            "name": "barangay_id",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "previous"
+              ]
+            },
+            "in": "query",
+            "name": "compare",
+            "required": false,
+            "description": "previous: also return the previous period of equal length (API-DASHBOARDS §0.3)"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "contract": {
+                      "type": "string",
+                      "enum": [
+                        "sakuna-analytics-summary-v1"
+                      ]
+                    },
+                    "generated_at": {
+                      "type": "string"
+                    },
+                    "timezone": {
+                      "type": "string",
+                      "enum": [
+                        "Asia/Manila"
+                      ]
+                    },
+                    "range": {
+                      "type": "object",
+                      "properties": {
+                        "from": {
+                          "type": "string"
+                        },
+                        "to": {
+                          "type": "string"
+                        },
+                        "basis": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "from",
+                        "to",
+                        "basis"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "test_data": {
+                      "type": "boolean",
+                      "description": "True when any figure comes from test or synthetic data (API-DASHBOARDS §0.4)"
+                    },
+                    "test_data_reasons": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "NON_PRODUCTION, MOCK_SIGN_IN, MOCK_PAYMENTS, TEST_STOCK"
+                    },
+                    "compare": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "basis": {
+                              "type": "string",
+                              "enum": [
+                                "previous_period"
+                              ]
+                            },
+                            "range": {
+                              "type": "object",
+                              "properties": {
+                                "from": {
+                                  "type": "string"
+                                },
+                                "to": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "from",
+                                "to"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "blocks": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {
+                                "type": "object",
+                                "properties": {
+                                  "status": {
+                                    "type": "string",
+                                    "enum": [
+                                      "available",
+                                      "partial",
+                                      "denied",
+                                      "unavailable"
+                                    ]
+                                  },
+                                  "reasons": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "complete": {
+                                    "type": "boolean"
+                                  },
+                                  "checked_at": {
+                                    "type": "string"
+                                  },
+                                  "data": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "propertyNames": {
+                                          "type": "string"
+                                        },
+                                        "additionalProperties": {
+                                          "type": [
+                                            "number",
+                                            "null"
+                                          ]
+                                        }
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "status",
+                                  "reasons",
+                                  "complete",
+                                  "checked_at",
+                                  "data"
+                                ],
+                                "additionalProperties": false
+                              }
+                            }
+                          },
+                          "required": [
+                            "basis",
+                            "range",
+                            "blocks"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "compare=previous: the same range-based figures for the previous period of equal length (API-DASHBOARDS §0.3); null without it"
+                    },
+                    "filters": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "damage": {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "available",
+                            "partial",
+                            "denied",
+                            "unavailable"
+                          ]
+                        },
+                        "reasons": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "complete": {
+                          "type": "boolean"
+                        },
+                        "checked_at": {
+                          "type": "string"
+                        },
+                        "data": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "basis": {
+                                  "type": "string"
+                                },
+                                "barangays_assessed": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "assessments_submitted": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "barangays_in_scope": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "by_barangay": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "barangay_id": {
+                                        "type": "string"
+                                      },
+                                      "barangay": {
+                                        "type": "string"
+                                      },
+                                      "submitted": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      }
+                                    },
+                                    "required": [
+                                      "barangay_id",
+                                      "barangay",
+                                      "submitted"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                }
+                              },
+                              "required": [
+                                "basis",
+                                "barangays_assessed",
+                                "assessments_submitted",
+                                "barangays_in_scope",
+                                "by_barangay"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "reasons",
+                        "complete",
+                        "checked_at",
+                        "data"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "stock": {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "available",
+                            "partial",
+                            "denied",
+                            "unavailable"
+                          ]
+                        },
+                        "reasons": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "complete": {
+                          "type": "boolean"
+                        },
+                        "checked_at": {
+                          "type": "string"
+                        },
+                        "data": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "authority": {
+                                  "type": "string",
+                                  "enum": [
+                                    "test_only"
+                                  ]
+                                },
+                                "lots": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "low_stock_lots": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "unknown_lots": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991,
+                                  "description": "Lots with no declared opening: low stock unknown, never counted as not low (the block is partial)"
+                                },
+                                "items_low": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "lot_id": {
+                                        "type": "string"
+                                      },
+                                      "lot_code": {
+                                        "type": "string"
+                                      },
+                                      "item_id": {
+                                        "type": "string"
+                                      },
+                                      "item": {
+                                        "type": "string"
+                                      },
+                                      "warehouse_id": {
+                                        "type": "string"
+                                      },
+                                      "warehouse": {
+                                        "type": "string"
+                                      },
+                                      "available": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      },
+                                      "line": {
+                                        "type": "string"
+                                      },
+                                      "unit_code": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "lot_id",
+                                      "lot_code",
+                                      "item_id",
+                                      "item",
+                                      "warehouse_id",
+                                      "warehouse",
+                                      "available",
+                                      "line",
+                                      "unit_code"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                }
+                              },
+                              "required": [
+                                "authority",
+                                "lots",
+                                "low_stock_lots",
+                                "unknown_lots",
+                                "items_low"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "reasons",
+                        "complete",
+                        "checked_at",
+                        "data"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "relief": {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "available",
+                            "partial",
+                            "denied",
+                            "unavailable"
+                          ]
+                        },
+                        "reasons": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "complete": {
+                          "type": "boolean"
+                        },
+                        "checked_at": {
+                          "type": "string"
+                        },
+                        "data": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "basis": {
+                                  "type": "string"
+                                },
+                                "authority": {
+                                  "type": "string",
+                                  "enum": [
+                                    "test_only"
+                                  ]
+                                },
+                                "releases_in_range": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "by_warehouse": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "warehouse_id": {
+                                        "type": "string"
+                                      },
+                                      "warehouse": {
+                                        "type": "string"
+                                      },
+                                      "releases": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      }
+                                    },
+                                    "required": [
+                                      "warehouse_id",
+                                      "warehouse",
+                                      "releases"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                }
+                              },
+                              "required": [
+                                "basis",
+                                "authority",
+                                "releases_in_range",
+                                "by_warehouse"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "reasons",
+                        "complete",
+                        "checked_at",
+                        "data"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "not_available": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "metric": {
+                            "type": "string"
+                          },
+                          "reason": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "metric",
+                          "reason"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "contract",
+                    "generated_at",
+                    "timezone",
+                    "range",
+                    "test_data",
+                    "test_data_reasons",
+                    "compare",
+                    "filters",
+                    "damage",
+                    "stock",
+                    "relief",
+                    "not_available"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/staff/sakuna-analytics/incidents": {
       "get": {
         "operationId": "getIncidentAnalytics",
