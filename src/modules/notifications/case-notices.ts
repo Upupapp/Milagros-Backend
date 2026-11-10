@@ -42,7 +42,7 @@ export const CASE_EVENTS = {
    * `checkout`).
    */
   evacuation: 'evacuation.family_changed',
-  /** Tulong fee assessed. No emitter yet: it lands with P2-TUL-08 (requests/staff.ts). Payload: user_id, reference, type_name. */
+  /** An office sets (or corrects) an assessed fee: requests/staff.ts `assessFee` (E2E2-07). Payload: user_id, reference, type_name, fee, corrected. */
   fee: 'request.fee_assessed',
 } as const;
 
@@ -142,9 +142,9 @@ export const CASE_NOTICES: Record<string, CaseNoticeDef> = {
   ...Object.fromEntries(Object.entries(RELIEF_WHEN).map(([change, when]) => [`relief.${change}`, reliefNotice(when)])),
   ...Object.fromEntries(Object.entries(EVACUATION_WHEN).map(([change, when]) => [`evacuation.${change}`, evacuationNotice(when)])),
   'request.fee_assessed': {
-    when: 'An office assesses a fee on a Dokyu or Tulong request (emitter pending P2-TUL-08)',
+    when: 'An office sets or corrects the assessed fee on a Dokyu or Tulong request',
     title: 'Request update',
-    body: (p) => `${str(p['type_name'])} · ${str(p['reference'])}: a fee was added. Open the request to see the amount.`,
+    body: (p) => `${str(p['type_name'])} · ${str(p['reference'])}: ${p['corrected'] === true ? 'the fee was changed' : 'a fee was added'}. Open the request to see the amount and pay.`,
     deepLink: (_p, id) => `milagros://requests/${id}`,
     data: (p, id) => ({ request_id: id, reference: str(p['reference']) }),
   },

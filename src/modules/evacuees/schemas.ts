@@ -23,7 +23,18 @@ export const CentreVersions = z.record(z.uuid(), z.number().int().positive());
 export const Operate = Key.extend({ draft_id: z.uuid(), centre_versions: CentreVersions }).strict();
 export const Reserve = Key.extend({ transfer_id: z.uuid(), member_ids: MemberIds, destination: Placement, centre_versions: CentreVersions }).strict();
 export const Cancel = Key.extend({ transfer_id: z.uuid(), centre_versions: CentreVersions }).strict();
-export const AssistanceFields = z.object({ kind: Text, provider: Text, occurred_at: z.iso.datetime({ offset: true }), follow_up: Text, citizen_summary: z.string().trim().max(2000), private_note: z.string().trim().max(4000) }).strict();
+/**
+ * E2E1-06: a required text whose 400 names the field as the portal form labels it ("Assistance kind is required"),
+ * in details[].message and the top-level message, as the advisory forms do (Final-QA L-2). Validation is unchanged:
+ * trimmed, 1 to `max` characters.
+ */
+const told = (name: string, max = 2000) => z.string({ error: `${name} is required` }).trim().min(1, { error: `${name} is required` }).max(max, { error: `${name} must be at most ${max} characters` });
+const capped = (name: string, max: number) => z.string({ error: `${name} must be text` }).trim().max(max, { error: `${name} must be at most ${max} characters` });
+export const AssistanceFields = z.object({
+  kind: told('Assistance kind'), provider: told('Recorded provider'),
+  occurred_at: z.iso.datetime({ offset: true, error: 'Give the time it was performed (Performed at) as a date and time with its UTC offset' }),
+  follow_up: told('Required follow-up'), citizen_summary: capped('Citizen-safe summary', 2000), private_note: capped('Private staff note', 4000),
+}).strict();
 export const AssistanceInput = Key.extend({ fields: AssistanceFields }).strict();
 export const AssistanceData = AssistanceFields.extend({ aggregate_id: z.uuid(), actor_user_id: z.uuid(), state: z.enum(['follow_up_pending', 'completed']), completion_source: z.string().nullable(), relief_dependency: z.literal('unavailable') });
 export const Assistance = AssistanceData.extend(Row);

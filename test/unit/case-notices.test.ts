@@ -87,7 +87,7 @@ describe('resident case notices cannot drift from what the services emit', () =>
   it('every registered key is something a service emits (no dead keys)', () => {
     const live = new Set([
       ...emitted.command.map((p) => `command.${p}`), ...emitted.relief.map((c) => `relief.${c}`), ...emitted.evacuation.map((c) => `evacuation.${c}`),
-      'request.fee_assessed', // emitter lands with P2-TUL-08
+      'request.fee_assessed', // emitted by requests/staff.ts assessFee (E2E2-07)
     ]);
     assert.deepEqual(Object.keys(CASE_NOTICES).filter((k) => !live.has(k)), []);
   });

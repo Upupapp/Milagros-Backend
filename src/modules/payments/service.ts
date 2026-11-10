@@ -34,9 +34,14 @@ function paymentDto(p: PaymentRow, req?: FastifyRequest) {
   };
 }
 
-function staffPaymentDto(p: PaymentRow, req?: FastifyRequest) {
+/**
+ * `handled_by` is the paid request's level (`barangay` or `lgu`), the value the cashier rule (`cashier.ts`) checks, so
+ * the portal can offer "Mark paid" and refunds only to the cashier the fee belongs to (a Barangay Treasurer never takes
+ * a municipal fee). Null only if the request is gone.
+ */
+function staffPaymentDto(p: PaymentRow, handledBy: RequestRow['handled_by'] | null, req?: FastifyRequest) {
   return {
-    ...paymentDto(p, req), barangay: p.barangay, item: p.item, provider_ref: p.provider_ref, recorded_by_user_id: p.recorded_by_user_id,
+    ...paymentDto(p, req), barangay: p.barangay, handled_by: handledBy, item: p.item, provider_ref: p.provider_ref, recorded_by_user_id: p.recorded_by_user_id,
     refunds: p.refunds, reconciliation_id: p.reconciliation_id, events: p.events, version: p.version,
   };
 }
@@ -191,13 +196,16 @@ export async function staffPayments(req: FastifyRequest, q: { status?: string | 
   if (q.request) rows = rows.filter((p) => p.request_id === q.request || p.request_ref === q.request);
   rows.sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id));
   const page = optionalPageAfterId(rows, q.cursor, q.limit);
-  return { items: page.items.map((p) => staffPaymentDto(p, req)), total: rows.length, next_cursor: page.next_cursor };
+  const ids = [...new Set(page.items.map((p) => p.request_id))];
+  const levels = new Map((ids.length ? await req.server.deps.store.repo(C.requests).project({ in: { id: ids } }, ['id', 'handled_by']) : []).map((r) => [r.id, r.handled_by]));
+  return { items: page.items.map((p) => staffPaymentDto(p, levels.get(p.request_id) ?? null, req)), total: rows.length, next_cursor: page.next_cursor };
 }
 
 export async function staffPayment(req: FastifyRequest, id: string) {
   const ctx = await requireStaff(req);
   assertSub(ctx.person, 'payments', 'Transactions');
-  return staffPaymentDto(await paymentForStaff(req.server.deps.store, ctx, id), req);
+  const p = await paymentForStaff(req.server.deps.store, ctx, id);
+  return staffPaymentDto(p, (await req.server.deps.store.repo(C.requests).get(p.request_id))?.handled_by ?? null, req);
 }
 
 /**
@@ -228,7 +236,7 @@ export async function markPaid(req: FastifyRequest, id: string) {
     if (r.receipt) throw new AppError(409, 'ALREADY_PAID', 'This request is already paid');
     const paid = await settle(tx, deps, p, deps.clock.now().toISOString(), { actor: actor(ctx), user_id: ctx.user.id }, null);
     await appendAudit(tx, req, { action: 'payment.mark_paid', entity: 'payment', entity_id: p.id, before: { status: p.status }, after: { status: 'paid', ref: p.ref, request: r.reference_no } });
-    return staffPaymentDto(paid, req);
+    return staffPaymentDto(paid, r.handled_by, req);
   });
 }
 
@@ -268,7 +276,7 @@ export async function refund(req: FastifyRequest, id: string, body: { reason: st
     }, r.version);
     await appendAudit(tx, req, { action: 'payment.refund', entity: 'payment', entity_id: p.id, before: { status: p.status, refunded_centavos: p.refunded_centavos }, after: { status: updated.status, refunded_centavos: refunded, refund_ref, reason: body.reason } });
     await deps.events.emit(tx, { type: 'payment.refunded', entity: 'payment', entity_id: p.id, payload: { user_id: p.user_id, ref: p.ref, amount: pesos(amount), request_ref: p.request_ref } }, { actor_user_id: ctx.user.id, request_id: req.id });
-    return staffPaymentDto(updated, req);
+    return staffPaymentDto(updated, r.handled_by, req);
   });
 }
 

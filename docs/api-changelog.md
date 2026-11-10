@@ -2,6 +2,63 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: fixes from the E2E-1 run (E2E1-04, E2E1-06, E2E1-14, E2E1-20)
+
+- **Programme rules (E2E1-04).** A Tulong programme's office label now resolves to the office directory by key, exact
+  name, or the same name without "Municipal", "Office", "of", "the", "and"/"&", "for" (only when exactly one office
+  matches; never guessed). "Office of the Municipal Mayor", "Municipal Disaster Risk Reduction and Management Office" and
+  "Municipal Public Employment Service Office" now resolve. `GET /staff/relief-program-rule-context` no longer fails with
+  503 for everyone when one programme's office is not in the directory: that programme is listed with
+  `can_open.allowed:false` and reason `RULE_OFFICE_SOURCE_UNAVAILABLE` (today: Social Pension, "Office for Senior
+  Citizens Affairs", an LGU data fix). Opening such a programme still answers 503 `RULE_OFFICE_SOURCE_UNAVAILABLE`, now
+  naming the office (`details.office`). The same resolution is used by relief QR binding and relief physical authority.
+- **Evacuee assistance (E2E1-06).** `POST /staff/evacuation-families/{id}/assistance` names the field in
+  `VALIDATION_FAILED` messages as the portal labels it ("Assistance kind is required", "Recorded provider is required",
+  "Required follow-up is required", "Performed at" for the time, "Private staff note must be at most 4000 characters").
+  What is accepted is unchanged.
+- **Analytics workbooks (E2E1-14).** The `*-analytics` exports use readable block and figure names ("App and staff
+  reports (Command & response)", "By phase · received", "Time to first validation · Median (minutes)", "By barangay:
+  Matanglad"); stored status words are kept as stored; ids are no longer written.
+- **Family profiling address (E2E1-20, with QA's follow-ups).** One family reads one way. The family address is the
+  head's stored address, else the household form's, else the household's stored barangay with "Milagros, Masbate". The
+  head and every member without an address of their own share it; a linked member whose own record names a different
+  barangay (and no address) is left blank. Anyone with their own stored address keeps it.
+- **Tulong refusal code (additive).** `POST /citizen/requests` now answers 409 `TULONG_ACTIVE_APPLICATION` ("You already
+  have an active application for this assistance.") when the resident's latest application for that assistance is
+  Approved or Mark to Release. `TULONG_RECEIVED` now means Released or Completed only; `TULONG_ACTIVE` is unchanged for
+  open applications before approval. Which applications are refused is unchanged; all three carry `details.request_id`
+  and `details.reference`. Clients that do not know the new code should treat it like `TULONG_ACTIVE`.
+- **Family address barangay check:** members are compared against the barangay the family address was built from (the
+  head's when it is the head's address; else the family record's).
+- **Analytics notes and statuses in words:** the `not_available` reasons no longer quote field keys; workbook block
+  statuses read "Not available to you: no readiness centre is assigned to you (READINESS_CENTRE_UNASSIGNED)".
+- **Analytics workbooks** also write this module's own category keys as words ("Resident app", "Staff intake",
+  "Adopted older-app report", "Not triaged yet"); stored status words stay exactly as stored.
+
+## Unreleased: staff payments carry the fee level (`handled_by`)
+
+Additive. `StaffPayment` (`GET /staff/payments`, `GET /staff/payments/{id}`, and the `mark-paid` and `refund` replies)
+gains `handled_by`: `barangay` or `lgu`, the paid request's level, the value the cashier rule checks (a Barangay
+Treasurer never takes or refunds an `lgu` fee: 403 `WRONG_LEVEL`). The portal can now offer "Mark paid" and refunds
+only to the right cashier. Null only if the request no longer exists. The citizen `Payment` shape is unchanged.
+
+## Unreleased: Dokyu fixes from the end-to-end regression (E2E2-06, E2E2-07, E2E2-10)
+
+- **Claim code (E2E2-06).** `claim_code` and `claim_code_expires_at` on the citizen request replies (`GET
+  /citizen/requests[/{id}]` and every other reply carrying a `ServiceRequest`) are set only while the request waits at
+  Mark to Release; after Released or Rejected they are `null`. The status notices after Mark to Release no longer carry
+  the code. The staff release check (`claim_code` on `POST /staff/requests/{id}/transition`) is unchanged. Clients that
+  show the code only when it is non-null (the mobile app) need no change; the portal never reads it.
+- **Fee-assessed notice (E2E2-07).** `POST /staff/requests/{id}/fee` now emits `request.fee_assessed` (payload adds `fee`
+  and `corrected`) for a request with a resident account. The case notice stays **off** unless the deployment lists it
+  in `resident_case_notices` (Q-06); wording: "a fee was added. Open the request to see the amount and pay." (a
+  correction says "the fee was changed").
+- **Mock checkout page (E2E2-10, server part; dev only).** `GET /dev/payment-checkouts/{providerRef}` answers a plain HTML
+  page to a browser (Accept: text/html without application/json) with "Pay (simulated)" and "Cancel payment" buttons;
+  API clients still get the JSON. New `POST /dev/payment-checkouts/{providerRef}/complete` (form post `outcome=paid|failed`)
+  sends the signed mock webhook and answers a page saying what happened and to return to the app. No money moves; live
+  gateways wait on Q-20.
+
 ## Unreleased: Sakuna v2 QA fixes after milestone 4
 
 - Family profiling column V (Permanent Address) never duplicates or drops a part: the stored full address as entered

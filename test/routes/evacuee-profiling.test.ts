@@ -8,7 +8,7 @@ import type { FastifyInstance } from 'fastify';
 import { C } from '../../src/data/collections.ts';
 import { readZip, unzip } from '../../src/lib/zip.ts';
 import { ageCell, datedif, fillParts, headerClass, templateBands, templateDifferences, type PersonRow } from '../../src/modules/evacuee-profiling/workbook.ts';
-import { permanentAddress, TEMPLATE_FILE, TEMPLATE_SHA256, templateBytes } from '../../src/modules/evacuee-profiling/service.ts';
+import { addressCell, familyAddressOf, permanentAddress, TEMPLATE_FILE, TEMPLATE_SHA256, templateBytes } from '../../src/modules/evacuee-profiling/service.ts';
 import { buildDemoApp } from '../helpers.ts';
 import { normalArrivalFixture } from '../normal-arrival-fixtures.ts';
 
@@ -80,6 +80,26 @@ describe('family profiling workbook (Sakuna v2 §5)', () => {
     assert.equal(permanentAddress(null, 'Tawad', 'Tawad, Milagros, Masbate'), 'Tawad, Milagros, Masbate');
     // "Purok 2" is not taken as contained in "Purok 21".
     assert.equal(permanentAddress('Purok 2', 'Bacolod', 'Purok 21, Bacolod, Milagros, Masbate'), 'Purok 21, Bacolod, Milagros, Masbate, Purok 2');
+  });
+
+  it('E2E1-20: a person without their own address takes the family address unless their record names another barangay', () => {
+    const fam = 'Purok 2, Matanglad, Milagros, Masbate';
+    const rec = (barangay: string | null, complete_address: string | null = null, sitio_purok: string | null = null) => ({ barangay: barangay as string, complete_address, sitio_purok });
+    assert.equal(addressCell(true, rec('Matanglad'), fam, 'Matanglad'), fam, 'head without own address');
+    assert.equal(addressCell(false, null, fam, 'Matanglad'), fam, 'unlinked member');
+    assert.equal(addressCell(false, rec('matanglad'), fam, 'Matanglad'), fam, 'linked member, same barangay');
+    assert.equal(addressCell(false, rec(''), fam, 'Matanglad'), fam, 'linked member, no barangay');
+    assert.equal(addressCell(false, rec('Tawad'), fam, 'Matanglad'), null, 'linked member, different barangay: blank (QA note 1)');
+    assert.equal(addressCell(false, rec('Tawad', '9 Luna St.'), fam, 'Matanglad'), '9 Luna St., Tawad, Milagros, Masbate', 'own address wins');
+    assert.equal(addressCell(false, null, 'Matanglad, Milagros, Masbate', 'Matanglad'), 'Matanglad, Milagros, Masbate', 'barangay-only family value is shared (QA note 2)');
+    // QA on fe14a4a: members are compared against the barangay the family address was built from.
+    const head = { barangay: 'Tawad', complete_address: null, sitio_purok: null };
+    const fromHousehold = familyAddressOf(head, { complete_address: '5 Mabini St.', sitio_purok: 'Purok 3' }, 'Matanglad');
+    assert.deepEqual(fromHousehold, { address: '5 Mabini St., Purok 3, Matanglad, Milagros, Masbate', barangay: 'Matanglad' });
+    assert.equal(addressCell(false, rec('Matanglad'), fromHousehold.address, fromHousehold.barangay), fromHousehold.address, 'same barangay as the address: shared');
+    assert.equal(addressCell(false, rec('Tawad'), fromHousehold.address, fromHousehold.barangay), null, 'the barangay of the head is not what the address was built from');
+    assert.deepEqual(familyAddressOf({ barangay: 'Tawad', complete_address: '1 Rizal St.', sitio_purok: null }, null, 'Matanglad'), { address: '1 Rizal St., Tawad, Milagros, Masbate', barangay: 'Tawad' });
+    assert.deepEqual(familyAddressOf(null, null, 'Matanglad'), { address: 'Matanglad, Milagros, Masbate', barangay: 'Matanglad' });
   });
 
   it('the template formula semantics match Excel, defects included (Q-25)', () => {
@@ -173,6 +193,36 @@ describe('family profiling workbook (Sakuna v2 §5)', () => {
     let app: FastifyInstance;
     beforeEach(async () => { app = await buildDemoApp(); });
     afterEach(() => app.close());
+
+    it('E2E1-20: members without an address of their own share the family address; none stored means blank', async () => {
+      const f = await normalArrivalFixture(app);
+      await f.arrive(f.memberIds);
+      await f.grantOps(['View', 'Register evacuees', 'Manage evacuation', 'View evacuee needs', 'Export reports']);
+      const exporter = await f.login('viewer@milagros-admin.test');
+      const family = await app.deps.store.repo(C.families).require(f.familyId);
+      const heads = app.deps.store.repo(C.individuals);
+      const columnV = async () => {
+        const r = await app.inject({ method: 'GET', url: `/api/v1/staff/evacuee-profiling/centres/${f.id}/export`, headers: exporter });
+        assert.equal(r.statusCode, 200, r.body);
+        const rows = rowsOf(unzip(r.rawPayload).get('xl/worksheets/sheet1.xml')!.toString('utf8'));
+        return [7, 8, 9].map((n) => /<t xml:space="preserve">([^<]*)<\/t>/.exec(cell(rows.get(n)!, `V${n}`))?.[1] ?? null);
+      };
+      let head = await heads.require(family.head_individual_id);
+      await heads.update(head.id, { sitio_purok: 'Purok 2', complete_address: '123 Rizal St. (SYNTHETIC), Purok 2, Barangay Matanglad, Milagros, Masbate' }, head.version);
+      const shared = await columnV();
+      assert.equal(shared[0], '123 Rizal St. (SYNTHETIC), Purok 2, Barangay Matanglad, Milagros, Masbate');
+      assert.deepEqual(shared.slice(1), [shared[0], shared[0]], 'one family reads one way');
+      // No stored address anywhere (head or household form): members are blank, never built from the barangay alone.
+      head = await heads.require(family.head_individual_id);
+      await heads.update(head.id, { sitio_purok: null, complete_address: null }, head.version);
+      const hh = await app.deps.store.repo(C.households).require(family.household_id);
+      await app.deps.store.repo(C.households).update(hh.id, { info: { ...hh.info, complete_address: null, sitio_purok: null } }, hh.version);
+      // Nothing stored but the household's barangay: head and members show the same barangay-only value (QA note 2).
+      const bare = await columnV();
+      assert.equal(bare[0], 'Matanglad, Milagros, Masbate');
+      assert.deepEqual(bare.slice(1), [bare[0], bare[0]]);
+
+    });
 
     it('exports the people present, gated, audited, and refused attempts are audited too', async () => {
       const f = await normalArrivalFixture(app);

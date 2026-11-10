@@ -8708,6 +8708,21 @@
           "barangay": {
             "type": "string"
           },
+          "handled_by": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "barangay",
+                  "lgu"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Sakuna v2 (E2E QA): the paid request's level, as the cashier rule uses it: a `lgu` (municipal) fee is taken and refunded only by the municipal Treasurer's Office, never a Barangay Treasurer (403 WRONG_LEVEL). Null only if the request no longer exists."
+          },
           "item": {
             "type": "string"
           },
@@ -8811,6 +8826,7 @@
           "refunded_centavos",
           "created_at",
           "barangay",
+          "handled_by",
           "item",
           "provider_ref",
           "recorded_by_user_id",
@@ -10424,6 +10440,7 @@
             ]
           },
           "claim_code": {
+            "description": "Only while the request waits at Mark to Release; null once Released or Rejected (E2E2-06)",
             "type": [
               "string",
               "null"
@@ -293563,7 +293580,7 @@
         "tags": [
           "requests"
         ],
-        "description": "Verified residents only (403 VERIFICATION_REQUIRED). Idempotent on `client_uuid`: a replay returns the same request with 200. Answers are validated against the pinned form spec (visibleWhen, required, types; derivedAge is computed). Attach uploads (purpose requirement) or reuse a file already submitted (`reuse: true`). Errors: 400 FORM_INVALID / UNKNOWN_REQUIREMENT / PAYMENT_METHOD_REQUIRED, 409 SERVICE_CLOSED / NOT_ELIGIBLE / TULONG_ACTIVE / TULONG_RECEIVED / FORM_OUTDATED.",
+        "description": "Verified residents only (403 VERIFICATION_REQUIRED). Idempotent on `client_uuid`: a replay returns the same request with 200. Answers are validated against the pinned form spec (visibleWhen, required, types; derivedAge is computed). Attach uploads (purpose requirement) or reuse a file already submitted (`reuse: true`). Errors: 400 FORM_INVALID / UNKNOWN_REQUIREMENT / PAYMENT_METHOD_REQUIRED, 409 SERVICE_CLOSED / NOT_ELIGIBLE / TULONG_ACTIVE / TULONG_ACTIVE_APPLICATION / TULONG_RECEIVED / FORM_OUTDATED. For Tulong, TULONG_ACTIVE_APPLICATION means the latest application is Approved or Mark to Release (not yet released); TULONG_RECEIVED means it is Released or Completed; TULONG_ACTIVE means it is still open before approval. All three refuse the new application and carry `details.request_id` and `details.reference`.",
         "requestBody": {
           "required": true,
           "content": {
@@ -294154,6 +294171,7 @@
                       ]
                     },
                     "claim_code": {
+                      "description": "Only while the request waits at Mark to Release; null once Released or Rejected (E2E2-06)",
                       "type": [
                         "string",
                         "null"
@@ -319817,6 +319835,7 @@
         "tags": [
           "dev"
         ],
+        "description": "JSON for API clients. A browser (Accept: text/html, without application/json) gets a plain page with \"Pay (simulated)\" and \"Cancel\" buttons that complete the checkout through the signed mock webhook (E2E2-10).",
         "parameters": [
           {
             "schema": {
@@ -319865,6 +319884,92 @@
             }
           },
           "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/dev/payment-checkouts/{providerRef}/complete": {
+      "post": {
+        "operationId": "devCompleteMockCheckout",
+        "summary": "Finish the mock checkout page (dev): sends the signed webhook and shows the result",
+        "tags": [
+          "dev"
+        ],
+        "description": "Form post from the dev checkout page (`outcome=paid|failed`). Answers an HTML page saying what happened and to return to the app.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "outcome": {
+                    "type": "string",
+                    "enum": [
+                      "paid",
+                      "failed"
+                    ]
+                  }
+                },
+                "required": [
+                  "outcome"
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "providerRef",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "An HTML page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string",
+                  "description": "An HTML page"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
             "description": "Default Response",
             "content": {
               "application/json": {

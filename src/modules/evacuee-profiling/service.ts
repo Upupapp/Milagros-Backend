@@ -60,6 +60,32 @@ export function permanentAddress(sitio: string | null | undefined, barangay: str
   ];
   return join([base.replace(/[\s,]+$/, ''), ...missing]);
 }
+/** A stored address of one's own: a full address or a sitio/purok (the barangay alone does not count). */
+const hasOwnAddress = (i: Pick<IndividualRow, 'complete_address' | 'sitio_purok'>) => !!(i.complete_address?.trim() || i.sitio_purok?.trim());
+/**
+ * Column V for one person (E2E1-20): their own stored address if they have one; otherwise the family address, for the
+ * head and for any member whose own record names no barangay or the family's barangay; a member whose own record names a
+ * different barangay is left blank (their address is not known).
+ */
+export function addressCell(isHead: boolean, own: Pick<IndividualRow, 'complete_address' | 'sitio_purok' | 'barangay'> | null, familyAddress: string | null, familyBarangay: string | null | undefined) {
+  if (own && hasOwnAddress(own)) return permanentAddress(own.sitio_purok, own.barangay, own.complete_address);
+  const b = own?.barangay?.trim();
+  return isHead || !b || b.toLowerCase() === (familyBarangay ?? '').trim().toLowerCase() ? familyAddress : null;
+}
+/**
+ * The family address and the barangay it was built from (E2E1-20; QA on fe14a4a): the head's stored address with the
+ * head's barangay; else the household form's stored address with the family record's barangay; else that barangay alone
+ * (it is stored on the family record) with the municipality. Members are compared against this same barangay.
+ */
+export function familyAddressOf(
+  head: Pick<IndividualRow, 'complete_address' | 'sitio_purok' | 'barangay'> | null,
+  household: { complete_address: string | null; sitio_purok: string | null } | null,
+  familyRecordBarangay: string,
+): { address: string | null; barangay: string } {
+  if (head && hasOwnAddress(head)) return { address: permanentAddress(head.sitio_purok, head.barangay, head.complete_address), barangay: head.barangay };
+  if (household && (household.complete_address?.trim() || household.sitio_purok?.trim())) return { address: permanentAddress(household.sitio_purok, familyRecordBarangay, household.complete_address), barangay: familyRecordBarangay };
+  return { address: permanentAddress(null, familyRecordBarangay, null), barangay: familyRecordBarangay };
+}
 const validDate = (d: string | null | undefined, today: string) => (d && /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(`${d}T00:00:00Z`)) && d <= today ? d : null);
 
 type Ctx = Awaited<ReturnType<typeof evacuationAccess>>;
@@ -109,6 +135,10 @@ async function roster(req: FastifyRequest, tx: RepositoryFactory, ctx: Ctx, cent
     const needPwd = (id: string) => needs?.members.find((m) => m.individual_id === id)?.pwd === 'yes';
     const barangay = barangays.get(family.barangay_id) ?? family.barangay;
     const head = await tx.repo(C.individuals).get(family.head_individual_id);
+    // E2E1-20 (and QA's two notes): one family reads one way. The family address is the head's stored address, else the
+    // household form's, else the household's stored barangay with the municipality. The head and every member without an
+    // address of their own share it, unless that member's own record names a different barangay: then the cell is blank.
+    const { address: familyAddress, barangay: familyBarangay } = familyAddressOf(head, household?.info ?? null, barangay);
     const members = await tx.repo(C.familyMembers).find({ where: { family_id: family.id } });
     const order = [family.head_individual_id, ...members.sort((x, y) => x.position - y.position).map((m) => m.id)];
     for (const memberId of order) {
@@ -134,7 +164,7 @@ async function roster(req: FastifyRequest, tx: RepositoryFactory, ctx: Ctx, cent
         H, J: ind?.place_of_birth ?? null, K, L: ind?.civil_status ?? member?.civil_status ?? null,
         O: ind?.educational_attainment ?? member?.educational_attainment ?? null, P: ind?.occupation ?? member?.occupation ?? null,
         T: ind?.mobile ?? null,
-        V: ind ? permanentAddress(ind.sitio_purok, ind.barangay, ind.complete_address) : permanentAddress(household?.info.sitio_purok, barangay, household?.info.complete_address),
+        V: addressCell(memberId === family.head_individual_id, ind, familyAddress, familyBarangay),
         pwd, solo_parent: solo, four_ps: !!(ind?.is_four_ps_beneficiary || member?.is_four_ps_beneficiary),
       };
       people.push({ row, family_id: family.id, room: room ?? '', room_id: stay.room_id ?? null, member_name_unplaced: !ind, flags_without_sex: !K && (pwd || solo), birthdate_invalid: !!rawDate && !H });

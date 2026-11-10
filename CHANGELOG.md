@@ -5,6 +5,17 @@ API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); 
 
 ## Unreleased: Sakuna v2 (branch `p2/sakuna-v2`)
 
+- E2E-1 fixes: programme office labels resolve and the rules list stays up (E2E1-04); assistance form messages name the
+  field (E2E1-06); readable analytics workbooks (E2E1-14); members share the family address (E2E1-20).
+- A Tulong application that is Approved or Mark to Release now refuses a second one with 409
+  `TULONG_ACTIVE_APPLICATION` instead of `TULONG_RECEIVED` (kept for Released or Completed). Blocking is unchanged.
+- Family profiling compares members against the barangay the family address was built from; analytics workbooks write
+  notes and block statuses in words, with the reason code in brackets (E2E1-14/20 QA).
+- Staff payments carry `handled_by` (barangay or lgu), the level the cashier rule uses (E2E QA).
+- Dokyu end-to-end fixes: the claim code is returned only at Mark to Release (E2E2-06); setting a fee emits the
+  `request.fee_assessed` case notice, still off by default (E2E2-07); the dev mock checkout page can be finished in a
+  browser (E2E2-10, server part).
+
 - §2 incident register over both incident stores (`src/modules/sakuna-insights/`), the legacy photo read and the
   policy-gated reporter contact. Two new settings, both off: `INCIDENT_REPORTER_CONTACT`, `SAKUNA_EXPORT_PERSONAL`
   (Q-17). See docs/api-changelog.md.

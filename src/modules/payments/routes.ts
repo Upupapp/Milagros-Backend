@@ -14,7 +14,8 @@ const Payment = z.object({
   checkout_url: z.string().nullable().meta({ description: 'Pending online payments only. v1.1.5: an absolute URL (PUBLIC_BASE_URL, else the origin the request came in on, e.g. the LAN address under dev:lan); it was a server-relative path for the mock gateway.' }), expires_at: z.string().nullable(), paid_at: z.string().nullable(), refunded_centavos: z.number().int(), created_at: z.string(),
 }).meta({ id: 'Payment', description: 'A payment for a request. Amounts are integer centavos; `amount` is the display label.' });
 const StaffPayment = Payment.extend({
-  barangay: z.string(), item: z.string(), provider_ref: z.string().nullable(), recorded_by_user_id: z.string().nullable(),
+  barangay: z.string(), handled_by: z.enum(['barangay', 'lgu']).nullable().meta({ description: "Sakuna v2 (E2E QA): the paid request's level, as the cashier rule uses it: a `lgu` (municipal) fee is taken and refunded only by the municipal Treasurer's Office, never a Barangay Treasurer (403 WRONG_LEVEL). Null only if the request no longer exists." }),
+  item: z.string(), provider_ref: z.string().nullable(), recorded_by_user_id: z.string().nullable(),
   refunds: z.array(z.object({ refund_ref: z.string(), amount_centavos: z.number().int(), reason: z.string(), by: z.string(), at: z.string() })),
   reconciliation_id: z.string().nullable(), events: z.array(z.object({ type: z.string(), at: z.string(), provider_event_id: z.string().nullable() })), version: z.number().int(),
 }).meta({ id: 'StaffPayment' });
@@ -139,17 +140,64 @@ export const paymentWebhookRoutes: FastifyPluginAsyncZod = async (app) => {
   }, async (req) => handleWebhook(req.server.deps, req.params.provider, typeof req.body === 'string' ? req.body : JSON.stringify(req.body ?? {}), req.headers));
 };
 
+const RETURN_TEXT = 'You can close this page and return to the Milagros app.';
+const esc = (v: string) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const page = (title: string, body: string) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title></head><body><h1>${esc(title)}</h1><p><strong>DEMO ONLY.</strong> A simulated gateway: no money moves.</p>${body}</body></html>`;
+/** True when a browser asks for a page: text/html accepted and JSON not asked for. */
+const wantsHtml = (accept: string | undefined) => !!accept && /text\/html/.test(accept) && !/application\/json/.test(accept);
+
 /** Dev only: the mock gateway's checkout page and a button-press equivalent that sends a signed webhook. */
 export const paymentDevRoutes: FastifyPluginAsyncZod = async (app) => {
+  // E2E2-10: a browser opening the checkout link (the app's "Open GCash/Maya") gets a page it can finish, not raw
+  // JSON. Plain HTML forms only (the API's CSP allows no script or style); API clients still get the JSON.
+  app.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, (_req, body, done) => done(null, Object.fromEntries(new URLSearchParams(String(body)))));
   app.get('/dev/payment-checkouts/:providerRef', {
     schema: {
-      tags: ['dev'], operationId: 'devMockCheckout', summary: 'Mock gateway checkout page (dev)', params: z.object({ providerRef: z.string().min(1) }),
+      tags: ['dev'], operationId: 'devMockCheckout', summary: 'Mock gateway checkout page (dev)',
+      description: 'JSON for API clients. A browser (Accept: text/html, without application/json) gets a plain page with "Pay (simulated)" and "Cancel" buttons that complete the checkout through the signed mock webhook (E2E2-10).',
+      params: z.object({ providerRef: z.string().min(1) }),
       response: { 200: z.object({ provider_ref: z.string(), payment_ref: z.string(), amount: z.string(), status: z.string(), simulate: z.string() }), ...errorResponses(404) },
     },
-  }, async (req) => {
+  }, async (req, reply) => {
     const p = await req.server.deps.store.repo(C.payments).findOne({ provider_ref: req.params.providerRef });
     if (!p) throw new AppError(404, 'NOT_FOUND', 'No such checkout');
-    return { provider_ref: req.params.providerRef, payment_ref: p.ref, amount: `₱${(p.amount_centavos / 100).toFixed(2)}`, status: p.status, simulate: `POST /api/v1/dev/payments/${p.id}/simulate {"outcome":"paid"|"failed"}` };
+    const amount = `₱${(p.amount_centavos / 100).toFixed(2)}`;
+    if (wantsHtml(req.headers.accept)) {
+      const r = await req.server.deps.store.repo(C.requests).get(p.request_id);
+      // Relative to this page's own URL (…/dev/payment-checkouts/<ref>), so it works behind any prefix or proxy.
+      const action = `${encodeURIComponent(req.params.providerRef)}/complete`;
+      const body = p.status === 'pending'
+        ? `<p>Simulated ${esc(p.method)} checkout. No money moves.</p><dl><dt>Amount</dt><dd>${esc(amount)}</dd><dt>For</dt><dd>${esc(r ? `${r.type_name} · ${r.reference_no}` : p.ref)}</dd><dt>Payment reference</dt><dd>${esc(p.ref)}</dd></dl>`
+          + `<form method="post" action="${esc(action)}"><input type="hidden" name="outcome" value="paid"><button type="submit">Pay ${esc(amount)} (simulated)</button></form>`
+          + `<form method="post" action="${esc(action)}"><input type="hidden" name="outcome" value="failed"><button type="submit">Cancel payment</button></form>`
+        : `<p>This checkout is ${esc(p.status)}. ${RETURN_TEXT}</p>`;
+      // An HTML page for browsers; the JSON schema above describes the API answer.
+      return reply.type('text/html; charset=utf-8').send(page('Milagros payment (demo)', body) as never);
+    }
+    return { provider_ref: req.params.providerRef, payment_ref: p.ref, amount, status: p.status, simulate: `POST /api/v1/dev/payments/${p.id}/simulate {"outcome":"paid"|"failed"}` };
+  });
+
+  app.post('/dev/payment-checkouts/:providerRef/complete', {
+    schema: {
+      tags: ['dev'], operationId: 'devCompleteMockCheckout', summary: 'Finish the mock checkout page (dev): sends the signed webhook and shows the result',
+      description: 'Form post from the dev checkout page (`outcome=paid|failed`). Answers an HTML page saying what happened and to return to the app.',
+      params: z.object({ providerRef: z.string().min(1) }), body: z.object({ outcome: z.enum(['paid', 'failed']) }),
+      response: { 200: z.string().meta({ description: 'An HTML page' }), ...errorResponses(400, 404, 409) },
+    },
+  }, async (req, reply) => {
+    const { deps } = req.server;
+    const p = await deps.store.repo(C.payments).findOne({ provider_ref: req.params.providerRef });
+    if (!p || !p.provider_ref) throw new AppError(404, 'NOT_FOUND', 'No such checkout');
+    if (!deps.payments.signedEvent) throw new AppError(409, 'NOT_MOCK', 'Only the mock gateway can be simulated');
+    let text: string;
+    if (p.status !== 'pending') text = `This checkout is already ${p.status}.`;
+    else {
+      const { body, headers } = deps.payments.signedEvent(p.provider_ref, req.body.outcome, p.amount_centavos, deps.clock.now());
+      const result = await handleWebhook(deps, deps.payments.name, body, headers);
+      const after = await deps.store.repo(C.payments).require(p.id);
+      text = after.status === 'paid' ? `Payment ${p.ref} is recorded (simulated). Your request now shows the receipt.` : `The payment was not completed (${result.outcome}). You can try again from the app.`;
+    }
+    return reply.type('text/html; charset=utf-8').send(page('Milagros payment (demo)', `<p>${esc(text)}</p><p>${RETURN_TEXT}</p>`));
   });
 
   app.post('/dev/payments/:id/simulate', {

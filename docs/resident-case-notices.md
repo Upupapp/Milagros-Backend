@@ -15,7 +15,7 @@ channel, wording), Q-05 (status labels).
      portal's `POST /staff/evacuation-families` and the normal-arrival registry, so it emits once either way. Also
      normal arrival, transfer reserve, cancel, depart and receive, and checkout. Staff-only drafts and confirmations
      emit nothing.
-   - `request.fee_assessed`: no emitter yet. It lands with P2-TUL-08 in `requests/staff.ts`.
+   - `request.fee_assessed`: `requests/staff.ts` `assessFee`, each time an office sets or corrects an assessed fee on a resident's request (E2E2-07). Walk-in requests with no resident account emit nothing.
 2. `wiring/domain-handlers.ts` maps the event to a registry key (`notifications/case-notices.ts`). If that key is enabled,
    it writes the inbox row through the existing Notifier. That gives push where the preferences allow it, muted when the
    Requests channel is off, quiet hours, templates by `kind`, and dedupe per event. A retried job or a replayed command
@@ -65,7 +65,7 @@ mapping. Relief and evacuation stages have no label, so their notices carry no s
 | `evacuation.registry` / `arrive` | Family registered; members checked in | Family evacuation update / `Your family’s evacuation record was updated. Open it to see the latest.` | `milagros://family-evacuation` → My family evacuation (behind its adult-PIN boundary) |
 | `evacuation.transfer_reserve` / `transfer_cancel` / `transfer_depart` / `transfer_receive` | Transfer steps | same | same |
 | `evacuation.checkout` | Members checked out | same | same |
-| `request.fee_assessed` | Fee assessed on a request (emitter pending P2-TUL-08) | Request update / `<service> · <reference>: a fee was added. Open the request to see the amount.` | `milagros://requests/<request id>` |
+| `request.fee_assessed` | An office sets or corrects the assessed fee on a request | Request update / `<service> · <reference>: a fee was added. Open the request to see the amount and pay.` (on a correction: `the fee was changed`) | `milagros://requests/<request id>` |
 
 Not yet covered: the relief intake moving from Requested to Under review (`relief-intake/service.ts`
 `start_assessment`). That emit belongs to the relief-intake owner. The key would be `relief.start_assessment`, and it

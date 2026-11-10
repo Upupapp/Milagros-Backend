@@ -63,7 +63,7 @@ describe('Sakuna exports (Sakuna v2 §4)', () => {
     assert.equal(JSON.parse(r.body).error.code, 'EXPORT_NOT_GRANTED');
     const a = await download('/staff/sakuna-exports/incident-analytics?format=xlsx', auditor);
     assert.equal(a.statusCode, 200, a.body);
-    assert.ok(sheetOf(a.rawPayload).includes('denied'), 'the denied command block is shown as denied, not zero');
+    assert.ok(sheetOf(a.rawPayload).includes('Not available to you: no access to this page (NO_ACCESS)'), 'the denied command block is shown in words, not as zero');
     // Synthetic grant in this throwaway backend only (Q-17 / Q-01).
     assert.equal((await call('PUT', '/staff/users/viewer/grants', sa, { scope: 'lgu', tabs: { sakuna: { subs: ['incident-reports'], items: { 'Incident reports': ['View', 'Export reports'] } } } })).statusCode, 200);
     const granted = bearer(await signIn(app, staff('viewer')));
@@ -85,6 +85,24 @@ describe('Sakuna exports (Sakuna v2 §4)', () => {
     const tawad = (await app.deps.store.repo(C.barangays).findOne({ name: 'Tawad' }))!;
     const byBarangay = sheetOf((await download(`/staff/sakuna-exports/incident-analytics?format=xlsx&barangay_id=${tawad.id}`, sa)).rawPayload);
     assert.ok(byBarangay.includes(`barangay=Tawad [${tawad.id}]`), 'barangay name in the header');
+    // E2E1-14: analytics workbooks use readable names; stored status words stay as they are; no ids.
+    await commandFixture(app, sa);
+    const analytics = sheetOf((await download('/staff/sakuna-exports/incident-analytics?format=xlsx', sa)).rawPayload);
+    assert.ok(analytics.includes('App and staff reports (Command &amp; response)'));
+    assert.ok(analytics.includes('By phase · received'), 'stored phase word kept');
+    assert.ok(analytics.includes('By phase · closure_review'), 'stored phase word kept as stored');
+    assert.ok(analytics.includes('By source · Resident app') && analytics.includes('By reviewed severity · Not triaged yet'), 'own keys read as words');
+    assert.ok(!/resident_app|not_triaged|legacy_adopted/.test(analytics));
+    assert.match(analytics, /By barangay: [A-Z][a-z]+/);
+    assert.ok(analytics.includes('Time to first validation · Median (minutes)'));
+    assert.ok(!/by_phase|barangay_id|median_minutes|server_recorded_at/.test(analytics), 'no machine keys');
+    assert.ok(!/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/.test(analytics.replace(/<dc:[^>]*>/g, '')), 'no ids');
+    const centreFigures = sheetOf((await download('/staff/sakuna-exports/centre-analytics?format=xlsx', sa)).rawPayload);
+    assert.ok(centreFigures.includes('Typed-in occupancy (not admissions): Poblacion East Covered Court · Capacity'));
+    assert.ok(!centreFigures.includes('reported_manual_not_admissions'));
+    assert.ok(centreFigures.includes('Not available to you: no readiness centre is assigned to you (READINESS_CENTRE_UNASSIGNED)'));
+    const advisoryFigures = sheetOf((await download('/staff/sakuna-exports/advisory-analytics?format=xlsx', sa)).rawPayload);
+    assert.ok(!/by_level|notices_addressed|by_audience/.test(advisoryFigures), 'notes use readable words');
     const centres = sheetOf((await download('/staff/sakuna-exports/evacuation-centres?format=xlsx', sa)).rawPayload);
     assert.ok(centres.includes('reported (manual)'));
     assert.equal((await download('/staff/sakuna-exports/nope?format=xlsx', sa)).statusCode, 400);

@@ -24,7 +24,9 @@ setHasRequests(async (tx, key) => (await tx.repo(C.requests).count({ service_key
 
 const CANCELLABLE = new Set(STATUS_LABELS.filter((s) => s.kind === 'request' && s.allows_citizen_cancel).map((s) => s.label));
 /** Tulong statuses that mean the help was received (mobile tulong_eligibility.dart). */
-const RECEIVED = new Set(['Approved', 'Mark to Release', 'Released']);
+const RECEIVED = new Set(['Released', 'Completed']);
+/** Approved but not yet released: still an active application, not help received. */
+const APPROVED_PENDING_RELEASE = new Set(['Approved', 'Mark to Release']);
 const REAPPLY = new Set(['Rejected', 'Cancelled']);
 
 export interface AttachmentInput { requirement: string; file_id: string; reuse?: boolean | undefined }
@@ -64,6 +66,7 @@ async function assertEligible(tx: RepositoryFactory, def: ServiceDefinition, acc
   if (def.kind === 'tulong' && mine.length) {
     const latest = mine.sort((a, b) => b.submitted_at.localeCompare(a.submitted_at))[0]!;
     if (RECEIVED.has(latest.status)) throw new AppError(409, 'TULONG_RECEIVED', 'You have already received this assistance and cannot submit another application for the same assistance at this time.', { request_id: latest.id, reference: latest.reference_no });
+    if (APPROVED_PENDING_RELEASE.has(latest.status)) throw new AppError(409, 'TULONG_ACTIVE_APPLICATION', 'You already have an active application for this assistance.', { request_id: latest.id, reference: latest.reference_no });
     throw new AppError(409, 'TULONG_ACTIVE', 'You already have an active application for this assistance.', { request_id: latest.id, reference: latest.reference_no });
   }
 }

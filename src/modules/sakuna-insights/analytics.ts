@@ -385,8 +385,8 @@ export async function advisoryAnalytics(req: FastifyRequest, q: { from?: string 
     managed, legacy,
     not_available: [
       { metric: 'scheduled', reason: 'No scheduled-publication state exists' },
-      { metric: 'category', reason: 'No category field is stored; see by_level and by_audience' },
-      { metric: 'delivery', reason: 'The alert delivery transport is unavailable by default; notices_addressed counts inbox notices addressed, not deliveries' },
+      { metric: 'category', reason: 'No category field is stored; the figures by level and by audience are shown instead' },
+      { metric: 'delivery', reason: 'The alert delivery transport is unavailable by default; "Inbox notices addressed" counts notices put in residents’ inboxes, not deliveries' },
     ],
   };
 }
