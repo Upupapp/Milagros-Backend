@@ -2,6 +2,23 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: Dokyu and Tulong overview figures, processing days and programme budgets (DB-20, DB-21, Q-49, Q-58)
+
+Additive. Shapes: `implementation/sprint-plan/API-DASHBOARDS.md` §2.
+- **New `GET /staff/service-analytics?kind=dokyu|tulong`** (contract `service-analytics-v1`): blocks `queue` (status
+  counts now, filed, decided and released in range, time to decide, turnaround in calendar and working days, time per
+  stage, oldest per stage, the per-service table with its target and overdue count), `pickup`, Dokyu `fees` (paid net
+  of refunds; test payments) and Tulong `cash`, `classes` and `budgets`. Each block has its own sub; scope as
+  `GET /staff/requests`. Default range 30 days; `compare=previous`; `test_data`.
+- **New `GET|PUT /staff/services/{key}/processing-days`:** an optional processing time in working days, entered by the
+  service's managers (Approve on the item, or Super Admin; Q-57). The catalogue's "days" text is not parsed (Q-58).
+  Audited `service.processing_days_set`.
+- **New `GET /staff/tulong-programmes/{key}/budgets`, `PUT|DELETE /staff/tulong-programmes/{key}/budget`:** an
+  optional budget per programme and period (centavos), same gate; overlapping periods are 409
+  `BUDGET_PERIOD_OVERLAP`. Audited `tulong.budget_set` / `tulong.budget_removed`.
+- **Storage:** two new collections, `service_targets` and `tulong_programme_budgets` (migration
+  `0002_dashboard_targets_budgets`), and an index on `tulong_payouts.service_key` plus a sorted `paid_at`.
+
 ## Unreleased: dashboard conventions on the Sakuna analytics (DB-04, DB-10, DB-11)
 
 Additive; the contract names are unchanged and a v1.5 client reads what it read before. Full shapes:

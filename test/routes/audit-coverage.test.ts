@@ -332,6 +332,13 @@ const CASES: Record<string, Case> = {
     const sub = await app.deps.store.repo(C.verificationSubmissions).findOne({ account_id: acct!.id });
     return { method: 'POST', url: `/staff/verification/${sub!.id}/decision`, payload: { decision: 'reject', reason: 'Duplicate of a verified account.', fixes: 'Sign in with your original account.' } };
   },
+  'PUT /staff/services/{key}/processing-days': async () => ({ method: 'PUT', url: '/staff/services/dokyu_cedula/processing-days', payload: { processing_days_max: 3 } }),
+  'PUT /staff/tulong-programmes/{key}/budget': async () => ({ method: 'PUT', url: '/staff/tulong-programmes/tulong_tupad/budget', payload: { period_from: '2026-01-01', period_to: '2026-12-31', amount_centavos: 1_000_000 } }),
+  'DELETE /staff/tulong-programmes/{key}/budget': async ({ app, sa }) => {
+    const r = await caller(app)('PUT', '/staff/tulong-programmes/tulong_medical/budget', sa, { period_from: '2026-01-01', period_to: '2026-12-31', amount_centavos: 500_000 });
+    assert.equal(r.statusCode, 200, r.body);
+    return { method: 'DELETE', url: '/staff/tulong-programmes/tulong_medical/budget?period_from=2026-01-01' };
+  },
   'POST /staff/services': async () => ({ method: 'POST', url: '/staff/services', payload: { kind: 'tulong', definition: { name: 'Audit Program', group: 'AICS', days: '3 days', requirements: ['Valid ID'] } } }),
   'PUT /staff/services/{key}/draft': async () => ({ method: 'PUT', url: '/staff/services/dokyu_cedula/draft', payload: { definition: { days: '1 working day' } } }),
   'POST /staff/services/{key}/publish': async ({ app, sa }) => {

@@ -1016,7 +1016,7 @@ const NotificationCollections = {
 
 const TulongCollections = {
   programWindows: defineCollection<ProgramWindowRow>('program_windows', [['service_key']]),
-  tulongPayouts: defineCollection<TulongPayoutRow>('tulong_payouts', [['request_id']]),
+  tulongPayouts: defineCollection<TulongPayoutRow>('tulong_payouts', [['request_id']], { indexes: [['service_key']], sorted: ['paid_at'] }),
 } as const;
 
 const PaymentCollections = {
@@ -1289,6 +1289,30 @@ const ReportCollections = {
   staffExports: defineCollection<StaffExportRow>('staff_exports', [], { indexes: [['requested_by_user_id']] }),
 } as const;
 
+
+// ---- Dashboards (D2): staff-entered processing targets (Q-58) and Tulong programme budgets (Q-49). Optional inputs.
+export interface ServiceTargetRow extends Row {
+  service_key: string;
+  kind: 'dokyu' | 'tulong';
+  /** Working days (Mon–Fri) the office publishes for this service; null = no target. Entered by staff, never parsed. */
+  processing_days_max: number | null;
+  set_by: string;
+  set_by_user_id: string;
+}
+export interface ProgrammeBudgetRow extends Row {
+  service_key: string;
+  /** Inclusive Manila dates the budget covers. */
+  period_from: string;
+  period_to: string;
+  amount_centavos: number;
+  set_by: string;
+  set_by_user_id: string;
+}
+const OverviewCollections = {
+  serviceTargets: defineCollection<ServiceTargetRow>('service_targets', [['service_key']]),
+  programmeBudgets: defineCollection<ProgrammeBudgetRow>('tulong_programme_budgets', [['service_key', 'period_from']], { indexes: [['service_key']] }),
+} as const;
+
 export const C = {
   reliefRuleHeads:defineCollection<HeadData & Row>('relief_rule_heads',[['program_key']]),
   reliefRulePublications:defineCollection<RulePublicationRow>('relief_rule_publications',[['program_key','revision']]),
@@ -1398,6 +1422,7 @@ export const C = {
   ...NotificationCollections,
   ...SupportCollections,
   ...ReportCollections,
+  ...OverviewCollections,
   ...VerificationCollections,
   ...CatalogCollections,
   ...RequestCollections,
