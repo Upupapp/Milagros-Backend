@@ -13,6 +13,7 @@ import type { RepositoryFactory } from '../../ports/repository.ts';
 import { ANALYTICS_LIMIT, available, compareHead, comparedBlock, denied, guarded, previousRange, testData, type Compared, type Range } from '../overview/envelope.ts';
 import { rangeOf } from './analytics.ts';
 import { filterBarangay } from './register.ts';
+import { canExportOverview } from '../overview/policy.ts';
 import { assessmentGroup } from '../preparedness/service.ts';
 import { item as REPORTS_ITEM, reportAccess } from '../executive/access.ts';
 import { can } from '../access/engine.ts';
@@ -167,6 +168,7 @@ export async function sakunaSummary(req: FastifyRequest, q: { from?: string | un
   const stockShown = stock.status === 'available' || stock.status === 'partial';
   return {
     contract: 'sakuna-analytics-summary-v1' as const, generated_at: at, timezone: 'Asia/Manila' as const, range, filters: { barangay_id: q.barangay_id ?? null },
+    can_export: await canExportOverview(store, person, 'sakuna'),
     ...testData(req, stockShown || now.relief.data ? ['TEST_STOCK'] : []), compare,
     damage: now.damage, stock, relief: now.relief,
     // GF-26: S-s5 and S-s8, each under its own page (Barangay preparedness; Reports & executive).

@@ -1,5 +1,16 @@
 import { can, canAny, tabByKey, visibleBarangays, type Person } from '../access/engine.ts';
 import { roleByKey } from '../access/portal/roles.ts';
+import { C } from '../../data/collections.ts';
+import type { RepositoryFactory } from '../../ports/repository.ts';
+
+/** The items of the Dokyu services residents can request now (Published or Paused): whose office heads export Dokyu. */
+export async function activeDokyuItems(tx: RepositoryFactory): Promise<string[]> {
+  return (await tx.repo(C.services).all({ kind: 'dokyu' })).filter((s) => s.published_version !== null && (s.status === 'Published' || s.status === 'Paused')).map((s) => s.item);
+}
+/** Q-56: `can_export` on every overview reply, from the same rule as the export route (the portal shows Export summary). */
+export async function canExportOverview(tx: RepositoryFactory, p: Person, page: OverviewPage): Promise<boolean> {
+  return exportAllowed(p, page, page === 'dokyu' ? await activeDokyuItems(tx) : []).allowed;
+}
 
 /**
  * Interim owner rules for the overviews, each in one function so a decision changes one line (coordinator, 11 Nov).

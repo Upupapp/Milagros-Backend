@@ -14,7 +14,7 @@ import { sakunaSummary } from '../sakuna-insights/summary.ts';
 import { INCIDENT_TYPES } from '../sakuna/service.ts';
 import type { RegisterFilters } from '../sakuna-insights/register.ts';
 import { paymentAnalytics } from './payment-analytics.ts';
-import { OVERVIEW_HEADS, canExportSakuna, exportAllowed, type OverviewPage } from './policy.ts';
+import { OVERVIEW_HEADS, activeDokyuItems, canExportSakuna, exportAllowed, type OverviewPage } from './policy.ts';
 import { residentAnalytics } from './resident-analytics.ts';
 import { serviceAnalytics } from './service-analytics.ts';
 import type { SuppressedTable } from './suppress.ts';
@@ -201,7 +201,7 @@ export async function overviewExport(req: FastifyRequest, page: OverviewPage, fo
   if (ctx.viewingAs) await refuse(req, page, format, 'ACTUAL_ACTOR_REQUIRED', forWhom, 'Export as yourself, not while viewing as someone else');
   if (!canOpenTab(ctx.person, TAB[page])) await refuse(req, page, format, 'NO_ACCESS', forWhom, `No access to the ${SECTION[page]} overview`);
   // The Dokyu heads are those of the offices running a service residents can request now (Published or Paused).
-  const activeDokyu = page === 'dokyu' ? (await req.server.deps.store.repo(C.services).all({ kind: 'dokyu' })).filter((s) => s.published_version !== null && (s.status === 'Published' || s.status === 'Paused')).map((s) => s.item) : [];
+  const activeDokyu = page === 'dokyu' ? await activeDokyuItems(req.server.deps.store) : [];
   const rule = exportAllowed(ctx.person, page, activeDokyu);
   const who = page === 'dokyu' || page === 'tulong' || page === 'payments' ? `the Super Admin and ${OVERVIEW_HEADS[page].replace(/ \([^)]*\)$/, '')}` : null;
   if (!rule.allowed) await refuse(req, page, format, rule.code!, forWhom, who ? `Exporting the ${SECTION[page]} overview is for ${who}` : `Exporting the ${SECTION[page]} overview needs an Export permission in that section`);

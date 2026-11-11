@@ -37,6 +37,22 @@ describe('demo round', () => {
     assert.ok(!/\(Q-\d+\)|QA\d|canonical|endpoint|API/.test(e.json().error.message), e.json().error.message);
   });
 
+  it('Q-56: can_export on every overview equals what the export route allows', async () => {
+    const sa = bearer(await signIn(app, staff('sa')));
+    const treasurer = bearer(await signIn(app, staff('treasurer1')));
+    const pages: Array<[string, string]> = [['/staff/service-analytics?kind=dokyu', 'dokyu'], ['/staff/service-analytics?kind=tulong', 'tulong'], ['/staff/payment-analytics', 'payments'], ['/staff/resident-analytics', 'residents'], ['/staff/sakuna-analytics/incidents', 'sakuna'], ['/staff/sakuna-analytics/evacuation-centres', 'sakuna'], ['/staff/sakuna-analytics/advisories', 'sakuna'], ['/staff/sakuna-analytics/summary', 'sakuna']];
+    for (const who of [sa, treasurer, writer]) {
+      for (const [path, page] of pages) {
+        const r = await call('GET', path, who);
+        if (r.statusCode !== 200) continue;
+        const ex = await call('GET', `/staff/overview-exports/${page}?format=xlsx`, who);
+        assert.equal(r.json().can_export, ex.statusCode === 200, `${path}: ${ex.statusCode}`);
+      }
+    }
+    assert.equal((await call('GET', '/staff/payment-analytics', treasurer)).json().can_export, true);
+    assert.equal((await call('GET', '/staff/service-analytics?kind=dokyu', treasurer)).json().can_export, false);
+  });
+
   it('QA8-01: a Balita writer reads the categories (read only); editing them still needs Categories & tags', async () => {
     const r = await call('GET', '/staff/categories', writer);
     assert.equal(r.statusCode, 200, r.body);

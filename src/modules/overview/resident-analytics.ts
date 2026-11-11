@@ -11,6 +11,7 @@ import { ANALYTICS_LIMIT, available, compareHead, comparedBlock, denied, guarded
 import { resolveBarangay, spread, trendOf } from './service-analytics.ts';
 import { combineTables, suppressTable, type SuppressedTable } from './suppress.ts';
 import { residentSummary } from './summary.ts';
+import { canExportOverview } from './policy.ts';
 import { SERIES_MIN_N, dayOf, endOfDay, medianPerDay, perDay, shiftDay, type Spark } from './series.ts';
 
 /**
@@ -319,6 +320,7 @@ export async function residentAnalytics(req: FastifyRequest, q: { from?: string 
   const digital_id = digital.data && digital.data.verified_without_id_reason ? { ...digital, status: 'partial' as const, complete: false, reasons: [digital.data.verified_without_id_reason] } : digital;
   const body = {
     contract: 'resident-analytics-v1' as const, generated_at: at, timezone: 'Asia/Manila' as const, range, filters: { barangay_id: q.barangay_id ?? null },
+    can_export: await canExportOverview(store, person, 'residents'),
     ...testData(req), compare,
     ...now,
     digital_id,

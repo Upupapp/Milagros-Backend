@@ -16,6 +16,7 @@ import { access as profileAccess } from '../centres/service.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { canCommand, canLegacy, channelOf, checkType, filterBarangay, loadCommand, loadLegacy, type RegisterFilters, type SourceBlock } from './register.ts';
 import { advisorySummary, centreSummary, incidentSummary } from '../overview/summary.ts';
+import { canExportOverview } from '../overview/policy.ts';
 import { SERIES_MIN_N, endOfDay, firstDayOf, medianPerDay, perDay, shiftDay, type Spark } from '../overview/series.ts';
 import { ANALYTICS_LIMIT, available, compareHead, comparedBlock, denied, figures, guarded, previousRange, rangeOf as envelopeRange, testData, type Compared, type Range } from '../overview/envelope.ts';
 
@@ -233,6 +234,7 @@ export async function incidentAnalytics(req: FastifyRequest, q: RegisterFilters 
   }
   return {
     contract: 'sakuna-analytics-incidents-v1' as const, generated_at: at, timezone: 'Asia/Manila' as const, range,
+    can_export: await canExportOverview(store, person, 'sakuna'),
     filters: { barangay_id: q.barangay_id ?? null, event_id: q.event_id ?? null, type: q.type ?? null, source: q.source ?? null },
     ...testData(req), compare,
     ...now, summary: incidentSummary(now, { barangay, other: !!(q.event_id || q.type || q.source) }),
@@ -400,6 +402,7 @@ export async function centreAnalytics(req: FastifyRequest, q: { barangay_id?: st
   req.staffCtx = undefined;
   return {
     contract: 'sakuna-analytics-centres-v1' as const, generated_at: at, timezone: 'Asia/Manila' as const, range, filters: { barangay_id: q.barangay_id ?? null },
+    can_export: await canExportOverview(store, person, 'sakuna'),
     ...testData(req), compare,
     listing, profiles, roster, managed, flows, summary: centreSummary({ roster, listing }, { barangay }),
     // GF-20: the daily series for the figure cards (API-DASHBOARDS §6).
@@ -611,6 +614,7 @@ export async function advisoryAnalytics(req: FastifyRequest, q: { from?: string 
   }
   return {
     contract: 'sakuna-analytics-advisories-v1' as const, generated_at: at, timezone: 'Asia/Manila' as const, range, filters: { office_id: q.office_id ?? null, level: q.level ?? null },
+    can_export: await canExportOverview(store, person, 'sakuna'),
     ...testData(req), compare,
     managed, legacy, summary: advisorySummary({ managed, legacy }, { level: q.level, other: !!q.office_id }),
     // GF-20: in effect at the end of each day (API-DASHBOARDS §6).

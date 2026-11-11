@@ -304466,6 +304466,10 @@
                         "sakuna-analytics-summary-v1"
                       ]
                     },
+                    "can_export": {
+                      "type": "boolean",
+                      "description": "Q-56: whether the Sakuna overview export would be allowed for you (the same rule as GET /staff/overview-exports/sakuna)"
+                    },
                     "generated_at": {
                       "type": "string"
                     },
@@ -305185,6 +305189,7 @@
                   },
                   "required": [
                     "contract",
+                    "can_export",
                     "generated_at",
                     "timezone",
                     "range",
@@ -305337,6 +305342,10 @@
                       "enum": [
                         "sakuna-analytics-incidents-v1"
                       ]
+                    },
+                    "can_export": {
+                      "type": "boolean",
+                      "description": "Q-56: whether the Sakuna overview export would be allowed for you (the same rule as GET /staff/overview-exports/sakuna)"
                     },
                     "generated_at": {
                       "type": "string"
@@ -306615,6 +306624,7 @@
                   },
                   "required": [
                     "contract",
+                    "can_export",
                     "generated_at",
                     "timezone",
                     "range",
@@ -306734,6 +306744,10 @@
                       "enum": [
                         "sakuna-analytics-centres-v1"
                       ]
+                    },
+                    "can_export": {
+                      "type": "boolean",
+                      "description": "Q-56: whether the Sakuna overview export would be allowed for you (the same rule as GET /staff/overview-exports/sakuna)"
                     },
                     "generated_at": {
                       "type": "string"
@@ -307783,6 +307797,7 @@
                   },
                   "required": [
                     "contract",
+                    "can_export",
                     "generated_at",
                     "timezone",
                     "range",
@@ -307918,6 +307933,10 @@
                       "enum": [
                         "sakuna-analytics-advisories-v1"
                       ]
+                    },
+                    "can_export": {
+                      "type": "boolean",
+                      "description": "Q-56: whether the Sakuna overview export would be allowed for you (the same rule as GET /staff/overview-exports/sakuna)"
                     },
                     "generated_at": {
                       "type": "string"
@@ -308516,6 +308535,7 @@
                   },
                   "required": [
                     "contract",
+                    "can_export",
                     "generated_at",
                     "timezone",
                     "range",
@@ -323249,6 +323269,10 @@
                         "resident-analytics-v1"
                       ]
                     },
+                    "can_export": {
+                      "type": "boolean",
+                      "description": "Q-56: whether GET /staff/overview-exports/{page} would let you export this overview (the same rule); the portal shows Export summary exactly then"
+                    },
                     "generated_at": {
                       "type": "string"
                     },
@@ -324952,6 +324976,7 @@
                   },
                   "required": [
                     "contract",
+                    "can_export",
                     "generated_at",
                     "timezone",
                     "range",
@@ -325090,6 +325115,10 @@
                       "enum": [
                         "payment-analytics-v1"
                       ]
+                    },
+                    "can_export": {
+                      "type": "boolean",
+                      "description": "Q-56: whether GET /staff/overview-exports/{page} would let you export this overview (the same rule); the portal shows Export summary exactly then"
                     },
                     "generated_at": {
                       "type": "string"
@@ -326256,6 +326285,7 @@
                   },
                   "required": [
                     "contract",
+                    "can_export",
                     "generated_at",
                     "timezone",
                     "range",
@@ -326620,6 +326650,10 @@
                         "dokyu",
                         "tulong"
                       ]
+                    },
+                    "can_export": {
+                      "type": "boolean",
+                      "description": "Q-56: whether GET /staff/overview-exports/{page} would let you export this overview (the same rule); the portal shows Export summary exactly then"
                     },
                     "generated_at": {
                       "type": "string"
@@ -328754,6 +328788,7 @@
                   "required": [
                     "contract",
                     "kind",
+                    "can_export",
                     "generated_at",
                     "timezone",
                     "range",

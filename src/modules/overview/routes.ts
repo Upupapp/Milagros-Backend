@@ -20,6 +20,7 @@ const base = { tags: ['overview'], security: [{ bearerAuth: [] }] };
 const n = z.number().int();
 const nn = z.number().nullable();
 const Head = {
+  can_export: z.boolean().meta({ description: 'Q-56: whether GET /staff/overview-exports/{page} would let you export this overview (the same rule); the portal shows Export summary exactly then' }),
   generated_at: z.string(), timezone: z.literal('Asia/Manila'), range: z.object({ from: z.string(), to: z.string(), basis: z.string() }),
   filters: z.record(z.string(), z.string().nullable()), ...TestDataOut, compare: CompareOut,
   not_available: z.array(z.object({ metric: z.string(), reason: z.string() })),

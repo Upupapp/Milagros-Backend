@@ -8,6 +8,7 @@ The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod rout
   offices running an active Dokyu service; Tulong: the MSWDO head; Payments: the Municipal Treasurer); others 403
   `EXPORT_NOT_GRANTED` (was `EXPORT_POLICY_PENDING`). Mapping: API-DASHBOARDS.md v0.10.
 - **Categories (QA8-01):** whoever may write Balita posts or events can read `GET /staff/categories`.
+- **`can_export`** on every overview reply (Q-56), from the same rule as the export route.
 - **P-k6:** new `reconciliation.data.matched_share`, on the same reconciled days as its daily series; the range keeps its last day.
 - **Plain messages:** error messages and not-available reasons read as product language; codes unchanged. Exports print
   reasons in words without codes.

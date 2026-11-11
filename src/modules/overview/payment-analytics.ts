@@ -9,6 +9,7 @@ import type { RepositoryFactory } from '../../ports/repository.ts';
 import { ANALYTICS_LIMIT, available, compareHead, comparedBlock, denied, figures, guarded, previousRange, rangeOf, testData, type Compared, type Range, type SourceBlock } from './envelope.ts';
 import { resolveBarangay, trendOf } from './service-analytics.ts';
 import { paymentSummary } from './summary.ts';
+import { canExportOverview } from './policy.ts';
 import { SERIES_MIN_N, dayOf, daysOf, endOfDay, perDay, sharePerDay, shiftDay, type Spark } from './series.ts';
 
 /**
@@ -198,6 +199,7 @@ export async function paymentAnalytics(req: FastifyRequest, q: { from?: string |
   const pendingBlock = await gate(sub('Transactions'), () => pending(store, s));
   const body = {
     contract: 'payment-analytics-v1' as const, generated_at: at, timezone: 'Asia/Manila' as const, range, filters: { barangay_id: q.barangay_id ?? null, method: q.method ?? null },
+    can_export: await canExportOverview(store, person, 'payments'),
     // Q-20: every payment is a test payment until a live gateway is approved.
     ...testData(req, ['MOCK_PAYMENTS']), test_payments_only: true as const, compare,
     ...now,
