@@ -21,6 +21,7 @@ Shapes and the field list: `implementation/sprint-plan/API-DASHBOARDS.md` v0.7, 
 - **Other fixes:** `service_key` validated (QA1-07); the claim in the data copy and erased with the account (QA1-16);
   weekly trends above 92 days (QA1-17); `unavailable` instead of `denied` on the dashboard (QA1-18); SOS from the stored
   type (QA1-14); Draft kept off the banner (QA1-20); registration channel returned, audited and correctable (QA1-13).
+- **Summary wording:** waits under a day read in hours ("the oldest has waited 5 hours", UX-18); a true 0 reads "No …" and is never printed as "0 …" ("No payments failed, expired or were refunded."; only the non-zero problems otherwise); plurals and the singular follow the count.
 - **Additions:** `summary` sentences on every overview reply; compare `n` for medians; `within_published_time` `{n: 0}`;
   `active_events`; relief `pending_review`; budget `note` and `history`, amount above 0, `cash_payouts_without_amount`;
   `filed_by_status`; `awaiting_release`; payment `method` filter; dashboard `test_data`; overdue candidates' target.
