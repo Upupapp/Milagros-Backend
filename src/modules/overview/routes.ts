@@ -40,7 +40,9 @@ const Queue = z.object({
   awaiting_release: z.object({ statuses: z.array(z.string()), total: n, items: z.array(Oldest.unwrap().extend({ status: z.string() })) }).meta({ description: 'Approved or at Mark to Release, oldest approval first (at most 50; total is all)' }),
   stages: z.array(z.object({ status: z.string(), open: n, days_in_stage: Days, oldest: Oldest })),
   services: z.array(z.object({
-    service_key: z.string(), item: z.string(), status: z.string(), open: n, open_with_flags: n, released_in_range: n, median_working_days: nn, p90_working_days: nn,
+    service_key: z.string(), item: z.string(), status: z.string(),
+    switched_off: z.boolean().meta({ description: 'DOKYU-TWO-SERVICES.md: a Dokyu service taken out of the app (Archived). Listed only while it has requests here (open now, or filed or moved in range); always false in Tulong' }),
+    open: n, open_with_flags: n, released_in_range: n, median_working_days: nn, p90_working_days: nn,
     ready_in_range: n, median_working_days_to_ready: nn, target_working_days: n.nullable(), within_target: z.object({ n, count: n }).nullable(), overdue_open: n.nullable(),
   })),
   oldest_open: Oldest, working_days_note: z.literal('weekends_excluded_holidays_not_counted'),

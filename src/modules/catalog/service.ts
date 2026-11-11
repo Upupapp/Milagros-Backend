@@ -14,6 +14,7 @@ import { blankService, publishIssues, toKey, type ServiceDefinition } from './po
 import { schemaIssues } from './schema.ts';
 import { canonicalServiceKey, mobileServiceKey, normalizeDefinitionKeys } from './keys.ts';
 import { isOptionalRequirement, seedDefinitions } from './seed.ts';
+import { assertDokyuAdmin, mayDokyuAdmin, switchedOff } from './dokyu-offer.ts';
 import { SLOT_FREE, applyOverride, windowReason, windowRowFor } from '../tulong/windows.ts';
 import { manilaDate } from '../../lib/time.ts';
 
@@ -34,13 +35,17 @@ const clean = (d: Record<string, unknown>) => Object.fromEntries(Object.entries(
 
 // ---- seed
 
-/** Idempotent: inserts the app's catalogue (20 Dokyu + 11 Tulong published, ERPAT included since v1.1.5) where missing. */
+/**
+ * Idempotent: inserts the catalogue where missing: 21 Dokyu (the app's 20 and the backend's sample death certificate; the two
+ * in DOKYU_INITIAL_OFFER published, the other 19 switched off as Archived, DOKYU-TWO-SERVICES.md) and 11 Tulong published
+ * (ERPAT included since v1.1.5). An archived seed service was published once (version 1), so a Super Admin can restore it.
+ */
 export async function seedCatalog(store: DataStore): Promise<number> {
   let n = 0;
   for (const { def, item, icon } of seedDefinitions()) {
     if (await store.repo(C.services).findOne({ key: def.key })) continue;
     await store.run(async (tx) => {
-      const published = def.status === 'Published';
+      const published = def.status === 'Published' || def.status === 'Archived';
       await tx.repo(C.services).insert({
         key: def.key, kind: def.kind, item, status: def.status, published_version: published ? 1 : null, draft_version: published ? null : 1,
         icon, created_by_user_id: null, created_by_person: null, granted: [],
@@ -142,9 +147,18 @@ export async function catalog(store: DataStore, now: Date, kind?: Kind) {
 // ---- staff permissions (portal service-builder canAdd / service-detail canManage)
 
 const canManage = (p: Person, s: ServiceRow) => p.superAdmin || (s.status === 'Draft' && s.created_by_person === p.id) || can(p, s.kind, s.item, 'Approve');
-const canAdd = (p: Person, kind: Kind) => p.superAdmin || Object.values(p.tabs[kind]?.items ?? {}).some((a) => a.includes('Approve'));
+// DOKYU-TWO-SERVICES.md: in Dokyu only the Super Admin adds, copies, publishes or restores (mayDokyuAdmin); Tulong unchanged.
+const canAdd = (p: Person, kind: Kind) => p.superAdmin || (mayDokyuAdmin(p, kind) && Object.values(p.tabs[kind]?.items ?? {}).some((a) => a.includes('Approve')));
 /** A draft is seen by its author and the Super Admin; anything else by whoever can View its item. */
 const canSee = (p: Person, s: ServiceRow) => p.superAdmin || (s.published_version === null ? s.created_by_person === p.id : can(p, s.kind, s.item, 'View'));
+
+/** What the portal may offer on a service it can manage: the Dokyu Super Admin rule on top (DOKYU-TWO-SERVICES.md). */
+const adminFlags = (p: Person, s: ServiceRow, manage: boolean) => ({
+  can_publish: manage && mayDokyuAdmin(p, s.kind) && s.draft_version !== null,
+  can_restore: manage && mayDokyuAdmin(p, s.kind) && s.status === 'Archived',
+  can_copy: manage && mayDokyuAdmin(p, s.kind),
+  switched_off: switchedOff(s),
+});
 
 function assertManage(ctx: StaffContext, s: ServiceRow) {
   if (!canManage(ctx.person, s)) throw new AppError(403, 'MISSING_ACTION', `Needs the Approve action on ${s.item}`, { tab: s.kind, item: s.item, action: 'Approve' });
@@ -184,6 +198,7 @@ async function staffServiceDto(tx: RepositoryFactory, s: ServiceRow, p: Person, 
     versions,
     optional_requirements: await optionalAt(tx, s.key, walkIn ? (s.published_version ?? 1) : (s.draft_version ?? s.published_version ?? 1)),
     can_manage: !walkIn && canManage(p, s),
+    ...adminFlags(p, s, !walkIn && canManage(p, s)),
     version: s.version,
     access,
   };
@@ -198,7 +213,7 @@ export async function listStaffServices(req: FastifyRequest, kind: Kind, status?
   const out = [];
   for (const s of rows) {
     const d = (await liveDefinition(store, s)) ?? (await definitionAt(store, s.key, s.draft_version!));
-    out.push({ key: s.key, kind: s.kind, item: s.item, name: d.name, group: d.group, office: d.office, fee: d.fee, days: d.days, status: s.status, published_version: s.published_version, has_draft: s.draft_version !== null, can_manage: canManage(ctx.person, s), version: s.version });
+    out.push({ key: s.key, kind: s.kind, item: s.item, name: d.name, group: d.group, office: d.office, fee: d.fee, days: d.days, status: s.status, published_version: s.published_version, has_draft: s.draft_version !== null, can_manage: canManage(ctx.person, s), ...adminFlags(ctx.person, s, canManage(ctx.person, s)), version: s.version });
   }
   return { items: out, can_add: canAdd(ctx.person, kind) };
 }
@@ -251,6 +266,7 @@ function optionalFor(def: ServiceDefinition, list: string[] | undefined, fallbac
 export async function createService(req: FastifyRequest, kind: Kind, input: Record<string, unknown>, optional?: string[]) {
   const ctx = await requireStaff(req);
   assertSub(ctx.person, kind, KIND_SUBS[kind].home);
+  assertDokyuAdmin(ctx.person, kind, 'add');
   if (!canAdd(ctx.person, kind)) throw new AppError(403, 'MISSING_ACTION', `Adding a service needs the Approve action on something in ${kind === 'dokyu' ? 'Dokyu' : 'Tulong'}`, { tab: kind, action: 'Approve' });
   const { store } = req.server.deps;
   return store.run(async (tx) => {
@@ -328,6 +344,7 @@ export async function publishService(req: FastifyRequest, key: string, expectedV
   return store.run(async (tx) => {
     const svc = await requireService(tx, ctx, key, expectedVersion);
     assertManage(ctx, svc);
+    assertDokyuAdmin(ctx.person, svc.kind, 'publish');
     if (svc.draft_version === null) throw new AppError(409, 'NOTHING_TO_PUBLISH', 'There is no saved draft to publish');
     const draft = await definitionAt(tx, key, svc.draft_version);
     const issues = publishIssues(draft, await nameTaken(tx, svc.kind, draft.name, key));
@@ -364,6 +381,7 @@ export async function moveService(req: FastifyRequest, key: string, move: Status
   return store.run(async (tx) => {
     const svc = await requireService(tx, ctx, key, expectedVersion);
     assertManage(ctx, svc);
+    if (move === 'restore') assertDokyuAdmin(ctx.person, svc.kind, 'restore');
     const m = MOVES[move]!;
     if (!m.from.includes(svc.status)) throw new AppError(409, 'INVALID_SERVICE_STATUS', `Cannot ${move} a service that is ${svc.status}`, { status: svc.status });
     const row = (await tx.repo(C.serviceVersions).findOne({ service_key: key, number: svc.published_version! }))!;
@@ -382,6 +400,7 @@ export async function copyService(req: FastifyRequest, key: string) {
   return store.run(async (tx) => {
     const src = await requireService(tx, ctx, key);
     assertManage(ctx, src);
+    assertDokyuAdmin(ctx.person, src.kind, 'copy');
     const base = (await liveDefinition(tx, src)) ?? (await definitionAt(tx, key, src.draft_version!));
     let name = `${base.name} (copy)`;
     for (let n = 2; await nameTaken(tx, src.kind, name); n++) name = `${base.name} (copy) ${n}`;

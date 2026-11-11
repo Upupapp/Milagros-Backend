@@ -18,7 +18,7 @@ import { after, before, describe, it } from 'node:test';
 import type { FastifyInstance } from 'fastify';
 import { C } from '../../src/data/collections.ts';
 import { insertPayment } from '../../src/modules/payments/rows.ts';
-import { bearer, buildDemoApp, signIn } from '../helpers.ts';
+import { bearer, buildDemoApp, signIn, reopenDokyu } from '../helpers.ts';
 import { verifiedCitizen } from '../request-helpers.ts';
 import { manilaDate } from '../../src/lib/time.ts';
 import { damageFixture } from '../damage-fixtures.ts';
@@ -528,7 +528,7 @@ describe('audit coverage', () => {
   let app: FastifyInstance;
   let sa: Record<string, string>;
   before(async () => {
-    app = await buildDemoApp();
+    app = await buildDemoApp(); await reopenDokyu(app);
     sa = bearer(await signIn(app, 'sa@milagros-admin.test'));
   });
   after(() => app.close());
@@ -594,7 +594,7 @@ describe('no-change staff edits (v1.1.2)', () => {
   let app: FastifyInstance;
   let sa: Record<string, string>;
   before(async () => {
-    app = await buildDemoApp();
+    app = await buildDemoApp(); await reopenDokyu(app);
     sa = bearer(await signIn(app, 'sa@milagros-admin.test'));
   });
   after(() => app.close());

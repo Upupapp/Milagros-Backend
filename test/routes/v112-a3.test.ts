@@ -8,7 +8,7 @@ import { after, before, describe, it } from 'node:test';
 import type { FastifyInstance } from 'fastify';
 import { C, type RequestRow } from '../../src/data/collections.ts';
 import { subSlug } from '../../src/modules/access/portal/nav.ts';
-import { bearer, buildDemoApp, signIn } from '../helpers.ts';
+import { bearer, buildDemoApp, signIn, reopenDokyu } from '../helpers.ts';
 import { verifiedCitizen } from '../request-helpers.ts';
 
 type H = Record<string, string>;
@@ -24,7 +24,7 @@ describe('v1.1.2 (A3 portal)', () => {
   const audits = async (rid: string) => (await app.deps.store.repo(C.auditLog).all({ request_id: rid })).length;
 
   before(async () => {
-    app = await buildDemoApp();
+    app = await buildDemoApp(); await reopenDokyu(app);
     sa = bearer(await signIn(app, staff('sa')));
     tawad1 = bearer(await signIn(app, staff('tawad1')));
     mswdo2 = bearer(await signIn(app, staff('mswdo2')));

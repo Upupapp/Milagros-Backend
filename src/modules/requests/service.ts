@@ -17,6 +17,7 @@ import type { ReferenceSequences } from '../reference/sequences.ts';
 import { validateAnswers } from './form.ts';
 import { parseFee } from '../catalog/seed.ts';
 import { canonicalServiceKey } from '../catalog/keys.ts';
+import { assertDokyuOffered } from '../catalog/dokyu-offer.ts';
 import { insertPayment } from '../payments/rows.ts';
 import { claimSlot, slotsTaken, windowReason, windowRowFor } from '../tulong/windows.ts';
 
@@ -45,6 +46,8 @@ interface SubmitInput {
 export async function liveServiceFor(tx: RepositoryFactory, key: string): Promise<{ svc: ServiceRow; def: ServiceDefinition }> {
   const svc = await tx.repo(C.services).findOne({ key: canonicalServiceKey(key) });
   const def = svc ? await liveDefinition(tx, svc) : null;
+  // DOKYU-TWO-SERVICES.md: a switched-off Dokyu service (published once, now Archived) answers 409 with a plain reason.
+  if (svc && def) assertDokyuOffered(svc, def.name);
   if (!svc || !def || svc.status === 'Archived') throw new AppError(404, 'NOT_FOUND', `No service "${key}" in the catalogue`);
   return { svc, def };
 }
@@ -139,6 +142,8 @@ interface NewRequest {
 /** Inserts a request with its attachments and receipt (joins the caller's unit of work). */
 export async function createRequest(tx: RepositoryFactory, refs: Pick<ReferenceSequences, 'next'>, n: NewRequest): Promise<RequestRow> {
   const { def, svc, account, at } = n;
+  // Every new request goes through here: none for a switched-off Dokyu service (DOKYU-TWO-SERVICES.md).
+  assertDokyuOffered(svc, def.name);
   const requiresPayment = def.kind === 'dokyu' && def.payment.required;
   const reference = await refs.next(def.kind === 'dokyu' ? 'DR' : 'AR');
   const base: Omit<RequestRow, 'id' | 'version' | 'created_at' | 'updated_at'> = {

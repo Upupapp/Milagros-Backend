@@ -7,7 +7,7 @@ import { C } from '../../src/data/collections.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
 import { blankService } from '../../src/modules/catalog/portal/service-def.ts';
 import { validateAnswers } from '../../src/modules/requests/form.ts';
-import { NICANOR, PERLITA, bearer, buildDemoApp, multipart, signIn } from '../helpers.ts';
+import { NICANOR, PERLITA, bearer, buildDemoApp, multipart, signIn, reopenDokyu } from '../helpers.ts';
 
 const staff = (id: string) => `${id}@milagros-admin.test`;
 type H = Record<string, string>;
@@ -35,7 +35,7 @@ describe('request submission (Sprint 13)', () => {
   const file = (h: H, body: Record<string, unknown>) => call('POST', '/citizen/requests', h, { client_uuid: randomUUID(), ...body });
 
   before(async () => {
-    app = await buildDemoApp({}, { clock });
+    app = await buildDemoApp({}, { clock }); await reopenDokyu(app);
     perlita = bearer(await signIn(app, PERLITA));
     sa = bearer(await signIn(app, staff('sa')));
     perlitaUserId = (await call('GET', '/auth/me', perlita)).json().user.id;

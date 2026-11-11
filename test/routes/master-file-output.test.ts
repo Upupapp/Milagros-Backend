@@ -8,7 +8,7 @@ import { C } from '../../src/data/collections.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
 import { documentTypeFor } from '../../src/modules/masterfile/doc-types.ts';
 import { winAnsi } from '../../src/modules/requests/output.ts';
-import { bearer, buildDemoApp, signIn } from '../helpers.ts';
+import { bearer, buildDemoApp, signIn, reopenDokyu } from '../helpers.ts';
 import { caller, staff, uploadAs, verifiedCitizen, type H } from '../request-helpers.ts';
 
 const ID = 'One (1) valid government-issued ID';
@@ -47,7 +47,7 @@ describe('master file and output documents (Sprint 16)', () => {
   }
 
   before(async () => {
-    app = await buildDemoApp({}, { clock });
+    app = await buildDemoApp({}, { clock }); await reopenDokyu(app);
     call = caller(app);
     rita = await verifiedCitizen(app, { first: 'Rita', last: 'Gomez', mobile: '09171234001', barangay: 'Tawad' });
     other = await verifiedCitizen(app, { first: 'Olga', last: 'Perez', mobile: '09171234002', barangay: 'Tawad' });
@@ -130,7 +130,7 @@ describe('master file and output documents (Sprint 16)', () => {
   });
 
   it('once the LGU approves the seal (OUTPUT_SEAL_APPROVED), the watermark goes', async () => {
-    const sealed = await buildDemoApp({ OUTPUT_SEAL_APPROVED: 'true' }, { clock });
+    const sealed = await buildDemoApp({ OUTPUT_SEAL_APPROVED: 'true' }, { clock }); await reopenDokyu(sealed);
     try {
       const r = await sealed.deps.store.repo(C.requests).findOne({ status: 'Released' });
       assert.equal(r, null);

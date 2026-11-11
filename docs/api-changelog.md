@@ -2,6 +2,23 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: Dokyu limited to two documents (Kim, 11 Nov 2026)
+
+Additive. The contract: `implementation/sprint-plan/DOKYU-TWO-SERVICES.md`, section "API".
+- **Two documents:** `dokyu_mcro_live_birth` and the new `dokyu_mcro_death_certificate` (app key
+  `mcro_death_certificate`), "Death Certificate (Certified Copy)", Office of the Municipal Civil Registrar. Its fee
+  (assessed by the office, no amount), processing time and requirements read "Sample: confirm with the office";
+  no processing-days target.
+- **Switched off:** the other 19 Dokyu services are Archived (out of `GET /catalog`, history kept). Seeded that way in a
+  new environment; existing data is migrated once at boot (and by `npm run seed`), each change a system audit row
+  (`service.archive`, reason `dokyu_two_services`), the run recorded in the setting `catalog_dokyu_two_services`.
+- **New error codes:** `409 DOKYU_SERVICE_NOT_OFFERED` for a new request (app or walk-in) under a switched-off Dokyu
+  service; `403 SUPER_ADMIN_ONLY` when anyone but the Super Admin adds, copies, publishes or restores a Dokyu service.
+  Tulong is unchanged.
+- **New fields:** `switched_off`, `can_publish`, `can_restore`, `can_copy` on `GET /staff/services` items and on
+  `StaffService`; `service_switched_off` on staff request rows and detail; `switched_off` on
+  `service-analytics` `queue.data.services[]`, where a switched-off service is listed only while it has requests.
+
 ## Unreleased: dashboards final fix round (QA-3, UX re-check)
 
 Additive. Field list: `implementation/sprint-plan/API-DASHBOARDS.md` v0.8, "Changes".

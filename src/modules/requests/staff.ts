@@ -12,6 +12,7 @@ import { roleByKey } from '../access/portal/roles.ts';
 import { assertCan, assertInScope, assertSub, denyMissingAction, requireStaff, scopeList, type StaffContext } from '../access/service.ts';
 import type { ServiceDefinition } from '../catalog/portal/service-def.ts';
 import { KIND_SUBS, definitionAt, optionalAt } from '../catalog/service.ts';
+import { switchedOff } from '../catalog/dokyu-offer.ts';
 import { hasCapability } from '../identity/access-level.ts';
 import { findResident } from '../residents/service.ts';
 import { recordCounterPayment } from '../payments/service.ts';
@@ -93,13 +94,15 @@ export function assertWork(p: Person, r: RequestRow, action: string) {
   if (!can(p, r.kind, r.item, action)) throw denyMissingAction(r.kind, r.item, action);
 }
 
-function queueRow(p: Person, r: RequestRow) {
+/** `off`: the request's Dokyu service has been switched off (DOKYU-TWO-SERVICES.md); the request is still worked. */
+function queueRow(p: Person, r: RequestRow, off = false) {
   return {
     id: r.id, reference_no: r.reference_no, kind: r.kind, service_key: r.service_key, item: r.item, type_name: r.type_name,
     applicant_name: r.applicant_name, applicant_account_id: r.applicant_account_id, barangay: r.barangay, barangay_id: r.barangay_id,
     status: r.status, stage: stageOf(r.status), submitted_at: r.submitted_at, source: r.source, handled_by: r.handled_by,
     claimed_by_user_id: r.claimed_by_user_id, claimed_by_name: r.claimed_by_name, open_flags: openFlags(r).length,
-    requires_payment: r.requires_payment, paid: isPaid(r), appeal_state: r.appeal?.state ?? null, can_work: !wrongLevel(p, r), version: r.version,
+    requires_payment: r.requires_payment, paid: isPaid(r), appeal_state: r.appeal?.state ?? null, can_work: !wrongLevel(p, r),
+    service_switched_off: off, version: r.version,
   };
 }
 
@@ -128,7 +131,8 @@ export async function staffQueue(req: FastifyRequest, q: QueueQuery, brgy: strin
   // Oldest first: the queue is worked in the order it came in.
   rows.sort((a, b) => a.submitted_at.localeCompare(b.submitted_at) || a.reference_no.localeCompare(b.reference_no));
   const page = pageAfterId(rows, q.cursor, q.limit);
-  return { items: page.items.map((r) => queueRow(person, r)), total: rows.length, next_cursor: page.next_cursor };
+  const off = new Set((await req.server.deps.store.repo(C.services).all({ kind: q.kind })).filter(switchedOff).map((s) => s.key));
+  return { items: page.items.map((r) => queueRow(person, r, off.has(r.service_key))), total: rows.length, next_cursor: page.next_cursor };
 }
 
 /** The labelled answers, in form order (hidden or unanswered questions left out). */
@@ -139,9 +143,10 @@ function labelledAnswers(def: ServiceDefinition, answers: Record<string, unknown
 export async function staffDetailDto(tx: RepositoryFactory, ctx: StaffContext, r: RequestRow, now: Date) {
   const def = await definitionAt(tx, r.service_key, r.service_version);
   const optional = await optionalAt(tx, r.service_key, r.service_version);
+  const svc = await tx.repo(C.services).findOne({ key: r.service_key });
   const steps = stepsFor(ctx.person, r, def, { actor: actorName(ctx), actorUserId: ctx.user.id, now }, optional);
   return {
-    ...queueRow(ctx.person, r),
+    ...queueRow(ctx.person, r, !!svc && switchedOff(svc)),
     // Staff never see the claim code: the resident shows it at pickup.
     request: { ...toMobileRequest(r), claim_code: null },
     answers: labelledAnswers(def, r.form_fields),

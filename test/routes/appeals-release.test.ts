@@ -5,7 +5,7 @@ import { after, before, describe, it } from 'node:test';
 import type { FastifyInstance } from 'fastify';
 import { C } from '../../src/data/collections.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
-import { bearer, buildDemoApp, signIn } from '../helpers.ts';
+import { bearer, buildDemoApp, signIn, reopenDokyu } from '../helpers.ts';
 import { caller, notesFor, staff, verifiedCitizen, type H } from '../request-helpers.ts';
 
 const GROUNDS = 'The certificate I sent was for the current term. A clearer copy is attached.';
@@ -46,7 +46,7 @@ describe('appeals, release and pickup (Sprint 15)', () => {
   }
 
   before(async () => {
-    app = await buildDemoApp({}, { clock });
+    app = await buildDemoApp({}, { clock }); await reopenDokyu(app);
     call = caller(app);
     ben = await verifiedCitizen(app, { first: 'Carmela', last: 'Apela', mobile: '09171230002', barangay: 'Tawad' });
     await signInAll();

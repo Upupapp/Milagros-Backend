@@ -37,12 +37,21 @@ const CatalogItem = z.object({
   status: z.enum(['Published', 'Paused']), version: z.number().int(), accepting_requests: z.boolean(), closed_reason: z.string().nullable(),
 }).meta({ id: 'CatalogItem', description: 'The mobile CatalogItem JSON (key … formSpec, same names) plus the definition fields an admin-made service adds' });
 
+/** DOKYU-TWO-SERVICES.md: what the portal may offer on a service (only the Super Admin adds, copies, publishes or restores in Dokyu). */
+const AdminFlags = {
+  can_publish: z.boolean().meta({ description: 'There is a draft and you may publish it (Dokyu: Super Admin only)' }),
+  can_restore: z.boolean().meta({ description: 'It is Archived and you may switch it back on (Dokyu: Super Admin only)' }),
+  can_copy: z.boolean().meta({ description: 'You may copy it into a new draft (Dokyu: Super Admin only)' }),
+  switched_off: z.boolean().meta({ description: 'A published Dokyu service taken out of the app (status Archived): not in GET /catalog, no new requests (409 DOKYU_SERVICE_NOT_OFFERED); requests already filed are still worked' }),
+};
+
 const StaffService = z.object({
   key: z.string(), kind: KIND, item: z.string(), status: STATUS, published_version: z.number().int().nullable(), draft_version: z.number().int().nullable(),
   icon: z.string().nullable(), live: Definition.nullable(), draft: Definition.nullable(),
   versions: z.array(z.object({ version: z.number().int(), published_at: z.string().nullable(), published_by: z.string().nullable() })),
   optional_requirements: z.array(z.string()).meta({ description: 'Of the draft if there is one, otherwise of the live version' }),
   can_manage: z.boolean(),
+  ...AdminFlags,
   version: z.number().int().meta({ description: 'v1.1.2: the service record version; send it back as `expected_version` on catalogue writes (409 VERSION_CONFLICT if it moved)' }),
   access: z.enum(['catalogue', 'walk_in']).meta({ description: 'v1.1.2: `walk_in` when you see this service only to file walk-ins (no catalogue page; Process on the item): live form only, no draft, no management' }),
 }).meta({ id: 'StaffService' });
@@ -59,7 +68,7 @@ export const catalogRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get('/catalog', {
     schema: {
       tags: ['catalog'], operationId: 'getCatalog', summary: 'The Dokyu and Tulong catalogue (public)',
-      description: 'Published and paused services (paused: listed, closed to new requests). Send If-None-Match with the last ETag to get 304.',
+      description: 'Published and paused services (paused: listed, closed to new requests). Archived services (in Dokyu: switched off, DOKYU-TWO-SERVICES.md) are never listed, and GET /catalog/:key answers 404 for them. Send If-None-Match with the last ETag to get 304.',
       querystring: z.object({ kind: KIND.optional() }),
       response: { 200: z.object({ dokyu: z.array(CatalogItem), tulong: z.array(CatalogItem) }), 304: z.null().meta({ description: 'Not modified' }), ...errorResponses(400) },
     },
@@ -91,7 +100,7 @@ export const catalogRoutes: FastifyPluginAsyncZod = async (app) => {
         200: z.object({
           items: z.array(z.object({
             key: z.string(), kind: KIND, item: z.string(), name: z.string(), group: z.string(), office: z.string(), fee: z.string(), days: z.string(),
-            status: STATUS, published_version: z.number().int().nullable(), has_draft: z.boolean(), can_manage: z.boolean(), version: z.number().int().meta({ description: 'v1.1.2: the service record version (expected_version on writes)' }),
+            status: STATUS, published_version: z.number().int().nullable(), has_draft: z.boolean(), can_manage: z.boolean(), ...AdminFlags, version: z.number().int().meta({ description: 'v1.1.2: the service record version (expected_version on writes)' }),
           })),
           can_add: z.boolean(),
         }),
@@ -108,7 +117,7 @@ export const catalogRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post('/staff/services', {
     schema: {
       tags: ['catalog'], operationId: 'createService', summary: 'Add a service (saved as a draft)', security: bearer,
-      description: 'Accepts a portal-downloaded definition unchanged, or a partial one (missing fields come from the blank service). Needs the Approve action on something in the tab.',
+      description: 'Accepts a portal-downloaded definition unchanged, or a partial one (missing fields come from the blank service). Needs the Approve action on something in the tab. Dokyu: Super Admin only (403 SUPER_ADMIN_ONLY, DOKYU-TWO-SERVICES.md).',
       body: z.object({ kind: KIND, definition: Definition, optional_requirements: z.array(z.string()).optional().meta({ description: 'Requirements that are not mandatory (every requirement is mandatory unless listed)' }) }),
       response: { 201: StaffService, ...errorResponses(400, 401, 403, 409) },
     },
@@ -128,7 +137,7 @@ export const catalogRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post('/staff/services/:key/publish', {
     schema: {
       tags: ['catalog'], operationId: 'publishService', summary: 'Publish the draft',
-      description: '422 PUBLISH_ISSUES lists what to fix (portal publishIssues). With Grant on Access control, staff access is set to exactly the staff step.',
+      description: '422 PUBLISH_ISSUES lists what to fix (portal publishIssues). With Grant on Access control, staff access is set to exactly the staff step. Dokyu: Super Admin only (403 SUPER_ADMIN_ONLY), new versions of a live service included (DOKYU-TWO-SERVICES.md).',
       security: bearer, params: KeyParams, querystring: ExpectedVersionQuery, response: { 200: StaffService, ...errorResponses(401, 403, 404, 409, 422) },
     },
   }, async (req) => publishService(req, canonicalServiceKey(req.params.key), req.query.expected_version));
@@ -137,13 +146,14 @@ export const catalogRoutes: FastifyPluginAsyncZod = async (app) => {
     app.post(`/staff/services/:key/${move}`, {
       schema: {
         tags: ['catalog'], operationId: `${move}Service`, summary: { pause: 'Pause new requests', resume: 'Resume a paused service', archive: 'Archive (out of the app)', restore: 'Restore an archived service' }[move],
+        ...(move === 'restore' ? { description: 'Dokyu: Super Admin only (403 SUPER_ADMIN_ONLY): switching a Dokyu service back on puts it in the app again (DOKYU-TWO-SERVICES.md).' } : {}),
         security: bearer, params: KeyParams, querystring: ExpectedVersionQuery, response: { 200: StaffService, ...errorResponses(401, 403, 404, 409) },
       },
     }, async (req) => moveService(req, canonicalServiceKey(req.params.key), move, req.query.expected_version));
   }
 
   app.post('/staff/services/:key/copy', {
-    schema: { tags: ['catalog'], operationId: 'copyService', summary: 'Make a copy (a new draft)', security: bearer, params: KeyParams, response: { 201: StaffService, ...errorResponses(401, 403, 404) } },
+    schema: { tags: ['catalog'], operationId: 'copyService', summary: 'Make a copy (a new draft)', description: 'Dokyu: Super Admin only (403 SUPER_ADMIN_ONLY, DOKYU-TWO-SERVICES.md).', security: bearer, params: KeyParams, response: { 201: StaffService, ...errorResponses(401, 403, 404) } },
   }, async (req, reply) => reply.code(201).send(await copyService(req, canonicalServiceKey(req.params.key))));
 
   app.delete('/staff/services/:key', {

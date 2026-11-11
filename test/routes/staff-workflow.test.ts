@@ -4,7 +4,7 @@ import { after, before, describe, it } from 'node:test';
 import type { FastifyInstance } from 'fastify';
 import { C } from '../../src/data/collections.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
-import { PERLITA, bearer, buildDemoApp, signIn } from '../helpers.ts';
+import { PERLITA, bearer, buildDemoApp, signIn, reopenDokyu } from '../helpers.ts';
 import { caller, notesFor, staff, uploadAs, verifiedCitizen, type H } from '../request-helpers.ts';
 
 const ID = 'One (1) valid government-issued ID';
@@ -31,7 +31,7 @@ describe('staff workflow and walk-ins (Sprint 14)', () => {
   const auditCount = async (id: string) => (await app.deps.store.repo(C.auditLog).all({ entity_id: id })).length;
 
   before(async () => {
-    app = await buildDemoApp({}, { clock });
+    app = await buildDemoApp({}, { clock }); await reopenDokyu(app);
     call = caller(app);
     ben = await verifiedCitizen(app, { first: 'Bena', last: 'Tawadeno', mobile: '09171230001', barangay: 'Tawad' });
     perlita = bearer(await signIn(app, PERLITA));

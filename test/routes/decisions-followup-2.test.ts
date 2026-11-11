@@ -12,7 +12,7 @@ import { seedDefinitions } from '../../src/modules/catalog/seed.ts';
 import { normalizeInputKeys, objectKeys } from '../../src/plugins/input-keys.ts';
 import { z } from 'zod';
 import { DEMO_REQUESTS } from '../../src/seed/demo-requests.ts';
-import { bearer, buildDemoApp, signIn, PERLITA } from '../helpers.ts';
+import { bearer, buildDemoApp, signIn, PERLITA, reopenDokyu } from '../helpers.ts';
 import { caller, staff, verifiedCitizen, type H } from '../request-helpers.ts';
 
 const DAY = 24 * 3600_000;
@@ -34,7 +34,7 @@ describe('decisions follow-up 2', () => {
   };
 
   before(async () => {
-    app = await buildDemoApp({ CLAIM_CODE_DAYS: '2' }, { clock });
+    app = await buildDemoApp({ CLAIM_CODE_DAYS: '2' }, { clock }); await reopenDokyu(app);
     call = caller(app);
     ben = await verifiedCitizen(app, { first: 'Lorna', last: 'Dagatan', mobile: '09171230077', barangay: 'Tawad' });
     await signInAll();
@@ -176,7 +176,7 @@ describe('decisions follow-up 2', () => {
 describe('demo requests seed (decision 8)', () => {
   it("seeds the mobile app's six demo requests for Perlita, idempotently", async () => {
     const clock = new ManualClock('2026-10-04T01:00:00.000Z');
-    const app = await buildDemoApp({ SEED_DEMO_REQUESTS: 'true' }, { clock });
+    const app = await buildDemoApp({ SEED_DEMO_REQUESTS: 'true' }, { clock }); await reopenDokyu(app);
     try {
       const perlita = bearer(await signIn(app, PERLITA));
       const mine = (await caller(app)('GET', '/citizen/requests', perlita)).json();

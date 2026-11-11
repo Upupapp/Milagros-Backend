@@ -12,7 +12,7 @@ import { parseConfig } from '../../src/config/env.ts';
 import { C } from '../../src/data/collections.ts';
 import { roleByKey } from '../../src/modules/access/portal/roles.ts';
 import { seedCatalog } from '../../src/modules/catalog/service.ts';
-import { bearer, buildDemoApp, buildTestApp, PERLITA, signIn } from '../helpers.ts';
+import { bearer, buildDemoApp, buildTestApp, PERLITA, signIn, reopenDokyu } from '../helpers.ts';
 import { caller, type H, staff, uploadAs, verifiedCitizen } from '../request-helpers.ts';
 
 const ID = 'One (1) valid government-issued ID';
@@ -26,7 +26,7 @@ describe('v1.1.5 (M3)', () => {
   let ben: Awaited<ReturnType<typeof verifiedCitizen>>;
 
   before(async () => {
-    app = await buildDemoApp();
+    app = await buildDemoApp(); await reopenDokyu(app);
     call = caller(app);
     sa = bearer(await signIn(app, staff('sa')));
     tawad1 = bearer(await signIn(app, staff('tawad1')));
@@ -76,8 +76,8 @@ describe('v1.1.5 (M3)', () => {
 
   describe('2. absolute checkout_url', () => {
     it('built from PUBLIC_BASE_URL, else from the request origin (the LAN host under dev:lan)', async () => {
-      const app2 = await buildDemoApp({ PAYMENT_CONFIRM_ON_SUBMIT: 'false' });
-      const app3 = await buildDemoApp({ PAYMENT_CONFIRM_ON_SUBMIT: 'false', PUBLIC_BASE_URL: 'https://api.milagros.example/' });
+      const app2 = await buildDemoApp({ PAYMENT_CONFIRM_ON_SUBMIT: 'false' }); await reopenDokyu(app2);
+      const app3 = await buildDemoApp({ PAYMENT_CONFIRM_ON_SUBMIT: 'false', PUBLIC_BASE_URL: 'https://api.milagros.example/' }); await reopenDokyu(app3);
       try {
         for (const [a, expected] of [[app2, 'http://192.168.1.20:3000'], [app3, 'https://api.milagros.example']] as const) {
           const c = caller(a);
@@ -146,7 +146,7 @@ describe('v1.1.5 (M3)', () => {
       assert.deepEqual(roleByKey('mswdo-staff')!.grant['tulong']!.items['ERPAT'], ['View', 'Process', 'Release']);
     });
     it('an existing store with the untouched seed draft is upgraded; a staff-edited draft is left alone', async () => {
-      const a = await buildTestApp();
+      const a = await buildTestApp(); await reopenDokyu(a);
       try {
         const { store } = a.deps;
         const svc = (await store.repo(C.services).findOne({ key: 'tulong_erpat_registration' }))!;
@@ -204,7 +204,7 @@ describe('v1.1.5 (M3)', () => {
       assert.ok(!JSON.stringify(m.dev_accounts.items).includes('password'));
     });
     it('never with AUTH_PROVIDER=none, and never in production (even if the mock provider were wired)', async () => {
-      const none = await buildTestApp({ AUTH_PROVIDER: 'none' });
+      const none = await buildTestApp({ AUTH_PROVIDER: 'none' }); await reopenDokyu(none);
       try {
         const m = (await none.inject({ method: 'GET', url: '/api/v1/auth/methods' })).json();
         assert.equal(m.provider, 'none');

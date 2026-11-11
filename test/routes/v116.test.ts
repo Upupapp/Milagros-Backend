@@ -11,7 +11,7 @@ import { ManualClock } from '../../src/ports/clock.ts';
 import { ROLES } from '../../src/modules/access/portal/roles.ts';
 import { assertCashierFor, CASHIER_ROLE_KEYS, isCashier } from '../../src/modules/payments/cashier.ts';
 import { SERVER_DEMO_STAFF } from '../../src/seed/demo-staff.ts';
-import { bearer, buildDemoApp, signIn } from '../helpers.ts';
+import { bearer, buildDemoApp, signIn, reopenDokyu } from '../helpers.ts';
 import { caller, type H, staff, uploadAs, verifiedCitizen } from '../request-helpers.ts';
 
 const ID = 'One (1) valid government-issued ID';
@@ -29,7 +29,7 @@ describe('v1.1.6', () => {
   let ben: Awaited<ReturnType<typeof verifiedCitizen>>;
 
   before(async () => {
-    app = await buildDemoApp();
+    app = await buildDemoApp(); await reopenDokyu(app);
     call = caller(app);
     sa = bearer(await signIn(app, staff('sa')));
     treasurer = bearer(await signIn(app, staff('treasurer1')));
@@ -168,7 +168,7 @@ describe('v1.1.6', () => {
   describe('4. delivery log cursor paging', () => {
     it('limit + cursor walk every row once, newest first, ties on the same timestamp included; defaults unchanged', async () => {
       const clock = new ManualClock('2026-10-04T03:00:00.000Z');
-      const app2 = await buildDemoApp({}, { clock });
+      const app2 = await buildDemoApp({}, { clock }); await reopenDokyu(app2);
       try {
         const c2 = caller(app2);
         const sa2 = bearer(await signIn(app2, staff('sa')));
