@@ -6287,16 +6287,43 @@
             ]
           },
           "n": {
-            "description": "median series: the cases that day (value null when n < 5); matched_share: the payments collected that day",
+            "description": "median series only: the cases that day (value null when n < 5)",
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
-          "part": {
-            "description": "matched_share only: the payments matched that day",
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
+          "matched": {
+            "description": "matched_share only: payments matched with the provider records that day (null when not reconciled)",
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "discrepancies": {
+            "description": "matched_share only: discrepancies found that day (null when not reconciled)",
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "share": {
+            "description": "matched_share only: matched ÷ (matched + discrepancies), percent with one decimal (= value)",
+            "type": [
+              "number",
+              "null"
+            ]
           }
         },
         "required": [
@@ -324160,12 +324187,6 @@
                                     "minimum": -9007199254740991,
                                     "maximum": 9007199254740991
                                   }
-                                },
-                                "collected_on_reconciled_days": {
-                                  "type": "integer",
-                                  "minimum": -9007199254740991,
-                                  "maximum": 9007199254740991,
-                                  "description": "P-k6: payments collected on the reconciled days, as each reconciliation counted them (matched over this is the card share)"
                                 }
                               },
                               "required": [
@@ -324174,8 +324195,7 @@
                                 "days_reconciled",
                                 "matched",
                                 "discrepancies",
-                                "by_kind",
-                                "collected_on_reconciled_days"
+                                "by_kind"
                               ],
                               "additionalProperties": false
                             },

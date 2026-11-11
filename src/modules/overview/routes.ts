@@ -176,7 +176,7 @@ const Collections = z.object({
 });
 const States = z.object({ basis: z.literal('created_at'), started: n, by_status: z.record(z.string(), n), problems: z.object({ failed: n, expired: n, refunded: n }) });
 const Pending = z.object({ meaning: z.literal('started_not_yet_paid'), pending: n, oldest: z.array(PayRow) });
-const Recon = z.object({ basis: z.string(), days_in_range: n, days_reconciled: n, matched: n, discrepancies: n, by_kind: z.record(z.string(), n), collected_on_reconciled_days: n.meta({ description: 'P-k6: payments collected on the reconciled days, as each reconciliation counted them (matched over this is the card share)' }) });
+const Recon = z.object({ basis: z.string(), days_in_range: n, days_reconciled: n, matched: n, discrepancies: n, by_kind: z.record(z.string(), n) });
 const NetByMethodByDay = z.object({ basis: z.literal('paid_at'), bucket: z.literal('day'), methods: z.array(z.string()), points: z.array(z.object({ date: z.string(), GCash: n, Maya: n, Onsite: n })) }).meta({ description: 'GF-26: net centavos per method per day; the days add up to collections.by_method' });
 const RangeQuery = { from: Day.optional(), to: Day.optional(), barangay_id: z.string().min(1).max(64).optional(), compare: CompareQuery };
 const Method = z.enum(['GCash', 'Maya', 'Onsite']);

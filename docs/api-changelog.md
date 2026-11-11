@@ -8,7 +8,8 @@ Additive. Shapes: `implementation/sprint-plan/API-DASHBOARDS.md` v0.9, §6.
 - **`series` on every overview reply** (incidents, evacuation centres, advisories, service-analytics, resident-analytics,
   payment-analytics): one daily series per board figure card, each under its block's gate; end-of-day figures with
   `value_7d_ago` / `value_30d_ago`; medians with `n` (null under 5); null points with `null_reasons`, never 0.
-- **Payments P-k6:** `series.cards.matched_share` per reconciled day and `reconciliation.data.collected_on_reconciled_days`.
+- **Payments P-k6:** `series.cards.matched_share` per reconciled day, matched ÷ (matched + discrepancies) as the
+  reconciliation gauge; each point carries `matched`, `discrepancies` and `share`; a day not reconciled is a null point.
 - **Chart data:** `series.filed_by_weekday_week` (GF-21), `within`/`over`/`no_target` on each release bucket (GF-22),
   `series.budget_cash_by_month` (GF-23), `timings.to_first_responding` (GF-24), `verification.data.waiting_by_day` and
   `channels.data.added_in_range` (GF-25), `series.net_by_method_by_day`, and the Sakuna summary blocks `preparedness`

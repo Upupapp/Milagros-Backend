@@ -71,8 +71,6 @@ async function reconciliation(tx: RepositoryFactory, s: Scope, range: Range) {
   return {
     basis: 'reconciled_days' as const, days_in_range: Math.round((Date.parse(range.to) - Date.parse(range.from)) / DAY_MS) + 1, days_reconciled: rows.length,
     matched: rows.reduce((t, r) => t + r.matched, 0), discrepancies: rows.reduce((t, r) => t + r.discrepancies.length, 0),
-    // P-k6 (revised 11 Nov): payments collected on the reconciled days, as each reconciliation counted them.
-    collected_on_reconciled_days: rows.reduce((t, r) => t + r.totals.reduce((u, x) => u + x.count, 0), 0),
     by_kind: { missing_at_provider: kinds('missing_at_provider'), missing_here: kinds('missing_here'), amount_mismatch: kinds('amount_mismatch') },
   };
 }
@@ -135,23 +133,25 @@ async function paymentSeries(req: FastifyRequest, tx: RepositoryFactory, s: Scop
     const bad = await tx.repo(C.payments).find({ in: paymentIn(s, ['failed', 'expired']) as never, range: { field: 'updated_at', ...manilaDays(range.from, null) }, limit: ANALYTICS_LIMIT + 1 });
     cards['failed_or_expired'] = bad.length > ANALYTICS_LIMIT ? limited() : on(blocks.states, perDay('P-k4', 'payments', 'failed_or_expired_event_at', range, w, bad.map((p) => ({ at: failedAt(p) }))));
   }
-  // P-k6 (revised 11 Nov): matched with the provider records over payments collected, per reconciled day, from the stored
-  // reconciliation (its own counts when it was run). A day not reconciled is null (NOT_RECONCILED).
+  // P-k6: matched ÷ (matched + discrepancies) per reconciled day, the reconciliation gauge's basis, from the stored
+  // reconciliation (its own counts when it was run). A day not reconciled is a null point (NOT_RECONCILED).
   if (blocks.reconciliation.data === null) cards['matched_share'] = off(blocks.reconciliation);
   else {
     const recs = new Map((await tx.repo(C.reconciliations).find({ range: { field: 'date', gte: range.from, lt: `${range.to}~` }, limit: 400 })).map((r) => [r.date, r]));
     const days = daysOf(range);
     const points = days.map((date) => {
       const r = recs.get(date);
-      const collected = r ? r.totals.reduce((t, x) => t + x.count, 0) : 0;
-      return { date, value: r && collected > 0 && date <= today ? Math.round((r.matched / collected) * 1000) / 10 : null, n: collected, part: r ? r.matched : 0 };
+      if (!r || date > today) return { date, value: null, matched: null, discrepancies: null, share: null };
+      const checked = r.matched + r.discrepancies.length;
+      const share = checked > 0 ? Math.round((r.matched / checked) * 1000) / 10 : null;
+      return { date, value: share, matched: r.matched, discrepancies: r.discrepancies.length, share };
     });
     const reasons = [
       ...(days.some((d) => d <= today && !recs.has(d)) ? ['NOT_RECONCILED'] : []),
-      ...(points.some((p) => recs.has(p.date) && p.n === 0) ? ['NOTHING_ON_THE_DAY'] : []),
+      ...(points.some((p) => p.matched === 0 && p.discrepancies === 0) ? ['NOTHING_ON_THE_DAY'] : []),
       ...(days.some((d) => d > today) ? ['AFTER_TODAY'] : []),
     ];
-    cards['matched_share'] = on(blocks.reconciliation, { card: 'P-k6', kind: 'share_per_day', unit: 'percent', basis: 'reconciliation_matched_over_collected', points, value_7d_ago: null, value_30d_ago: null, null_reasons: reasons });
+    cards['matched_share'] = on(blocks.reconciliation, { card: 'P-k6', kind: 'share_per_day', unit: 'percent', basis: 'reconciliation_matched_over_matched_plus_discrepancies', points, value_7d_ago: null, value_30d_ago: null, null_reasons: reasons });
   }
   return { bucket: 'day' as const, today, min_n: SERIES_MIN_N, cards, net_by_method_by_day: byMethod };
 }

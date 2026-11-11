@@ -5,8 +5,10 @@ const n = z.number().int();
 export const SeriesPoint = z.object({
   date: z.string().meta({ description: 'Asia/Manila calendar day' }),
   value: z.number().nullable().meta({ description: 'null: not known for that day (see null_reasons); never 0 by default' }),
-  n: n.optional().meta({ description: 'median series: the cases that day (value null when n < 5); matched_share: the payments collected that day' }),
-  part: n.optional().meta({ description: 'matched_share only: the payments matched that day' }),
+  n: n.optional().meta({ description: 'median series only: the cases that day (value null when n < 5)' }),
+  matched: n.nullable().optional().meta({ description: 'matched_share only: payments matched with the provider records that day (null when not reconciled)' }),
+  discrepancies: n.nullable().optional().meta({ description: 'matched_share only: discrepancies found that day (null when not reconciled)' }),
+  share: z.number().nullable().optional().meta({ description: 'matched_share only: matched ÷ (matched + discrepancies), percent with one decimal (= value)' }),
 }).meta({ id: 'SeriesPoint' });
 export const Spark = z.object({
   card: z.string().meta({ description: 'The board figure card (GRAPH-FIDELITY.md), e.g. D-k1' }),

@@ -20,7 +20,7 @@ export const endOfDayMs = (day: string) => Date.parse(`${day}T00:00:00Z`) + DAY_
 export const dayOf = (iso: string) => manilaDate(new Date(iso));
 export const shiftDay = (day: string, days: number) => new Date(Date.parse(`${day}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
 
-export interface Point { date: string; value: number | null; n?: number; part?: number }
+export interface Point { date: string; value: number | null; n?: number; matched?: number | null; discrepancies?: number | null; share?: number | null }
 export type SeriesKind = 'end_of_day' | 'per_day' | 'median_per_day' | 'share_per_day' | 'cumulative';
 export interface Spark {
   card: string;

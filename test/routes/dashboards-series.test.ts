@@ -9,7 +9,7 @@ import { daysOf, endOfDay, medianPerDay, perDay, statusAt, weekdayWeeks } from '
 import { PERLITA, bearer, buildDemoApp, signIn } from '../helpers.ts';
 import { caller, staff, type H } from '../request-helpers.ts';
 
-type Point = { date: string; value: number | null; n?: number; part?: number };
+type Point = { date: string; value: number | null; n?: number; matched?: number | null; discrepancies?: number | null; share?: number | null };
 type Card = { status: string; reasons: string[]; data: null | { card: string; kind: string; points: Point[]; value_7d_ago: number | null; value_30d_ago: number | null; null_reasons: string[] } };
 const sum = (c: Card) => c.data!.points.reduce((t, p) => t + (p.value ?? 0), 0);
 const last = (c: Card) => c.data!.points[c.data!.points.length - 1]!.value;
@@ -117,7 +117,15 @@ describe('board series (GF-20 to GF-26)', () => {
     });
 
     it('Payments: counts, money and methods equal the figures; matched share only on reconciled days', async () => {
+      // One day reconciled through the route (nothing paid that day) and one synthetic reconciliation with 3 matched, 1 not.
+      const rec = await call('POST', '/staff/reconciliation', sa, { date: '2026-11-10' });
+      assert.ok([200, 201].includes(rec.statusCode), rec.body);
+      await app.deps.store.repo(C.reconciliations).insert({ date: '2026-11-09', by_user_id: 'synthetic', by: 'Synthetic test', totals: [{ method: 'GCash', count: 4, amount_centavos: 40000 }], matched: 3, discrepancies: [{ provider_ref: 'SYN-1', payment_ref: null, kind: 'missing_here', ours: null, theirs: 10000 }] } as never);
       const b = await get('/staff/payment-analytics?from=2026-10-13&to=2026-11-11');
+      const ms = (b.series.cards as Record<string, Card>)['matched_share']!.data!.points;
+      assert.deepEqual(ms.find((p) => p.date === '2026-11-09'), { date: '2026-11-09', value: 75, matched: 3, discrepancies: 1, share: 75 });
+      assert.deepEqual(ms.find((p) => p.date === '2026-11-10'), { date: '2026-11-10', value: null, matched: 0, discrepancies: 0, share: null });
+      assert.deepEqual(ms.find((p) => p.date === '2026-11-08'), { date: '2026-11-08', value: null, matched: null, discrepancies: null, share: null });
       const c = b.series.cards as Record<string, Card>;
       assert.equal(sum(c['payments']!), b.collections.data.payments);
       assert.equal(sum(c['collected']!), b.collections.data.net_centavos);
@@ -127,8 +135,15 @@ describe('board series (GF-20 to GF-26)', () => {
       const matched = c['matched_share']!;
       assert.equal(matched.data!.card, 'P-k6');
       const days = await app.deps.store.repo(C.reconciliations).all();
-      for (const p of matched.data!.points) if (!days.some((d) => d.date === p.date)) assert.equal(p.value, null);
-      assert.equal(typeof b.reconciliation.data.collected_on_reconciled_days, 'number');
+      for (const p of matched.data!.points) {
+        const r = days.find((d) => d.date === p.date);
+        if (!r) { assert.deepEqual([p.value, p.matched, p.discrepancies, p.share], [null, null, null, null]); continue; }
+        assert.deepEqual([p.matched, p.discrepancies], [r.matched, r.discrepancies.length]);
+        const checked = r.matched + r.discrepancies.length;
+        assert.equal(p.share, checked ? Math.round((r.matched / checked) * 1000) / 10 : null);
+        assert.equal(p.value, p.share);
+      }
+      assert.ok(matched.data!.null_reasons.includes('NOT_RECONCILED'), 'days without a reconciliation are null with a reason');
     });
 
     it('Sakuna: active and SOS equal the figures; report to responding; capacity history is not stored', async () => {
