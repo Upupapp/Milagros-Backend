@@ -11,6 +11,7 @@ import { appendAudit } from '../audit/audit.ts';
 import { advisoryAnalytics, centreAnalytics, incidentAnalytics } from '../sakuna-insights/analytics.ts';
 import { analyticsTable } from '../sakuna-insights/exports.ts';
 import { sakunaSummary } from '../sakuna-insights/summary.ts';
+import { INCIDENT_TYPES } from '../sakuna/service.ts';
 import type { RegisterFilters } from '../sakuna-insights/register.ts';
 import { paymentAnalytics } from './payment-analytics.ts';
 import { canExportSakuna, exportAllowed, type OverviewPage } from './policy.ts';
@@ -86,12 +87,36 @@ interface Part { name: string; status: string; reasons: string[]; rows: Array<[s
 interface Read { parts: Part[]; summary: string[]; reasons: string[]; notStored: string[]; filters: Record<string, string | null>; range: { from: string; to: string } }
 type Body = Record<string, unknown> & { summary?: string[]; test_data_reasons?: string[]; range?: { from: string; to: string }; not_available?: Array<{ metric: string; reason: string }> };
 
+/**
+ * QA3-P10: the human labels the portal shows for enum keys, so the file reads like the page. Incident types are the
+ * backend's own INCIDENT_TYPES (plus the two command-only types), as the portal's INCIDENT_TYPE_LABELS; command phases
+ * as the portal's PHASE_LABELS. Stored status words that are already words (New, Approved, …) are left as they are.
+ */
+export const ENUM_LABELS: Record<string, string> = {
+  sos: 'SOS', rescue: 'Rescue', ...INCIDENT_TYPES,
+  received: 'Received', validated: 'Validated', dispatched: 'Dispatched', responding: 'Responding', closure_review: 'Closure review', closed: 'Closed', legacy_closed: 'Legacy closed',
+  critical: 'Critical', high: 'High', moderate: 'Moderate', low: 'Low', unknown: 'Unknown', not_triaged: 'Not triaged yet',
+  info: 'Info', warning: 'Warning', danger: 'Danger', communities: 'Communities', municipality_public: 'Whole municipality',
+  resident_app: 'Resident (app)', staff_intake: 'Staff intake', legacy_adopted: 'Older app report, adopted', legacy_resident: 'Resident (older app)',
+  hotline: 'Hotline', walk_in: 'Walk-in', responder: 'Responder', barangay: 'Barangay', outreach: 'Outreach', app: 'App', not_recorded: 'Not recorded',
+  resident: 'Residents', staff: 'Staff', legacy: 'Older app',
+  pending: 'Pending', paid: 'Paid', failed: 'Failed', expired: 'Expired', refunded: 'Refunded',
+  In_review: 'In review',
+};
+export const enumLabel = (k: string) => ENUM_LABELS[k] ?? k;
+/** A figure name's parts ("By type · flood") with each enum key read as its label ("By type · Flooding"). */
+const labelFigure = (figure: string) => figure.split(' · ').map((part) => part.split(': ').map(enumLabel).join(': ')).join(' · ');
+
 /** One block's figure rows (Figure, Value), through the Sakuna v2 table builder. */
 export function blockRows(dataset: string, body: Body, key: string, label: string): Part {
   const b = body[key] as { status: string; reasons: string[] } | undefined;
   if (!b) return { name: label, status: 'denied', reasons: ['NO_ACCESS'], rows: [] };
   const built = analyticsTable(dataset, '', body, [key], { [key]: label });
-  return { name: label, status: b.status, reasons: b.reasons, rows: built.rows.slice(1).filter((r) => r[0] !== 'Not available' && !(/reason$/i.test(String(r[1] ?? '')) && (r[2] === null || r[2] === undefined))).map((r) => [String(r[1] ?? ''), word(String(r[1] ?? ''), r[2])] as [string, Cell]) };
+  return {
+    name: label, status: b.status, reasons: b.reasons,
+    rows: built.rows.slice(1).filter((r) => r[0] !== 'Not available' && !(/reason$/i.test(String(r[1] ?? '')) && (r[2] === null || r[2] === undefined)))
+      .map((r) => { const v = word(String(r[1] ?? ''), r[2]); return [labelFigure(String(r[1] ?? '')), typeof v === 'string' ? enumLabel(v) : v] as [string, Cell]; }),
+  };
 }
 /** QA1-06: a Sakuna block is written only with Export reports on its own data; else it is listed as not included. */
 const notExported = (body: Body, key: string): Body => ({ ...body, [key]: { status: 'denied', reasons: ['EXPORT_NOT_GRANTED'], complete: false, checked_at: '', data: null } });
@@ -186,7 +211,7 @@ export async function overviewExport(req: FastifyRequest, page: OverviewPage, fo
   const now = clock.now();
   const scope = visibleBarangays(me.person, tabByKey(TAB[page]));
   const barangay = q.barangay_id ? (await store.repo(C.barangays).get(q.barangay_id))?.name ?? q.barangay_id : 'All barangays';
-  const section = page === 'sakuna' ? (q.type ? `Incident type ${q.type}` : 'All incident types') : page === 'payments' ? (q.method ?? 'All methods')
+  const section = page === 'sakuna' ? (q.type ? `Incident type ${enumLabel(q.type)}` : 'All incident types') : page === 'payments' ? (q.method ?? 'All methods')
     : page === 'residents' ? null : q.service_key ? ((await store.repo(C.services).findOne({ key: q.service_key }))?.item ?? q.service_key) : page === 'dokyu' ? 'All services' : 'All programmes';
   const rangeLabel = got.range.from ? `${longDay(got.range.from)} to ${longDay(got.range.to)}` : 'Default range';
   // The data flag comes from the replies (§0.4), never hard-coded, and is printed on every page (QA1-08).
@@ -208,7 +233,7 @@ export async function overviewExport(req: FastifyRequest, page: OverviewPage, fo
   let bytes: Buffer;
   if (format === 'xlsx') {
     // An "About" sheet with the header and filters, then one sheet per block (OVERVIEW-SPEC §1.6).
-    const about = { sheet: 'About', title, meta: [], columns: [{ header: 'About this file', width: 120 }], rows: [...meta, ...Object.entries(got.filters).filter(([, v]) => v).map(([k, v]) => `Filter ${k.replace(/_/g, ' ')}: ${v}`)].map((m) => [m] as Cell[]), footer };
+    const about = { sheet: 'About', title, meta: [], columns: [{ header: 'About this file', width: 120 }], rows: [...meta, ...Object.entries(got.filters).filter(([, v]) => v).map(([k, v]) => `Filter ${k.replace(/_/g, ' ')}: ${enumLabel(String(v))}`)].map((m) => [m] as Cell[]), footer };
     bytes = xlsxBook([about, ...shown.map((p) => ({ sheet: p.name, title: `${p.name}${p.status === 'partial' ? ` (partly shown: ${reasonWords(p.reasons)})` : ''}`, meta: [title], columns, rows: p.rows.map(([f, v]) => [f, v] as Cell[]), footer }))], now);
   } else if (format === 'docx') {
     bytes = docx({ title, meta, sections: shown.map((p) => ({ heading: `${p.name}${p.status === 'partial' ? ` (partly shown: ${reasonWords(p.reasons)})` : ''}`, columns, rows: p.rows.map(([f, v]) => [f, text(v)]) })), footer }, now);

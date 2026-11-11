@@ -101,7 +101,8 @@ describe('Dashboards: overview exports (Q-50, Q-56)', () => {
           assert.ok(workbook.includes('name="About"'), 'an About sheet');
           assert.ok(workbook.includes('name="Older app reports"'), 'one sheet per block');
           const about = zip.get('xl/worksheets/sheet1.xml')!.toString('utf8');
-          assert.ok(about.includes('Sakuna overview · 1 Oct 2026 to 31 Oct 2026 · All barangays · Incident type flood'), 'the spec header');
+          assert.ok(about.includes('Sakuna overview · 1 Oct 2026 to 31 Oct 2026 · All barangays · Incident type Flooding'), 'the spec header, with the portal label (QA3-P10)');
+          assert.ok(!/>flood</.test(sheetText(bytes)), 'no raw enum key');
           assert.ok(about.includes('Prepared for: Provincial DRRMO &amp; &lt;MDRRMO&gt;'));
           assert.ok(about.includes('Exported by Super Admin on'));
           assert.ok(sheetText(bytes).includes('Test data'), 'the flag comes from the replies');

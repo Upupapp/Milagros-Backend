@@ -11,7 +11,8 @@ Additive. Field list: `implementation/sprint-plan/API-DASHBOARDS.md` v0.8, "Chan
   (QA3-B04); never "₱0" (UX-43); "under 1 hour" (UX-40); never Draft as the stage (QA3-B05).
 - **Channels (UX-42, QA3-B08):** `groups[]` of two labelled, non-summable kinds of record; past the household bound only
   the staff-entered split is null and the block `partial`.
-- **Age × sex (UX-41(a)):** a combined table with no informative count is hidden whole.
+- **Age × sex (UX-41, QA3-P10):** a combined table in which every count would be a range or hidden is hidden whole.
+- **Export labels (QA3-P10):** enum keys print the portal's labels ("Flooding", not "flood").
 - **Budget history (QA3-B07):** each change keeps its own note. **Exports (QA3-B06):** null reasons are left out.
 - **Known limit (QA3-B01, Q-66):** tables published at different times are not linked; documented in §3.1.
 
