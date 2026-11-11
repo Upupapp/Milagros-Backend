@@ -53,6 +53,7 @@ const StaffService = z.object({
   optional_requirements: z.array(z.string()).meta({ description: 'Of the draft if there is one, otherwise of the live version' }),
   can_manage: z.boolean(),
   ...AdminFlags,
+  sample_values: z.boolean().meta({ description: 'QA6-03: switched back on by the Super Admin; the app shows its fee and processing time as samples ("… · Sample: confirm with the office") until the next publish' }),
   version: z.number().int().meta({ description: 'v1.1.2: the service record version; send it back as `expected_version` on catalogue writes (409 VERSION_CONFLICT if it moved)' }),
   access: z.enum(['catalogue', 'walk_in']).meta({ description: 'v1.1.2: `walk_in` when you see this service only to file walk-ins (no catalogue page; Process on the item): live form only, no draft, no management' }),
 }).meta({ id: 'StaffService' });

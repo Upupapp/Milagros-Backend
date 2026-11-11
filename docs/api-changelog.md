@@ -26,6 +26,11 @@ Additive. The contract: `implementation/sprint-plan/DOKYU-TWO-SERVICES.md`, sect
 - **Sample text (Kim, 11 Nov):** the live-birth fee and time read "₱155.00 · Sample: confirm with the office" and
   "3-5 working days · Sample: confirm with the office" (the amount stays 155); new `CatalogItem.sample`. Existing data
   is marked once at boot (system audit `service.mark_sample`).
+- **QA6-01:** a manager's Dokyu publish needs LGU-wide scope (403 `LGU_SCOPE_REQUIRED`) and may change only the fee,
+  processing time and requirements; any other field is 403 `SUPER_ADMIN_ONLY` with `details.fields`. `can_publish` on
+  the detail is exact.
+- **QA6-03:** a Dokyu service the Super Admin switches back on shows its fee and time as samples until the next publish
+  (new `StaffService.sample_values`).
 
 ## Unreleased: dashboards final fix round (QA-3, UX re-check)
 

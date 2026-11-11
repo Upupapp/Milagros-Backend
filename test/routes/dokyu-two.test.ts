@@ -170,22 +170,50 @@ describe('Dokyu limited to two documents (DOKYU-TWO-SERVICES.md)', () => {
     assert.deepEqual([sa1.can_restore, sa1.can_copy, sa1.switched_off], [true, true, true]);
     assert.equal((await call('POST', '/staff/services/dokyu_barangay_clearance/restore', sa)).json().status, 'Published');
     assert.ok((await call('GET', '/catalog')).json().dokyu.some((i: { key: string }) => i.key === 'dokyu_barangay_clearance'));
-    // Kim (11 Nov): the managers of an active service publish its new versions (fees, times, requirements).
+    // QA6-03: switched back on by the Super Admin, its fee and time read as samples until a manager publishes.
+    const restored = (await call('GET', '/catalog/dokyu_barangay_clearance')).json();
+    assert.deepEqual([restored.fee, restored.days, restored.sample], ['₱50.00 · Sample: confirm with the office', '1-2 working days · Sample: confirm with the office', true]);
+    assert.equal((await call('GET', '/staff/services/dokyu_barangay_clearance', sa)).json().sample_values, true);
+    // QA6-01: managers publish fees, times and requirements only, and only with LGU-wide scope (Q-57's rule).
     const draft = await call('PUT', '/staff/services/dokyu_barangay_clearance/draft', tawad1, { definition: { days: '1 working day (sample)' } });
     assert.equal(draft.statusCode, 200, draft.body);
-    assert.deepEqual([draft.json().can_publish, draft.json().switched_off], [true, false]);
-    const published = await call('POST', '/staff/services/dokyu_barangay_clearance/publish', tawad1);
+    const scoped = await call('POST', '/staff/services/dokyu_barangay_clearance/publish', tawad1);
+    assert.deepEqual([scoped.statusCode, scoped.json().error.code], [403, 'LGU_SCOPE_REQUIRED'], 'tawad1 is scoped to Tawad');
+    // An LGU-wide manager: treasurer1 (LGU scope) given the catalogue page and Approve on two Civil registry and barangay items.
+    const tp = (await app.deps.store.repo(C.staffProfiles).findOne({ person_id: 'treasurer1' }))!;
+    const tgrant = (await app.deps.store.repo(C.staffGrants).findOne({ staff_id: tp.id, tab: 'dokyu' }))!;
+    await app.deps.store.repo(C.staffGrants).update(tgrant.id, { subs: [...new Set([...tgrant.subs, 'services-catalogue'])], items: { ...tgrant.items, 'Barangay Clearance': ['View', 'Process', 'Approve'], 'Live Birth copy': ['View', 'Process', 'Approve'] } });
+    const manager = bearer(await signIn(app, staff('treasurer1')));
+    assert.equal((await call('GET', '/staff/services/dokyu_barangay_clearance', manager)).json().can_publish, true, 'only the time changed');
+    const published = await call('POST', '/staff/services/dokyu_barangay_clearance/publish', manager);
     assert.equal(published.statusCode, 200, published.body);
-    assert.equal(published.json().published_version, 2);
-    assert.equal((await call('GET', '/catalog/dokyu_barangay_clearance')).json().days, '1 working day (sample)');
-    assert.equal((await call('POST', '/staff/services/dokyu_barangay_clearance/pause', tawad1)).statusCode, 200);
-    // A paused service is still in the app: its managers keep publishing.
-    assert.equal((await call('PUT', '/staff/services/dokyu_barangay_clearance/draft', tawad1, { definition: { days: '2 working days (sample)' } })).json().can_publish, true);
-    assert.equal((await call('POST', '/staff/services/dokyu_barangay_clearance/resume', tawad1)).statusCode, 200);
-    // Switched off with a draft pending: publishing it would put it back in the app, so it is the Super Admin's.
-    assert.equal((await call('POST', '/staff/services/dokyu_barangay_clearance/archive', tawad1)).statusCode, 200);
-    assert.equal((await call('GET', '/staff/services/dokyu_barangay_clearance', tawad1)).json().can_publish, false);
-    assert.deepEqual(sup(await call('POST', '/staff/services/dokyu_barangay_clearance/publish', tawad1)), [403, 'SUPER_ADMIN_ONLY']);
+    assert.deepEqual([published.json().published_version, published.json().sample_values], [2, false]);
+    const after = (await call('GET', '/catalog/dokyu_barangay_clearance')).json();
+    assert.deepEqual([after.days, after.fee], ['1 working day (sample)', '₱50.00'], 'the next publish clears the restore marks');
+    // QA6-01, QA's rename attack: the live-birth copy renamed into a tax certificate ("Cedula" itself is taken, 409 NAME_TAKEN), another office and a new form.
+    const attack = await call('PUT', `/staff/services/${LIVE_BIRTH}/draft`, manager, { definition: { name: 'Community Tax Certificate (sample)', office: 'Office of the Municipal Treasurer', formSpec: { steps: [{ label: 'Taxpayer', fields: [{ key: 'tin', label: 'TIN', type: 'text', required: true }] }] } } });
+    assert.equal(attack.statusCode, 200, attack.body);
+    assert.equal(attack.json().can_publish, false);
+    const refused = await call('POST', `/staff/services/${LIVE_BIRTH}/publish`, manager);
+    assert.equal(refused.statusCode, 403, refused.body);
+    assert.equal(refused.json().error.code, 'SUPER_ADMIN_ONLY');
+    assert.deepEqual(refused.json().error.details.fields, ['form', 'name', 'office']);
+    assert.equal(refused.json().error.message, 'Only the Super Admin can publish changes to: form, name, office. An office manager publishes the fee, the processing time and the requirements.');
+    assert.equal((await call('GET', `/catalog/${LIVE_BIRTH}`)).json().name, 'Certificate of Live Birth (Certified Copy)', 'residents still see the real service');
+    // The same draft cut back to a fee, time and requirements change publishes.
+    const live = (await call('GET', `/staff/services/${LIVE_BIRTH}`, manager)).json().live;
+    const fixed = await call('PUT', `/staff/services/${LIVE_BIRTH}/draft`, manager, { definition: { ...live, fee: '₱160.00 · Sample: confirm with the office', payment: { ...live.payment, amount: 160 }, days: '3 working days · Sample: confirm with the office', requirements: [...live.requirements, 'Authorization letter, if applicable'] } });
+    assert.equal(fixed.statusCode, 200, fixed.body);
+    assert.equal(fixed.json().can_publish, true);
+    assert.equal((await call('POST', `/staff/services/${LIVE_BIRTH}/publish`, manager)).statusCode, 200);
+    assert.equal((await call('GET', `/catalog/${LIVE_BIRTH}`)).json().payment.amount, 160);
+    // A paused service is still in the app; switched off with a draft pending, publishing is the Super Admin's.
+    assert.equal((await call('POST', '/staff/services/dokyu_barangay_clearance/pause', manager)).statusCode, 200);
+    assert.equal((await call('PUT', '/staff/services/dokyu_barangay_clearance/draft', manager, { definition: { days: '2 working days (sample)' } })).json().can_publish, true);
+    assert.equal((await call('POST', '/staff/services/dokyu_barangay_clearance/resume', manager)).statusCode, 200);
+    assert.equal((await call('POST', '/staff/services/dokyu_barangay_clearance/archive', manager)).statusCode, 200);
+    assert.equal((await call('GET', '/staff/services/dokyu_barangay_clearance', manager)).json().can_publish, false);
+    assert.deepEqual(sup(await call('POST', '/staff/services/dokyu_barangay_clearance/publish', manager)), [403, 'SUPER_ADMIN_ONLY']);
     assert.equal((await call('GET', '/staff/services/dokyu_barangay_clearance', sa)).json().can_publish, true);
     assert.equal((await call('GET', '/catalog/dokyu_barangay_clearance')).statusCode, 404, 'switched off again');
     // The Super Admin adds and copies.

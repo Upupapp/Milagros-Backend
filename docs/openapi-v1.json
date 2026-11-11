@@ -10211,6 +10211,10 @@
             "type": "boolean",
             "description": "A published Dokyu service taken out of the app (status Archived): not in GET /catalog, no new requests (409 DOKYU_SERVICE_NOT_OFFERED); requests already filed are still worked"
           },
+          "sample_values": {
+            "type": "boolean",
+            "description": "QA6-03: switched back on by the Super Admin; the app shows its fee and processing time as samples (\"… · Sample: confirm with the office\") until the next publish"
+          },
           "version": {
             "type": "integer",
             "minimum": -9007199254740991,
@@ -10243,6 +10247,7 @@
           "can_restore",
           "can_copy",
           "switched_off",
+          "sample_values",
           "version",
           "access"
         ],

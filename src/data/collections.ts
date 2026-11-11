@@ -1100,6 +1100,11 @@ export interface ServiceRow extends Row {
   created_by_person: string | null;
   /** People the last publish granted this service to (portal ServiceDefinition.granted). */
   granted: string[];
+  /**
+   * QA6-03 (DOKYU-TWO-SERVICES.md): switched back on by the Super Admin, so its fee and processing time read as samples
+   * in the app until a manager publishes a new version (cleared by the next publish). Absent: false.
+   */
+  sample_values?: boolean;
 }
 interface ServiceVersionRow extends Row {
   service_key: string;
