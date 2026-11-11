@@ -449,6 +449,14 @@ const CASES: Record<string, Case> = {
   'POST /staff/posts/{id}/publish': async (c) => ({ method: 'POST', url: `/staff/posts/${await post(c)}/publish` }),
   'POST /staff/posts/{id}/archive': async (c) => ({ method: 'POST', url: `/staff/posts/${await post(c, 'Published')}/archive` }),
   'DELETE /staff/posts/{id}': async (c) => ({ method: 'DELETE', url: `/staff/posts/${await post(c)}` }),
+  // Balita redesign (BL-25, BL-30).
+  'POST /staff/posts/{id}/schedule': async (c) => ({ method: 'POST', url: `/staff/posts/${await post(c)}/schedule`, payload: { at: new Date(c.app.deps.clock.now().getTime() + 86_400_000).toISOString() } }),
+  'DELETE /staff/posts/{id}/schedule': async (c) => {
+    const id = await post(c);
+    await c.app.deps.store.run(async (tx) => { const p = (await tx.repo(C.posts).get(id))!; await tx.repo(C.posts).update(id, { scheduled_at: new Date(c.app.deps.clock.now().getTime() + 86_400_000).toISOString(), scheduled_by: 'Audit' }, p.version); });
+    return { method: 'DELETE', url: `/staff/posts/${id}/schedule` };
+  },
+  'POST /staff/balita/export': async () => ({ method: 'POST', url: '/staff/balita/export', payload: { format: 'xlsx', period: 7 } }),
   'POST /staff/comments/{id}/moderate': async (c) => ({ method: 'POST', url: `/staff/comments/${await comment(c)}/moderate`, payload: { action: 'hide', reason: 'Audit spam' } }),
   'POST /staff/events': async () => ({ method: 'POST', url: '/staff/events', payload: { title: 'Audit event', starts_on: '2030-01-01', venue: 'Hall' } }),
   'PATCH /staff/events/{id}': async (c) => ({ method: 'PATCH', url: `/staff/events/${await calEvent(c)}`, payload: { title: 'Audit event 2' } }),

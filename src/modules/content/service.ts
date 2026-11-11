@@ -8,14 +8,16 @@ import { AppError } from '../../lib/errors.ts';
 import type { DataStore, NewRow, RepositoryFactory } from '../../ports/repository.ts';
 import { requireCitizen } from '../../plugins/auth.ts';
 import { assertCan, assertSub, requireStaff } from '../access/service.ts';
+import { can } from '../access/engine.ts';
 import { appendAudit } from '../audit/audit.ts';
-import { assertVersion, saveChange } from '../audit/no-change.ts';
+import { assertVersion, markNoChange, saveChange } from '../audit/no-change.ts';
 import { optionalPageAfterId } from '../../lib/pagination.ts';
 import { manilaDate } from '../../lib/time.ts';
 import { attachFile } from '../files/service.ts';
 import { publicFilePath } from '../appcontent/service.ts';
 import { fullName } from '../identity/service.ts';
 import { resolveBarangayRef } from '../reference/barangay-ref.ts';
+import { matches, postCounts, resolveFilters, type PostFilters } from './balita-overview.ts';
 
 const TAB = 'balita';
 const SUB = { posts: 'Balita posts', events: 'Events', categories: 'Categories & tags' } as const;
@@ -94,43 +96,60 @@ export async function updateCategory(req: FastifyRequest, id: string, input: { n
 }
 
 // ---------------------------------------------------------------- posts (public)
-interface PostStats { likes: number; liked: boolean; saved: boolean; comments: PostCommentRow[]; views: number }
+interface PostStats { likes: number; liked: boolean; saved: boolean; comments: PostCommentRow[]; hidden: PostCommentRow[]; views: number }
 async function postStats(tx: RepositoryFactory, posts: PostRow[], userId: string | null): Promise<Map<string, PostStats>> {
   const ids = new Set(posts.map((p) => p.id));
-  const [likes, saves, comments, views] = await Promise.all([tx.repo(C.postLikes).all(), userId ? tx.repo(C.postSaves).all({ user_id: userId }) : [], tx.repo(C.postComments).all({ status: 'Visible' }), tx.repo(C.postViews).all()]);
+  const [likes, saves, comments, views] = await Promise.all([tx.repo(C.postLikes).all(), userId ? tx.repo(C.postSaves).all({ user_id: userId }) : [], tx.repo(C.postComments).all(), tx.repo(C.postViews).all()]);
   const m = new Map<string, PostStats>();
-  for (const id of ids) m.set(id, { likes: 0, liked: false, saved: false, comments: [], views: 0 });
+  for (const id of ids) m.set(id, { likes: 0, liked: false, saved: false, comments: [], hidden: [], views: 0 });
   for (const l of likes) { const s = m.get(l.post_id); if (s) { s.likes++; if (l.user_id === userId) s.liked = true; } }
   for (const v of saves) { const s = m.get(v.post_id); if (s) s.saved = true; }
-  for (const c of comments) m.get(c.post_id)?.comments.push(c);
+  for (const c of comments) m.get(c.post_id)?.[c.status === 'Visible' ? 'comments' : 'hidden'].push(c);
   for (const v of views) { const s = m.get(v.post_id); if (s) s.views += v.count; }
   return m;
 }
-const commentDto = (c: PostCommentRow) => ({ id: c.id, author: c.author_name, body: c.body, time: c.created_at });
+/** Q-76 (BL-33): a hidden comment keeps its place as `hidden: true` with no author and no text; its words never leave the server. */
+const commentDto = (c: PostCommentRow) => (c.status === 'Visible'
+  ? { id: c.id, author: c.author_name, body: c.body, time: c.created_at, hidden: false }
+  : { id: c.id, author: '', body: '', time: c.created_at, hidden: true });
 
 /** The app's `Announcement` keys (models/announcement.dart), plus `category`, `saved` and `publishedAt`. */
 function publicPostDto(req: FastifyRequest, p: PostRow, s: PostStats) {
   const first = p.media[0];
-  const sorted = [...s.comments].sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const sorted = [...s.comments, ...s.hidden].sort((a, b) => b.created_at.localeCompare(a.created_at));
   return {
     id: p.id, official: p.official, author: p.author, barangay: p.barangay, title: p.title, kind: p.kind, body: p.body, time: p.published_at ?? p.created_at,
     media: first ? { path: mediaUrl(req, first.file_id), type: first.type, isAsset: false, fileName: null } : null,
     gallery: p.media.map((m) => ({ path: mediaUrl(req, m.file_id), type: m.type })),
     likes: s.likes, liked: s.liked, shares: 0, viewCount: s.views, sample: p.is_sample, commentTotal: s.comments.length, comments: sorted.slice(0, 3).map(commentDto),
     category: p.category_key, saved: s.saved, publishedAt: p.published_at,
+    // BL-23: residents may comment; when false the app shows "Comments are turned off for this post.".
+    commentsAllowed: p.allow_comments ?? true,
   };
 }
 
-async function livePost(tx: RepositoryFactory, id: string): Promise<PostRow> {
+async function livePost(tx: RepositoryFactory, id: string, reader?: Reader): Promise<PostRow> {
   const p = await tx.repo(C.posts).get(id);
-  if (!p || p.status !== 'Published') throw new AppError(404, 'NOT_FOUND', 'Post not found');
+  if (!p || p.status !== 'Published' || (reader && !reaches(p, reader))) throw new AppError(404, 'NOT_FOUND', 'Post not found');
   return p;
 }
+/**
+ * Q-76 (BL-33): a barangay post reaches only the signed-in residents of that barangay; guests (and staff tokens on the
+ * public routes) see Whole LGU posts only. The resident's barangay is their account's.
+ */
+type Reader = { barangay: string | null };
+async function readerOf(req: FastifyRequest, tx: RepositoryFactory): Promise<Reader> {
+  const id = viewer(req);
+  if (!id) return { barangay: null };
+  return { barangay: (await tx.repo(C.residentAccounts).findOne({ user_id: id }))?.barangay ?? null };
+}
+const reaches = (p: Pick<PostRow, 'barangay'>, r: Reader) => p.barangay === null || p.barangay === r.barangay;
 
 export async function feed(req: FastifyRequest, q: { cursor?: string | undefined; limit?: number | undefined; kind?: string | undefined; category?: string | undefined; barangay?: string | undefined; saved?: boolean | undefined }) {
   const { store } = req.server.deps;
   const userId = viewer(req);
-  let rows = await store.repo(C.posts).all({ status: 'Published' });
+  const reader = await readerOf(req, store);
+  let rows = (await store.repo(C.posts).all({ status: 'Published' })).filter((p) => reaches(p, reader));
   if (q.kind && q.kind !== 'Lahat') rows = rows.filter((p) => p.kind === q.kind);
   if (q.category) { const k = await categoryKey(store, q.category); rows = rows.filter((p) => p.category_key === k); }
   if (q.barangay) { const b = await barangayName(store, q.barangay); rows = rows.filter((p) => p.barangay === null || p.barangay === b); }
@@ -146,17 +165,18 @@ export async function feed(req: FastifyRequest, q: { cursor?: string | undefined
 
 export async function getPost(req: FastifyRequest, id: string) {
   const { store } = req.server.deps;
-  const p = await livePost(store, id);
+  const p = await livePost(store, id, await readerOf(req, store));
   return publicPostDto(req, p, (await postStats(store, [p], viewer(req))).get(p.id)!);
 }
 
 export async function listComments(req: FastifyRequest, id: string, q: { cursor?: string | undefined; limit?: number | undefined }) {
   const { store } = req.server.deps;
-  await livePost(store, id);
-  const rows = await store.repo(C.postComments).all({ post_id: id, status: 'Visible' });
+  await livePost(store, id, await readerOf(req, store));
+  // Q-76: hidden comments stay in the thread as placeholders ("Hidden by the LGU" in the app), without their text.
+  const rows = await store.repo(C.postComments).all({ post_id: id });
   const pg = page(rows, (c) => c.created_at, q.cursor, q.limit ?? 20);
   const me = viewer(req);
-  return { items: pg.items.map((c) => ({ ...commentDto(c), mine: c.user_id === me })), next_cursor: pg.next_cursor };
+  return { items: pg.items.map((c) => ({ ...commentDto(c), mine: c.status === 'Visible' && c.user_id === me })), next_cursor: pg.next_cursor };
 }
 
 // ---------------------------------------------------------------- engagement (signed-in residents; guests read only)
@@ -211,7 +231,8 @@ export async function addComment(req: FastifyRequest, id: string, body: string) 
   if (text.length < 1) throw new AppError(400, 'VALIDATION_FAILED', 'Write something', { field: 'body' });
   const { store, events } = req.server.deps;
   return store.run(async (tx) => {
-    await livePost(tx, id);
+    const p = await livePost(tx, id, await readerOf(req, tx));
+    if (p.allow_comments === false) throw new AppError(409, 'COMMENTS_OFF', 'Comments are turned off for this post.');
     const c = await tx.repo(C.postComments).insert({ post_id: id, user_id: user.id, author_name: fullName(account), body: text, status: 'Visible', moderated_by: null, moderated_at: null, moderation_reason: null });
     await events.emit(tx, { type: 'post.commented', entity: 'post', entity_id: id, payload: { comment_id: c.id, user_id: user.id } }, { actor_user_id: user.id, request_id: req.id });
     return { ...commentDto(c), mine: true };
@@ -229,27 +250,45 @@ export async function deleteMyComment(req: FastifyRequest, id: string, commentId
 }
 
 // ---------------------------------------------------------------- posts (staff)
+type Counts = { comment_count: number; like_count: number; view_count: number };
+/** The post as stored (also the audit snapshot); replies add its counts (staffPostOut, the list). */
 const staffPostDto = (p: PostRow) => ({
   id: p.id, kind: p.kind, title: p.title, body: p.body, official: p.official, author: p.author, barangay: p.barangay, category: p.category_key, media: p.media, status: p.status,
   published_at: p.published_at, published_by: p.published_by, created_by: p.created_by, is_sample: p.is_sample, created_at: p.created_at, updated_at: p.updated_at, version: p.version,
+  // BL-23, BL-25: the comment switch and the schedule.
+  allow_comments: p.allow_comments ?? true, scheduled_at: p.scheduled_at ?? null, scheduled_by: p.scheduled_by ?? null,
 });
+const withCounts = (p: PostRow, c: Counts | undefined) => ({ ...staffPostDto(p), ...(c ?? { comment_count: 0, like_count: 0, view_count: 0 }) });
+/** BL-01: a post with its visible comments, likes and views (every StaffPost reply). */
+async function staffPostOut(tx: RepositoryFactory, p: PostRow) { return withCounts(p, (await postCounts(tx, [p.id])).get(p.id)); }
 type Page = { limit?: number | undefined; cursor?: string | undefined };
-export async function staffPosts(req: FastifyRequest, q: { status?: ContentStatus | undefined; q?: string | undefined } & Page) {
+/**
+ * BL-01: barangay (a name or whole_lgu), kind and category (a key or none) filter the list and the status counts alike;
+ * so does the search. `counts` is by status under every other filter (the tabs). `sort=created` orders by creation
+ * (the redesign), the default stays the last change (v1.1).
+ */
+export async function staffPosts(req: FastifyRequest, q: { status?: ContentStatus | undefined; q?: string | undefined; sort?: 'updated' | 'created' | undefined } & PostFilters & Page) {
   await staffFor(req, SUB.posts, 'View');
-  let rows = await req.server.deps.store.repo(C.posts).all();
+  const { store } = req.server.deps;
+  const f = await resolveFilters(store, q);
+  let rows = (await store.repo(C.posts).all()).filter((r) => matches(r, f));
+  if (q.q) { const n = q.q.toLowerCase(); rows = rows.filter((r) => r.title.toLowerCase().includes(n) || r.body.toLowerCase().includes(n)); }
   const counts = { Draft: 0, Published: 0, Archived: 0 };
   for (const r of rows) counts[r.status]++;
   if (q.status) rows = rows.filter((r) => r.status === q.status);
-  if (q.q) { const n = q.q.toLowerCase(); rows = rows.filter((r) => r.title.toLowerCase().includes(n) || r.body.toLowerCase().includes(n)); }
-  const page = optionalPageAfterId(rows.sort((a, b) => b.updated_at.localeCompare(a.updated_at) || b.id.localeCompare(a.id)), q.cursor, q.limit);
-  return { items: page.items.map(staffPostDto), counts, next_cursor: page.next_cursor };
+  const by = q.sort === 'created' ? (r: PostRow) => r.created_at : (r: PostRow) => r.updated_at;
+  const page = optionalPageAfterId(rows.sort((a, b) => by(b).localeCompare(by(a)) || b.id.localeCompare(a.id)), q.cursor, q.limit);
+  const stats = await postCounts(store, page.items.map((p) => p.id));
+  return { items: page.items.map((p) => withCounts(p, stats.get(p.id))), counts, total: rows.length, next_cursor: page.next_cursor };
 }
 /** v1.1.3: one post, drafts and archive included (same access as the list). */
 export async function staffGetPost(req: FastifyRequest, id: string) {
   await staffFor(req, SUB.posts, 'View');
-  return staffPostDto(await staffPost(req.server.deps.store, id));
+  const { store } = req.server.deps;
+  return staffPostOut(store, await staffPost(store, id));
 }
 interface PostInput {
+  allow_comments?: boolean | undefined;
   kind?: PostRow['kind'] | undefined; title?: string | undefined; body?: string | undefined; official?: string | undefined; author?: string | undefined;
   barangay?: string | null | undefined; category?: string | null | undefined; media?: { file_id: string; type?: 'image' | 'video' | undefined }[] | undefined;
 }
@@ -268,11 +307,12 @@ export async function createPost(req: FastifyRequest, input: PostInput & { title
       kind: input.kind ?? 'Abiso', title: input.title.trim(), body: input.body.trim(), official: input.official?.trim() ?? LGU, author: input.author?.trim() || input.official?.trim() || LGU,
       barangay: (await barangayName(tx, input.barangay)) ?? null, category_key: (await categoryKey(tx, input.category)) ?? null, media: [], status: 'Draft',
       published_at: null, published_by: null, created_by: ctx.actor.name, is_sample: false,
+      allow_comments: input.allow_comments ?? true, scheduled_at: null, scheduled_by: null,
     });
     const media = input.media?.length ? await attachMedia(tx, saved.id, input.media) : [];
     const row = media.length ? await tx.repo(C.posts).update(saved.id, { media }) : saved;
     await appendAudit(tx, req, { action: 'post.create', entity: 'post', entity_id: row.id, before: null, after: staffPostDto(row) });
-    return staffPostDto(row);
+    return staffPostOut(tx, row);
   });
 }
 async function staffPost(tx: RepositoryFactory, id: string) {
@@ -293,11 +333,14 @@ export async function updatePost(req: FastifyRequest, id: string, input: PostInp
     if (input.barangay !== undefined) patch.barangay = (await barangayName(tx, input.barangay)) ?? null;
     if (input.category !== undefined) patch.category_key = (await categoryKey(tx, input.category)) ?? null;
     if (input.media !== undefined) patch.media = await attachMedia(tx, p.id, input.media);
+    if (input.allow_comments !== undefined && input.allow_comments !== (p.allow_comments ?? true)) patch.allow_comments = input.allow_comments;
+    // BL-25: an edit by someone without Publish clears the schedule (the Publish holder set it for the text they saw).
+    if (p.scheduled_at && Object.keys(patch).length && !can(ctx.person, TAB, SUB.posts, 'Publish')) { patch.scheduled_at = null; patch.scheduled_by = null; }
     const { saved } = await saveChange(tx, req, tx.repo(C.posts), p, patch, {
       meta: p.is_sample ? { is_sample: false } : undefined,
       audit: (saved) => ({ action: 'post.update', entity: 'post', entity_id: p.id, before: staffPostDto(p), after: staffPostDto(saved) }),
     });
-    return staffPostDto(saved);
+    return staffPostOut(tx, saved);
   });
 }
 export async function setPostStatus(req: FastifyRequest, id: string, to: 'Published' | 'Archived', expectedVersion?: number) {
@@ -309,13 +352,83 @@ export async function setPostStatus(req: FastifyRequest, id: string, to: 'Publis
     if (p.status === to) throw new AppError(409, 'INVALID_TRANSITION', `This post is already ${to}`);
     if (to === 'Published' && p.status !== 'Draft') throw new AppError(409, 'INVALID_TRANSITION', 'Only a draft can be published; archived posts stay archived');
     const at = clock.now().toISOString();
-    const patch: Partial<PostRow> = to === 'Published' ? { status: to, published_at: at, published_by: ctx.actor.name } : { status: to };
+    const patch: Partial<PostRow> = to === 'Published' ? { status: to, published_at: at, published_by: ctx.actor.name, scheduled_at: null, scheduled_by: null } : { status: to, ...(p.scheduled_at ? { scheduled_at: null, scheduled_by: null } : {}) };
     const saved = await tx.repo(C.posts).update(p.id, patch, p.version);
     await appendAudit(tx, req, { action: to === 'Published' ? 'post.publish' : 'post.archive', entity: 'post', entity_id: p.id, before: { status: p.status }, after: { status: to } });
-    if (to === 'Published') await events.emit(tx, { type: 'post.published', entity: 'post', entity_id: p.id, payload: { title: p.title, kind: p.kind, barangay: p.barangay } }, { actor_user_id: ctx.user.id, request_id: req.id });
-    return staffPostDto(saved);
+    if (to === 'Published') await events.emit(tx, { type: 'post.published', entity: 'post', entity_id: p.id, payload: publishedPayload(p) }, { actor_user_id: ctx.user.id, request_id: req.id });
+    return staffPostOut(tx, saved);
   });
 }
+/** The post.published event: what the notification needs (BL-34: "{kind}: {title}" and the first 90 characters). */
+export const publishedPayload = (p: Pick<PostRow, 'title' | 'kind' | 'barangay' | 'body'>) => ({ title: p.title, kind: p.kind, barangay: p.barangay, body: p.body });
+/** BL-34 (Q-74): the notification for a published post. Older events without `body` fall back to the title alone. */
+export function balitaNotice(payload: Record<string, unknown>) {
+  const title = String(payload['title'] ?? '');
+  const kind = typeof payload['kind'] === 'string' ? payload['kind'] : null;
+  const text = typeof payload['body'] === 'string' ? [...payload['body'].replace(/\s+/g, ' ').trim()].slice(0, 90).join('') : title;
+  return { title: kind ? `${kind}: ${title}` : title, body: text };
+}
+
+// ---------------------------------------------------------------- BL-25 scheduling
+export const SCHEDULE_MIN_MS = 10 * 60_000;
+export const SCHEDULE_MAX_MS = 90 * 86_400_000;
+/** Publish holders set a draft to publish at a time 10 minutes to 90 days ahead. */
+export async function schedulePost(req: FastifyRequest, id: string, at: string, expectedVersion?: number) {
+  const ctx = await staffFor(req, SUB.posts, 'Publish');
+  const { store, clock } = req.server.deps;
+  const when = Date.parse(at), now = clock.now().getTime();
+  if (!Number.isFinite(when)) throw new AppError(400, 'VALIDATION_FAILED', 'Give a date and time', { field: 'at' });
+  if (when < now + SCHEDULE_MIN_MS) throw new AppError(400, 'SCHEDULE_TOO_SOON', 'Schedule it at least 10 minutes from now', { field: 'at', min_minutes: 10 });
+  if (when > now + SCHEDULE_MAX_MS) throw new AppError(400, 'SCHEDULE_TOO_FAR', 'Schedule it at most 90 days ahead', { field: 'at', max_days: 90 });
+  return store.run(async (tx) => {
+    const p = await staffPost(tx, id);
+    assertVersion('post', p, expectedVersion);
+    if (p.status !== 'Draft') throw new AppError(409, 'NOT_DRAFT', 'Only a draft can be scheduled');
+    const iso = new Date(when).toISOString();
+    if (p.scheduled_at === iso) { markNoChange(req); return staffPostOut(tx, p); }
+    const saved = await tx.repo(C.posts).update(p.id, { scheduled_at: iso, scheduled_by: ctx.actor.name }, p.version);
+    await appendAudit(tx, req, { action: 'post.schedule', entity: 'post', entity_id: p.id, before: { scheduled_at: p.scheduled_at ?? null }, after: { scheduled_at: iso, scheduled_by: ctx.actor.name } });
+    return staffPostOut(tx, saved);
+  });
+}
+export async function unschedulePost(req: FastifyRequest, id: string, expectedVersion?: number) {
+  await staffFor(req, SUB.posts, 'Publish');
+  return req.server.deps.store.run(async (tx) => {
+    const p = await staffPost(tx, id);
+    assertVersion('post', p, expectedVersion);
+    if (!p.scheduled_at) throw new AppError(409, 'NOT_SCHEDULED', 'This post is not scheduled');
+    const saved = await tx.repo(C.posts).update(p.id, { scheduled_at: null, scheduled_by: null }, p.version);
+    await appendAudit(tx, req, { action: 'post.unschedule', entity: 'post', entity_id: p.id, before: { scheduled_at: p.scheduled_at }, after: { scheduled_at: null } });
+    return staffPostOut(tx, saved);
+  });
+}
+/**
+ * Job (every minute): publishes each draft whose time has come, with published_at = its scheduled time and
+ * published_by = who scheduled it, emits post.published then (so the notifications go out at that time), and leaves a
+ * system audit row. Each post is its own unit of work.
+ */
+export async function publishDuePosts(deps: Pick<FastifyRequest['server']['deps'], 'store' | 'clock' | 'events'>): Promise<number> {
+  const { store, clock, events } = deps;
+  const now = clock.now().getTime();
+  const due = (await store.repo(C.posts).all({ status: 'Draft' })).filter((p) => p.scheduled_at && Date.parse(p.scheduled_at) <= now);
+  let n = 0;
+  for (const d of due) {
+    await store.run(async (tx) => {
+      const p = await tx.repo(C.posts).get(d.id);
+      if (!p || p.status !== 'Draft' || !p.scheduled_at || Date.parse(p.scheduled_at) > now) return;
+      const saved = await tx.repo(C.posts).update(p.id, { status: 'Published', published_at: p.scheduled_at, published_by: p.scheduled_by ?? 'Scheduled', scheduled_at: null, scheduled_by: null }, p.version);
+      await tx.repo(C.auditLog).insert({
+        actor_user_id: null, actor_person_id: null, actor_name: 'system', viewing_as_person_id: null, viewing_as_name: null,
+        action: 'post.publish_scheduled', entity: 'post', entity_id: p.id, before: { status: 'Draft', scheduled_at: p.scheduled_at }, after: { status: 'Published', published_at: saved.published_at, published_by: saved.published_by },
+        request_id: null, ip: null,
+      });
+      await events.emit(tx, { type: 'post.published', entity: 'post', entity_id: p.id, payload: publishedPayload(p) }, { actor_user_id: null, request_id: null });
+      n++;
+    });
+  }
+  return n;
+}
+
 export async function deletePost(req: FastifyRequest, id: string, expectedVersion?: number) {
   await staffFor(req, SUB.posts, 'Write');
   return req.server.deps.store.run(async (tx) => {
@@ -334,14 +447,23 @@ const staffCommentDto = (c: PostCommentRow, title: string) => ({
   id: c.id, post_id: c.post_id, post_title: title, author: c.author_name, body: c.body, status: c.status, created_at: c.created_at,
   moderated_by: c.moderated_by, moderated_at: c.moderated_at, moderation_reason: c.moderation_reason,
 });
-export async function staffComments(req: FastifyRequest, q: { status?: PostCommentRow['status'] | undefined; post_id?: string | undefined }) {
+/**
+ * BL-03: newest first by (created_at, id). With `limit` it pages with a keyset cursor, so comments arriving meanwhile
+ * never shift a page; without it every comment is returned, as before. `since` keeps comments created at or after it.
+ * Each item carries its post's status.
+ */
+export async function staffComments(req: FastifyRequest, q: { status?: PostCommentRow['status'] | undefined; post_id?: string | undefined; since?: string | undefined } & Page) {
   await staffFor(req, SUB.posts, 'View');
   const { store } = req.server.deps;
   let rows = await store.repo(C.postComments).all();
   if (q.status) rows = rows.filter((c) => c.status === q.status);
   if (q.post_id) rows = rows.filter((c) => c.post_id === q.post_id);
-  const titles = new Map((await store.repo(C.posts).all()).map((p) => [p.id, p.title]));
-  return { items: rows.sort((a, b) => b.created_at.localeCompare(a.created_at)).map((c) => staffCommentDto(c, titles.get(c.post_id) ?? '')) };
+  if (q.since) { const s = Date.parse(q.since); rows = rows.filter((c) => Date.parse(c.created_at) >= s); }
+  const posts = new Map((await store.repo(C.posts).all()).map((p) => [p.id, p]));
+  const out = (c: PostCommentRow) => ({ ...staffCommentDto(c, posts.get(c.post_id)?.title ?? ''), post_status: posts.get(c.post_id)?.status ?? null });
+  if (q.limit === undefined) return { items: rows.sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id)).map(out), next_cursor: null, total: rows.length };
+  const pg = page(rows, (c) => c.created_at, q.cursor, q.limit);
+  return { items: pg.items.map(out), next_cursor: pg.next_cursor, total: rows.length };
 }
 export async function moderateComment(req: FastifyRequest, id: string, body: { action: 'hide' | 'restore'; reason?: string | undefined }) {
   const ctx = await staffFor(req, SUB.posts, 'Publish');

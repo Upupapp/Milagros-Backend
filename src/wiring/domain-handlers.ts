@@ -10,6 +10,7 @@ import { autoCloseWindows } from '../modules/tulong/service.ts';
 import { notifyAdvisory } from '../modules/sakuna/service.ts';
 import { audienceUserIds, fanOut, queueFanOut, remindEvents, runFanOutChunk, sendBroadcast, sendBroadcastChunk, recordFailedBroadcastChunk } from '../modules/notifications/service.ts';
 import type { NewNotification } from '../modules/notifications/notifier.ts';
+import { balitaNotice, publishDuePosts } from '../modules/content/service.ts';
 import { CASE_EVENTS, caseNotice, enabledCaseNotices } from '../modules/notifications/case-notices.ts';
 import { buildExport, eraseResident } from '../modules/support/service.ts';
 import { runExport } from '../modules/reports/service.ts';
@@ -259,8 +260,10 @@ export function registerDomainHandlers(deps: Deps, config: Config): void {
     await runFanOutChunk(deps, p['user_ids'] as string[], p['notice'] as Omit<NewNotification, 'user_id'>);
   });
   events.on('post.published', 'notify-balita-optin', async (e) => {
+    // BL-34 (Q-74, still draft wording under Q-06): "{kind}: {title}", the first 90 characters of the text as the body.
+    const notice = balitaNotice(e.payload);
     await fanOut(deps, {
-      category: 'balita', kind: 'post.published', title: 'New in Balita', body: String(e.payload['title']), deep_link: `milagros://balita/${e.entity_id}`,
+      category: 'balita', kind: 'post.published', title: notice.title, body: notice.body, deep_link: `milagros://balita/${e.entity_id}`,
       barangay: typeof e.payload['barangay'] === 'string' ? e.payload['barangay'] : null, event_id: e.id, data: { post_id: String(e.entity_id) },
     });
   });
@@ -270,6 +273,11 @@ export function registerDomainHandlers(deps: Deps, config: Config): void {
       barangay: typeof e.payload['barangay'] === 'string' ? e.payload['barangay'] : null, event_id: e.id, data: { event_id: String(e.entity_id) },
     });
   });
+  // BL-25: scheduled Balita drafts publish on time (each one fans out then).
+  jobs.register('posts.publish_due', async () => {
+    await publishDuePosts(deps);
+  });
+  jobs.every('posts.publish_due', 60_000);
   jobs.register('events.remind', async () => {
     await remindEvents(deps);
   });

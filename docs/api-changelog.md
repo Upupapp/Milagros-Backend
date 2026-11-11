@@ -49,6 +49,30 @@ Additive. The contract: `implementation/sprint-plan/DOKYU-TWO-SERVICES.md`, sect
 - **QA6-03:** a Dokyu service the Super Admin switches back on shows its fee and time as samples until the next publish
   (new `StaffService.sample_values`).
 
+## Unreleased: Balita redesign, BE parts of B2 and B3 (BL-23, BL-25, BL-33, BL-34, BL-30)
+
+The contract: `implementation/sprint-plan/API-BALITA.md` v0.2, §5 to §9.
+- **Comment switch (BL-23):** `allow_comments` on posts; public `Post.commentsAllowed`; 409 `COMMENTS_OFF`.
+- **Scheduling (BL-25):** `POST`/`DELETE /staff/posts/:id/schedule` (Publish), 10 minutes to 90 days ahead; a
+  minute job publishes due drafts at their time and notifies then; a Write-only edit clears the schedule.
+- **Changed behaviour (BL-33, Q-76):** the public feed, post, comments and commenting show a barangay post only to
+  signed-in residents of that barangay (guests: Whole LGU posts only); hidden comments come back as `hidden: true`
+  with no author or text (new `Comment.hidden`).
+- **Notification wording (BL-34, Q-74):** "{kind}: {title}" with the first 90 characters of the text.
+- **Export (BL-30, Q-73):** `POST /staff/balita/export` (pdf, xlsx, docx; Prepared for; audited, refusals too) and
+  `GET /staff/balita/exports` (my last three).
+
+## Unreleased: Balita redesign B0 (BL-01 to BL-04)
+
+Additive. The contract: `implementation/sprint-plan/API-BALITA.md` v0.1.
+- **`GET /staff/posts`:** `barangay` (name or `whole_lgu`), `kind`, `category` (key or `none`) and `sort=created`;
+  `counts` follow the filters; new `total`. `StaffPost` adds `comment_count` (visible), `like_count`, `view_count`,
+  `allow_comments`, `scheduled_at`, `scheduled_by`.
+- **`GET /staff/balita/summary`** (new): the posts page figure cards, with the value 30 days ago and 30 daily points
+  rebuilt from stored times and the audit log; Upcoming events denied without Events View.
+- **`GET /staff/comments`:** `limit`, `cursor`, `since`; newest first; `post_status` on each item; `total`, `next_cursor`.
+- **`GET /staff/posts/audience`** (new, Write): `registered` residents and `notify_on` (Balita notifications on).
+
 ## Unreleased: dashboards final fix round (QA-3, UX re-check)
 
 Additive. Field list: `implementation/sprint-plan/API-DASHBOARDS.md` v0.8, "Changes".
