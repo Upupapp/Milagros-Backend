@@ -10192,7 +10192,7 @@
           },
           "can_publish": {
             "type": "boolean",
-            "description": "There is a draft and you may publish it (Dokyu: Super Admin only)"
+            "description": "There is a draft and you may publish it (Dokyu: a new version of an active service by those who manage it; a brand-new or switched-off service by the Super Admin only)"
           },
           "can_restore": {
             "type": "boolean",
@@ -292767,7 +292767,7 @@
                           },
                           "can_publish": {
                             "type": "boolean",
-                            "description": "There is a draft and you may publish it (Dokyu: Super Admin only)"
+                            "description": "There is a draft and you may publish it (Dokyu: a new version of an active service by those who manage it; a brand-new or switched-off service by the Super Admin only)"
                           },
                           "can_restore": {
                             "type": "boolean",
@@ -293227,7 +293227,7 @@
         "tags": [
           "catalog"
         ],
-        "description": "422 PUBLISH_ISSUES lists what to fix (portal publishIssues). With Grant on Access control, staff access is set to exactly the staff step. Dokyu: Super Admin only (403 SUPER_ADMIN_ONLY), new versions of a live service included (DOKYU-TWO-SERVICES.md).",
+        "description": "422 PUBLISH_ISSUES lists what to fix (portal publishIssues). With Grant on Access control, staff access is set to exactly the staff step. Dokyu (DOKYU-TWO-SERVICES.md): those who manage an active service (Approve on it) publish its new versions; a brand-new draft or a switched-off service is Super Admin only (403 SUPER_ADMIN_ONLY).",
         "parameters": [
           {
             "schema": {

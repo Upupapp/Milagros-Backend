@@ -37,9 +37,9 @@ const CatalogItem = z.object({
   status: z.enum(['Published', 'Paused']), version: z.number().int(), accepting_requests: z.boolean(), closed_reason: z.string().nullable(),
 }).meta({ id: 'CatalogItem', description: 'The mobile CatalogItem JSON (key … formSpec, same names) plus the definition fields an admin-made service adds' });
 
-/** DOKYU-TWO-SERVICES.md: what the portal may offer on a service (only the Super Admin adds, copies, publishes or restores in Dokyu). */
+/** DOKYU-TWO-SERVICES.md: what the portal may offer on a service (in Dokyu only the Super Admin adds, copies, restores, or publishes a new service). */
 const AdminFlags = {
-  can_publish: z.boolean().meta({ description: 'There is a draft and you may publish it (Dokyu: Super Admin only)' }),
+  can_publish: z.boolean().meta({ description: 'There is a draft and you may publish it (Dokyu: a new version of an active service by those who manage it; a brand-new or switched-off service by the Super Admin only)' }),
   can_restore: z.boolean().meta({ description: 'It is Archived and you may switch it back on (Dokyu: Super Admin only)' }),
   can_copy: z.boolean().meta({ description: 'You may copy it into a new draft (Dokyu: Super Admin only)' }),
   switched_off: z.boolean().meta({ description: 'A published Dokyu service taken out of the app (status Archived): not in GET /catalog, no new requests (409 DOKYU_SERVICE_NOT_OFFERED); requests already filed are still worked' }),
@@ -137,7 +137,7 @@ export const catalogRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post('/staff/services/:key/publish', {
     schema: {
       tags: ['catalog'], operationId: 'publishService', summary: 'Publish the draft',
-      description: '422 PUBLISH_ISSUES lists what to fix (portal publishIssues). With Grant on Access control, staff access is set to exactly the staff step. Dokyu: Super Admin only (403 SUPER_ADMIN_ONLY), new versions of a live service included (DOKYU-TWO-SERVICES.md).',
+      description: '422 PUBLISH_ISSUES lists what to fix (portal publishIssues). With Grant on Access control, staff access is set to exactly the staff step. Dokyu (DOKYU-TWO-SERVICES.md): those who manage an active service (Approve on it) publish its new versions; a brand-new draft or a switched-off service is Super Admin only (403 SUPER_ADMIN_ONLY).',
       security: bearer, params: KeyParams, querystring: ExpectedVersionQuery, response: { 200: StaffService, ...errorResponses(401, 403, 404, 409, 422) },
     },
   }, async (req) => publishService(req, canonicalServiceKey(req.params.key), req.query.expected_version));

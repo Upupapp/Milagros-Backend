@@ -152,9 +152,15 @@ const canAdd = (p: Person, kind: Kind) => p.superAdmin || (mayDokyuAdmin(p, kind
 /** A draft is seen by its author and the Super Admin; anything else by whoever can View its item. */
 const canSee = (p: Person, s: ServiceRow) => p.superAdmin || (s.published_version === null ? s.created_by_person === p.id : can(p, s.kind, s.item, 'View'));
 
+/**
+ * Kim (11 Nov 2026, DOKYU-TWO-SERVICES.md): the managers of an active Dokyu service (Approve on it, as today) may publish
+ * a new version of it (fees, times, requirements). A brand-new draft, or a switched-off service, is the Super Admin's.
+ */
+const mayPublish = (p: Person, s: ServiceRow) => mayDokyuAdmin(p, s.kind) || (s.published_version !== null && s.status !== 'Archived' && s.status !== 'Draft');
+
 /** What the portal may offer on a service it can manage: the Dokyu Super Admin rule on top (DOKYU-TWO-SERVICES.md). */
 const adminFlags = (p: Person, s: ServiceRow, manage: boolean) => ({
-  can_publish: manage && mayDokyuAdmin(p, s.kind) && s.draft_version !== null,
+  can_publish: manage && s.draft_version !== null && mayPublish(p, s),
   can_restore: manage && mayDokyuAdmin(p, s.kind) && s.status === 'Archived',
   can_copy: manage && mayDokyuAdmin(p, s.kind),
   switched_off: switchedOff(s),
@@ -344,7 +350,7 @@ export async function publishService(req: FastifyRequest, key: string, expectedV
   return store.run(async (tx) => {
     const svc = await requireService(tx, ctx, key, expectedVersion);
     assertManage(ctx, svc);
-    assertDokyuAdmin(ctx.person, svc.kind, 'publish');
+    if (!mayPublish(ctx.person, svc)) assertDokyuAdmin(ctx.person, svc.kind, 'publish');
     if (svc.draft_version === null) throw new AppError(409, 'NOTHING_TO_PUBLISH', 'There is no saved draft to publish');
     const draft = await definitionAt(tx, key, svc.draft_version);
     const issues = publishIssues(draft, await nameTaken(tx, svc.kind, draft.name, key));

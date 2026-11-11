@@ -12,7 +12,7 @@ import { DOKYU_INITIAL_OFFER } from './seed.ts';
  * The allow-list is the data: a Dokyu service is offered to residents while its stored status is Published or Paused
  * (Paused: listed, closed for now). A switched-off service is stored as Archived: out of the app, closed to new requests,
  * its versions, requests and audit trail kept. Only the Super Admin can put a Dokyu service into the app (add, copy,
- * publish, restore), so the list changes only through them, and a restore needs no code change. The seed
+ * publish a new service, restore), so the list changes only through them, and a restore needs no code change. The seed
  * (DOKYU_INITIAL_OFFER) and the one-time migration below set the initial state.
  */
 
@@ -32,7 +32,11 @@ export function assertDokyuOffered(s: Pick<ServiceRow, 'key' | 'kind' | 'status'
 export type DokyuAdminAction = 'add' | 'copy' | 'publish' | 'restore';
 const ACTION_WORDS: Record<DokyuAdminAction, string> = { add: 'add', copy: 'copy', publish: 'publish', restore: 'switch back on' };
 
-/** Kim's answer 4: only the Super Admin may add, copy, publish or switch back on a Dokyu service. Tulong is unchanged. */
+/**
+ * Kim's answer 4: only the Super Admin may add, copy or switch back on a Dokyu service, or publish one that is not in the
+ * app (a brand-new draft, a switched-off service). Kim, 11 Nov: the managers of an active service publish its new
+ * versions (catalog/service.ts mayPublish). Tulong is unchanged.
+ */
 export const mayDokyuAdmin = (p: Person, kind: string) => kind !== 'dokyu' || p.superAdmin;
 export function assertDokyuAdmin(p: Person, kind: string, action: DokyuAdminAction) {
   if (!mayDokyuAdmin(p, kind)) {

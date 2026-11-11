@@ -20,6 +20,9 @@ Additive. The contract: `implementation/sprint-plan/DOKYU-TWO-SERVICES.md`, sect
   `service-analytics` `queue.data.services[]`, where a switched-off service is listed only while it has requests.
 - **Re-vendored portal `nav.ts` (portal 7cb5dd9):** the Dokyu item "Death Certificate copy" (Civil registry) can be
   granted; the Civil Registrar role covers it. Dokyu now has 21 grantable items.
+- **Who publishes (Kim, 11 Nov):** the managers of an active Dokyu service (Approve on it) publish its new versions;
+  publishing a brand-new Dokyu draft or a switched-off service stays Super Admin only (403 `SUPER_ADMIN_ONLY`).
+  `can_publish` follows.
 
 ## Unreleased: dashboards final fix round (QA-3, UX re-check)
 

@@ -140,20 +140,35 @@ describe('Dokyu limited to two documents (DOKYU-TWO-SERVICES.md)', () => {
     assert.deepEqual([sa1.can_restore, sa1.can_copy, sa1.switched_off], [true, true, true]);
     assert.equal((await call('POST', '/staff/services/dokyu_barangay_clearance/restore', sa)).json().status, 'Published');
     assert.ok((await call('GET', '/catalog')).json().dokyu.some((i: { key: string }) => i.key === 'dokyu_barangay_clearance'));
-    // tawad1 may still edit a draft, pause and switch off; publishing it is the Super Admin's.
+    // Kim (11 Nov): the managers of an active service publish its new versions (fees, times, requirements).
     const draft = await call('PUT', '/staff/services/dokyu_barangay_clearance/draft', tawad1, { definition: { days: '1 working day (sample)' } });
     assert.equal(draft.statusCode, 200, draft.body);
-    assert.deepEqual([draft.json().can_publish, draft.json().switched_off], [false, false]);
+    assert.deepEqual([draft.json().can_publish, draft.json().switched_off], [true, false]);
+    const published = await call('POST', '/staff/services/dokyu_barangay_clearance/publish', tawad1);
+    assert.equal(published.statusCode, 200, published.body);
+    assert.equal(published.json().published_version, 2);
+    assert.equal((await call('GET', '/catalog/dokyu_barangay_clearance')).json().days, '1 working day (sample)');
+    assert.equal((await call('POST', '/staff/services/dokyu_barangay_clearance/pause', tawad1)).statusCode, 200);
+    // A paused service is still in the app: its managers keep publishing.
+    assert.equal((await call('PUT', '/staff/services/dokyu_barangay_clearance/draft', tawad1, { definition: { days: '2 working days (sample)' } })).json().can_publish, true);
+    assert.equal((await call('POST', '/staff/services/dokyu_barangay_clearance/resume', tawad1)).statusCode, 200);
+    // Switched off with a draft pending: publishing it would put it back in the app, so it is the Super Admin's.
+    assert.equal((await call('POST', '/staff/services/dokyu_barangay_clearance/archive', tawad1)).statusCode, 200);
+    assert.equal((await call('GET', '/staff/services/dokyu_barangay_clearance', tawad1)).json().can_publish, false);
     assert.deepEqual(sup(await call('POST', '/staff/services/dokyu_barangay_clearance/publish', tawad1)), [403, 'SUPER_ADMIN_ONLY']);
     assert.equal((await call('GET', '/staff/services/dokyu_barangay_clearance', sa)).json().can_publish, true);
-    assert.equal((await call('POST', '/staff/services/dokyu_barangay_clearance/publish', sa)).statusCode, 200);
-    assert.equal((await call('POST', '/staff/services/dokyu_barangay_clearance/pause', tawad1)).statusCode, 200);
-    assert.equal((await call('POST', '/staff/services/dokyu_barangay_clearance/resume', tawad1)).statusCode, 200);
-    assert.equal((await call('POST', '/staff/services/dokyu_barangay_clearance/archive', tawad1)).statusCode, 200);
+    assert.equal((await call('GET', '/catalog/dokyu_barangay_clearance')).statusCode, 404, 'switched off again');
     // The Super Admin adds and copies.
     const added = await call('POST', '/staff/services', sa, { kind: 'dokyu', definition: { name: 'Sample Dokyu Service', group: 'Civil registry' } });
     assert.equal(added.statusCode, 201, added.body);
     assert.equal((await call('POST', `/staff/services/${DEATH}/copy`, sa)).statusCode, 201);
+    assert.equal(added.json().can_publish, true, 'the Super Admin publishes a new service');
+    // A brand-new draft (here one tawad1 wrote before the rule) is published by the Super Admin only.
+    const old = await call('POST', '/staff/services', sa, { kind: 'dokyu', definition: { name: 'Sample Barangay Document', group: 'Barangay' } });
+    const row = (await app.deps.store.repo(C.services).findOne({ key: old.json().key }))!;
+    await app.deps.store.repo(C.services).update(row.id, { created_by_person: 'tawad1' });
+    assert.equal((await call('GET', `/staff/services/${row.key}`, tawad1)).json().can_publish, false);
+    assert.deepEqual(sup(await call('POST', `/staff/services/${row.key}/publish`, tawad1)), [403, 'SUPER_ADMIN_ONLY']);
     // Tulong: whoever holds Approve in Tulong still adds (mswdo2 is given Programs and Approve on Medical AICS).
     const mp = (await app.deps.store.repo(C.staffProfiles).findOne({ person_id: 'mswdo2' }))!;
     const tg = await app.deps.store.repo(C.staffGrants).findOne({ staff_id: mp.id, tab: 'tulong' });
