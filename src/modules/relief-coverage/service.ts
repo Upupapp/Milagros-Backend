@@ -37,8 +37,8 @@ export async function assertCommandScope(req:FastifyRequest,tx:RepositoryFactory
 }
 export async function command(req:FastifyRequest,tx:RepositoryFactory,a:Authority,b:{client_uuid:string},namespace:string,kind:string,targetEntryId?:string){
  const actor=a.p.actor,digest=bodyHash({namespace,kind,intake_id:a.d.row.id,target_entry_id:targetEntryId??null,body:req.intakeBodyHash,actor}),prior=await tx.repo(C.reliefCoverageCommands).findOne({actor_user_id:actor.user_id,client_uuid:b.client_uuid});
- if(await tx.repo(C.reliefPhysicalCommands).findOne({actor_user_id:actor.user_id,client_uuid:b.client_uuid})||await tx.repo(C.reliefRuleCommands).findOne({actor_user_id:actor.user_id,client_uuid:b.client_uuid})||await tx.repo(C.reliefIntakeCommands).findOne({actor_user_id:actor.user_id,client_uuid:b.client_uuid})||await tx.repo(C.reliefCommands).findOne({actor_user_id:actor.user_id,client_uuid:b.client_uuid}))throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID belongs to another relief invocation');
- if(prior&&(prior.digest!==digest||prior.acting_person_id!==actor.person_id))throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID is bound to another invocation');
+ if(await tx.repo(C.reliefPhysicalCommands).findOne({actor_user_id:actor.user_id,client_uuid:b.client_uuid})||await tx.repo(C.reliefRuleCommands).findOne({actor_user_id:actor.user_id,client_uuid:b.client_uuid})||await tx.repo(C.reliefIntakeCommands).findOne({actor_user_id:actor.user_id,client_uuid:b.client_uuid})||await tx.repo(C.reliefCommands).findOne({actor_user_id:actor.user_id,client_uuid:b.client_uuid}))throw new AppError(409,'IDEMPOTENCY_CONFLICT','This request was already used for a different relief action. Start again from the page.');
+ if(prior&&(prior.digest!==digest||prior.acting_person_id!==actor.person_id))throw new AppError(409,'IDEMPOTENCY_CONFLICT','This request was already used for a different action. Start again from the page.');
  if(prior){await assertCommandScope(req,tx,prior.authorization);markNoChange(req);}return {digest,prior};
 }
 export async function remember(req:FastifyRequest,tx:RepositoryFactory,a:Authority,b:{client_uuid:string},namespace:string,kind:string,digest:string,original:z.infer<typeof S.Original>|z.infer<typeof S.DecisionOriginal>){
@@ -65,7 +65,7 @@ export async function writeCoverage(req:FastifyRequest,tx:RepositoryFactory,id:s
  if(cmd.prior)return S.Outcome.parse({original:cmd.prior.original,current:context(a)});
  if(a.d.row.stage!=='under_review')throw new AppError(409,'COVERAGE_STAGE_REQUIRED','Coverage writes require Under review');
  conflict(b.expected_intake_version===a.d.row.version&&b.expected_operation_version===a.op.version&&b.scope_id===a.scope.id&&b.expected_scope_version===a.scope.version&&b.expected_identity_fingerprint===a.d.identity.fingerprint&&b.expected_generation===a.generation);
- if(a.gaps.some(g=>g.resolution!=='review_source'&&!(kind==='correct_entry'&&correctable.has(g.code))))throw new AppError(409,'COVERAGE_AUTHORITY_UNAVAILABLE','Restore normal authority before recording or reviewing coverage');
+ if(a.gaps.some(g=>g.resolution!=='review_source'&&!(kind==='correct_entry'&&correctable.has(g.code))))throw new AppError(409,'COVERAGE_AUTHORITY_UNAVAILABLE','Coverage cannot be recorded or reviewed right now because the needed permissions are not in place. Ask an administrator.');
  const scopeRecord=a.scopeRecord??await tx.repo(C.reliefCoverageScopes).insert({id:a.scope.id,scope_key:a.key,scope:a.scope,membership_keys:a.membershipKeys,generation_sequence:0});
  await tx.repo(C.reliefCoverageScopes).update(scopeRecord.id,{generation_sequence:scopeRecord.generation_sequence+1},scopeRecord.version);
  let entry:z.infer<typeof S.Entry>|null=null,review:z.infer<typeof S.Review>|null=null;
@@ -75,7 +75,7 @@ export async function writeCoverage(req:FastifyRequest,tx:RepositoryFactory,id:s
   const current=a.entries.filter(e=>e.state==='current');
   if(current.some(e=>!a.sources.some(s=>s.source_id===e.provenance.source.source_id&&s.source_version===e.provenance.source.source_version)))throw new AppError(409,'COVERAGE_FACT_SOURCE_CHANGED','Reconcile facts against the current source revision before review');
   if(body.result==='confirmed_no_records'&&(current.length||a.claims.some(r=>r.claim.state!=='cancelled')||a.sources.some(s=>s.kind==='authoritative_system'&&s.reference!=='normal-local-S05-S06')))throw new AppError(409,'COVERAGE_RECORDS_EXIST','Recorded assistance or shared claims require reconciliation rather than a no-records assertion');
-  if(a.gaps.some(g=>g.code==='ASSISTANCE_RECONCILIATION_REQUIRED'))throw new AppError(409,'COVERAGE_ASSISTANCE_UNRECONCILED','Every recorded S06 assistance source requires an explicit typed register reconciliation');
+  if(a.gaps.some(g=>g.code==='ASSISTANCE_RECONCILIATION_REQUIRED'))throw new AppError(409,'COVERAGE_ASSISTANCE_UNRECONCILED','Every recorded assistance source must be matched to the register first. Match them, then try again.');
   const priorReviews=await tx.repo(C.reliefCoverageReviews).find({where:{scope_id:a.scope.id},limit:501});if(priorReviews.length>500)throw new AppError(503,'COVERAGE_LOCAL_LIMIT','Complete bounded review history required');
   const reviewGeneration=(await authority(req,tx,id)).generation;
   review=S.Review.parse({id:req.server.deps.ids.uuid(),version:Math.max(0,...priorReviews.map(r=>r.review.version))+1,generation:reviewGeneration,scope_id:a.scope.id,scope_version:a.scope.version,identity_fingerprint:a.d.identity.fingerprint,source_inventory_hash:a.source_inventory_hash,sources:refs,result:body.result,actor:a.p.actor,recorded_at:a.server_time});
@@ -91,7 +91,7 @@ export async function writeCoverage(req:FastifyRequest,tx:RepositoryFactory,id:s
    if(existing&&old&&existing.assistance_key!==old.assistance_key)throw new AppError(409,'COVERAGE_CORRECTION_TARGET','A correction cannot move a fact to another assistance');
    assistanceKey=existing?.assistance_key??old?.assistance_key??stableId('assistance:'+a.scope.id+':'+fact.source.source_id+':'+fact.external_record_key);
    const recorded=a.assistanceRecords.find(r=>r.id===fact.external_record_key);
-   if(recorded){if(existing&&existing.assistance_key!==recorded.assistance_key||old&&old.assistance_key!==recorded.assistance_key)throw new AppError(409,'COVERAGE_ASSISTANCE_KEY','The recorded operational assistance has a different canonical key');assistanceKey=recorded.assistance_key;}
+   if(recorded){if(existing&&existing.assistance_key!==recorded.assistance_key||old&&old.assistance_key!==recorded.assistance_key)throw new AppError(409,'COVERAGE_ASSISTANCE_KEY','The recorded assistance is a different programme. Choose the programme that was recorded.');assistanceKey=recorded.assistance_key;}
    const boundRecord=a.assistanceRecords.find(r=>r.assistance_key===assistanceKey);
    if(boundRecord&&Math.floor(Date.parse(boundRecord.occurred_at)/1000)!==Math.floor(Date.parse(fact.occurred_at)/1000))throw new AppError(422,'COVERAGE_OPERATIONAL_OCCURRENCE','Use the actual recorded assistance occurrence, to the available one-second form precision');
    const others=a.entries.filter(e=>e.state==='current'&&e.id!==old?.id);
@@ -106,7 +106,7 @@ export async function writeCoverage(req:FastifyRequest,tx:RepositoryFactory,id:s
   const source=a.sources.find(s=>s.source_id===entry!.provenance.source.source_id)!;
   await tx.repo(C.reliefCoverageEntries).insert({id:entry.id,scope_id:a.scope.id,barangay_id:a.d.identity.barangay_id,office_id:a.p.officeRow.id,source_snapshot:source,entry});
   const oldLinks=old?await tx.repo(C.reliefCoverageEntryMembers).find({where:{entry_id:old.id},limit:501}):[];
-  if(oldLinks.length>500)throw new AppError(503,'COVERAGE_LOCAL_LIMIT','Complete correction lineage required');
+  if(oldLinks.length>500)throw new AppError(503,'COVERAGE_LOCAL_LIMIT','The full history of corrections is needed and is not available. Try again shortly.');
   for(const member_key of new Set([...a.membershipKeys,...oldLinks.map(r=>r.member_key)]))await tx.repo(C.reliefCoverageEntryMembers).insert({entry_id:entry.id,member_key,program_key:a.op.mapping.program.key,cycle_id:a.op.mapping.cycle.id,item_id:a.op.mapping.line.item.id});
  }
  const operation=await tx.repo(C.reliefOperations).update(a.op.id,{mapping:a.op.mapping},a.op.version),current=context(await authority(req,tx,id));

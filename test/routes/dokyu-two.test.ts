@@ -273,7 +273,7 @@ describe('Dokyu limited to two documents (DOKYU-TWO-SERVICES.md)', () => {
     assert.equal((await call('GET', '/staff/overview-exports/dokyu?format=xlsx', sa)).statusCode, 200, 'Q-56: the Super Admin exports the Dokyu overview');
     const parts = (await call('GET', '/staff/test-export-parts/dokyu', sa)).json().parts as Array<{ name: string; rows: Array<[string, unknown]> }>;
     const requests = parts.find((p) => p.name === 'Requests')!.rows;
-    assert.ok(requests.some(([f, v]) => f.includes('Switched off') && v === true), 'a switched-off row is labelled in the file');
+    assert.ok(requests.some(([f, v]) => f.includes('Switched off') && v === 'Yes'), 'a switched-off row is labelled in the file');
     assert.equal((await call('GET', '/staff/overview-exports/sakuna?format=xlsx', sa)).statusCode, 200, 'the exports that are allowed still work');
     assert.equal((await call('GET', '/staff/dashboard', sa)).statusCode, 200);
   });

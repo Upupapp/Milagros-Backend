@@ -90,7 +90,7 @@ describe('Sakuna exports (Sakuna v2 §4)', () => {
     const analytics = sheetOf((await download('/staff/sakuna-exports/incident-analytics?format=xlsx', sa)).rawPayload);
     assert.ok(analytics.includes('App and staff reports (Command &amp; response)'));
     assert.ok(analytics.includes('By phase · received'), 'stored phase word kept');
-    assert.ok(analytics.includes('By phase · closure_review'), 'stored phase word kept as stored');
+    assert.ok(analytics.includes('By phase · Closure review'), 'QA9-03: a phase key reads as words');
     assert.ok(analytics.includes('By source · Resident app') && analytics.includes('By reviewed severity · Not triaged yet'), 'own keys read as words');
     assert.ok(!/resident_app|not_triaged|legacy_adopted/.test(analytics));
     assert.match(analytics, /By barangay: [A-Z][a-z]+/);

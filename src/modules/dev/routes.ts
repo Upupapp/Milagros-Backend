@@ -68,7 +68,7 @@ const DemoUsers = z
  * auth at config time as well). Tests assert they 404 otherwise.
  */
 export const devRoutes: FastifyPluginAsyncZod = async (app) => {
-  app.addHook('preHandler',async req=>{if(app.config.SYNTHETIC_ARRIVAL&&req.method==='POST'&&req.routeOptions.url==='/api/v1/dev/clock')throw new AppError(503,'ARRIVAL_CLOCK_FIXED','Synthetic arrival proof periods cannot be renewed or rewound through dev HTTP');});
+  app.addHook('preHandler',async req=>{if(app.config.SYNTHETIC_ARRIVAL&&req.method==='POST'&&req.routeOptions.url==='/api/v1/dev/clock')throw new AppError(503,'ARRIVAL_CLOCK_FIXED','Sample arrival periods cannot be renewed or moved back.');});
   const { auth, store } = app.deps;
   const tokenVersionOf = tokenVersionLookup(store);
 

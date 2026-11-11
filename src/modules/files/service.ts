@@ -30,7 +30,7 @@ interface Uploader {
 
 /** Validates (purpose, sniffed type, size), normalises images, hashes and stores an upload. Wrong type / too big → 422. */
 export async function storeUpload(deps: Deps, who: Uploader, purpose: FilePurpose, input: Buffer, originalName: string | null, opts: { aspectTolerance?: number } = {}): Promise<FileRow> {
-  if(purpose==='centre_configuration_evidence')throw new AppError(403,'CENTRE_ORIGINAL_ROUTE_REQUIRED','Use dedicated target-bound original routes');
+  if(purpose==='centre_configuration_evidence')throw new AppError(403,'CENTRE_ORIGINAL_ROUTE_REQUIRED',"Original files for this record are uploaded and opened from the record's own page.");
   const rule = PURPOSES[purpose];
   if (!rule.uploaders.includes(who.user.kind)) throw new AppError(403, 'PURPOSE_NOT_ALLOWED', `${who.user.kind === 'staff' ? 'Staff' : 'Citizens'} cannot upload ${purpose} files`);
   if (input.length === 0) throw new AppError(400, 'FILE_MISSING', 'The file is empty');
@@ -123,7 +123,7 @@ export function tooLarge(purpose: string | null, max: number) {
  * live, v1.1.3). Others → 403.
  */
 export async function assertCanRead(req: FastifyRequest, file: FileRow): Promise<void> {
-  if(file.purpose==='centre_configuration_evidence')throw new AppError(403,'CENTRE_ORIGINAL_ROUTE_REQUIRED','Use dedicated target-bound original routes');
+  if(file.purpose==='centre_configuration_evidence')throw new AppError(403,'CENTRE_ORIGINAL_ROUTE_REQUIRED',"Original files for this record are uploaded and opened from the record's own page.");
   if (file.deleted_at) throw new AppError(404, 'NOT_FOUND', 'File not found');
   const user = req.auth?.user;
   if (!user) throw new AppError(401, 'UNAUTHORIZED', 'Sign in required');

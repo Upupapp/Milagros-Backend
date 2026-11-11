@@ -53,12 +53,12 @@ export async function createCase(req:FastifyRequest,tx:RepositoryFactory,body:z.
   const digest=hash({action:staff?'staff_create':'citizen_create',body:{...body,data},acting_person_id:ctx?.person.id??user.id});
   const prior=await tx.repo(C.commandCommands).findOne({actor_user_id:user.id,client_uuid:body.client_uuid});
   if(prior){
-    if(prior.request_hash!==digest||prior.result_kind!=='case')throw new AppError(409,'IDEMPOTENCY_CONFLICT','Intake UUID was used with another payload');
+    if(prior.request_hash!==digest||prior.result_kind!=='case')throw new AppError(409,'IDEMPOTENCY_CONFLICT','This intake was already sent with different details. Start a new intake.');
     const saved=prior.result as CommandCaseRow;
     if(staff)await scoped(req,tx,saved.id);else if(saved.owner_user_id!==user.id)throw new AppError(403,'INCIDENT_NOT_OWNED','Report is not owned');
     markNoChange(req);return staff?staffBundle(req,tx,saved):citizenDto(saved);
   }
-  if(await tx.repo(C.incidents).findOne({user_id:user.id,client_uuid:body.client_uuid}))throw new AppError(409,'INTAKE_UUID_ALREADY_USED','This intake UUID already identifies a legacy report; use its explicit workflow, not a silent duplicate');
+  if(await tx.repo(C.incidents).findOne({user_id:user.id,client_uuid:body.client_uuid}))throw new AppError(409,'INTAKE_UUID_ALREADY_USED','This intake was already recorded as an older-app report. Adopt that report instead of making a duplicate.');
   const ref=await req.server.deps.refs.next('IR');const now=req.server.deps.clock.now().toISOString();
   const reporter=staff?input.reporter:[account!.first_name,account!.last_name].join(' ');
   const incident=await tx.repo(C.incidents).insert({ref,client_uuid:body.client_uuid,user_id:user.id,account_id:account?.id??'',reporter_name:reporter,reporter_mobile:account?.mobile??null,type_key:data.type,type:data.type,title:data.title,severity:data.reported_urgency==='unknown'?null:data.reported_urgency==='moderate'?'medium':data.reported_urgency==='critical'?'high':data.reported_urgency,barangay:barangay.name,sitio:data.location.description,description:data.description,lat:data.location.lat,lng:data.location.lng,photo_file_id:null,status:'New',source:staff?'Staff intake':'Mobile App',command_managed:true,history:[{status:'New',by:'Reporter',at:now,remarks:null}]});
@@ -78,7 +78,7 @@ export async function mutate(req:FastifyRequest,tx:RepositoryFactory,id:string,a
   const {ctx,incident:row}=await scoped(req,tx,id,required);
   const digest=hash({action,id,body,acting_person_id:ctx.person.id});
   const prior=await tx.repo(C.commandCommands).findOne({actor_user_id:ctx.user.id,client_uuid:body.client_uuid});
-  if(prior){if(prior.request_hash!==digest||prior.result_kind!=='case')throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID was used with another command');if(action==='review'&&(body as z.infer<typeof Review>).decision==='approve'&&(prior.result as CommandCaseRow).closure?.admission_revision)await assertCurrentAdmissionReviewer(req,tx,prior.result as CommandCaseRow);markNoChange(req);return staffBundle(req,tx,prior.result as CommandCaseRow);}
+  if(prior){if(prior.request_hash!==digest||prior.result_kind!=='case')throw new AppError(409,'IDEMPOTENCY_CONFLICT','This request was already used for a different action. Start again from the page.');if(action==='review'&&(body as z.infer<typeof Review>).decision==='approve'&&(prior.result as CommandCaseRow).closure?.admission_revision)await assertCurrentAdmissionReviewer(req,tx,prior.result as CommandCaseRow);markNoChange(req);return staffBundle(req,tx,prior.result as CommandCaseRow);}
   assertVersion('command_cases',row,body.expected_version);
   if(row.public_updates.length>=1000)throw new AppError(409,'COMMAND_LOCAL_HISTORY_LIMIT','Local incident command limit reached; no history is silently truncated');
   const next=structuredClone(row);const now=req.server.deps.clock.now().toISOString();let source=action as string;let occurred=now;
@@ -106,7 +106,7 @@ export async function mutate(req:FastifyRequest,tx:RepositoryFactory,id:string,a
       if(missing.length)throw new AppError(400,'TRIAGE_EVIDENCE_REQUIRED',`Before validating: ${missing.map(m=>m.message.charAt(0).toLowerCase()+m.message.slice(1)).join('; ')}`,missing);
     }
     if(b.decision==='duplicate'){
-      if(!b.duplicate_of||b.duplicate_of===row.id)throw new AppError(400,'INVALID_DUPLICATE_REFERENCE','Select a different authorized canonical incident');
+      if(!b.duplicate_of||b.duplicate_of===row.id)throw new AppError(400,'INVALID_DUPLICATE_REFERENCE','Choose a different incident that you can open.');
       let target=b.duplicate_of;const seen=new Set([row.id]);
       for(let n=0;n<32;n++){
         if(seen.has(target))throw new AppError(409,'DUPLICATE_CYCLE','Duplicate references cannot cycle');seen.add(target);
@@ -157,10 +157,10 @@ export async function mutate(req:FastifyRequest,tx:RepositoryFactory,id:string,a
       if(row.phase!=='closure_review'||!row.closure)throw new AppError(409,'CLOSURE_PROPOSAL_REQUIRED','Submit a closure proposal before separate review');
       if(b.decision==='return'){next.phase=row.active_assignment_id?'responding':'received';next.closure=null;next.current_handoff_id=null;if(row.receiving_status!=='not_requested')next.receiving_status='review_needed';}
       else{
-        if(ctx.user.id===row.closure.proposed_by_user_id||ctx.viewingAs)throw new AppError(403,'INDEPENDENT_CLOSURE_REVIEW_REQUIRED','A different real reviewer with Close authority must approve; view-as is not independent review');
+        if(ctx.user.id===row.closure.proposed_by_user_id||ctx.viewingAs)throw new AppError(403,'INDEPENDENT_CLOSURE_REVIEW_REQUIRED',"A different reviewer with Close permission must approve this closure. You can't approve your own, and viewing as someone else does not count.");
         if(!b.evidence_attested)throw new AppError(400,'CLOSURE_REVIEW_ATTESTATION','Explicit evidence/exception review required');
         const media=await evidence(req,tx,row);
-        if(b.evidence_digest!==media.evidence_digest)throw new AppError(409,'EVIDENCE_REVIEW_CHANGED','Reload and inspect the current original-evidence manifest');
+        if(b.evidence_digest!==media.evidence_digest)throw new AppError(409,'EVIDENCE_REVIEW_CHANGED','The evidence for this case changed. Reload it and inspect the current evidence before you continue.');
         const relevant=row.closure.evidence_ids.length?row.closure.evidence_ids:row.response_evidence_ids;
         const required=media.evidence.filter(f=>relevant.includes(f.id));
         if(!row.closure.exception&&(!required.length||required.some(f=>!f.available||f.representation!=='original')))throw new AppError(409,'CLOSURE_ORIGINAL_UNAVAILABLE','Current response originals are unavailable; return for correction or evidenced exception');

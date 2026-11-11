@@ -36,7 +36,7 @@ async function incidentRegister(req: FastifyRequest, q: RegisterFilters): Promis
   const allowed = { command: exportable(req, 'Command & response'), legacy: exportable(req, 'Incident reports') };
   const included: string[] = [], excluded: string[] = [];
   for (const k of ['command', 'legacy'] as const) {
-    if (sources[k].status !== 'available') excluded.push(`${k}: ${sources[k].reasons.join(', ')}`);
+    if (sources[k].status !== 'available') excluded.push(`${k}: ${reasonText(sources[k].reasons)}`);
     else if (!allowed[k]) excluded.push(`${k}: Export reports not granted`);
     else included.push(k);
   }
@@ -68,7 +68,7 @@ const FIGURE_NAMES: Record<string, string> = {
   excluded_adopted_legacy: 'Adopted older-app reports left out of timings', n: 'Cases timed', median_minutes: 'Median (minutes)', p90_minutes: '90th percentile (minutes)',
   basis: 'Basis', bucket: 'Bucket', count: 'Count', active: 'Active', closed_resolved: 'Closed: resolved', closed_referred: 'Closed: referred',
   closed_unable_to_complete: 'Closed: unable to complete', legacy_closed: 'Closed before command review (older app)',
-  sample: 'Sample rows', sample_origin: 'Sample profiles', excluded_synthetic: 'Synthetic centres left out', manual_occupancy: 'Typed-in occupancy (not admissions)',
+  sample: 'Sample rows', sample_origin: 'Sample profiles', excluded_synthetic: 'Sample centres left out', manual_occupancy: 'Typed-in occupancy (not admissions)',
   label: 'Label', items: '', capacity: 'Capacity', reported_occupancy: 'Reported occupancy (typed in)', reported_status: 'Reported status', is_sample: 'Sample',
   reported_capacity: 'Reported capacity (not approved)', people: 'People', unknown_centres: 'Centres with no figure', scope: 'Scope',
   present_people: 'People present', present_families: 'Families present', reserved_people: 'People reserved', reserved: 'Reserved', present: 'Present',
@@ -98,6 +98,8 @@ const SILENT_LABELS = new Set(['reported_manual_not_admissions', 'reported_not_a
 /** Category keys that are this module's own (not stored status words) and read as words. Stored words stay as stored. */
 const OWN_CATEGORIES: Record<string, string> = {
   resident_app: 'Resident app', staff_intake: 'Staff intake', legacy_adopted: 'Adopted older-app report', not_triaged: 'Not triaged yet',
+  // QA9-03: every key printed as a category reads as words.
+  closure_review: 'Closure review', legacy_closed: 'Closed in the older app', municipality_public: 'Whole municipality', walk_in: 'Walk-in', not_recorded: 'Not recorded', in_review: 'In review',
 };
 
 function flatten(prefix: string, key: string | null, v: unknown, out: Array<[string, Cell]>, categories = false) {
@@ -105,7 +107,7 @@ function flatten(prefix: string, key: string | null, v: unknown, out: Array<[str
   if (v === null || v === undefined) { out.push([here, null]); return; }
   if (typeof v !== 'object') {
     if (key === 'label' && typeof v === 'string' && SILENT_LABELS.has(v)) return;
-    out.push([here, typeof v === 'string' && VALUE_NAMES[v] ? VALUE_NAMES[v]! : v as Cell]);
+    out.push([here, typeof v === 'boolean' ? (v ? 'Yes' : 'No') : typeof v === 'string' && VALUE_NAMES[v] ? VALUE_NAMES[v]! : v as Cell]);
     return;
   }
   if (Array.isArray(v)) {
@@ -170,14 +172,14 @@ async function centreList(req: FastifyRequest, q: { barangay_id?: string | undef
   const barangay = await filterBarangay(store, person, q.barangay_id);
   const tryBlock = async (name: string, sub: string, read: () => Promise<void>) => {
     if (!exportable(req, sub)) { excluded.push(`${name}: Export reports not granted`); return; }
-    try { await read(); included.push(name); } catch (e) { if (e instanceof AppError && [403, 409, 503].includes(e.statusCode)) excluded.push(`${name}: ${e.code}`); else throw e; }
+    try { await read(); included.push(name); } catch (e) { if (e instanceof AppError && [403, 409, 503].includes(e.statusCode)) excluded.push(`${name}: ${reasonText([e.code])}`); else throw e; }
   };
   await tryBlock('legacy listing', 'Evacuation centres', async () => {
     const l = await centreListing(store, person, barangay);
     for (const c of l.manual_occupancy.items) rows.push([c.name, c.barangay, 'Legacy listing', c.is_sample ? 'Sample' : '', c.reported_status, c.capacity, c.reported_occupancy, 'reported (manual)', null, null, null]);
   });
   let managedById = new Map<string, { present: number; reserved: number; capacity: number; residual: number }>();
-  try { const m = await managedCentres(req, store, barangay); managedById = new Map(m.by_centre.map((c) => [c.centre_id, c])); } catch (e) { if (!(e instanceof AppError && [403, 409, 503].includes(e.statusCode))) throw e; excluded.push(`approved occupancy: ${e.code}`); }
+  try { const m = await managedCentres(req, store, barangay); managedById = new Map(m.by_centre.map((c) => [c.centre_id, c])); } catch (e) { if (!(e instanceof AppError && [403, 409, 503].includes(e.statusCode))) throw e; excluded.push(`approved occupancy: ${reasonText([e.code])}`); }
   req.staffCtx = undefined;
   await requireStaff(req);
   await tryBlock('centre profiles', 'Centre profiles', async () => {
@@ -216,7 +218,7 @@ async function advisoryList(req: FastifyRequest, q: { from?: string | undefined;
     const offices = new Map((await store.repo(C.offices).find({})).map((o) => [o.id, o.name]));
     for (const a of list.filter((x) => inRange(x.created_at))) rows.push([a.content.title, 'S04', a.state, a.content.level, a.content.audience, offices.get(a.office_id) ?? null, at(a.content.issued_at), at(a.published_at), at(a.content.expires_at), at(a.created_at)]);
     included.push('S04 advisories');
-  } catch (e) { if (e instanceof AppError && [403, 409].includes(e.statusCode)) excluded.push(`S04 advisories: ${e.code}`); else throw e; }
+  } catch (e) { if (e instanceof AppError && [403, 409].includes(e.statusCode)) excluded.push(`Advisories: ${reasonText([e.code])}`); else throw e; }
   req.staffCtx = undefined;
   await requireStaff(req);
   const legacy = (await store.repo(C.advisories).find({ in: { alert_managed: [false, undefined] }, ...(q.level ? { where: { level: q.level } } : {}), limit: EXPORT_MAX_ROWS + 1 }))

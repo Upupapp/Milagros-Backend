@@ -77,7 +77,7 @@ export class FileStore extends MemoryEngine {
 
   private verifyIntegrity(){
     if(!this.strict)return;
-    if(this.unsafe||existsSync(join(this.dir,'.arrival-persist-incomplete'))||existsSync(join(this.dir,COMMIT)))throw new AppError(503,'ARRIVAL_STORE_UNSAFE','Synthetic store interrupted or uncertain; all operations unavailable; no reset or inferred command absence');
+    if(this.unsafe||existsSync(join(this.dir,'.arrival-persist-incomplete'))||existsSync(join(this.dir,COMMIT)))throw new AppError(503,'ARRIVAL_STORE_UNSAFE','The sample records were interrupted, so all sample actions are paused. Nothing was reset; check the list before you try again.');
     const seal=join(this.dir,'.arrival-integrity'),files=readdirSync(this.dir).filter(n=>n.endsWith('.json')).sort();
     if(!existsSync(seal)){if(files.length)throw new AppError(503,'ARRIVAL_STORE_UNSAFE','Existing unsealed store cannot be promoted to synthetic execution');return;}
     try{const expected=JSON.parse(readFileSync(seal,'utf8')) as Record<string,string>;if(JSON.stringify(Object.keys(expected).sort())!==JSON.stringify(files))throw new Error('Collection set changed');for(const n of files)if(createHash('sha256').update(readFileSync(join(this.dir,n))).digest('hex')!==expected[n])throw new Error('Collection checksum changed');}

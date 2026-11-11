@@ -18,7 +18,7 @@ async function detail(req:FastifyRequest,tx:RepositoryFactory,id:string,action='
   const {ctx,row}=await scoped(req,tx,id,action);
   if(row.phase!=='draft'||row.target.kind!=='family')throw new AppError(409,'RELIEF_NOT_DRAFT','Only current family drafts have an administrative review');
   const identity=await canonicalFamily(tx,row.target.family_id);
-  if(identity.owner_account_id!==row.owner_account_id||identity.owner_user_id!==row.owner_user_id||identity.fingerprint!==row.identity_fingerprint)throw new AppError(409,'RELIEF_IDENTITY_CHANGED','Refresh the canonical family through an explicit draft edit before review');
+  if(identity.owner_account_id!==row.owner_account_id||identity.owner_user_id!==row.owner_user_id||identity.fingerprint!==row.identity_fingerprint)throw new AppError(409,'RELIEF_IDENTITY_CHANGED','The family changed. Edit the draft to refresh the family before you review it.');
   const w=await tx.repo(C.reliefWarehouses).require(row.warehouse_id),i=await tx.repo(C.reliefItems).require(row.item_id),c=await tx.repo(C.reliefCycles).require(row.cycle_id);
   for(const ref of [w,i,c]){if(!ref.active)throw new AppError(409,'RELIEF_REVIEW_REFERENCE_UNAVAILABLE','Current active references required');provenance(req,ref.provenance);}
   const family=await tx.repo(C.families).require(identity.family_id),head=await tx.repo(C.individuals).require(family.head_individual_id);
@@ -28,11 +28,11 @@ async function detail(req:FastifyRequest,tx:RepositoryFactory,id:string,action='
 export async function reviewDetail(req:FastifyRequest,tx:RepositoryFactory,id:string){return (await detail(req,tx,id)).value;}
 export async function recordReview(req:FastifyRequest,tx:RepositoryFactory,id:string,body:ReviewBodyType){
   const current=await detail(req,tx,id,'Approve relief');actual(current.ctx);
-  if(await tx.repo(C.reliefRuleCommands).findOne({actor_user_id:current.ctx.user.id,client_uuid:body.client_uuid}))throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID belongs to a rule or mapping command');
-  if(await tx.repo(C.reliefPhysicalCommands).findOne({actor_user_id:current.ctx.user.id,client_uuid:body.client_uuid})||await tx.repo(C.reliefCoverageCommands).findOne({actor_user_id:current.ctx.user.id,client_uuid:body.client_uuid}))throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID belongs to a coverage or decision command');
+  if(await tx.repo(C.reliefRuleCommands).findOne({actor_user_id:current.ctx.user.id,client_uuid:body.client_uuid}))throw new AppError(409,'IDEMPOTENCY_CONFLICT','This request was already used for a rule or mapping. Start again from the page.');
+  if(await tx.repo(C.reliefPhysicalCommands).findOne({actor_user_id:current.ctx.user.id,client_uuid:body.client_uuid})||await tx.repo(C.reliefCoverageCommands).findOne({actor_user_id:current.ctx.user.id,client_uuid:body.client_uuid}))throw new AppError(409,'IDEMPOTENCY_CONFLICT','This request was already used for coverage or a decision. Start again from the page.');
   const digest=hash({path:req.routeOptions.url,params:req.params,acting_person:current.ctx.person.id,body});
   const prior=await tx.repo(C.reliefCommands).findOne({actor_user_id:current.ctx.user.id,client_uuid:body.client_uuid});
-  if(prior){if(prior.digest!==digest||prior.resource_kind!=='request_review'||prior.resource_id!==id)throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID is bound to another command');const original=Review.parse(prior.result);if(original.acting_person_id!==current.ctx.person.id)throw new AppError(409,'IDEMPOTENCY_CONFLICT','Acting identity changed');markNoChange(req);return {original,current:current.value};}
+  if(prior){if(prior.digest!==digest||prior.resource_kind!=='request_review'||prior.resource_id!==id)throw new AppError(409,'IDEMPOTENCY_CONFLICT','This request was already used for a different action. Start again from the page.');const original=Review.parse(prior.result);if(original.acting_person_id!==current.ctx.person.id)throw new AppError(409,'IDEMPOTENCY_CONFLICT','Acting identity changed');markNoChange(req);return {original,current:current.value};}
   assertVersion('relief_request',current.value.request,body.expected_request_version);
   if(body.expected_review_version!==current.value.review_version)throw new AppError(409,'RELIEF_REVIEW_VERSION_CONFLICT','Administrative review moved on; compare current detail');
   bound(current.value.review_version+1);

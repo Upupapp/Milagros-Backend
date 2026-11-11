@@ -56,10 +56,10 @@ export async function liveServiceFor(tx: RepositoryFactory, key: string): Promis
 async function assertEligible(tx: RepositoryFactory, def: ServiceDefinition, account: ResidentAccountRow, birthdate: string | null, now: Date) {
   if(def.kind==='tulong'){
     const aliases=await recipientAliases(tx,[`account:${account.id}`]);
-    if(aliases.ambiguous)throw new AppError(409,'IDENTITY_ALIAS_AMBIGUOUS','Reconcile canonical recipient identity before filing');
+    if(aliases.ambiguous)throw new AppError(409,'IDENTITY_ALIAS_AMBIGUOUS','This resident is recorded more than once. Correct the resident record before filing.');
     const related=await tx.repo(C.reliefCoverageClaimMembers).find({where:{program_key:def.key},in:{member_key:aliases.keys},limit:501});
-    if(related.length>500)throw new AppError(503,'PROGRAMME_CLAIM_LIMIT','Complete canonical recipient history required');
-    for(const id of new Set(related.map(r=>r.claim_id))){const row=await tx.repo(C.reliefCoverageClaims).require(id);if(row.claim.state!=='cancelled')throw new AppError(409,'TULONG_ACTIVE','This canonical recipient already has an approved or received relief allocation for this assistance');}
+    if(related.length>500)throw new AppError(503,'PROGRAMME_CLAIM_LIMIT',"The resident's full assistance history is needed and is not available. Try again shortly.");
+    for(const id of new Set(related.map(r=>r.claim_id))){const row=await tx.repo(C.reliefCoverageClaims).require(id);if(row.claim.state!=='cancelled')throw new AppError(409,'TULONG_ACTIVE','This resident already has approved or received help from this programme.');}
   }
   const mine = (await tx.repo(C.requests).all({ applicant_account_id: account.id, service_key: def.key })).filter((r) => !REAPPLY.has(r.status));
   const year = manilaDate(now).slice(0, 4);

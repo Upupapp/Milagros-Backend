@@ -133,7 +133,7 @@ addTransitionHook(async (tx, r, body, at, ctx, req) => {
       assertNoFullId('remarks', remarks);
       method = 'id_checked';
     } else {
-      throw new AppError(400, 'CLAIM_CODE_REQUIRED', "Enter the resident's claim code, or record the ID you checked: id_type and the last 4 digits (last4)", { field: 'claim_code' });
+      throw new AppError(400, 'CLAIM_CODE_REQUIRED', "Enter the resident's claim code, or record the ID you checked: its type and its last 4 digits.", { field: 'claim_code' });
     }
     const how = idCheck ? `no claim code; ${idCheckLabel(idCheck)}${remarks ? `; ${remarks}` : ''}` : `no claim code; ${remarks}`;
     return {

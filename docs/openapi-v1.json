@@ -323685,8 +323685,9 @@
                                 },
                                 "waiting_by_day_basis": {
                                   "type": "string",
+                                  "description": "The bands count Manila calendar days since submission (the board bands, interim until Kim answers Q-68)",
                                   "enum": [
-                                    "interim_Q-68_board_bands"
+                                    "days_since_submission"
                                   ]
                                 },
                                 "verified_in_range": {

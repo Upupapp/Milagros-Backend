@@ -20,7 +20,7 @@ export function pageAfterId<T extends { id: string }>(rows: readonly T[], cursor
     const raw = unb64(cursor);
     const id = raw.startsWith(prefix) ? raw.slice(prefix.length) : '';
     start = rows.findIndex((r) => r.id === id) + 1;
-    if (start === 0) throw new AppError(400, 'INVALID_CURSOR', 'Unknown cursor');
+    if (start === 0) throw new AppError(400, 'INVALID_CURSOR', 'The list changed since it was loaded. Reload it and try again.');
   }
   const items = rows.slice(start, start + limit);
   const last = items.at(-1);
@@ -45,7 +45,7 @@ export function keysetPageDesc<T extends { id: string }>(sortedDesc: readonly T[
     const raw = unb64(cursor);
     const i = raw.lastIndexOf('|');
     if (i < 1) {
-      if (onMalformed === 'error') throw new AppError(400, 'VALIDATION_FAILED', 'Bad cursor', { field: 'cursor' });
+      if (onMalformed === 'error') throw new AppError(400, 'VALIDATION_FAILED', 'The list changed since it was loaded. Reload it and try again.', { field: 'cursor' });
       return { items: [], next_cursor: null };
     }
     const at = raw.slice(0, i);

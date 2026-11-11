@@ -13,5 +13,5 @@ export interface ReliefAuthority {
 export class UnavailableReliefAuthority implements ReliefAuthority {
   readonly kind='unavailable' as const;
   async authorize(_tx:RepositoryFactory,_input:Parameters<ReliefAuthority['authorize']>[1]):Promise<never>{throw new AppError(503,'RELIEF_POLICY_UNAVAILABLE','Accepted unit/eligibility/cycle/overlap/physical-actor/reservation/return policy is unavailable');}
-  async assertCentreScope(_tx:RepositoryFactory,input:Parameters<ReliefAuthority['assertCentreScope']>[1]):Promise<void>{if(input.centre_ids.length)throw new AppError(503,'RELIEF_CENTRE_DEPENDENCY_UNAVAILABLE','Accepted S05/S06 centre identity/scope/coverage authority is unavailable');}
+  async assertCentreScope(_tx:RepositoryFactory,input:Parameters<ReliefAuthority['assertCentreScope']>[1]):Promise<void>{if(input.centre_ids.length)throw new AppError(503,'RELIEF_CENTRE_DEPENDENCY_UNAVAILABLE','Centre and coverage details are not available right now. Try again shortly.');}
 }

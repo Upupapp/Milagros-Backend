@@ -17,7 +17,7 @@ export async function requestHandoff(req:FastifyRequest,tx:RepositoryFactory,id:
   const {ctx,incident}=await scoped(req,tx,id,'Respond');
   const digest=hash({action:'request_handoff',id,body,acting_person_id:ctx.person.id});
   const prior=await tx.repo(C.commandCommands).findOne({actor_user_id:ctx.user.id,client_uuid:body.client_uuid});
-  if(prior){if(prior.request_hash!==digest||prior.result_kind!=='case')throw new AppError(409,'IDEMPOTENCY_CONFLICT','Handoff UUID payload changed');markNoChange(req);return staffBundle(req,tx,prior.result as CommandCaseRow);}
+  if(prior){if(prior.request_hash!==digest||prior.result_kind!=='case')throw new AppError(409,'IDEMPOTENCY_CONFLICT','This handoff was already sent with different details. Start a new handoff.');markNoChange(req);return staffBundle(req,tx,prior.result as CommandCaseRow);}
   assertVersion('command_cases',incident,body.expected_version);
   if(incident.public_updates.length>=1000)throw new AppError(409,'COMMAND_LOCAL_HISTORY_LIMIT','Local command history limit reached');
   if(incident.phase!=='responding'||!incident.last_response)throw new AppError(409,'RESPONSE_REQUIRED','Record an actual response before requesting receiving-office handoff');
@@ -38,10 +38,10 @@ export async function acknowledgeHandoff(req:FastifyRequest,tx:RepositoryFactory
   const h=await tx.repo(C.commandHandoffs).require(id);
   const incident=await tx.repo(C.commandCases).require(h.incident_id);
   officeAllowed(ctx.offices,h.destination_office_id);eventAllowed(ctx.events,incident.event_id);assertInScope(ctx.person,'sakuna',incident.barangay);
-  if(ctx.viewingAs||ctx.user.id!==h.receiver_user_id||ctx.person.id!==h.receiver_person_id)throw new AppError(403,'ACTUAL_RECEIVER_REQUIRED','Only the canonical real receiving staff identity can acknowledge');
+  if(ctx.viewingAs||ctx.user.id!==h.receiver_user_id||ctx.person.id!==h.receiver_person_id)throw new AppError(403,'ACTUAL_RECEIVER_REQUIRED','Only the staff member receiving this handoff, signed in as themselves, can acknowledge it.');
   const digest=hash({action:'ack_handoff',id,body,acting_person_id:ctx.person.id});
   const prior=await tx.repo(C.commandCommands).findOne({actor_user_id:ctx.user.id,client_uuid:body.client_uuid});
-  if(prior){if(prior.request_hash!==digest||prior.result_kind!=='case')throw new AppError(409,'IDEMPOTENCY_CONFLICT','Handoff UUID payload changed');markNoChange(req);return {handoff:h,incident_version:(prior.result as CommandCaseRow).version};}
+  if(prior){if(prior.request_hash!==digest||prior.result_kind!=='case')throw new AppError(409,'IDEMPOTENCY_CONFLICT','This handoff was already sent with different details. Start a new handoff.');markNoChange(req);return {handoff:h,incident_version:(prior.result as CommandCaseRow).version};}
   assertVersion('command_cases',incident,body.expected_version);assertVersion('command_handoffs',h,body.handoff_expected_version);
   if(incident.phase!=='responding'||incident.current_handoff_id!==h.id||incident.response_revision!==h.response_revision)throw new AppError(409,'HANDOFF_DEPENDENCY_CHANGED','Receiver must acknowledge the current response/handoff revision');
   if(h.state==='acknowledged'){markNoChange(req);await tx.repo(C.commandCommands).insert({actor_user_id:ctx.user.id,client_uuid:body.client_uuid,request_hash:digest,result_kind:'case',result:incident});return {handoff:h,incident_version:incident.version};}

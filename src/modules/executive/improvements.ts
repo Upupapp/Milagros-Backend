@@ -26,7 +26,7 @@ export async function writeImprovement(req:FastifyRequest,tx:RepositoryFactory,a
   const {report,ctx}=await reportAccess(req,tx,reportId,action==='close'?'Close improvements':'Edit improvements');
   const digest=hash({action,id,body,acting_person_id:ctx.person.id});
   const prior=await tx.repo(C.improvementCommands).findOne({actor_user_id:ctx.user.id,client_uuid:body.client_uuid});
-  if(prior){if(prior.request_hash!==digest)throw new AppError(409,'IDEMPOTENCY_CONFLICT','Improvement UUID was used with a different command');await reportAccess(req,tx,prior.result.report_id);markNoChange(req);return prior.result;}
+  if(prior){if(prior.request_hash!==digest)throw new AppError(409,'IDEMPOTENCY_CONFLICT','This improvement request was already used for a different action. Start again from the page.');await reportAccess(req,tx,prior.result.report_id);markNoChange(req);return prior.result;}
   let result:ImprovementRow;
   if(!original){
     if(!report.office_ids.includes(create.office_id)||!report.barangay_ids.includes(create.barangay_id))throw new AppError(403,'IMPROVEMENT_OUT_OF_SCOPE','Finding must use a report office and barangay');

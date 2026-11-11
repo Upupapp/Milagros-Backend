@@ -4,6 +4,7 @@ import { after, before, describe, it } from 'node:test';
 import type { FastifyInstance } from 'fastify';
 import { C } from '../../src/data/collections.ts';
 import { plainMessage } from '../../src/lib/plain-copy.ts';
+import { readZip } from '../../src/lib/zip.ts';
 import { findTestRecords, removeTestRecords } from '../../src/modules/content/demo-cleanup.ts';
 import { PERLITA, bearer, buildDemoApp, signIn } from '../helpers.ts';
 import { caller, staff, type H } from '../request-helpers.ts';
@@ -27,14 +28,39 @@ describe('demo round', () => {
   it('messages read as plain product language; the code stays', async () => {
     assert.equal(plainMessage(403, 'Exporting advisories needs Export reports on Advisories & alerts (Q-17)'), 'Exporting advisories needs Export reports on Advisories & alerts');
     assert.equal(plainMessage(403, 'Finish registration first (POST /api/v1/citizen/register)'), 'Finish registration first');
-    assert.equal(plainMessage(409, 'Linked canonical account is unavailable'), 'This cannot be done right now: it changed or is not ready yet. Refresh and try again.');
-    assert.equal(plainMessage(409, 'UUID is bound to a different request'), 'This cannot be done right now: it changed or is not ready yet. Refresh and try again.');
+    assert.equal(plainMessage(409, 'The family changed. Reload it (QA9-01).'), 'The family changed. Reload it.', 'only the tag goes; the message stays');
     assert.equal(plainMessage(400, 'Choose how to pay: GCash, Maya, Onsite'), 'Choose how to pay: GCash, Maya, Onsite');
     assert.equal(plainMessage(400, 'Sample: confirm with the office'), 'Sample: confirm with the office', 'honesty labels stay');
     const nf = await call('GET', '/staff/nowhere', editor);
     assert.deepEqual([nf.statusCode, nf.json().error.code, nf.json().error.message], [404, 'NOT_FOUND', 'This page or action does not exist.']);
     const e = await call('GET', '/staff/overview-exports/sakuna?format=pdf', writer);
     assert.ok(!/\(Q-\d+\)|QA\d|canonical|endpoint|API/.test(e.json().error.message), e.json().error.message);
+  });
+
+  it('QA9-03: no export file prints a raw key, true/false, a decision code or "Synthetic"', async () => {
+    const sa = bearer(await signIn(app, staff('sa')));
+    const text = (b: Buffer) => [...readZip(b)].filter(([k]) => /^(xl\/worksheets|word\/document)/.test(k)).map(([, v]) => v.toString('utf8').replace(/<[^>]+>/g, ' ')).join(' ');
+    const bad: string[] = [];
+    for (const page of ['sakuna', 'dokyu', 'tulong', 'residents', 'payments']) {
+      for (const format of ['xlsx', 'docx']) {
+        const r = await call('GET', `/staff/overview-exports/${page}?format=${format}`, sa);
+        assert.equal(r.statusCode, 200, `${page} ${format}`);
+        const t = text(r.rawPayload).replace(/milagros-[a-z0-9-]+\.(xlsx|docx|pdf)/g, '');
+        for (const m of t.matchAll(/\b[a-z]+_[a-z0-9_]+\b|\b(true|false)\b|\bQ-\d+|\bSynthetic\b|\([A-Z]+_[A-Z_]+\)/g)) bad.push(`${page}.${format}: ${m[0]}`);
+      }
+    }
+    // The Sakuna page exports (xlsx) and the Balita summary (xlsx, docx) too.
+    const scan = (name: string, b: Buffer) => { for (const m of text(b).replace(/milagros-[a-z0-9-]+\.(xlsx|docx|pdf)/g, '').matchAll(/\b[a-z]+_[a-z0-9_]+\b|\b(true|false)\b|\bQ-\d+|\bSynthetic\b|\([A-Z]+_[A-Z_]+\)|\b[A-Z]+_[A-Z_]{3,}\b/g)) bad.push(`${name}: ${m[0]}`); };
+    for (const d of ['incident-register', 'incident-analytics', 'evacuation-centres', 'centre-analytics', 'advisories', 'advisory-analytics']) {
+      const r = await call('GET', `/staff/sakuna-exports/${d}?format=xlsx`, sa);
+      if (r.statusCode === 200) scan(d, r.rawPayload);
+    }
+    for (const format of ['xlsx', 'docx']) {
+      const r = await call('POST', '/staff/balita/export', editor, { format });
+      assert.equal(r.statusCode, 200, r.body.slice(0, 200));
+      scan(`balita.${format}`, r.rawPayload);
+    }
+    assert.deepEqual([...new Set(bad)], []);
   });
 
   it('Q-56: can_export on every overview equals what the export route allows', async () => {

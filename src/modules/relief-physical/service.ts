@@ -41,8 +41,8 @@ async function move(req:FastifyRequest,tx:RepositoryFactory,a:Loaded,lotId:strin
 }
 export async function write(req:FastifyRequest,tx:RepositoryFactory,id:string,kind:S.KindType,b:S.Body){
  const a=await load(req,tx,id),actor=a.staff.actor,identity={actor_user_id:actor.user_id,client_uuid:b.client_uuid},digest=bodyHash({namespace:S.PHYSICAL,kind,id,actor,request_hash:req.intakeBodyHash??bodyHash(b)}),prior=await tx.repo(C.reliefPhysicalCommands).findOne(identity);
- if(prior){if(prior.digest!==digest||prior.acting_person_id!==actor.person_id)throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID belongs to a different physical invocation');await originalScope(req,tx,prior);markNoChange(req);return S.Outcome.parse({original:prior.original,current:a.context});}
- if(await collision(tx,actor.user_id,b.client_uuid))throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID belongs to another relief namespace');
+ if(prior){if(prior.digest!==digest||prior.acting_person_id!==actor.person_id)throw new AppError(409,'IDEMPOTENCY_CONFLICT','This request was already used for a different release. Start again from the page.');await originalScope(req,tx,prior);markNoChange(req);return S.Outcome.parse({original:prior.original,current:a.context});}
+ if(await collision(tx,actor.user_id,b.client_uuid))throw new AppError(409,'IDEMPOTENCY_CONFLICT','This request was already used for a different relief action. Start again from the page.');
  // A missing permission is named (403 MISSING_ACTION with the action) before any state check; PHYSICAL_ACTION_UNAVAILABLE is for state only.
  assertCan(a.who.person,'sakuna','Relief & logistics',actions[kind]);
  let qrReference:{id:string;version:number}|null=null;
@@ -85,7 +85,7 @@ export async function write(req:FastifyRequest,tx:RepositoryFactory,id:string,ki
   occurrence(body.occurred_at,data.release!.occurred_at,a.at);data.delivery={...makeRef(),release_id:data.release!.id,quantity:body.quantity,unit:body.unit,actor,occurred_at:body.occurred_at,recorded_at:a.at,source:body.source};stage='delivery_recorded';eventQuantity=body.quantity;
  }else if(kind==='receive'){
   const body=S.Receive.parse(b);changed(equalRef(data.release,body.expected_release)&&equalRef(data.delivery,body.expected_delivery));
-  const recipient=a.context.recipients.find(r=>r.member_id===body.recipient.member_id&&r.identity_fingerprint===body.recipient.identity_fingerprint);if(!recipient)throw new AppError(422,'PHYSICAL_RECIPIENT_MISMATCH','Select a current approved canonical recipient');
+  const recipient=a.context.recipients.find(r=>r.member_id===body.recipient.member_id&&r.identity_fingerprint===body.recipient.identity_fingerprint);if(!recipient)throw new AppError(422,'PHYSICAL_RECIPIENT_MISMATCH','Choose a current approved recipient.');
   const p=body.unit.precision,issued=atoms(body.issued_quantity,p),usable=atoms(body.usable_received_quantity,p),damaged=atoms(body.damaged_received_quantity,p),missing=atoms(body.missing_quantity,p);
   if(bodyHash(body.unit)!==bodyHash(data.release!.unit)||issued!==atoms(data.release!.quantity,p)||usable+damaged+missing!==issued||a.policy.receipt.mode==='full_usable_only'&&(damaged!==0n||missing!==0n))throw new AppError(422,'PHYSICAL_RECEIPT_CONSERVATION','Exact usable plus damaged plus missing must equal the full issued quantity under the approved receipt policy');
   occurrence(body.occurred_at,data.delivery?.occurred_at??data.release!.occurred_at,a.at);

@@ -15,12 +15,12 @@ export async function recipientAliases(tx:RepositoryFactory,initial:string[]){
  const edge=(member:string,account:string)=>{
   const accounts=edges.get(member)??new Set<string>();accounts.add(account);edges.set(member,accounts);
   for(const key of ['member:'+member,'account:'+account])if(!keys.has(key)){keys.add(key);pending.push(key);}
-  if(keys.size>500)throw new AppError(503,'IDENTITY_ALIAS_LIMIT','Complete bounded canonical identity history required');
+  if(keys.size>500)throw new AppError(503,'IDENTITY_ALIAS_LIMIT',"The resident's full record history is needed and is not available. Try again shortly.");
  };
  for(let i=0;i<pending.length;i++){
   const key=pending[i]!,account=key.startsWith('account:'),id=key.slice(key.indexOf(':')+1);
   const rows=await tx.repo(C.canonicalMemberAliases).find({where:account?{account_id:id}:{member_id:id},limit:501});
-  if(rows.length>500)throw new AppError(503,'IDENTITY_ALIAS_LIMIT','Complete bounded canonical identity history required');
+  if(rows.length>500)throw new AppError(503,'IDENTITY_ALIAS_LIMIT',"The resident's full record history is needed and is not available. Try again shortly.");
   for(const row of rows)edge(row.member_id,row.account_id);
   if(account){
    const live=await tx.repo(C.familyMembers).find({where:{linked_account_id:id},limit:501});

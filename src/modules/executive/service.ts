@@ -30,7 +30,7 @@ export async function makeManifest(req:FastifyRequest,tx:RepositoryFactory,p:z.i
   const cutoff=p.cutoff??now;
   const event=await tx.repo(C.damageEvents).require(p.event_id);
   if(event.created_at>cutoff)throw new AppError(409,'EVENT_NOT_KNOWN_AT_CUTOFF','Canonical event was registered after the requested knowledge cutoff');
-  if(manilaDate(new Date(p.through))<event.started_on)throw new AppError(400,'INVALID_REPORT_PERIOD','Period end precedes the canonical event start');
+  if(manilaDate(new Date(p.through))<event.started_on)throw new AppError(400,'INVALID_REPORT_PERIOD','The period ends before the event started. Check the dates.');
   const manifest:z.infer<typeof LegacyManifest>={schema_version:'S09-1',kind:p.kind,params:p,effective_cutoff:cutoff,cutoff_mode:p.cutoff?'historical_known_at':'current_atomic',generated_at:now,event_name:event.name,display_timezone:'Asia/Manila',interval_semantics:'inclusive',scope_key:scopeKey(p.office_ids,p.barangay_ids),units_policy:'separate_units_and_loss_categories',metrics:[],provenance:[],dependencies:[],improvements:[]};
   const sourceLinks:Array<{ref:string;assessment_id:string;history_id:string|null}>=[];
   let sourceDamage=false;

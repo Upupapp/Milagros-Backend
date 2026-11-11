@@ -15,19 +15,19 @@ export async function adopt(req:FastifyRequest,tx:RepositoryFactory,id:string,bo
   const ctx=await access(req,tx,'Edit');officeAllowed(ctx.offices,body.office_id);await tx.repo(C.offices).require(body.office_id);
   eventAllowed(ctx.events,body.event_id);
   const intakeOffice=await tx.repo(C.offices).findOne({key:'mdrrmo'});
-  if(!intakeOffice||body.office_id!==intakeOffice.id)throw new AppError(400,'LEGACY_COMMAND_OFFICE','Legacy MDRRMO reports must be adopted into the canonical MDRRMO office');
+  if(!intakeOffice||body.office_id!==intakeOffice.id)throw new AppError(400,'LEGACY_COMMAND_OFFICE','Older MDRRMO reports can only be adopted into the MDRRMO office.');
   const legacy=await tx.repo(C.incidents).require(id);assertInScope(ctx.person,'sakuna',legacy.barangay);
   const digest=hash({action:'adopt_legacy',id,body,acting_person_id:ctx.person.id});
   const prior=await tx.repo(C.commandCommands).findOne({actor_user_id:ctx.user.id,client_uuid:body.client_uuid});
-  if(prior){if(prior.request_hash!==digest||prior.result_kind!=='case')throw new AppError(409,'IDEMPOTENCY_CONFLICT','Adoption UUID payload changed');await scoped(req,tx,id);markNoChange(req);return staffBundle(req,tx,prior.result as CommandCaseRow);}
-  if(legacy.command_managed||await tx.repo(C.commandCases).get(id))throw new AppError(409,'COMMAND_ALREADY_MANAGED','Use the existing canonical command incident');
+  if(prior){if(prior.request_hash!==digest||prior.result_kind!=='case')throw new AppError(409,'IDEMPOTENCY_CONFLICT','This adoption was already sent with different details. Start again from the report.');await scoped(req,tx,id);markNoChange(req);return staffBundle(req,tx,prior.result as CommandCaseRow);}
+  if(legacy.command_managed||await tx.repo(C.commandCases).get(id))throw new AppError(409,'COMMAND_ALREADY_MANAGED','This report is already a Command & response case. Open that case instead.');
   assertVersion('incidents',legacy,body.expected_version);
   if(!['New','Acknowledged','Closed'].includes(legacy.status))throw new AppError(409,'UNSUPPORTED_LEGACY_STATE','Unknown legacy state cannot imply a command success');
   const parsed=ReportFields.safeParse({type:legacy.type_key,title:legacy.title||legacy.type,reported_urgency:legacy.severity==='medium'?'moderate':legacy.severity??'unknown',description:legacy.description,people:null,households:null,location:{mode:'manual',description:legacy.sitio||'Legacy reported location; not verified',lat:legacy.lat,lng:legacy.lng,accuracy_m:null,observed_at:null},relation:{kind:'none',reported_id:'',source:''},evidence_ids:legacy.photo_file_id?[legacy.photo_file_id]:[]});
   if(!parsed.success)throw new AppError(409,'LEGACY_CONTENT_REVIEW_REQUIRED','Legacy type/content must be explicitly corrected through its existing authorized workflow before adoption');
   validateReport(req,parsed.data);
   if(body.event_id)await tx.repo(C.damageEvents).require(body.event_id);
-  const b=await tx.repo(C.barangays).findOne({name:legacy.barangay});if(!b)throw new AppError(409,'LEGACY_BARANGAY_UNRESOLVED','Resolve canonical legacy barangay before adoption');
+  const b=await tx.repo(C.barangays).findOne({name:legacy.barangay});if(!b)throw new AppError(409,'LEGACY_BARANGAY_UNRESOLVED',"Set the report's barangay before you adopt it.");
   const owner=await tx.repo(C.users).get(legacy.user_id);
   const phase=legacy.status==='Closed'?'legacy_closed' as const:'received' as const;
   const now=req.server.deps.clock.now().toISOString();

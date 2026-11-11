@@ -30,9 +30,9 @@ export interface EvacuationAuthority {
 export class UnavailableEvacuationAuthority implements EvacuationAuthority {
   readonly kind = 'unavailable' as const;
   async assertScope(_tx: RepositoryFactory, input: Parameters<EvacuationAuthority['assertScope']>[1]): Promise<void> {
-    if (input.placements.length) throw new AppError(503, 'EVAC_CENTRE_AUTHORITY_UNAVAILABLE', 'Current centre scope authority is unavailable; historical private results are withheld');
+    if (input.placements.length) throw new AppError(503, 'EVAC_CENTRE_AUTHORITY_UNAVAILABLE', 'Your centre assignments cannot be checked right now, so earlier private results are hidden. Try again shortly.');
   }
   async apply(_tx: RepositoryFactory, _input: Parameters<EvacuationAuthority['apply']>[1]): Promise<never> {
-    throw new AppError(503, 'EVAC_CENTRE_AUTHORITY_UNAVAILABLE', 'S05 centre, room, capacity and accessibility authority is not available');
+    throw new AppError(503, 'EVAC_CENTRE_AUTHORITY_UNAVAILABLE', 'Centre, room, capacity and accessibility details are not available right now. Try again shortly.');
   }
 }

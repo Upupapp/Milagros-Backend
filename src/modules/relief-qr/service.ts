@@ -28,7 +28,7 @@ export async function presentation(req:FastifyRequest,tx:RepositoryFactory,id:st
 export async function generate(req:FastifyRequest,tx:RepositoryFactory,id:string,body:z.infer<typeof S.Generate>){
  await ownDetail(req,tx,id);const user=await currentUser(req,tx),where={actor_user_id:user.id,client_uuid:body.client_uuid},digest=bodyHash({namespace:S.CONTRACT,id,body}),prior=await tx.repo(C.reliefCommands).findOne(where);
  if(prior){if(prior.resource_kind!=='distribution_reference'||prior.digest!==digest||prior.resource_id!==id)throw fail('IDEMPOTENCY_CONFLICT','UUID belongs to another invocation');markNoChange(req);return{original:S.Original.parse(prior.result),current:await presentation(req,tx,id)};}
- if(await tx.repo(C.reliefIntakeCommands).findOne(where)||await tx.repo(C.reliefRuleCommands).findOne(where)||await tx.repo(C.reliefCoverageCommands).findOne(where)||await tx.repo(C.reliefPhysicalCommands).findOne(where))throw fail('IDEMPOTENCY_CONFLICT','UUID belongs to another relief namespace');
+ if(await tx.repo(C.reliefIntakeCommands).findOne(where)||await tx.repo(C.reliefRuleCommands).findOne(where)||await tx.repo(C.reliefCoverageCommands).findOne(where)||await tx.repo(C.reliefPhysicalCommands).findOne(where))throw fail('IDEMPOTENCY_CONFLICT','This request was already used for a different relief action. Start again from the page.');
  const b=await recipientBinding(tx,id,now(req));if(body.expected_intake_version!==b.intake.version)throw fail('RELIEF_QR_VERSION_CONFLICT','Refresh current request');
  if(!b.eligible)throw fail('RELIEF_QR_SOURCE_UNAVAILABLE','Current approved verified account-owner binding required');
  const head=await tx.repo(C.reliefDistributionHeads).findOne({intake_id:id}),old=head?await tx.repo(C.reliefDistributionReferences).require(head.reference_id):null;
@@ -49,7 +49,7 @@ export async function generate(req:FastifyRequest,tx:RepositoryFactory,id:string
 export async function recover(req:FastifyRequest,tx:RepositoryFactory,uuid:string){
  const user=await currentUser(req,tx);if(user.kind!=='citizen')throw new AppError(403,'CITIZEN_ONLY','Own citizen command required');
  const cmd=await tx.repo(C.reliefCommands).findOne({actor_user_id:user.id,client_uuid:uuid});
- if(!cmd||cmd.resource_kind!=='distribution_reference')throw new AppError(404,'RELIEF_QR_NOT_AVAILABLE','No resolved own command; absence is not nonexecution proof');
+ if(!cmd||cmd.resource_kind!=='distribution_reference')throw new AppError(404,'RELIEF_QR_NOT_AVAILABLE','Your earlier request has no result yet. It may still have been recorded; check again shortly and do not send it again.');
  return{original:S.Original.parse(cmd.result),current:await presentation(req,tx,cmd.resource_id)};
 }
 async function authorize(req:FastifyRequest,tx:RepositoryFactory,id:string){
@@ -57,7 +57,7 @@ async function authorize(req:FastifyRequest,tx:RepositoryFactory,id:string){
  const intake=await tx.repo(C.reliefIntakes).get(id),op=await tx.repo(C.reliefOperations).findOne({intake_id:id});
  if(!intake||!op)throw new AppError(404,'RELIEF_QR_NOT_AVAILABLE','No available reference');
  const key=op.mapping.program.key,svc=await tx.repo(C.services).findOne({key,kind:'tulong'});
- if(!svc||!s.assignments.some(a=>a.scope.kind==='tulong_overall'||a.scope.program.key===key))throw new AppError(403,'RELIEF_QR_SCOPE','Current assigned programme authority required');
+ if(!svc||!s.assignments.some(a=>a.scope.kind==='tulong_overall'||a.scope.program.key===key))throw new AppError(403,'RELIEF_QR_SCOPE','You need a current assignment to this programme. Ask an administrator.');
  assertCan(p,'tulong',svc.item,'View');assertCan(p,'tulong',svc.item,'Approve');assertInScope(p,'sakuna',(await tx.repo(C.barangays).require(intake.barangay_id)).name);
  const acl=await tx.repo(C.reliefAccess).findOne({person_id:p.id});if(!acl?.office_ids.includes(op.mapping.line.item.office.id))throw new AppError(403,'RELIEF_QR_SCOPE','Current original office required');
 }

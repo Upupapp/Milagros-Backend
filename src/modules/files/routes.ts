@@ -53,7 +53,7 @@ export const fileRoutes: FastifyPluginAsyncZod = async (app) => {
     const account = user.kind === 'citizen' ? await store.repo(C.residentAccounts).findOne({ user_id: user.id }) : null;
     if (!req.isMultipart()) throw new AppError(400, 'NOT_MULTIPART', 'Send multipart/form-data with a "file" part');
     const queryPurpose = req.query.purpose ? canonicalPurpose(req.query.purpose) : undefined;
-    if(queryPurpose==='centre_configuration_evidence')throw new AppError(403,'CENTRE_ORIGINAL_ROUTE_REQUIRED','Use dedicated target-bound original routes');
+    if(queryPurpose==='centre_configuration_evidence')throw new AppError(403,'CENTRE_ORIGINAL_ROUTE_REQUIRED',"Original files for this record are uploaded and opened from the record's own page.");
     const limit = queryPurpose ? PURPOSES[queryPurpose].maxBytes : MAX_UPLOAD_BYTES;
     let part;
     try {
@@ -69,7 +69,7 @@ export const fileRoutes: FastifyPluginAsyncZod = async (app) => {
       part.file.resume();
       throw new AppError(400, 'UNKNOWN_PURPOSE', `purpose must be one of ${UPLOAD_PURPOSES.join(', ')}`);
     }
-    if(parsed.data==='centre_configuration_evidence'){part.file.resume();throw new AppError(403,'CENTRE_ORIGINAL_ROUTE_REQUIRED','Use dedicated target-bound original routes');}
+    if(parsed.data==='centre_configuration_evidence'){part.file.resume();throw new AppError(403,'CENTRE_ORIGINAL_ROUTE_REQUIRED',"Original files for this record are uploaded and opened from the record's own page.");}
     let buf: Buffer;
     try {
       buf = await part.toBuffer();

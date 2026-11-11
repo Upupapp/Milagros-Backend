@@ -12,6 +12,10 @@ The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod rout
 - **P-k6:** new `reconciliation.data.matched_share`, on the same reconciled days as its daily series; the range keeps its last day.
 - **Plain messages:** error messages and not-available reasons read as product language; codes unchanged. Exports print
   reasons in words without codes.
+- **QA9-01:** server messages are rewritten one by one in plain words that keep their instruction (who must act, what
+  to change); the filter only drops decision codes and route hints and never replaces a message. Codes are unchanged.
+- **QA9-03:** exports print words for every key ("Not found at the payment provider", "Closure review", …), Yes/No for
+  booleans, and "Sample centres left out"; `verification.data.waiting_by_day_basis` is now `days_since_submission`.
 - **`scripts/demo-cleanup.ts`:** lists (`--dry-run`) or removes test-looking Balita posts and comments, one audit row each.
 
 ## Unreleased: board series for the dashboard charts (GF-20 to GF-26)

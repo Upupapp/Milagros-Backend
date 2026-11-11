@@ -145,7 +145,7 @@ async function verification(req: FastifyRequest, tx: RepositoryFactory, s: Scope
       const ages = open.map((x) => age(x.submitted_at));
       return [{ band: 'today' as const, count: ages.filter((a) => a <= 0).length }, { band: '1_day' as const, count: ages.filter((a) => a === 1).length }, { band: '2_days_or_more' as const, count: ages.filter((a) => a >= 2).length }];
     })(),
-    waiting_by_day_basis: 'interim_Q-68_board_bands' as const,
+    waiting_by_day_basis: 'days_since_submission' as const,
     verified_in_range: approved.length, rejected_in_range: inR.filter((d) => d.status === 'Rejected').length,
     time_to_verify: { basis: 'submitted_to_approved', n: t.n, median_days: t.median, p90_days: t.p90 },
   };

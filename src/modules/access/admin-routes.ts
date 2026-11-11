@@ -113,7 +113,7 @@ export const accessAdminRoutes: FastifyPluginAsyncZod = async (app) => {
   },req=>store.run(async tx=>{
     const {person,viewingAs}=await requireStaff(req);
     const barangays=await tx.repo(C.barangays).find({limit:501});
-    if(barangays.length>500)throw new AppError(503,'ACCESS_REFERENCE_LIMIT','Complete permission catalogue unavailable: local barangay reference bound exceeded');
+    if(barangays.length>500)throw new AppError(503,'ACCESS_REFERENCE_LIMIT','The permission list cannot be shown in full right now because there are too many barangay records. Try again later or contact the system administrator.');
     return {schema_version:1 as const,server_time:app.deps.clock.now().toISOString(),capabilities:{grant:!viewingAs&&can(person,'access','Permissions','Grant'),revoke:!viewingAs&&can(person,'access','Permissions','Revoke')},
       barangays:barangays.map(b=>({id:b.id,name:b.name})).sort((a,b)=>a.name.localeCompare(b.name)||a.id.localeCompare(b.id)),
       tabs:TABS.map(t=>({key:t.key,label:t.label,cluster:t.cluster,lgu_only:t.lguOnly,subs:t.subs.map(s=>({...s})),actions:[...t.actions],item_groups:(TAB_ITEMS[t.key]??[]).map(g=>({group:g.group,items:[...g.items]}))}))};
@@ -133,7 +133,7 @@ export const accessAdminRoutes: FastifyPluginAsyncZod = async (app) => {
     const withAccess = req.query.include === 'access';
     const items = page.items.map((p) => {
       const user = users.get(p.user_id);
-      if (!user) throw new AppError(500, 'INTEGRITY', `Staff profile ${p.person_id} has no user`);
+      if (!user) throw new AppError(500, 'INTEGRITY', `A staff account is missing its sign-in record. Contact the system administrator.`);
       const person = people.get(p.id)!;
       return withAccess ? { ...adminUserDto(p, user, person), person } : adminUserDto(p, user, person);
     });

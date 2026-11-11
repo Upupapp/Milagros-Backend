@@ -460,7 +460,7 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
       if (!family) throw new AppError(404, 'NOT_FOUND', 'The household has no family yet');
       const linked = linked_account_id ? await linkable(tx, ctx, linked_account_id, h) : null;
       const full_name = b.full_name ?? (linked ? fullName(linked) : undefined);
-      if (!full_name) throw new AppError(400, 'VALIDATION_FAILED', 'full_name is required unless linked_account_id is given', { field: 'full_name' });
+      if (!full_name) throw new AppError(400, 'VALIDATION_FAILED', "Enter the person's full name, or link them to a resident account.", { field: 'full_name' });
       const birthdate = b.birthdate !== undefined ? b.birthdate : (linked?.birthdate ?? null);
       const members = await membersOf(tx, family.id);
       assertMemberRoom(members.length);

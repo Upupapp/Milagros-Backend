@@ -570,7 +570,7 @@ interface EventInput {
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const defaultLabel = (d: string) => `${MONTHS[Number(d.slice(5, 7)) - 1]} ${Number(d.slice(8, 10))}, ${d.slice(0, 4)}`;
 function checkDates(e: Pick<EventRow, 'starts_on' | 'ends_on'>) {
-  if (e.ends_on && e.ends_on < e.starts_on) throw new AppError(400, 'VALIDATION_FAILED', 'ends_on is before starts_on', { field: 'ends_on' });
+  if (e.ends_on && e.ends_on < e.starts_on) throw new AppError(400, 'VALIDATION_FAILED', 'The end date is before the start date. Check the dates.', { field: 'ends_on' });
 }
 export async function staffEvents(req: FastifyRequest, q: { status?: ContentStatus | undefined } & Page) {
   await staffFor(req, SUB.events, 'View');

@@ -151,7 +151,7 @@ const Registrations = z.object({ registered: n, registered_in_range: n, by_week:
 const Verification = z.object({
   waiting: n, by_status: z.record(z.string(), n), oldest_waiting_days: nn, waiting_by_age: z.array(z.object({ band: z.string(), count: n })),
   waiting_by_day: z.array(z.object({ band: z.enum(['today', '1_day', '2_days_or_more']), count: n })).meta({ description: 'GF-25: the board bands by Manila calendar days since submission (interim until Q-68); they add up to waiting' }),
-  waiting_by_day_basis: z.literal('interim_Q-68_board_bands'),
+  waiting_by_day_basis: z.literal('days_since_submission').meta({ description: 'The bands count Manila calendar days since submission (the board bands, interim until Kim answers Q-68)' }),
   verified_in_range: n, rejected_in_range: n, time_to_verify: Days,
 });
 const Funnel = z.object({

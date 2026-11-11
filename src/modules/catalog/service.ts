@@ -287,7 +287,7 @@ async function uniqueKey(tx: RepositoryFactory, kind: string, name: string) {
 function assertSchema(def: ServiceDefinition) {
   assertTulongFree(def);
   const issues = schemaIssues(def);
-  if (issues.length) throw new AppError(400, 'INVALID_DEFINITION', 'The definition does not match the service-definition schema', { issues });
+  if (issues.length) throw new AppError(400, 'INVALID_DEFINITION', 'Some fields of this service are missing or not in the expected form. Check the service details and save again.', { issues });
 }
 
 /** Optional requirements must be requirements of the definition. */

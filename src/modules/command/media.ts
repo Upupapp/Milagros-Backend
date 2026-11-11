@@ -32,7 +32,7 @@ export async function attachStage(req:FastifyRequest,tx:RepositoryFactory,row:Co
     if(!await intact(req,file)&&!answersPending())throw new AppError(409,'EVIDENCE_UNAVAILABLE','Original bytes unavailable; preserve other input and retry');
     total+=file.size;
   }
-  if(total>(citizen?30:50)*1024*1024)throw new AppError(400,'EVIDENCE_TOTAL_LIMIT','Stage evidence total exceeds its canonical limit');
+  if(total>(citizen?30:50)*1024*1024)throw new AppError(400,'EVIDENCE_TOTAL_LIMIT','This step already has the most evidence it can hold. Remove a file before adding another.');
   const retained=[...new Set([...row.retained_evidence_ids,...ids])];
   if(retained.length>100)throw new AppError(409,'INCIDENT_EVIDENCE_LIMIT','Incident retained evidence exceeds the local100-file limit');
   return retained;
