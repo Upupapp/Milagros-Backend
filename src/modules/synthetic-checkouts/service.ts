@@ -19,7 +19,7 @@ import {PolicyData,Policy,Draft,Fields,Receipt,item,actions,boundary,Manifest,ty
 import type {z} from 'zod';
 const sha=(x:unknown)=>createHash('sha256').update(JSON.stringify(x)).digest('hex'),time=(req:FastifyRequest)=>req.server.deps.clock.now().toISOString();
 const fail=(code:string,message:string):never=>{throw new AppError(409,code,message);};
-function enabled(req:Pick<FastifyRequest,'server'>){if(!req.server.config.SYNTHETIC_CHECKOUT||!req.server.config.SYNTHETIC_ARRIVAL||req.server.config.NODE_ENV==='production'||req.server.config.AUTH_PROVIDER!=='mock'||req.server.deps.evacuationAuthority.kind!=='unavailable')throw new AppError(503,'CHECKOUT_UNAVAILABLE','Separate nonproduction synthetic checkout not enabled');}
+function enabled(req:Pick<FastifyRequest,'server'>){if(!req.server.config.SYNTHETIC_CHECKOUT||!req.server.config.SYNTHETIC_ARRIVAL||req.server.config.NODE_ENV==='production'||req.server.config.AUTH_PROVIDER!=='mock'||req.server.deps.evacuationAuthority.kind!=='unavailable')throw new AppError(503,'CHECKOUT_UNAVAILABLE','The sample checkout tool is not switched on here.');}
 async function access(req:FastifyRequest,tx:RepositoryFactory,action='View'){
  req.staffCtx=undefined;const ctx=await requireStaff(req),user=await tx.repo(C.users).require(ctx.user.id),session=req.auth?.session;
  if(user.disabled_at||user.token_version!==ctx.user.token_version||session&&(session.expiresAt<=req.server.deps.clock.now()||session.key&&await isSessionRevoked(tx,session.key)))throw new AppError(401,'SESSION_REVOKED','Current actual session required');

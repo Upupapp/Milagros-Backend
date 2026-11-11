@@ -20,7 +20,7 @@ const requestHash=(value:unknown)=>hash(canonical(value));
 type Context=Awaited<ReturnType<typeof access>>;
 declare module 'fastify'{interface FastifyRequest{normalArrivalRejection?:RejectionType}}
 export async function actual(req:FastifyRequest,tx:RepositoryFactory,action='View'){
- if(req.server.deps.evacuationAuthority.kind==='test_only'||req.server.config.SYNTHETIC_ARRIVAL||req.server.config.SYNTHETIC_CHECKOUT||req.server.config.EVAC_PLANNING_SYNTHETIC||req.server.config.CENTRE_REVIEW_SYNTHETIC)throw new AppError(503,'ARRIVAL_NORMAL_ENV_REQUIRED','Normal arrival cannot execute in a synthetic lifecycle cohort');
+ if(req.server.deps.evacuationAuthority.kind==='test_only'||req.server.config.SYNTHETIC_ARRIVAL||req.server.config.SYNTHETIC_CHECKOUT||req.server.config.EVAC_PLANNING_SYNTHETIC||req.server.config.CENTRE_REVIEW_SYNTHETIC)throw new AppError(503,'ARRIVAL_NORMAL_ENV_REQUIRED','Real arrivals cannot be recorded for sample records.');
  const ctx=await access(req,tx,action);if(ctx.viewingAs)throw new AppError(403,'ARRIVAL_ACTUAL_ACTOR','Use actual authenticated staff');assertCan(ctx.person,'sakuna','Evacuee monitoring','View evacuee needs');return ctx;
 }
 /** Request identity proof only; no action/private data access and no claim of global UUID nonexecution. */

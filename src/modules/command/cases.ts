@@ -46,7 +46,7 @@ export async function createCase(req:FastifyRequest,tx:RepositoryFactory,body:z.
   const data=normalizeReport(body.data);validateReport(req,data);
   const input=body as z.infer<typeof StaffCreate>;
   const office=staff?await tx.repo(C.offices).require(input.office_id):await tx.repo(C.offices).findOne({key:'mdrrmo'});
-  if(!office)throw new AppError(409,'COMMAND_INTAKE_OFFICE_UNAVAILABLE','Canonical MDRRMO office is not configured');
+  if(!office)throw new AppError(409,'COMMAND_INTAKE_OFFICE_UNAVAILABLE','The MDRRMO office is not set up yet. Ask an administrator to set it up.');
   const barangay=await tx.repo(C.barangays).require(body.barangay_id??account!.barangay_id);
   if(ctx){officeAllowed(ctx.offices,office.id);eventAllowed(ctx.events,body.event_id);assertInScope(ctx.person,'sakuna',barangay.name);}
   if(body.event_id)await tx.repo(C.damageEvents).require(body.event_id);

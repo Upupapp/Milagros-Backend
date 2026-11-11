@@ -16,6 +16,9 @@ The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod rout
   to change); the filter only drops decision codes and route hints and never replaces a message. Codes are unchanged.
 - **QA9-03:** exports print words for every key ("Not found at the payment provider", "Closure review", …), Yes/No for
   booleans, and "Sample centres left out"; `verification.data.waiting_by_day_basis` is now `days_since_submission`.
+- **Display names:** `GET /staff/access/catalog` adds `subs[].display_label` ("Sample checkout", "Sample arrival") and
+  `tabs[].action_labels` ("Edit review provenance" → "Edit review source"); the stored names stay the grant keys. Refusal
+  messages use the display names. Advisory notes no longer say "canonical".
 - **`scripts/demo-cleanup.ts`:** lists (`--dry-run`) or removes test-looking Balita posts and comments, one audit row each.
 
 ## Unreleased: board series for the dashboard charts (GF-20 to GF-26)

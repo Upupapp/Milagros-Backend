@@ -18,4 +18,6 @@ export function plainMessage(_status: number, message: string): string {
 }
 
 /** Words and shapes no message a person reads may carry (the test of every source message uses these). */
-export const BANNED = /\b(canonical|fixtures?|contracts?|payloads?|endpoints?|API|mock|backend|dev|UUIDs?|idempoten\w*|digests?|schemas?|projections?|lineage|provenance|invariants?|manifest|namespace|invocation|authority|inferred?|nonexecution|ACLs?|sha-?256|Q-\d+|QA\d+-\w+|S0\d)\b|\([A-Z][A-Z0-9]*_[A-Z0-9_]+\)|\b[a-z]+_[a-z_]+\b/;
+const WORDS = /\b(canonical|fixtures?|contracts?|payloads?|endpoints?|mock|backend|dev|UUIDs?|idempoten\w*|digests?|schemas?|projections?|lineage|provenance|invariants?|manifest|namespace|invocation|authority|inferred?|nonexecution|ACLs?|sha-?256|synthetic)\b/i;
+const SHAPES = /\bAPI\b|\bQ-\d+|\bQA\d+-\w+|\bS0\d\b|\([A-Z][A-Z0-9]*_[A-Z0-9_]+\)|\b[a-z]+_[a-z_]+\b/;
+export const BANNED = { test: (t: string) => WORDS.test(t) || SHAPES.test(t) };

@@ -118,7 +118,7 @@ export async function operational(req:FastifyRequest,tx:RepositoryFactory,id:str
   detail={program:intake.program_key?{key:intake.program_key,label:def?.name??intake.program_label??intake.program_key,label_source:def?'current_lookup':'recorded_snapshot'}:null,family:{family_name:`${head.first_name} ${head.last_name} family`},applicable_assignment:p.assignment};
  }
  const row=await tx.repo(C.reliefIntakes).require(id),identity=await canonicalFamily(tx,row.family_id);
- if(identity.owner_user_id!==row.owner_user_id||identity.owner_account_id!==row.owner_account_id)throw new AppError(409,'INTAKE_FAMILY_CHANGED','Canonical intake owner requires verification');
+ if(identity.owner_user_id!==row.owner_user_id||identity.owner_account_id!==row.owner_account_id)throw new AppError(409,'INTAKE_FAMILY_CHANGED',"The intake's owner needs to be checked first. Reload the intake.");
  if(row.stage!=='under_review'&&!allowLaterRead)throw new AppError(409,'ASSESSMENT_STAGE_REQUIRED','Start assessment before mapping');
  assertCan(req.staffCtx!.person,'sakuna','Relief & logistics','Approve relief');
  assertInScope(req.staffCtx!.person,'sakuna',(await tx.repo(C.barangays).require(identity.barangay_id)).name);

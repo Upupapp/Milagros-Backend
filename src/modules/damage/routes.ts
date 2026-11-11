@@ -58,7 +58,7 @@ async function execute(req:FastifyRequest,tx:RepositoryFactory,id:string,action:
     const checked=await validateContent(req,tx,row,true);
     const command=b as z.infer<typeof Command>;
     if(!command.evidence_attested||command.evidence_digest!==checked.evidence_digest)throw new AppError(409,'EVIDENCE_REVIEW_REQUIRED','Open every original file attached and confirm the current evidence before you continue.');
-    if(checked.fingerprint!==row.identity_fingerprint)throw new AppError(409,'IDENTITY_SOURCE_CHANGED','Canonical coverage changed; request correction and resubmit');
+    if(checked.fingerprint!==row.identity_fingerprint)throw new AppError(409,'IDENTITY_SOURCE_CHANGED','The coverage changed. Ask for a correction, then send it again.');
     next.status='validated';next.validated_revision=row.content_revision;next.review_source=source;
   }else{
     if(row.status!=='submitted'&&row.status!=='validated')throw new AppError(409,'INVALID_TRANSITION','Only submitted or validated assessments may be reopened');

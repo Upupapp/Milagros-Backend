@@ -21,7 +21,7 @@ export async function canonicalFamily(tx: RepositoryFactory, familyId: string) {
   if (household.owner_account_id !== account.id || head.account_id !== account.id
       || family.barangay_id !== account.barangay_id || household.barangay_id !== account.barangay_id || head.barangay_id !== account.barangay_id
       || members.some(m => m.owner_account_id !== account.id || m.household_id !== household.id)) {
-    throw new AppError(409, 'EVAC_IDENTITY_INCONSISTENT', 'Canonical household and member references require correction');
+    throw new AppError(409, 'EVAC_IDENTITY_INCONSISTENT', 'The household and its members need to be corrected first. Fix the household record, then try again.');
   }
   if (account.blocked) throw new AppError(403, 'EVAC_ACCOUNT_BLOCKED', 'Current account is blocked');
   const user = await tx.repo(C.users).require(account.user_id);

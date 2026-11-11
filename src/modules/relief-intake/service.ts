@@ -44,7 +44,7 @@ async function owner(req:FastifyRequest,tx:RepositoryFactory){
   const who=await citizen(req,tx),family=await tx.repo(C.families).findOne({owner_account_id:who.account.id});
   if(!family)throw new AppError(409,'INTAKE_FAMILY_UNAVAILABLE','Complete or correct your household before creating a need request');
   const identity=await canonicalFamily(tx,family.id);
-  if(identity.owner_user_id!==who.user.id||identity.owner_account_id!==who.account.id)throw new AppError(409,'INTAKE_FAMILY_UNAVAILABLE','Canonical own family requires correction');
+  if(identity.owner_user_id!==who.user.id||identity.owner_account_id!==who.account.id)throw new AppError(409,'INTAKE_FAMILY_UNAVAILABLE','Your family record needs to be corrected first. Contact your barangay.');
   return {...who,identity};
 }
 async function staff(req:FastifyRequest,tx:RepositoryFactory):Promise<AccessContext>{
@@ -132,7 +132,7 @@ async function scoped(req:FastifyRequest,tx:RepositoryFactory,id:string,approve=
   const binding=(await bindings(tx,ctx.person.id)).find(a=>a.program_key===null||row.program_key!==null&&a.program_key===row.program_key);
   if(!binding)throw new AppError(403,'INTAKE_ASSIGNMENT_REQUIRED','Current program or overall Tulong assignment required');
   const identity=await canonicalFamily(tx,row.family_id);
-  if(identity.owner_user_id!==row.owner_user_id||identity.owner_account_id!==row.owner_account_id)throw new AppError(409,'INTAKE_FAMILY_CHANGED','Canonical intake owner requires verification');
+  if(identity.owner_user_id!==row.owner_user_id||identity.owner_account_id!==row.owner_account_id)throw new AppError(409,'INTAKE_FAMILY_CHANGED',"The intake's owner needs to be checked first. Reload the intake.");
   assertInScope(ctx.person,'sakuna',(await tx.repo(C.barangays).require(identity.barangay_id)).name);
   const f=await tx.repo(C.families).require(row.family_id),head=await tx.repo(C.individuals).require(f.head_individual_id),members=await tx.repo(C.familyMembers).find({where:{family_id:f.id},limit:501});limit(members.length);
   const family={family_id:f.id,family_name:`${head.first_name} ${head.last_name} family`,members:[{member_id:head.id,name:`${head.first_name} ${head.last_name}`,is_head:true},...members.map(m=>({member_id:m.id,name:m.full_name,is_head:false}))]};

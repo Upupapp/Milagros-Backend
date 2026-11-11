@@ -8,6 +8,7 @@ import { TABS, TAB_ITEMS, can, type Person } from './engine.ts';
 import { applyRole, createRole, createStaffUser, deleteRole, findTarget, patchStaffUser, removeStaffUser, resetSampleAccess, setGrants, updateRole } from './admin.ts';
 import { PersonSchema, ScopeSchema, StaffMe, TabGrantSchema, staffMeDto } from './routes.ts';
 import { loadPeople, requireStaff, staffGuard } from './service.ts';
+import { ACTION_LABELS, SUB_DISPLAY } from './section-permissions.ts';
 
 const bearer = [{ bearerAuth: [] }];
 const tags = ['access'];
@@ -109,14 +110,14 @@ export const accessAdminRoutes: FastifyPluginAsyncZod = async (app) => {
     schema:{tags,operationId:'getStaffAccessCatalog',summary:'Complete registered grant catalogue and current Permissions capabilities',
       description:'Catalogue is not an assignment. All barangay references are included up to the explicit local bound of 500; overflow fails closed rather than truncating. Target discovery retains the separate Admin users View guard.',
       security:bearer,response:{200:z.object({schema_version:z.literal(1),server_time:z.iso.datetime(),capabilities:z.object({grant:z.boolean(),revoke:z.boolean()}),
-        barangays:z.array(z.object({id:z.uuid(),name:z.string()})),tabs:z.array(z.object({key:z.string(),label:z.string(),cluster:z.string(),lgu_only:z.boolean(),subs:z.array(z.object({slug:z.string(),label:z.string()})),actions:z.array(z.string()),item_groups:z.array(z.object({group:z.string(),items:z.array(z.string())}))}))}),...errorResponses(401,403,503)}},
+        barangays:z.array(z.object({id:z.uuid(),name:z.string()})),tabs:z.array(z.object({key:z.string(),label:z.string(),cluster:z.string(),lgu_only:z.boolean(),subs:z.array(z.object({slug:z.string(),label:z.string(),display_label:z.string().meta({description:'What staff see; label stays the key (for Sakuna it is also the grant item name)'})})),actions:z.array(z.string()),action_labels:z.record(z.string(),z.string()).meta({description:'Display names for actions whose stored name differs (the stored name stays the key in grants)'}),item_groups:z.array(z.object({group:z.string(),items:z.array(z.string())}))}))}),...errorResponses(401,403,503)}},
   },req=>store.run(async tx=>{
     const {person,viewingAs}=await requireStaff(req);
     const barangays=await tx.repo(C.barangays).find({limit:501});
     if(barangays.length>500)throw new AppError(503,'ACCESS_REFERENCE_LIMIT','The permission list cannot be shown in full right now because there are too many barangay records. Try again later or contact the system administrator.');
     return {schema_version:1 as const,server_time:app.deps.clock.now().toISOString(),capabilities:{grant:!viewingAs&&can(person,'access','Permissions','Grant'),revoke:!viewingAs&&can(person,'access','Permissions','Revoke')},
       barangays:barangays.map(b=>({id:b.id,name:b.name})).sort((a,b)=>a.name.localeCompare(b.name)||a.id.localeCompare(b.id)),
-      tabs:TABS.map(t=>({key:t.key,label:t.label,cluster:t.cluster,lgu_only:t.lguOnly,subs:t.subs.map(s=>({...s})),actions:[...t.actions],item_groups:(TAB_ITEMS[t.key]??[]).map(g=>({group:g.group,items:[...g.items]}))}))};
+      tabs:TABS.map(t=>({key:t.key,label:t.label,cluster:t.cluster,lgu_only:t.lguOnly,subs:t.subs.map(s=>({...s,display_label:SUB_DISPLAY[s.slug]??s.label})),actions:[...t.actions],action_labels:Object.fromEntries(t.actions.filter((a)=>ACTION_LABELS[a]).map((a)=>[a,ACTION_LABELS[a]!])),item_groups:(TAB_ITEMS[t.key]??[]).map(g=>({group:g.group,items:[...g.items]}))}))};
   }));
 
   app.get('/staff/users', {

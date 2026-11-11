@@ -14,7 +14,7 @@ import {liveDefinition} from '../catalog/service.ts';
  */
 export async function recipientBinding(tx:RepositoryFactory,id:string,at:string){
  const intake=await tx.repo(C.reliefIntakes).require(id),identity=await canonicalFamily(tx,intake.family_id),family=await tx.repo(C.families).require(intake.family_id);
- if(identity.owner_user_id!==intake.owner_user_id||identity.owner_account_id!==intake.owner_account_id)throw new AppError(409,'RELIEF_QR_STALE','Canonical owner changed');
+ if(identity.owner_user_id!==intake.owner_user_id||identity.owner_account_id!==intake.owner_account_id)throw new AppError(409,'RELIEF_QR_STALE','The owner changed. Reload the record and check it again.');
  const op=await tx.repo(C.reliefOperations).findOne({intake_id:id}),saved=await tx.repo(C.reliefDecisions).findOne({intake_id:id}),decision=saved?ManualDecision.parse(saved.decision):null;
  const reasons:string[]=[];
  if(!op)reasons.push('RELIEF_QR_MAPPING_REQUIRED');if(!decision||decision.kind!=='approve'||!decision.line||!decision.claim)reasons.push('RELIEF_QR_APPROVAL_REQUIRED');

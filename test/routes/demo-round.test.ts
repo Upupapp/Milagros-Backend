@@ -79,6 +79,18 @@ describe('demo round', () => {
     assert.equal((await call('GET', '/staff/service-analytics?kind=dokyu', treasurer)).json().can_export, false);
   });
 
+  it('display names: Sample checkout and Sample arrival pages, the "Edit review source" action; keys unchanged', async () => {
+    const sa = bearer(await signIn(app, staff('sa')));
+    const cat = (await call('GET', '/staff/access/catalog', sa)).json();
+    const sakuna = cat.tabs.find((t: { key: string }) => t.key === 'sakuna');
+    const subs = new Map(sakuna.subs.map((x: { slug: string; display_label: string }) => [x.slug, x.display_label]));
+    assert.equal(subs.get('synthetic-checkout'), 'Sample checkout');
+    assert.equal(subs.get('synthetic-arrival'), 'Sample arrival');
+    const withLabel = cat.tabs.find((t: { actions: string[] }) => t.actions.includes('Edit review provenance'));
+    assert.equal(withLabel.action_labels['Edit review provenance'], 'Edit review source');
+    assert.equal(sakuna.subs.find((x: { slug: string }) => x.slug === 'synthetic-arrival').label, 'Synthetic arrival', 'the label stays the grant key');
+  });
+
   it('QA8-01: a Balita writer reads the categories (read only); editing them still needs Categories & tags', async () => {
     const r = await call('GET', '/staff/categories', writer);
     assert.equal(r.statusCode, 200, r.body);

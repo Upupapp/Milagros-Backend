@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { ACTION_LABELS, SUB_DISPLAY } from '../../src/modules/access/section-permissions.ts';
 import {it} from 'node:test';
 import {buildDemoApp} from '../helpers.ts';
 import {C} from '../../src/data/collections.ts';
@@ -20,7 +21,7 @@ it('normal catalogue preserves full registered grants, current authority and dis
     let response=await app.inject({url:path,headers:viewer});assert.equal(response.statusCode,200,response.body);
     const catalog=response.json();assert.equal(catalog.schema_version,1);assert(Number.isFinite(Date.parse(catalog.server_time)));
     assert.deepEqual(catalog.capabilities,{grant:false,revoke:false});
-    assert.deepEqual(catalog.tabs,TABS.map(t=>({key:t.key,label:t.label,cluster:t.cluster,lgu_only:t.lguOnly,subs:t.subs,actions:t.actions,item_groups:TAB_ITEMS[t.key]??[]})));
+    assert.deepEqual(catalog.tabs,TABS.map(t=>({key:t.key,label:t.label,cluster:t.cluster,lgu_only:t.lguOnly,subs:t.subs.map(x=>({...x,display_label:SUB_DISPLAY[x.slug]??x.label})),actions:t.actions,action_labels:Object.fromEntries(t.actions.filter(x=>ACTION_LABELS[x]).map(x=>[x,ACTION_LABELS[x]!])),item_groups:TAB_ITEMS[t.key]??[]})));
     assert(catalog.tabs.find((t:{key:string})=>t.key==='sakuna').actions.includes('Declare opening stock'));
     const places=await app.deps.store.repo(C.barangays).find({limit:501});
     assert.deepEqual(catalog.barangays.map((b:{id:string})=>b.id).sort(),places.map(b=>b.id).sort());

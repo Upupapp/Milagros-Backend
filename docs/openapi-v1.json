@@ -13625,11 +13625,16 @@
                                 },
                                 "label": {
                                   "type": "string"
+                                },
+                                "display_label": {
+                                  "type": "string",
+                                  "description": "What staff see; label stays the key (for Sakuna it is also the grant item name)"
                                 }
                               },
                               "required": [
                                 "slug",
-                                "label"
+                                "label",
+                                "display_label"
                               ],
                               "additionalProperties": false
                             }
@@ -13639,6 +13644,16 @@
                             "items": {
                               "type": "string"
                             }
+                          },
+                          "action_labels": {
+                            "type": "object",
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "additionalProperties": {
+                              "type": "string"
+                            },
+                            "description": "Display names for actions whose stored name differs (the stored name stays the key in grants)"
                           },
                           "item_groups": {
                             "type": "array",
@@ -13670,6 +13685,7 @@
                           "lgu_only",
                           "subs",
                           "actions",
+                          "action_labels",
                           "item_groups"
                         ],
                         "additionalProperties": false

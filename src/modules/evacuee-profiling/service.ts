@@ -101,7 +101,7 @@ async function gate(req: FastifyRequest, tx: RepositoryFactory, centreId: string
   const centre = await tx.repo(C.evacuationCentres).get(centreId);
   if (!centre || !centre.managed_profile || !centre.profile_state) throw new AppError(404, 'NOT_FOUND', 'No managed evacuation centre with that id');
   await centreScope(tx, ctx as unknown as ReadinessContext, centreId);
-  if (await tx.repo(C.arrivalSources).findOne({ centre_id: centreId })) throw new AppError(409, 'SYNTHETIC_SOURCE', 'This centre is a synthetic arrival baseline, not an operational centre');
+  if (await tx.repo(C.arrivalSources).findOne({ centre_id: centreId })) throw new AppError(409, 'SYNTHETIC_SOURCE', 'This is a sample centre for arrival tests, not a real centre.');
   return { ctx, centre };
 }
 

@@ -45,7 +45,7 @@ export class FileStore extends MemoryEngine {
     mkdirSync(store.dir, { recursive: true });
     store.acquireLock();
     try {
-      if(!strict&&(existsSync(join(store.dir,'.arrival-integrity'))||existsSync(join(store.dir,'.arrival-persist-incomplete'))))throw new AppError(503,'ARRIVAL_STORE_UNSAFE','Guarded synthetic cohort cannot reopen with persistence protection disabled');
+      if(!strict&&(existsSync(join(store.dir,'.arrival-integrity'))||existsSync(join(store.dir,'.arrival-persist-incomplete'))))throw new AppError(503,'ARRIVAL_STORE_UNSAFE','These sample records cannot be reopened while their protection is switched off.');
       store.verifyIntegrity();
       if(!strict)store.recoverCommit();
       store.loadAll();
@@ -79,9 +79,9 @@ export class FileStore extends MemoryEngine {
     if(!this.strict)return;
     if(this.unsafe||existsSync(join(this.dir,'.arrival-persist-incomplete'))||existsSync(join(this.dir,COMMIT)))throw new AppError(503,'ARRIVAL_STORE_UNSAFE','The sample records were interrupted, so all sample actions are paused. Nothing was reset; check the list before you try again.');
     const seal=join(this.dir,'.arrival-integrity'),files=readdirSync(this.dir).filter(n=>n.endsWith('.json')).sort();
-    if(!existsSync(seal)){if(files.length)throw new AppError(503,'ARRIVAL_STORE_UNSAFE','Existing unsealed store cannot be promoted to synthetic execution');return;}
+    if(!existsSync(seal)){if(files.length)throw new AppError(503,'ARRIVAL_STORE_UNSAFE','These records cannot be used for sample actions. Start a new sample set.');return;}
     try{const expected=JSON.parse(readFileSync(seal,'utf8')) as Record<string,string>;if(JSON.stringify(Object.keys(expected).sort())!==JSON.stringify(files))throw new Error('Collection set changed');for(const n of files)if(createHash('sha256').update(readFileSync(join(this.dir,n))).digest('hex')!==expected[n])throw new Error('Collection checksum changed');}
-    catch{this.unsafe=true;throw new AppError(503,'ARRIVAL_STORE_UNSAFE','Synthetic store integrity unavailable; no command absence or execution inference');}
+    catch{this.unsafe=true;throw new AppError(503,'ARRIVAL_STORE_UNSAFE','The sample records cannot be checked right now, so nothing is assumed about earlier actions. Try again shortly.');}
   }
 
   private async persistCollections(changed: Map<string, Row[]>): Promise<void> {

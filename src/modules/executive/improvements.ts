@@ -17,7 +17,7 @@ async function validatePlan(req:FastifyRequest,tx:RepositoryFactory,eventId:stri
   if(Date.parse(plan.observed_at)>now.getTime()||manilaDate(new Date(plan.observed_at))<event.started_on||plan.due<manilaDate(new Date(plan.observed_at)))throw new AppError(400,'INVALID_IMPROVEMENT_DATE','Observation must be nonfuture, on/after event start, and due day cannot precede it');
   const role=await tx.repo(C.roles).require(plan.owner_role_id);
   const office=await tx.repo(C.offices).require(officeId);
-  if(role.office!==office.name)throw new AppError(400,'INVALID_ACCOUNTABLE_ROLE','Canonical role must belong to the selected accountable office');
+  if(role.office!==office.name)throw new AppError(400,'INVALID_ACCOUNTABLE_ROLE','Choose a role from the office you selected.');
 }
 export async function writeImprovement(req:FastifyRequest,tx:RepositoryFactory,action:'create'|'save'|'close',id:string|null,body:z.infer<typeof ImprovementCreate>|z.infer<typeof ImprovementSave>|z.infer<typeof Close>){
   const original=id?await tx.repo(C.improvements).require(id):null;
