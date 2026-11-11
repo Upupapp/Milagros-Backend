@@ -5,7 +5,8 @@ import { DAY_MS, manilaDate, manilaDays } from '../../lib/time.ts';
 import type { Person } from '../access/engine.ts';
 import { can, canOpenSub, inScope } from '../access/engine.ts';
 import { subSlug } from '../access/portal/nav.ts';
-import { requireStaff, scopeList } from '../access/service.ts';
+import { requireStaff, scopeIn, scopeList } from '../access/service.ts';
+import { viewableFilters } from '../command/access.ts';
 import { access as alertAccess, visibleIds } from '../alerts/access.ts';
 import { applicable } from '../alerts/audience.ts';
 import { access as readinessAccess } from '../centre-readiness/basis.ts';
@@ -95,6 +96,30 @@ export function stepTimings(cases: Array<{ received_at: string; public_updates: 
   });
 }
 
+/** Command cases active now in the caller's scope, with the non-date filters; null past the bound (never a cut count). */
+async function activeNow(tx: RepositoryFactory, person: Person, f: RegisterFilters, barangay: string | undefined) {
+  const filters = await viewableFilters(person, tx);
+  if (!filters) return null;
+  const rows = await tx.repo(C.commandCases).project({
+    in: { ...filters, phase: ACTIVE, ...(barangay ? { barangay: [barangay] } : {}) } as never, ...(f.event_id ? { where: { event_id: f.event_id } } : {}), limit: ANALYTICS_LIMIT + 1,
+  }, ['id', 'event_id', 'assessment', 'intake_source']);
+  if (rows.length > ANALYTICS_LIMIT) return null;
+  return rows.filter((c) => {
+    if (f.type && c.assessment.type !== f.type) return false;
+    if (!f.source) return true;
+    const ch = channelOf(c).channel;
+    return f.source === 'resident' ? ch === 'resident_app' : f.source === 'staff' ? ch === 'staff_intake' : ch === 'legacy_adopted';
+  });
+}
+/** Older-app reports still open now (New or Acknowledged), in scope, with the non-date filters; counted in the query. */
+async function legacyOpenNow(tx: RepositoryFactory, person: Person, f: RegisterFilters, barangay: string | undefined) {
+  const by = await tx.repo(C.incidents).countBy('status', {
+    in: { command_managed: [false, undefined], status: ['New', 'Acknowledged'], ...scopeIn<IncidentRow>(person, 'sakuna'), ...(barangay ? { barangay: [barangay] } : {}) } as never,
+    ...(f.type ? { where: { type_key: f.type } } : {}),
+  });
+  return (by['New'] ?? 0) + (by['Acknowledged'] ?? 0);
+}
+
 export async function commandIncidentStats(tx: RepositoryFactory, person: Person, f: RegisterFilters, barangay: string | undefined, range: Range) {
   const got = await loadCommand(tx, person, { ...f, from: range.from, to: range.to }, barangay, ANALYTICS_LIMIT);
   if (!got) return null;
@@ -108,12 +133,14 @@ export async function commandIncidentStats(tx: RepositoryFactory, person: Person
   for (const a of arrivals) if (!firstArrival.has(a.incident_id) || a.occurred_at < firstArrival.get(a.incident_id)!) firstArrival.set(a.incident_id, a.occurred_at);
   const barangays = new Map<string, { barangay_id: string; barangay: string; count: number }>();
   for (const c of cases) { const b = barangays.get(c.barangay_id) ?? { barangay_id: c.barangay_id, barangay: c.barangay, count: 0 }; b.count++; barangays.set(c.barangay_id, b); }
-  // Events with an active case in scope (B: the overview chip). No active state is stored on events, so this is the honest reading.
-  const active = cases.filter((c) => ACTIVE.includes(c.phase) && c.event_id);
-  const eventIds = [...new Set(active.map((c) => c.event_id!))];
+  // QA3-B02: "active" is now, not "received in the range": every case in scope active at generation time, with the
+  // page's other filters. Events have no stored active state, so an event is active while it has an active case.
+  const now = await activeNow(tx, person, f, barangay);
+  const eventIds = now ? [...new Set(now.flatMap((c) => (c.event_id ? [c.event_id] : [])))] : [];
   const events = eventIds.length ? await tx.repo(C.damageEvents).find({ in: { id: eventIds } }) : [];
-  const activeEvents = events.map((e) => ({ event_id: e.id, name: e.name, started_on: e.started_on, active_cases: active.filter((c) => c.event_id === e.id).length })).sort((a, b) => b.started_on.localeCompare(a.started_on) || a.name.localeCompare(b.name));
+  const activeEvents = now ? events.map((e) => ({ event_id: e.id, name: e.name, started_on: e.started_on, active_cases: now.filter((c) => c.event_id === e.id).length })).sort((a, b) => b.started_on.localeCompare(a.started_on) || a.name.localeCompare(b.name)) : [];
   return {
+    active_now: now ? now.length : null, active_now_reason: now ? null : 'ANALYTICS_LOCAL_LIMIT' as const,
     active_events: activeEvents,
     total: cases.length,
     by_phase: tally(cases, (c) => c.phase, ['received', 'validated', 'dispatched', 'responding', 'closure_review', 'closed', 'legacy_closed']),
@@ -151,6 +178,7 @@ export async function legacyIncidentStats(tx: RepositoryFactory, person: Person,
   const barangays = new Map<string, number>();
   for (const r of rows) barangays.set(r.barangay, (barangays.get(r.barangay) ?? 0) + 1);
   return {
+    open_now: await legacyOpenNow(tx, person, f, barangay),
     total: rows.length, by_status: tally(rows, (r) => r.status, ['New', 'Acknowledged', 'Closed']), by_type: tally(rows, (r) => r.type_key),
     by_barangay: [...barangays].map(([barangay, count]) => ({ barangay, count })).sort((a, b) => b.count - a.count || a.barangay.localeCompare(b.barangay)),
     trend: trend(range, rows, (r) => r.created_at),
@@ -161,8 +189,8 @@ export async function legacyIncidentStats(tx: RepositoryFactory, person: Person,
 /** compare=previous figures of a block (API-DASHBOARDS §1.1): the range-based numbers only, never trends or lists. */
 const pickFigures = (skip: string[], arrays: Record<string, string> = {}) => (d: unknown) =>
   d && typeof d === 'object' && 'excluded_by_filter' in d ? {} : figures(d, { skip, arrays });
-const COMMAND_FIGURES = pickFigures(['by_barangay', 'trend', 'step_timings_min_n'], { step_timings: 'step' });
-const LEGACY_FIGURES = pickFigures(['by_barangay', 'trend']);
+const COMMAND_FIGURES = pickFigures(['by_barangay', 'trend', 'step_timings_min_n', 'active_now', 'active_events'], { step_timings: 'step' });
+const LEGACY_FIGURES = pickFigures(['by_barangay', 'trend', 'open_now']);
 
 export async function incidentAnalytics(req: FastifyRequest, q: RegisterFilters & { compare?: 'previous' | undefined }) {
   const { person } = await requireStaff(req);
@@ -192,7 +220,7 @@ export async function incidentAnalytics(req: FastifyRequest, q: RegisterFilters 
     contract: 'sakuna-analytics-incidents-v1' as const, generated_at: at, timezone: 'Asia/Manila' as const, range,
     filters: { barangay_id: q.barangay_id ?? null, event_id: q.event_id ?? null, type: q.type ?? null, source: q.source ?? null },
     ...testData(req), compare,
-    ...now, summary: incidentSummary(now),
+    ...now, summary: incidentSummary(now, { barangay, other: !!(q.event_id || q.type || q.source) }),
     not_available: [
       { metric: 'incident_occurred_at', reason: 'Only the server receipt time is stored; when an incident happened is not recorded' },
       { metric: 'arrival_server_time', reason: '"Arrived" times are entered by staff (validated as non-future and in order), not recorded by the server' },
@@ -356,7 +384,7 @@ export async function centreAnalytics(req: FastifyRequest, q: { barangay_id?: st
   return {
     contract: 'sakuna-analytics-centres-v1' as const, generated_at: at, timezone: 'Asia/Manila' as const, range, filters: { barangay_id: q.barangay_id ?? null },
     ...testData(req), compare,
-    listing, profiles, roster, managed, flows, summary: centreSummary({ roster, listing }),
+    listing, profiles, roster, managed, flows, summary: centreSummary({ roster, listing }, { barangay }),
     not_available: [
       { metric: 'historical_present_series', reason: 'Daily arrivals and departures only; point-in-time occupancy history is not reconstructed' },
       { metric: 'legacy_occupancy_as_admissions', reason: 'Legacy and sample centre occupancy is typed in by hand, not counted from admissions' },
@@ -436,7 +464,7 @@ export async function advisoryAnalytics(req: FastifyRequest, q: { from?: string 
   return {
     contract: 'sakuna-analytics-advisories-v1' as const, generated_at: at, timezone: 'Asia/Manila' as const, range, filters: { office_id: q.office_id ?? null, level: q.level ?? null },
     ...testData(req), compare,
-    managed, legacy, summary: advisorySummary({ managed, legacy }),
+    managed, legacy, summary: advisorySummary({ managed, legacy }, { level: q.level, other: !!q.office_id }),
     not_available: [
       { metric: 'scheduled', reason: 'No scheduled-publication state exists' },
       { metric: 'category', reason: 'No category field is stored; the figures by level and by audience are shown instead' },

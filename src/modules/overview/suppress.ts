@@ -106,9 +106,12 @@ export function combineTables(parts: SuppressedTable[]): SuppressedTable {
   const total = parts.reduce((s, p) => s + p.total, 0);
   const all = parts.every((p) => p.hidden_table);
   if (all && parts.length) return hiddenTable(first.rows, first.columns, total);
+  const cells = first.rows.map((_, r) => first.columns.map((__, c) => add((t) => t.cells[r]![c]!)));
+  // UX-41(a): a table where no count is narrower than "0 to the total" says nothing, so it is hidden whole too.
+  if (!cells.flat().some((c) => c.value !== null || c.range!.min > 0 || c.range!.max < total)) return hiddenTable(first.rows, first.columns, total);
   return {
     rows: first.rows, columns: first.columns,
-    cells: first.rows.map((_, r) => first.columns.map((__, c) => add((t) => t.cells[r]![c]!))),
+    cells,
     row_totals: first.rows.map((_, r) => add((t) => t.row_totals[r]!)),
     column_totals: first.columns.map((_, c) => add((t) => t.column_totals[c]!)),
     total, hidden_table: false, sentence: null, rule: RULE,

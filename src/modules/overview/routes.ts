@@ -138,7 +138,9 @@ const DigitalId = z.object({
 });
 const Channels = z.object({
   resident_accounts: z.object({ app: n, basis: z.string() }),
-  staff_entered_people: z.object({ walk_in: n, outreach: n, not_recorded: n, basis: z.string() }), recorded_since: z.string().nullable(),
+  staff_entered_people: z.object({ walk_in: n.nullable(), outreach: n.nullable(), not_recorded: n.nullable(), basis: z.string(), reason: z.literal('ANALYTICS_LOCAL_LIMIT').nullable().meta({ description: 'QA3-B08: past the bound the split is null and the block partial; the account count stays' }) }), recorded_since: z.string().nullable(),
+  groups: z.array(z.object({ key: z.enum(['resident_accounts', 'staff_entered_people']), label: z.string(), rows: z.array(z.object({ channel: z.enum(['app', 'walk_in', 'outreach', 'not_recorded']), count: n.nullable() })), recorded_since: z.string().nullable() })).meta({ description: 'UX-42: two kinds of record shown as two lists; never add them together' }),
+  not_summable: z.literal(true),
 });
 const Households = z.object({ households: n, with_another_member_on_the_app: n.nullable(), with_another_member_reason: z.string().nullable(), note: z.string() });
 const Demographics = z.object({ basis: z.string(), unit: z.literal('barangay'), barangays: n, hidden_barangays: n, age_by_sex: Suppressed });

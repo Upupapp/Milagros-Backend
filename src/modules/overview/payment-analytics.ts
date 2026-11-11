@@ -112,5 +112,5 @@ export async function paymentAnalytics(req: FastifyRequest, q: { from?: string |
       { metric: 'payer_name', reason: 'Payment rows carry the request reference, not the payer (Q-17)' },
     ],
   };
-  return { ...body, summary: paymentSummary(body) };
+  return { ...body, summary: paymentSummary(body, { barangay: s.barangay, method: q.method }) };
 }

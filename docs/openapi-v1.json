@@ -304984,6 +304984,32 @@
                                       "minimum": -9007199254740991,
                                       "maximum": 9007199254740991
                                     },
+                                    "active_now": {
+                                      "anyOf": [
+                                        {
+                                          "type": "integer",
+                                          "minimum": -9007199254740991,
+                                          "maximum": 9007199254740991
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ],
+                                      "description": "QA3-B02: command cases active now in scope (point in time, the non-date filters applied); null past the bound"
+                                    },
+                                    "active_now_reason": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "enum": [
+                                            "ANALYTICS_LOCAL_LIMIT"
+                                          ]
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
                                     "active_events": {
                                       "type": "array",
                                       "items": {
@@ -305029,6 +305055,8 @@
                                     "timings",
                                     "step_timings",
                                     "step_timings_min_n",
+                                    "active_now",
+                                    "active_now_reason",
                                     "active_events"
                                   ],
                                   "additionalProperties": false
@@ -305096,6 +305124,12 @@
                                 {
                                   "type": "object",
                                   "properties": {
+                                    "open_now": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991,
+                                      "description": "QA3-B02: older-app reports open now (New or Acknowledged), point in time, with the non-date filters"
+                                    },
                                     "total": {
                                       "type": "integer",
                                       "minimum": -9007199254740991,
@@ -305282,6 +305316,7 @@
                                     }
                                   },
                                   "required": [
+                                    "open_now",
                                     "total",
                                     "by_status",
                                     "by_type",
@@ -321702,29 +321737,65 @@
                                   "type": "object",
                                   "properties": {
                                     "walk_in": {
-                                      "type": "integer",
-                                      "minimum": -9007199254740991,
-                                      "maximum": 9007199254740991
+                                      "anyOf": [
+                                        {
+                                          "type": "integer",
+                                          "minimum": -9007199254740991,
+                                          "maximum": 9007199254740991
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
                                     },
                                     "outreach": {
-                                      "type": "integer",
-                                      "minimum": -9007199254740991,
-                                      "maximum": 9007199254740991
+                                      "anyOf": [
+                                        {
+                                          "type": "integer",
+                                          "minimum": -9007199254740991,
+                                          "maximum": 9007199254740991
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
                                     },
                                     "not_recorded": {
-                                      "type": "integer",
-                                      "minimum": -9007199254740991,
-                                      "maximum": 9007199254740991
+                                      "anyOf": [
+                                        {
+                                          "type": "integer",
+                                          "minimum": -9007199254740991,
+                                          "maximum": 9007199254740991
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
                                     },
                                     "basis": {
                                       "type": "string"
+                                    },
+                                    "reason": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "enum": [
+                                            "ANALYTICS_LOCAL_LIMIT"
+                                          ]
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ],
+                                      "description": "QA3-B08: past the bound the split is null and the block partial; the account count stays"
                                     }
                                   },
                                   "required": [
                                     "walk_in",
                                     "outreach",
                                     "not_recorded",
-                                    "basis"
+                                    "basis",
+                                    "reason"
                                   ],
                                   "additionalProperties": false
                                 },
@@ -321733,12 +321804,86 @@
                                     "string",
                                     "null"
                                   ]
+                                },
+                                "groups": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "key": {
+                                        "type": "string",
+                                        "enum": [
+                                          "resident_accounts",
+                                          "staff_entered_people"
+                                        ]
+                                      },
+                                      "label": {
+                                        "type": "string"
+                                      },
+                                      "rows": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "object",
+                                          "properties": {
+                                            "channel": {
+                                              "type": "string",
+                                              "enum": [
+                                                "app",
+                                                "walk_in",
+                                                "outreach",
+                                                "not_recorded"
+                                              ]
+                                            },
+                                            "count": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "integer",
+                                                  "minimum": -9007199254740991,
+                                                  "maximum": 9007199254740991
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
+                                            }
+                                          },
+                                          "required": [
+                                            "channel",
+                                            "count"
+                                          ],
+                                          "additionalProperties": false
+                                        }
+                                      },
+                                      "recorded_since": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "key",
+                                      "label",
+                                      "rows",
+                                      "recorded_since"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "description": "UX-42: two kinds of record shown as two lists; never add them together"
+                                },
+                                "not_summable": {
+                                  "type": "boolean",
+                                  "enum": [
+                                    true
+                                  ]
                                 }
                               },
                               "required": [
                                 "resident_accounts",
                                 "staff_entered_people",
-                                "recorded_since"
+                                "recorded_since",
+                                "groups",
+                                "not_summable"
                               ],
                               "additionalProperties": false
                             },

@@ -30,9 +30,11 @@ const CommandStats = z.object({
   timings: z.object({ to_first_validation: Timing, to_first_dispatch: Timing, to_closure_approved: Timing, to_reported_arrival: Timing, excluded_adopted_legacy: n }),
   step_timings: z.array(StepTiming).meta({ description: 'DB-11: per-step median and p90 (minutes) from the case phase timeline; null figures when n < step_timings_min_n; adopted legacy excluded' }),
   step_timings_min_n: n,
+  active_now: n.nullable().meta({ description: 'QA3-B02: command cases active now in scope (point in time, the non-date filters applied); null past the bound' }), active_now_reason: z.literal('ANALYTICS_LOCAL_LIMIT').nullable(),
   active_events: z.array(z.object({ event_id: z.string(), name: z.string(), started_on: z.string(), active_cases: n })).meta({ description: 'Command events with at least one active case in scope, newest first (no active state is stored on events)' }),
 });
 const LegacyStats = z.object({
+  open_now: n.meta({ description: 'QA3-B02: older-app reports open now (New or Acknowledged), point in time, with the non-date filters' }),
   total: n, by_status: counts, by_type: counts, by_barangay: z.array(z.object({ barangay: z.string(), count: n })), trend: Trend,
   timings: z.object({ to_acknowledge: Timing, to_close: Timing }),
 });

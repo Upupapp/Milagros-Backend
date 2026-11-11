@@ -1,65 +1,80 @@
-// Q-51 summary sentences: no "0 …" wording, plurals that follow the count, and waits under a day in hours (UX-18).
+// Q-51 summary sentences: no "0 …" or "₱0", plurals that follow the count, "now" for point-in-time figures, waits under
+// a day in hours (UX-18, UX-40), filters named or the sentence left out (QA3-B04), no Draft as the stage (QA3-B05).
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { advisorySummary, centreSummary, dokyuSummary, incidentSummary, paymentSummary, residentSummary, tulongSummary, waited } from '../../src/modules/overview/summary.ts';
 
 const ok = (data: unknown) => ({ status: 'available', data });
-const queue = (o: Partial<{ open: number; decided: number; released: number; median: number | null; awaiting: number; stages: Array<{ status: string; open: number }> }>) => ok({
+const stage = (status: string, open: number, since = '2026-10-01') => ({ status, open, oldest: open ? { since } : null });
+const queue = (o: Partial<{ open: number; decided: number; released: number; median: number | null; awaiting: number; stages: ReturnType<typeof stage>[] }>) => ok({
   open: o.open ?? 0, decided_in_range: { total: o.decided ?? 0 }, released_in_range: o.released ?? 0, turnaround: { median_working_days: o.median ?? null },
   awaiting_release: { total: o.awaiting ?? 0 }, stages: o.stages ?? [],
 });
 
 describe('overview summary sentences (Q-51)', () => {
   it('waits under a day read in hours', () => {
-    assert.equal(waited(0), 'less than an hour');
-    assert.equal(waited(0.01), 'less than an hour');
+    assert.equal(waited(0), 'under 1 hour');
+    assert.equal(waited(0.01), 'under 1 hour');
     assert.equal(waited(1 / 24), '1 hour');
     assert.equal(waited(5 / 24), '5 hours');
     assert.equal(waited(1), '1 day');
     assert.equal(waited(2.4), '2 days');
   });
 
-  it('residents: hours for a short wait, the singular for one', () => {
-    const v = (waiting: number, days: number, verified: number) => residentSummary({ verification: ok({ waiting, oldest_waiting_days: days, verified_in_range: verified }) });
-    assert.deepEqual(v(6, 0.2, 5), ['6 residents are waiting for verification; the oldest has waited 5 hours.', '5 residents were verified in this range.']);
-    assert.deepEqual(v(1, 3, 1), ['1 resident is waiting for verification; it has waited 3 days.', '1 resident was verified in this range.']);
-    assert.deepEqual(v(0, 0, 0), ['No residents are waiting for verification.', 'No residents were verified in this range.']);
-    assert.deepEqual(residentSummary({ registrations: ok({ registered: 1 }) }), ['1 resident is registered.']);
+  it('residents: "now" for the queue, hours for a short wait, the singular for one, a barangay named', () => {
+    const v = (waiting: number, days: number, verified: number, q = {}) => residentSummary({ verification: ok({ waiting, oldest_waiting_days: days, verified_in_range: verified }) }, q);
+    assert.deepEqual(v(6, 0.2, 5), ['6 residents are waiting for verification now; the oldest has waited 5 hours.', '5 residents were verified in this range.']);
+    assert.deepEqual(v(1, 3, 1), ['1 resident is waiting for verification now; it has waited 3 days.', '1 resident was verified in this range.']);
+    assert.deepEqual(v(0, 0, 0), ['No residents are waiting for verification now.', 'No residents were verified in this range.']);
+    assert.deepEqual(v(2, 0, 0, { barangay: 'Tawad' }), ['2 residents in Tawad are waiting for verification now; the oldest has waited under 1 hour.', 'No residents in Tawad were verified in this range.']);
+    assert.deepEqual(residentSummary({ registrations: ok({ registered: 1 }) }, { barangay: 'Tawad' }), ['1 resident is registered in Tawad.']);
   });
 
-  it('payments: only the non-zero problems, or one "No …" sentence', () => {
-    const p = (failed: number, expired: number, refunded: number) => paymentSummary({ states: ok({ problems: { failed, expired, refunded } }) })[0];
-    assert.equal(p(0, 0, 0), 'No payments failed, expired or were refunded.');
-    assert.equal(p(1, 0, 0), '1 payment failed.');
-    assert.equal(p(2, 0, 1), '2 payments failed and 1 was refunded.');
-    assert.equal(p(0, 3, 2), '3 payments expired and 2 were refunded.');
-    assert.equal(p(1, 1, 1), '1 payment failed, 1 expired and 1 was refunded.');
-    assert.equal(p(0, 0, 1), '1 payment was refunded.');
-    assert.deepEqual(paymentSummary({ collections: ok({ net_centavos: 0, payments: 0 }), pending: ok({ pending: 1 }) }), ['No test payments were collected in this range.', '1 checkout is pending.']);
-    assert.equal(paymentSummary({ collections: ok({ net_centavos: 12_345, payments: 1 }) })[0], '₱123.45 was collected from 1 test payment in this range, net of refunds.');
+  it('payments: no "₱0", only the non-zero problems, the method and barangay named', () => {
+    const p = (failed: number, expired: number, refunded: number, q = {}) => paymentSummary({ states: ok({ problems: { failed, expired, refunded } }) }, q)[0];
+    assert.equal(p(0, 0, 0), 'No payments failed, expired or were refunded in this range.');
+    assert.equal(p(1, 0, 0), '1 payment failed in this range.');
+    assert.equal(p(2, 0, 1), '2 payments failed and 1 was refunded in this range.');
+    assert.equal(p(1, 1, 1, { method: 'GCash' }), '1 payment by GCash failed, 1 expired and 1 was refunded in this range.');
+    assert.equal(p(0, 0, 0, { method: 'Maya' }), 'No payments by Maya failed, expired or were refunded in this range.');
+    const c = (net: number, payments: number, q = {}) => paymentSummary({ collections: ok({ net_centavos: net, payments }) }, q)[0];
+    assert.equal(c(0, 0), 'No test payments were collected in this range.');
+    assert.equal(c(0, 1, { method: 'Maya' }), '1 test payment by Maya was collected and refunded in full in this range.', 'QA3-B04: never "₱0"');
+    assert.equal(c(12_345, 1), '₱123.45 was collected from 1 test payment in this range, net of refunds.');
+    assert.equal(paymentSummary({ pending: ok({ pending: 1 }) }, { barangay: 'Tawad' })[0], '1 checkout in Tawad is pending now.');
+    for (const s of [c(0, 1), c(0, 0), p(0, 0, 0)].map(String)) assert.ok(!s.includes('₱0') && !/\b0 /.test(s), s);
   });
 
-  it('dokyu and tulong: no "0 …", the singular for one, all-in-one-stage said plainly', () => {
-    assert.deepEqual(dokyuSummary({ queue: queue({ open: 1, stages: [{ status: 'Submitted', open: 1 }], released: 1, median: 1 }), pickup: ok({ waiting: 1, oldest: [{ days_waiting: 0.1 }] }) }),
-      ['1 request is open; it is at Submitted.', '1 request was released in this range, with a median of 1 working day from request to release.', '1 document is marked to release and waiting for pickup; it has waited 2 hours.']);
-    assert.equal(dokyuSummary({ queue: queue({ open: 3, stages: [{ status: 'Submitted', open: 3 }] }) })[0], '3 requests are open; all of them are at Submitted.');
-    assert.equal(dokyuSummary({ queue: queue({ open: 5, stages: [{ status: 'Submitted', open: 1 }, { status: 'Approved', open: 4 }] }) })[0], '5 requests are open; 4 of them are at Approved.');
+  it('dokyu and tulong: no "0 …", "now" for open, no Draft as the stage, the service named', () => {
+    assert.deepEqual(dokyuSummary({ queue: queue({ open: 1, stages: [stage('Submitted', 1)], released: 1, median: 1 }), pickup: ok({ waiting: 1, oldest: [{ days_waiting: 0.1 }] }) }),
+      ['1 request is open now; it is at Submitted.', '1 request was released in this range, with a median of 1 working day from request to release.', '1 document is marked to release and waiting for pickup; it has waited 2 hours.']);
+    assert.equal(dokyuSummary({ queue: queue({ open: 3, stages: [stage('Submitted', 3)] }) })[0], '3 requests are open now; all of them are at Submitted.');
+    // QA3-B05: a tie of one each never names Draft; it goes to the stage with the oldest request.
+    assert.equal(dokyuSummary({ queue: queue({ open: 3, stages: [stage('Draft', 1, '2026-09-01'), stage('Submitted', 1, '2026-10-02'), stage('Mark to Release', 1, '2026-10-01')] }) })[0], '3 requests are open now; 1 of them is at Mark to Release.');
     assert.equal(dokyuSummary({ queue: queue({ open: 0, released: 2, median: 0 }) })[1], '2 requests were released in this range, with a median of less than one working day from request to release.');
-    assert.deepEqual(tulongSummary({ queue: queue({ open: 2, decided: 0, awaiting: 1 }), cash: ok({ cash_released_centavos: 0 }) }),
-      ['2 applications are open, and none were decided in this range.', '1 approved application is waiting for release.', 'No cash was released in this range.']);
-    assert.equal(tulongSummary({ queue: queue({ open: 1, decided: 1 }) })[0], '1 application is open, and 1 was decided in this range.');
+    assert.equal(dokyuSummary({ queue: queue({ open: 2, stages: [stage('Submitted', 2)] }) }, { service: 'Barangay Clearance', barangay: 'Tawad' })[0], '2 requests for Barangay Clearance in Tawad are open now; all of them are at Submitted.');
+    assert.deepEqual(tulongSummary({ queue: queue({ open: 2, decided: 0, awaiting: 1 }), cash: ok({ cash_released_centavos: 0, cash_payouts_without_amount: 0 }) }),
+      ['2 applications are open now, and none were decided in this range.', '1 approved application is waiting for release now.', 'No cash was released in this range.']);
+    assert.deepEqual(tulongSummary({ cash: ok({ cash_released_centavos: 500, cash_payouts_without_amount: 1 }) }), [], 'a peso total missing payouts with no amount is not stated');
+    assert.equal(tulongSummary({ queue: queue({ open: 1, decided: 1 }) })[0], '1 application is open now, and 1 was decided in this range.');
+    assert.deepEqual(dokyuSummary({ queue: queue({ open: 1, stages: [stage('Submitted', 1)] }) }, { other: true }), [], 'a filter no sentence can name leaves it out');
   });
 
-  it('sakuna: no "0 in command" or "plus 0"', () => {
-    const inc = (c: number, n: number, a: number) => incidentSummary({ command: ok({ resolution: { active: c } }), legacy: ok({ by_status: { New: n, Acknowledged: a } }) })[0];
-    assert.equal(inc(0, 0, 0), 'No incidents are active.');
-    assert.equal(inc(2, 0, 0), '2 incidents are active, all in command.');
-    assert.equal(inc(0, 1, 0), '1 incident is active, from the older app.');
-    assert.equal(inc(2, 1, 1), '4 incidents are active: 2 in command and 2 from the older app.');
-    assert.equal(centreSummary({ roster: ok({ present_people: 1 }), listing: ok({ manual_occupancy: { items: [] } }) })[0], '1 person is checked in at evacuation centres.');
-    assert.equal(centreSummary({ roster: ok({ present_people: 0 }), listing: ok({ manual_occupancy: { items: [{ reported_occupancy: 3 }] } }) })[0], 'No people are checked in at evacuation centres, plus 3 reported by hand.');
-    assert.equal(advisorySummary({ managed: ok({ in_effect_now: 1 }), legacy: ok({ in_effect_now: 0 }) })[0], '1 advisory is in effect.');
-    // A block that isn't available drops its sentence.
+  it('sakuna: active now (QA3-B02), no "0 in command" or "plus 0", the level named, other filters leave it out', () => {
+    const inc = (c: number | null, l: number, q = {}) => incidentSummary({ command: ok({ active_now: c }), legacy: ok({ open_now: l }) }, q)[0];
+    assert.equal(inc(0, 0), 'No incidents are active now.');
+    assert.equal(inc(2, 0), '2 incidents are active now, all in command.');
+    assert.equal(inc(0, 1), '1 incident is active now, from the older app.');
+    assert.equal(inc(2, 2, { barangay: 'Tawad' }), '4 incidents are active now in Tawad: 2 in command and 2 from the older app.');
+    assert.equal(inc(null, 2), undefined, 'past the bound: no sentence');
+    assert.equal(inc(2, 2, { other: true }), undefined, 'an incident type, source or event filter: no sentence');
+    assert.equal(centreSummary({ roster: ok({ present_people: 1 }), listing: ok({ manual_occupancy: { items: [] } }) })[0], '1 person is checked in at evacuation centres now.');
+    assert.equal(centreSummary({ roster: ok({ present_people: 0 }), listing: ok({ manual_occupancy: { items: [{ reported_occupancy: 3 }] } }) })[0], 'No people are checked in at evacuation centres now, plus 3 reported by hand.');
+    assert.deepEqual(centreSummary({ roster: ok({ present_people: 1 }), listing: ok({ manual_occupancy: { items: [] } }) }, { barangay: 'Tawad' }), []);
+    assert.equal(advisorySummary({ managed: ok({ in_effect_now: 0 }), legacy: ok({ in_effect_now: 0 }) }, { level: 'danger' })[0], 'No danger advisories are in effect now.');
+    assert.equal(advisorySummary({ managed: ok({ in_effect_now: 1 }), legacy: ok({ in_effect_now: 0 }) })[0], '1 advisory is in effect now.');
+    // QA3-B03: a block that isn't available (denied, excluded, not exported) drops its sentence.
     assert.deepEqual(advisorySummary({ managed: { status: 'denied', data: null }, legacy: ok({ in_effect_now: 2 }) }), []);
+    assert.deepEqual(centreSummary({ roster: { status: 'denied', data: null }, listing: ok({ manual_occupancy: { items: [] } }) }), []);
   });
 });

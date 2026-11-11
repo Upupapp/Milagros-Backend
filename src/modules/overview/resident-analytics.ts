@@ -75,18 +75,29 @@ async function householdIds(tx: RepositoryFactory, s: Scope) {
 async function channels(tx: RepositoryFactory, s: Scope) {
   const accountTotal = Object.values(await tx.repo(C.residentAccounts).countBy('barangay', { in: within(s) as never })).reduce((a, b) => a + b, 0);
   const since = (await recordingSince(tx)).registration_channel;
-  const ids = await householdIds(tx, s);
-  const members = ids.length ? await tx.repo(C.familyMembers).project({ where: { source: 'Admin Portal', linked_account_id: null }, in: { household_id: ids }, limit: ANALYTICS_LIMIT + 1 }, ['registration_channel']) : [];
-  if (members.length > ANALYTICS_LIMIT) throw tooMany('household members');
+  // QA3-B08: past the bound only the staff-entered split is unknown (null, with its reason); the account count stays.
+  let split: { walk_in: number | null; outreach: number | null; not_recorded: number | null } = { walk_in: null, outreach: null, not_recorded: null };
+  let reason: 'ANALYTICS_LOCAL_LIMIT' | null = null;
+  try {
+    const ids = await householdIds(tx, s);
+    const members = ids.length ? await tx.repo(C.familyMembers).project({ where: { source: 'Admin Portal', linked_account_id: null }, in: { household_id: ids }, limit: ANALYTICS_LIMIT + 1 }, ['registration_channel']) : [];
+    if (members.length > ANALYTICS_LIMIT) throw tooMany('household members');
+    split = { walk_in: members.filter((m) => m.registration_channel === 'walk_in').length, outreach: members.filter((m) => m.registration_channel === 'outreach').length, not_recorded: members.filter((m) => !m.registration_channel).length };
+  } catch (e) { if (!(e instanceof AppError && e.code === 'ANALYTICS_LOCAL_LIMIT')) throw e; reason = 'ANALYTICS_LOCAL_LIMIT'; }
   return {
     resident_accounts: { app: accountTotal, basis: 'every_account_is_self_registered_in_the_app' as const },
-    staff_entered_people: {
-      walk_in: members.filter((m) => m.registration_channel === 'walk_in').length, outreach: members.filter((m) => m.registration_channel === 'outreach').length,
-      not_recorded: members.filter((m) => !m.registration_channel).length, basis: 'household_members_added_by_staff_without_an_account' as const,
-    },
+    staff_entered_people: { ...split, basis: 'household_members_added_by_staff_without_an_account' as const, reason },
     recorded_since: since,
+    // UX-42: two kinds of record, never added together: resident accounts are "Registered residents"; household members
+    // added by staff are people on record without an account. Show them as two labelled lists with no shared total.
+    groups: [
+      { key: 'resident_accounts' as const, label: 'Resident accounts · created in the app', rows: [{ channel: 'app' as const, count: accountTotal as number | null }], recorded_since: null as string | null },
+      { key: 'staff_entered_people' as const, label: 'Household members added by staff', rows: [{ channel: 'walk_in' as const, count: split.walk_in }, { channel: 'outreach' as const, count: split.outreach }, { channel: 'not_recorded' as const, count: split.not_recorded }], recorded_since: since },
+    ],
+    not_summable: true as const,
   };
 }
+
 
 async function households(tx: RepositoryFactory, s: Scope) {
   const total = Object.values(await tx.repo(C.households).countBy('barangay', { in: within(s) as never })).reduce((a, b) => a + b, 0);
@@ -235,6 +246,7 @@ export async function residentAnalytics(req: FastifyRequest, q: { from?: string 
     });
   }
   const households_ = await gate(sub('residents', 'Households'), () => households(store, s));
+  const partialChannels = <T extends { staff_entered_people: { reason: string | null } }>(b: SourceBlock<T>): SourceBlock<T> => (b.data?.staff_entered_people.reason ? { ...b, status: 'partial', complete: false, reasons: [b.data.staff_entered_people.reason] } : b);
   const partial = (b: typeof households_) => (b.data && b.data.with_another_member_reason ? { ...b, status: 'partial' as const, complete: false, reasons: [b.data.with_another_member_reason] } : b);
   const digital = await gate(ids, () => digitalIds(req, store, s));
   const digital_id = digital.data && digital.data.verified_without_id_reason ? { ...digital, status: 'partial' as const, complete: false, reasons: [digital.data.verified_without_id_reason] } : digital;
@@ -243,7 +255,7 @@ export async function residentAnalytics(req: FastifyRequest, q: { from?: string 
     ...testData(req), compare,
     ...now,
     digital_id,
-    channels: await gate(registry, () => channels(store, s)),
+    channels: partialChannels(await gate(registry, () => channels(store, s))),
     households: partial(households_),
     demographics: await gate(registry, () => demographics(req, store, s)),
     not_available: [
@@ -253,5 +265,5 @@ export async function residentAnalytics(req: FastifyRequest, q: { from?: string 
       { metric: 'channel_filter', reason: 'Every resident account is self-registered in the app, so a channel filter would show all or nothing; the split is in the channels block' },
     ],
   };
-  return { ...body, summary: residentSummary(body) };
+  return { ...body, summary: residentSummary(body, { barangay }) };
 }

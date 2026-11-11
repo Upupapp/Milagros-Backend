@@ -17,6 +17,16 @@ import { canExportSakuna, exportAllowed, type OverviewPage } from './policy.ts';
 import { residentAnalytics } from './resident-analytics.ts';
 import { serviceAnalytics } from './service-analytics.ts';
 import type { SuppressedTable } from './suppress.ts';
+import { advisorySummary, centreSummary, incidentSummary, type Filters } from './summary.ts';
+
+type Blocks = Record<string, { status: string; data: unknown }>;
+function sakunaSentences(dataset: string, body: Record<string, unknown>, q: Filters): string[] {
+  const b = body as Blocks;
+  if (dataset === 'incident-analytics') return incidentSummary({ command: b['command'], legacy: b['legacy'] }, q);
+  if (dataset === 'centre-analytics') return centreSummary({ roster: b['roster'], listing: b['listing'] }, q);
+  if (dataset === 'advisory-analytics') return advisorySummary({ managed: b['managed'], legacy: b['legacy'] }, q);
+  return [];
+}
 
 /**
  * Q-50 (API-DASHBOARDS §5, OVERVIEW-SPEC §1.6): an overview's figures as .pdf, .xlsx or .docx, from the same reads,
@@ -81,7 +91,7 @@ export function blockRows(dataset: string, body: Body, key: string, label: strin
   const b = body[key] as { status: string; reasons: string[] } | undefined;
   if (!b) return { name: label, status: 'denied', reasons: ['NO_ACCESS'], rows: [] };
   const built = analyticsTable(dataset, '', body, [key], { [key]: label });
-  return { name: label, status: b.status, reasons: b.reasons, rows: built.rows.slice(1).filter((r) => r[0] !== 'Not available').map((r) => [String(r[1] ?? ''), word(String(r[1] ?? ''), r[2])] as [string, Cell]) };
+  return { name: label, status: b.status, reasons: b.reasons, rows: built.rows.slice(1).filter((r) => r[0] !== 'Not available' && !(/reason$/i.test(String(r[1] ?? '')) && (r[2] === null || r[2] === undefined))).map((r) => [String(r[1] ?? ''), word(String(r[1] ?? ''), r[2])] as [string, Cell]) };
 }
 /** QA1-06: a Sakuna block is written only with Export reports on its own data; else it is listed as not included. */
 const notExported = (body: Body, key: string): Body => ({ ...body, [key]: { status: 'denied', reasons: ['EXPORT_NOT_GRANTED'], complete: false, checked_at: '', data: null } });
@@ -92,7 +102,7 @@ export async function exportParts(req: FastifyRequest, page: OverviewPage, q: Ex
   const base = { from: q.from, to: q.to, barangay_id: q.barangay_id };
   const reset = <T>(v: T) => { req.staffCtx = undefined; return v; };
   const parts: Part[] = [], summary: string[] = [], reasons = new Set<string>(), notStored = new Set<string>();
-  const take = (body: Body) => { for (const r of body.test_data_reasons ?? []) reasons.add(r); for (const n of body.not_available ?? []) notStored.add(n.reason); summary.push(...(body.summary ?? [])); return body; };
+  const take = (body: Body) => { for (const r of body.test_data_reasons ?? []) reasons.add(r); for (const n of body.not_available ?? []) notStored.add(n.reason); if (page !== 'sakuna') summary.push(...(body.summary ?? [])); return body; };
   let range = { from: q.from ?? '', to: q.to ?? '' };
   const filters: Record<string, string | null> = { barangay_id: q.barangay_id ?? null };
   const tryRead = async (label: string, fn: () => Promise<Body>): Promise<Body | null> => {
@@ -103,6 +113,7 @@ export async function exportParts(req: FastifyRequest, page: OverviewPage, q: Ex
   };
   switch (page) {
     case 'sakuna': {
+      const barangayName = q.barangay_id ? (await req.server.deps.store.repo(C.barangays).get(q.barangay_id))?.name ?? null : null;
       // Exactly the page's filters per endpoint (QA2-02): type, source and event apply to the incident figures, office and level to advisories.
       Object.assign(filters, { type: q.type ?? null, source: q.source ?? null, event_id: q.event_id ?? null, office_id: q.office_id ?? null, level: q.level ?? null });
       const sources: Array<[string, () => Promise<unknown>, string, Array<[string, string, string]>]> = [
@@ -116,6 +127,8 @@ export async function exportParts(req: FastifyRequest, page: OverviewPage, q: Ex
         if (!body) continue;
         for (const [key, item] of blocks) if (!canExportSakuna(person, item)) body = notExported(body, key);
         for (const [key, , name] of blocks) parts.push(blockRows(dataset, body, key, name));
+        // QA3-B03: the sentences are rebuilt from the blocks as written, so a block left out never lends one.
+        summary.push(...sakunaSentences(dataset, body, { barangay: barangayName, level: q.level ?? null, other: dataset === 'incident-analytics' ? !!(q.type || q.source || q.event_id) : dataset === 'advisory-analytics' ? !!q.office_id : false }));
       }
       break;
     }

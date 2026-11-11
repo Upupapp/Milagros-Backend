@@ -2,6 +2,19 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: dashboards final fix round (QA-3, UX re-check)
+
+Additive. Field list: `implementation/sprint-plan/API-DASHBOARDS.md` v0.8, "Changes".
+- **"Active" means now (QA3-B02):** `command.data.active_now`, `legacy.data.open_now`; `active_events` counts cases active
+  now. The incident sentence uses them ("… active now").
+- **Sentences:** only from available (and, in exports, written) blocks (QA3-B03); filters named or the sentence left out
+  (QA3-B04); never "₱0" (UX-43); "under 1 hour" (UX-40); never Draft as the stage (QA3-B05).
+- **Channels (UX-42, QA3-B08):** `groups[]` of two labelled, non-summable kinds of record; past the household bound only
+  the staff-entered split is null and the block `partial`.
+- **Age × sex (UX-41(a)):** a combined table with no informative count is hidden whole.
+- **Budget history (QA3-B07):** each change keeps its own note. **Exports (QA3-B06):** null reasons are left out.
+- **Known limit (QA3-B01, Q-66):** tables published at different times are not linked; documented in §3.1.
+
 ## Unreleased: dashboards fix round (QA-1, QA-2, FE/UX requests)
 
 Shapes and the field list: `implementation/sprint-plan/API-DASHBOARDS.md` v0.7, "Changes". Additive except where named.

@@ -337,5 +337,6 @@ export async function serviceAnalytics(req: FastifyRequest, q: ServiceQuery) {
       ] : [{ metric: 'pickup_reminder', reason: 'A reminder to every resident waiting is a bulk message, held for the notification decision (Q-06)' }]),
     ],
   };
-  return { ...body, summary: kind === 'dokyu' ? dokyuSummary(body) : tulongSummary(body) };
+  const sq = { barangay: s.barangay, service: q.service_key ? (await store.repo(C.services).findOne({ key: q.service_key }))?.item ?? null : null };
+  return { ...body, summary: kind === 'dokyu' ? dokyuSummary(body, sq) : tulongSummary(body, sq) };
 }

@@ -60,7 +60,7 @@ export async function listBudgets(req: FastifyRequest, key: string) {
   const audit = await store.repo(C.auditLog).find({ where: { entity: 'tulong_programme', entity_id: s.key } });
   const history = audit.filter((a) => a.action === 'tulong.budget_set' || a.action === 'tulong.budget_removed').map((a) => {
     const before = a.before as Dto, after = a.after as Dto, ref = after ?? before!;
-    return { action: a.action === 'tulong.budget_set' ? 'set' as const : 'removed' as const, at: a.created_at, by: a.actor_name, period: ref.period, from_centavos: before?.amount_centavos ?? null, to_centavos: after?.amount_centavos ?? null, note: after?.note ?? null };
+    return { action: a.action === 'tulong.budget_set' ? 'set' as const : 'removed' as const, at: a.created_at, by: a.actor_name, period: ref.period, from_centavos: before?.amount_centavos ?? null, to_centavos: after?.amount_centavos ?? null, note: after && 'change_note' in after ? (after as { change_note: string | null }).change_note : (after?.note ?? null) };
   }).sort((a, b) => b.at.localeCompare(a.at));
   return { service_key: s.key, item: s.item, items: rows.sort((a, b) => b.period_from.localeCompare(a.period_from)).map(budgetDto), history };
 }
@@ -80,7 +80,7 @@ export async function setBudget(req: FastifyRequest, key: string, b: { period_fr
     if (before && before.period_to === b.period_to && before.amount_centavos === b.amount_centavos && (before.note ?? null) === note) { markNoChange(req); return budgetDto(before); }
     const data = { period_to: b.period_to, amount_centavos: b.amount_centavos, note, set_by: ctx.actor.name, set_by_user_id: ctx.user.id };
     const after = before ? await tx.repo(C.programmeBudgets).update(before.id, data, before.version) : await tx.repo(C.programmeBudgets).insert({ service_key: s.key, period_from: b.period_from, ...data });
-    await appendAudit(tx, req, { action: 'tulong.budget_set', entity: 'tulong_programme', entity_id: s.key, before: before ? budgetDto(before) : null, after: budgetDto(after) });
+    await appendAudit(tx, req, { action: 'tulong.budget_set', entity: 'tulong_programme', entity_id: s.key, before: before ? budgetDto(before) : null, after: { ...budgetDto(after), change_note: b.note === undefined ? null : (b.note.trim() || null) } });
     return budgetDto(after);
   });
 }
