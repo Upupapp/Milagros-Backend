@@ -9,6 +9,7 @@ import { paymentAnalytics } from './payment-analytics.ts';
 import { overviewExport, type Format } from './exports.ts';
 import { OVERVIEW_PAGES } from './policy.ts';
 import { SOURCES } from '../sakuna-insights/register.ts';
+import { Cards, SeriesHead, gated } from './series-schema.ts';
 
 /** A real calendar date (YYYY-MM-DD); 2026-02-31 is refused. */
 const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'YYYY-MM-DD').refine((d) => {
@@ -32,7 +33,12 @@ const Queue = z.object({
   by_status: z.record(z.string(), n).meta({ description: 'Requests now by stored status; each equals GET /staff/requests?status=<it> total' }), open: n, total: n,
   filed_in_range: n, filed_by_status: z.record(z.string(), n).meta({ description: 'Requests filed in range, by their status now' }), filed_trend: Trend,
   decided_in_range: z.object({ total: n, approved: n, rejected: n }), time_to_decide: Days, released_in_range: n,
-  turnaround: Days.extend({ median_working_days: nn, p90_working_days: nn, distribution_working_days: z.array(z.object({ working_days: z.string(), count: n })) }),
+  turnaround: Days.extend({ median_working_days: nn, p90_working_days: nn, distribution_working_days: z.array(z.object({
+    working_days: z.string(), count: n,
+    within: n.meta({ description: 'GF-22: released requests in this bucket whose processing time (to Mark to Release, or to the release when direct) was within their own service published time' }),
+    over: n.meta({ description: 'GF-22: over their own service published time' }),
+    no_target: n.meta({ description: 'GF-22: their service publishes no processing time (within + over + no_target = count)' }),
+  })) }),
   ready_in_range: n.meta({ description: 'Requests that reached Mark to Release (or a release directly) in range: the end of the processing time (QA1-05)' }),
   to_ready: z.object({ basis: z.string(), n, median_working_days: nn, p90_working_days: nn }),
   within_published_time: z.object({ basis: z.literal('submitted_to_mark_to_release'), n, count: n, services_with_target: n }).nullable().meta({ description: 'Requests that became ready in range, of services with a target (Q-58); {n: 0} when nothing did; null when no service has a target' }),
@@ -60,6 +66,20 @@ const Budgets = z.object({
     }).nullable(),
   })),
 });
+const WeekdayWeeks = z.object({
+  basis: z.literal('submitted_at'), from: z.string(), to: z.string(), not_filtered_by_dates: z.literal(true), weekdays: z.array(z.string()),
+  weeks: z.array(z.object({ start: z.string().meta({ description: 'Monday' }), days: z.array(z.object({ date: z.string(), weekday: n.meta({ description: '1 Monday … 7 Sunday' }), count: n.nullable().meta({ description: 'null for a day after today' }) })) })),
+}).meta({ description: 'GF-21: requests filed per weekday in the last six Monday-start weeks (this week included), whatever the dates above' });
+const BudgetMonths = z.object({
+  basis: z.literal('paid_at'), range_to: z.string(),
+  programmes: z.array(z.object({ service_key: z.string(), item: z.string(), period: z.object({ from: z.string(), to: z.string() }), cash_released_scope: z.string(), months: z.array(z.object({ month: z.string().meta({ description: 'YYYY-MM' }), cash_released_centavos: n })) })),
+}).meta({ description: 'GF-23: cash released per month of each shown budget period; the months add up to the budget cash_released_centavos' });
+const ServiceSeries = z.object({
+  ...SeriesHead,
+  cards: Cards(['open', 'released', 'mark_to_release', 'median_turnaround', 'waiting_requirements', 'fees', 'decided', 'cash', 'budget_used', 'median_to_decide', 'waiting']),
+  filed_by_weekday_week: gated(WeekdayWeeks),
+  budget_cash_by_month: gated(BudgetMonths).optional().meta({ description: 'Tulong only' }),
+}).meta({ description: 'API-DASHBOARDS §6 (GF-20, GF-21, GF-23): daily series for the board charts, each under its block gate' });
 const Target = z.object({ service_key: z.string(), kind: z.string(), processing_days_max: n.nullable(), version: n, set_by: z.string().nullable(), updated_at: z.string().nullable() });
 const Budget = z.object({ id: z.string(), version: n, service_key: z.string(), period: z.object({ from: z.string(), to: z.string() }), amount_centavos: n, note: z.string().nullable(), set_by: z.string(), updated_at: z.string() });
 const BudgetChange = z.object({ action: z.enum(['set', 'removed']), at: z.string(), by: z.string(), period: z.object({ from: z.string(), to: z.string() }), from_centavos: n.nullable(), to_centavos: n.nullable(), note: z.string().nullable() });
@@ -75,6 +95,7 @@ export const overviewRoutes: FastifyPluginAsyncZod = async (app) => {
         200: z.object({
           contract: z.literal('service-analytics-v1'), kind: z.enum(['dokyu', 'tulong']), ...Head,
           queue: block(Queue), pickup: block(Pickup), fees: block(Fees).optional(), cash: block(Cash).optional(), classes: block(Classes).optional(), budgets: block(Budgets).optional(),
+          series: ServiceSeries,
         }),
         ...errorResponses(400, 401, 403),
       },
@@ -126,6 +147,8 @@ const Suppressed = z.object({
 const Registrations = z.object({ registered: n, registered_in_range: n, by_week: Trend, by_barangay: z.array(z.object({ barangay_id: z.string(), barangay: z.string(), registered: n })), note: z.literal('counts_only_no_population') });
 const Verification = z.object({
   waiting: n, by_status: z.record(z.string(), n), oldest_waiting_days: nn, waiting_by_age: z.array(z.object({ band: z.string(), count: n })),
+  waiting_by_day: z.array(z.object({ band: z.enum(['today', '1_day', '2_days_or_more']), count: n })).meta({ description: 'GF-25: the board bands by Manila calendar days since submission (interim until Q-68); they add up to waiting' }),
+  waiting_by_day_basis: z.literal('interim_Q-68_board_bands'),
   verified_in_range: n, rejected_in_range: n, time_to_verify: Days,
 });
 const Funnel = z.object({
@@ -141,6 +164,7 @@ const Channels = z.object({
   staff_entered_people: z.object({ walk_in: n.nullable(), outreach: n.nullable(), not_recorded: n.nullable(), basis: z.string(), reason: z.literal('ANALYTICS_LOCAL_LIMIT').nullable().meta({ description: 'QA3-B08: past the bound the split is null and the block partial; the account count stays' }) }), recorded_since: z.string().nullable(),
   groups: z.array(z.object({ key: z.enum(['resident_accounts', 'staff_entered_people']), label: z.string(), rows: z.array(z.object({ channel: z.enum(['app', 'walk_in', 'outreach', 'not_recorded']), count: n.nullable() })), recorded_since: z.string().nullable() })).meta({ description: 'UX-42: two kinds of record shown as two lists; never add them together' }),
   not_summable: z.literal(true),
+  added_in_range: z.array(z.object({ group: z.enum(['resident_accounts', 'staff_entered_people']), channel: z.enum(['app', 'walk_in', 'outreach', 'not_recorded']), count: n.nullable() })).meta({ description: 'GF-25: records added in the range by kind and channel (accounts by created_at, staff-entered people by created_at); the two groups are never summed; null past the household bound' }),
 });
 const Households = z.object({ households: n, with_another_member_on_the_app: n.nullable(), with_another_member_reason: z.string().nullable(), note: z.string() });
 const Demographics = z.object({ basis: z.string(), unit: z.literal('barangay'), barangays: n, hidden_barangays: n, age_by_sex: Suppressed });
@@ -153,6 +177,7 @@ const Collections = z.object({
 const States = z.object({ basis: z.literal('created_at'), started: n, by_status: z.record(z.string(), n), problems: z.object({ failed: n, expired: n, refunded: n }) });
 const Pending = z.object({ meaning: z.literal('started_not_yet_paid'), pending: n, oldest: z.array(PayRow) });
 const Recon = z.object({ basis: z.string(), days_in_range: n, days_reconciled: n, matched: n, discrepancies: n, by_kind: z.record(z.string(), n) });
+const NetByMethodByDay = z.object({ basis: z.literal('paid_at'), bucket: z.literal('day'), methods: z.array(z.string()), points: z.array(z.object({ date: z.string(), GCash: n, Maya: n, Onsite: n })) }).meta({ description: 'GF-26: net centavos per method per day; the days add up to collections.by_method' });
 const RangeQuery = { from: Day.optional(), to: Day.optional(), barangay_id: z.string().min(1).max(64).optional(), compare: CompareQuery };
 const Method = z.enum(['GCash', 'Maya', 'Onsite']);
 
@@ -166,6 +191,7 @@ const sectionRoutes: FastifyPluginAsyncZod = async (app) => {
         200: z.object({
           contract: z.literal('resident-analytics-v1'), ...Head, registrations: block(Registrations), verification: block(Verification), funnel: block(Funnel),
           digital_id: block(DigitalId), channels: block(Channels), households: block(Households), demographics: block(Demographics),
+          series: z.object({ ...SeriesHead, recorded_since: z.object({ id_claimed: z.string().nullable() }), cards: Cards(['waiting', 'verified', 'claimed', 'median_to_verify', 'resubmitted']) }).meta({ description: 'API-DASHBOARDS §6 (GF-20): daily series for the Residents figure cards, each under its block gate' }),
         }),
         ...errorResponses(400, 401, 403),
       },
@@ -181,6 +207,7 @@ const sectionRoutes: FastifyPluginAsyncZod = async (app) => {
         200: z.object({
           contract: z.literal('payment-analytics-v1'), ...Head, test_payments_only: z.literal(true),
           collections: block(Collections), states: block(States), reconciliation: block(Recon), pending: block(Pending),
+          series: z.object({ ...SeriesHead, cards: Cards(['collected', 'payments', 'pending', 'failed_or_expired', 'e_wallet_share', 'matched_share', 'refunded']), net_by_method_by_day: gated(NetByMethodByDay) }).meta({ description: 'API-DASHBOARDS §6 (GF-20, GF-26): daily series for the Payments figure cards and P-1, each under its block gate' }),
         }),
         ...errorResponses(400, 401, 403),
       },

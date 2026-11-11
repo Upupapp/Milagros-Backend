@@ -1,7 +1,7 @@
 import type { FastifyRequest } from 'fastify';
 import { C, type PaymentRow, type ReconciliationRow } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
-import { DAY_MS, manilaDays } from '../../lib/time.ts';
+import { DAY_MS, manilaDate, manilaDays } from '../../lib/time.ts';
 import { canOpenSub, canOpenTab, visibleBarangays, tabByKey, type Person } from '../access/engine.ts';
 import { subSlug } from '../access/portal/nav.ts';
 import { requireStaff, scopeIn } from '../access/service.ts';
@@ -9,6 +9,7 @@ import type { RepositoryFactory } from '../../ports/repository.ts';
 import { ANALYTICS_LIMIT, available, compareHead, comparedBlock, denied, figures, guarded, previousRange, rangeOf, testData, type Compared, type Range, type SourceBlock } from './envelope.ts';
 import { resolveBarangay, trendOf } from './service-analytics.ts';
 import { paymentSummary } from './summary.ts';
+import { SERIES_MIN_N, dayOf, daysOf, endOfDay, perDay, sharePerDay, shiftDay, type Spark } from './series.ts';
 
 /**
  * DB-32 (API-DASHBOARDS §3.2): the Payments overview, test payments only (Q-20: the only provider is the local mock).
@@ -74,6 +75,87 @@ async function reconciliation(tx: RepositoryFactory, s: Scope, range: Range) {
   };
 }
 
+// ---------------------------------------------------------------- GF-20, GF-26: series for the Payments figure cards and P-1
+
+const TERMINAL = new Set(['paid', 'failed', 'expired', 'superseded']);
+/** When a payment stopped being pending: its first terminal event, else paid_at, else (failed or expired with no event) updated_at. */
+function settledAt(p: PaymentRow): string | null {
+  const e = (p.events ?? []).filter((x) => TERMINAL.has(x.type)).map((x) => x.at).sort()[0];
+  if (e) return e;
+  if (p.paid_at) return p.paid_at;
+  return p.status === 'pending' ? null : p.updated_at;
+}
+const failedAt = (p: PaymentRow) => (p.events ?? []).find((x) => x.type === p.status)?.at ?? p.updated_at;
+type G = { status: SourceBlock<unknown>['status']; reasons: string[]; data: Spark | null };
+const off = (b: SourceBlock<unknown>): G => ({ status: b.status, reasons: b.reasons, data: null });
+const on = (b: SourceBlock<unknown>, data: Spark): G => ({ status: b.status, reasons: b.reasons, data });
+const limited = (): G => ({ status: 'unavailable', reasons: ['ANALYTICS_LOCAL_LIMIT'], data: null });
+
+async function paymentSeries(req: FastifyRequest, tx: RepositoryFactory, s: Scope, range: Range, blocks: { collections: SourceBlock<unknown>; states: SourceBlock<unknown>; pending: SourceBlock<unknown>; reconciliation: SourceBlock<unknown> }) {
+  const today = manilaDate(req.server.deps.clock.now());
+  const w = { today, firstDay: null };
+  const earliest = [range.from, shiftDay(today, -30)].sort()[0]!;
+  const cards: Record<string, G> = {};
+  type ByMethod = { basis: 'paid_at'; bucket: 'day'; methods: string[]; points: Array<{ date: string; GCash: number; Maya: number; Onsite: number }> };
+  let byMethod: { status: SourceBlock<unknown>['status']; reasons: string[]; data: ByMethod | null } = { ...off(blocks.collections), data: null };
+  if (blocks.collections.data !== null) {
+    const b = blocks.collections;
+    const paid = await tx.repo(C.payments).find({ in: paymentIn(s, ['paid', 'refunded']) as never, range: { field: 'paid_at', ...manilaDays(range.from, range.to) }, limit: ANALYTICS_LIMIT + 1 });
+    if (paid.length > ANALYTICS_LIMIT) { for (const k of ['collected', 'payments', 'e_wallet_share']) cards[k] = limited(); byMethod = { ...limited(), data: null }; }
+    else {
+      const net = (p: PaymentRow) => p.amount_centavos - p.refunded_centavos;
+      cards['collected'] = on(b, perDay('P-k1', 'centavos', 'paid_at_net_of_refunds', range, w, paid.map((p) => ({ at: p.paid_at!, weight: net(p) }))));
+      cards['payments'] = on(b, perDay('P-k2', 'payments', 'paid_at', range, w, paid.map((p) => ({ at: p.paid_at! }))));
+      cards['e_wallet_share'] = on(b, sharePerDay('P-k5', 'net_e_wallet_over_net_by_paid_at', range, w, paid.map((p) => ({ at: p.paid_at!, part: p.method === 'GCash' || p.method === 'Maya' ? net(p) : 0, whole: net(p) }))));
+      // GF-26: net per method per day; the days add up to collections.by_method.
+      const days = new Map(daysOf(range).map((d) => [d, { date: d, GCash: 0, Maya: 0, Onsite: 0 }]));
+      for (const p of paid) { const d = days.get(dayOf(p.paid_at!)); if (d && (p.method === 'GCash' || p.method === 'Maya' || p.method === 'Onsite')) d[p.method] += net(p); }
+      byMethod = { status: b.status, reasons: b.reasons, data: { basis: 'paid_at', bucket: 'day', methods: [...METHODS], points: [...days.values()] } };
+    }
+    // The Refunded figure (the earlier P-k6 substitute): refunds by the day they were made.
+    const withRefunds = await tx.repo(C.payments).find({ in: paymentIn(s, ['paid', 'refunded']) as never, range: { field: 'updated_at', ...manilaDays(range.from, null) }, limit: ANALYTICS_LIMIT + 1 });
+    cards['refunded'] = withRefunds.length > ANALYTICS_LIMIT ? limited() : on(b, perDay('refunded', 'centavos', 'refund_at', range, w, withRefunds.flatMap((p) => (p.refunds ?? []).map((r) => ({ at: r.at, weight: r.amount_centavos })))));
+  } else for (const k of ['collected', 'payments', 'e_wallet_share', 'refunded']) cards[k] = off(blocks.collections);
+  // P-k3: pending at the end of each day.
+  if (blocks.pending.data === null) cards['pending'] = off(blocks.pending);
+  else {
+    const open = await tx.repo(C.payments).find({ in: paymentIn(s, ['pending']) as never, limit: ANALYTICS_LIMIT + 1 });
+    const since = await tx.repo(C.payments).find({ in: paymentIn(s, ['paid', 'refunded', 'failed', 'expired']) as never, range: { field: 'updated_at', ...manilaDays(earliest, null) }, limit: ANALYTICS_LIMIT + 1 });
+    if (open.length > ANALYTICS_LIMIT || since.length > ANALYTICS_LIMIT) cards['pending'] = limited();
+    else {
+      const rows = [...open, ...since].map((p) => ({ created: Date.parse(p.created_at), settled: settledAt(p) }));
+      cards['pending'] = on(blocks.pending, endOfDay('P-k3', 'payments', 'created_at_to_first_settling_event', range, w, (end) => rows.filter((r) => r.created < end && (r.settled === null || Date.parse(r.settled) >= end)).length));
+    }
+  }
+  // P-k4: failed or expired per day, by when it happened.
+  if (blocks.states.data === null) cards['failed_or_expired'] = off(blocks.states);
+  else {
+    const bad = await tx.repo(C.payments).find({ in: paymentIn(s, ['failed', 'expired']) as never, range: { field: 'updated_at', ...manilaDays(range.from, null) }, limit: ANALYTICS_LIMIT + 1 });
+    cards['failed_or_expired'] = bad.length > ANALYTICS_LIMIT ? limited() : on(blocks.states, perDay('P-k4', 'payments', 'failed_or_expired_event_at', range, w, bad.map((p) => ({ at: failedAt(p) }))));
+  }
+  // P-k6: matched ÷ (matched + discrepancies) per reconciled day, the reconciliation gauge's basis, from the stored
+  // reconciliation (its own counts when it was run). A day not reconciled is a null point (NOT_RECONCILED).
+  if (blocks.reconciliation.data === null) cards['matched_share'] = off(blocks.reconciliation);
+  else {
+    const recs = new Map((await tx.repo(C.reconciliations).find({ range: { field: 'date', gte: range.from, lt: `${range.to}~` }, limit: 400 })).map((r) => [r.date, r]));
+    const days = daysOf(range);
+    const points = days.map((date) => {
+      const r = recs.get(date);
+      if (!r || date > today) return { date, value: null, matched: null, discrepancies: null, share: null };
+      const checked = r.matched + r.discrepancies.length;
+      const share = checked > 0 ? Math.round((r.matched / checked) * 1000) / 10 : null;
+      return { date, value: share, matched: r.matched, discrepancies: r.discrepancies.length, share };
+    });
+    const reasons = [
+      ...(days.some((d) => d <= today && !recs.has(d)) ? ['NOT_RECONCILED'] : []),
+      ...(points.some((p) => p.matched === 0 && p.discrepancies === 0) ? ['NOTHING_ON_THE_DAY'] : []),
+      ...(days.some((d) => d > today) ? ['AFTER_TODAY'] : []),
+    ];
+    cards['matched_share'] = on(blocks.reconciliation, { card: 'P-k6', kind: 'share_per_day', unit: 'percent', basis: 'reconciliation_matched_over_matched_plus_discrepancies', points, value_7d_ago: null, value_30d_ago: null, null_reasons: reasons });
+  }
+  return { bucket: 'day' as const, today, min_n: SERIES_MIN_N, cards, net_by_method_by_day: byMethod };
+}
+
 export async function paymentAnalytics(req: FastifyRequest, q: { from?: string | undefined; to?: string | undefined; barangay_id?: string | undefined; method?: (typeof METHODS)[number] | undefined; compare?: 'previous' | undefined }) {
   const { person } = await requireStaff(req);
   if (!canOpenTab(person, 'payments')) throw new AppError(403, 'NO_ACCESS', 'No access to Payments');
@@ -99,12 +181,15 @@ export async function paymentAnalytics(req: FastifyRequest, q: { from?: string |
       reconciliation: comparedBlock(p.reconciliation, (d) => figures(d)),
     });
   }
+  const pendingBlock = await gate(sub('Transactions'), () => pending(store, s));
   const body = {
     contract: 'payment-analytics-v1' as const, generated_at: at, timezone: 'Asia/Manila' as const, range, filters: { barangay_id: q.barangay_id ?? null, method: q.method ?? null },
     // Q-20: every payment is a test payment until a live gateway is approved.
     ...testData(req, ['MOCK_PAYMENTS']), test_payments_only: true as const, compare,
     ...now,
-    pending: await gate(sub('Transactions'), () => pending(store, s)),
+    pending: pendingBlock,
+    // GF-20, GF-26: the daily series for the figure cards and the per-method chart, each under its block gate (API-DASHBOARDS §6).
+    series: await paymentSeries(req, store, s, range, { collections: now.collections, states: now.states, pending: pendingBlock, reconciliation: now.reconciliation }),
     not_available: [
       { metric: 'bank_transfer', reason: 'No bank-transfer method exists; the methods are GCash, Maya and Onsite' },
       { metric: 'deposits', reason: 'Deposits are not recorded' },

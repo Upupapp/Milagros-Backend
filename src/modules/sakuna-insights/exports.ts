@@ -63,7 +63,7 @@ const FIGURE_NAMES: Record<string, string> = {
   by_staff_channel: 'By staff channel', by_reported_urgency: 'By reported urgency', by_reviewed_severity: 'By reviewed severity',
   by_status: 'By status', by_level: 'By level', by_audience: 'By audience', by_reported_status: 'By reported status',
   resolution: 'Resolution', trend: 'Trend', published_trend: 'Publications', timings: 'Timings', points: '',
-  to_first_validation: 'Time to first validation', to_first_dispatch: 'Time to first dispatch', to_closure_approved: 'Time to approved closure',
+  to_first_validation: 'Time to first validation', to_first_dispatch: 'Time to first dispatch', to_first_responding: 'Time to first responding', to_closure_approved: 'Time to approved closure',
   to_reported_arrival: 'Time to reported arrival (staff-entered)', to_acknowledge: 'Time to acknowledge', to_close: 'Time to close',
   excluded_adopted_legacy: 'Adopted older-app reports left out of timings', n: 'Cases timed', median_minutes: 'Median (minutes)', p90_minutes: '90th percentile (minutes)',
   basis: 'Basis', bucket: 'Bucket', count: 'Count', active: 'Active', closed_resolved: 'Closed: resolved', closed_referred: 'Closed: referred',

@@ -13,6 +13,9 @@ import type { RepositoryFactory } from '../../ports/repository.ts';
 import { ANALYTICS_LIMIT, available, compareHead, comparedBlock, denied, guarded, previousRange, testData, type Compared, type Range } from '../overview/envelope.ts';
 import { rangeOf } from './analytics.ts';
 import { filterBarangay } from './register.ts';
+import { assessmentGroup } from '../preparedness/service.ts';
+import { item as REPORTS_ITEM, reportAccess } from '../executive/access.ts';
+import { can } from '../access/engine.ts';
 
 /**
  * DB-12 (API-DASHBOARDS §1.4): the Sakuna overview's damage, stock and relief counts, each under its own sub. A block
@@ -97,6 +100,42 @@ export async function reliefSummary(req: FastifyRequest, tx: RepositoryFactory, 
   };
 }
 
+/**
+ * GF-26 (S-s5): barangays with a current preparedness assessment, now: validated and within its assessed-on to
+ * expires-on dates (the list group "validated" of GET /staff/barangay-preparedness). A barangay with no record yet
+ * counts as unassessed, as the list shows it; nothing is written here.
+ */
+async function preparednessSummary(req: FastifyRequest, tx: RepositoryFactory, barangay: string | undefined) {
+  const { person } = await requireStaff(req);
+  const today = manilaDate(req.server.deps.clock.now());
+  const names = (await tx.repo(C.barangays).find({ in: scopeIn(person, 'sakuna', { barangay: 'name' }) })).map((b) => b.name).filter((n) => !barangay || n === barangay);
+  const rows = names.length ? await tx.repo(C.preparednessAssessments).find({ in: { barangay: names } }) : [];
+  const by = { validated: 0, pending: 0, stale: 0, unassessed: 0 };
+  const seen = new Set<string>();
+  for (const a of rows) { seen.add(a.barangay); by[assessmentGroup(a, today)]++; }
+  by.unassessed += names.filter((n) => !seen.has(n)).length;
+  return { basis: 'validated_and_current_today' as const, barangays_in_scope: names.length, current: by.validated, by_group: by };
+}
+
+/**
+ * GF-26 (S-s8): saved situation reports per day of the range, of the reports this person may open (the Reports &
+ * executive library's own access check, report by report).
+ */
+async function situationReports(req: FastifyRequest, tx: RepositoryFactory, range: Range) {
+  const rows = await tx.repo(C.disasterReports).find({ range: { field: 'created_at', ...manilaDays(range.from, range.to) }, limit: ANALYTICS_LIMIT + 1 });
+  if (rows.length > ANALYTICS_LIMIT) throw new AppError(409, 'ANALYTICS_LOCAL_LIMIT', 'Too many saved reports in range; narrow it');
+  const mine: string[] = [];
+  for (const r of rows.filter((x) => x.manifest.kind === 'situation')) {
+    req.staffCtx = undefined;
+    try { await reportAccess(req, tx, r.id); mine.push(r.created_at); } catch (e) { if (!(e instanceof AppError && [403, 404].includes(e.statusCode))) throw e; }
+  }
+  req.staffCtx = undefined;
+  const days = new Map<string, number>();
+  for (let t = Date.parse(`${range.from}T00:00:00Z`); t <= Date.parse(`${range.to}T00:00:00Z`); t += 86_400_000) days.set(new Date(t).toISOString().slice(0, 10), 0);
+  for (const at of mine) { const d = manilaDate(new Date(at)); if (days.has(d)) days.set(d, days.get(d)! + 1); }
+  return { basis: 'created_at' as const, kind: 'situation' as const, total: mine.length, bucket: 'day' as const, points: [...days].map(([start, count]) => ({ start, count })) };
+}
+
 const SUBS = { damage: 'Damage & needs', relief: 'Relief & logistics' } as const;
 export async function sakunaSummary(req: FastifyRequest, q: { from?: string | undefined; to?: string | undefined; barangay_id?: string | undefined; compare?: 'previous' | undefined }) {
   const { person } = await requireStaff(req);
@@ -130,6 +169,9 @@ export async function sakunaSummary(req: FastifyRequest, q: { from?: string | un
     contract: 'sakuna-analytics-summary-v1' as const, generated_at: at, timezone: 'Asia/Manila' as const, range, filters: { barangay_id: q.barangay_id ?? null },
     ...testData(req, stockShown || now.relief.data ? ['TEST_STOCK'] : []), compare,
     damage: now.damage, stock, relief: now.relief,
+    // GF-26: S-s5 and S-s8, each under its own page (Barangay preparedness; Reports & executive).
+    preparedness: canOpenSub(person, 'sakuna', subSlug('Barangay preparedness')) ? await guarded(at, async () => available(at, await preparednessSummary(req, store, barangay))) : denied<Awaited<ReturnType<typeof preparednessSummary>>>(at),
+    situation_reports: canOpenSub(person, 'sakuna', subSlug(REPORTS_ITEM)) && can(person, 'sakuna', REPORTS_ITEM, 'View') ? await guarded(at, async () => available(at, await situationReports(req, store, range))) : denied<Awaited<ReturnType<typeof situationReports>>>(at),
     not_available: [
       { metric: 'stock_authority', reason: 'Relief stock is test data until the LGU confirms the stock records (Q-26)' },
       { metric: 'people_served', reason: 'Releases are counted per recorded release; people reached per release are not summed here' },

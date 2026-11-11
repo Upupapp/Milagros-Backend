@@ -11,6 +11,7 @@ import { PICKUP_SUBS } from '../requests/staff.ts';
 import { CLASSES } from '../residents/options.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { dokyuSummary, tulongSummary } from './summary.ts';
+import { SERIES_MIN_N, endOfDay, medianPerDay, perDay, shiftDay, statusAt, weekdayWeeks, type Spark } from './series.ts';
 import { ANALYTICS_LIMIT, available, compareHead, comparedBlock, denied, figures, guarded, previousRange, rangeOf, testData, type Compared, type Range, type SourceBlock } from './envelope.ts';
 
 /**
@@ -161,8 +162,17 @@ async function queueFigures(req: FastifyRequest, tx: RepositoryFactory, s: Scope
   const decide = spread(decided.map(({ r, h }) => daysBetween(r.submitted_at, h!.at)));
   const cal = spread(turnaround.map((t) => t.days));
   const work = spread(turnaround.map((t) => t.working), (n) => n);
-  const buckets = Array.from({ length: 11 }, (_, i) => ({ working_days: String(i), count: turnaround.filter((t) => t.working === i).length }));
-  buckets.push({ working_days: '11+', count: turnaround.filter((t) => t.working > 10).length });
+  // GF-22: each released request against its own service's published time, measured to Mark to Release as the target is
+  // (QA1-05), or to the release when it went straight there; within + over + no_target = count in every bucket.
+  const processing = (r: Req) => { const h = firstAt(r, [READY, ...RELEASED[s.kind]]); return h ? workingDaysBetween(day(r.submitted_at), day(h.at)) : null; };
+  const split = (rows: typeof turnaround) => {
+    let within = 0, over = 0, none = 0;
+    for (const t of rows) { const target = targets.get(t.r.service_key) ?? null; const p = processing(t.r); if (target === null || p === null) none++; else if (p <= target) within++; else over++; }
+    return { within, over, no_target: none };
+  };
+  const bucket = (label: string, rows: typeof turnaround) => ({ working_days: label, count: rows.length, ...split(rows) });
+  const buckets = Array.from({ length: 11 }, (_, i) => bucket(String(i), turnaround.filter((t) => t.working === i)));
+  buckets.push(bucket('11+', turnaround.filter((t) => t.working > 10)));
   return {
     by_status: byStatus, open: open.length, total: Object.values(byStatus).reduce((a, b) => a + b, 0),
     filed_in_range: filed.length, filed_by_status: filedBy, filed_trend: trendOf(range, filed.map((r) => r.submitted_at)),
@@ -261,6 +271,115 @@ async function budgetFigures(tx: RepositoryFactory, s: Scope, range: Range) {
   return { programmes: out, incomplete };
 }
 
+// ---------------------------------------------------------------- GF-20, GF-21, GF-23: series for the board charts
+
+/** A card's series under its block's gate: the same status and reasons, no points when the block is not readable. */
+type Gated<T> = { status: SourceBlock<unknown>['status']; reasons: string[] } & ({ data: T } | { data: null });
+const gatedBy = <T>(b: SourceBlock<unknown> | undefined, make: () => T): Gated<T> => (!b || b.data === null ? { status: b?.status ?? 'denied', reasons: b?.reasons ?? ['NO_ACCESS'], data: null } : { status: b.status, reasons: b.reasons, data: make() });
+
+async function serviceSeries(req: FastifyRequest, tx: RepositoryFactory, s: Scope, range: Range, blocks: { queue: SourceBlock<unknown>; fees?: SourceBlock<unknown>; cash?: SourceBlock<unknown>; budgets?: SourceBlock<unknown> | undefined; pickup: SourceBlock<unknown> }) {
+  const now = req.server.deps.clock.now();
+  const today = manilaDate(now);
+  const w = { today, firstDay: null };
+  // Point-in-time figures need every request that could be open on a day of the range or 30 days before today.
+  const earliest = [range.from, shiftDay(today, -30)].sort()[0]!;
+  let rows: Req[] = [];
+  let reason: string | null = null;
+  if (blocks.queue.data !== null) {
+    try {
+      const byId = new Map<string, Req>();
+      for (const r of [...(await touchedSince(tx, s, { ...range, from: earliest })), ...(await requestRows(tx, s, { in: { status: OPEN_REQUEST_STATUSES } }))]) byId.set(r.id, r);
+      rows = [...byId.values()];
+    } catch (e) { if (!(e instanceof AppError && e.code === 'ANALYTICS_LOCAL_LIMIT')) throw e; reason = 'ANALYTICS_LOCAL_LIMIT'; }
+  }
+  const history = (r: Req) => (r.status_history.length ? r.status_history : [{ status: 'Submitted', at: r.submitted_at }]);
+  const countAt = (statuses: readonly string[]) => (end: number) => rows.filter((r) => { const st = statusAt(history(r), end); return st !== null && statuses.includes(st); }).length;
+  const queue = reason ? { status: 'unavailable' as const, reasons: [reason], data: null, complete: false, checked_at: blocks.queue.checked_at } : blocks.queue;
+  const k = s.kind === 'dokyu' ? 'D' : 'T';
+  const released = rows.flatMap((r) => { const h = firstAt(r, RELEASED[s.kind]); return h ? [{ r, at: h.at }] : []; });
+  const decided = rows.flatMap((r) => { const h = firstAt(r, DECIDED); return h ? [{ r, at: h.at }] : []; });
+  const cards: Record<string, Gated<Spark>> = {
+    open: gatedBy(queue, () => endOfDay(`${k}-k1`, 'requests', 'status_history', range, w, countAt(OPEN_REQUEST_STATUSES))),
+  };
+  if (s.kind === 'dokyu') {
+    cards['released'] = gatedBy(queue, () => perDay('D-k2', 'requests', 'first_released_at', range, w, released.map((x) => ({ at: x.at }))));
+    cards['mark_to_release'] = gatedBy(blocks.pickup.data === null ? blocks.pickup : queue, () => endOfDay('D-k3', 'requests', 'status_history', range, w, countAt([READY])));
+    cards['median_turnaround'] = gatedBy(queue, () => medianPerDay('D-k4', 'working_days', 'submitted_to_released', range, w, released.map((x) => ({ at: x.at, value: workingDaysBetween(day(x.r.submitted_at), day(x.at)) })), (v) => v));
+    cards['waiting_requirements'] = gatedBy(queue, () => endOfDay('D-k5', 'requests', 'flagged_requirements', range, w, (end) => rows.filter((r) => {
+      const st = statusAt(history(r), end);
+      return st !== null && OPEN_REQUEST_STATUSES.includes(st as never) && r.flagged_requirements.some((f) => Date.parse(f.flagged_at) < end && (!f.resolved_at || Date.parse(f.resolved_at) >= end));
+    }).length));
+    cards['fees'] = gatedBy(blocks.fees, () => perDay('D-k6', 'centavos', 'paid_at', range, w, []));
+    if (cards['fees'].data) cards['fees'] = { ...cards['fees'], data: perDay('D-k6', 'centavos', 'paid_at_net_of_refunds', range, w, await feePayments(tx, s, range)) };
+  } else {
+    cards['decided'] = gatedBy(queue, () => perDay('T-k2', 'applications', 'first_decided_at', range, w, decided.map((x) => ({ at: x.at }))));
+    cards['cash'] = gatedBy(blocks.cash, () => perDay('T-k3', 'centavos', 'paid_at', range, w, []));
+    if (cards['cash'].data) cards['cash'] = { ...cards['cash'], data: perDay('T-k3', 'centavos', 'paid_at', range, w, (await cashPayouts(tx, s, range)).map((p) => ({ at: p.paid_at, weight: p.amount_centavos ?? 0 }))) };
+    cards['budget_used'] = await budgetUsedSeries(tx, s, range, w, blocks.budgets);
+    cards['median_to_decide'] = gatedBy(queue, () => medianPerDay('T-k5', 'days', 'submitted_to_first_decision', range, w, decided.map((x) => ({ at: x.at, value: daysBetween(x.r.submitted_at, x.at) }))));
+    // QA5-02: the card's own definition, Approved + Mark to Release (queue.data.awaiting_release.total); T-k6 and T-s3.
+    cards['waiting'] = gatedBy(queue, () => endOfDay('T-k6', 'applications', 'status_history_approved_or_mark_to_release', range, w, countAt(['Approved', READY])));
+  }
+  // GF-21: the last six Monday-start weeks, whatever the dates above (the board's heat grid).
+  let weekday: Gated<ReturnType<typeof weekdayWeeks>> = gatedBy(blocks.queue, () => weekdayWeeks(today, []));
+  if (weekday.data) {
+    try {
+      const from = weekday.data.from;
+      const filed = await requestRows(tx, s, { range: { field: 'submitted_at', ...manilaDays(from, today) } });
+      weekday = { ...weekday, data: weekdayWeeks(today, filed.map((r) => r.submitted_at)) };
+    } catch (e) { if (!(e instanceof AppError && e.code === 'ANALYTICS_LOCAL_LIMIT')) throw e; weekday = { status: 'unavailable', reasons: ['ANALYTICS_LOCAL_LIMIT'], data: null }; }
+  }
+  return {
+    bucket: 'day' as const, today, min_n: SERIES_MIN_N, cards, filed_by_weekday_week: weekday,
+    ...(s.kind === 'tulong' ? { budget_cash_by_month: await budgetMonths(tx, s, range, blocks.budgets) } : {}),
+  };
+}
+
+/** The payments feeFigures counts, one per payment: Dokyu, in scope, paid in range, net of refunds (D-k6). */
+async function feePayments(tx: RepositoryFactory, s: Scope, range: Range) {
+  const rows = (await tx.repo(C.payments).find({ in: { status: ['paid', 'refunded'], ...scopeIn<PaymentRow>(s.person, 'payments'), ...(s.barangay ? { barangay: [s.barangay] } : {}) } as never, range: { field: 'paid_at', ...manilaDays(range.from, range.to) } as never, limit: ANALYTICS_LIMIT + 1 }));
+  if (rows.length > ANALYTICS_LIMIT) throw tooMany('payments');
+  const ids = [...new Set(rows.map((p) => p.request_id))];
+  const kinds = new Map((ids.length ? await tx.repo(C.requests).project({ in: { id: ids } }, ['id', 'kind', 'service_key']) : []).map((r) => [r.id, r]));
+  return rows.filter((p) => kinds.get(p.request_id)?.kind === 'dokyu' && (!s.serviceKey || kinds.get(p.request_id)?.service_key === s.serviceKey)).map((p) => ({ at: p.paid_at!, weight: p.amount_centavos - p.refunded_centavos }));
+}
+/** Cash payouts in scope paid in a period (the cash block's rows). */
+async function cashPayouts(tx: RepositoryFactory, s: Scope, period: { from: string; to: string }, serviceKey = s.serviceKey) {
+  const rows = await tx.repo(C.tulongPayouts).find({ where: { form: 'Cash' }, in: { ...scopeIn<TulongPayoutRow>(s.person, 'tulong', { barangay: 'barangay', item: 'item' }), ...(s.barangay ? { barangay: [s.barangay] } : {}), ...(serviceKey ? { service_key: [serviceKey] } : {}) } as never, range: { field: 'paid_at', ...manilaDays(period.from, period.to) }, limit: ANALYTICS_LIMIT + 1 });
+  if (rows.length > ANALYTICS_LIMIT) throw tooMany('payouts');
+  return rows;
+}
+type BudgetRow = { service_key: string; item: string; reason: string | null; budget: null | { amount_centavos: number; period: { from: string; to: string }; cash_released_centavos: number; cash_released_scope: string } };
+const budgetRowsOf = (b: SourceBlock<unknown> | undefined) => ((b?.data as { programmes?: BudgetRow[] } | null)?.programmes ?? []).filter((p) => p.budget !== null);
+
+/** T-k4: cash released in each shown budget's period up to the end of each day, over the budgets' total (percent, 1 decimal). */
+async function budgetUsedSeries(tx: RepositoryFactory, s: Scope, range: Range, w: { today: string; firstDay: string | null }, b: SourceBlock<unknown> | undefined): Promise<Gated<Spark>> {
+  if (!b || b.data === null) return { status: b?.status ?? 'denied', reasons: b?.reasons ?? ['NO_ACCESS'], data: null };
+  const rows = budgetRowsOf(b);
+  if (!rows.length) return { status: 'unavailable', reasons: ['NO_BUDGET_ENTERED'], data: null };
+  // Only against whole programmes: a barangay-scoped share of the cash over the whole budget would mislead (as `remaining`).
+  if (rows.some((p) => p.budget!.cash_released_scope !== 'whole_lgu')) return { status: 'unavailable', reasons: ['SCOPED_TO_BARANGAYS'], data: null };
+  const total = rows.reduce((t, p) => t + p.budget!.amount_centavos, 0);
+  const paid: Array<{ at: number; amount: number }> = [];
+  for (const p of rows) for (const x of await cashPayouts(tx, s, p.budget!.period, p.service_key)) paid.push({ at: Date.parse(x.paid_at), amount: x.amount_centavos ?? 0 });
+  const spark = endOfDay('T-k4', 'percent', 'cash_released_in_budget_period_over_budget', range, w, (end) => Math.round((paid.filter((x) => x.at < end).reduce((t, x) => t + x.amount, 0) / total) * 1000) / 10);
+  return { status: b.status, reasons: b.reasons, data: spark };
+}
+
+/** GF-23: cash released per month of each shown budget period; the months add up to the budget's `cash_released_centavos`. */
+async function budgetMonths(tx: RepositoryFactory, s: Scope, range: Range, b: SourceBlock<unknown> | undefined) {
+  if (!b || b.data === null) return { status: b?.status ?? 'denied', reasons: b?.reasons ?? ['NO_ACCESS'], data: null };
+  const out = [];
+  for (const p of budgetRowsOf(b)) {
+    const { from, to } = p.budget!.period;
+    const months = new Map<string, number>();
+    for (let m = from.slice(0, 7); m <= to.slice(0, 7); m = new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 1)).toISOString().slice(0, 7)) months.set(m, 0);
+    for (const x of await cashPayouts(tx, s, p.budget!.period, p.service_key)) { const m = day(x.paid_at).slice(0, 7); months.set(m, (months.get(m) ?? 0) + (x.amount_centavos ?? 0)); }
+    out.push({ service_key: p.service_key, item: p.item, period: p.budget!.period, cash_released_scope: p.budget!.cash_released_scope, months: [...months].map(([month, cash]) => ({ month, cash_released_centavos: cash })) });
+  }
+  return { status: b.status, reasons: b.reasons, data: { basis: 'paid_at' as const, programmes: out, range_to: range.to } };
+}
+
 // ---------------------------------------------------------------- the endpoint
 interface ServiceQuery { kind: Kind; from?: string | undefined; to?: string | undefined; barangay_id?: string | undefined; service_key?: string | undefined; compare?: 'previous' | undefined }
 
@@ -328,6 +447,8 @@ export async function serviceAnalytics(req: FastifyRequest, q: ServiceQuery) {
     filters: { barangay_id: q.barangay_id ?? null, service_key: q.service_key ?? null },
     ...testData(req, showsPayments ? ['MOCK_PAYMENTS'] : []), compare,
     ...now, pickup, ...(budgets ? { budgets } : {}),
+    // GF-20 to GF-23: the daily series for the board charts, each under its own block's gate (API-DASHBOARDS §6).
+    series: await serviceSeries(req, store, s, range, { queue: now.queue, pickup, budgets, ...('fees' in now ? { fees: now.fees } : {}), ...('cash' in now ? { cash: now.cash } : {}) }),
     not_available: [
       { metric: 'holidays', reason: 'Holidays are not stored: working days exclude weekends only' },
       ...(kind === 'tulong' ? [
