@@ -2,6 +2,121 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: dashboards final fix round (QA-3, UX re-check)
+
+Additive. Field list: `implementation/sprint-plan/API-DASHBOARDS.md` v0.8, "Changes".
+- **"Active" means now (QA3-B02):** `command.data.active_now`, `legacy.data.open_now`; `active_events` counts cases active
+  now. The incident sentence uses them ("… active now").
+- **Sentences:** only from available (and, in exports, written) blocks (QA3-B03); filters named or the sentence left out
+  (QA3-B04); never "₱0" (UX-43); "under 1 hour" (UX-40); never Draft as the stage (QA3-B05).
+- **Channels (UX-42, QA3-B08):** `groups[]` of two labelled, non-summable kinds of record; past the household bound only
+  the staff-entered split is null and the block `partial`.
+- **Age × sex (UX-41, QA3-P10):** a combined table in which every count would be a range or hidden is hidden whole.
+- **Export labels (QA3-P10):** enum keys print the portal's labels ("Flooding", not "flood").
+- **Budget history (QA3-B07):** each change keeps its own note. **Exports (QA3-B06):** null reasons are left out.
+- **Known limit (QA3-B01, Q-66):** tables published at different times are not linked; documented in §3.1.
+
+## Unreleased: dashboards fix round (QA-1, QA-2, FE/UX requests)
+
+Shapes and the field list: `implementation/sprint-plan/API-DASHBOARDS.md` v0.7, "Changes". Additive except where named.
+- **Q-17 age × sex (QA1-01, QA1-02), changed shape:** suppression per barangay ("<5" for 1–4; every other count in its
+  row and column hidden; totals with a hidden count hidden; the whole table hidden with "Too few residents in this
+  selection to show safely" when a count could still be worked out). Tables over several barangays are summed from the
+  published barangay tables (exact or a range). `suppressed` is now `under_5 | hidden | range`; new `range`,
+  `hidden_table`, `sentence`.
+- **No silent truncation (QA1-03, 04, 10, 11):** filters are in the query before every bound; a part over a bound is null
+  with its reason and the block `partial`, a whole block `unavailable`.
+- **Processing time ends at Mark to Release (QA1-05, interim):** no overdue at Mark to Release; "within published time"
+  measured to it; new `ready_in_range`, `to_ready`.
+- **Rules (interim):** Sakuna export needs Export reports per block (QA1-06); budgets and processing times only by a
+  Super Admin or an LGU-wide approver (QA1-22, Q-57); only an Active card's first fetch is a claim (QA1-19).
+- **Exports (QA1-08, 09, 12, 15, 21; QA2-02):** the endpoints' own filters; spec file name, header and data flag on
+  every page; xlsx About sheet plus a sheet per block; Word tables and footer; every refusal audited; readable words.
+- **Other fixes:** `service_key` validated (QA1-07); the claim in the data copy and erased with the account (QA1-16);
+  weekly trends above 92 days (QA1-17); `unavailable` instead of `denied` on the dashboard (QA1-18); SOS from the stored
+  type (QA1-14); Draft kept off the banner (QA1-20); registration channel returned, audited and correctable (QA1-13).
+- **Summary wording:** waits under a day read in hours ("the oldest has waited 5 hours", UX-18); a true 0 reads "No …" and is never printed as "0 …" ("No payments failed, expired or were refunded."; only the non-zero problems otherwise); plurals and the singular follow the count.
+- **Additions:** `summary` sentences on every overview reply; compare `n` for medians; `within_published_time` `{n: 0}`;
+  `active_events`; relief `pending_review`; budget `note` and `history`, amount above 0, `cash_payouts_without_amount`;
+  `filed_by_status`; `awaiting_release`; payment `method` filter; dashboard `test_data`; overdue candidates' target.
+- **Storage:** index on `resident_ids.barangay` (migration `0004_dashboards_fix_indexes`).
+
+## Unreleased: overview exports with "Prepared for" (Q-50, Q-56)
+
+- **New `GET /staff/overview-exports/{page}?format=pdf|xlsx|docx`** for `sakuna`, `dokyu`, `tulong`, `residents`
+  and `payments`, with the page's filters and an optional `prepared_for` (trimmed, at most 120 characters, escaped),
+  printed in the header and recorded in the audit (`overview.export`). Built from the same reads and gates as the
+  overview: denied blocks are written as not available, and age × sex keeps its suppression.
+- **Who may export (interim, Q-56):** Sakuna, Export reports; Residents, the Export action; Dokyu, Tulong and Payments
+  are 403 `EXPORT_POLICY_PENDING` for now. Refusals are audited (`overview.export_refused`).
+- Word files are written with the repo's own zip (`src/lib/docx.ts`); no new dependency.
+
+## Unreleased: the Merged dashboard's figures and urgent-task candidates (DB-40, Q-47)
+
+Additive on `GET /staff/dashboard`; existing cards keep their shape and values. Shapes:
+`implementation/sprint-plan/API-DASHBOARDS.md` §4.
+- Every card gains `oldest_waiting_days` (null where it doesn't apply). New `mark_to_release` cards per kind, only for
+  people with Release & pickup / Payouts.
+- New `incidents` (oldest and newest unvalidated report), `requests.<kind>` (oldest open, Mark to Release, overdue
+  against the published processing time; null fields where a page isn't open to the person), `verification`.
+- New `urgent`: up to 10 candidates from the person's own sources, ranked safety → overdue → pickup → oldest open,
+  oldest first, each with a fixed plain-words `why`; `state` is `has_tasks`, `all_clear`, `partial` or `no_sources`.
+
+## Unreleased: Residents and Payments overview figures; Digital ID claimed and registration channel (DB-30, DB-32, Q-17, Q-20, Q-52, Q-53)
+
+Additive. Shapes: `implementation/sprint-plan/API-DASHBOARDS.md` §3.
+- **New `GET /staff/resident-analytics`** (contract `resident-analytics-v1`): `registrations` (registered now and per
+  week, per barangay; counts only, **no population or census figure**, Q-52), `verification`, `funnel`,
+  `digital_id`, `channels`, `households` and `demographics` (age × sex with cells 1–4 shown as "<5" and complementary
+  suppression, applied on the server, Q-17).
+- **New `GET /staff/payment-analytics`** (contract `payment-analytics-v1`): `collections`, `states`, `pending`,
+  `reconciliation`; always `test_data` with `MOCK_PAYMENTS` and `test_payments_only: true` (Q-20).
+- **Digital ID claimed (Q-53):** `GET /citizen/resident-id` records, once per resident, the first successful fetch
+  (new collection `resident_id_claims`, migration `0003_resident_id_claims`). The reply is unchanged.
+- **Registration channel (Q-53, Q-60):** `POST /staff/households/{id}/members` accepts optional
+  `registration_channel: "walk_in" | "outreach"` (stored on the member). Omitted, it is recorded as not recorded.
+  Resident accounts are all self-registered in the app and count as App.
+- **Recording start:** the server stores once, at start-up, when it began recording these two
+  (`system_settings` key `dashboards_recording_since`); the overview reports it as `recorded_since`.
+
+## Unreleased: Dokyu and Tulong overview figures, processing days and programme budgets (DB-20, DB-21, Q-49, Q-58)
+
+Additive. Shapes: `implementation/sprint-plan/API-DASHBOARDS.md` §2.
+- **New `GET /staff/service-analytics?kind=dokyu|tulong`** (contract `service-analytics-v1`): blocks `queue` (status
+  counts now, filed, decided and released in range, time to decide, turnaround in calendar and working days, time per
+  stage, oldest per stage, the per-service table with its target and overdue count), `pickup`, Dokyu `fees` (paid net
+  of refunds; test payments) and Tulong `cash`, `classes` and `budgets`. Each block has its own sub; scope as
+  `GET /staff/requests`. Default range 30 days; `compare=previous`; `test_data`.
+- **New `GET|PUT /staff/services/{key}/processing-days`:** an optional processing time in working days, entered by the
+  service's managers (Approve on the item, or Super Admin; Q-57). The catalogue's "days" text is not parsed (Q-58).
+  Audited `service.processing_days_set`.
+- **New `GET /staff/tulong-programmes/{key}/budgets`, `PUT|DELETE /staff/tulong-programmes/{key}/budget`:** an
+  optional budget per programme and period (centavos), same gate; overlapping periods are 409
+  `BUDGET_PERIOD_OVERLAP`. Audited `tulong.budget_set` / `tulong.budget_removed`.
+- **Storage:** two new collections, `service_targets` and `tulong_programme_budgets` (migration
+  `0002_dashboard_targets_budgets`), and an index on `tulong_payouts.service_key` plus a sorted `paid_at`.
+
+## Unreleased: dashboard conventions on the Sakuna analytics (DB-04, DB-10, DB-11)
+
+Additive; the contract names are unchanged and a v1.5 client reads what it read before. Full shapes:
+`implementation/sprint-plan/API-DASHBOARDS.md` §0–§1.
+- **All three `GET /staff/sakuna-analytics/*`:** new query `compare=previous` and new reply fields `test_data`,
+  `test_data_reasons` (`NON_PRODUCTION`, `MOCK_SIGN_IN`, …) and `compare` (null unless asked). `compare` holds the
+  previous period of equal length (ending the day before `from`) as `blocks.<block>: Source<{<figure path>: number|null}>`
+  with range-based figures only; a block denied now is denied there too, never 0.
+- **Incidents:** `command.data.step_timings[]` (received → validated → dispatched → responding → closure review →
+  closed; median and p90 minutes with `n`, null figures below `step_timings_min_n` = 5; adopted legacy cases excluded).
+- **Advisories:** `in_effect_by_level {info, warning, danger}` (adds up to `in_effect_now`) and `published_in_range`
+  on both blocks.
+- **Evacuation centres:** `flows.data.totals` (the sums of the daily points). Only `flows` is compared.
+- The analytics workbooks name the new figures in words ("Time per step: Received to validated").
+- **New `GET /staff/sakuna-analytics/summary` (DB-12):** blocks `damage` (barangays with a submitted or validated
+  assessment whose latest submission is in range; Damage & needs + damage office, else `denied`
+  `DAMAGE_OFFICE_UNASSIGNED`), `stock` (lots at or below their item's low-stock line now, `authority: "test_only"`;
+  lots with no declared opening make it `partial` `SOME_LOTS_UNKNOWN`) and `relief` (physical relief releases recorded
+  in range); stock and relief need Relief & logistics and a relief office (else `RELIEF_OFFICE_UNASSIGNED`). Same head,
+  `compare` and default range (90 days) as the other Sakuna analytics.
+
 ## Unreleased: fixes from the E2E-1 run (E2E1-04, E2E1-06, E2E1-14, E2E1-20)
 
 - **Programme rules (E2E1-04).** A Tulong programme's office label now resolves to the office directory by key, exact

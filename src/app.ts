@@ -63,6 +63,8 @@ import { directoryRoutes } from './modules/directory/routes.ts';
 import { notificationRoutes } from './modules/notifications/routes.ts';
 import { supportRoutes } from './modules/support/routes.ts';
 import { reportRoutes } from './modules/reports/routes.ts';
+import { overviewRoutes } from './modules/overview/routes.ts';
+import { ensureRecordingSince } from './modules/overview/resident-analytics.ts';
 import { registerSecurity } from './plugins/security.ts';
 import { seedFaq } from './modules/support/service.ts';
 import { seedTemplates } from './modules/notifications/service.ts';
@@ -150,6 +152,8 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
   await seedDirectory(deps.store);
   await seedTemplates(deps.store);
   await seedFaq(deps.store);
+  // Q-53: the date the Residents overview starts recording ID claims and the staff registration channel (kept once set).
+  await ensureRecordingSince(deps.store, deps.clock);
   }
   const devEnabled = !config.RECOVERY_EXISTING_STORE && config.AUTH_PROVIDER === 'mock' && config.NODE_ENV !== 'production';
   if (devEnabled && (config.SEED_DEMO_ON_BOOT ?? config.NODE_ENV === 'development')) {
@@ -238,6 +242,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
       await api.register(notificationRoutes);
       await api.register(supportRoutes);
       await api.register(reportRoutes);
+      await api.register(overviewRoutes);
       await api.register(paymentWebhookRoutes);
       if (devEnabled) await api.register(devRoutes);
       if (devEnabled) await api.register(paymentDevRoutes);

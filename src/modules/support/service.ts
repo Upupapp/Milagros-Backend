@@ -306,7 +306,7 @@ async function collectResidentData(tx: RepositoryFactory, userId: string, accoun
     'advisory-membership.json': safeMembership,
     'evacuation.json': await safeEvacuationExport(tx,userId),
     'relief.json': await safeReliefExport(tx,userId),
-    'ids.json': { resident_id: await byAccount('residentIds'), wallet: await byAccount('walletIds'), signature: await byAccount('signatures') },
+    'ids.json': { resident_id: await byAccount('residentIds'), resident_id_opened: await byAccount('residentIdClaims'), wallet: await byAccount('walletIds'), signature: await byAccount('signatures') },
     'master-file.json': await byAccount('masterFile'),
     'notifications.json': { inbox: await byUser('notifications'), preferences: await byUser('notificationPreferences'), devices: await byUser('devices') },
     'community.json': { comments: await byUser('postComments'), likes: await byUser('postLikes'), saves: await byUser('postSaves'), event_interests: await byUser('eventInterests') },
@@ -402,6 +402,8 @@ export async function eraseResident(deps: Deps, id: string) {
     await wipe(C.signatures as never, await tx.repo(C.signatures).all({ account_id: a }), 'signatures', ['file_id']);
     await wipe(C.masterFile as never, await tx.repo(C.masterFile).all({ account_id: a }), 'master_file_documents', ['file_id']);
     await wipe(C.emergencyContacts as never, await tx.repo(C.emergencyContacts).all({ account_id: a }), 'emergency_contacts');
+    // Dashboards (Q-53): when the resident first opened their Digital ID; a usage record about them, erased with the account.
+    await wipe(C.residentIdClaims as never, await tx.repo(C.residentIdClaims).all({ account_id: a }), 'resident_id_claims');
     // Records under retention rules.
     const groups: Array<[string, typeof C.devices, Array<{ id: string; created_at: string }>, string[]]> = [
       ['verification_documents', C.verificationSubmissions as never, await tx.repo(C.verificationSubmissions).all({ account_id: a }), ['id_scan_file_id', 'selfie_file_id']],

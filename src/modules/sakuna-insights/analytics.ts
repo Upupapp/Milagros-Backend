@@ -5,7 +5,8 @@ import { DAY_MS, manilaDate, manilaDays } from '../../lib/time.ts';
 import type { Person } from '../access/engine.ts';
 import { can, canOpenSub, inScope } from '../access/engine.ts';
 import { subSlug } from '../access/portal/nav.ts';
-import { requireStaff, scopeList } from '../access/service.ts';
+import { requireStaff, scopeIn, scopeList } from '../access/service.ts';
+import { viewableFilters } from '../command/access.ts';
 import { access as alertAccess, visibleIds } from '../alerts/access.ts';
 import { applicable } from '../alerts/audience.ts';
 import { access as readinessAccess } from '../centre-readiness/basis.ts';
@@ -13,27 +14,22 @@ import { centres as readinessCentres, view as readinessView } from '../centre-re
 import { access as evacuationAccess } from '../evacuees/service.ts';
 import { access as profileAccess } from '../centres/service.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
-import { canCommand, canLegacy, channelOf, checkDates, checkType, filterBarangay, loadCommand, loadLegacy, type RegisterFilters, type SourceBlock } from './register.ts';
+import { canCommand, canLegacy, channelOf, checkType, filterBarangay, loadCommand, loadLegacy, type RegisterFilters, type SourceBlock } from './register.ts';
+import { advisorySummary, centreSummary, incidentSummary } from '../overview/summary.ts';
+import { ANALYTICS_LIMIT, available, compareHead, comparedBlock, denied, figures, guarded, previousRange, rangeOf as envelopeRange, testData, type Compared, type Range } from '../overview/envelope.ts';
 
 /**
  * Sakuna v2 §3: analytics from stored records only. Each data source is its own block (available / denied /
  * unavailable); a denied block carries no figures, an unavailable one says why, and nothing missing becomes zero.
  * Times are server-recorded unless a field says otherwise.
  */
-export const ANALYTICS_LIMIT = 5000;
-export const MAX_RANGE_DAYS = 366;
 const WEEKLY_AFTER_DAYS = 92;
 
-export interface Range { from: string; to: string; basis: string }
 /** Days analytics cover when no range is given: the same as the register (and so the Incident reports page). */
-export const ANALYTICS_DEFAULT_DAYS = 90;
+const ANALYTICS_DEFAULT_DAYS = 90;
 /** The requested range, or the last 90 Manila days ending today. */
 export function rangeOf(req: FastifyRequest, q: { from?: string | undefined; to?: string | undefined }, basis: string): Range {
-  const today = manilaDate(req.server.deps.clock.now());
-  const to = q.to ?? (q.from && q.from > today ? q.from : today);
-  const from = q.from ?? new Date(Date.parse(`${to}T00:00:00Z`) - (ANALYTICS_DEFAULT_DAYS - 1) * DAY_MS).toISOString().slice(0, 10);
-  checkDates(from, to, MAX_RANGE_DAYS);
-  return { from, to, basis };
+  return envelopeRange(req, q, basis, ANALYTICS_DEFAULT_DAYS);
 }
 
 /** Day buckets (or Monday-start weeks over long ranges) covering the range, each starting at zero. */
@@ -78,23 +74,51 @@ export function timing(minutes: number[], basis: string) {
 }
 const minutesBetween = (a: string, b: string) => (Date.parse(b) - Date.parse(a)) / 60_000;
 
-function denied<T>(at: string, code = 'NO_ACCESS'): SourceBlock<T> { return { status: 'denied', reasons: [code], complete: false, checked_at: at, data: null }; }
-function unavailable<T>(at: string, code: string): SourceBlock<T> { return { status: 'unavailable', reasons: [code], complete: false, checked_at: at, data: null }; }
-const available = <T>(at: string, data: T, reasons: string[] = []): SourceBlock<T> => ({ status: reasons.length ? 'partial' : 'available', reasons, complete: !reasons.length, checked_at: at, data });
-
-/** Runs one block's read; local bounds and source failures become `unavailable`, a permission refusal `denied`. */
-async function guarded<T>(at: string, read: () => Promise<SourceBlock<T>>): Promise<SourceBlock<T>> {
-  try { return await read(); } catch (e) {
-    if (e instanceof AppError && e.statusCode === 403) return denied(at, e.code);
-    if (e instanceof AppError && (e.statusCode === 409 || e.statusCode === 503)) return unavailable(at, e.code === 'REGISTER_LOCAL_LIMIT' ? 'ANALYTICS_LOCAL_LIMIT' : e.code);
-    throw e;
-  }
-}
-
 // ---------------------------------------------------------------- incidents
 const ACTIVE = ['received', 'validated', 'dispatched', 'responding', 'closure_review'];
 /** First server-recorded time the case's phase timeline reached `phase` (public_updates is written with every change). */
 const firstPhase = (c: CommandCaseRow, phase: string) => c.public_updates.find((u) => u.phase === phase)?.recorded_at ?? null;
+
+/** DB-11: the command steps, each from the first time the case reached `from` to the first time after that it reached `to`. */
+const STEPS = [['received', 'validated'], ['validated', 'dispatched'], ['dispatched', 'responding'], ['responding', 'closure_review'], ['closure_review', 'closed']] as const;
+/** Below this many cases a step's median and p90 are null (API-DASHBOARDS §1.3). */
+export const STEP_MIN_N = 5;
+export function stepTimings(cases: Array<{ received_at: string; public_updates: Array<{ phase: string; recorded_at: string }> }>) {
+  return STEPS.map(([from, to]) => {
+    const minutes: number[] = [];
+    for (const c of cases) {
+      const start = from === 'received' ? c.received_at : c.public_updates.find((u) => u.phase === from)?.recorded_at;
+      const end = start ? c.public_updates.find((u) => u.phase === to && u.recorded_at >= start)?.recorded_at : undefined;
+      if (start && end) minutes.push(minutesBetween(start, end));
+    }
+    const t = timing(minutes, 'server_recorded_at');
+    return { step: `${from}_to_${to}`, from_phase: from, to_phase: to, ...t, ...(t.n < STEP_MIN_N ? { median_minutes: null, p90_minutes: null } : {}) };
+  });
+}
+
+/** Command cases active now in the caller's scope, with the non-date filters; null past the bound (never a cut count). */
+async function activeNow(tx: RepositoryFactory, person: Person, f: RegisterFilters, barangay: string | undefined) {
+  const filters = await viewableFilters(person, tx);
+  if (!filters) return null;
+  const rows = await tx.repo(C.commandCases).project({
+    in: { ...filters, phase: ACTIVE, ...(barangay ? { barangay: [barangay] } : {}) } as never, ...(f.event_id ? { where: { event_id: f.event_id } } : {}), limit: ANALYTICS_LIMIT + 1,
+  }, ['id', 'event_id', 'assessment', 'intake_source']);
+  if (rows.length > ANALYTICS_LIMIT) return null;
+  return rows.filter((c) => {
+    if (f.type && c.assessment.type !== f.type) return false;
+    if (!f.source) return true;
+    const ch = channelOf(c).channel;
+    return f.source === 'resident' ? ch === 'resident_app' : f.source === 'staff' ? ch === 'staff_intake' : ch === 'legacy_adopted';
+  });
+}
+/** Older-app reports still open now (New or Acknowledged), in scope, with the non-date filters; counted in the query. */
+async function legacyOpenNow(tx: RepositoryFactory, person: Person, f: RegisterFilters, barangay: string | undefined) {
+  const by = await tx.repo(C.incidents).countBy('status', {
+    in: { command_managed: [false, undefined], status: ['New', 'Acknowledged'], ...scopeIn<IncidentRow>(person, 'sakuna'), ...(barangay ? { barangay: [barangay] } : {}) } as never,
+    ...(f.type ? { where: { type_key: f.type } } : {}),
+  });
+  return (by['New'] ?? 0) + (by['Acknowledged'] ?? 0);
+}
 
 export async function commandIncidentStats(tx: RepositoryFactory, person: Person, f: RegisterFilters, barangay: string | undefined, range: Range) {
   const got = await loadCommand(tx, person, { ...f, from: range.from, to: range.to }, barangay, ANALYTICS_LIMIT);
@@ -109,7 +133,15 @@ export async function commandIncidentStats(tx: RepositoryFactory, person: Person
   for (const a of arrivals) if (!firstArrival.has(a.incident_id) || a.occurred_at < firstArrival.get(a.incident_id)!) firstArrival.set(a.incident_id, a.occurred_at);
   const barangays = new Map<string, { barangay_id: string; barangay: string; count: number }>();
   for (const c of cases) { const b = barangays.get(c.barangay_id) ?? { barangay_id: c.barangay_id, barangay: c.barangay, count: 0 }; b.count++; barangays.set(c.barangay_id, b); }
+  // QA3-B02: "active" is now, not "received in the range": every case in scope active at generation time, with the
+  // page's other filters. Events have no stored active state, so an event is active while it has an active case.
+  const now = await activeNow(tx, person, f, barangay);
+  const eventIds = now ? [...new Set(now.flatMap((c) => (c.event_id ? [c.event_id] : [])))] : [];
+  const events = eventIds.length ? await tx.repo(C.damageEvents).find({ in: { id: eventIds } }) : [];
+  const activeEvents = now ? events.map((e) => ({ event_id: e.id, name: e.name, started_on: e.started_on, active_cases: now.filter((c) => c.event_id === e.id).length })).sort((a, b) => b.started_on.localeCompare(a.started_on) || a.name.localeCompare(b.name)) : [];
   return {
+    active_now: now ? now.length : null, active_now_reason: now ? null : 'ANALYTICS_LOCAL_LIMIT' as const,
+    active_events: activeEvents,
     total: cases.length,
     by_phase: tally(cases, (c) => c.phase, ['received', 'validated', 'dispatched', 'responding', 'closure_review', 'closed', 'legacy_closed']),
     by_type: tally(cases, (c) => c.assessment.type),
@@ -133,6 +165,8 @@ export async function commandIncidentStats(tx: RepositoryFactory, person: Person
       to_reported_arrival: timing(timed.flatMap((c) => since(c, firstArrival.get(c.id) ?? null)), 'staff_reported_occurred_at'),
       excluded_adopted_legacy: cases.length - timed.length,
     },
+    step_timings: stepTimings(timed.map((c) => ({ received_at: received.get(c.id)!, public_updates: c.public_updates }))),
+    step_timings_min_n: STEP_MIN_N,
   };
 }
 
@@ -144,6 +178,7 @@ export async function legacyIncidentStats(tx: RepositoryFactory, person: Person,
   const barangays = new Map<string, number>();
   for (const r of rows) barangays.set(r.barangay, (barangays.get(r.barangay) ?? 0) + 1);
   return {
+    open_now: await legacyOpenNow(tx, person, f, barangay),
     total: rows.length, by_status: tally(rows, (r) => r.status, ['New', 'Acknowledged', 'Closed']), by_type: tally(rows, (r) => r.type_key),
     by_barangay: [...barangays].map(([barangay, count]) => ({ barangay, count })).sort((a, b) => b.count - a.count || a.barangay.localeCompare(b.barangay)),
     trend: trend(range, rows, (r) => r.created_at),
@@ -151,7 +186,13 @@ export async function legacyIncidentStats(tx: RepositoryFactory, person: Person,
   };
 }
 
-export async function incidentAnalytics(req: FastifyRequest, q: RegisterFilters) {
+/** compare=previous figures of a block (API-DASHBOARDS §1.1): the range-based numbers only, never trends or lists. */
+const pickFigures = (skip: string[], arrays: Record<string, string> = {}) => (d: unknown) =>
+  d && typeof d === 'object' && 'excluded_by_filter' in d ? {} : figures(d, { skip, arrays });
+const COMMAND_FIGURES = pickFigures(['by_barangay', 'trend', 'step_timings_min_n', 'active_now', 'active_events'], { step_timings: 'step' });
+const LEGACY_FIGURES = pickFigures(['by_barangay', 'trend', 'open_now']);
+
+export async function incidentAnalytics(req: FastifyRequest, q: RegisterFilters & { compare?: 'previous' | undefined }) {
   const { person } = await requireStaff(req);
   const command = canCommand(person), legacy = canLegacy(person);
   if (!command && !legacy) throw new AppError(403, 'NO_ACCESS', 'No access to Incident reports or Command & response');
@@ -164,11 +205,22 @@ export async function incidentAnalytics(req: FastifyRequest, q: RegisterFilters)
     const data = await read();
     return available(at, data ?? { excluded_by_filter: true as const });
   });
+  const blocks = async (r: Range) => ({
+    command: await block(command, () => commandIncidentStats(store, person, q, barangay, r)),
+    legacy: await block(legacy, () => legacyIncidentStats(store, person, q, barangay, r)),
+  });
+  const now = await blocks(range);
+  let compare: Compared | null = null;
+  if (q.compare === 'previous') {
+    const prev = previousRange(range);
+    const p = await blocks(prev);
+    compare = compareHead(prev, { command: comparedBlock(p.command, COMMAND_FIGURES), legacy: comparedBlock(p.legacy, LEGACY_FIGURES) });
+  }
   return {
     contract: 'sakuna-analytics-incidents-v1' as const, generated_at: at, timezone: 'Asia/Manila' as const, range,
     filters: { barangay_id: q.barangay_id ?? null, event_id: q.event_id ?? null, type: q.type ?? null, source: q.source ?? null },
-    command: await block(command, () => commandIncidentStats(store, person, q, barangay, range)),
-    legacy: await block(legacy, () => legacyIncidentStats(store, person, q, barangay, range)),
+    ...testData(req), compare,
+    ...now, summary: incidentSummary(now, { barangay, other: !!(q.event_id || q.type || q.source) }),
     not_available: [
       { metric: 'incident_occurred_at', reason: 'Only the server receipt time is stored; when an incident happened is not recorded' },
       { metric: 'arrival_server_time', reason: '"Arrived" times are entered by staff (validated as non-future and in order), not recorded by the server' },
@@ -299,13 +351,16 @@ export async function evacueeFlows(req: FastifyRequest, tx: RepositoryFactory, b
     return !centres.some((c) => synthetic.has(c));
   });
   const people = (action: string) => (h: (typeof rows)[number]) => (h.action === action ? h.detail?.member_ids.length ?? 0 : 0);
+  const series = trend(range, visible, (h) => h.created_at, { arrived_people: people('arrive'), checked_out_people: people('checkout'), transfer_departed_people: people('depart'), transfer_received_people: people('receive') });
+  const sum = (k: 'arrived_people' | 'checked_out_people' | 'transfer_departed_people' | 'transfer_received_people') => series.points.reduce((s, p) => s + p[k], 0);
   return {
-    ...trend(range, visible, (h) => h.created_at, { arrived_people: people('arrive'), checked_out_people: people('checkout'), transfer_departed_people: people('depart'), transfer_received_people: people('receive') }),
+    ...series,
     basis: 'server_recorded_history' as const,
+    totals: { arrived_people: sum('arrived_people'), checked_out_people: sum('checked_out_people'), transfer_departed_people: sum('transfer_departed_people'), transfer_received_people: sum('transfer_received_people') },
   };
 }
 
-export async function centreAnalytics(req: FastifyRequest, q: { barangay_id?: string | undefined; from?: string | undefined; to?: string | undefined }) {
+export async function centreAnalytics(req: FastifyRequest, q: { barangay_id?: string | undefined; from?: string | undefined; to?: string | undefined; compare?: 'previous' | undefined }) {
   const { person } = await requireStaff(req);
   // 403 only for someone who can open none of the sources; an empty assignment is a denied block with its reason.
   if (!['Evacuation centres', 'Centre profiles', 'Centre readiness', 'Evacuee monitoring'].some((sub) => canOpenSub(person, 'sakuna', subSlug(sub)))) throw new AppError(403, 'NO_ACCESS', 'No access to evacuation centre figures');
@@ -318,10 +373,18 @@ export async function centreAnalytics(req: FastifyRequest, q: { barangay_id?: st
   const roster = await guarded(at, async () => available(at, await presentRoster(req, store, barangay)));
   const managed = await guarded(at, async () => { const d = await managedCentres(req, store, barangay); return available(at, d, d.unknown_centres ? ['SOME_CENTRES_UNKNOWN'] : []); });
   const flows = await guarded(at, async () => available(at, await evacueeFlows(req, store, barangay, range)));
+  let compare: Compared | null = null;
+  if (q.compare === 'previous') {
+    // Only the flows are range-based; the other centre blocks are point-in-time and are not compared.
+    const prev = previousRange(range);
+    const p = await guarded(at, async () => available(at, await evacueeFlows(req, store, barangay, prev)));
+    compare = compareHead(prev, { flows: comparedBlock(p, (d) => figures({ totals: d.totals })) });
+  }
   req.staffCtx = undefined;
   return {
     contract: 'sakuna-analytics-centres-v1' as const, generated_at: at, timezone: 'Asia/Manila' as const, range, filters: { barangay_id: q.barangay_id ?? null },
-    listing, profiles, roster, managed, flows,
+    ...testData(req), compare,
+    listing, profiles, roster, managed, flows, summary: centreSummary({ roster, listing }, { barangay }),
     not_available: [
       { metric: 'historical_present_series', reason: 'Daily arrivals and departures only; point-in-time occupancy history is not reconstructed' },
       { metric: 'legacy_occupancy_as_admissions', reason: 'Legacy and sample centre occupancy is typed in by hand, not counted from admissions' },
@@ -340,16 +403,19 @@ export async function managedAdvisoryStats(req: FastifyRequest, tx: RepositoryFa
   const now = req.server.deps.clock.now().toISOString();
   const inRange = (t: string | null) => !!t && manilaDate(new Date(t)) >= range.from && manilaDate(new Date(t)) <= range.to;
   const created = rows.filter((a) => inRange(a.created_at));
-  let inEffect = 0, expired = 0;
+  let expired = 0;
+  const inEffect: typeof rows = [];
   for (const a of rows.filter((x) => x.state === 'Published')) {
     if (a.content.expires_at <= now) { expired++; continue; }
-    if ((await applicable(tx, a, now)).approved) inEffect++;
+    if ((await applicable(tx, a, now)).approved) inEffect.push(a);
   }
+  const published = rows.filter((a) => inRange(a.published_at));
   return {
     created_in_range: created.length, by_state: tally(created, (a) => a.state, ['Draft', 'In_review', 'Approved', 'Published', 'Withdrawn', 'Superseded']),
     by_level: tally(created, (a) => a.content.level, ['info', 'warning', 'danger']), by_audience: tally(created, (a) => a.content.audience, ['communities', 'municipality_public']),
-    in_effect_now: inEffect, expired_published: expired,
-    published_trend: trend(range, rows.filter((a) => inRange(a.published_at)), (a) => a.published_at),
+    in_effect_now: inEffect.length, in_effect_by_level: tally(inEffect, (a) => a.content.level, ['info', 'warning', 'danger']), expired_published: expired,
+    published_in_range: published.length,
+    published_trend: trend(range, published, (a) => a.published_at),
   };
 }
 
@@ -362,27 +428,43 @@ export async function legacyAdvisoryStats(req: FastifyRequest, tx: RepositoryFac
   const inRange = (t: string | null) => !!t && manilaDate(new Date(t)) >= range.from && manilaDate(new Date(t)) <= range.to;
   const created = rows.filter((a) => inRange(a.created_at));
   const current = rows.filter((a) => a.status === 'Published' && (!a.expires_at || a.expires_at > now));
+  const published = rows.filter((a) => inRange(a.published_at));
   return {
     created_in_range: created.length, by_status: tally(created, (a) => a.status, ['Draft', 'Published', 'Archived']), by_level: tally(created, (a) => a.level, ['info', 'warning', 'danger']),
-    in_effect_now: current.length, notices_addressed: rows.filter((a) => inRange(a.published_at)).reduce((s, a) => s + a.notified, 0),
-    published_trend: trend(range, rows.filter((a) => inRange(a.published_at)), (a) => a.published_at),
+    in_effect_now: current.length, in_effect_by_level: tally(current, (a) => a.level, ['info', 'warning', 'danger']), notices_addressed: published.reduce((s, a) => s + a.notified, 0),
+    published_in_range: published.length,
+    published_trend: trend(range, published, (a) => a.published_at),
   };
 }
 
-export async function advisoryAnalytics(req: FastifyRequest, q: { from?: string | undefined; to?: string | undefined; office_id?: string | undefined; level?: 'info' | 'warning' | 'danger' | undefined }) {
+const POINT_IN_TIME_ADVISORY = ['in_effect_now', 'in_effect_by_level', 'expired_published', 'published_trend'];
+
+export async function advisoryAnalytics(req: FastifyRequest, q: { from?: string | undefined; to?: string | undefined; office_id?: string | undefined; level?: 'info' | 'warning' | 'danger' | undefined; compare?: 'previous' | undefined }) {
   const { person } = await requireStaff(req);
   if (!canOpenSub(person, 'sakuna', subSlug('Advisories & alerts'))) throw new AppError(403, 'NO_ACCESS', 'No access to Advisories & alerts');
   const range = rangeOf(req, q, 'created_at_and_published_at');
   const { store, clock } = req.server.deps;
   const at = clock.now().toISOString();
-  const managed = can(person, 'sakuna', 'Advisories & alerts', 'View')
-    ? await guarded(at, async () => available(at, await managedAdvisoryStats(req, store, q, range)))
-    : denied<Awaited<ReturnType<typeof managedAdvisoryStats>>>(at);
-  req.staffCtx = undefined;
-  const legacy = await guarded(at, async () => available(at, await legacyAdvisoryStats(req, store, person, q, range)));
+  const blocks = async (r: Range) => {
+    const managed = can(person, 'sakuna', 'Advisories & alerts', 'View')
+      ? await guarded(at, async () => available(at, await managedAdvisoryStats(req, store, q, r)))
+      : denied<Awaited<ReturnType<typeof managedAdvisoryStats>>>(at);
+    req.staffCtx = undefined;
+    const legacy = await guarded(at, async () => available(at, await legacyAdvisoryStats(req, store, person, q, r)));
+    return { managed, legacy };
+  };
+  const { managed, legacy } = await blocks(range);
+  let compare: Compared | null = null;
+  if (q.compare === 'previous') {
+    const prev = previousRange(range);
+    const p = await blocks(prev);
+    const pick = (d: unknown) => figures(d, { skip: POINT_IN_TIME_ADVISORY });
+    compare = compareHead(prev, { managed: comparedBlock(p.managed, pick), legacy: comparedBlock(p.legacy, pick) });
+  }
   return {
     contract: 'sakuna-analytics-advisories-v1' as const, generated_at: at, timezone: 'Asia/Manila' as const, range, filters: { office_id: q.office_id ?? null, level: q.level ?? null },
-    managed, legacy,
+    ...testData(req), compare,
+    managed, legacy, summary: advisorySummary({ managed, legacy }, { level: q.level, other: !!q.office_id }),
     not_available: [
       { metric: 'scheduled', reason: 'No scheduled-publication state exists' },
       { metric: 'category', reason: 'No category field is stored; the figures by level and by audience are shown instead' },

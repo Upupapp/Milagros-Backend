@@ -13,11 +13,33 @@ const Export = z.object({
 }).meta({ id: 'StaffExport' });
 const WorkItem = z.object({ kind: z.string(), id: z.string(), ref: z.string(), title: z.string(), who: z.string().nullable(), barangay: z.string().nullable(), status: z.string(), since: z.string(), action: z.string(), link: z.string() }).meta({ id: 'WorkItem' });
 
+const DashItem = z.object({
+  kind: z.string(), id: z.string(), ref: z.string(), title: z.string(), barangay: z.string().nullable(), status: z.string(), since: z.string(), days_waiting: z.number(), link: z.string(),
+  incident_type: z.string().nullable().meta({ description: 'Incidents: the stored type (sos, flood, …); null otherwise' }),
+  target_working_days: z.number().int().nullable().meta({ description: 'Overdue requests: the published processing time (Q-58)' }), working_days_waiting: z.number().int().nullable().meta({ description: 'Overdue requests: working days since filing' }),
+}).meta({ id: 'DashboardItem' });
+const Source3 = z.enum(['available', 'denied', 'unavailable']);
+const DashboardExtras = {
+  test_data: z.boolean().meta({ description: 'QA2-16: true when the figures come from test or synthetic data (API-DASHBOARDS §0.4)' }), test_data_reasons: z.array(z.string()),
+  incidents: z.object({ oldest_unvalidated: DashItem.nullable(), newest_unvalidated: DashItem.nullable(), unvalidated: z.number().int() }).nullable()
+    .meta({ description: 'DB-40: incident reports not yet validated (legacy New + command received) the person can read; null without either incident page' }),
+  requests: z.record(z.string(), z.object({
+    mark_to_release: z.number().int().nullable(), oldest_mark_to_release: DashItem.nullable(),
+    overdue: z.object({ count: z.number().int().nullable(), reason: z.string().nullable(), oldest: DashItem.nullable() }).nullable(), oldest_open: DashItem.nullable(),
+  })).meta({ description: 'DB-40 per kind the person can open; null fields where the page is not open to them. Overdue needs a published processing time (Q-58)' }),
+  verification: z.object({ oldest_waiting: DashItem.nullable() }),
+  urgent: z.object({
+    rule: z.literal('safety_then_overdue_then_pickup_then_oldest_open'), state: z.enum(['no_sources', 'has_tasks', 'partial', 'all_clear']),
+    sources: z.object({ safety: Source3, overdue: Source3, pickup: Source3, oldest_open: Source3 }),
+    candidates: z.array(DashItem.extend({ rank: z.number().int(), category: z.enum(['safety', 'overdue', 'pickup', 'oldest_open']), why: z.string() })),
+  }).meta({ description: 'Q-47: up to 10 candidates from the person\'s own sources, ranked safety → overdue → pickup → oldest open, oldest first within each' }),
+};
+
 export const reportRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get('/staff/dashboard', {
     schema: {
       tags, operationId: 'getDashboard', summary: 'Scoped counts for the tabs I can open (Overview)', security: bearer,
-      response: { 200: z.object({ generated_at: z.string(), figures: z.literal('live'), note: z.string(), scope: z.array(z.string()).nullable(), cards: z.array(z.object({ tab: z.string(), key: z.string(), label: z.string(), value: z.number() })) }), ...errorResponses(401, 403) },
+      response: { 200: z.object({ generated_at: z.string(), figures: z.literal('live'), note: z.string(), scope: z.array(z.string()).nullable(), cards: z.array(z.object({ tab: z.string(), key: z.string(), label: z.string(), value: z.number(), oldest_waiting_days: z.number().nullable().meta({ description: 'DB-40: days the oldest item behind this card has waited; null where not applicable' }) })), ...DashboardExtras }), ...errorResponses(401, 403) },
     },
   }, async (req) => dashboard(req));
   app.get('/staff/work-queue', {

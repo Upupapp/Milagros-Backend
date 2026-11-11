@@ -23,7 +23,7 @@ import { inScope } from '../access/engine.ts';
 export const EXPORT_MAX_ROWS = 5000;
 export const DATASETS = ['incident-register', 'incident-analytics', 'evacuation-centres', 'centre-analytics', 'advisories', 'advisory-analytics'] as const;
 export type Dataset = (typeof DATASETS)[number];
-type Built = { title: string; columns: Column[]; rows: Cell[][]; included: string[]; excluded: string[]; filters: Record<string, unknown> };
+export type Built = { title: string; columns: Column[]; rows: Cell[][]; included: string[]; excluded: string[]; filters: Record<string, unknown> };
 
 const at = (iso: string | null | undefined): Cell => (iso ? { datetime: iso } : null);
 const pdfCell = (c: Cell): string => c === null || c === undefined ? '' : typeof c === 'object' ? ('datetime' in c ? manilaStamp(c.datetime) : c.date) : String(c);
@@ -78,11 +78,17 @@ const FIGURE_NAMES: Record<string, string> = {
   arrived_people: 'People arrived', checked_out_people: 'People checked out', transfer_departed_people: 'People leaving on transfer', transfer_received_people: 'People received on transfer',
   created_in_range: 'Created in range', in_effect_now: 'In effect now', expired_published: 'Published but expired', notices_addressed: 'Inbox notices addressed (not deliveries)',
   excluded_by_filter: 'Left out by a filter',
+  step_timings: 'Time per step', step_timings_min_n: 'Fewest cases for a step figure', from_phase: 'From phase', to_phase: 'To phase',
+  totals: 'Totals', in_effect_by_level: 'In effect now, by level', published_in_range: 'Published in range',
 };
 const nice = (k: string) => FIGURE_NAMES[k] ?? (k.charAt(0).toUpperCase() + k.slice(1).replace(/_/g, ' '));
 /** The readable name of one array entry: its barangay, name, label or bucket start; ids are never shown. */
-const entryName = (o: Record<string, unknown>) => String(o['name'] ?? o['label'] ?? o['barangay'] ?? o['start'] ?? '');
-const IDS = new Set(['barangay_id', 'centre_id', 'room_id', 'barangay', 'name', 'label', 'start']);
+const STEP_NAMES: Record<string, string> = {
+  received_to_validated: 'Received to validated', validated_to_dispatched: 'Validated to dispatched', dispatched_to_responding: 'Dispatched to responding',
+  responding_to_closure_review: 'Responding to closure review', closure_review_to_closed: 'Closure review to closed',
+};
+const entryName = (o: Record<string, unknown>) => (typeof o['step'] === 'string' ? STEP_NAMES[o['step']] ?? o['step'] : String(o['name'] ?? o['label'] ?? o['barangay'] ?? o['start'] ?? ''));
+const IDS = new Set(['barangay_id', 'centre_id', 'room_id', 'barangay', 'name', 'label', 'start', 'step', 'from_phase', 'to_phase']);
 /** Machine values written as words (E2E1-14); a `label` code that only restates its dimension's name is left out. */
 const VALUE_NAMES: Record<string, string> = {
   server_recorded_at: 'Server-recorded times', staff_reported_occurred_at: 'Times entered by staff', server_recorded_history: 'Server-recorded history',
@@ -136,10 +142,10 @@ const BLOCK_NAMES: Record<string, Record<string, string>> = {
 };
 
 /** Analytics as a table (block, figure, value) with each block's status; nothing is reshaped or estimated. */
-function analyticsTable(dataset: string, title: string, body: Record<string, unknown>, blocks: string[]): Built {
+export function analyticsTable(dataset: string, title: string, body: Record<string, unknown>, blocks: string[], blockNames?: Record<string, string>): Built {
   const rows: Cell[][] = [];
   const included: string[] = [], excluded: string[] = [];
-  const names = BLOCK_NAMES[dataset] ?? {};
+  const names = blockNames ?? BLOCK_NAMES[dataset] ?? {};
   for (const b of blocks) {
     const block = body[b] as { status: string; reasons: string[]; data: unknown };
     const label = names[b] ?? nice(b);

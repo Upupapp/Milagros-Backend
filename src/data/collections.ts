@@ -598,6 +598,8 @@ export interface FamilyMemberRow extends Row {
   /** Set when the member has a resident account of their own (linked by staff or a later match). */
   linked_account_id: string | null;
   source: string;
+  /** Dashboards (Q-53): how staff met the person they entered, recorded from the dashboards release on; absent on older rows ("not recorded"). */
+  registration_channel?: 'walk_in' | 'outreach' | null;
 }
 
 // ---- Duplicate accounts (Sprint 11). Portal pages/duplicates.ts + resident-store settleDuplicate/reopenDuplicate; mobile duplicate screens.
@@ -778,7 +780,7 @@ export interface SignatureRow extends Row { account_id: string; user_id: string;
 const IdCollections = {
   walletIds: defineCollection<WalletIdRow>('wallet_ids', [['account_id', 'type_key']], { indexes: [['account_id']] }),
   signatures: defineCollection<SignatureRow>('signatures', [['account_id']]),
-  residentIds: defineCollection<ResidentIdRow>('resident_ids', [['account_id'], ['number']]),
+  residentIds: defineCollection<ResidentIdRow>('resident_ids', [['account_id'], ['number']], { indexes: [['barangay']] }),
   idScans: defineCollection<IdScanRow>('id_scans'),
   idTemplates: defineCollection<IdTemplateRow>('id_templates', [['key']]),
 } as const;
@@ -1016,7 +1018,7 @@ const NotificationCollections = {
 
 const TulongCollections = {
   programWindows: defineCollection<ProgramWindowRow>('program_windows', [['service_key']]),
-  tulongPayouts: defineCollection<TulongPayoutRow>('tulong_payouts', [['request_id']]),
+  tulongPayouts: defineCollection<TulongPayoutRow>('tulong_payouts', [['request_id']], { indexes: [['service_key']], sorted: ['paid_at'] }),
 } as const;
 
 const PaymentCollections = {
@@ -1289,6 +1291,35 @@ const ReportCollections = {
   staffExports: defineCollection<StaffExportRow>('staff_exports', [], { indexes: [['requested_by_user_id']] }),
 } as const;
 
+
+// ---- Dashboards (D2): staff-entered processing targets (Q-58) and Tulong programme budgets (Q-49). Optional inputs.
+export interface ServiceTargetRow extends Row {
+  service_key: string;
+  kind: 'dokyu' | 'tulong';
+  /** Working days (Mon–Fri) the office publishes for this service; null = no target. Entered by staff, never parsed. */
+  processing_days_max: number | null;
+  set_by: string;
+  set_by_user_id: string;
+}
+export interface ProgrammeBudgetRow extends Row {
+  service_key: string;
+  /** Inclusive Manila dates the budget covers. */
+  period_from: string;
+  period_to: string;
+  amount_centavos: number;
+  /** Optional staff note (at most 200 characters), kept in the change history (QA2-18). */
+  note?: string | null;
+  set_by: string;
+  set_by_user_id: string;
+}
+/** Q-53: the first successful fetch of a resident's own Digital ID (one row per account; the card row is never touched). */
+export interface ResidentIdClaimRow extends Row { account_id: string; resident_id: string; barangay: string; claimed_at: string }
+const OverviewCollections = {
+  residentIdClaims: defineCollection<ResidentIdClaimRow>('resident_id_claims', [['account_id']], { indexes: [['barangay']] }),
+  serviceTargets: defineCollection<ServiceTargetRow>('service_targets', [['service_key']]),
+  programmeBudgets: defineCollection<ProgrammeBudgetRow>('tulong_programme_budgets', [['service_key', 'period_from']], { indexes: [['service_key']] }),
+} as const;
+
 export const C = {
   reliefRuleHeads:defineCollection<HeadData & Row>('relief_rule_heads',[['program_key']]),
   reliefRulePublications:defineCollection<RulePublicationRow>('relief_rule_publications',[['program_key','revision']]),
@@ -1398,6 +1429,7 @@ export const C = {
   ...NotificationCollections,
   ...SupportCollections,
   ...ReportCollections,
+  ...OverviewCollections,
   ...VerificationCollections,
   ...CatalogCollections,
   ...RequestCollections,

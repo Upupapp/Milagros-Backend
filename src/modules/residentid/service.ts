@@ -13,6 +13,7 @@ import { assertVersion, markNoChange } from '../audit/no-change.ts';
 import { manilaDate } from '../../lib/time.ts';
 import { accessLevelOf } from '../identity/access-level.ts';
 import { fullName } from '../identity/service.ts';
+import { recordIdClaim } from '../overview/resident-analytics.ts';
 
 const ITEM = 'Milagros Resident ID';
 /** Portal id-issue.ts WHY_ACTIVE, plus renewal of an expired card. */
@@ -98,6 +99,8 @@ export async function myResidentId(req: FastifyRequest) {
     if (!row) throw new AppError(409, 'NOT_ISSUED', 'Your Resident ID is issued once your identity is verified');
     const today = manilaDate(clock.now());
     const status = cardStatus(row, today);
+    // Q-53: the first fetch of the resident's own Active ID is recorded once; a suspended or expired card is not a claim (QA1-19).
+    if (status === 'Active') await recordIdClaim(tx, row, clock.now().toISOString());
     const fields = await template(tx);
     const qrOn = fields.find((f) => f.key === 'qr')!.on;
     return {

@@ -121,6 +121,7 @@ export async function registerOpenApi(app: FastifyInstance): Promise<void> {
         { name: 'directory', description: 'Directory (S24): offices and heads, elected officials, office hours, barangay halls' },
         { name: 'settings', description: 'System settings (S24): barangays and status labels (read-only), branding, data retention' },
         { name: 'reports', description: 'Reports (S27): scoped dashboard counts, My work queue, search over openable records, CSV exports via jobs' },
+        { name: 'overview', description: 'Dashboards: section overview figures (service, resident and payment analytics), the staff inputs behind them (processing days, programme budgets) and overview exports' },
         { name: 'support', description: 'Support and privacy (S26): problem reports, Help & FAQ, RA 10173 privacy requests (data copy zip, retention-aware deletion)' },
         { name: 'notifications', description: 'Notifications (S25): inbox, preferences (Emergency always on), quiet hours, templates, scoped broadcasts, delivery log (mock channel)' },
         { name: 'files', description: 'Uploads (local disk now), signed short-lived URLs' },
