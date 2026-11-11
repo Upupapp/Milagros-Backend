@@ -317,7 +317,8 @@ async function serviceSeries(req: FastifyRequest, tx: RepositoryFactory, s: Scop
     if (cards['cash'].data) cards['cash'] = { ...cards['cash'], data: perDay('T-k3', 'centavos', 'paid_at', range, w, (await cashPayouts(tx, s, range)).map((p) => ({ at: p.paid_at, weight: p.amount_centavos ?? 0 }))) };
     cards['budget_used'] = await budgetUsedSeries(tx, s, range, w, blocks.budgets);
     cards['median_to_decide'] = gatedBy(queue, () => medianPerDay('T-k5', 'days', 'submitted_to_first_decision', range, w, decided.map((x) => ({ at: x.at, value: daysBetween(x.r.submitted_at, x.at) }))));
-    cards['waiting'] = gatedBy(blocks.pickup.data === null ? blocks.pickup : queue, () => endOfDay('T-k6', 'applications', 'status_history', range, w, countAt([READY])));
+    // QA5-02: the card's own definition, Approved + Mark to Release (queue.data.awaiting_release.total); T-k6 and T-s3.
+    cards['waiting'] = gatedBy(queue, () => endOfDay('T-k6', 'applications', 'status_history_approved_or_mark_to_release', range, w, countAt(['Approved', READY])));
   }
   // GF-21: the last six Monday-start weeks, whatever the dates above (the board's heat grid).
   let weekday: Gated<ReturnType<typeof weekdayWeeks>> = gatedBy(blocks.queue, () => weekdayWeeks(today, []));

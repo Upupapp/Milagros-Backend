@@ -15,6 +15,9 @@ Additive. Shapes: `implementation/sprint-plan/API-DASHBOARDS.md` v0.9, §6.
   `channels.data.added_in_range` (GF-25), `series.net_by_method_by_day`, and the Sakuna summary blocks `preparedness`
   and `situation_reports` (GF-26).
 - **Not stored:** capacity left per day (`CAPACITY_HISTORY_NOT_STORED`).
+- **QA-5 graph fixes:** Tulong `series.cards.waiting` counts Approved + Mark to Release (QA5-02); new
+  `series.cards.legacy_open` (older-app reports open per day, S-k1); the incidents `compare` lists a tally key as 0 in the
+  previous period when the current one has it (S-k2).
 
 ## Unreleased: dashboards final fix round (QA-3, UX re-check)
 

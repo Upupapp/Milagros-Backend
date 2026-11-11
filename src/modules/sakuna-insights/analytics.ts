@@ -194,6 +194,17 @@ const pickFigures = (skip: string[], arrays: Record<string, string> = {}) => (d:
   d && typeof d === 'object' && 'excluded_by_filter' in d ? {} : figures(d, { skip, arrays });
 const COMMAND_FIGURES = pickFigures(['by_barangay', 'trend', 'step_timings_min_n', 'active_now', 'active_events'], { step_timings: 'step' });
 const LEGACY_FIGURES = pickFigures(['by_barangay', 'trend', 'open_now']);
+/**
+ * Tallies list only the keys that occur (by_type, by_status, …). In the previous period's figures, a tally key the
+ * current period has is added as 0 when the previous one has none of it: zero is a real count there, so the change
+ * from 0 can be shown. Only tally keys (by_…) are filled; a missing median stays missing.
+ */
+function withZeros(prev: SourceBlock<Record<string, number | null>>, current: SourceBlock<unknown>, pick: (d: unknown) => Record<string, number | null>): SourceBlock<Record<string, number | null>> {
+  if (prev.data === null || current.data === null) return prev;
+  const out = { ...prev.data };
+  for (const k of Object.keys(pick(current.data))) if (/^by_[a-z_]+\./.test(k) && !(k in out)) out[k] = 0;
+  return { ...prev, data: out };
+}
 
 export async function incidentAnalytics(req: FastifyRequest, q: RegisterFilters & { compare?: 'previous' | undefined }) {
   const { person } = await requireStaff(req);
@@ -217,7 +228,8 @@ export async function incidentAnalytics(req: FastifyRequest, q: RegisterFilters 
   if (q.compare === 'previous') {
     const prev = previousRange(range);
     const p = await blocks(prev);
-    compare = compareHead(prev, { command: comparedBlock(p.command, COMMAND_FIGURES), legacy: comparedBlock(p.legacy, LEGACY_FIGURES) });
+    // QA-5 S-k2: a count that is 0 in the previous period is still listed (0), so a change from zero shows.
+    compare = compareHead(prev, { command: withZeros(comparedBlock(p.command, COMMAND_FIGURES), now.command, COMMAND_FIGURES), legacy: withZeros(comparedBlock(p.legacy, LEGACY_FIGURES), now.legacy, LEGACY_FIGURES) });
   }
   return {
     contract: 'sakuna-analytics-incidents-v1' as const, generated_at: at, timezone: 'Asia/Manila' as const, range,
@@ -476,12 +488,17 @@ async function incidentSeries(req: FastifyRequest, tx: RepositoryFactory, person
     } catch (e) { if (!isLimit(e)) throw e; for (const k of ['active', 'sos', 'median_to_dispatch']) cards[k] = tooManyGate(); }
   }
   const legacyOn = legacy.data !== null && !('excluded_by_filter' in (legacy.data as object));
-  if (!legacyOn) cards['legacy_sos'] = legacy.data === null ? shut(legacy) : { status: 'unavailable', reasons: ['EXCLUDED_BY_FILTER'], data: null };
+  if (!legacyOn) for (const k of ['legacy_open', 'legacy_sos']) cards[k] = legacy.data === null ? shut(legacy) : { status: 'unavailable', reasons: ['EXCLUDED_BY_FILTER'], data: null };
   else {
     try {
-      const rows = (await loadLegacy(tx, person, { ...f, from: range.from, to: range.to }, barangay, ANALYTICS_LIMIT)) ?? [];
-      cards['legacy_sos'] = { status: legacy.status, reasons: legacy.reasons, data: perDay('S-k2', 'reports', 'created_at', range, w, rows.filter((r) => r.type_key === 'sos').map((r) => ({ at: r.created_at }))) };
-    } catch (e) { if (!isLimit(e)) throw e; cards['legacy_sos'] = tooManyGate(); }
+      // Every older-app report up to today: one filed long ago can still be open on a day of the range.
+      const rows = (await loadLegacy(tx, person, { ...f, from: undefined, to: today }, barangay, ANALYTICS_LIMIT)) ?? [];
+      const g = { status: legacy.status, reasons: legacy.reasons };
+      // S-k1 (QA-5): open (New or Acknowledged) at the end of each day, from each report's own status history.
+      const statusAtEnd = (r: IncidentRow, end: number) => { let st: string | null = Date.parse(r.created_at) < end ? 'New' : null; for (const h of r.history ?? []) if (Date.parse(h.at) < end) st = h.status; return st; };
+      cards['legacy_open'] = { ...g, data: endOfDay('S-k1', 'reports', 'status_history', range, w, (end) => rows.filter((r) => { const st = statusAtEnd(r, end); return st === 'New' || st === 'Acknowledged'; }).length) };
+      cards['legacy_sos'] = { ...g, data: perDay('S-k2', 'reports', 'created_at', range, w, rows.filter((r) => r.type_key === 'sos').map((r) => ({ at: r.created_at }))) };
+    } catch (e) { if (!isLimit(e)) throw e; for (const k of ['legacy_open', 'legacy_sos']) cards[k] = tooManyGate(); }
   }
   return { bucket: 'day' as const, today, min_n: SERIES_MIN_N, cards };
 }

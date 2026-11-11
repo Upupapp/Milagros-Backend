@@ -94,7 +94,10 @@ describe('board series (GF-20 to GF-26)', () => {
       assert.equal(last(c['open']!), b.queue.data.open);
       assert.equal(sum(c['decided']!), b.queue.data.decided_in_range.total);
       assert.equal(sum(c['cash']!), b.cash.data.cash_released_centavos);
-      assert.equal(last(c['waiting']!), b.pickup.data.waiting);
+      // QA5-02: Waiting for release is Approved + Mark to Release, as the card.
+      assert.equal(last(c['waiting']!), b.queue.data.awaiting_release.total);
+      assert.equal(typeof c['waiting']!.data!.value_7d_ago, 'number');
+      assert.equal(typeof c['waiting']!.data!.value_30d_ago, 'number');
       assert.equal(c['budget_used']!.data, null);
       assert.deepEqual(c['budget_used']!.reasons, ['NO_BUDGET_ENTERED']);
       assert.equal(b.series.budget_cash_by_month.status, 'available');
@@ -151,6 +154,7 @@ describe('board series (GF-20 to GF-26)', () => {
       assert.ok(i.command.data.timings.to_first_responding, 'GF-24');
       const ic = i.series.cards as Record<string, Card>;
       assert.equal(last(ic['active']!), i.command.data.active_now);
+      assert.equal(last(ic['legacy_open']!), i.legacy.data.open_now, 'S-k1: older-app reports open now');
       assert.equal(sum(ic['sos']!), i.command.data.by_type.sos ?? 0);
       const e = await get('/staff/sakuna-analytics/evacuation-centres?from=2026-10-13&to=2026-11-11');
       const ec = e.series.cards as Record<string, Card>;
@@ -164,6 +168,27 @@ describe('board series (GF-20 to GF-26)', () => {
       assert.equal(s.preparedness.data.current, list.groups.validated, 'x of 27 equals the list');
       assert.equal(s.preparedness.data.barangays_in_scope, list.total);
       assert.equal(s.situation_reports.data.points.reduce((t: number, p: { count: number }) => t + p.count, 0), s.situation_reports.data.total);
+    });
+
+    it('QA5-02: Tulong waiting counts Approved and Mark to Release at each day end', async () => {
+      const store = app.deps.store;
+      const rows = (await store.repo(C.requests).all({ kind: 'tulong' })).filter((r) => ['Approved', 'Mark to Release'].includes(r.status));
+      const b = await get('/staff/service-analytics?kind=tulong&from=2026-10-13&to=2026-11-11');
+      assert.equal(last((b.series.cards as Record<string, Card>)['waiting']!), rows.length);
+    });
+
+    it('QA-5 S-k2: the previous period lists a count of 0 for a type the current period has', async () => {
+      const r = await call('POST', '/citizen/incidents', perlita, { client_uuid: randomUUID(), type: 'flood', description: 'Synthetic flood report for the compare check' });
+      assert.equal(r.statusCode, 201, r.body);
+      const i = await get('/staff/sakuna-analytics/incidents?from=2026-11-01&to=2026-11-11&compare=previous');
+      for (const block of ['command', 'legacy'] as const) {
+        const cur = i[block].data as { by_type?: Record<string, number> } | null;
+        const prev = i.compare.blocks[block].data as Record<string, number | null> | null;
+        if (!cur || !prev || !cur.by_type) continue;
+        for (const k of Object.keys(cur.by_type)) assert.ok(`by_type.${k}` in prev, `${block}: by_type.${k} is listed in the previous period`);
+      }
+      const flood = (i.command.data?.by_type?.flood ?? 0) + (i.legacy.data?.by_type?.flood ?? 0);
+      assert.ok(flood >= 1, 'the report is counted');
     });
 
     it('a series is denied with its block, never zeros', async () => {

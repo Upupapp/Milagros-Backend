@@ -305813,6 +305813,42 @@
                               ],
                               "additionalProperties": false
                             },
+                            "legacy_open": {
+                              "type": "object",
+                              "properties": {
+                                "status": {
+                                  "type": "string",
+                                  "enum": [
+                                    "available",
+                                    "partial",
+                                    "denied",
+                                    "unavailable"
+                                  ]
+                                },
+                                "reasons": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                },
+                                "data": {
+                                  "anyOf": [
+                                    {
+                                      "$ref": "#/components/schemas/SeriesSparkline"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "status",
+                                "reasons",
+                                "data"
+                              ],
+                              "additionalProperties": false
+                            },
                             "sos": {
                               "type": "object",
                               "properties": {
