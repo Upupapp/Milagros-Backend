@@ -6,7 +6,7 @@ import { MockPaymentProvider } from '../../src/adapters/payments/mock.ts';
 import { C } from '../../src/data/collections.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
 import { feeCentavos } from '../../src/modules/payments/rows.ts';
-import { PERLITA, bearer, buildDemoApp, signIn } from '../helpers.ts';
+import { PERLITA, bearer, buildDemoApp, signIn, reopenDokyu } from '../helpers.ts';
 import { caller, staff, type H } from '../request-helpers.ts';
 
 const CLEARANCE = { service_key: 'dokyu_barangay_clearance', form_fields: { dateOfBirth: '2001-02-04', purpose: 'Proof of Residency' } };
@@ -31,7 +31,7 @@ describe('payments (Sprint 17)', () => {
 
   before(async () => {
     // Checkout mode: GCash/Maya wait for the gateway webhook instead of settling at filing.
-    app = await buildDemoApp({ PAYMENT_CONFIRM_ON_SUBMIT: 'false' }, { clock, payments: gateway });
+    app = await buildDemoApp({ PAYMENT_CONFIRM_ON_SUBMIT: 'false' }, { clock, payments: gateway }); await reopenDokyu(app);
     call = caller(app);
     perlita = bearer(await signIn(app, PERLITA));
     sa = bearer(await signIn(app, staff('sa')));
@@ -179,7 +179,7 @@ describe('payments (Sprint 17)', () => {
   });
 
   it('the app default settles at filing with an instant payment row', async () => {
-    const app2 = await buildDemoApp({}, { clock: new ManualClock('2026-10-04T01:00:00.000Z') });
+    const app2 = await buildDemoApp({}, { clock: new ManualClock('2026-10-04T01:00:00.000Z') }); await reopenDokyu(app2);
     try {
       const h = bearer(await signIn(app2, PERLITA));
       const r = await caller(app2)('POST', '/citizen/requests', h, { client_uuid: randomUUID(), ...CLEARANCE, payment_method: 'GCash' });

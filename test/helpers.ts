@@ -5,6 +5,7 @@ import { migrate } from '../src/adapters/data/postgres/migrations.ts';
 import { buildApp } from '../src/app.ts';
 import { parseConfig, type ConfigInput } from '../src/config/env.ts';
 import type { DepOverrides } from '../src/container.ts';
+import { C } from '../src/data/collections.ts';
 
 const TEST_SECRET = 'synthetic-test-zqDHNHwLIPaFShQdQmE6Vs4glQQnjV54';
 /** Distinct per key: with NODE_ENV=production the config refuses reused or missing keys. Synthetic test values. */
@@ -89,6 +90,22 @@ export async function buildTestApp(overrides: ConfigInput = {}, deps: DepOverrid
   if (extend) await extend(app);
   await app.ready();
   return app;
+}
+
+/**
+ * DOKYU-TWO-SERVICES.md: only two Dokyu services start in the app; the other seeded ones start switched off (Archived).
+ * Tests of the request mechanics (barangay documents, fees, walk-ins, payments) switch the ones they file under back on,
+ * as a Super Admin restore would (that is a real state: the allow-list is the stored status). Written directly, so no
+ * audit row is added to the tests' counts. The Dokyu rules themselves are tested in test/routes/dokyu-two.test.ts.
+ */
+export async function reopenDokyu(app: FastifyInstance, keys?: string[]): Promise<void> {
+  const store = app.deps.store;
+  for (const svc of await store.repo(C.services).all({ kind: 'dokyu' })) {
+    if (svc.status !== 'Archived' || svc.published_version === null || (keys && !keys.includes(svc.key))) continue;
+    const v = await store.repo(C.serviceVersions).findOne({ service_key: svc.key, number: svc.published_version });
+    if (v) await store.repo(C.serviceVersions).update(v.id, { definition: { ...v.definition, status: 'Published' } });
+    await store.repo(C.services).update(svc.id, { status: 'Published' });
+  }
 }
 
 /** App with the demo citizens and staff loaded. */

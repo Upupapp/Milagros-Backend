@@ -6,8 +6,8 @@ import { C } from '../../src/data/collections.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
 import { portalSchemaIssues, schemaIssues } from '../../src/modules/catalog/schema.ts';
 import { canonicalServiceKey, mobileServiceKey, normalizeDefinitionKeys } from '../../src/modules/catalog/keys.ts';
-import { MOBILE_CATALOG, PORTAL_ITEM, parseFee, seedDefinitions, uniqueLabels } from '../../src/modules/catalog/seed.ts';
-import { bearer, buildDemoApp, signIn } from '../helpers.ts';
+import { MOBILE_CATALOG, PORTAL_ITEM, SAMPLE_SUFFIX, SAMPLE_VALUES, parseFee, seedDefinitions, uniqueLabels } from '../../src/modules/catalog/seed.ts';
+import { bearer, buildDemoApp, signIn, reopenDokyu } from '../helpers.ts';
 
 const staff = (id: string) => `${id}@milagros-admin.test`;
 type H = Record<string, string>;
@@ -24,22 +24,24 @@ describe('service catalogue (Sprint 12)', () => {
     app.inject({ method: method as 'GET', url: `/api/v1${url}`, headers, ...(payload === undefined ? {} : { payload: payload as object }) });
 
   before(async () => {
-    app = await buildDemoApp({}, { clock });
+    app = await buildDemoApp({}, { clock }); await reopenDokyu(app);
     sa = bearer(await signIn(app, staff('sa')));
     tawad1 = bearer(await signIn(app, staff('tawad1')));
     mswdo2 = bearer(await signIn(app, staff('mswdo2')));
   });
   after(() => app.close());
 
-  it('seeds the app catalogue: every definition is schema-valid; 20 Dokyu + 11 Tulong are published', async () => {
+  it('seeds the catalogue: every definition is schema-valid; 21 Dokyu (2 published, 19 switched off) + 11 Tulong published', async () => {
     const seeds = seedDefinitions();
-    assert.equal(seeds.length, 31);
+    assert.equal(seeds.length, 32); // DOKYU-TWO-SERVICES.md: + the sample death certificate
     for (const s of seeds) assert.deepEqual(schemaIssues(s.def), [], s.def.key);
-    assert.equal(Object.keys(PORTAL_ITEM).length, 31); // v1.1.5: + ERPAT
+    assert.equal(Object.keys(PORTAL_ITEM).length, 32); // v1.1.5: + ERPAT; + Death Certificate copy
+    assert.deepEqual(seeds.filter((s) => s.def.kind === 'dokyu' && s.def.status === 'Published').map((s) => s.def.key), ['dokyu_mcro_live_birth', 'dokyu_mcro_death_certificate']);
+    assert.equal(seeds.filter((s) => s.def.kind === 'dokyu' && s.def.status === 'Archived').length, 19);
     const res = await call('GET', '/catalog');
     assert.equal(res.statusCode, 200);
     const body = res.json();
-    assert.equal(body.dokyu.length, 20);
+    assert.equal(body.dokyu.length, 21, 'the 19 are switched back on for these tests (reopenDokyu)');
     assert.equal(body.tulong.length, 11);
     assert.ok(body.tulong.some((i: { key: string }) => i.key === 'tulong_erpat_registration'), 'v1.1.5: ERPAT is published (it was a draft)');
     assert.deepEqual(parseFee('₱50.00'), { required: true, amount: 50 });
@@ -57,6 +59,8 @@ describe('service catalogue (Sprint 12)', () => {
       // Repeated labels (Marriage License parties) are made unique so the item passes the publish checks.
       // Decision 5: Tulong is served free whatever the app catalogue says (the app shows Social Pension as Free since 690df78).
       if (keyed.key.startsWith('tulong_')) keyed.fee = 'Free';
+      // Kim (11 Nov): the live-birth template fee and time read as samples (DOKYU-TWO-SERVICES.md).
+      if (SAMPLE_VALUES.has(m.key)) { keyed.fee = `${keyed.fee}${SAMPLE_SUFFIX}`; keyed.days = `${keyed.days}${SAMPLE_SUFFIX}`; }
       const norm = keyed.formSpec ? { ...keyed, formSpec: { ...keyed.formSpec, steps: uniqueLabels(structuredClone(keyed.formSpec.steps) as never) } } : keyed;
       const item = served.get(norm.key) as Record<string, unknown>;
       assert.ok(item, m.key);
@@ -164,7 +168,9 @@ describe('service catalogue (Sprint 12)', () => {
     const viewer = bearer(await signIn(app, staff('viewer')));
     const list = (await call('GET', '/staff/services?kind=dokyu', viewer)).json();
     assert.equal(list.can_add, false);
-    assert.equal(list.items.length, 20, 'drafts are only for their author and the Super Admin');
+    // 21 with the death certificate: its item (Death Certificate copy) is in the vendored nav.ts since portal 7cb5dd9.
+    assert.equal(list.items.length, 21, 'drafts are only for their author and the Super Admin');
+    assert.ok(list.items.some((i: { key: string }) => i.key === 'dokyu_mcro_death_certificate'));
     assert.ok(list.items.every((i: { can_manage: boolean }) => !i.can_manage));
     const denied = await call('POST', '/staff/services/dokyu_residency/pause', viewer);
     assert.equal(denied.statusCode, 403);

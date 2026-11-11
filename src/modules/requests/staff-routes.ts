@@ -20,6 +20,7 @@ const StaffQueueRow = z.object({
   claimed_by_user_id: z.string().nullable(), claimed_by_name: z.string().nullable(), open_flags: z.number().int(),
   requires_payment: z.boolean(), paid: z.boolean(), appeal_state: z.enum(['open', 'granted', 'denied']).nullable(),
   can_work: z.boolean().meta({ description: 'False for a municipal (lgu) service seen by barangay staff: they can follow it, not work it' }),
+  service_switched_off: z.boolean().meta({ description: 'DOKYU-TWO-SERVICES.md: the Dokyu service was taken out of the app (Archived) after this request was filed. The request is still worked as usual; no new ones can be filed' }),
   version: z.number().int(),
 }).meta({ id: 'StaffRequestRow' });
 

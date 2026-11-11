@@ -7,14 +7,14 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import type { FastifyInstance } from 'fastify';
 import { C } from '../../src/data/collections.ts';
 import { setEnabledCaseNotices } from '../../src/modules/notifications/case-notices.ts';
-import { bearer, buildDemoApp, signIn } from '../helpers.ts';
+import { bearer, buildDemoApp, signIn, reopenDokyu } from '../helpers.ts';
 import { caller, staff, uploadAs, verifiedCitizen, type H } from '../request-helpers.ts';
 
 describe('Dokyu E2E-2 fixes', () => {
   let app: FastifyInstance; let call: ReturnType<typeof caller>; let sa: H; let tawad1: H;
   let ben: Awaited<ReturnType<typeof verifiedCitizen>>;
   beforeEach(async () => {
-    app = await buildDemoApp({ PAYMENT_CONFIRM_ON_SUBMIT: 'false' });
+    app = await buildDemoApp({ PAYMENT_CONFIRM_ON_SUBMIT: 'false' }); await reopenDokyu(app);
     call = caller(app);
     sa = bearer(await signIn(app, staff('sa')));
     tawad1 = bearer(await signIn(app, staff('tawad1')));

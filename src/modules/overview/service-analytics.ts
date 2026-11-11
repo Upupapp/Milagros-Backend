@@ -6,6 +6,7 @@ import { canOpenSub, canOpenTab, visibleBarangays, visibleItems, tabByKey, type 
 import { subSlug } from '../access/portal/nav.ts';
 import { assertInScope, requireStaff, scopeIn } from '../access/service.ts';
 import { KIND_SUBS } from '../catalog/service.ts';
+import { switchedOff } from '../catalog/dokyu-offer.ts';
 import { DONE_STATUSES, OPEN_REQUEST_STATUSES } from '../requests/dto.ts';
 import { PICKUP_SUBS } from '../requests/staff.ts';
 import { CLASSES } from '../residents/options.ts';
@@ -107,9 +108,12 @@ async function queueFigures(req: FastifyRequest, tx: RepositoryFactory, s: Scope
   const open = await requestRows(tx, s, { in: { status: OPEN_REQUEST_STATUSES } });
   const filed = await requestRows(tx, s, { range: { field: 'submitted_at', ...manilaDays(range.from, range.to) } });
   const touched = await touchedSince(tx, s, range);
+  // DOKYU-TWO-SERVICES.md: a switched-off Dokyu service is listed only while it has requests here (open now, or filed or
+  // moved in range), marked `switched_off`; the others would be rows of zeros. Tulong is unchanged.
+  const withHistory = new Set([...open, ...filed, ...touched].map((r) => r.service_key));
   const services = (await tx.repo(C.services).find({ where: { kind: s.kind } })).filter((x) => {
     const items = visibleItems(s.person, s.kind);
-    return (items === null || items.includes(x.item)) && (!s.serviceKey || x.key === s.serviceKey);
+    return (items === null || items.includes(x.item)) && (!s.serviceKey || x.key === s.serviceKey) && (!switchedOff(x) || withHistory.has(x.key) || x.key === s.serviceKey);
   });
   const targets = await targetsFor(tx, services.map((x) => x.key));
   // Flow in range, each from the request's own history (server times).
@@ -142,7 +146,7 @@ async function queueFigures(req: FastifyRequest, tx: RepositoryFactory, s: Scope
     const within = target === null ? null : { n: readied.length, count: readied.filter((d) => d.working <= target).length };
     const o = openOf(x.key);
     return {
-      service_key: x.key, item: x.item, status: x.status, open: o.length, open_with_flags: o.filter((r) => r.flagged_requirements.some((f) => !f.resolved_at)).length,
+      service_key: x.key, item: x.item, status: x.status, switched_off: switchedOff(x), open: o.length, open_with_flags: o.filter((r) => r.flagged_requirements.some((f) => !f.resolved_at)).length,
       released_in_range: done.length, median_working_days: w.median, p90_working_days: w.p90,
       ready_in_range: readied.length, median_working_days_to_ready: rw.median,
       target_working_days: target, within_target: within, overdue_open: target === null ? null : o.filter((r) => isOverdue(r, target, today)).length,

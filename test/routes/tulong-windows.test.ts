@@ -5,7 +5,7 @@ import type { FastifyInstance } from 'fastify';
 import { C } from '../../src/data/collections.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
 import { autoCloseWindows } from '../../src/modules/tulong/service.ts';
-import { bearer, buildDemoApp, signIn } from '../helpers.ts';
+import { bearer, buildDemoApp, signIn, reopenDokyu } from '../helpers.ts';
 import { caller, staff, verifiedCitizen, type H } from '../request-helpers.ts';
 
 const MED = 'tulong_medical';
@@ -33,7 +33,7 @@ describe('Tulong windows, slots and payouts (Sprint 18)', () => {
   }
 
   before(async () => {
-    app = await buildDemoApp({}, { clock });
+    app = await buildDemoApp({}, { clock }); await reopenDokyu(app);
     call = caller(app);
     sa = bearer(await signIn(app, staff('sa')));
     mswdo2 = bearer(await signIn(app, staff('mswdo2')));

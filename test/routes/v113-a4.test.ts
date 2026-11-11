@@ -9,7 +9,7 @@ import { after, before, describe, it } from 'node:test';
 import type { FastifyInstance } from 'fastify';
 import { C } from '../../src/data/collections.ts';
 import { looksLikeFullId, parseIdCheck } from '../../src/modules/requests/id-check.ts';
-import { bearer, buildDemoApp, PERLITA, signIn } from '../helpers.ts';
+import { bearer, buildDemoApp, PERLITA, signIn, reopenDokyu } from '../helpers.ts';
 import { caller, type H, staff, uploadAs, verifiedCitizen } from '../request-helpers.ts';
 
 describe('v1.1.3 (A4 portal)', () => {
@@ -20,7 +20,7 @@ describe('v1.1.3 (A4 portal)', () => {
   let citizen: H;
 
   before(async () => {
-    app = await buildDemoApp();
+    app = await buildDemoApp(); await reopenDokyu(app);
     call = caller(app);
     sa = bearer(await signIn(app, staff('sa')));
     tawad1 = bearer(await signIn(app, staff('tawad1')));

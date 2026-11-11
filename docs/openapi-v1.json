@@ -10164,6 +10164,10 @@
               "string",
               "null"
             ]
+          },
+          "sample": {
+            "type": "boolean",
+            "description": "Some of its text (fee, processing time, requirements, description) is a sample the LGU has not confirmed: that text carries \"Sample: confirm with the office\"; show it as written"
           }
         },
         "required": [
@@ -10192,7 +10196,8 @@
           "status",
           "version",
           "accepting_requests",
-          "closed_reason"
+          "closed_reason",
+          "sample"
         ],
         "additionalProperties": false,
         "description": "The mobile CatalogItem JSON (key … formSpec, same names) plus the definition fields an admin-made service adds"
@@ -10313,6 +10318,26 @@
           "can_manage": {
             "type": "boolean"
           },
+          "can_publish": {
+            "type": "boolean",
+            "description": "There is a draft and you may publish it (Dokyu: a new version of an active service by those who manage it; a brand-new or switched-off service by the Super Admin only)"
+          },
+          "can_restore": {
+            "type": "boolean",
+            "description": "It is Archived and you may switch it back on (Dokyu: Super Admin only)"
+          },
+          "can_copy": {
+            "type": "boolean",
+            "description": "You may copy it into a new draft (Dokyu: Super Admin only)"
+          },
+          "switched_off": {
+            "type": "boolean",
+            "description": "A published Dokyu service taken out of the app (status Archived): not in GET /catalog, no new requests (409 DOKYU_SERVICE_NOT_OFFERED); requests already filed are still worked"
+          },
+          "sample_values": {
+            "type": "boolean",
+            "description": "QA6-03: switched back on by the Super Admin; the app shows its fee and processing time as samples (\"… · Sample: confirm with the office\") until the next publish"
+          },
           "version": {
             "type": "integer",
             "minimum": -9007199254740991,
@@ -10341,6 +10366,11 @@
           "versions",
           "optional_requirements",
           "can_manage",
+          "can_publish",
+          "can_restore",
+          "can_copy",
+          "switched_off",
+          "sample_values",
           "version",
           "access"
         ],
@@ -10897,6 +10927,10 @@
             "type": "boolean",
             "description": "False for a municipal (lgu) service seen by barangay staff: they can follow it, not work it"
           },
+          "service_switched_off": {
+            "type": "boolean",
+            "description": "DOKYU-TWO-SERVICES.md: the Dokyu service was taken out of the app (Archived) after this request was filed. The request is still worked as usual; no new ones can be filed"
+          },
           "version": {
             "type": "integer",
             "minimum": -9007199254740991,
@@ -10926,6 +10960,7 @@
           "paid",
           "appeal_state",
           "can_work",
+          "service_switched_off",
           "version"
         ],
         "additionalProperties": false
@@ -11066,6 +11101,10 @@
           "can_work": {
             "type": "boolean",
             "description": "False for a municipal (lgu) service seen by barangay staff: they can follow it, not work it"
+          },
+          "service_switched_off": {
+            "type": "boolean",
+            "description": "DOKYU-TWO-SERVICES.md: the Dokyu service was taken out of the app (Archived) after this request was filed. The request is still worked as usual; no new ones can be filed"
           },
           "version": {
             "type": "integer",
@@ -11472,6 +11511,7 @@
           "paid",
           "appeal_state",
           "can_work",
+          "service_switched_off",
           "version",
           "request",
           "answers",
@@ -292646,7 +292686,7 @@
         "tags": [
           "catalog"
         ],
-        "description": "Published and paused services (paused: listed, closed to new requests). Send If-None-Match with the last ETag to get 304.",
+        "description": "Published and paused services (paused: listed, closed to new requests). Archived services (in Dokyu: switched off, DOKYU-TWO-SERVICES.md) are never listed, and GET /catalog/:key answers 404 for them. Send If-None-Match with the last ETag to get 304.",
         "parameters": [
           {
             "schema": {
@@ -292858,6 +292898,22 @@
                           "can_manage": {
                             "type": "boolean"
                           },
+                          "can_publish": {
+                            "type": "boolean",
+                            "description": "There is a draft and you may publish it (Dokyu: a new version of an active service by those who manage it; a brand-new or switched-off service by the Super Admin only)"
+                          },
+                          "can_restore": {
+                            "type": "boolean",
+                            "description": "It is Archived and you may switch it back on (Dokyu: Super Admin only)"
+                          },
+                          "can_copy": {
+                            "type": "boolean",
+                            "description": "You may copy it into a new draft (Dokyu: Super Admin only)"
+                          },
+                          "switched_off": {
+                            "type": "boolean",
+                            "description": "A published Dokyu service taken out of the app (status Archived): not in GET /catalog, no new requests (409 DOKYU_SERVICE_NOT_OFFERED); requests already filed are still worked"
+                          },
                           "version": {
                             "type": "integer",
                             "minimum": -9007199254740991,
@@ -292878,6 +292934,10 @@
                           "published_version",
                           "has_draft",
                           "can_manage",
+                          "can_publish",
+                          "can_restore",
+                          "can_copy",
+                          "switched_off",
                           "version"
                         ],
                         "additionalProperties": false
@@ -292934,7 +292994,7 @@
         "tags": [
           "catalog"
         ],
-        "description": "Accepts a portal-downloaded definition unchanged, or a partial one (missing fields come from the blank service). Needs the Approve action on something in the tab.",
+        "description": "Accepts a portal-downloaded definition unchanged, or a partial one (missing fields come from the blank service). Needs the Approve action on something in the tab. Dokyu: Super Admin only (403 SUPER_ADMIN_ONLY, DOKYU-TWO-SERVICES.md).",
         "requestBody": {
           "required": true,
           "content": {
@@ -293300,7 +293360,7 @@
         "tags": [
           "catalog"
         ],
-        "description": "422 PUBLISH_ISSUES lists what to fix (portal publishIssues). With Grant on Access control, staff access is set to exactly the staff step.",
+        "description": "422 PUBLISH_ISSUES lists what to fix (portal publishIssues). With Grant on Access control, staff access is set to exactly the staff step. Dokyu (DOKYU-TWO-SERVICES.md): those who manage an active service (Approve on it) publish its new versions; a brand-new draft or a switched-off service is Super Admin only (403 SUPER_ADMIN_ONLY).",
         "parameters": [
           {
             "schema": {
@@ -293663,6 +293723,7 @@
         "tags": [
           "catalog"
         ],
+        "description": "Dokyu: Super Admin only (403 SUPER_ADMIN_ONLY): switching a Dokyu service back on puts it in the app again (DOKYU-TWO-SERVICES.md).",
         "parameters": [
           {
             "schema": {
@@ -293751,6 +293812,7 @@
         "tags": [
           "catalog"
         ],
+        "description": "Dokyu: Super Admin only (403 SUPER_ADMIN_ONLY, DOKYU-TWO-SERVICES.md).",
         "parameters": [
           {
             "schema": {
@@ -325821,6 +325883,10 @@
                                       "status": {
                                         "type": "string"
                                       },
+                                      "switched_off": {
+                                        "type": "boolean",
+                                        "description": "DOKYU-TWO-SERVICES.md: a Dokyu service taken out of the app (Archived). Listed only while it has requests here (open now, or filed or moved in range); always false in Tulong"
+                                      },
                                       "open": {
                                         "type": "integer",
                                         "minimum": -9007199254740991,
@@ -325915,6 +325981,7 @@
                                       "service_key",
                                       "item",
                                       "status",
+                                      "switched_off",
                                       "open",
                                       "open_with_flags",
                                       "released_in_range",

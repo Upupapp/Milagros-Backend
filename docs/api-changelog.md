@@ -19,6 +19,36 @@ Additive. Shapes: `implementation/sprint-plan/API-DASHBOARDS.md` v0.9, §6.
   `series.cards.legacy_open` (older-app reports open per day, S-k1); the incidents `compare` lists a tally key as 0 in the
   previous period when the current one has it (S-k2).
 
+## Unreleased: Dokyu limited to two documents (Kim, 11 Nov 2026)
+
+Additive. The contract: `implementation/sprint-plan/DOKYU-TWO-SERVICES.md`, section "API".
+- **Two documents:** `dokyu_mcro_live_birth` and the new `dokyu_mcro_death_certificate` (app key
+  `mcro_death_certificate`), "Death Certificate (Certified Copy)", Office of the Municipal Civil Registrar. Its fee
+  (assessed by the office, no amount), processing time and requirements read "Sample: confirm with the office";
+  no processing-days target.
+- **Switched off:** the other 19 Dokyu services are Archived (out of `GET /catalog`, history kept). Seeded that way in a
+  new environment; existing data is migrated once at boot (and by `npm run seed`), each change a system audit row
+  (`service.archive`, reason `dokyu_two_services`), the run recorded in the setting `catalog_dokyu_two_services`.
+- **New error codes:** `409 DOKYU_SERVICE_NOT_OFFERED` for a new request (app or walk-in) under a switched-off Dokyu
+  service; `403 SUPER_ADMIN_ONLY` when anyone but the Super Admin adds, copies, publishes or restores a Dokyu service.
+  Tulong is unchanged.
+- **New fields:** `switched_off`, `can_publish`, `can_restore`, `can_copy` on `GET /staff/services` items and on
+  `StaffService`; `service_switched_off` on staff request rows and detail; `switched_off` on
+  `service-analytics` `queue.data.services[]`, where a switched-off service is listed only while it has requests.
+- **Re-vendored portal `nav.ts` (portal 7cb5dd9):** the Dokyu item "Death Certificate copy" (Civil registry) can be
+  granted; the Civil Registrar role covers it. Dokyu now has 21 grantable items.
+- **Who publishes (Kim, 11 Nov):** the managers of an active Dokyu service (Approve on it) publish its new versions;
+  publishing a brand-new Dokyu draft or a switched-off service stays Super Admin only (403 `SUPER_ADMIN_ONLY`).
+  `can_publish` follows.
+- **Sample text (Kim, 11 Nov):** the live-birth fee and time read "₱155.00 · Sample: confirm with the office" and
+  "3-5 working days · Sample: confirm with the office" (the amount stays 155); new `CatalogItem.sample`. Existing data
+  is marked once at boot (system audit `service.mark_sample`).
+- **QA6-01:** a manager's Dokyu publish needs LGU-wide scope (403 `LGU_SCOPE_REQUIRED`) and may change only the fee,
+  processing time and requirements; any other field is 403 `SUPER_ADMIN_ONLY` with `details.fields`. `can_publish` on
+  the detail is exact.
+- **QA6-03:** a Dokyu service the Super Admin switches back on shows its fee and time as samples until the next publish
+  (new `StaffService.sample_values`).
+
 ## Unreleased: dashboards final fix round (QA-3, UX re-check)
 
 Additive. Field list: `implementation/sprint-plan/API-DASHBOARDS.md` v0.8, "Changes".
