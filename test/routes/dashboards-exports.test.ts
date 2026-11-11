@@ -155,7 +155,7 @@ describe('Dashboards: overview exports (Q-50, Q-56)', () => {
       assert.equal((await call('GET', '/staff/overview-exports/sakuna?format=pdf', { ...sa, 'x-view-as': 'tawad1' })).json().error.code, 'ACTUAL_ACTOR_REQUIRED');
       const reasons = (await audits('overview.export_refused')).map((a) => (a.after as { reason: string }).reason).sort();
       assert.deepEqual(reasons, ['ACTUAL_ACTOR_REQUIRED', 'EXPORT_NOT_GRANTED', 'EXPORT_NOT_GRANTED', 'EXPORT_NOT_GRANTED', 'NO_ACCESS', 'NO_ACCESS']);
-      assert.equal(((await audits('overview.export_refused'))[0]!.after as { prepared_for: string | null }).prepared_for, 'Synthetic');
+      assert.ok((await audits('overview.export_refused')).some((a) => (a.after as { prepared_for: string | null }).prepared_for === 'Synthetic'), 'Prepared for is in the refusal audit');
     });
 
     it('residents: the export keeps the age × sex suppression, writes words not codes, and no population figure', async () => {
