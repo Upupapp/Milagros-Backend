@@ -60,8 +60,8 @@ describe('board series (GF-20 to GF-26)', () => {
     before(async () => {
       app = await buildDemoApp({ SEED_DEMO_REQUESTS: 'true' }, { clock });
       call = caller(app); sa = bearer(await signIn(app, staff('sa'))); perlita = bearer(await signIn(app, PERLITA));
-      for (const purpose of ['Medical Assistance', 'Burial Assistance']) {
-        const r = await call('POST', '/citizen/requests', perlita, { client_uuid: randomUUID(), service_key: 'dokyu_indigency', form_fields: { purpose } });
+      for (const purpose of ['School enrollment (synthetic)', 'Passport application (synthetic)']) {
+        const r = await call('POST', '/citizen/requests', perlita, { client_uuid: randomUUID(), service_key: 'mcro_live_birth', form_fields: {}, purpose, payment_method: 'Onsite' });
         assert.equal(r.statusCode, 201, r.body);
       }
     });

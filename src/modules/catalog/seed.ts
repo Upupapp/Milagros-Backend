@@ -179,7 +179,9 @@ function documentItems(): Array<{ m: MobileCatalogItem; by?: string }> {
   const out: Array<{ m: MobileCatalogItem; by?: string }> = [];
   for (const m of MOBILE_CATALOG.documentTypes) {
     out.push({ m });
-    if (m.key === 'mcro_live_birth') out.push(...BACKEND_DOCUMENTS.map((b) => ({ m: b, by: 'Backend seed (sample, DOKYU-TWO-SERVICES.md)' })));
+    // Once the app's catalogue lists a backend-only document itself (mobile efc2995 added the death certificate), the
+    // vendored entry is the one seeded, so it is never seeded twice.
+    if (m.key === 'mcro_live_birth') out.push(...BACKEND_DOCUMENTS.filter((b) => !MOBILE_CATALOG.documentTypes.some((d) => d.key === b.key)).map((b) => ({ m: b, by: 'Backend seed (sample, DOKYU-TWO-SERVICES.md)' })));
   }
   return out;
 }

@@ -269,6 +269,24 @@
       "demoRejectionReason": "The record details you provided did not match the civil registry entry on file. Please verify the exact registered name and date, then resubmit your request."
     },
     {
+      "key": "mcro_death_certificate",
+      "name": "Death Certificate (Certified Copy)",
+      "office": "Office of the Municipal Civil Registrar",
+      "fee": "Sample: confirm with the office (fee assessed by the office)",
+      "days": "Sample: confirm with the office",
+      "requirements": [
+        "One (1) valid government-issued ID (sample: confirm with the office)",
+        "Details of the record being requested (sample: confirm with the office)"
+      ],
+      "process": [
+        "Submit Request",
+        "Records Verification",
+        "Payment",
+        "Release"
+      ],
+      "icon": "file-text"
+    },
+    {
       "key": "dokyu_barangay_business_clearance",
       "name": "Barangay Business Clearance",
       "office": "Barangay Hall",
