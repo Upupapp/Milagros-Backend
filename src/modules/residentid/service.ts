@@ -97,10 +97,10 @@ export async function myResidentId(req: FastifyRequest) {
     let row = await tx.repo(C.residentIds).findOne({ account_id: account.id });
     if (!row && accessLevelOf(account.status) === 'Verified') row = await issueOnVerification(tx, account, clock.now().toISOString(), cfg.RESIDENT_ID_YEARS);
     if (!row) throw new AppError(409, 'NOT_ISSUED', 'Your Resident ID is issued once your identity is verified');
-    // Q-53: the first successful fetch of the resident's own ID is recorded once, for the Residents overview.
-    await recordIdClaim(tx, row, clock.now().toISOString());
     const today = manilaDate(clock.now());
     const status = cardStatus(row, today);
+    // Q-53: the first fetch of the resident's own Active ID is recorded once; a suspended or expired card is not a claim (QA1-19).
+    if (status === 'Active') await recordIdClaim(tx, row, clock.now().toISOString());
     const fields = await template(tx);
     const qrOn = fields.find((f) => f.key === 'qr')!.on;
     return {

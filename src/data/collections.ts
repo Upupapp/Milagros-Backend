@@ -780,7 +780,7 @@ export interface SignatureRow extends Row { account_id: string; user_id: string;
 const IdCollections = {
   walletIds: defineCollection<WalletIdRow>('wallet_ids', [['account_id', 'type_key']], { indexes: [['account_id']] }),
   signatures: defineCollection<SignatureRow>('signatures', [['account_id']]),
-  residentIds: defineCollection<ResidentIdRow>('resident_ids', [['account_id'], ['number']]),
+  residentIds: defineCollection<ResidentIdRow>('resident_ids', [['account_id'], ['number']], { indexes: [['barangay']] }),
   idScans: defineCollection<IdScanRow>('id_scans'),
   idTemplates: defineCollection<IdTemplateRow>('id_templates', [['key']]),
 } as const;
@@ -1307,6 +1307,8 @@ export interface ProgrammeBudgetRow extends Row {
   period_from: string;
   period_to: string;
   amount_centavos: number;
+  /** Optional staff note (at most 200 characters), kept in the change history (QA2-18). */
+  note?: string | null;
   set_by: string;
   set_by_user_id: string;
 }

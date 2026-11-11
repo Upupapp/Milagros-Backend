@@ -93,6 +93,8 @@ describe('support and privacy (Sprint 26)', () => {
     // Perlita lives in Matanglad.
     assert.equal((await call('POST', `/staff/privacy-requests/${id}/verify`, tawad1, { note: 'Resident ID checked' })).statusCode, 403);
     assert.equal((await call('POST', `/staff/privacy-requests/${id}/complete`, sa, { note: 'Too early to complete' })).json().error.code, 'INVALID_TRANSITION');
+    // QA1-16: the record of first opening the Digital ID is part of the copy.
+    assert.equal((await call('GET', '/citizen/resident-id', perlita)).statusCode, 200);
     const v = await call('POST', `/staff/privacy-requests/${id}/verify`, sa, { note: 'Resident ID checked at the municipal hall' });
     assert.equal(v.statusCode, 200, v.body);
     assert.equal(v.json().handled_by, 'Super Admin');
@@ -114,6 +116,7 @@ describe('support and privacy (Sprint 26)', () => {
     assert.equal(account.resident_account.first_name, 'Perlita');
     assert.equal('auth_uid' in account.user, false);
     assert.ok(!files.get('ids.json')!.toString('utf8').includes('id_number_enc'));
+    assert.equal(JSON.parse(files.get('ids.json')!.toString('utf8')).resident_id_opened.length, 1);
     const inbox = (await call('GET', '/citizen/notifications?channel=account', perlita)).json().items.map((n: { kind: string }) => n.kind);
     assert.ok(inbox.includes('privacy.export_ready'));
   });

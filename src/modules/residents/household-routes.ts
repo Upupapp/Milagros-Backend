@@ -78,6 +78,7 @@ const HouseholdBundle = z.object({
 const STAFF_MEMBER = z.object({
   id: z.string(), full_name: z.string(), relationship_to_head: z.string(), sex: z.string().nullable(), birthdate: z.string().nullable(), age: z.number().int().nullable(),
   civil_status: z.string().nullable(), occupation: z.string().nullable(), educational_attainment: z.string().nullable(), classes: z.array(z.string()), linked_account_id: z.string().nullable(),
+  registration_channel: z.enum(['walk_in', 'outreach']).nullable().meta({ description: 'Dashboards (Q-53): how staff met a person they entered; null when not recorded or not staff-entered' }),
   version: z.number().int(),
 });
 const StaffHousehold = z.object({
@@ -113,6 +114,7 @@ const StaffMemberCreate = z.object({
 });
 const StaffMemberPatch = MemberPatch.extend({
   linked_account_id: linkedRef.nullable().optional().meta({ description: 'Link a resident account; null unlinks it (the member stays listed)' }),
+  registration_channel: z.enum(['walk_in', 'outreach']).optional().meta({ description: 'Dashboards (QA1-13): correct how staff met a person they entered (staff-entered members only; audited)' }),
   expected_version: z.number().int().min(1).optional().meta({ description: 'The member `version` you last read (StaffHousehold.families[].members[].version)' }),
 });
 const HouseholdMemberParams = z.object({ id: z.string().min(1), memberId: z.string().min(1) });
@@ -223,6 +225,7 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
     return store.run(async (tx) => {
       const m = await myMember(tx, account.id, req.params.id);
       const patch = definedOnly(b) as Partial<FamilyMemberRow>;
+      if (patch.registration_channel !== undefined && m.source !== 'Admin Portal') throw new AppError(400, 'VALIDATION_FAILED', 'Only a person entered by staff has a registration channel', { field: 'registration_channel' });
       if (patch.full_name !== undefined || patch.birthdate !== undefined) {
         assertNotDuplicate(await membersOf(tx, m.family_id), patch.full_name ?? m.full_name, patch.birthdate !== undefined ? patch.birthdate : m.birthdate, m.id);
       }
@@ -270,7 +273,7 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
           members: members.map((m) => ({
             id: m.id, full_name: m.full_name, relationship_to_head: m.relationship_to_head, sex: m.sex, birthdate: m.birthdate, age: ageOn(m.birthdate, now),
             civil_status: m.civil_status, occupation: m.occupation, educational_attainment: m.educational_attainment,
-            classes: CLASS_OF.filter(([k]) => m[k] === true).map(([, l]) => l), linked_account_id: m.linked_account_id, version: m.version,
+            classes: CLASS_OF.filter(([k]) => m[k] === true).map(([, l]) => l), linked_account_id: m.linked_account_id, registration_channel: m.registration_channel ?? null, version: m.version,
           })),
         });
       }
@@ -469,7 +472,7 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
         is_voter: b.is_voter ?? false, is_four_ps_beneficiary: b.is_four_ps_beneficiary ?? false, linked_account_id: linked?.id ?? null, source: 'Admin Portal', registration_channel: registration_channel ?? null,
       });
       await tx.repo(C.households).update(h.id, {});
-      const summary = { id: m.id, full_name: m.full_name, relationship_to_head: m.relationship_to_head, linked_account_id: m.linked_account_id };
+      const summary = { id: m.id, full_name: m.full_name, relationship_to_head: m.relationship_to_head, linked_account_id: m.linked_account_id, registration_channel: m.registration_channel ?? null };
       await staffLog(tx, h.owner_account_id, 'family_member.added', null, summary, { id: ctx.user.id, label: ctx.actor.name });
       await appendAudit(tx, req, { action: 'household.member_add', entity: 'household', entity_id: h.id, before: null, after: summary });
     });
@@ -494,6 +497,7 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
       if (!m || m.household_id !== h.id) throw new AppError(404, 'NOT_FOUND', 'No such member in this household');
       assertVersion(expected_version, m.version, 'member');
       const patch = definedOnly(b) as Partial<FamilyMemberRow>;
+      if (patch.registration_channel !== undefined && m.source !== 'Admin Portal') throw new AppError(400, 'VALIDATION_FAILED', 'Only a person entered by staff has a registration channel', { field: 'registration_channel' });
       if (linked_account_id !== undefined) patch.linked_account_id = linked_account_id === null ? null : (await linkable(tx, ctx, linked_account_id, h, m.id)).id;
       if (patch.full_name !== undefined || patch.birthdate !== undefined) {
         assertNotDuplicate(await membersOf(tx, m.family_id), patch.full_name ?? m.full_name, patch.birthdate !== undefined ? patch.birthdate : m.birthdate, m.id);
@@ -529,7 +533,7 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
       assertVersion(req.query.expected_version, m.version, 'member');
       await tx.repo(C.familyMembers).delete(m.id, m.version);
       await tx.repo(C.households).update(h.id, {});
-      const summary = { id: m.id, full_name: m.full_name, relationship_to_head: m.relationship_to_head, linked_account_id: m.linked_account_id };
+      const summary = { id: m.id, full_name: m.full_name, relationship_to_head: m.relationship_to_head, linked_account_id: m.linked_account_id, registration_channel: m.registration_channel ?? null };
       await staffLog(tx, h.owner_account_id, 'family_member.removed', summary, null, { id: ctx.user.id, label: ctx.actor.name });
       await appendAudit(tx, req, { action: 'household.member_remove', entity: 'household', entity_id: h.id, before: summary, after: null });
     });

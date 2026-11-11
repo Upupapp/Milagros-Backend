@@ -1,93 +1,169 @@
-// Dashboards Q-50 / Q-56: overview exports as pdf, xlsx and docx, from the same reads, gates and scope as the page,
-// with a "Prepared for" line that is escaped, printed and audited. Synthetic data only.
+// Dashboards Q-50 / Q-56: overview exports as pdf, xlsx and docx, from the same reads, filters, gates and scope as the
+// page (QA2-02), with "Prepared for" escaped, printed and audited, the data flag on every page and every refusal audited.
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import type { FastifyInstance } from 'fastify';
 import { PDFDocument } from 'pdf-lib';
 import { C } from '../../src/data/collections.ts';
 import { docx } from '../../src/lib/docx.ts';
 import { readZip } from '../../src/lib/zip.ts';
-import { preparedFor } from '../../src/modules/overview/exports.ts';
+import { requireStaff } from '../../src/modules/access/service.ts';
+import { blockRows, exportParts, preparedFor } from '../../src/modules/overview/exports.ts';
+import type { OverviewPage } from '../../src/modules/overview/policy.ts';
 import { bearer, buildDemoApp, signIn } from '../helpers.ts';
 import { caller, staff, type H } from '../request-helpers.ts';
 
+type Clock = { set(iso: string): void };
 const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+const sheetText = (b: Buffer) => [...readZip(b)].filter(([k]) => k.startsWith('xl/worksheets/')).map(([, v]) => v.toString('utf8')).join('\n');
 
 describe('Dashboards: overview exports (Q-50, Q-56)', () => {
-  it('docx is a valid package with escaped text; prepared_for is trimmed and capped', () => {
-    const b = docx({ title: 'T <x> & "y"', meta: ['Prepared for: A & B'], columns: [{ header: 'H', width: 1 }], rows: [['=1+1'], ['line\u0001']], footer: 'f' }, new Date('2026-11-11T00:00:00Z'));
+  it('docx is a valid package with escaped text and a footer on every page; prepared_for is trimmed, capped in code points, without bidi controls', () => {
+    const b = docx({ title: 'T <x> & "y"', meta: ['Prepared for: A & B'], sections: [{ heading: 'Block', columns: [{ header: 'H', width: 1 }], rows: [['=1+1'], ['line\u0001']] }], footer: 'Test data' }, new Date('2026-11-11T00:00:00Z'));
     const parts = readZip(b);
-    assert.deepEqual([...parts.keys()].sort(), ['[Content_Types].xml', '_rels/.rels', 'docProps/core.xml', 'word/document.xml']);
+    assert.deepEqual([...parts.keys()].sort(), ['[Content_Types].xml', '_rels/.rels', 'docProps/core.xml', 'word/_rels/document.xml.rels', 'word/document.xml', 'word/footer1.xml']);
     const doc = parts.get('word/document.xml')!.toString('utf8');
     assert.ok(doc.includes('T &lt;x&gt; &amp; &quot;y&quot;'));
-    assert.ok(doc.includes('Prepared for: A &amp; B'));
     assert.ok(doc.includes('<w:t xml:space="preserve">=1+1</w:t>'), 'plain text, never a field');
-    assert.ok(!doc.includes('\u0001'), 'control characters are dropped');
+    assert.ok(!doc.includes('\u0001'));
+    assert.ok(parts.get('word/footer1.xml')!.toString('utf8').includes('Test data'));
     assert.equal(preparedFor('  Provincial   DRRMO \n'), 'Provincial DRRMO');
     assert.equal(preparedFor(''), null);
-    assert.equal(preparedFor('x'.repeat(120)), 'x'.repeat(120));
-    assert.throws(() => preparedFor('x'.repeat(121)), /at most 120/);
+    assert.equal(preparedFor('😀'.repeat(120)), '😀'.repeat(120), '120 characters counted as code points (QA1-12)');
+    assert.throws(() => preparedFor('😀'.repeat(121)), /at most 120/);
+    assert.equal(preparedFor('Mayor‮exe.fdp'), 'Mayor exe.fdp', 'bidi controls dropped');
   });
 
   describe('over HTTP', () => {
     let app: FastifyInstance; let call: ReturnType<typeof caller>; let sa: H;
-    beforeEach(async () => { app = await buildDemoApp(); call = caller(app); sa = bearer(await signIn(app, staff('sa'))); });
+    beforeEach(async () => {
+      // A test-only route returns the figures the export would write, so they can be compared with the JSON endpoints.
+      app = await buildDemoApp({ SEED_DEMO_REQUESTS: 'true' }, {}, (a) => {
+        a.get('/api/v1/staff/test-export-parts/:page', { schema: { hide: true } }, async (req) => { await requireStaff(req); const p = req.params as { page: OverviewPage }; return exportParts(req, p.page, req.query as Record<string, string>); });
+      });
+      (app.deps.clock as unknown as Clock).set('2026-11-11T02:00:00.000Z');
+      call = caller(app);
+      sa = bearer(await signIn(app, staff('sa')));
+    });
     afterEach(() => app.close());
     const audits = (action: string) => app.deps.store.repo(C.auditLog).find({ where: { action } });
+    const get = async (path: string, h: H = sa) => { const r = await call('GET', path, h); assert.equal(r.statusCode, 200, r.body); return r.json(); };
 
-    it('sakuna in all three formats, prepared_for printed and audited', async () => {
+    it('QA2-02: on every page the file holds the same figures as the JSON endpoints, under the same filters', async () => {
+      const citizen = bearer(await signIn(app, 'perlita.quiambao@example.com'));
+      assert.equal((await call('POST', '/citizen/incidents', citizen, { client_uuid: randomUUID(), type: 'flood', description: 'Synthetic flood report for the export check' })).statusCode, 201);
+      const b = (await app.deps.store.repo(C.barangays).findOne({ name: 'Matanglad' }))!;
+      const svc = (await app.deps.store.repo(C.services).find({ where: { kind: 'dokyu' } }))[0]!;
+      const prog = (await app.deps.store.repo(C.services).find({ where: { kind: 'tulong' } }))[0]!;
+      const range = 'from=2026-10-13&to=2026-11-11';
+      const cases: Array<[OverviewPage, string, Array<[string, string, Array<[string, string]>]>]> = [
+        ['sakuna', `${range}&type=sos`, [
+          [`/staff/sakuna-analytics/incidents?${range}&type=sos`, 'incident-analytics', [['command', 'App and staff reports (Command & response)'], ['legacy', 'Older app reports']]],
+          [`/staff/sakuna-analytics/advisories?${range}`, 'advisory-analytics', [['managed', 'Advisories (S04)'], ['legacy', 'Older advisories']]],
+        ]],
+        ['dokyu', `${range}&service_key=${svc.key}`, [[`/staff/service-analytics?kind=dokyu&${range}&service_key=${svc.key}`, 'dokyu', [['queue', 'Requests'], ['pickup', 'Ready for pickup']]]]],
+        ['tulong', `${range}&service_key=${prog.key}`, [[`/staff/service-analytics?kind=tulong&${range}&service_key=${prog.key}`, 'tulong', [['queue', 'Applications'], ['budgets', 'Programme budgets']]]]],
+        ['residents', `${range}&barangay_id=${b.id}`, [[`/staff/resident-analytics?${range}&barangay_id=${b.id}`, 'residents', [['registrations', 'Registered residents'], ['verification', 'Verification']]]]],
+        ['payments', `${range}&method=GCash`, [[`/staff/payment-analytics?${range}&method=GCash`, 'payments', [['collections', 'Collected'], ['states', 'Payments by state']]]]],
+      ];
+      for (const [page, query, sources] of cases) {
+        const file = await get(`/staff/test-export-parts/${page}?${query}`);
+        for (const [path, dataset, blocks] of sources) {
+          const body = await get(path);
+          for (const [key, label] of blocks) {
+            const expected = blockRows(dataset, body, key, label);
+            const written = file.parts.find((p: { name: string }) => p.name === label);
+            assert.ok(written, `${page}: ${label} is in the file`);
+            const sorted = (rows: unknown[]) => rows.map((x) => JSON.stringify(x)).sort();
+            assert.deepEqual(sorted(written.rows), sorted(expected.rows), `${page}: ${label} equals ${path}`);
+          }
+        }
+      }
+      // The incident type changes the figures: the flood report is in the unfiltered file only.
+      const all = await get(`/staff/test-export-parts/sakuna?${range}`);
+      const total = (f: { parts: Array<{ name: string; rows: Array<[string, unknown]> }> }) => f.parts.find((p) => p.name === 'Older app reports')!.rows.find(([k]) => k === 'Total')![1];
+      assert.equal(total(all), 1);
+      assert.equal(total(await get(`/staff/test-export-parts/sakuna?${range}&type=sos`)), 0);
+    });
+
+    it('sakuna in all three formats: the spec file name, header, data flag on every page, "Prepared for" printed and audited', async () => {
       const who = 'Provincial DRRMO & <MDRRMO>';
       for (const format of ['pdf', 'xlsx', 'docx'] as const) {
-        const r = await call('GET', `/staff/overview-exports/sakuna?format=${format}&prepared_for=${encodeURIComponent(who)}&from=2026-10-01&to=2026-10-31`, sa);
+        const r = await call('GET', `/staff/overview-exports/sakuna?format=${format}&prepared_for=${encodeURIComponent(who)}&from=2026-10-01&to=2026-10-31&type=flood`, sa);
         assert.equal(r.statusCode, 200, r.body);
-        assert.match(r.headers['content-disposition'] as string, new RegExp(`milagros-overview-sakuna-\\d{4}-\\d{2}-\\d{2}\\.${format}`));
+        assert.equal(r.headers['content-disposition'], `attachment; filename="milagros-sakuna-overview-2026-10-01-to-2026-10-31.${format}"`);
         const bytes = r.rawPayload;
         if (format === 'pdf') assert.ok((await PDFDocument.load(bytes)).getPageCount() >= 1);
-        if (format === 'xlsx') { const sheet = readZip(bytes).get('xl/worksheets/sheet1.xml')!.toString('utf8'); assert.ok(sheet.includes('Prepared for: Provincial DRRMO &amp; &lt;MDRRMO&gt;')); assert.ok(sheet.includes('Damage assessments')); }
-        if (format === 'docx') { assert.equal(r.headers['content-type'], DOCX); assert.ok(readZip(bytes).get('word/document.xml')!.toString('utf8').includes('Prepared for: Provincial DRRMO &amp; &lt;MDRRMO&gt;')); }
+        if (format === 'xlsx') {
+          const zip = readZip(bytes);
+          const workbook = zip.get('xl/workbook.xml')!.toString('utf8');
+          assert.ok(workbook.includes('name="About"'), 'an About sheet');
+          assert.ok(workbook.includes('name="Older app reports"'), 'one sheet per block');
+          const about = zip.get('xl/worksheets/sheet1.xml')!.toString('utf8');
+          assert.ok(about.includes('Sakuna overview · 1 Oct 2026 to 31 Oct 2026 · All barangays · Incident type flood'), 'the spec header');
+          assert.ok(about.includes('Prepared for: Provincial DRRMO &amp; &lt;MDRRMO&gt;'));
+          assert.ok(about.includes('Exported by Super Admin on'));
+          assert.ok(sheetText(bytes).includes('Test data'), 'the flag comes from the replies');
+          assert.ok(zip.get('xl/worksheets/sheet2.xml')!.toString('utf8').includes('&amp;R'), 'the footer prints on every page');
+        }
+        if (format === 'docx') {
+          assert.equal(r.headers['content-type'], DOCX);
+          const z = readZip(bytes);
+          assert.ok(z.get('word/document.xml')!.toString('utf8').includes('Prepared for: Provincial DRRMO &amp; &lt;MDRRMO&gt;'));
+          assert.ok(z.get('word/footer1.xml')!.toString('utf8').includes('Test data'));
+        }
       }
       const rows = await audits('overview.export');
       assert.equal(rows.length, 3);
-      assert.deepEqual((rows[0]!.after as { prepared_for: string; page: string; filters: { from: string } }).prepared_for, who);
-      assert.equal((rows[0]!.after as { filters: { from: string } }).filters.from, '2026-10-01');
+      const after = rows[0]!.after as { prepared_for: string; filters: { from: string; type: string } };
+      assert.equal(after.prepared_for, who);
+      assert.deepEqual([after.filters.from, after.filters.type], ['2026-10-01', 'flood']);
       assert.equal((await call('GET', `/staff/overview-exports/sakuna?format=pdf&prepared_for=${'x'.repeat(121)}`, sa)).statusCode, 400);
       assert.equal((await call('GET', '/staff/overview-exports/sakuna?format=csv', sa)).statusCode, 400);
       assert.equal((await call('GET', '/staff/overview-exports/sakuna?format=pdf&from=2026-02-31', sa)).statusCode, 400);
     });
 
-    it('Q-56: Dokyu, Tulong and Payments wait for the decision (refusal audited); Sakuna and Residents need their Export', async () => {
+    it('QA1-06: each Sakuna block needs Export reports on its own data; the rest is listed as not included', async () => {
+      await call('PUT', '/staff/users/viewer/grants', sa, { scope: 'lgu', tabs: { sakuna: { subs: ['incident-reports', 'evacuation-centres', 'relief-and-logistics'], items: { 'Incident reports': ['View', 'Export reports'], 'Evacuation centres': ['View'], 'Relief & logistics': ['View'] } } } });
+      const r = await call('GET', '/staff/overview-exports/sakuna?format=xlsx', bearer(await signIn(app, staff('viewer'))));
+      assert.equal(r.statusCode, 200, r.body);
+      const wb = readZip(r.rawPayload).get('xl/workbook.xml')!.toString('utf8');
+      assert.ok(wb.includes('name="Older app reports"'), 'Incident reports: exported');
+      assert.ok(!wb.includes('name="Legacy centre listing"'), 'Evacuation centres: viewable but not exportable');
+      assert.ok(!wb.includes('name="Relief stock (test only)"'));
+      const about = readZip(r.rawPayload).get('xl/worksheets/sheet1.xml')!.toString('utf8');
+      assert.ok(about.includes('Legacy centre listing (Export reports is not granted)'), about.slice(0, 2000));
+      assert.ok(about.includes('Relief stock (test only) (Export reports is not granted)'));
+    });
+
+    it('Q-56 and QA1-09: every refused attempt is audited with its reason', async () => {
       for (const page of ['dokyu', 'tulong', 'payments']) {
-        const r = await call('GET', `/staff/overview-exports/${page}?format=xlsx`, sa);
+        const r = await call('GET', `/staff/overview-exports/${page}?format=xlsx&prepared_for=Synthetic`, sa);
         assert.equal(r.statusCode, 403, page);
         assert.equal(r.json().error.code, 'EXPORT_POLICY_PENDING');
       }
-      assert.equal((await audits('overview.export_refused')).length, 3);
-      // The Auditor views everything but holds no Export: refused, then granted on one Sakuna sub.
       const viewer = async () => bearer(await signIn(app, staff('viewer')));
-      const refused = await call('GET', '/staff/overview-exports/sakuna?format=xlsx', await viewer());
-      assert.equal(refused.statusCode, 403);
-      assert.equal(refused.json().error.code, 'EXPORT_NOT_GRANTED');
-      await call('PUT', '/staff/users/viewer/grants', sa, { scope: 'lgu', tabs: { sakuna: { subs: ['incident-reports'], items: { 'Incident reports': ['View', 'Export reports'] } } } });
-      const ok = await call('GET', '/staff/overview-exports/sakuna?format=xlsx', await viewer());
-      assert.equal(ok.statusCode, 200, ok.body);
-      const sheet = readZip(ok.rawPayload).get('xl/worksheets/sheet1.xml')!.toString('utf8');
-      assert.ok(sheet.includes('Not available to you'), 'blocks outside the grant are written as not available, never 0');
-      assert.equal((await call('GET', '/staff/overview-exports/residents?format=pdf', await viewer())).statusCode, 403, 'no Residents tab');
+      assert.equal((await call('GET', '/staff/overview-exports/sakuna?format=xlsx', await viewer())).json().error.code, 'EXPORT_NOT_GRANTED');
+      // No tab, and viewing as someone: refused and audited too.
+      assert.equal((await call('GET', '/staff/overview-exports/sakuna?format=pdf', bearer(await signIn(app, staff('editor1'))))).json().error.code, 'NO_ACCESS');
+      assert.equal((await call('GET', '/staff/overview-exports/sakuna?format=pdf', { ...sa, 'x-view-as': 'tawad1' })).json().error.code, 'ACTUAL_ACTOR_REQUIRED');
+      const reasons = (await audits('overview.export_refused')).map((a) => (a.after as { reason: string }).reason).sort();
+      assert.deepEqual(reasons, ['ACTUAL_ACTOR_REQUIRED', 'EXPORT_NOT_GRANTED', 'EXPORT_POLICY_PENDING', 'EXPORT_POLICY_PENDING', 'EXPORT_POLICY_PENDING', 'NO_ACCESS']);
+      assert.equal(((await audits('overview.export_refused'))[0]!.after as { prepared_for: string | null }).prepared_for, 'Synthetic');
     });
 
-    it('residents: the export keeps the age × sex suppression and writes no population figure', async () => {
-      const page = (await call('GET', '/staff/resident-analytics', sa)).json();
+    it('residents: the export keeps the age × sex suppression, writes words not codes, and no population figure', async () => {
+      const page = await get('/staff/resident-analytics');
       const r = await call('GET', '/staff/overview-exports/residents?format=xlsx', sa);
       assert.equal(r.statusCode, 200, r.body);
-      const sheet = readZip(r.rawPayload).get('xl/worksheets/sheet1.xml')!.toString('utf8');
-      assert.ok(!sheet.toLowerCase().includes('population_2020'));
+      const text = sheetText(r.rawPayload);
+      assert.ok(!text.toLowerCase().includes('population_2020'));
+      assert.ok(!text.includes('registered_residents_age_today') && !text.includes('under_1_day'), 'codes are written as words (QA1-21)');
       const t = page.demographics.data.age_by_sex;
-      for (const [i, row] of t.rows.entries()) for (const [j, col] of t.columns.entries()) {
-        const c = t.cells[i][j];
-        assert.ok(sheet.includes(`${row} · ${col}`), `${row} · ${col}`);
-        if (c.suppressed) assert.equal(c.value, null);
-      }
-      if (t.cells.flat().some((c: { display: string }) => c.display === '<5')) assert.ok(sheet.includes('&lt;5'));
+      if (t.hidden_table) assert.ok(text.includes('Too few residents in this selection to show safely'));
+      else for (const [i, row] of t.rows.entries()) for (const [j, col] of t.columns.entries()) assert.ok(text.includes(`${row} · ${col}`), `${row} · ${col} ${t.cells[i][j].display}`);
+      assert.ok(page.summary.length >= 1 && text.includes(page.summary[0].replace(/&/g, '&amp;')), 'the same summary sentences');
     });
   });
 });

@@ -17,6 +17,7 @@ import { nextSteps } from '../requests/portal/workflow.ts';
 import { wrongLevel } from '../requests/staff.ts';
 import { didYouMean, highlight, index, search, type Entry } from './search-text.ts';
 import { dashboardExtras } from '../overview/dashboard.ts';
+import { testData } from '../overview/envelope.ts';
 
 const TAB = 'dashboard';
 const PENDING_VERIFICATION: VerificationStatus[] = ['Pending Review', 'Resubmitted'];
@@ -98,7 +99,7 @@ export async function dashboard(req: FastifyRequest) {
     generated_at: now.toISOString(), figures: 'live' as const,
     note: 'Counts of the records you can open, in your barangays. Computed from local data; the portal may still show illustrative figures until that is decided.',
     scope: visibleBarangays(person, tabByKey(TAB)), cards,
-    incidents: extra.incidents, requests: extra.requests, verification: extra.verification, urgent: extra.urgent,
+    incidents: extra.incidents, requests: extra.requests, verification: extra.verification, urgent: extra.urgent, ...testData(req, canOpenTab(person, 'payments') ? ['MOCK_PAYMENTS'] : []),
   };
 }
 

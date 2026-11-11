@@ -14,6 +14,7 @@ import { access as evacuationAccess } from '../evacuees/service.ts';
 import { access as profileAccess } from '../centres/service.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { canCommand, canLegacy, channelOf, checkType, filterBarangay, loadCommand, loadLegacy, type RegisterFilters, type SourceBlock } from './register.ts';
+import { advisorySummary, centreSummary, incidentSummary } from '../overview/summary.ts';
 import { ANALYTICS_LIMIT, available, compareHead, comparedBlock, denied, figures, guarded, previousRange, rangeOf as envelopeRange, testData, type Compared, type Range } from '../overview/envelope.ts';
 
 /**
@@ -107,7 +108,13 @@ export async function commandIncidentStats(tx: RepositoryFactory, person: Person
   for (const a of arrivals) if (!firstArrival.has(a.incident_id) || a.occurred_at < firstArrival.get(a.incident_id)!) firstArrival.set(a.incident_id, a.occurred_at);
   const barangays = new Map<string, { barangay_id: string; barangay: string; count: number }>();
   for (const c of cases) { const b = barangays.get(c.barangay_id) ?? { barangay_id: c.barangay_id, barangay: c.barangay, count: 0 }; b.count++; barangays.set(c.barangay_id, b); }
+  // Events with an active case in scope (B: the overview chip). No active state is stored on events, so this is the honest reading.
+  const active = cases.filter((c) => ACTIVE.includes(c.phase) && c.event_id);
+  const eventIds = [...new Set(active.map((c) => c.event_id!))];
+  const events = eventIds.length ? await tx.repo(C.damageEvents).find({ in: { id: eventIds } }) : [];
+  const activeEvents = events.map((e) => ({ event_id: e.id, name: e.name, started_on: e.started_on, active_cases: active.filter((c) => c.event_id === e.id).length })).sort((a, b) => b.started_on.localeCompare(a.started_on) || a.name.localeCompare(b.name));
   return {
+    active_events: activeEvents,
     total: cases.length,
     by_phase: tally(cases, (c) => c.phase, ['received', 'validated', 'dispatched', 'responding', 'closure_review', 'closed', 'legacy_closed']),
     by_type: tally(cases, (c) => c.assessment.type),
@@ -185,7 +192,7 @@ export async function incidentAnalytics(req: FastifyRequest, q: RegisterFilters 
     contract: 'sakuna-analytics-incidents-v1' as const, generated_at: at, timezone: 'Asia/Manila' as const, range,
     filters: { barangay_id: q.barangay_id ?? null, event_id: q.event_id ?? null, type: q.type ?? null, source: q.source ?? null },
     ...testData(req), compare,
-    ...now,
+    ...now, summary: incidentSummary(now),
     not_available: [
       { metric: 'incident_occurred_at', reason: 'Only the server receipt time is stored; when an incident happened is not recorded' },
       { metric: 'arrival_server_time', reason: '"Arrived" times are entered by staff (validated as non-future and in order), not recorded by the server' },
@@ -349,7 +356,7 @@ export async function centreAnalytics(req: FastifyRequest, q: { barangay_id?: st
   return {
     contract: 'sakuna-analytics-centres-v1' as const, generated_at: at, timezone: 'Asia/Manila' as const, range, filters: { barangay_id: q.barangay_id ?? null },
     ...testData(req), compare,
-    listing, profiles, roster, managed, flows,
+    listing, profiles, roster, managed, flows, summary: centreSummary({ roster, listing }),
     not_available: [
       { metric: 'historical_present_series', reason: 'Daily arrivals and departures only; point-in-time occupancy history is not reconstructed' },
       { metric: 'legacy_occupancy_as_admissions', reason: 'Legacy and sample centre occupancy is typed in by hand, not counted from admissions' },
@@ -429,7 +436,7 @@ export async function advisoryAnalytics(req: FastifyRequest, q: { from?: string 
   return {
     contract: 'sakuna-analytics-advisories-v1' as const, generated_at: at, timezone: 'Asia/Manila' as const, range, filters: { office_id: q.office_id ?? null, level: q.level ?? null },
     ...testData(req), compare,
-    managed, legacy,
+    managed, legacy, summary: advisorySummary({ managed, legacy }),
     not_available: [
       { metric: 'scheduled', reason: 'No scheduled-publication state exists' },
       { metric: 'category', reason: 'No category field is stored; the figures by level and by audience are shown instead' },

@@ -1,20 +1,22 @@
 import type { FastifyRequest } from 'fastify';
-import { C, SEX_VALUES, type ResidentAccountRow, type ResidentIdRow, type VerificationSubmissionRow } from '../../data/collections.ts';
+import { C, SEX_VALUES, type ResidentIdRow } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
 import { DAY_MS, manilaDate, manilaDays } from '../../lib/time.ts';
 import { canOpenSub, canOpenTab, inScope, type Person } from '../access/engine.ts';
 import { subSlug } from '../access/portal/nav.ts';
-import { requireStaff, scopeIn } from '../access/service.ts';
+import { requireStaff } from '../access/service.ts';
 import type { DataStore, RepositoryFactory } from '../../ports/repository.ts';
 import type { Clock } from '../../ports/clock.ts';
 import { ANALYTICS_LIMIT, available, compareHead, comparedBlock, denied, guarded, previousRange, rangeOf, testData, type Compared, type Range, type SourceBlock } from './envelope.ts';
-import { resolveBarangay, spread } from './service-analytics.ts';
-import { suppressTable } from './suppress.ts';
+import { resolveBarangay, spread, trendOf } from './service-analytics.ts';
+import { combineTables, suppressTable, type SuppressedTable } from './suppress.ts';
+import { residentSummary } from './summary.ts';
 
 /**
  * DB-30 (API-DASHBOARDS §3): registered residents, verification, the sign-up funnel, Digital IDs (issued and claimed),
  * how people were registered and age × sex with small-cell suppression. Counts only: no census or population figure
  * anywhere (Q-52). Figures recorded only from a date (Q-53) say since when, and older records count as "not recorded".
+ * Every filter is applied in the query before any bound (QA1-04, QA1-10); a bound that is reached is never a figure.
  */
 const DEFAULT_DAYS = 30;
 /** When the dashboard started recording Digital ID claims and the staff registration channel (Q-53). */
@@ -31,7 +33,7 @@ async function recordingSince(tx: RepositoryFactory) {
   return { id_claimed: v?.id_claimed ?? null, registration_channel: v?.registration_channel ?? null };
 }
 
-/** Q-53: the first successful fetch of the resident's own Digital ID, recorded once (called inside that read's unit). */
+/** Q-53: the first successful fetch of the resident's own Active Digital ID, recorded once (inside that read's unit). */
 export async function recordIdClaim(tx: RepositoryFactory, row: Pick<ResidentIdRow, 'id' | 'account_id' | 'barangay'>, at: string) {
   if (await tx.repo(C.residentIdClaims).findOne({ account_id: row.account_id })) return;
   await tx.repo(C.residentIdClaims).insert({ account_id: row.account_id, resident_id: row.id, barangay: row.barangay, claimed_at: at });
@@ -42,65 +44,65 @@ const inRange = (iso: string | null | undefined, r: Range) => !!iso && day(iso) 
 const tooMany = (what: string) => new AppError(409, 'ANALYTICS_LOCAL_LIMIT', `Too many ${what} to count here; narrow the range or filters`);
 const PENDING = ['Pending Review', 'Resubmitted'] as const;
 
-interface Scope { person: Person; barangay: string | undefined }
-const accountIn = (s: Scope) => ({ ...scopeIn<ResidentAccountRow>(s.person, 'residents'), ...(s.barangay ? { barangay: [s.barangay] } : {}) });
-async function accounts(tx: RepositoryFactory, s: Scope, range?: Range) {
-  const rows = await tx.repo(C.residentAccounts).project({ in: accountIn(s) as never, ...(range ? { range: { field: 'created_at', ...manilaDays(range.from, range.to) } } : {}), limit: ANALYTICS_LIMIT + 1 }, ['id', 'barangay', 'barangay_id', 'status', 'birthdate', 'sex', 'created_at']);
-  if (rows.length > ANALYTICS_LIMIT) throw tooMany('resident accounts');
-  return rows;
+/** The barangays a person sees in a tab, after the barangay filter; pushed into every query. */
+interface Scope { person: Person; barangay: string | undefined; names: string[] }
+async function scopeOf(tx: RepositoryFactory, p: Person, tab: string, barangay: string | undefined) {
+  const all = (await tx.repo(C.barangays).find({})).map((b) => b.name).sort();
+  return all.filter((n) => inScope(p, tab, n) && (!barangay || n === barangay));
 }
-
-/** Monday-start weeks covering the range, zero-filled. */
-function weekly(range: Range, instants: string[]) {
-  const monday = (d: string) => { const t = Date.parse(`${d}T00:00:00Z`); return new Date(t - ((new Date(t).getUTCDay() + 6) % 7) * DAY_MS).toISOString().slice(0, 10); };
-  const points = new Map<string, number>();
-  for (let t = Date.parse(`${monday(range.from)}T00:00:00Z`); t <= Date.parse(`${range.to}T00:00:00Z`); t += 7 * DAY_MS) points.set(new Date(t).toISOString().slice(0, 10), 0);
-  for (const i of instants) { const d = day(i); if (d < range.from || d > range.to) continue; const k = monday(d); points.set(k, (points.get(k) ?? 0) + 1); }
-  return { bucket: 'week' as const, points: [...points].map(([start, count]) => ({ start, count })) };
-}
+const within = (s: Scope) => ({ barangay: s.names });
 
 async function registrations(tx: RepositoryFactory, s: Scope, range: Range) {
-  const all = await accounts(tx, s);
-  const barangays = (await tx.repo(C.barangays).find({})).filter((b) => inScope(s.person, 'residents', b.name) && (!s.barangay || b.name === s.barangay)).sort((a, b) => a.name.localeCompare(b.name));
-  const count = new Map<string, number>();
-  for (const a of all) count.set(a.barangay, (count.get(a.barangay) ?? 0) + 1);
-  const created = all.filter((a) => inRange(a.created_at, range));
+  const counts = await tx.repo(C.residentAccounts).countBy('barangay', { in: within(s) as never });
+  const created = await tx.repo(C.residentAccounts).project({ in: within(s) as never, range: { field: 'created_at', ...manilaDays(range.from, range.to) }, limit: ANALYTICS_LIMIT + 1 }, ['created_at']);
+  if (created.length > ANALYTICS_LIMIT) throw tooMany('new resident accounts');
+  const ids = new Map((await tx.repo(C.barangays).find({})).map((b) => [b.name, b.id]));
   return {
-    registered: all.length, registered_in_range: created.length, by_week: weekly(range, created.map((a) => a.created_at)),
-    by_barangay: barangays.map((b) => ({ barangay_id: b.id, barangay: b.name, registered: count.get(b.name) ?? 0 })),
+    registered: Object.values(counts).reduce((a, b) => a + b, 0), registered_in_range: created.length, by_week: trendOf(range, created.map((a) => a.created_at), 'week'),
+    by_barangay: s.names.map((name) => ({ barangay_id: ids.get(name)!, barangay: name, registered: counts[name] ?? 0 })),
     note: 'counts_only_no_population' as const,
   };
 }
 
+/** Staff-entered people are members of households in scope; read in the query, never filtered afterwards. */
+async function householdIds(tx: RepositoryFactory, s: Scope) {
+  const rows = await tx.repo(C.households).project({ in: within(s) as never, limit: ANALYTICS_LIMIT + 1 }, ['id']);
+  if (rows.length > ANALYTICS_LIMIT) throw tooMany('households');
+  return rows.map((h) => h.id);
+}
+
 /** How people came to be on record: resident accounts are self-registered in the app; staff enter household members (Q-53, Q-60). */
 async function channels(tx: RepositoryFactory, s: Scope) {
-  const accountTotal = (await accounts(tx, s)).length;
+  const accountTotal = Object.values(await tx.repo(C.residentAccounts).countBy('barangay', { in: within(s) as never })).reduce((a, b) => a + b, 0);
   const since = (await recordingSince(tx)).registration_channel;
-  const members = await tx.repo(C.familyMembers).project({ where: { source: 'Admin Portal', linked_account_id: null }, limit: ANALYTICS_LIMIT + 1 }, ['household_id', 'registration_channel']);
+  const ids = await householdIds(tx, s);
+  const members = ids.length ? await tx.repo(C.familyMembers).project({ where: { source: 'Admin Portal', linked_account_id: null }, in: { household_id: ids }, limit: ANALYTICS_LIMIT + 1 }, ['registration_channel']) : [];
   if (members.length > ANALYTICS_LIMIT) throw tooMany('household members');
-  const households = new Map((members.length ? await tx.repo(C.households).project({ in: { id: [...new Set(members.map((m) => m.household_id))] } }, ['id', 'barangay']) : []).map((h) => [h.id, h.barangay]));
-  const mine = members.filter((m) => { const b = households.get(m.household_id); return !!b && inScope(s.person, 'residents', b) && (!s.barangay || b === s.barangay); });
   return {
     resident_accounts: { app: accountTotal, basis: 'every_account_is_self_registered_in_the_app' as const },
     staff_entered_people: {
-      walk_in: mine.filter((m) => m.registration_channel === 'walk_in').length, outreach: mine.filter((m) => m.registration_channel === 'outreach').length,
-      not_recorded: mine.filter((m) => !m.registration_channel).length, basis: 'household_members_added_by_staff_without_an_account' as const,
+      walk_in: members.filter((m) => m.registration_channel === 'walk_in').length, outreach: members.filter((m) => m.registration_channel === 'outreach').length,
+      not_recorded: members.filter((m) => !m.registration_channel).length, basis: 'household_members_added_by_staff_without_an_account' as const,
     },
     recorded_since: since,
   };
 }
 
 async function households(tx: RepositoryFactory, s: Scope) {
-  const rows = (await tx.repo(C.households).project({ limit: ANALYTICS_LIMIT + 1 }, ['id', 'barangay'])).filter((h) => inScope(s.person, 'residents', h.barangay) && (!s.barangay || h.barangay === s.barangay));
-  if (rows.length > ANALYTICS_LIMIT) throw tooMany('households');
-  const linked = rows.length ? new Set((await tx.repo(C.familyMembers).project({ in: { household_id: rows.map((h) => h.id) } }, ['household_id', 'linked_account_id'])).filter((m) => m.linked_account_id).map((m) => m.household_id)) : new Set<string>();
-  return { households: rows.length, with_another_member_on_the_app: rows.filter((h) => linked.has(h.id)).length, note: 'every_household_is_headed_by_a_resident_account' as const };
+  const total = Object.values(await tx.repo(C.households).countBy('barangay', { in: within(s) as never })).reduce((a, b) => a + b, 0);
+  let withMember: number | null = null, reason: string | null = null;
+  try {
+    const ids = await householdIds(tx, s);
+    const linked = ids.length ? await tx.repo(C.familyMembers).project({ in: { household_id: ids }, limit: ANALYTICS_LIMIT + 1 }, ['household_id', 'linked_account_id']) : [];
+    if (linked.length > ANALYTICS_LIMIT) throw tooMany('household members');
+    withMember = new Set(linked.filter((m) => m.linked_account_id).map((m) => m.household_id)).size;
+  } catch (e) { if (!(e instanceof AppError && e.code === 'ANALYTICS_LOCAL_LIMIT')) throw e; reason = 'ANALYTICS_LOCAL_LIMIT'; }
+  return { households: total, with_another_member_on_the_app: withMember, with_another_member_reason: reason, note: 'every_household_is_headed_by_a_resident_account' as const };
 }
 
 async function verification(req: FastifyRequest, tx: RepositoryFactory, s: Scope, range: Range) {
-  const scope = { ...scopeIn<VerificationSubmissionRow>(s.person, 'residents'), ...(s.barangay ? { barangay: [s.barangay] } : {}) };
-  const open = await tx.repo(C.verificationSubmissions).project({ in: { status: [...PENDING], ...scope } as never, limit: ANALYTICS_LIMIT + 1 }, ['id', 'status', 'submitted_at']);
-  const decided = await tx.repo(C.verificationSubmissions).project({ in: { status: ['Approved', 'Rejected', 'Revoked'], ...scope } as never, range: { field: 'updated_at', ...manilaDays(range.from, null) }, limit: ANALYTICS_LIMIT + 1 }, ['status', 'submitted_at', 'decided_at']);
+  const open = await tx.repo(C.verificationSubmissions).project({ in: { status: [...PENDING], ...within(s) } as never, limit: ANALYTICS_LIMIT + 1 }, ['id', 'status', 'submitted_at']);
+  const decided = await tx.repo(C.verificationSubmissions).project({ in: { status: ['Approved', 'Rejected', 'Revoked'], ...within(s) } as never, range: { field: 'updated_at', ...manilaDays(range.from, null) }, limit: ANALYTICS_LIMIT + 1 }, ['status', 'submitted_at', 'decided_at']);
   if (open.length > ANALYTICS_LIMIT || decided.length > ANALYTICS_LIMIT) throw tooMany('verification submissions');
   const now = req.server.deps.clock.now().getTime();
   const waiting = open.map((x) => (now - Date.parse(x.submitted_at)) / DAY_MS);
@@ -117,64 +119,92 @@ async function verification(req: FastifyRequest, tx: RepositoryFactory, s: Scope
   };
 }
 
+/** Digital ID figures read only where the person's Digital ID scope reaches (QA1-10). */
+interface IdScope { names: string[]; covers: boolean }
+function idScopeOf(s: Scope): IdScope {
+  const names = s.names.filter((n) => inScope(s.person, 'digital-id', n));
+  return { names, covers: names.length === s.names.length };
+}
+
 /** The sign-up cohort of the range: account → submitted → verified → ID issued (→ claimed, recorded from its start date). */
 async function funnel(tx: RepositoryFactory, s: Scope, range: Range, ids: boolean) {
-  const cohort = await accounts(tx, s, range);
+  const cohort = await tx.repo(C.residentAccounts).project({ in: within(s) as never, range: { field: 'created_at', ...manilaDays(range.from, range.to) }, limit: ANALYTICS_LIMIT + 1 }, ['id', 'status', 'barangay']);
+  if (cohort.length > ANALYTICS_LIMIT) throw tooMany('new resident accounts');
   const keys = cohort.map((a) => a.id);
   const subs = keys.length ? new Set((await tx.repo(C.verificationSubmissions).project({ in: { account_id: keys } }, ['account_id'])).map((x) => x.account_id)) : new Set<string>();
-  const issued = ids && keys.length ? new Set((await tx.repo(C.residentIds).project({ in: { account_id: keys } }, ['account_id'])).map((x) => x.account_id)) : new Set<string>();
-  const claimed = ids && keys.length ? new Set((await tx.repo(C.residentIdClaims).project({ in: { account_id: keys } }, ['account_id'])).map((x) => x.account_id)) : new Set<string>();
+  // The ID steps need the Digital ID page over every barangay of the cohort; a narrower Digital ID scope is not mixed in.
+  const scope = idScopeOf(s);
+  const idsOk = ids && scope.covers;
+  const issued = idsOk && keys.length ? new Set((await tx.repo(C.residentIds).project({ in: { account_id: keys } }, ['account_id'])).map((x) => x.account_id)) : new Set<string>();
+  const claimed = idsOk && keys.length ? new Set((await tx.repo(C.residentIdClaims).project({ in: { account_id: keys } }, ['account_id'])).map((x) => x.account_id)) : new Set<string>();
   const since = (await recordingSince(tx)).id_claimed;
+  const idReason = !ids ? 'NO_ACCESS' as const : !scope.covers ? 'DIGITAL_ID_SCOPE_NARROWER' as const : null;
   return {
     basis: 'accounts_created_in_range' as const, signed_up: cohort.length, submitted_verification: cohort.filter((a) => subs.has(a.id)).length,
     verified: cohort.filter((a) => a.status === 'Approved').length,
-    id_issued: ids ? cohort.filter((a) => issued.has(a.id)).length : null, id_issued_reason: ids ? null : 'NO_ACCESS' as const,
-    id_claimed: ids && since ? cohort.filter((a) => claimed.has(a.id)).length : null,
-    id_claimed_reason: !ids ? 'NO_ACCESS' as const : since ? null : 'NOT_RECORDED' as const, id_claimed_recorded_since: since,
+    id_issued: idsOk ? cohort.filter((a) => issued.has(a.id)).length : null, id_issued_reason: idReason,
+    id_claimed: idsOk && since ? cohort.filter((a) => claimed.has(a.id)).length : null,
+    id_claimed_reason: idReason ?? (since ? null : 'NOT_RECORDED' as const), id_claimed_recorded_since: since,
   };
 }
 
-/** Digital IDs in scope: issued by status, claimed since recording began, and verified residents with no ID. */
+/** Digital IDs in the person's Digital ID scope: issued by status, claimed since recording began, verified with no ID. */
 async function digitalIds(req: FastifyRequest, tx: RepositoryFactory, s: Scope) {
-  const rows = (await tx.repo(C.residentIds).project({ in: { ...scopeIn<ResidentIdRow>(s.person, 'digital-id'), ...(s.barangay ? { barangay: [s.barangay] } : {}) } as never, limit: ANALYTICS_LIMIT + 1 }, ['account_id', 'status', 'valid_until', 'issued_at']));
+  const scope = idScopeOf(s);
+  const rows = scope.names.length ? await tx.repo(C.residentIds).project({ in: { barangay: scope.names } as never, limit: ANALYTICS_LIMIT + 1 }, ['account_id', 'status', 'valid_until', 'issued_at']) : [];
   if (rows.length > ANALYTICS_LIMIT) throw tooMany('Resident IDs');
   const today = manilaDate(req.server.deps.clock.now());
   const status = (r: (typeof rows)[number]) => (r.status === 'Suspended' ? 'Suspended' : r.valid_until < today ? 'Expired' : 'Active');
   const claims = rows.length ? new Set((await tx.repo(C.residentIdClaims).project({ in: { account_id: rows.map((r) => r.account_id) } }, ['account_id'])).map((c) => c.account_id)) : new Set<string>();
   const since = (await recordingSince(tx)).id_claimed;
   const unclaimed = rows.filter((r) => !claims.has(r.account_id));
-  const verified = await tx.repo(C.residentAccounts).project({ where: { status: 'Approved' }, in: { ...scopeIn<ResidentAccountRow>(s.person, 'residents'), ...(s.barangay ? { barangay: [s.barangay] } : {}) } as never, limit: ANALYTICS_LIMIT + 1 }, ['id']);
+  const verified = scope.names.length ? await tx.repo(C.residentAccounts).project({ where: { status: 'Approved' }, in: { barangay: scope.names } as never, limit: ANALYTICS_LIMIT + 1 }, ['id']) : [];
   const withId = new Set(rows.map((r) => r.account_id));
+  const over = verified.length > ANALYTICS_LIMIT;
   return {
+    scope: 'your_digital_id_and_residents_barangays' as const,
     issued: rows.length, by_status: { Active: rows.filter((r) => status(r) === 'Active').length, Suspended: rows.filter((r) => status(r) === 'Suspended').length, Expired: rows.filter((r) => status(r) === 'Expired').length },
     claimed: since ? claims.size : null,
     // Issued before recording began and never fetched since: we cannot tell whether it was opened (Q-53). Never guessed.
     not_claimed: since ? unclaimed.filter((r) => r.issued_at >= since).length : null,
     not_recorded: since ? unclaimed.filter((r) => r.issued_at < since).length : rows.length,
-    recorded_since: since, claimed_basis: 'first_successful_fetch_of_own_digital_id' as const,
-    verified_without_id: verified.filter((a) => !withId.has(a.id)).length,
+    recorded_since: since, claimed_basis: 'first_successful_fetch_of_own_active_digital_id' as const,
+    verified_without_id: over ? null : verified.filter((a) => !withId.has(a.id)).length, verified_without_id_reason: over ? 'ANALYTICS_LOCAL_LIMIT' as const : null,
   };
 }
 
 const AGE_BANDS: Array<[string, number, number]> = [['0-17', 0, 17], ['18-29', 18, 29], ['30-44', 30, 44], ['45-59', 45, 59], ['60+', 60, 200]];
+export const AGE_ROWS = [...AGE_BANDS.map(([l]) => l), 'Not recorded'];
+export const SEX_COLUMNS = [...SEX_VALUES, 'Not recorded'];
 export function ageOn(birthdate: string, today: string) {
   const [y, m, d] = birthdate.split('-').map(Number) as [number, number, number];
   const [ty, tm, td] = today.split('-').map(Number) as [number, number, number];
   return ty - y - (tm < m || (tm === m && td < d) ? 1 : 0);
 }
-async function demographics(req: FastifyRequest, tx: RepositoryFactory, s: Scope) {
-  const rows = await accounts(tx, s);
-  const today = manilaDate(req.server.deps.clock.now());
-  const ages = [...AGE_BANDS.map(([l]) => l), 'Not recorded'];
-  const sexes = [...SEX_VALUES, 'Not recorded'];
-  const counts = ages.map(() => sexes.map(() => 0));
+/** One barangay's age × sex counts (the suppression unit). */
+export function ageSexCounts(rows: Array<{ birthdate: string | null; sex: string | null }>, today: string) {
+  const counts = AGE_ROWS.map(() => SEX_COLUMNS.map(() => 0));
   for (const a of rows) {
     const age = a.birthdate ? ageOn(a.birthdate, today) : null;
-    const r = age === null ? ages.length - 1 : AGE_BANDS.findIndex(([, lo, hi]) => age >= lo && age <= hi);
-    const c = a.sex ? sexes.indexOf(a.sex) : sexes.length - 1;
-    counts[r < 0 ? ages.length - 1 : r]![c < 0 ? sexes.length - 1 : c]!++;
+    const r = age === null ? AGE_ROWS.length - 1 : AGE_BANDS.findIndex(([, lo, hi]) => age >= lo && age <= hi);
+    const c = a.sex ? SEX_COLUMNS.indexOf(a.sex) : SEX_COLUMNS.length - 1;
+    counts[r < 0 ? AGE_ROWS.length - 1 : r]![c < 0 ? SEX_COLUMNS.length - 1 : c]!++;
   }
-  return { basis: 'registered_residents_age_today' as const, age_by_sex: suppressTable(ages, sexes, counts) };
+  return counts;
+}
+/** Age × sex: each barangay suppressed on its own, then combined from the published barangay tables only (QA1-01/02). */
+async function demographics(req: FastifyRequest, tx: RepositoryFactory, s: Scope) {
+  const today = manilaDate(req.server.deps.clock.now());
+  const parts: SuppressedTable[] = [];
+  const unavailable: string[] = [];
+  for (const name of s.names) {
+    const rows = await tx.repo(C.residentAccounts).project({ where: { barangay: name }, limit: ANALYTICS_LIMIT + 1 }, ['birthdate', 'sex']);
+    if (rows.length > ANALYTICS_LIMIT) { unavailable.push(name); continue; }
+    parts.push(suppressTable(AGE_ROWS, SEX_COLUMNS, ageSexCounts(rows, today)));
+  }
+  if (unavailable.length) throw tooMany(`residents in ${unavailable.join(', ')}`);
+  const table = parts.length ? combineTables(parts) : suppressTable(AGE_ROWS, SEX_COLUMNS, ageSexCounts([], today));
+  return { basis: 'registered_residents_age_today' as const, unit: 'barangay' as const, barangays: s.names.length, hidden_barangays: parts.filter((p) => p.hidden_table).length, age_by_sex: table };
 }
 
 export async function residentAnalytics(req: FastifyRequest, q: { from?: string | undefined; to?: string | undefined; barangay_id?: string | undefined; compare?: 'previous' | undefined }) {
@@ -183,7 +213,8 @@ export async function residentAnalytics(req: FastifyRequest, q: { from?: string 
   const range = rangeOf(req, q, 'created_at', DEFAULT_DAYS);
   const { store, clock } = req.server.deps;
   const at = clock.now().toISOString();
-  const s: Scope = { person, barangay: await resolveBarangay(store, person, 'residents', q.barangay_id) };
+  const barangay = await resolveBarangay(store, person, 'residents', q.barangay_id);
+  const s: Scope = { person, barangay, names: await scopeOf(store, person, 'residents', barangay) };
   const sub = (tab: string, label: string) => canOpenTab(person, tab) && canOpenSub(person, tab, subSlug(label));
   const registry = sub('residents', 'Resident registry'), queue = sub('residents', 'Verification queue'), ids = sub('digital-id', 'Resident IDs');
   const gate = async <T>(allowed: boolean, read: () => Promise<T>): Promise<SourceBlock<T>> => (allowed ? guarded(at, async () => available(at, await read())) : denied<T>(at));
@@ -199,22 +230,28 @@ export async function residentAnalytics(req: FastifyRequest, q: { from?: string 
     const p = await ranged(prev);
     compare = compareHead(prev, {
       registrations: comparedBlock(p.registrations, (d) => ({ registered_in_range: d.registered_in_range })),
-      verification: comparedBlock(p.verification, (d) => ({ verified_in_range: d.verified_in_range, rejected_in_range: d.rejected_in_range, 'time_to_verify.median_days': d.time_to_verify.median_days })),
+      verification: comparedBlock(p.verification, (d) => ({ verified_in_range: d.verified_in_range, rejected_in_range: d.rejected_in_range, 'time_to_verify.median_days': d.time_to_verify.median_days, 'time_to_verify.n': d.time_to_verify.n })),
       funnel: comparedBlock(p.funnel, (d) => ({ signed_up: d.signed_up, submitted_verification: d.submitted_verification, verified: d.verified, id_issued: d.id_issued })),
     });
   }
-  return {
+  const households_ = await gate(sub('residents', 'Households'), () => households(store, s));
+  const partial = (b: typeof households_) => (b.data && b.data.with_another_member_reason ? { ...b, status: 'partial' as const, complete: false, reasons: [b.data.with_another_member_reason] } : b);
+  const digital = await gate(ids, () => digitalIds(req, store, s));
+  const digital_id = digital.data && digital.data.verified_without_id_reason ? { ...digital, status: 'partial' as const, complete: false, reasons: [digital.data.verified_without_id_reason] } : digital;
+  const body = {
     contract: 'resident-analytics-v1' as const, generated_at: at, timezone: 'Asia/Manila' as const, range, filters: { barangay_id: q.barangay_id ?? null },
     ...testData(req), compare,
     ...now,
-    digital_id: await gate(ids, () => digitalIds(req, store, s)),
+    digital_id,
     channels: await gate(registry, () => channels(store, s)),
-    households: await gate(sub('residents', 'Households'), () => households(store, s)),
+    households: partial(households_),
     demographics: await gate(registry, () => demographics(req, store, s)),
     not_available: [
       { metric: 'population_share', reason: 'No census or population figure is used (Q-52): registered counts only' },
       { metric: 'resubmission_reasons', reason: 'The reason for a resubmission is free text, not a recorded category' },
       { metric: 'digital_id_opened_before_recording', reason: 'Whether an ID issued before recording began was opened is not known (Q-53)' },
+      { metric: 'channel_filter', reason: 'Every resident account is self-registered in the app, so a channel filter would show all or nothing; the split is in the channels block' },
     ],
   };
+  return { ...body, summary: residentSummary(body) };
 }

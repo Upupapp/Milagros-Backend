@@ -8,6 +8,7 @@ import { residentAnalytics } from './resident-analytics.ts';
 import { paymentAnalytics } from './payment-analytics.ts';
 import { overviewExport, type Format } from './exports.ts';
 import { OVERVIEW_PAGES } from './policy.ts';
+import { SOURCES } from '../sakuna-insights/register.ts';
 
 /** A real calendar date (YYYY-MM-DD); 2026-02-31 is refused. */
 const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'YYYY-MM-DD').refine((d) => {
@@ -21,6 +22,7 @@ const Head = {
   generated_at: z.string(), timezone: z.literal('Asia/Manila'), range: z.object({ from: z.string(), to: z.string(), basis: z.string() }),
   filters: z.record(z.string(), z.string().nullable()), ...TestDataOut, compare: CompareOut,
   not_available: z.array(z.object({ metric: z.string(), reason: z.string() })),
+  summary: z.array(z.string()).meta({ description: 'Q-51: up to three fixed-template sentences built only from available blocks (OVERVIEW-SPEC §7); the export prints the same' }),
 };
 const Trend = z.object({ bucket: z.enum(['day', 'week']), points: z.array(z.object({ start: z.string(), count: n })) });
 const Oldest = z.object({ id: z.string(), reference_no: z.string(), type_name: z.string(), barangay: z.string(), since: z.string(), days_waiting: z.number() }).nullable();
@@ -28,34 +30,39 @@ const Days = z.object({ basis: z.string(), n, median_days: nn, p90_days: nn });
 
 const Queue = z.object({
   by_status: z.record(z.string(), n).meta({ description: 'Requests now by stored status; each equals GET /staff/requests?status=<it> total' }), open: n, total: n,
-  filed_in_range: n, filed_trend: Trend, decided_in_range: z.object({ total: n, approved: n, rejected: n }), time_to_decide: Days, released_in_range: n,
+  filed_in_range: n, filed_by_status: z.record(z.string(), n).meta({ description: 'Requests filed in range, by their status now' }), filed_trend: Trend,
+  decided_in_range: z.object({ total: n, approved: n, rejected: n }), time_to_decide: Days, released_in_range: n,
   turnaround: Days.extend({ median_working_days: nn, p90_working_days: nn, distribution_working_days: z.array(z.object({ working_days: z.string(), count: n })) }),
-  within_published_time: z.object({ n, count: n, services_with_target: n }).nullable().meta({ description: 'Releases in range of services that have a target (Q-58); null when none has one' }),
-  overdue_open: n.nullable().meta({ description: 'Open requests past their service target; null when no service has a target' }),
+  ready_in_range: n.meta({ description: 'Requests that reached Mark to Release (or a release directly) in range: the end of the processing time (QA1-05)' }),
+  to_ready: z.object({ basis: z.string(), n, median_working_days: nn, p90_working_days: nn }),
+  within_published_time: z.object({ basis: z.literal('submitted_to_mark_to_release'), n, count: n, services_with_target: n }).nullable().meta({ description: 'Requests that became ready in range, of services with a target (Q-58); {n: 0} when nothing did; null when no service has a target' }),
+  overdue_open: n.nullable().meta({ description: 'Requests still being processed (not at Mark to Release) past their service target; null when no service has a target' }),
+  awaiting_release: z.object({ statuses: z.array(z.string()), total: n, items: z.array(Oldest.unwrap().extend({ status: z.string() })) }).meta({ description: 'Approved or at Mark to Release, oldest approval first (at most 50; total is all)' }),
   stages: z.array(z.object({ status: z.string(), open: n, days_in_stage: Days, oldest: Oldest })),
   services: z.array(z.object({
     service_key: z.string(), item: z.string(), status: z.string(), open: n, open_with_flags: n, released_in_range: n, median_working_days: nn, p90_working_days: nn,
-    target_working_days: n.nullable(), within_target: z.object({ n, count: n }).nullable(), overdue_open: n.nullable(),
+    ready_in_range: n, median_working_days_to_ready: nn, target_working_days: n.nullable(), within_target: z.object({ n, count: n }).nullable(), overdue_open: n.nullable(),
   })),
   oldest_open: Oldest, working_days_note: z.literal('weekends_excluded_holidays_not_counted'),
 });
-const Pickup = z.object({ waiting: n, oldest: z.array(z.object({ id: z.string(), reference_no: z.string(), type_name: z.string(), barangay: z.string(), since: z.string(), days_waiting: z.number() })) });
+const Pickup = z.object({ waiting: n, oldest: z.array(z.object({ id: z.string(), reference_no: z.string(), type_name: z.string(), barangay: z.string(), since: z.string(), days_waiting: z.number() })).meta({ description: 'Oldest first, at most 50; waiting is the total' }) });
 const Fees = z.object({ basis: z.literal('paid_at'), authority: z.literal('test_payments'), payments: n, gross_centavos: n, refunded_centavos: n, net_centavos: n });
 const Cash = z.object({ basis: z.literal('paid_at'), cash_released_centavos: n, cash_payouts: n, cash_payouts_without_amount: n, goods_payouts: n, service_payouts: n });
 const Classes = z.object({ basis: z.string(), approved_applicants: n, by_class: z.record(z.string(), n), with_none_of_these: n, profile_not_found: n, note: z.literal('a_person_may_be_in_more_than_one') });
 const Budgets = z.object({
+  incomplete: z.boolean().meta({ description: 'True when a programme was left out (reason ANALYTICS_LOCAL_LIMIT); the block is then partial' }),
   programmes: z.array(z.object({
-    service_key: z.string(), item: z.string(), reason: z.literal('NO_BUDGET_ENTERED').nullable(),
+    service_key: z.string(), item: z.string(), reason: z.enum(['NO_BUDGET_ENTERED', 'ANALYTICS_LOCAL_LIMIT']).nullable(),
     budget: z.object({
       id: z.string(), version: n, amount_centavos: n, period: z.object({ from: z.string(), to: z.string() }), set_by: z.string(), updated_at: z.string(),
-      cash_released_centavos: n, cash_released_scope: z.enum(['whole_lgu', 'your_barangays']), set_aside_centavos: z.null(), set_aside_reason: z.literal('APPROVED_AMOUNTS_NOT_STORED'),
+      cash_released_centavos: n, cash_payouts_without_amount: n.meta({ description: 'Cash payouts in the period with no stored amount: the peso figure is then not complete (QA2-07)' }), cash_released_scope: z.enum(['whole_lgu', 'your_barangays']), set_aside_centavos: z.null(), set_aside_reason: z.literal('APPROVED_AMOUNTS_NOT_STORED'),
       remaining_centavos: n.nullable(), remaining_reason: z.literal('SCOPED_TO_BARANGAYS').nullable(),
     }).nullable(),
   })),
 });
 const Target = z.object({ service_key: z.string(), kind: z.string(), processing_days_max: n.nullable(), version: n, set_by: z.string().nullable(), updated_at: z.string().nullable() });
-const Budget = z.object({ id: z.string(), version: n, service_key: z.string(), period: z.object({ from: z.string(), to: z.string() }), amount_centavos: n, set_by: z.string(), updated_at: z.string() });
-
+const Budget = z.object({ id: z.string(), version: n, service_key: z.string(), period: z.object({ from: z.string(), to: z.string() }), amount_centavos: n, note: z.string().nullable(), set_by: z.string(), updated_at: z.string() });
+const BudgetChange = z.object({ action: z.enum(['set', 'removed']), at: z.string(), by: z.string(), period: z.object({ from: z.string(), to: z.string() }), from_centavos: n.nullable(), to_centavos: n.nullable(), note: z.string().nullable() });
 export const overviewRoutes: FastifyPluginAsyncZod = async (app) => {
   await app.register(sectionRoutes);
   await app.register(overviewExportRoutes);
@@ -87,13 +94,13 @@ export const overviewRoutes: FastifyPluginAsyncZod = async (app) => {
     },
   }, async (req) => setProcessingDays(req, req.params.key, req.body));
   app.get('/staff/tulong-programmes/:key/budgets', {
-    schema: { ...base, operationId: 'listTulongProgrammeBudgets', summary: 'A Tulong programme\'s budgets by period (Q-49)', params: Key, response: { 200: z.object({ service_key: z.string(), item: z.string(), items: z.array(Budget) }), ...errorResponses(401, 403, 404) } },
+    schema: { ...base, operationId: 'listTulongProgrammeBudgets', summary: 'A Tulong programme\'s budgets by period (Q-49)', params: Key, response: { 200: z.object({ service_key: z.string(), item: z.string(), items: z.array(Budget), history: z.array(BudgetChange).meta({ description: 'Every change, newest first, from the audit log' }) }), ...errorResponses(401, 403, 404) } },
   }, async (req) => listBudgets(req, req.params.key));
   app.put('/staff/tulong-programmes/:key/budget', {
     schema: {
       ...base, operationId: 'setTulongProgrammeBudget', summary: 'Enter a Tulong programme budget for a period (Q-49; audited)',
       description: 'Amount in centavos. One budget per programme and period start (the same start updates it); periods may not overlap (409 BUDGET_PERIOD_OVERLAP). Needs Programs and Approve on the programme (or Super Admin; Q-57). Actual actor only.',
-      params: Key, body: z.object({ period_from: Day, period_to: Day, amount_centavos: n.min(0).max(1_000_000_000_000), expected_version: n.min(0).optional() }).strict(),
+      params: Key, body: z.object({ period_from: Day, period_to: Day, amount_centavos: n.min(1).max(1_000_000_000_000).meta({ description: 'Above 0 (QA2-05), at most ₱10,000,000,000' }), note: z.string().max(200).optional().meta({ description: 'Optional, at most 200 characters; kept in the change history' }), expected_version: n.min(0).optional() }).strict(),
       response: { 200: Budget, ...errorResponses(400, 401, 403, 404, 409) },
     },
   }, async (req) => setBudget(req, req.params.key, req.body));
@@ -107,35 +114,45 @@ export const overviewRoutes: FastifyPluginAsyncZod = async (app) => {
 };
 
 // ---------------------------------------------------------------- D3: residents and payments
-const SCell = z.object({ value: n.nullable(), display: z.string(), suppressed: z.enum(['under_5', 'complementary']).nullable() });
-const Suppressed = z.object({ rows: z.array(z.string()), columns: z.array(z.string()), cells: z.array(z.array(SCell)), row_totals: z.array(SCell), column_totals: z.array(SCell), total: n, rule: z.object({ primary: z.string(), complementary: z.string() }) })
-  .meta({ description: 'Q-17: cells 1–4 read "<5"; a line with exactly one hidden cell hides its next smallest ("hidden"). Hidden cells have value null' });
+const SCell = z.object({
+  value: n.nullable(), display: z.string(), suppressed: z.enum(['under_5', 'hidden', 'range']).nullable(),
+  range: z.object({ min: n, max: n }).nullable().meta({ description: 'For a hidden or combined count: the values the published figures allow (public, never a guess)' }),
+});
+const Suppressed = z.object({
+  rows: z.array(z.string()), columns: z.array(z.string()), cells: z.array(z.array(SCell)), row_totals: z.array(SCell), column_totals: z.array(SCell), total: n,
+  hidden_table: z.boolean(), sentence: z.string().nullable().meta({ description: '"Too few residents in this selection to show safely" when the whole table is hidden' }),
+  rule: z.object({ primary: z.string(), complementary: z.string(), totals: z.string(), table: z.string(), combined: z.string() }),
+}).meta({ description: 'Q-17, safe against the totals and across tables (API-DASHBOARDS §3.1): per barangay "<5" for 1–4, its row and column hidden, totals with a hidden count hidden, the table hidden when a count could still be worked out; several barangays are summed from their published tables (exact or a range). Show display as is' });
 const Registrations = z.object({ registered: n, registered_in_range: n, by_week: Trend, by_barangay: z.array(z.object({ barangay_id: z.string(), barangay: z.string(), registered: n })), note: z.literal('counts_only_no_population') });
 const Verification = z.object({
   waiting: n, by_status: z.record(z.string(), n), oldest_waiting_days: nn, waiting_by_age: z.array(z.object({ band: z.string(), count: n })),
   verified_in_range: n, rejected_in_range: n, time_to_verify: Days,
 });
 const Funnel = z.object({
-  basis: z.string(), signed_up: n, submitted_verification: n, verified: n, id_issued: n.nullable(), id_issued_reason: z.literal('NO_ACCESS').nullable(),
-  id_claimed: n.nullable(), id_claimed_reason: z.enum(['NO_ACCESS', 'NOT_RECORDED']).nullable(), id_claimed_recorded_since: z.string().nullable(),
+  basis: z.string(), signed_up: n, submitted_verification: n, verified: n, id_issued: n.nullable(), id_issued_reason: z.enum(['NO_ACCESS', 'DIGITAL_ID_SCOPE_NARROWER']).nullable(),
+  id_claimed: n.nullable(), id_claimed_reason: z.enum(['NO_ACCESS', 'DIGITAL_ID_SCOPE_NARROWER', 'NOT_RECORDED']).nullable(), id_claimed_recorded_since: z.string().nullable(),
 });
-const DigitalId = z.object({ issued: n, by_status: z.record(z.string(), n), claimed: n.nullable(), not_claimed: n.nullable(), not_recorded: n, recorded_since: z.string().nullable(), claimed_basis: z.string(), verified_without_id: n });
+const DigitalId = z.object({
+  scope: z.string(), issued: n, by_status: z.record(z.string(), n), claimed: n.nullable(), not_claimed: n.nullable(), not_recorded: n, recorded_since: z.string().nullable(), claimed_basis: z.string(),
+  verified_without_id: n.nullable(), verified_without_id_reason: z.literal('ANALYTICS_LOCAL_LIMIT').nullable(),
+});
 const Channels = z.object({
   resident_accounts: z.object({ app: n, basis: z.string() }),
   staff_entered_people: z.object({ walk_in: n, outreach: n, not_recorded: n, basis: z.string() }), recorded_since: z.string().nullable(),
 });
-const Households = z.object({ households: n, with_another_member_on_the_app: n, note: z.string() });
-const Demographics = z.object({ basis: z.string(), age_by_sex: Suppressed });
+const Households = z.object({ households: n, with_another_member_on_the_app: n.nullable(), with_another_member_reason: z.string().nullable(), note: z.string() });
+const Demographics = z.object({ basis: z.string(), unit: z.literal('barangay'), barangays: n, hidden_barangays: n, age_by_sex: Suppressed });
 const PayRow = z.object({ ref: z.string(), request_ref: z.string(), item: z.string(), barangay: z.string(), method: z.string(), amount_centavos: n, refunded_centavos: n, status: z.string(), created_at: z.string(), paid_at: z.string().nullable() });
 const Collections = z.object({
   basis: z.literal('paid_at'), payments: n, gross_centavos: n, refunded_centavos: n, net_centavos: n, average_centavos: n.nullable(),
   by_method: z.array(z.object({ method: z.string(), payments: n, net_centavos: n })), e_wallet_share: z.object({ e_wallet_net_centavos: n, of_net_centavos: n }).nullable(),
-  by_service: z.array(z.object({ item: z.string(), payments: n, net_centavos: n })), net_by_day: z.object({ bucket: z.literal('day'), points: z.array(z.object({ start: z.string(), net_centavos: n })) }), recent: z.array(PayRow),
+  by_service: z.array(z.object({ item: z.string(), payments: n, net_centavos: n })), net_by_day: z.object({ bucket: z.enum(['day', 'week']), points: z.array(z.object({ start: z.string(), net_centavos: n })) }), recent: z.array(PayRow),
 });
 const States = z.object({ basis: z.literal('created_at'), started: n, by_status: z.record(z.string(), n), problems: z.object({ failed: n, expired: n, refunded: n }) });
 const Pending = z.object({ meaning: z.literal('started_not_yet_paid'), pending: n, oldest: z.array(PayRow) });
 const Recon = z.object({ basis: z.string(), days_in_range: n, days_reconciled: n, matched: n, discrepancies: n, by_kind: z.record(z.string(), n) });
 const RangeQuery = { from: Day.optional(), to: Day.optional(), barangay_id: z.string().min(1).max(64).optional(), compare: CompareQuery };
+const Method = z.enum(['GCash', 'Maya', 'Onsite']);
 
 const sectionRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get('/staff/resident-analytics', {
@@ -157,7 +174,7 @@ const sectionRoutes: FastifyPluginAsyncZod = async (app) => {
     schema: {
       ...base, operationId: 'getPaymentAnalytics', summary: 'Payments overview figures; test payments only (DB-32, Q-20)',
       description: 'Blocks `collections` (paid in range, net of refunds, by method and service), `states` (payments started in range by stored state), `pending` (now; "started, not yet paid"), all under Transactions; `reconciliation` (Reconciliation, LGU-wide only). Always test_data with MOCK_PAYMENTS and test_payments_only. No bank transfer, deposits or treasury confirmation. API-DASHBOARDS.md §3.2.',
-      querystring: z.object(RangeQuery),
+      querystring: z.object({ ...RangeQuery, method: Method.optional().meta({ description: 'One payment method; reconciliation is not by method and is then unavailable (NOT_BY_METHOD)' }) }),
       response: {
         200: z.object({
           contract: z.literal('payment-analytics-v1'), ...Head, test_payments_only: z.literal(true),
@@ -182,6 +199,8 @@ const overviewExportRoutes: FastifyPluginAsyncZod = async (app) => {
       querystring: z.object({
         format: z.enum(['pdf', 'xlsx', 'docx']), prepared_for: z.string().max(200).optional().meta({ description: 'Free text, at most 120 characters after trimming' }),
         from: Day.optional(), to: Day.optional(), barangay_id: z.string().min(1).max(64).optional(), service_key: z.string().min(1).max(120).optional(),
+        // QA2-02: exactly the filters of the page's JSON endpoints; each applies where its endpoint takes it.
+        type: z.string().max(40).optional(), source: z.enum(SOURCES).optional(), event_id: z.uuid().optional(), office_id: z.uuid().optional(), level: z.enum(['info', 'warning', 'danger']).optional(), method: Method.optional(),
       }),
       response: { 200: z.any().meta({ description: 'The file bytes' }), ...errorResponses(400, 401, 403, 409) },
     },

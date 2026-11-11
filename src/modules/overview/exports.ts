@@ -4,43 +4,66 @@ import { AppError } from '../../lib/errors.ts';
 import { docx } from '../../lib/docx.ts';
 import { pdfTable } from '../../lib/pdf-table.ts';
 import { manilaDate } from '../../lib/time.ts';
-import { xlsx, type Cell } from '../../lib/xlsx.ts';
+import { xlsxBook, type Cell } from '../../lib/xlsx.ts';
 import { canOpenTab, tabByKey, visibleBarangays } from '../access/engine.ts';
 import { requireStaff } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { advisoryAnalytics, centreAnalytics, incidentAnalytics } from '../sakuna-insights/analytics.ts';
-import { analyticsTable, type Built } from '../sakuna-insights/exports.ts';
+import { analyticsTable } from '../sakuna-insights/exports.ts';
 import { sakunaSummary } from '../sakuna-insights/summary.ts';
+import type { RegisterFilters } from '../sakuna-insights/register.ts';
 import { paymentAnalytics } from './payment-analytics.ts';
-import { exportAllowed, type OverviewPage } from './policy.ts';
+import { canExportSakuna, exportAllowed, type OverviewPage } from './policy.ts';
 import { residentAnalytics } from './resident-analytics.ts';
 import { serviceAnalytics } from './service-analytics.ts';
 import type { SuppressedTable } from './suppress.ts';
 
 /**
- * Q-50 (API-DASHBOARDS §5): an overview's figures as .pdf, .xlsx or .docx, built on the server from the same reads,
- * filters, gates and scope as the page (so a denied block is written as denied, and age × sex keeps its suppression).
- * Who may export is exportAllowed (Q-56). "Prepared for" is free text, printed in the header and kept in the audit.
+ * Q-50 (API-DASHBOARDS §5, OVERVIEW-SPEC §1.6): an overview's figures as .pdf, .xlsx or .docx, from the same reads,
+ * filters, gates and scope as the page's own endpoints (QA2-02), so the file equals the page. A block the person cannot
+ * read, or cannot export (Sakuna: Export reports on that block's own data, QA1-06), is listed under "Not included".
+ * Age × sex keeps its suppression. "Prepared for" is free text, printed in the header and kept in the audit.
  */
 const EXPORT_MAX_ROWS = 5000;
 export type Format = 'pdf' | 'xlsx' | 'docx';
-interface ExportQuery { from?: string | undefined; to?: string | undefined; barangay_id?: string | undefined; service_key?: string | undefined; prepared_for?: string | undefined }
+export interface ExportQuery {
+  from?: string | undefined; to?: string | undefined; barangay_id?: string | undefined; service_key?: string | undefined; prepared_for?: string | undefined;
+  type?: string | undefined; source?: RegisterFilters['source']; event_id?: string | undefined; office_id?: string | undefined; level?: 'info' | 'warning' | 'danger' | undefined;
+  method?: 'GCash' | 'Maya' | 'Onsite' | undefined;
+}
 
 const TAB: Record<OverviewPage, string> = { sakuna: 'sakuna', dokyu: 'dokyu', tulong: 'tulong', residents: 'residents', payments: 'payments' };
-const TITLES: Record<OverviewPage, string> = { sakuna: 'Sakuna overview', dokyu: 'Dokyu overview', tulong: 'Tulong overview', residents: 'Residents overview', payments: 'Payments overview' };
+const SECTION: Record<OverviewPage, string> = { sakuna: 'Sakuna', dokyu: 'Dokyu', tulong: 'Tulong', residents: 'Residents', payments: 'Payments' };
 const manilaStamp = (iso: string) => new Date(Date.parse(iso) + 8 * 3600_000).toISOString().slice(0, 16).replace('T', ' ');
-const text = (c: Cell): string => (c === null || c === undefined ? '' : typeof c === 'object' ? ('datetime' in c ? manilaStamp(c.datetime) : c.date) : String(c));
+const longDay = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 
-/** "Prepared for": trimmed, control characters removed, at most 120 characters (the route also refuses longer). */
+/** "Prepared for": control and bidi characters removed, trimmed, at most 120 characters counted as code points (QA1-12). */
 export function preparedFor(v: string | undefined) {
-  const control = (ch: string) => { const c = ch.codePointAt(0)!; return c < 0x20 || (c >= 0x7f && c <= 0x9f); };
-  const s = [...(v ?? '')].map((ch) => (control(ch) ? ' ' : ch)).join('').replace(/\s+/g, ' ').trim();
-  if (s.length > 120) throw new AppError(400, 'VALIDATION_FAILED', 'Prepared for is at most 120 characters', { field: 'prepared_for' });
+  const drop = (ch: string) => { const c = ch.codePointAt(0)!; return c < 0x20 || (c >= 0x7f && c <= 0x9f) || (c >= 0x202a && c <= 0x202e) || (c >= 0x2066 && c <= 0x2069) || c === 0x200e || c === 0x200f || c === 0xfffe || c === 0xffff; };
+  const s = [...(v ?? '')].map((ch) => (drop(ch) ? ' ' : ch)).join('').replace(/\s+/g, ' ').trim();
+  if ([...s].length > 120) throw new AppError(400, 'VALIDATION_FAILED', 'Prepared for is at most 120 characters', { field: 'prepared_for' });
   return s || null;
 }
 
-/** The suppressed age × sex table as figure rows, display values only (a hidden cell stays "<5" or "hidden"). */
+/** Values in words for the file (QA1-21): codes become words; a null figure says why it has no value. */
+const WORDS: Record<string, string> = {
+  available: 'Shown', partial: 'Partly shown', denied: 'Not in your access', unavailable: 'Too many records to count here',
+  under_1_day: 'Under 1 day', '1_to_2_days': '1 to 2 days', '3_to_6_days': '3 to 6 days', '7_days_or_more': '7 days or more',
+  test_only: 'Test data only', test_payments: 'Test payments only', a_person_may_be_in_more_than_one: 'A person may be in more than one class',
+  NO_BUDGET_ENTERED: 'No budget entered for this programme', APPROVED_AMOUNTS_NOT_STORED: 'Approvals store no amount', SCOPED_TO_BARANGAYS: 'Only for LGU-wide access',
+  NO_ACCESS: 'Not in your access', NOT_RECORDED: 'Not recorded', ANALYTICS_LOCAL_LIMIT: 'Too many records to count here', DIGITAL_ID_SCOPE_NARROWER: 'Your Digital ID access covers fewer barangays',
+  whole_lgu: 'Whole LGU', your_barangays: 'Your barangays',
+};
+function word(figure: string, v: Cell): Cell {
+  if (v === null || v === undefined) return /median|90th|p90|percentile/i.test(figure) ? 'Too few cases to measure' : 'Not available';
+  if (typeof v === 'string') return WORDS[v] ?? (/^[a-z0-9]+(_[a-z0-9]+)+$/.test(v) ? v.charAt(0).toUpperCase() + v.slice(1).replace(/_/g, ' ') : v);
+  return v;
+}
+const text = (c: Cell): string => (c === null || c === undefined ? '' : typeof c === 'object' ? ('datetime' in c ? manilaStamp(c.datetime) : c.date) : typeof c === 'number' ? c.toLocaleString('en-US') : String(c));
+
+/** The suppressed age × sex table as figure rows, display values only (a hidden count stays "<5", "hidden" or a range). */
 function flatTable(t: SuppressedTable) {
+  if (t.hidden_table) return { note: t.sentence ?? 'Hidden', total: t.total };
   const out: Record<string, string> = {};
   t.rows.forEach((r, i) => t.columns.forEach((c, j) => { out[`${r} · ${c}`] = t.cells[i]![j]!.display; }));
   t.rows.forEach((r, i) => { out[`${r} · All`] = t.row_totals[i]!.display; });
@@ -49,86 +72,141 @@ function flatTable(t: SuppressedTable) {
   return out;
 }
 
-async function build(req: FastifyRequest, page: OverviewPage, q: ExportQuery): Promise<Built> {
-  const range = { from: q.from, to: q.to, barangay_id: q.barangay_id };
-  const merge = (parts: Built[], title: string): Built => ({
-    title, columns: parts[0]!.columns, rows: parts.flatMap((p) => p.rows), included: parts.flatMap((p) => p.included), excluded: parts.flatMap((p) => p.excluded), filters: parts[0]!.filters,
-  });
-  const tryRead = async (name: string, read: () => Promise<Built>): Promise<Built> => {
-    try { return await read(); } catch (e) {
-      // A part the person cannot open at all is written as not available, like a denied block.
-      if (e instanceof AppError && e.statusCode === 403) return { title: '', columns: [{ header: 'Block', width: 30 }, { header: 'Figure', width: 60 }, { header: 'Value', width: 40 }], rows: [[name, 'Status', `Not available to you (${e.code})`]], included: [], excluded: [`${name}: ${e.code}`], filters: range };
+interface Part { name: string; status: string; reasons: string[]; rows: Array<[string, Cell]> }
+interface Read { parts: Part[]; summary: string[]; reasons: string[]; notStored: string[]; filters: Record<string, string | null>; range: { from: string; to: string } }
+type Body = Record<string, unknown> & { summary?: string[]; test_data_reasons?: string[]; range?: { from: string; to: string }; not_available?: Array<{ metric: string; reason: string }> };
+
+/** One block's figure rows (Figure, Value), through the Sakuna v2 table builder. */
+export function blockRows(dataset: string, body: Body, key: string, label: string): Part {
+  const b = body[key] as { status: string; reasons: string[] } | undefined;
+  if (!b) return { name: label, status: 'denied', reasons: ['NO_ACCESS'], rows: [] };
+  const built = analyticsTable(dataset, '', body, [key], { [key]: label });
+  return { name: label, status: b.status, reasons: b.reasons, rows: built.rows.slice(1).filter((r) => r[0] !== 'Not available').map((r) => [String(r[1] ?? ''), word(String(r[1] ?? ''), r[2])] as [string, Cell]) };
+}
+/** QA1-06: a Sakuna block is written only with Export reports on its own data; else it is listed as not included. */
+const notExported = (body: Body, key: string): Body => ({ ...body, [key]: { status: 'denied', reasons: ['EXPORT_NOT_GRANTED'], complete: false, checked_at: '', data: null } });
+
+/** The figures an export writes, block by block (exported for the QA2-02 test that they equal the page's endpoints). */
+export async function exportParts(req: FastifyRequest, page: OverviewPage, q: ExportQuery): Promise<Read> {
+  const person = req.staffCtx!.person;
+  const base = { from: q.from, to: q.to, barangay_id: q.barangay_id };
+  const reset = <T>(v: T) => { req.staffCtx = undefined; return v; };
+  const parts: Part[] = [], summary: string[] = [], reasons = new Set<string>(), notStored = new Set<string>();
+  const take = (body: Body) => { for (const r of body.test_data_reasons ?? []) reasons.add(r); for (const n of body.not_available ?? []) notStored.add(n.reason); summary.push(...(body.summary ?? [])); return body; };
+  let range = { from: q.from ?? '', to: q.to ?? '' };
+  const filters: Record<string, string | null> = { barangay_id: q.barangay_id ?? null };
+  const tryRead = async (label: string, fn: () => Promise<Body>): Promise<Body | null> => {
+    try { const b = take(reset(await fn())); if (b.range) range = { from: b.range.from, to: b.range.to }; return b; } catch (e) {
+      if (e instanceof AppError && e.statusCode === 403) { reset(null); parts.push({ name: label, status: 'denied', reasons: [e.code], rows: [] }); return null; }
       throw e;
-    } finally { req.staffCtx = undefined; }
+    }
   };
   switch (page) {
     case 'sakuna': {
-      const parts = [
-        await tryRead('Incidents', async () => analyticsTable('incident-analytics', '', await incidentAnalytics(req, range), ['command', 'legacy'])),
-        await tryRead('Evacuation centres', async () => analyticsTable('centre-analytics', '', await centreAnalytics(req, range), ['listing', 'profiles', 'roster', 'managed', 'flows'])),
-        await tryRead('Advisories', async () => analyticsTable('advisory-analytics', '', await advisoryAnalytics(req, range), ['managed', 'legacy'])),
-        await tryRead('Damage, stock and relief', async () => analyticsTable('summary', '', await sakunaSummary(req, range), ['damage', 'stock', 'relief'], { damage: 'Damage assessments', stock: 'Relief stock (test only)', relief: 'Relief releases' })),
+      // Exactly the page's filters per endpoint (QA2-02): type, source and event apply to the incident figures, office and level to advisories.
+      Object.assign(filters, { type: q.type ?? null, source: q.source ?? null, event_id: q.event_id ?? null, office_id: q.office_id ?? null, level: q.level ?? null });
+      const sources: Array<[string, () => Promise<unknown>, string, Array<[string, string, string]>]> = [
+        ['incident-analytics', () => incidentAnalytics(req, { ...base, type: q.type, source: q.source, event_id: q.event_id }), 'Incidents', [['command', 'Command & response', 'App and staff reports (Command & response)'], ['legacy', 'Incident reports', 'Older app reports']]],
+        ['centre-analytics', () => centreAnalytics(req, base), 'Evacuation centres', [['listing', 'Evacuation centres', 'Legacy centre listing'], ['profiles', 'Centre profiles', 'Centre profiles (as reported)'], ['roster', 'Evacuee monitoring', 'People present (your scope)'], ['managed', 'Centre readiness', 'Approved centres (readiness)'], ['flows', 'Evacuee monitoring', 'Evacuee flows']]],
+        ['advisory-analytics', () => advisoryAnalytics(req, { from: q.from, to: q.to, office_id: q.office_id, level: q.level }), 'Advisories', [['managed', 'Advisories & alerts', 'Advisories (S04)'], ['legacy', 'Advisories & alerts', 'Older advisories']]],
+        ['summary', () => sakunaSummary(req, base), 'Damage, stock and relief', [['damage', 'Damage & needs', 'Damage assessments'], ['stock', 'Relief & logistics', 'Relief stock (test only)'], ['relief', 'Relief & logistics', 'Relief releases']]],
       ];
-      return merge(parts, TITLES.sakuna);
+      for (const [dataset, fn, label, blocks] of sources) {
+        let body = await tryRead(label, async () => (await fn()) as Body);
+        if (!body) continue;
+        for (const [key, item] of blocks) if (!canExportSakuna(person, item)) body = notExported(body, key);
+        for (const [key, , name] of blocks) parts.push(blockRows(dataset, body, key, name));
+      }
+      break;
     }
     case 'dokyu':
     case 'tulong': {
-      const body = await serviceAnalytics(req, { kind: page, ...range, service_key: q.service_key });
-      const blocks = page === 'dokyu' ? ['queue', 'pickup', 'fees'] : ['queue', 'pickup', 'cash', 'classes', 'budgets'];
-      return analyticsTable(page, TITLES[page], body as unknown as Record<string, unknown>, blocks, { queue: 'Requests', pickup: page === 'dokyu' ? 'Ready for pickup' : 'Waiting for payout', fees: 'Fees (test payments)', cash: 'Cash released', classes: 'Approved applicants by class (a person may be in more than one)', budgets: 'Programme budgets' });
+      Object.assign(filters, { service_key: q.service_key ?? null });
+      const body = await tryRead(SECTION[page], async () => (await serviceAnalytics(req, { kind: page, ...base, service_key: q.service_key })) as unknown as Body);
+      const blocks: Array<[string, string]> = page === 'dokyu'
+        ? [['queue', 'Requests'], ['pickup', 'Ready for pickup'], ['fees', 'Fees (test payments)']]
+        : [['queue', 'Applications'], ['pickup', 'Waiting for payout'], ['cash', 'Cash released'], ['classes', 'Approved applicants by class'], ['budgets', 'Programme budgets']];
+      if (body) for (const [k, l] of blocks) parts.push(blockRows(page, body, k, l));
+      break;
     }
     case 'residents': {
-      const body = await residentAnalytics(req, range);
-      // Exports reuse the suppressed figures: no hidden count is written (Q-17).
-      const demo = body.demographics.data ? { ...body.demographics, data: { basis: body.demographics.data.basis, age_by_sex: flatTable(body.demographics.data.age_by_sex) } } : body.demographics;
-      return analyticsTable('residents', TITLES.residents, { ...body, demographics: demo } as unknown as Record<string, unknown>, ['registrations', 'verification', 'funnel', 'digital_id', 'channels', 'households', 'demographics'],
-        { registrations: 'Registered residents', verification: 'Verification', funnel: 'From sign-up to Digital ID', digital_id: 'Digital IDs', channels: 'How people were registered', households: 'Households', demographics: 'Age by sex (counts 1–4 shown as <5)' });
+      const body = await tryRead('Residents', async () => (await residentAnalytics(req, base)) as unknown as Body);
+      if (body) {
+        const demo = body['demographics'] as { status: string; data: { age_by_sex: SuppressedTable } & Record<string, unknown> | null };
+        const flat = demo.data ? { ...body, demographics: { ...demo, data: { ...demo.data, age_by_sex: flatTable(demo.data.age_by_sex) } } } : body;
+        for (const [k, l] of [['registrations', 'Registered residents'], ['verification', 'Verification'], ['funnel', 'From sign-up to Digital ID'], ['digital_id', 'Digital IDs'], ['channels', 'How people were registered'], ['households', 'Households'], ['demographics', 'Age by sex (counts 1–4 shown as <5)']] as const) parts.push(blockRows('residents', flat, k, l));
+      }
+      break;
     }
     case 'payments': {
-      const body = await paymentAnalytics(req, range);
-      return analyticsTable('payments', `${TITLES.payments} (test payments only)`, body as unknown as Record<string, unknown>, ['collections', 'states', 'pending', 'reconciliation'],
-        { collections: 'Collected', states: 'Payments by state', pending: 'Started, not yet paid', reconciliation: 'Reconciliation' });
+      Object.assign(filters, { method: q.method ?? null });
+      const body = await tryRead('Payments', async () => (await paymentAnalytics(req, { ...base, method: q.method })) as unknown as Body);
+      if (body) for (const [k, l] of [['collections', 'Collected'], ['states', 'Payments by state'], ['pending', 'Started, not yet paid'], ['reconciliation', 'Reconciliation']] as const) parts.push(blockRows('payments', body, k, l));
+      break;
     }
   }
+  return { parts, summary, reasons: [...reasons], notStored: [...notStored], filters, range };
+}
+
+const REASON: Record<string, string> = { EXPORT_NOT_GRANTED: 'Export reports is not granted', NO_ACCESS: 'not in your access', ANALYTICS_LOCAL_LIMIT: 'too many records to count here' };
+const reasonWords = (codes: string[]) => codes.map((c) => REASON[c] ?? c.toLowerCase().replace(/_/g, ' ')).join('; ');
+
+async function refuse(req: FastifyRequest, page: OverviewPage, format: Format, code: string, forWhom: string | null, message: string): Promise<never> {
+  // Every refused attempt leaves its own audit row (its own unit), then the refusal is returned (QA1-09).
+  await req.server.deps.store.run((tx) => appendAudit(tx, req, { action: 'overview.export_refused', entity: 'overview_export', entity_id: page, after: { page, format, reason: code, prepared_for: forWhom } }));
+  throw new AppError(403, code, message);
 }
 
 export async function overviewExport(req: FastifyRequest, page: OverviewPage, format: Format, q: ExportQuery) {
   const ctx = await requireStaff(req);
-  if (ctx.viewingAs) throw new AppError(403, 'ACTUAL_ACTOR_REQUIRED', 'Export as yourself, not while viewing as someone else');
-  if (!canOpenTab(ctx.person, TAB[page])) throw new AppError(403, 'NO_ACCESS', `No access to ${TITLES[page]}`);
   const forWhom = preparedFor(q.prepared_for);
-  const { store, clock } = req.server.deps;
+  if (ctx.viewingAs) await refuse(req, page, format, 'ACTUAL_ACTOR_REQUIRED', forWhom, 'Export as yourself, not while viewing as someone else');
+  if (!canOpenTab(ctx.person, TAB[page])) await refuse(req, page, format, 'NO_ACCESS', forWhom, `No access to the ${SECTION[page]} overview`);
   const rule = exportAllowed(ctx.person, page);
-  if (!rule.allowed) {
-    // A refused export leaves its own audit row (written in its own unit, then the refusal is returned).
-    await store.run((tx) => appendAudit(tx, req, { action: 'overview.export_refused', entity: 'overview_export', entity_id: page, after: { page, format, reason: rule.code, prepared_for: forWhom } }));
-    throw new AppError(403, rule.code!, rule.code === 'EXPORT_POLICY_PENDING' ? `Exporting the ${TITLES[page]} waits for the owner's decision (Q-56)` : `Exporting the ${TITLES[page]} needs an Export permission in that section`);
-  }
-  const built = await build(req, page, q);
-  if (built.rows.length > EXPORT_MAX_ROWS) throw new AppError(409, 'EXPORT_TOO_LARGE', `More than ${EXPORT_MAX_ROWS} rows; narrow the range`, { rows: built.rows.length, max: EXPORT_MAX_ROWS });
+  if (!rule.allowed) await refuse(req, page, format, rule.code!, forWhom, rule.code === 'EXPORT_POLICY_PENDING' ? `Exporting the ${SECTION[page]} overview waits for the owner's decision (Q-56)` : `Exporting the ${SECTION[page]} overview needs an Export permission in that section`);
+  const { store, clock } = req.server.deps;
+  const got = await exportParts(req, page, q);
+  const rowCount = got.parts.reduce((s, p) => s + p.rows.length, 0);
+  if (rowCount > EXPORT_MAX_ROWS) throw new AppError(409, 'EXPORT_TOO_LARGE', `More than ${EXPORT_MAX_ROWS} rows; narrow the range`, { rows: rowCount, max: EXPORT_MAX_ROWS });
   req.staffCtx = undefined;
   const me = await requireStaff(req);
   const now = clock.now();
   const scope = visibleBarangays(me.person, tabByKey(TAB[page]));
-  const barangay = q.barangay_id ? (await store.repo(C.barangays).get(q.barangay_id))?.name ?? q.barangay_id : null;
-  const range = built.filters['range'] as { from?: string; to?: string } | undefined;
-  const title = `Milagros, Masbate · ${TITLES[page]}${page === 'payments' ? ' (test payments only)' : ''}`;
+  const barangay = q.barangay_id ? (await store.repo(C.barangays).get(q.barangay_id))?.name ?? q.barangay_id : 'All barangays';
+  const section = page === 'sakuna' ? (q.type ? `Incident type ${q.type}` : 'All incident types') : page === 'payments' ? (q.method ?? 'All methods')
+    : page === 'residents' ? null : q.service_key ? ((await store.repo(C.services).findOne({ key: q.service_key }))?.item ?? q.service_key) : page === 'dokyu' ? 'All services' : 'All programmes';
+  const rangeLabel = got.range.from ? `${longDay(got.range.from)} to ${longDay(got.range.to)}` : 'Default range';
+  // The data flag comes from the replies (§0.4), never hard-coded, and is printed on every page (QA1-08).
+  const flag = page === 'payments' ? 'Test payments only' : got.reasons.length ? 'Test data' : null;
+  const title = [`${SECTION[page]} overview`, rangeLabel, barangay, section].filter(Boolean).join(' · ');
+  const notIncluded = got.parts.filter((p) => p.status === 'denied' || p.status === 'unavailable').map((p) => `${p.name} (${reasonWords(p.reasons)})`);
   const meta = [
     ...(forWhom ? [`Prepared for: ${forWhom}`] : []),
-    `Dates ${range?.from ?? q.from ?? 'default'} to ${range?.to ?? q.to ?? 'today'} (Asia/Manila)${barangay ? `; barangay ${barangay}${q.barangay_id ? ` [${q.barangay_id}]` : ''}` : ''}${q.service_key ? `; service ${q.service_key}` : ''}`,
-    `Generated ${manilaStamp(now.toISOString())} (Asia/Manila) by ${me.actor.name}; scope: ${scope === null ? 'all barangays' : scope.join(', ')}`,
-    `Figures from stored records only. Included: ${built.included.join('; ') || 'none'}.${built.excluded.length ? ` Not included: ${built.excluded.join('; ')}.` : ''}`,
-    'Test or synthetic data: every figure in this environment is test data.',
+    `Exported by ${me.actor.name} on ${manilaStamp(now.toISOString())} (Manila)`,
+    `Scope: ${scope === null ? 'all barangays' : scope.length === 1 ? scope[0] : `your ${scope.length} barangays`}. Figures from stored records only.`,
+    ...(notIncluded.length ? [`Not included: ${notIncluded.join('; ')}.`] : []),
+    ...(flag ? [flag] : []),
+    ...got.summary,
+    ...got.notStored.map((r) => `Not stored: ${r}`),
   ];
-  const footer = `${TITLES[page]} · generated ${manilaStamp(now.toISOString())} Asia/Manila`;
-  const bytes = format === 'xlsx'
-    ? xlsx({ sheet: TITLES[page].slice(0, 31), title, meta, columns: built.columns, rows: built.rows }, now)
-    : format === 'docx'
-      ? docx({ title, meta, columns: built.columns, rows: built.rows.map((r) => r.map(text)), footer }, now)
-      : Buffer.from(await pdfTable({ title, meta, columns: built.columns, rows: built.rows.map((r) => r.map(text)), footer }, now));
+  const footer = `${SECTION[page]} overview · ${rangeLabel}${flag ? ` · ${flag}` : ''}`;
+  const shown = got.parts.filter((p) => p.status !== 'denied' && p.status !== 'unavailable');
+  const columns = [{ header: 'Figure', width: 60 }, { header: 'Value', width: 40 }];
+  let bytes: Buffer;
+  if (format === 'xlsx') {
+    // An "About" sheet with the header and filters, then one sheet per block (OVERVIEW-SPEC §1.6).
+    const about = { sheet: 'About', title, meta: [], columns: [{ header: 'About this file', width: 120 }], rows: [...meta, ...Object.entries(got.filters).filter(([, v]) => v).map(([k, v]) => `Filter ${k.replace(/_/g, ' ')}: ${v}`)].map((m) => [m] as Cell[]), footer };
+    bytes = xlsxBook([about, ...shown.map((p) => ({ sheet: p.name, title: `${p.name}${p.status === 'partial' ? ` (partly shown: ${reasonWords(p.reasons)})` : ''}`, meta: [title], columns, rows: p.rows.map(([f, v]) => [f, v] as Cell[]), footer }))], now);
+  } else if (format === 'docx') {
+    bytes = docx({ title, meta, sections: shown.map((p) => ({ heading: `${p.name}${p.status === 'partial' ? ` (partly shown: ${reasonWords(p.reasons)})` : ''}`, columns, rows: p.rows.map(([f, v]) => [f, text(v)]) })), footer }, now);
+  } else {
+    const pdfText = (s: string) => s.replace(/₱/g, 'PHP ');
+    bytes = Buffer.from(await pdfTable({ title, meta: meta.map(pdfText), columns: [{ header: 'Block', width: 30 }, ...columns], rows: shown.flatMap((p) => p.rows.map(([f, v]) => [p.name, f, pdfText(text(v))])), footer }, now));
+  }
   await store.run((tx) => appendAudit(tx, req, {
     action: 'overview.export', entity: 'overview_export', entity_id: page,
-    after: { page, format, filters: { from: q.from ?? null, to: q.to ?? null, barangay_id: q.barangay_id ?? null, service_key: q.service_key ?? null }, prepared_for: forWhom, rows: built.rows.length, sources_included: built.included, sources_excluded: built.excluded },
+    after: { page, format, filters: { from: q.from ?? null, to: q.to ?? null, ...got.filters }, prepared_for: forWhom, rows: rowCount, sources_included: shown.map((p) => p.name), sources_excluded: notIncluded },
   }));
-  return { bytes, rows: built.rows.length, filename: `milagros-overview-${page}-${manilaDate(now)}.${format}` };
+  const ext = got.range.from ? `${got.range.from}-to-${got.range.to}` : manilaDate(now);
+  return { bytes, rows: rowCount, filename: `milagros-${page}-overview-${ext}.${format}` };
 }

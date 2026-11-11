@@ -82,7 +82,13 @@ describe('Dashboards: service analytics (DB-20, DB-21)', () => {
       assert.deepEqual([d.turnaround.n, d.turnaround.median_days, d.turnaround.p90_days, d.turnaround.median_working_days, d.turnaround.p90_working_days], [2, 2, 4, 2, 4]);
       assert.equal(d.turnaround.distribution_working_days.find((b: { working_days: string }) => b.working_days === '2').count, 1);
       assert.equal(d.turnaround.distribution_working_days.find((b: { working_days: string }) => b.working_days === '4').count, 1);
-      assert.deepEqual(d.within_published_time, { n: 2, count: 1, services_with_target: 1 });
+      assert.deepEqual(d.within_published_time, { basis: 'submitted_to_mark_to_release', n: 2, count: 1, services_with_target: 1 }, 'measured to Mark to Release: 1 and 3 working days against 2 (QA1-05)');
+      assert.equal(d.ready_in_range, 2);
+      assert.deepEqual([d.to_ready.n, d.to_ready.median_working_days], [2, 1]);
+      assert.deepEqual(d.filed_by_status, { Released: 2, Rejected: 1, Submitted: 1 });
+      assert.deepEqual([d.awaiting_release.total, d.awaiting_release.items.length], [0, 0]);
+      assert.equal(body.compare.blocks.queue.data['turnaround.n'], 0);
+      assert.equal(body.compare.blocks.queue.data['time_to_decide.n'], 0);
       assert.equal(d.open, 2);
       assert.equal(d.overdue_open, 1, 'filed 1 Oct, 11 working days against 2');
       assert.deepEqual(d.by_status, { Released: 2, Rejected: 1, Submitted: 1, 'Under Verification': 1 });

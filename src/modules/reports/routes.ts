@@ -13,9 +13,14 @@ const Export = z.object({
 }).meta({ id: 'StaffExport' });
 const WorkItem = z.object({ kind: z.string(), id: z.string(), ref: z.string(), title: z.string(), who: z.string().nullable(), barangay: z.string().nullable(), status: z.string(), since: z.string(), action: z.string(), link: z.string() }).meta({ id: 'WorkItem' });
 
-const DashItem = z.object({ kind: z.string(), id: z.string(), ref: z.string(), title: z.string(), barangay: z.string().nullable(), status: z.string(), since: z.string(), days_waiting: z.number(), link: z.string() }).meta({ id: 'DashboardItem' });
+const DashItem = z.object({
+  kind: z.string(), id: z.string(), ref: z.string(), title: z.string(), barangay: z.string().nullable(), status: z.string(), since: z.string(), days_waiting: z.number(), link: z.string(),
+  incident_type: z.string().nullable().meta({ description: 'Incidents: the stored type (sos, flood, …); null otherwise' }),
+  target_working_days: z.number().int().nullable().meta({ description: 'Overdue requests: the published processing time (Q-58)' }), working_days_waiting: z.number().int().nullable().meta({ description: 'Overdue requests: working days since filing' }),
+}).meta({ id: 'DashboardItem' });
 const Source3 = z.enum(['available', 'denied', 'unavailable']);
 const DashboardExtras = {
+  test_data: z.boolean().meta({ description: 'QA2-16: true when the figures come from test or synthetic data (API-DASHBOARDS §0.4)' }), test_data_reasons: z.array(z.string()),
   incidents: z.object({ oldest_unvalidated: DashItem.nullable(), newest_unvalidated: DashItem.nullable(), unvalidated: z.number().int() }).nullable()
     .meta({ description: 'DB-40: incident reports not yet validated (legacy New + command received) the person can read; null without either incident page' }),
   requests: z.record(z.string(), z.object({

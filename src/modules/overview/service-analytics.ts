@@ -10,6 +10,7 @@ import { DONE_STATUSES, OPEN_REQUEST_STATUSES } from '../requests/dto.ts';
 import { PICKUP_SUBS } from '../requests/staff.ts';
 import { CLASSES } from '../residents/options.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
+import { dokyuSummary, tulongSummary } from './summary.ts';
 import { ANALYTICS_LIMIT, available, compareHead, comparedBlock, denied, figures, guarded, previousRange, rangeOf, testData, type Compared, type Range, type SourceBlock } from './envelope.ts';
 
 /**
@@ -60,9 +61,25 @@ export function stays(r: Pick<Req, 'status_history'>) {
   return out;
 }
 
-/** Open requests past their service's published processing time (working days since filing > target). */
+/**
+ * QA1-05 (interim, waits on Kim, Q-47/Q-48): a service's processing time ends at Mark to Release, when the office's work
+ * is done. So a request waiting for pickup or payout is never overdue; it ranks as ready for pickup instead.
+ */
+export const READY = 'Mark to Release';
+/** Open requests still being processed past their service's published processing time (working days since filing > target). */
 export function isOverdue(r: Pick<Req, 'submitted_at' | 'status'>, target: number | null | undefined, today: string) {
-  return target !== null && target !== undefined && !DONE_STATUSES.has(r.status) && workingDaysBetween(day(r.submitted_at), today) > target;
+  return target !== null && target !== undefined && !DONE_STATUSES.has(r.status) && r.status !== READY && workingDaysBetween(day(r.submitted_at), today) > target;
+}
+
+/** Zero-filled trend buckets: daily, or Monday-start weeks above 92 days (§0.2) unless a bucket is forced (QA1-17). */
+export function trendOf(range: Range, instants: string[], force?: 'week', weigh?: (i: number) => number) {
+  const days = Math.round((Date.parse(range.to) - Date.parse(range.from)) / DAY_MS) + 1;
+  const bucket: 'day' | 'week' = force ?? (days > 92 ? 'week' : 'day');
+  const startOf = (d: string) => { if (bucket === 'day') return d; const t = Date.parse(`${d}T00:00:00Z`); return new Date(t - ((new Date(t).getUTCDay() + 6) % 7) * DAY_MS).toISOString().slice(0, 10); };
+  const points = new Map<string, number>();
+  for (let t = Date.parse(`${startOf(range.from)}T00:00:00Z`); t <= Date.parse(`${range.to}T00:00:00Z`); t += (bucket === 'day' ? 1 : 7) * DAY_MS) points.set(new Date(t).toISOString().slice(0, 10), 0);
+  instants.forEach((iso, i) => { const d = day(iso); if (d < range.from || d > range.to) return; const k = startOf(d); points.set(k, (points.get(k) ?? 0) + (weigh ? weigh(i) : 1)); });
+  return { bucket, points: [...points].map(([start, count]) => ({ start, count })) };
 }
 
 // ---------------------------------------------------------------- reads
@@ -98,6 +115,9 @@ async function queueFigures(req: FastifyRequest, tx: RepositoryFactory, s: Scope
   const decided = touched.map((r) => ({ r, h: firstAt(r, DECIDED) })).filter((x) => x.h && inRange(x.h.at, range));
   const released = touched.map((r) => ({ r, h: firstAt(r, RELEASED[s.kind]) })).filter((x) => x.h && inRange(x.h.at, range));
   const turnaround = released.map(({ r, h }) => ({ r, days: daysBetween(r.submitted_at, h!.at), working: workingDaysBetween(day(r.submitted_at), day(h!.at)) }));
+  // The published processing time is measured to Mark to Release (or to the release, when it was released directly).
+  const ready = touched.map((r) => ({ r, h: firstAt(r, [READY, ...RELEASED[s.kind]]) })).filter((x) => x.h && inRange(x.h.at, range))
+    .map(({ r, h }) => ({ r, working: workingDaysBetween(day(r.submitted_at), day(h!.at)) }));
   // Stays in each status that ended in range.
   const stayDays = new Map<string, number[]>();
   for (const r of touched) for (const st of stays(r)) if (inRange(st.end, range)) { const a = stayDays.get(st.status) ?? []; a.push(daysBetween(st.start, st.end)); stayDays.set(st.status, a); }
@@ -114,35 +134,48 @@ async function queueFigures(req: FastifyRequest, tx: RepositoryFactory, s: Scope
   const openOf = (key: string) => open.filter((r) => r.service_key === key);
   const serviceRows = services.map((x) => {
     const done = turnaround.filter((t) => t.r.service_key === x.key);
+    const readied = ready.filter((t) => t.r.service_key === x.key);
     const target = targets.get(x.key) ?? null;
     const w = spread(done.map((d) => d.working), (n) => n);
-    const within = target === null ? null : { n: done.length, count: done.filter((d) => d.working <= target).length };
+    const rw = spread(readied.map((d) => d.working), (n) => n);
+    const within = target === null ? null : { n: readied.length, count: readied.filter((d) => d.working <= target).length };
     const o = openOf(x.key);
     return {
       service_key: x.key, item: x.item, status: x.status, open: o.length, open_with_flags: o.filter((r) => r.flagged_requirements.some((f) => !f.resolved_at)).length,
       released_in_range: done.length, median_working_days: w.median, p90_working_days: w.p90,
+      ready_in_range: readied.length, median_working_days_to_ready: rw.median,
       target_working_days: target, within_target: within, overdue_open: target === null ? null : o.filter((r) => isOverdue(r, target, today)).length,
     };
   }).sort((a, b) => b.open - a.open || a.item.localeCompare(b.item));
-  const targeted = turnaround.filter((t) => targets.get(t.r.service_key) !== null && targets.get(t.r.service_key) !== undefined);
+  const withTarget = services.filter((x) => (targets.get(x.key) ?? null) !== null).length;
+  const targeted = ready.filter((t) => targets.get(t.r.service_key) !== null && targets.get(t.r.service_key) !== undefined);
+  const toReady = spread(ready.map((t) => t.working), (n) => n);
+  const filedBy: Record<string, number> = {};
+  for (const r of filed) filedBy[r.status] = (filedBy[r.status] ?? 0) + 1;
+  // Approved and waiting for release (B): Approved or Mark to Release, oldest approval first.
+  const nowIso = req.server.deps.clock.now().toISOString();
+  const awaiting = open.filter((r) => r.status === 'Approved' || r.status === READY)
+    .map((r) => { const since = firstAt(r, ['Approved'])?.at ?? sinceOf(r); return { id: r.id, reference_no: r.reference_no, type_name: r.type_name, barangay: r.barangay, status: r.status, since, days_waiting: round1(daysBetween(since, nowIso)) }; })
+    .sort((a, b) => a.since.localeCompare(b.since) || a.reference_no.localeCompare(b.reference_no));
   const decidedOut = { total: decided.length, approved: decided.filter((d) => d.h!.status === 'Approved').length, rejected: decided.filter((d) => d.h!.status === 'Rejected').length };
   const decide = spread(decided.map(({ r, h }) => daysBetween(r.submitted_at, h!.at)));
   const cal = spread(turnaround.map((t) => t.days));
   const work = spread(turnaround.map((t) => t.working), (n) => n);
   const buckets = Array.from({ length: 11 }, (_, i) => ({ working_days: String(i), count: turnaround.filter((t) => t.working === i).length }));
   buckets.push({ working_days: '11+', count: turnaround.filter((t) => t.working > 10).length });
-  const filedPoints = new Map<string, number>();
-  for (let t = Date.parse(`${range.from}T00:00:00Z`); t <= Date.parse(`${range.to}T00:00:00Z`); t += DAY_MS) filedPoints.set(new Date(t).toISOString().slice(0, 10), 0);
-  for (const r of filed) { const d = day(r.submitted_at); filedPoints.set(d, (filedPoints.get(d) ?? 0) + 1); }
   return {
     by_status: byStatus, open: open.length, total: Object.values(byStatus).reduce((a, b) => a + b, 0),
-    filed_in_range: filed.length, filed_trend: { bucket: 'day' as const, points: [...filedPoints].map(([start, count]) => ({ start, count })) },
+    filed_in_range: filed.length, filed_by_status: filedBy, filed_trend: trendOf(range, filed.map((r) => r.submitted_at)),
     decided_in_range: decidedOut,
     time_to_decide: { basis: 'submitted_to_first_decision', n: decide.n, median_days: decide.median, p90_days: decide.p90 },
     released_in_range: released.length,
     turnaround: { basis: 'submitted_to_released', n: cal.n, median_days: cal.median, p90_days: cal.p90, median_working_days: work.median, p90_working_days: work.p90, distribution_working_days: buckets },
-    within_published_time: targeted.length ? { n: targeted.length, count: targeted.filter((t) => t.working <= targets.get(t.r.service_key)!).length, services_with_target: services.filter((x) => (targets.get(x.key) ?? null) !== null).length } : null,
-    overdue_open: services.some((x) => (targets.get(x.key) ?? null) !== null) ? open.filter((r) => isOverdue(r, targets.get(r.service_key), today)).length : null,
+    ready_in_range: ready.length,
+    to_ready: { basis: 'submitted_to_mark_to_release', n: toReady.n, median_working_days: toReady.median, p90_working_days: toReady.p90 },
+    // Measured to Mark to Release (QA1-05); {n: 0} when a target exists but nothing became ready in range; null with no target.
+    within_published_time: withTarget ? { basis: 'submitted_to_mark_to_release' as const, n: targeted.length, count: targeted.filter((t) => t.working <= targets.get(t.r.service_key)!).length, services_with_target: withTarget } : null,
+    overdue_open: withTarget ? open.filter((r) => isOverdue(r, targets.get(r.service_key), today)).length : null,
+    awaiting_release: { statuses: ['Approved', READY], total: awaiting.length, items: awaiting.slice(0, 50) },
     stages, services: serviceRows, oldest_open: oldest(open),
     working_days_note: 'weekends_excluded_holidays_not_counted' as const,
   };
@@ -155,7 +188,7 @@ async function pickupFigures(req: FastifyRequest, tx: RepositoryFactory, s: Scop
   const items = rows.map((r) => ({ id: r.id, reference_no: r.reference_no, type_name: r.type_name, barangay: r.barangay, since: r.release?.marked_at ?? sinceOf(r) }))
     .sort((a, b) => a.since.localeCompare(b.since) || a.reference_no.localeCompare(b.reference_no))
     .map((x) => ({ ...x, days_waiting: round1(daysBetween(x.since, now)) }));
-  return { waiting: items.length, oldest: items.slice(0, 20) };
+  return { waiting: items.length, oldest: items.slice(0, 50) };
 }
 
 /** DB-21: Dokyu fees paid in range, net of refunds, from the payments the person's Transactions page lists. Test payments only (Q-20). */
@@ -202,26 +235,30 @@ async function budgetFigures(tx: RepositoryFactory, s: Scope, range: Range) {
   const programmes = (await tx.repo(C.services).find({ where: { kind: 'tulong' } })).filter((x) => (items === null || items.includes(x.item)) && (!s.serviceKey || x.key === s.serviceKey));
   const wholeLgu = visibleBarangays(s.person, tabByKey('tulong')) === null && !s.barangay;
   const out = [];
+  let incomplete = false;
   for (const p of programmes.sort((a, b) => a.item.localeCompare(b.item))) {
     const budgets = await tx.repo(C.programmeBudgets).find({ where: { service_key: p.key } });
     const b = budgets.filter((x) => x.period_from <= range.to && x.period_to >= range.to).sort((x, y) => y.period_from.localeCompare(x.period_from))[0] ?? null;
     if (!b) { out.push({ service_key: p.key, item: p.item, budget: null, reason: 'NO_BUDGET_ENTERED' as const }); continue; }
-    const payouts = (await tx.repo(C.tulongPayouts).find({ where: { service_key: p.key, form: 'Cash' }, in: scopeIn<TulongPayoutRow>(s.person, 'tulong', { barangay: 'barangay' }) as never, limit: ANALYTICS_LIMIT + 1 }))
-      .filter((x) => { const d = day(x.paid_at); return d >= b.period_from && d <= b.period_to && (!s.barangay || x.barangay === s.barangay); });
-    if (payouts.length > ANALYTICS_LIMIT) throw tooMany('payouts');
+    // QA1-03: the period and the barangay scope are in the query, before the bound; a programme over it is left out, named.
+    const payouts = await tx.repo(C.tulongPayouts).project({
+      where: { service_key: p.key, form: 'Cash' }, in: { ...scopeIn<TulongPayoutRow>(s.person, 'tulong', { barangay: 'barangay' }), ...(s.barangay ? { barangay: [s.barangay] } : {}) } as never,
+      range: { field: 'paid_at', ...manilaDays(b.period_from, b.period_to) }, limit: ANALYTICS_LIMIT + 1,
+    }, ['amount_centavos']);
+    if (payouts.length > ANALYTICS_LIMIT) { incomplete = true; out.push({ service_key: p.key, item: p.item, budget: null, reason: 'ANALYTICS_LOCAL_LIMIT' as const }); continue; }
     const released = payouts.reduce((t, x) => t + (x.amount_centavos ?? 0), 0);
     out.push({
       service_key: p.key, item: p.item, reason: null,
       budget: {
         id: b.id, version: b.version, amount_centavos: b.amount_centavos, period: { from: b.period_from, to: b.period_to }, set_by: b.set_by, updated_at: b.updated_at,
-        cash_released_centavos: released, cash_released_scope: wholeLgu ? 'whole_lgu' as const : 'your_barangays' as const,
+        cash_released_centavos: released, cash_payouts_without_amount: payouts.filter((x) => x.amount_centavos === null).length, cash_released_scope: wholeLgu ? 'whole_lgu' as const : 'your_barangays' as const,
         set_aside_centavos: null, set_aside_reason: 'APPROVED_AMOUNTS_NOT_STORED' as const,
         // Only against the whole programme: a scoped person's released total is part of it, so "remaining" would mislead.
         remaining_centavos: wholeLgu ? b.amount_centavos - released : null, remaining_reason: wholeLgu ? null : 'SCOPED_TO_BARANGAYS' as const,
       },
     });
   }
-  return { programmes: out };
+  return { programmes: out, incomplete };
 }
 
 // ---------------------------------------------------------------- the endpoint
@@ -237,9 +274,21 @@ export async function resolveBarangay(tx: RepositoryFactory, p: Person, tab: str
 
 const QUEUE_COMPARED = (d: Awaited<ReturnType<typeof queueFigures>>) => ({
   filed_in_range: d.filed_in_range, 'decided_in_range.total': d.decided_in_range.total, 'decided_in_range.approved': d.decided_in_range.approved, 'decided_in_range.rejected': d.decided_in_range.rejected,
-  released_in_range: d.released_in_range, 'time_to_decide.median_days': d.time_to_decide.median_days, 'turnaround.median_days': d.turnaround.median_days, 'turnaround.median_working_days': d.turnaround.median_working_days,
+  released_in_range: d.released_in_range, ready_in_range: d.ready_in_range,
+  'time_to_decide.median_days': d.time_to_decide.median_days, 'time_to_decide.n': d.time_to_decide.n,
+  'turnaround.median_days': d.turnaround.median_days, 'turnaround.median_working_days': d.turnaround.median_working_days, 'turnaround.n': d.turnaround.n,
+  'to_ready.median_working_days': d.to_ready.median_working_days, 'to_ready.n': d.to_ready.n,
   'within_published_time.count': d.within_published_time?.count ?? null, 'within_published_time.n': d.within_published_time?.n ?? null,
 });
+
+/** QA1-07: a service filter must name a service of this kind (400) that the person can open (403 OUT_OF_SCOPE). */
+async function checkService(tx: RepositoryFactory, p: Person, kind: Kind, key: string | undefined) {
+  if (!key) return;
+  const svc = await tx.repo(C.services).findOne({ key });
+  if (!svc || svc.kind !== kind) throw new AppError(400, 'VALIDATION_FAILED', `No ${kind === 'dokyu' ? 'Dokyu service' : 'Tulong programme'} "${key}"`, { field: 'service_key' });
+  const items = visibleItems(p, kind);
+  if (items !== null && !items.includes(svc.item)) throw new AppError(403, 'OUT_OF_SCOPE', `${svc.item} is outside your access`, { service_key: key });
+}
 
 export async function serviceAnalytics(req: FastifyRequest, q: ServiceQuery) {
   const { person } = await requireStaff(req);
@@ -248,6 +297,7 @@ export async function serviceAnalytics(req: FastifyRequest, q: ServiceQuery) {
   const range = rangeOf(req, q, 'history_recorded_at', DEFAULT_DAYS);
   const { store, clock } = req.server.deps;
   const at = clock.now().toISOString();
+  await checkService(store, person, kind, q.service_key);
   const s: Scope = { person, kind, barangay: await resolveBarangay(store, person, kind, q.barangay_id), serviceKey: q.service_key };
   const sub = (tab: string, label: string) => canOpenSub(person, tab, subSlug(label));
   const gate = async <T>(allowed: boolean, read: () => Promise<T>): Promise<SourceBlock<T>> => (allowed ? guarded(at, async () => available(at, await read())) : denied<T>(at));
@@ -259,7 +309,9 @@ export async function serviceAnalytics(req: FastifyRequest, q: ServiceQuery) {
   });
   const now = await blocks(range);
   const pickup = await gate(sub(kind, PICKUP_SUBS[kind]), () => pickupFigures(req, store, s));
-  const budgets = kind === 'tulong' ? await gate(sub('tulong', KIND_SUBS.tulong.home), () => budgetFigures(store, s, range)) : undefined;
+  const rawBudgets = kind === 'tulong' ? await gate(sub('tulong', KIND_SUBS.tulong.home), () => budgetFigures(store, s, range)) : undefined;
+  // A programme whose payouts pass the bound is left out by name; the block then says it is partial (QA1-03).
+  const budgets = rawBudgets?.data?.incomplete ? { ...rawBudgets, status: 'partial' as const, complete: false, reasons: ['SOME_PROGRAMMES_UNAVAILABLE'] } : rawBudgets;
   let compare: Compared | null = null;
   if (q.compare === 'previous') {
     const prev = previousRange(range);
@@ -271,7 +323,7 @@ export async function serviceAnalytics(req: FastifyRequest, q: ServiceQuery) {
     });
   }
   const showsPayments = 'fees' in now && now.fees?.data;
-  return {
+  const body = {
     contract: 'service-analytics-v1' as const, kind, generated_at: at, timezone: 'Asia/Manila' as const, range,
     filters: { barangay_id: q.barangay_id ?? null, service_key: q.service_key ?? null },
     ...testData(req, showsPayments ? ['MOCK_PAYMENTS'] : []), compare,
@@ -285,6 +337,5 @@ export async function serviceAnalytics(req: FastifyRequest, q: ServiceQuery) {
       ] : [{ metric: 'pickup_reminder', reason: 'A reminder to every resident waiting is a bulk message, held for the notification decision (Q-06)' }]),
     ],
   };
+  return { ...body, summary: kind === 'dokyu' ? dokyuSummary(body) : tulongSummary(body) };
 }
-
-

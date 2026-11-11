@@ -4417,6 +4417,21 @@
                           "null"
                         ]
                       },
+                      "registration_channel": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "walk_in",
+                              "outreach"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "description": "Dashboards (Q-53): how staff met a person they entered; null when not recorded or not staff-entered"
+                      },
                       "version": {
                         "type": "integer",
                         "minimum": -9007199254740991,
@@ -4435,6 +4450,7 @@
                       "educational_attainment",
                       "classes",
                       "linked_account_id",
+                      "registration_channel",
                       "version"
                     ],
                     "additionalProperties": false
@@ -8566,6 +8582,39 @@
           },
           "link": {
             "type": "string"
+          },
+          "incident_type": {
+            "description": "Incidents: the stored type (sos, flood, …); null otherwise",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "target_working_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Overdue requests: the published processing time (Q-58)"
+          },
+          "working_days_waiting": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Overdue requests: working days since filing"
           }
         },
         "required": [
@@ -8577,7 +8626,10 @@
           "status",
           "since",
           "days_waiting",
-          "link"
+          "link",
+          "incident_type",
+          "target_working_days",
+          "working_days_waiting"
         ],
         "additionalProperties": false
       },
@@ -17796,6 +17848,14 @@
                       {
                         "type": "null"
                       }
+                    ]
+                  },
+                  "registration_channel": {
+                    "description": "Dashboards (QA1-13): correct how staff met a person they entered (staff-entered members only; audited)",
+                    "type": "string",
+                    "enum": [
+                      "walk_in",
+                      "outreach"
                     ]
                   }
                 }
@@ -304059,6 +304119,33 @@
                                   "minimum": -9007199254740991,
                                   "maximum": 9007199254740991
                                 },
+                                "pending_review": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ],
+                                  "description": "Relief requests in the review queue now (= GET /staff/relief-review-queue items); null with a reason"
+                                },
+                                "pending_review_reason": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "ANALYTICS_LOCAL_LIMIT",
+                                        "NOT_BY_BARANGAY"
+                                      ]
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
                                 "by_warehouse": {
                                   "type": "array",
                                   "items": {
@@ -304089,6 +304176,8 @@
                                 "basis",
                                 "authority",
                                 "releases_in_range",
+                                "pending_review",
+                                "pending_review_reason",
                                 "by_warehouse"
                               ],
                               "additionalProperties": false
@@ -304894,6 +304983,36 @@
                                       "type": "integer",
                                       "minimum": -9007199254740991,
                                       "maximum": 9007199254740991
+                                    },
+                                    "active_events": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "event_id": {
+                                            "type": "string"
+                                          },
+                                          "name": {
+                                            "type": "string"
+                                          },
+                                          "started_on": {
+                                            "type": "string"
+                                          },
+                                          "active_cases": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          }
+                                        },
+                                        "required": [
+                                          "event_id",
+                                          "name",
+                                          "started_on",
+                                          "active_cases"
+                                        ],
+                                        "additionalProperties": false
+                                      },
+                                      "description": "Command events with at least one active case in scope, newest first (no active state is stored on events)"
                                     }
                                   },
                                   "required": [
@@ -304909,7 +305028,8 @@
                                     "trend",
                                     "timings",
                                     "step_timings",
-                                    "step_timings_min_n"
+                                    "step_timings_min_n",
+                                    "active_events"
                                   ],
                                   "additionalProperties": false
                                 },
@@ -305221,6 +305341,13 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "summary": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Q-51: the fixed-template sentence for this source, when every figure it uses is available (OVERVIEW-SPEC §7.1)"
                     }
                   },
                   "required": [
@@ -305234,7 +305361,8 @@
                     "filters",
                     "command",
                     "legacy",
-                    "not_available"
+                    "not_available",
+                    "summary"
                   ],
                   "additionalProperties": false
                 }
@@ -306274,6 +306402,13 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "summary": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Q-51: the fixed-template sentence for this source, when every figure it uses is available (OVERVIEW-SPEC §7.1)"
                     }
                   },
                   "required": [
@@ -306290,7 +306425,8 @@
                     "roster",
                     "managed",
                     "flows",
-                    "not_available"
+                    "not_available",
+                    "summary"
                   ],
                   "additionalProperties": false
                 }
@@ -306892,6 +307028,13 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "summary": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Q-51: the fixed-template sentence for this source, when every figure it uses is available (OVERVIEW-SPEC §7.1)"
                     }
                   },
                   "required": [
@@ -306905,7 +307048,8 @@
                     "filters",
                     "managed",
                     "legacy",
-                    "not_available"
+                    "not_available",
+                    "summary"
                   ],
                   "additionalProperties": false
                 }
@@ -319835,6 +319979,16 @@
                         "additionalProperties": false
                       }
                     },
+                    "test_data": {
+                      "type": "boolean",
+                      "description": "QA2-16: true when the figures come from test or synthetic data (API-DASHBOARDS §0.4)"
+                    },
+                    "test_data_reasons": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "incidents": {
                       "anyOf": [
                         {
@@ -320092,6 +320246,39 @@
                               "link": {
                                 "type": "string"
                               },
+                              "incident_type": {
+                                "description": "Incidents: the stored type (sos, flood, …); null otherwise",
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "target_working_days": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "description": "Overdue requests: the published processing time (Q-58)"
+                              },
+                              "working_days_waiting": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "description": "Overdue requests: working days since filing"
+                              },
                               "rank": {
                                 "type": "integer",
                                 "minimum": -9007199254740991,
@@ -320120,6 +320307,9 @@
                               "since",
                               "days_waiting",
                               "link",
+                              "incident_type",
+                              "target_working_days",
+                              "working_days_waiting",
                               "rank",
                               "category",
                               "why"
@@ -320144,6 +320334,8 @@
                     "note",
                     "scope",
                     "cards",
+                    "test_data",
+                    "test_data_reasons",
                     "incidents",
                     "requests",
                     "verification",
@@ -320902,6 +321094,13 @@
                         "additionalProperties": false
                       }
                     },
+                    "summary": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Q-51: up to three fixed-template sentences built only from available blocks (OVERVIEW-SPEC §7); the export prints the same"
+                    },
                     "registrations": {
                       "type": "object",
                       "properties": {
@@ -321240,7 +321439,8 @@
                                     {
                                       "type": "string",
                                       "enum": [
-                                        "NO_ACCESS"
+                                        "NO_ACCESS",
+                                        "DIGITAL_ID_SCOPE_NARROWER"
                                       ]
                                     },
                                     {
@@ -321266,6 +321466,7 @@
                                       "type": "string",
                                       "enum": [
                                         "NO_ACCESS",
+                                        "DIGITAL_ID_SCOPE_NARROWER",
                                         "NOT_RECORDED"
                                       ]
                                     },
@@ -321338,6 +321539,9 @@
                             {
                               "type": "object",
                               "properties": {
+                                "scope": {
+                                  "type": "string"
+                                },
                                 "issued": {
                                   "type": "integer",
                                   "minimum": -9007199254740991,
@@ -321393,12 +321597,33 @@
                                   "type": "string"
                                 },
                                 "verified_without_id": {
-                                  "type": "integer",
-                                  "minimum": -9007199254740991,
-                                  "maximum": 9007199254740991
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "verified_without_id_reason": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "ANALYTICS_LOCAL_LIMIT"
+                                      ]
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
                                 }
                               },
                               "required": [
+                                "scope",
                                 "issued",
                                 "by_status",
                                 "claimed",
@@ -321406,7 +321631,8 @@
                                 "not_recorded",
                                 "recorded_since",
                                 "claimed_basis",
-                                "verified_without_id"
+                                "verified_without_id",
+                                "verified_without_id_reason"
                               ],
                               "additionalProperties": false
                             },
@@ -321566,9 +321792,22 @@
                                   "maximum": 9007199254740991
                                 },
                                 "with_another_member_on_the_app": {
-                                  "type": "integer",
-                                  "minimum": -9007199254740991,
-                                  "maximum": 9007199254740991
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "with_another_member_reason": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
                                 },
                                 "note": {
                                   "type": "string"
@@ -321577,6 +321816,7 @@
                               "required": [
                                 "households",
                                 "with_another_member_on_the_app",
+                                "with_another_member_reason",
                                 "note"
                               ],
                               "additionalProperties": false
@@ -321628,6 +321868,22 @@
                                 "basis": {
                                   "type": "string"
                                 },
+                                "unit": {
+                                  "type": "string",
+                                  "enum": [
+                                    "barangay"
+                                  ]
+                                },
+                                "barangays": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "hidden_barangays": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
                                 "age_by_sex": {
                                   "type": "object",
                                   "properties": {
@@ -321671,19 +321927,49 @@
                                                   "type": "string",
                                                   "enum": [
                                                     "under_5",
-                                                    "complementary"
+                                                    "hidden",
+                                                    "range"
                                                   ]
                                                 },
                                                 {
                                                   "type": "null"
                                                 }
                                               ]
+                                            },
+                                            "range": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "min": {
+                                                      "type": "integer",
+                                                      "minimum": -9007199254740991,
+                                                      "maximum": 9007199254740991
+                                                    },
+                                                    "max": {
+                                                      "type": "integer",
+                                                      "minimum": -9007199254740991,
+                                                      "maximum": 9007199254740991
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "min",
+                                                    "max"
+                                                  ],
+                                                  "additionalProperties": false
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ],
+                                              "description": "For a hidden or combined count: the values the published figures allow (public, never a guess)"
                                             }
                                           },
                                           "required": [
                                             "value",
                                             "display",
-                                            "suppressed"
+                                            "suppressed",
+                                            "range"
                                           ],
                                           "additionalProperties": false
                                         }
@@ -321715,19 +322001,49 @@
                                                 "type": "string",
                                                 "enum": [
                                                   "under_5",
-                                                  "complementary"
+                                                  "hidden",
+                                                  "range"
                                                 ]
                                               },
                                               {
                                                 "type": "null"
                                               }
                                             ]
+                                          },
+                                          "range": {
+                                            "anyOf": [
+                                              {
+                                                "type": "object",
+                                                "properties": {
+                                                  "min": {
+                                                    "type": "integer",
+                                                    "minimum": -9007199254740991,
+                                                    "maximum": 9007199254740991
+                                                  },
+                                                  "max": {
+                                                    "type": "integer",
+                                                    "minimum": -9007199254740991,
+                                                    "maximum": 9007199254740991
+                                                  }
+                                                },
+                                                "required": [
+                                                  "min",
+                                                  "max"
+                                                ],
+                                                "additionalProperties": false
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ],
+                                            "description": "For a hidden or combined count: the values the published figures allow (public, never a guess)"
                                           }
                                         },
                                         "required": [
                                           "value",
                                           "display",
-                                          "suppressed"
+                                          "suppressed",
+                                          "range"
                                         ],
                                         "additionalProperties": false
                                       }
@@ -321758,19 +322074,49 @@
                                                 "type": "string",
                                                 "enum": [
                                                   "under_5",
-                                                  "complementary"
+                                                  "hidden",
+                                                  "range"
                                                 ]
                                               },
                                               {
                                                 "type": "null"
                                               }
                                             ]
+                                          },
+                                          "range": {
+                                            "anyOf": [
+                                              {
+                                                "type": "object",
+                                                "properties": {
+                                                  "min": {
+                                                    "type": "integer",
+                                                    "minimum": -9007199254740991,
+                                                    "maximum": 9007199254740991
+                                                  },
+                                                  "max": {
+                                                    "type": "integer",
+                                                    "minimum": -9007199254740991,
+                                                    "maximum": 9007199254740991
+                                                  }
+                                                },
+                                                "required": [
+                                                  "min",
+                                                  "max"
+                                                ],
+                                                "additionalProperties": false
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ],
+                                            "description": "For a hidden or combined count: the values the published figures allow (public, never a guess)"
                                           }
                                         },
                                         "required": [
                                           "value",
                                           "display",
-                                          "suppressed"
+                                          "suppressed",
+                                          "range"
                                         ],
                                         "additionalProperties": false
                                       }
@@ -321780,6 +322126,16 @@
                                       "minimum": -9007199254740991,
                                       "maximum": 9007199254740991
                                     },
+                                    "hidden_table": {
+                                      "type": "boolean"
+                                    },
+                                    "sentence": {
+                                      "description": "\"Too few residents in this selection to show safely\" when the whole table is hidden",
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
                                     "rule": {
                                       "type": "object",
                                       "properties": {
@@ -321788,11 +322144,23 @@
                                         },
                                         "complementary": {
                                           "type": "string"
+                                        },
+                                        "totals": {
+                                          "type": "string"
+                                        },
+                                        "table": {
+                                          "type": "string"
+                                        },
+                                        "combined": {
+                                          "type": "string"
                                         }
                                       },
                                       "required": [
                                         "primary",
-                                        "complementary"
+                                        "complementary",
+                                        "totals",
+                                        "table",
+                                        "combined"
                                       ],
                                       "additionalProperties": false
                                     }
@@ -321804,14 +322172,19 @@
                                     "row_totals",
                                     "column_totals",
                                     "total",
+                                    "hidden_table",
+                                    "sentence",
                                     "rule"
                                   ],
                                   "additionalProperties": false,
-                                  "description": "Q-17: cells 1–4 read \"<5\"; a line with exactly one hidden cell hides its next smallest (\"hidden\"). Hidden cells have value null"
+                                  "description": "Q-17, safe against the totals and across tables (API-DASHBOARDS §3.1): per barangay \"<5\" for 1–4, its row and column hidden, totals with a hidden count hidden, the table hidden when a count could still be worked out; several barangays are summed from their published tables (exact or a range). Show display as is"
                                 }
                               },
                               "required": [
                                 "basis",
+                                "unit",
+                                "barangays",
+                                "hidden_barangays",
                                 "age_by_sex"
                               ],
                               "additionalProperties": false
@@ -321842,6 +322215,7 @@
                     "test_data_reasons",
                     "compare",
                     "not_available",
+                    "summary",
                     "registrations",
                     "verification",
                     "funnel",
@@ -321936,6 +322310,20 @@
             "name": "compare",
             "required": false,
             "description": "previous: also return the previous period of equal length (API-DASHBOARDS §0.3)"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "GCash",
+                "Maya",
+                "Onsite"
+              ]
+            },
+            "in": "query",
+            "name": "method",
+            "required": false,
+            "description": "One payment method; reconciliation is not by method and is then unavailable (NOT_BY_METHOD)"
           }
         ],
         "security": [
@@ -322128,6 +322516,13 @@
                         "additionalProperties": false
                       }
                     },
+                    "summary": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Q-51: up to three fixed-template sentences built only from available blocks (OVERVIEW-SPEC §7); the export prints the same"
+                    },
                     "test_payments_only": {
                       "type": "boolean",
                       "enum": [
@@ -322288,7 +322683,8 @@
                                     "bucket": {
                                       "type": "string",
                                       "enum": [
-                                        "day"
+                                        "day",
+                                        "week"
                                       ]
                                     },
                                     "points": {
@@ -322730,6 +323126,7 @@
                     "test_data_reasons",
                     "compare",
                     "not_available",
+                    "summary",
                     "test_payments_only",
                     "collections",
                     "states",
@@ -322842,6 +323239,74 @@
             },
             "in": "query",
             "name": "service_key",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "in": "query",
+            "name": "type",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "resident",
+                "staff",
+                "legacy"
+              ]
+            },
+            "in": "query",
+            "name": "source",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "query",
+            "name": "event_id",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "query",
+            "name": "office_id",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "info",
+                "warning",
+                "danger"
+              ]
+            },
+            "in": "query",
+            "name": "level",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "GCash",
+                "Maya",
+                "Onsite"
+              ]
+            },
+            "in": "query",
+            "name": "method",
             "required": false
           },
           {
@@ -323188,6 +323653,13 @@
                         "additionalProperties": false
                       }
                     },
+                    "summary": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Q-51: up to three fixed-template sentences built only from available blocks (OVERVIEW-SPEC §7); the export prints the same"
+                    },
                     "queue": {
                       "type": "object",
                       "properties": {
@@ -323243,6 +323715,18 @@
                                   "type": "integer",
                                   "minimum": -9007199254740991,
                                   "maximum": 9007199254740991
+                                },
+                                "filed_by_status": {
+                                  "type": "object",
+                                  "propertyNames": {
+                                    "type": "string"
+                                  },
+                                  "additionalProperties": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "description": "Requests filed in range, by their status now"
                                 },
                                 "filed_trend": {
                                   "type": "object",
@@ -323413,11 +323897,55 @@
                                   ],
                                   "additionalProperties": false
                                 },
+                                "ready_in_range": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991,
+                                  "description": "Requests that reached Mark to Release (or a release directly) in range: the end of the processing time (QA1-05)"
+                                },
+                                "to_ready": {
+                                  "type": "object",
+                                  "properties": {
+                                    "basis": {
+                                      "type": "string"
+                                    },
+                                    "n": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "median_working_days": {
+                                      "type": [
+                                        "number",
+                                        "null"
+                                      ]
+                                    },
+                                    "p90_working_days": {
+                                      "type": [
+                                        "number",
+                                        "null"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "basis",
+                                    "n",
+                                    "median_working_days",
+                                    "p90_working_days"
+                                  ],
+                                  "additionalProperties": false
+                                },
                                 "within_published_time": {
                                   "anyOf": [
                                     {
                                       "type": "object",
                                       "properties": {
+                                        "basis": {
+                                          "type": "string",
+                                          "enum": [
+                                            "submitted_to_mark_to_release"
+                                          ]
+                                        },
                                         "n": {
                                           "type": "integer",
                                           "minimum": -9007199254740991,
@@ -323435,6 +323963,7 @@
                                         }
                                       },
                                       "required": [
+                                        "basis",
                                         "n",
                                         "count",
                                         "services_with_target"
@@ -323445,7 +323974,7 @@
                                       "type": "null"
                                     }
                                   ],
-                                  "description": "Releases in range of services that have a target (Q-58); null when none has one"
+                                  "description": "Requests that became ready in range, of services with a target (Q-58); {n: 0} when nothing did; null when no service has a target"
                                 },
                                 "overdue_open": {
                                   "anyOf": [
@@ -323458,7 +323987,69 @@
                                       "type": "null"
                                     }
                                   ],
-                                  "description": "Open requests past their service target; null when no service has a target"
+                                  "description": "Requests still being processed (not at Mark to Release) past their service target; null when no service has a target"
+                                },
+                                "awaiting_release": {
+                                  "type": "object",
+                                  "properties": {
+                                    "statuses": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "total": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "items": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "id": {
+                                            "type": "string"
+                                          },
+                                          "reference_no": {
+                                            "type": "string"
+                                          },
+                                          "type_name": {
+                                            "type": "string"
+                                          },
+                                          "barangay": {
+                                            "type": "string"
+                                          },
+                                          "since": {
+                                            "type": "string"
+                                          },
+                                          "days_waiting": {
+                                            "type": "number"
+                                          },
+                                          "status": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "id",
+                                          "reference_no",
+                                          "type_name",
+                                          "barangay",
+                                          "since",
+                                          "days_waiting",
+                                          "status"
+                                        ],
+                                        "additionalProperties": false
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "statuses",
+                                    "total",
+                                    "items"
+                                  ],
+                                  "additionalProperties": false,
+                                  "description": "Approved or at Mark to Release, oldest approval first (at most 50; total is all)"
                                 },
                                 "stages": {
                                   "type": "array",
@@ -323595,6 +324186,17 @@
                                           "null"
                                         ]
                                       },
+                                      "ready_in_range": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "median_working_days_to_ready": {
+                                        "type": [
+                                          "number",
+                                          "null"
+                                        ]
+                                      },
                                       "target_working_days": {
                                         "anyOf": [
                                           {
@@ -323656,6 +324258,8 @@
                                       "released_in_range",
                                       "median_working_days",
                                       "p90_working_days",
+                                      "ready_in_range",
+                                      "median_working_days_to_ready",
                                       "target_working_days",
                                       "within_target",
                                       "overdue_open"
@@ -323714,13 +324318,17 @@
                                 "open",
                                 "total",
                                 "filed_in_range",
+                                "filed_by_status",
                                 "filed_trend",
                                 "decided_in_range",
                                 "time_to_decide",
                                 "released_in_range",
                                 "turnaround",
+                                "ready_in_range",
+                                "to_ready",
                                 "within_published_time",
                                 "overdue_open",
+                                "awaiting_release",
                                 "stages",
                                 "services",
                                 "oldest_open",
@@ -323810,7 +324418,8 @@
                                       "days_waiting"
                                     ],
                                     "additionalProperties": false
-                                  }
+                                  },
+                                  "description": "Oldest first, at most 50; waiting is the total"
                                 }
                               },
                               "required": [
@@ -324126,6 +324735,10 @@
                             {
                               "type": "object",
                               "properties": {
+                                "incomplete": {
+                                  "type": "boolean",
+                                  "description": "True when a programme was left out (reason ANALYTICS_LOCAL_LIMIT); the block is then partial"
+                                },
                                 "programmes": {
                                   "type": "array",
                                   "items": {
@@ -324142,7 +324755,8 @@
                                           {
                                             "type": "string",
                                             "enum": [
-                                              "NO_BUDGET_ENTERED"
+                                              "NO_BUDGET_ENTERED",
+                                              "ANALYTICS_LOCAL_LIMIT"
                                             ]
                                           },
                                           {
@@ -324195,6 +324809,12 @@
                                                 "minimum": -9007199254740991,
                                                 "maximum": 9007199254740991
                                               },
+                                              "cash_payouts_without_amount": {
+                                                "type": "integer",
+                                                "minimum": -9007199254740991,
+                                                "maximum": 9007199254740991,
+                                                "description": "Cash payouts in the period with no stored amount: the peso figure is then not complete (QA2-07)"
+                                              },
                                               "cash_released_scope": {
                                                 "type": "string",
                                                 "enum": [
@@ -324245,6 +324865,7 @@
                                               "set_by",
                                               "updated_at",
                                               "cash_released_centavos",
+                                              "cash_payouts_without_amount",
                                               "cash_released_scope",
                                               "set_aside_centavos",
                                               "set_aside_reason",
@@ -324270,6 +324891,7 @@
                                 }
                               },
                               "required": [
+                                "incomplete",
                                 "programmes"
                               ],
                               "additionalProperties": false
@@ -324301,6 +324923,7 @@
                     "test_data_reasons",
                     "compare",
                     "not_available",
+                    "summary",
                     "queue",
                     "pickup"
                   ],
@@ -324697,6 +325320,12 @@
                             "minimum": -9007199254740991,
                             "maximum": 9007199254740991
                           },
+                          "note": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
                           "set_by": {
                             "type": "string"
                           },
@@ -324710,17 +325339,97 @@
                           "service_key",
                           "period",
                           "amount_centavos",
+                          "note",
                           "set_by",
                           "updated_at"
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "history": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "action": {
+                            "type": "string",
+                            "enum": [
+                              "set",
+                              "removed"
+                            ]
+                          },
+                          "at": {
+                            "type": "string"
+                          },
+                          "by": {
+                            "type": "string"
+                          },
+                          "period": {
+                            "type": "object",
+                            "properties": {
+                              "from": {
+                                "type": "string"
+                              },
+                              "to": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "from",
+                              "to"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "from_centavos": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "to_centavos": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "note": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "action",
+                          "at",
+                          "by",
+                          "period",
+                          "from_centavos",
+                          "to_centavos",
+                          "note"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "description": "Every change, newest first, from the audit log"
                     }
                   },
                   "required": [
                     "service_key",
                     "item",
-                    "items"
+                    "items",
+                    "history"
                   ],
                   "additionalProperties": false
                 }
@@ -324785,8 +325494,14 @@
                   },
                   "amount_centavos": {
                     "type": "integer",
-                    "minimum": 0,
-                    "maximum": 1000000000000
+                    "minimum": 1,
+                    "maximum": 1000000000000,
+                    "description": "Above 0 (QA2-05), at most ₱10,000,000,000"
+                  },
+                  "note": {
+                    "description": "Optional, at most 200 characters; kept in the change history",
+                    "type": "string",
+                    "maxLength": 200
                   },
                   "expected_version": {
                     "type": "integer",
@@ -324861,6 +325576,12 @@
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
                     },
+                    "note": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
                     "set_by": {
                       "type": "string"
                     },
@@ -324874,6 +325595,7 @@
                     "service_key",
                     "period",
                     "amount_centavos",
+                    "note",
                     "set_by",
                     "updated_at"
                   ],

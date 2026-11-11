@@ -1,13 +1,14 @@
 import type { FastifyRequest } from 'fastify';
 import { C, type PaymentRow, type ReconciliationRow } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
-import { DAY_MS, manilaDate, manilaDays } from '../../lib/time.ts';
+import { DAY_MS, manilaDays } from '../../lib/time.ts';
 import { canOpenSub, canOpenTab, visibleBarangays, tabByKey, type Person } from '../access/engine.ts';
 import { subSlug } from '../access/portal/nav.ts';
 import { requireStaff, scopeIn } from '../access/service.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { ANALYTICS_LIMIT, available, compareHead, comparedBlock, denied, figures, guarded, previousRange, rangeOf, testData, type Compared, type Range, type SourceBlock } from './envelope.ts';
-import { resolveBarangay } from './service-analytics.ts';
+import { resolveBarangay, trendOf } from './service-analytics.ts';
+import { paymentSummary } from './summary.ts';
 
 /**
  * DB-32 (API-DASHBOARDS §3.2): the Payments overview, test payments only (Q-20: the only provider is the local mock).
@@ -18,8 +19,8 @@ const DEFAULT_DAYS = 30;
 const METHODS = ['GCash', 'Maya', 'Onsite'] as const;
 const STATES = ['pending', 'paid', 'failed', 'expired', 'refunded'] as const;
 const tooMany = () => new AppError(409, 'ANALYTICS_LOCAL_LIMIT', 'Too many payments to count here; narrow the range');
-interface Scope { person: Person; barangay: string | undefined }
-const paymentIn = (s: Scope, status?: readonly string[]) => ({ ...scopeIn<PaymentRow>(s.person, 'payments'), ...(s.barangay ? { barangay: [s.barangay] } : {}), ...(status ? { status: [...status] } : {}) });
+interface Scope { person: Person; barangay: string | undefined; method: (typeof METHODS)[number] | undefined }
+const paymentIn = (s: Scope, status?: readonly string[]) => ({ ...scopeIn<PaymentRow>(s.person, 'payments'), ...(s.barangay ? { barangay: [s.barangay] } : {}), ...(s.method ? { method: [s.method] } : {}), ...(status ? { status: [...status] } : {}) });
 const row = (p: PaymentRow) => ({ ref: p.ref, request_ref: p.request_ref, item: p.item, barangay: p.barangay, method: p.method, amount_centavos: p.amount_centavos, refunded_centavos: p.refunded_centavos, status: p.status, created_at: p.created_at, paid_at: p.paid_at });
 
 /** Paid in range (by paid_at), net of refunds: the money the Transactions page lists as paid or refunded. */
@@ -30,9 +31,6 @@ async function collections(tx: RepositoryFactory, s: Scope, range: Range) {
   const gross = paid.reduce((t, p) => t + p.amount_centavos, 0), refunded = paid.reduce((t, p) => t + p.refunded_centavos, 0);
   const items = new Map<string, PaymentRow[]>();
   for (const p of paid) items.set(p.item, [...(items.get(p.item) ?? []), p]);
-  const days = new Map<string, number>();
-  for (let t = Date.parse(`${range.from}T00:00:00Z`); t <= Date.parse(`${range.to}T00:00:00Z`); t += DAY_MS) days.set(new Date(t).toISOString().slice(0, 10), 0);
-  for (const p of paid) { const d = manilaDate(new Date(p.paid_at!)); days.set(d, (days.get(d) ?? 0) + p.amount_centavos - p.refunded_centavos); }
   const wallet = net(paid.filter((p) => p.method === 'GCash' || p.method === 'Maya'));
   return {
     basis: 'paid_at' as const, payments: paid.length, gross_centavos: gross, refunded_centavos: refunded, net_centavos: gross - refunded,
@@ -40,7 +38,7 @@ async function collections(tx: RepositoryFactory, s: Scope, range: Range) {
     by_method: METHODS.map((m) => { const r = paid.filter((p) => p.method === m); return { method: m, payments: r.length, net_centavos: net(r) }; }),
     e_wallet_share: gross - refunded > 0 ? { e_wallet_net_centavos: wallet, of_net_centavos: gross - refunded } : null,
     by_service: [...items].map(([item, r]) => ({ item, payments: r.length, net_centavos: net(r) })).sort((a, b) => b.net_centavos - a.net_centavos || a.item.localeCompare(b.item)),
-    net_by_day: { bucket: 'day' as const, points: [...days].map(([start, net_centavos]) => ({ start, net_centavos })) },
+    net_by_day: (() => { const t = trendOf(range, paid.map((p) => p.paid_at!), undefined, (i) => paid[i]!.amount_centavos - paid[i]!.refunded_centavos); return { bucket: t.bucket, points: t.points.map((x) => ({ start: x.start, net_centavos: x.count })) }; })(),
     recent: paid.sort((a, b) => b.paid_at!.localeCompare(a.paid_at!)).slice(0, 10).map(row),
   };
 }
@@ -64,7 +62,10 @@ async function pending(tx: RepositoryFactory, s: Scope) {
 async function reconciliation(tx: RepositoryFactory, s: Scope, range: Range) {
   // A day's reconciliation covers every barangay; it is shown only to LGU-wide staff, as the Reconciliation page is.
   if (visibleBarangays(s.person, tabByKey('payments')) !== null || s.barangay) throw new AppError(403, 'LGU_SCOPE_REQUIRED', 'Reconciliation covers every barangay');
-  const rows = (await tx.repo(C.reconciliations).find({ limit: 1000 })).filter((r) => r.date >= range.from && r.date <= range.to);
+  if (s.method) throw new AppError(409, 'NOT_BY_METHOD', 'Reconciliation is by day, not by payment method');
+  // QA1-11: the range is in the query (a range is at most 366 days, so at most 366 rows; the bound is still checked).
+  const rows = await tx.repo(C.reconciliations).find({ range: { field: 'date', gte: range.from, lt: `${range.to}~` }, limit: 400 });
+  if (rows.length > 366) throw new AppError(409, 'ANALYTICS_LOCAL_LIMIT', 'Too many reconciliation days');
   const kinds = (k: ReconciliationRow['discrepancies'][number]['kind']) => rows.reduce((t, r) => t + r.discrepancies.filter((d) => d.kind === k).length, 0);
   return {
     basis: 'reconciled_days' as const, days_in_range: Math.round((Date.parse(range.to) - Date.parse(range.from)) / DAY_MS) + 1, days_reconciled: rows.length,
@@ -73,13 +74,13 @@ async function reconciliation(tx: RepositoryFactory, s: Scope, range: Range) {
   };
 }
 
-export async function paymentAnalytics(req: FastifyRequest, q: { from?: string | undefined; to?: string | undefined; barangay_id?: string | undefined; compare?: 'previous' | undefined }) {
+export async function paymentAnalytics(req: FastifyRequest, q: { from?: string | undefined; to?: string | undefined; barangay_id?: string | undefined; method?: (typeof METHODS)[number] | undefined; compare?: 'previous' | undefined }) {
   const { person } = await requireStaff(req);
   if (!canOpenTab(person, 'payments')) throw new AppError(403, 'NO_ACCESS', 'No access to Payments');
   const range = rangeOf(req, q, 'paid_at', DEFAULT_DAYS);
   const { store, clock } = req.server.deps;
   const at = clock.now().toISOString();
-  const s: Scope = { person, barangay: await resolveBarangay(store, person, 'payments', q.barangay_id) };
+  const s: Scope = { person, barangay: await resolveBarangay(store, person, 'payments', q.barangay_id), method: q.method };
   const sub = (label: string) => canOpenSub(person, 'payments', subSlug(label));
   const gate = async <T>(allowed: boolean, read: () => Promise<T>): Promise<SourceBlock<T>> => (allowed ? guarded(at, async () => available(at, await read())) : denied<T>(at));
   const ranged = async (r: Range) => ({
@@ -98,8 +99,8 @@ export async function paymentAnalytics(req: FastifyRequest, q: { from?: string |
       reconciliation: comparedBlock(p.reconciliation, (d) => figures(d)),
     });
   }
-  return {
-    contract: 'payment-analytics-v1' as const, generated_at: at, timezone: 'Asia/Manila' as const, range, filters: { barangay_id: q.barangay_id ?? null },
+  const body = {
+    contract: 'payment-analytics-v1' as const, generated_at: at, timezone: 'Asia/Manila' as const, range, filters: { barangay_id: q.barangay_id ?? null, method: q.method ?? null },
     // Q-20: every payment is a test payment until a live gateway is approved.
     ...testData(req, ['MOCK_PAYMENTS']), test_payments_only: true as const, compare,
     ...now,
@@ -111,4 +112,5 @@ export async function paymentAnalytics(req: FastifyRequest, q: { from?: string |
       { metric: 'payer_name', reason: 'Payment rows carry the request reference, not the payer (Q-17)' },
     ],
   };
+  return { ...body, summary: paymentSummary(body) };
 }

@@ -6,37 +6,20 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import type { FastifyInstance } from 'fastify';
 import { C } from '../../src/data/collections.ts';
 import { RECORDING_SETTING, ageOn } from '../../src/modules/overview/resident-analytics.ts';
-import { suppressTable, type SuppressedTable } from '../../src/modules/overview/suppress.ts';
+import type { SuppressedTable } from '../../src/modules/overview/suppress.ts';
 import { PERLITA, bearer, buildDemoApp, signIn } from '../helpers.ts';
 import { caller, staff, type H } from '../request-helpers.ts';
 
-/** No row or column (with its total) has exactly one hidden count; 1–4 never shows; the grand total shows. */
+/** No count from 1 to 4 shows as a number, and a hidden count carries no value (the full proof is test/unit/suppression.test.ts). */
 function assertProtected(t: SuppressedTable) {
-  const R = t.rows.length, K = t.columns.length;
-  const grid = [...t.cells.map((row, r) => [...row, t.row_totals[r]!]), [...t.column_totals, { value: t.total, display: String(t.total), suppressed: null }]];
-  for (const row of grid) for (const c of row) if (c.value !== null) assert.ok(c.value === 0 || c.value >= 5 || c === grid[R]![K], `a visible ${c.value}`);
-  const lines = [...grid.map((row, r) => row.filter((_, c) => !(r === R && c === K))), ...Array.from({ length: K + 1 }, (_, c) => grid.map((row) => row[c]!).filter((_, r) => !(r === R && c === K)))];
-  for (const line of lines) assert.notEqual(line.filter((c) => c.suppressed).length, 1, JSON.stringify(line));
+  for (const c of [...t.cells.flat(), ...t.row_totals, ...t.column_totals]) {
+    if (c.value !== null) assert.ok(c.value === 0 || c.value >= 5, `a visible ${c.value}`);
+    else assert.ok(c.suppressed);
+  }
 }
 
 describe('Dashboards: residents and payments (DB-30, DB-32)', () => {
-  it('suppression: 1–4 read "<5", and the next smallest in a line with one hidden count is hidden too', () => {
-    const t = suppressTable(['A', 'B'], ['X', 'Y', 'Z'], [[10, 3, 20], [8, 12, 0]]);
-    assert.deepEqual(t.cells.map((r) => r.map((c) => c.display)), [['hidden', '<5', '20'], ['hidden', 'hidden', '0']]);
-    assert.deepEqual(t.row_totals.map((c) => c.display), ['33', '20']);
-    assert.deepEqual(t.column_totals.map((c) => c.display), ['18', '15', '20']);
-    assert.equal(t.total, 53);
-    assert.equal(t.cells[0]![1]!.value, null, 'a hidden cell carries no value');
-    assertProtected(t);
-    // A small total is hidden too, and protected by its line.
-    assertProtected(suppressTable(['A', 'B'], ['X', 'Y'], [[2, 0], [0, 0]]));
-    // Random tables: the invariant always holds.
-    let seed = 7;
-    const rnd = () => { seed = (seed * 1103515245 + 12345) % 2 ** 31; return seed / 2 ** 31; };
-    for (let i = 0; i < 300; i++) {
-      const counts = Array.from({ length: 6 }, () => Array.from({ length: 4 }, () => (rnd() < 0.3 ? Math.floor(rnd() * 5) : Math.floor(rnd() * 40))));
-      assertProtected(suppressTable(['a', 'b', 'c', 'd', 'e', 'f'], ['m', 'f', 'p', 'n'], counts));
-    }
+  it('age is counted on the Manila date', () => {
     assert.equal(ageOn('2000-11-12', '2026-11-11'), 25);
     assert.equal(ageOn('2000-11-11', '2026-11-11'), 26);
   });

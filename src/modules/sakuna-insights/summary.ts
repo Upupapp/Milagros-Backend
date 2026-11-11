@@ -1,13 +1,14 @@
 import type { FastifyRequest } from 'fastify';
-import { C } from '../../data/collections.ts';
+import { C, type DamageRow } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
 import { manilaDate, manilaDays } from '../../lib/time.ts';
 import { canOpenSub, inScope } from '../access/engine.ts';
 import { subSlug } from '../access/portal/nav.ts';
-import { requireStaff } from '../access/service.ts';
+import { requireStaff, scopeIn } from '../access/service.ts';
 import { permissions as damagePermissions } from '../damage/access.ts';
 import { access as reliefAccess } from '../relief/service.ts';
 import { stockContext, stockLot } from '../relief/stock.ts';
+import { reviewQueue } from '../relief/review.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { ANALYTICS_LIMIT, available, compareHead, comparedBlock, denied, guarded, previousRange, testData, type Compared, type Range } from '../overview/envelope.ts';
 import { rangeOf } from './analytics.ts';
@@ -24,8 +25,8 @@ export async function damageSummary(req: FastifyRequest, tx: RepositoryFactory, 
   req.staffCtx = undefined;
   const ctx = await damagePermissions(req, tx);
   if (ctx.offices && ctx.offices.length === 0) throw new AppError(403, 'DAMAGE_OFFICE_UNASSIGNED', 'No damage office is assigned to you');
-  const rows = (await tx.repo(C.damageAssessments).find({ in: { status: ['submitted', 'validated'], ...(ctx.offices ? { office_id: ctx.offices } : {}) }, limit: ANALYTICS_LIMIT + 1 }))
-    .filter((r) => inScope(ctx.person, 'sakuna', r.barangay) && (!barangay || r.barangay === barangay));
+  // QA1-11: scope, office and barangay are in the query, before the bound.
+  const rows = await tx.repo(C.damageAssessments).find({ in: { status: ['submitted', 'validated'], ...scopeIn<DamageRow>(ctx.person, 'sakuna'), ...(barangay ? { barangay: [barangay] } : {}), ...(ctx.offices ? { office_id: ctx.offices } : {}) } as never, limit: ANALYTICS_LIMIT + 1 });
   if (rows.length > ANALYTICS_LIMIT) throw tooMany('damage assessments');
   const submits = rows.length ? await tx.repo(C.damageHistory).project({ in: { assessment_id: rows.map((r) => r.id), action: ['submit'] } }, ['assessment_id', 'recorded_at']) : [];
   const last = new Map<string, string>();
@@ -81,8 +82,17 @@ export async function reliefSummary(req: FastifyRequest, tx: RepositoryFactory, 
   const name = new Map(warehouses.map((w) => [w.id, w.name]));
   const by = new Map<string, number>();
   for (const r of rows) by.set(r.warehouse_id, (by.get(r.warehouse_id) ?? 0) + 1);
+  // Pending relief requests: the review queue's own read, so the total equals the queue page. Now, not range-based.
+  let pending: number | null = null, pendingReason: 'ANALYTICS_LOCAL_LIMIT' | 'NOT_BY_BARANGAY' | null = null;
+  if (!barangay) {
+    try { req.staffCtx = undefined; pending = (await reviewQueue(req, tx, { review_status: 'all', limit: 500 })).items.length; } catch (e) {
+      if (!(e instanceof AppError && [409, 503].includes(e.statusCode))) throw e;
+      pendingReason = 'ANALYTICS_LOCAL_LIMIT';
+    }
+  } else pendingReason = 'NOT_BY_BARANGAY';
   return {
     basis: 'server_recorded_at' as const, authority: 'test_only' as const, releases_in_range: rows.length,
+    pending_review: pending, pending_review_reason: pendingReason,
     by_warehouse: [...by].map(([warehouse_id, releases]) => ({ warehouse_id, warehouse: name.get(warehouse_id) ?? '', releases })).sort((a, b) => a.warehouse.localeCompare(b.warehouse)),
   };
 }

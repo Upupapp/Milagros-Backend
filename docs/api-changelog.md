@@ -2,6 +2,30 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: dashboards fix round (QA-1, QA-2, FE/UX requests)
+
+Shapes and the field list: `implementation/sprint-plan/API-DASHBOARDS.md` v0.7, "Changes". Additive except where named.
+- **Q-17 age × sex (QA1-01, QA1-02), changed shape:** suppression per barangay ("<5" for 1–4; every other count in its
+  row and column hidden; totals with a hidden count hidden; the whole table hidden with "Too few residents in this
+  selection to show safely" when a count could still be worked out). Tables over several barangays are summed from the
+  published barangay tables (exact or a range). `suppressed` is now `under_5 | hidden | range`; new `range`,
+  `hidden_table`, `sentence`.
+- **No silent truncation (QA1-03, 04, 10, 11):** filters are in the query before every bound; a part over a bound is null
+  with its reason and the block `partial`, a whole block `unavailable`.
+- **Processing time ends at Mark to Release (QA1-05, interim):** no overdue at Mark to Release; "within published time"
+  measured to it; new `ready_in_range`, `to_ready`.
+- **Rules (interim):** Sakuna export needs Export reports per block (QA1-06); budgets and processing times only by a
+  Super Admin or an LGU-wide approver (QA1-22, Q-57); only an Active card's first fetch is a claim (QA1-19).
+- **Exports (QA1-08, 09, 12, 15, 21; QA2-02):** the endpoints' own filters; spec file name, header and data flag on
+  every page; xlsx About sheet plus a sheet per block; Word tables and footer; every refusal audited; readable words.
+- **Other fixes:** `service_key` validated (QA1-07); the claim in the data copy and erased with the account (QA1-16);
+  weekly trends above 92 days (QA1-17); `unavailable` instead of `denied` on the dashboard (QA1-18); SOS from the stored
+  type (QA1-14); Draft kept off the banner (QA1-20); registration channel returned, audited and correctable (QA1-13).
+- **Additions:** `summary` sentences on every overview reply; compare `n` for medians; `within_published_time` `{n: 0}`;
+  `active_events`; relief `pending_review`; budget `note` and `history`, amount above 0, `cash_payouts_without_amount`;
+  `filed_by_status`; `awaiting_release`; payment `method` filter; dashboard `test_data`; overdue candidates' target.
+- **Storage:** index on `resident_ids.barangay` (migration `0004_dashboards_fix_indexes`).
+
 ## Unreleased: overview exports with "Prepared for" (Q-50, Q-56)
 
 - **New `GET /staff/overview-exports/{page}?format=pdf|xlsx|docx`** for `sakuna`, `dokyu`, `tulong`, `residents`
