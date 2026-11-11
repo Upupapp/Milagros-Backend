@@ -57,7 +57,7 @@ export async function reportIncident(req: FastifyRequest, input: IncidentInput):
   const { user, account } = await requireCapability(req, 'sakuna_incident');
   const { store, refs, clock, events } = req.server.deps;
   const prior = await store.repo(C.incidents).findOne({ user_id: user.id, client_uuid: input.client_uuid });
-  if (prior) {if(prior.command_managed)throw new AppError(409,'COMMAND_ENDPOINT_REQUIRED','Use the dedicated command report endpoint and its UUID contract');return { created: false, dto: citizenIncidentDto(prior) };}
+  if (prior) {if(prior.command_managed)throw new AppError(409,'COMMAND_ENDPOINT_REQUIRED','Report this from the incident report screen.');return { created: false, dto: citizenIncidentDto(prior) };}
   if ((input.lat === undefined) !== (input.lng === undefined)) throw new AppError(400, 'VALIDATION_FAILED', 'Send both lat and lng, or neither', { field: input.lat === undefined ? 'lat' : 'lng' });
   const key = typeKey(input.type);
   const description = input.description.trim();
@@ -88,7 +88,7 @@ export async function reportIncident(req: FastifyRequest, input: IncidentInput):
     // Two replays racing: the unique (user_id, client_uuid) key lets one win; return it. Any other error surfaces.
     if (!(e instanceof UniqueViolationError)) throw e;
     const again = await store.repo(C.incidents).findOne({ user_id: user.id, client_uuid: input.client_uuid });
-    if (again) {if(again.command_managed)throw new AppError(409,'COMMAND_ENDPOINT_REQUIRED','Use the dedicated command report endpoint and its UUID contract');return { created: false, dto: citizenIncidentDto(again) };}
+    if (again) {if(again.command_managed)throw new AppError(409,'COMMAND_ENDPOINT_REQUIRED','Report this from the incident report screen.');return { created: false, dto: citizenIncidentDto(again) };}
     throw e;
   }
 }
@@ -106,7 +106,7 @@ async function incidentForStaff(tx: RepositoryFactory, ctx: StaffContext, id: st
   if (!r) throw new AppError(404, 'NOT_FOUND', `No incident report "${id}"`);
   // Scope first (Sakuna v2 QA): an out-of-scope caller must not learn whether the report is command-managed.
   assertInScope(ctx.person, TAB, r.barangay);
-  if(r.command_managed)throw new AppError(409,'COMMAND_ENDPOINT_REQUIRED','Use the dedicated command incident endpoint and its permissions');
+  if(r.command_managed)throw new AppError(409,'COMMAND_ENDPOINT_REQUIRED','Open this incident from Command & response.');
   return r;
 }
 
@@ -462,7 +462,7 @@ export async function publishAdvisory(req: FastifyRequest, id: string, expectedV
     assertVersion('advisory', a, expectedVersion);
     if (a.status !== 'Draft') throw new AppError(409, 'NOT_DRAFT', `This advisory is already ${a.status}`);
     const at = clock.now().toISOString();
-    if (a.expires_at && a.expires_at <= at) throw new AppError(400, 'VALIDATION_FAILED', 'expires_at is in the past', { field: 'expires_at' });
+    if (a.expires_at && a.expires_at <= at) throw new AppError(400, 'VALIDATION_FAILED', 'The end time is in the past. Choose a later time.', { field: 'expires_at' });
     const saved = await tx.repo(C.advisories).update(a.id, { status: 'Published', published_at: at, published_by: ctx.actor.name }, a.version);
     await appendAudit(tx, req, { action: 'advisory.publish', entity: 'advisory', entity_id: a.id, before: { status: a.status }, after: { status: 'Published', audience: saved.audience_barangays } });
     await events.emit(tx, { type: 'advisory.published', entity: 'advisory', entity_id: a.id, payload: { title: a.title, level: a.level, audience_barangays: a.audience_barangays } }, { actor_user_id: ctx.user.id, request_id: req.id });

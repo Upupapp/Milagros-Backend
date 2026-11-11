@@ -27,7 +27,7 @@ export async function visibleIds(req:FastifyRequest,tx:RepositoryFactory,query:{
   const ctx=await access(req,tx);const bs=await tx.repo(C.barangays).find({});const allowed=bs.filter(b=>ctx.person.scope==='lgu'||ctx.person.scope.includes(b.name));
   const areas=await tx.repo(C.alertAreas).find({in:{barangay_id:allowed.map(b=>b.id),...(ctx.offices?{office_id:ctx.offices}:{})},...(query.office_id?{where:{office_id:query.office_id}}:{}),limit:13501});if(areas.length>13500)throw new AppError(409,'ALERT_LOCAL_SCAN_LIMIT','Local scoped13500-area limit reached');
   const rows=await tx.repo(C.alertAdvisories).find({in:{id:[...new Set(areas.map(a=>a.advisory_id))]},where:{...(query.state?{state:query.state}:{}),...(query.office_id?{office_id:query.office_id}:{})},limit:501});
-  if(rows.length>500)throw new AppError(409,'ALERT_LOCAL_SCAN_LIMIT','Use a narrowed local authority; advisory list limit500 reached');
+  if(rows.length>500)throw new AppError(409,'ALERT_LOCAL_SCAN_LIMIT','There are more than 500 advisories to check. Narrow the list by office or date and try again.');
   const communities=await tx.repo(C.alertCommunities).find({in:{barangay_id:allowed.map(b=>b.id),...(ctx.offices?{office_id:ctx.offices}:{})},limit:501});if(communities.length>500)throw new AppError(409,'ALERT_LOCAL_SCAN_LIMIT','Community scope limit500 reached');
   const known=new Map(communities.map(c=>[c.id,c]));const bids=new Set(allowed.map(b=>b.id));
   return rows.filter(a=>(!query.level||a.content.level===query.level)&&(a.content.audience==='municipality_public'?ctx.person.scope==='lgu':a.content.community_ids.every(id=>{const c=known.get(id);return!!c&&bids.has(c.barangay_id)&&(!ctx.offices||ctx.offices.includes(c.office_id));}))).map(a=>a.id);

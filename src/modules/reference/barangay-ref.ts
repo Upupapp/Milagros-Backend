@@ -35,7 +35,7 @@ export async function resolveBarangayRef(tx: RepositoryFactory, input: BarangayI
   let byName: BarangayRow | undefined;
   if (input.barangay_id !== undefined) {
     byId = all.find((b) => b.id === input.barangay_id);
-    if (!byId) throw new AppError(400, 'VALIDATION_FAILED', `Unknown barangay_id "${input.barangay_id}"`, { field: `${field}_id` });
+    if (!byId) throw new AppError(400, 'VALIDATION_FAILED', `Unknown barangay. Choose one from the list.`, { field: `${field}_id` });
   }
   if (input.barangay !== undefined) {
     const needle = input.barangay.trim().toLowerCase();

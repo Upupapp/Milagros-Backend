@@ -37,7 +37,7 @@ async function execute(req:FastifyRequest,tx:RepositoryFactory,id:string,action:
   const requestHash=hash({id,action,b,acting_person_id:ctx.person.id});
   const prior=await tx.repo(C.damageCommands).findOne({actor_user_id:ctx.user.id,client_uuid:b.client_uuid});
   if(prior){
-    if(prior.request_hash!==requestHash)throw new AppError(409,'IDEMPOTENCY_CONFLICT','Command UUID was already used with another payload');
+    if(prior.request_hash!==requestHash)throw new AppError(409,'IDEMPOTENCY_CONFLICT','This request was already sent with different details. Start again from the page.');
     markNoChange(req); return bundle(req,tx,prior.result);
   }
   assertVersion('damage_assessments',row,b.expected_version);
@@ -57,8 +57,8 @@ async function execute(req:FastifyRequest,tx:RepositoryFactory,id:string,action:
     if(row.status!=='submitted'||row.submitted_revision!==row.content_revision)throw new AppError(409,'INVALID_TRANSITION','Submit the current content before validation');
     const checked=await validateContent(req,tx,row,true);
     const command=b as z.infer<typeof Command>;
-    if(!command.evidence_attested||command.evidence_digest!==checked.evidence_digest)throw new AppError(409,'EVIDENCE_REVIEW_REQUIRED','Inspect all available originals and attest the current evidence digest');
-    if(checked.fingerprint!==row.identity_fingerprint)throw new AppError(409,'IDENTITY_SOURCE_CHANGED','Canonical coverage changed; request correction and resubmit');
+    if(!command.evidence_attested||command.evidence_digest!==checked.evidence_digest)throw new AppError(409,'EVIDENCE_REVIEW_REQUIRED','Open every original file attached and confirm the current evidence before you continue.');
+    if(checked.fingerprint!==row.identity_fingerprint)throw new AppError(409,'IDENTITY_SOURCE_CHANGED','The coverage changed. Ask for a correction, then send it again.');
     next.status='validated';next.validated_revision=row.content_revision;next.review_source=source;
   }else{
     if(row.status!=='submitted'&&row.status!=='validated')throw new AppError(409,'INVALID_TRANSITION','Only submitted or validated assessments may be reopened');
@@ -133,10 +133,10 @@ export const damageRoutes:FastifyPluginAsyncZod=async(app)=>{
       if(ctx.offices&&!ctx.offices.length)throw new AppError(403,'OFFICE_OUT_OF_SCOPE','An assigned office is required');
       const b=req.body;const digest=hash({...b,acting_person_id:ctx.person.id});
       const old=await tx.repo(C.damageEvents).findOne({client_uuid:b.client_uuid});
-      if(old){if(old.request_hash!==digest)throw new AppError(409,'IDEMPOTENCY_CONFLICT','Event UUID was used with different content');markNoChange(req);return old;}
+      if(old){if(old.request_hash!==digest)throw new AppError(409,'IDEMPOTENCY_CONFLICT','This event was already sent with different details. Start again from the page.');markNoChange(req);return old;}
       if(b.started_on>manilaDate(clock.now()))throw new AppError(400,'INVALID_EVENT_DATE','Disaster start cannot be future dated');
       const key=`${b.name.normalize('NFKC').toLowerCase().replace(/\s+/g,' ')}:${b.started_on}`;
-      if(await tx.repo(C.damageEvents).findOne({key}))throw new AppError(409,'EVENT_ALREADY_EXISTS','Use the existing canonical event for this name/day');
+      if(await tx.repo(C.damageEvents).findOne({key}))throw new AppError(409,'EVENT_ALREADY_EXISTS','An event with this name and day already exists. Use that event.');
       const saved=await tx.repo(C.damageEvents).insert({...b,key,request_hash:digest});
       await appendAudit(tx,req,{action:'damage.event_create',entity:'damage_event',entity_id:saved.id,after:saved});return saved;
     });return reply.code(201).send(result);
@@ -150,12 +150,12 @@ export const damageRoutes:FastifyPluginAsyncZod=async(app)=>{
       if(ctx.offices&&!ctx.offices.includes(b.office_id))throw new AppError(403,'OFFICE_OUT_OF_SCOPE','This office is outside your assignment');
       const digest=hash({...b,actor_user_id:ctx.user.id,acting_person_id:ctx.person.id});
       const reused=await tx.repo(C.damageAssessments).findOne({client_uuid:b.client_uuid});
-      if(reused&&(reused.event_id!==b.event_id||reused.barangay_id!==b.barangay_id))throw new AppError(409,'IDEMPOTENCY_CONFLICT','Create UUID was used for another assessment');
+      if(reused&&(reused.event_id!==b.event_id||reused.barangay_id!==b.barangay_id))throw new AppError(409,'IDEMPOTENCY_CONFLICT','This request was already used for another assessment. Start a new assessment.');
       const old=await tx.repo(C.damageAssessments).findOne({event_id:b.event_id,barangay_id:b.barangay_id});
       if(old){
         if(ctx.offices&&!ctx.offices.includes(old.office_id))throw new AppError(403,'OFFICE_OUT_OF_SCOPE','Existing assessment is outside your office');
         if(old.client_uuid!==b.client_uuid)throw new AppError(409,'ASSESSMENT_ALREADY_EXISTS','Use the existing current assessment',{assessment_id:old.id});
-        if(old.request_hash!==digest)throw new AppError(409,'IDEMPOTENCY_CONFLICT','Create UUID was used with different content');markNoChange(req);return bundle(req,tx,old);
+        if(old.request_hash!==digest)throw new AppError(409,'IDEMPOTENCY_CONFLICT','This assessment was already sent with different details. Start a new assessment.');markNoChange(req);return bundle(req,tx,old);
       }
       const row=await tx.repo(C.damageAssessments).insert({...b,barangay:barangay.name,request_hash:digest,content_revision:1,status:'draft',submitted_revision:null,validated_revision:null,identity_fingerprint:null,canonical_person_keys:[],review_source:'',correction_reason:''});
       await validateContent(req,tx,row);await history(req,tx,row,'create',b.data.source);

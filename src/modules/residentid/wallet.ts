@@ -154,7 +154,7 @@ export async function mySignature(req: FastifyRequest) {
 export async function putSignature(req: FastifyRequest, body: { strokes?: number[][][] | undefined; file_id?: string | undefined }) {
   const { account, user } = await requireCitizen(req);
   const { store, clock } = req.server.deps;
-  if (!body.strokes === !body.file_id) throw new AppError(400, 'SIGNATURE_INVALID', 'Send either strokes or file_id');
+  if (!body.strokes === !body.file_id) throw new AppError(400, 'SIGNATURE_INVALID', 'Draw the signature or upload it as a file.');
   if (body.strokes && body.strokes.some((st) => st.some((pt) => pt.length !== 2 || pt.some((v) => v < 0 || v > 1)))) throw new AppError(400, 'SIGNATURE_INVALID', 'Stroke points are [x, y] between 0 and 1', { field: 'strokes' });
   const { dto, keys } = await store.run(async (tx) => {
     const repo = tx.repo(C.signatures);

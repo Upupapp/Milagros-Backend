@@ -5,6 +5,7 @@ import type { FindQuery, RepositoryFactory, Row } from '../../ports/repository.t
 import { requireUser } from '../../plugins/auth.ts';
 import { can, canOpenSub, canOpenTab, inScope, tabByKey, visibleBarangays, visibleItems, type Person } from './engine.ts';
 import { subSlug } from './portal/nav.ts';
+import { SUB_DISPLAY, actionLabel } from './section-permissions.ts';
 
 export interface StaffContext {
   /** The signed-in user (the real actor, also while viewing as someone). */
@@ -72,7 +73,7 @@ export async function requireStaff(req: FastifyRequest): Promise<StaffContext> {
 }
 
 export function denyMissingAction(tab: string, item: string, action: string): AppError {
-  return new AppError(403, 'MISSING_ACTION', `Needs the ${action} action on ${item}`, { tab, item, action });
+  return new AppError(403, 'MISSING_ACTION', `Needs the ${actionLabel(action)} action on ${item}`, { tab, item, action });
 }
 
 function assertTab(p: Person, tab: string): void {
@@ -81,7 +82,10 @@ function assertTab(p: Person, tab: string): void {
 
 export function assertSub(p: Person, tab: string, subLabel: string): void {
   assertTab(p, tab);
-  if (!canOpenSub(p, tab, subSlug(subLabel))) throw new AppError(403, 'NO_ACCESS', `No access to ${subLabel}`, { tab, sub: subLabel });
+  const slug = subSlug(subLabel);
+  // The page's display name (e.g. "Sample arrival"), which can differ from the name its key was made from.
+  const shown = SUB_DISPLAY[slug] ?? tabByKey(tab)?.subs.find((s) => s.slug === slug)?.label ?? subLabel;
+  if (!canOpenSub(p, tab, slug)) throw new AppError(403, 'NO_ACCESS', `No access to ${shown}`, { tab, sub: subLabel });
 }
 
 export function assertCan(p: Person, tab: string, item: string, action: string): void {

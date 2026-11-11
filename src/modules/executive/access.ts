@@ -36,7 +36,7 @@ export async function reportAccess(req:FastifyRequest,tx:RepositoryFactory,id:st
   if(report.source_damage)await sourceAccess(req,tx,report.office_ids);
   if(report.manifest.schema_version==='S09-2'){
     const bindings=report.current_source_bindings;
-    if(!bindings||report.manifest.current_sources.some(s=>['available','partial'].includes(s.status)&&!bindings.some(b=>b.source===s.source)))throw new AppError(403,'CURRENT_REPORT_BINDINGS_UNAVAILABLE','Saved source authority cannot be established');
+    if(!bindings||report.manifest.current_sources.some(s=>['available','partial'].includes(s.status)&&!bindings.some(b=>b.source===s.source)))throw new AppError(403,'CURRENT_REPORT_BINDINGS_UNAVAILABLE',"This saved report's sources can no longer be checked, so it cannot be opened.");
     for(const binding of bindings)await currentSourceAccess(req,tx,binding);
   }
   return {report,ctx};

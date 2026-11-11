@@ -14,7 +14,7 @@ import { sakunaSummary } from '../sakuna-insights/summary.ts';
 import { INCIDENT_TYPES } from '../sakuna/service.ts';
 import type { RegisterFilters } from '../sakuna-insights/register.ts';
 import { paymentAnalytics } from './payment-analytics.ts';
-import { canExportSakuna, exportAllowed, type OverviewPage } from './policy.ts';
+import { OVERVIEW_HEADS, activeDokyuItems, canExportSakuna, exportAllowed, type OverviewPage } from './policy.ts';
 import { residentAnalytics } from './resident-analytics.ts';
 import { serviceAnalytics } from './service-analytics.ts';
 import type { SuppressedTable } from './suppress.ts';
@@ -60,6 +60,7 @@ export function preparedFor(v: string | undefined) {
 const WORDS: Record<string, string> = {
   available: 'Shown', partial: 'Partly shown', denied: 'Not in your access', unavailable: 'Too many records to count here',
   under_1_day: 'Under 1 day', '1_to_2_days': '1 to 2 days', '3_to_6_days': '3 to 6 days', '7_days_or_more': '7 days or more',
+  today: 'Today', '1_day': '1 day', '2_days_or_more': '2 days or more', days_since_submission: 'Days since submission',
   test_only: 'Test data only', test_payments: 'Test payments only', a_person_may_be_in_more_than_one: 'A person may be in more than one class',
   NO_BUDGET_ENTERED: 'No budget entered for this programme', APPROVED_AMOUNTS_NOT_STORED: 'Approvals store no amount', SCOPED_TO_BARANGAYS: 'Only for LGU-wide access',
   NO_ACCESS: 'Not in your access', NOT_RECORDED: 'Not recorded', ANALYTICS_LOCAL_LIMIT: 'Too many records to count here', DIGITAL_ID_SCOPE_NARROWER: 'Your Digital ID access covers fewer barangays',
@@ -102,6 +103,9 @@ export const ENUM_LABELS: Record<string, string> = {
   resident: 'Residents', staff: 'Staff', legacy: 'Older app',
   pending: 'Pending', paid: 'Paid', failed: 'Failed', expired: 'Expired', refunded: 'Refunded',
   In_review: 'In review',
+  // QA9-03: reconciliation discrepancy kinds and other keys that reach the files.
+  missing_at_provider: 'Not found at the payment provider', missing_here: 'Not found in our records', amount_mismatch: 'Amount differs',
+  today: 'Today', '1_day': '1 day', '2_days_or_more': '2 days or more',
 };
 export const enumLabel = (k: string) => ENUM_LABELS[k] ?? k;
 /** A figure name's parts ("By type · flood") with each enum key read as its label ("By type · Flooding"). */
@@ -200,8 +204,11 @@ export async function overviewExport(req: FastifyRequest, page: OverviewPage, fo
   const forWhom = preparedFor(q.prepared_for);
   if (ctx.viewingAs) await refuse(req, page, format, 'ACTUAL_ACTOR_REQUIRED', forWhom, 'Export as yourself, not while viewing as someone else');
   if (!canOpenTab(ctx.person, TAB[page])) await refuse(req, page, format, 'NO_ACCESS', forWhom, `No access to the ${SECTION[page]} overview`);
-  const rule = exportAllowed(ctx.person, page);
-  if (!rule.allowed) await refuse(req, page, format, rule.code!, forWhom, rule.code === 'EXPORT_POLICY_PENDING' ? `Exporting the ${SECTION[page]} overview waits for the owner's decision (Q-56)` : `Exporting the ${SECTION[page]} overview needs an Export permission in that section`);
+  // The Dokyu heads are those of the offices running a service residents can request now (Published or Paused).
+  const activeDokyu = page === 'dokyu' ? await activeDokyuItems(req.server.deps.store) : [];
+  const rule = exportAllowed(ctx.person, page, activeDokyu);
+  const who = page === 'dokyu' || page === 'tulong' || page === 'payments' ? `the Super Admin and ${OVERVIEW_HEADS[page].replace(/ \([^)]*\)$/, '')}` : null;
+  if (!rule.allowed) await refuse(req, page, format, rule.code!, forWhom, who ? `Exporting the ${SECTION[page]} overview is for ${who}` : `Exporting the ${SECTION[page]} overview needs an Export permission in that section`);
   const { store, clock } = req.server.deps;
   const got = await exportParts(req, page, q);
   const rowCount = got.parts.reduce((s, p) => s + p.rows.length, 0);

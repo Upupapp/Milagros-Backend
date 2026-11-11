@@ -71,9 +71,9 @@ export async function rulePrograms(req:FastifyRequest,tx:RepositoryFactory,q:z.i
 }
 async function command(req:FastifyRequest,tx:RepositoryFactory,b:{client_uuid:string},namespace:string,kind:string,resource:string){
  const who=await staff(req,tx),digest=bodyHash({body_hash:req.intakeBodyHash,namespace,kind,resource,actor:who.actor}),old=await tx.repo(C.reliefRuleCommands).findOne({actor_user_id:who.actor.user_id,client_uuid:b.client_uuid});
- if(await tx.repo(C.reliefPhysicalCommands).findOne({actor_user_id:who.actor.user_id,client_uuid:b.client_uuid})||await tx.repo(C.reliefCoverageCommands).findOne({actor_user_id:who.actor.user_id,client_uuid:b.client_uuid}))throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID belongs to a coverage or decision command');
- if(await tx.repo(C.reliefIntakeCommands).findOne({actor_user_id:who.actor.user_id,client_uuid:b.client_uuid})||await tx.repo(C.reliefCommands).findOne({actor_user_id:who.actor.user_id,client_uuid:b.client_uuid}))throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID belongs to an existing relief command');
- if(old&&(old.digest!==digest||old.acting_person_id!==who.actor.person_id))throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID is bound to another invocation');
+ if(await tx.repo(C.reliefPhysicalCommands).findOne({actor_user_id:who.actor.user_id,client_uuid:b.client_uuid})||await tx.repo(C.reliefCoverageCommands).findOne({actor_user_id:who.actor.user_id,client_uuid:b.client_uuid}))throw new AppError(409,'IDEMPOTENCY_CONFLICT','This request was already used for coverage or a decision. Start again from the page.');
+ if(await tx.repo(C.reliefIntakeCommands).findOne({actor_user_id:who.actor.user_id,client_uuid:b.client_uuid})||await tx.repo(C.reliefCommands).findOne({actor_user_id:who.actor.user_id,client_uuid:b.client_uuid}))throw new AppError(409,'IDEMPOTENCY_CONFLICT','This request was already used for a relief action. Start again from the page.');
+ if(old&&(old.digest!==digest||old.acting_person_id!==who.actor.person_id))throw new AppError(409,'IDEMPOTENCY_CONFLICT','This request was already used for a different action. Start again from the page.');
  if(old)markNoChange(req);return {who,digest,old};
 }
 async function remember(req:FastifyRequest,tx:RepositoryFactory,namespace:string,kind:string,resource:string,b:{client_uuid:string},digest:string,result:unknown){
@@ -118,7 +118,7 @@ export async function operational(req:FastifyRequest,tx:RepositoryFactory,id:str
   detail={program:intake.program_key?{key:intake.program_key,label:def?.name??intake.program_label??intake.program_key,label_source:def?'current_lookup':'recorded_snapshot'}:null,family:{family_name:`${head.first_name} ${head.last_name} family`},applicable_assignment:p.assignment};
  }
  const row=await tx.repo(C.reliefIntakes).require(id),identity=await canonicalFamily(tx,row.family_id);
- if(identity.owner_user_id!==row.owner_user_id||identity.owner_account_id!==row.owner_account_id)throw new AppError(409,'INTAKE_FAMILY_CHANGED','Canonical intake owner requires verification');
+ if(identity.owner_user_id!==row.owner_user_id||identity.owner_account_id!==row.owner_account_id)throw new AppError(409,'INTAKE_FAMILY_CHANGED',"The intake's owner needs to be checked first. Reload the intake.");
  if(row.stage!=='under_review'&&!allowLaterRead)throw new AppError(409,'ASSESSMENT_STAGE_REQUIRED','Start assessment before mapping');
  assertCan(req.staffCtx!.person,'sakuna','Relief & logistics','Approve relief');
  assertInScope(req.staffCtx!.person,'sakuna',(await tx.repo(C.barangays).require(identity.barangay_id)).name);

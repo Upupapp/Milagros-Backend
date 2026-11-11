@@ -29,8 +29,8 @@ export async function makeManifest(req:FastifyRequest,tx:RepositoryFactory,p:z.i
   const now=req.server.deps.clock.now().toISOString();
   const cutoff=p.cutoff??now;
   const event=await tx.repo(C.damageEvents).require(p.event_id);
-  if(event.created_at>cutoff)throw new AppError(409,'EVENT_NOT_KNOWN_AT_CUTOFF','Canonical event was registered after the requested knowledge cutoff');
-  if(manilaDate(new Date(p.through))<event.started_on)throw new AppError(400,'INVALID_REPORT_PERIOD','Period end precedes the canonical event start');
+  if(event.created_at>cutoff)throw new AppError(409,'EVENT_NOT_KNOWN_AT_CUTOFF',"This event was recorded after the report's cut-off time. Choose a later cut-off or another event.");
+  if(manilaDate(new Date(p.through))<event.started_on)throw new AppError(400,'INVALID_REPORT_PERIOD','The period ends before the event started. Check the dates.');
   const manifest:z.infer<typeof LegacyManifest>={schema_version:'S09-1',kind:p.kind,params:p,effective_cutoff:cutoff,cutoff_mode:p.cutoff?'historical_known_at':'current_atomic',generated_at:now,event_name:event.name,display_timezone:'Asia/Manila',interval_semantics:'inclusive',scope_key:scopeKey(p.office_ids,p.barangay_ids),units_policy:'separate_units_and_loss_categories',metrics:[],provenance:[],dependencies:[],improvements:[]};
   const sourceLinks:Array<{ref:string;assessment_id:string;history_id:string|null}>=[];
   let sourceDamage=false;
@@ -46,7 +46,7 @@ export async function makeManifest(req:FastifyRequest,tx:RepositoryFactory,p:z.i
     catch(error){if(error instanceof AppError&&error.statusCode===403)allowed=false;else throw error;}
     sourceDamage=allowed;
     const rows=allowed?await tx.repo(C.damageAssessments).find({where:{event_id:p.event_id},in:{office_id:p.office_ids,barangay_id:p.barangay_ids},limit:28}):[];
-    if(rows.length>27)throw new AppError(409,'REPORT_SOURCE_LIMIT','Canonical source exceeds municipal bounded assessment limit');
+    if(rows.length>27)throw new AppError(409,'REPORT_SOURCE_LIMIT','There are too many assessments for one report. Narrow the report.');
     const selected=new Map<string,{row:DamageRow;validation:'Validated'|'Preliminary';qualification:string}>();
     for(const row of rows){
       let chosen=row;let historyId:string|null=null;let recorded=row.updated_at;

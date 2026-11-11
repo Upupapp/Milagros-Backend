@@ -62,9 +62,9 @@ export async function bundle(req: FastifyRequest, tx: RepositoryFactory, row: Ev
 async function replay(req: FastifyRequest, tx: RepositoryFactory, actorId: string, uuid: string, payload: unknown, aggregateId?: string) {
   const digest = hash({ path: req.routeOptions.url, actor_person: req.staffCtx?.person.id ?? null, payload });
   const prior = await tx.repo(C.evacuationCommands).findOne({ actor_user_id: actorId, client_uuid: uuid });
-  if (!prior) {if(await tx.repo(C.normalTransferCommands).findOne({actor_user_id:actorId,client_uuid:uuid}))throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID belongs to a normal transfer command');return { digest, prior: null };}
-  if (aggregateId && prior.aggregate_id !== aggregateId) throw new AppError(409, 'IDEMPOTENCY_CONFLICT', 'UUID belongs to another family');
-  if (prior.digest !== digest) throw new AppError(409, 'IDEMPOTENCY_CONFLICT', 'UUID is bound to a different request');
+  if (!prior) {if(await tx.repo(C.normalTransferCommands).findOne({actor_user_id:actorId,client_uuid:uuid}))throw new AppError(409,'IDEMPOTENCY_CONFLICT','This request was already used for a transfer. Start again from the page.');return { digest, prior: null };}
+  if (aggregateId && prior.aggregate_id !== aggregateId) throw new AppError(409, 'IDEMPOTENCY_CONFLICT', 'This request was already used for another family. Start again from the page.');
+  if (prior.digest !== digest) throw new AppError(409, 'IDEMPOTENCY_CONFLICT', 'This request was already used for a different action. Start again from the page.');
   markNoChange(req); return { digest, prior };
 }
 async function remember(tx: RepositoryFactory, actorId: string, uuid: string, digest: string, aggregateId: string, result: unknown) {
@@ -93,7 +93,7 @@ export async function register(req: FastifyRequest, tx: RepositoryFactory, body:
 }
 async function fingerprint(tx: RepositoryFactory, row: EvacuationRow, ids: string[]) {
   const identity = await canonicalFamily(tx, row.family_id);
-  if (identity.owner_account_id !== row.owner_account_id || identity.household_id !== row.household_id || ids.some(id => !identity.member_ids.includes(id))) throw new AppError(409, 'EVAC_MEMBER_IDENTITY_CHANGED', 'Reconfirm current canonical family/member identity');
+  if (identity.owner_account_id !== row.owner_account_id || identity.household_id !== row.household_id || ids.some(id => !identity.member_ids.includes(id))) throw new AppError(409, 'EVAC_MEMBER_IDENTITY_CHANGED', 'The family or a member changed. Reload the family and check the members again.');
   const needs = await tx.repo(C.vulnerability).findOne({ family_id: row.family_id });
   return { identity, needs_revision: needs?.dependency_revision ?? 0 };
 }
@@ -132,7 +132,7 @@ export async function confirmDraft(req: FastifyRequest, tx: RepositoryFactory, i
   if (source.identity.fingerprint !== draft.identity_fingerprint || source.needs_revision !== draft.needs_revision) throw new AppError(409, 'EVAC_SOURCE_CHANGED', 'Identity or needs changed; edit and reconfirm draft');
   if (body.identity.kind === 'resident_qr') {
     const resolved = await qrFamily(tx, req.server.deps.idSigner, body.identity.token, now(req), req.server.config.ID_QR_APPROVED);
-    if (resolved.family_id !== row.family_id) throw new AppError(422, 'EVAC_QR_WRONG_FAMILY', 'QR belongs to a different canonical family');
+    if (resolved.family_id !== row.family_id) throw new AppError(422, 'EVAC_QR_WRONG_FAMILY', 'This QR code belongs to a different family. Scan the QR of the family you are serving.');
   }
   // Manual source is retained privately in confirmation evidence, never a verified-QR claim.
   const confirmation = { token_id: req.server.deps.ids.uuid(), actor_user_id: ctx.user.id, family_id: row.family_id, member_ids: [...draft.member_ids], draft_revision: draft.selection_revision, expected_version: row.version, purpose: draft.purpose, expires_at: new Date(now(req).getTime() + 120_000).toISOString() };
@@ -157,7 +157,7 @@ async function applyTransition(req: FastifyRequest, tx: RepositoryFactory, row: 
     const old = await tx.repo(C.evacuationMembers).findOne({ member_id: s.member_id });
     if (s.state === 'departed' && old?.state === 'departed') continue;
     const key = identity.member_keys[s.member_id];
-    if (!key) throw new AppError(409,'EVAC_MEMBER_IDENTITY_CHANGED','Current canonical member identity required');
+    if (!key) throw new AppError(409,'EVAC_MEMBER_IDENTITY_CHANGED',"A member's details changed. Reload the family and check the members again.");
     if (old && old.aggregate_id !== row.id && old.state !== 'departed') throw new AppError(409, 'EVAC_ALREADY_ACTIVE', 'Member has another active registration');
     const linked = await tx.repo(C.evacuationMembers).findOne({ identity_key:key });
     if (linked && linked.member_id !== s.member_id && linked.state !== 'departed') throw new AppError(409,'EVAC_ALREADY_ACTIVE','The linked person already has another active registration');
@@ -261,7 +261,7 @@ async function own(req: FastifyRequest, tx: RepositoryFactory) {
   const user = await tx.repo(C.users).require(who.user.id);
   if (account.blocked || user.disabled_at) throw new AppError(403, 'ACCOUNT_BLOCKED', 'Account not currently available');
   const family = await tx.repo(C.families).findOne({ owner_account_id: account.id });
-  if (!family) throw new AppError(404, 'NOT_FOUND', 'No own canonical family');
+  if (!family) throw new AppError(404, 'NOT_FOUND', 'No family is recorded for your account yet.');
   const identity = await canonicalFamily(tx, family.id);
   const row = await tx.repo(C.evacuationFamilies).findOne({ family_id: family.id });
   if (row && (row.owner_account_id !== account.id || row.owner_user_id !== user.id)) throw new AppError(404, 'NOT_FOUND', 'No own evacuation record');

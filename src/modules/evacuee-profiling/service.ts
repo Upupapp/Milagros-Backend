@@ -101,7 +101,7 @@ async function gate(req: FastifyRequest, tx: RepositoryFactory, centreId: string
   const centre = await tx.repo(C.evacuationCentres).get(centreId);
   if (!centre || !centre.managed_profile || !centre.profile_state) throw new AppError(404, 'NOT_FOUND', 'No managed evacuation centre with that id');
   await centreScope(tx, ctx as unknown as ReadinessContext, centreId);
-  if (await tx.repo(C.arrivalSources).findOne({ centre_id: centreId })) throw new AppError(409, 'SYNTHETIC_SOURCE', 'This centre is a synthetic arrival baseline, not an operational centre');
+  if (await tx.repo(C.arrivalSources).findOne({ centre_id: centreId })) throw new AppError(409, 'SYNTHETIC_SOURCE', 'This is a sample centre for arrival tests, not a real centre.');
   return { ctx, centre };
 }
 
@@ -111,7 +111,7 @@ interface Person { row: PersonRow; family_id: string; room: string; room_id: str
 async function roster(req: FastifyRequest, tx: RepositoryFactory, ctx: Ctx, centreId: string, centreName: string, roomId: string | undefined) {
   const today = manilaDate(req.server.deps.clock.now());
   const present = await tx.repo(C.evacuationMembers).find({ where: { centre_id: centreId, state: 'present', ...(roomId ? { room_id: roomId } : {}) }, limit: MAX_PEOPLE + 1 });
-  if (present.length > MAX_PEOPLE) throw new AppError(409, 'PROFILING_TOO_LARGE', `More than ${MAX_PEOPLE} people are present; export one room at a time (room_id)`, { max: MAX_PEOPLE });
+  if (present.length > MAX_PEOPLE) throw new AppError(409, 'PROFILING_TOO_LARGE', `More than ${MAX_PEOPLE} people are present; export one room at a time.`, { max: MAX_PEOPLE });
   const cfg = await tx.repo(C.centreConfigurations).findOne({ centre_id: centreId });
   const roomName = new Map((cfg?.inventory.rooms ?? []).map((r) => [r.id, r.name]));
   const barangays = new Map((await tx.repo(C.barangays).find({})).map((b) => [b.id, b.name]));

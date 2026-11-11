@@ -7,6 +7,18 @@ import './portal/roles.ts';
 import { tabByKey } from './portal/nav.ts';
 
 /** Add accepted section capabilities without rewriting the historical model or granting them to anyone. */
+/**
+ * Display names for permission actions whose stored name reads as developer wording (demo round). The stored name stays
+ * the key in every grant; staff see the label (access catalogue `action_labels`, refusal messages).
+ */
+export const ACTION_LABELS: Readonly<Record<string, string>> = { 'Edit review provenance': 'Edit review source' };
+export const actionLabel = (action: string) => ACTION_LABELS[action] ?? action;
+/**
+ * Display names for pages whose label is also the grant item name (Sakuna has no item list, so its page labels are its
+ * items): the label stays the key, staff see this name.
+ */
+export const SUB_DISPLAY: Readonly<Record<string, string>> = { 'synthetic-checkout': 'Sample checkout', 'synthetic-arrival': 'Sample arrival' };
+
 export function registerSectionPermissions(): void {
   const readinessTab=tabByKey('sakuna')!;
   if(!readinessTab.subs.some(s=>s.slug==='centre-readiness'))readinessTab.subs.push({label:'Centre readiness',slug:'centre-readiness'});

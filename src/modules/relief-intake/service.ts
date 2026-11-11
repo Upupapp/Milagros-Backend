@@ -44,7 +44,7 @@ async function owner(req:FastifyRequest,tx:RepositoryFactory){
   const who=await citizen(req,tx),family=await tx.repo(C.families).findOne({owner_account_id:who.account.id});
   if(!family)throw new AppError(409,'INTAKE_FAMILY_UNAVAILABLE','Complete or correct your household before creating a need request');
   const identity=await canonicalFamily(tx,family.id);
-  if(identity.owner_user_id!==who.user.id||identity.owner_account_id!==who.account.id)throw new AppError(409,'INTAKE_FAMILY_UNAVAILABLE','Canonical own family requires correction');
+  if(identity.owner_user_id!==who.user.id||identity.owner_account_id!==who.account.id)throw new AppError(409,'INTAKE_FAMILY_UNAVAILABLE','Your family record needs to be corrected first. Contact your barangay.');
   return {...who,identity};
 }
 async function staff(req:FastifyRequest,tx:RepositoryFactory):Promise<AccessContext>{
@@ -75,7 +75,7 @@ async function view(req:FastifyRequest,tx:RepositoryFactory,row:Intake,own=true)
   if(history.length!==row.version||history.some((h,i)=>h.intake_version!==i+1))throw new AppError(503,'INTAKE_HISTORY_INCOMPLETE','Intake history requires verification');
   const p=await programLabel(tx,row.program_key,row.program_label);
   const manual=(await tx.repo(C.reliefDecisions).findOne({intake_id:row.id}))?.decision??null,op=manual?await tx.repo(C.reliefOperations).findOne({intake_id:row.id}):null;
-  if(manual&&(!op||op.mapping.version!==manual.mapping_version||op.mapping.publication.id!==manual.publication.id))throw new AppError(503,'INTAKE_DECISION_LINEAGE_UNAVAILABLE','Verified decision and mapped item lineage required');
+  if(manual&&(!op||op.mapping.version!==manual.mapping_version||op.mapping.publication.id!==manual.publication.id))throw new AppError(503,'INTAKE_DECISION_LINEAGE_UNAVAILABLE','The decision and its mapped items cannot be confirmed right now. Try again shortly.');
   const item=manual?.line&&op?{label:op.mapping.line.item.label,unit_code:manual.line.unit.unit_code,precision:manual.line.unit.precision}:null;
   const program=p?{key:p.key,label:p.label}:null;
   const physical=['reserved','released','delivery_recorded','received'].includes(row.stage);
@@ -96,9 +96,9 @@ export async function catalogue(req:FastifyRequest,tx:RepositoryFactory,q:z.infe
 async function prior(tx:RepositoryFactory,user:string,uuid:string){return tx.repo(C.reliefIntakeCommands).findOne({actor_user_id:user,client_uuid:uuid});}
 async function replay(req:FastifyRequest,tx:RepositoryFactory,user:string,person:string|null,b:{client_uuid:string},namespace:string,kind:string,resource:string){
   const digest=bodyHash({body_hash:req.intakeBodyHash,path:req.routeOptions.url,resource,person}),old=await prior(tx,user,b.client_uuid);
-  if(await tx.repo(C.reliefPhysicalCommands).findOne({actor_user_id:user,client_uuid:b.client_uuid})||await tx.repo(C.reliefCoverageCommands).findOne({actor_user_id:user,client_uuid:b.client_uuid}))throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID belongs to a coverage or decision command');
-  if(await tx.repo(C.reliefCommands).findOne({actor_user_id:user,client_uuid:b.client_uuid})||await tx.repo(C.reliefRuleCommands).findOne({actor_user_id:user,client_uuid:b.client_uuid}))throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID belongs to existing relief command');
-  if(old&&(old.digest!==digest||old.namespace!==namespace||old.kind!==kind))throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID is bound to another invocation');
+  if(await tx.repo(C.reliefPhysicalCommands).findOne({actor_user_id:user,client_uuid:b.client_uuid})||await tx.repo(C.reliefCoverageCommands).findOne({actor_user_id:user,client_uuid:b.client_uuid}))throw new AppError(409,'IDEMPOTENCY_CONFLICT','This request was already used for coverage or a decision. Start again from the page.');
+  if(await tx.repo(C.reliefCommands).findOne({actor_user_id:user,client_uuid:b.client_uuid})||await tx.repo(C.reliefRuleCommands).findOne({actor_user_id:user,client_uuid:b.client_uuid}))throw new AppError(409,'IDEMPOTENCY_CONFLICT','This request was already used for a relief action. Start again from the page.');
+  if(old&&(old.digest!==digest||old.namespace!==namespace||old.kind!==kind))throw new AppError(409,'IDEMPOTENCY_CONFLICT','This request was already used for a different action. Start again from the page.');
   if(old)markNoChange(req);return {old,digest};
 }
 async function remember(tx:RepositoryFactory,user:string,person:string|null,uuid:string,namespace:string,kind:string,resource:string,digest:string,result:unknown){await tx.repo(C.reliefIntakeCommands).insert({actor_user_id:user,acting_person_id:person,client_uuid:uuid,namespace,kind,resource_id:resource,digest,result});}
@@ -122,7 +122,7 @@ export async function writeOwn(req:FastifyRequest,tx:RepositoryFactory,kind:'cre
   const original=S.IntakeOriginal.parse({namespace:S.INTAKE,client_uuid:b.client_uuid,attempt_id:b.attempt_id,actor_user_id:who.user.id,kind,intake_id:row.id,intake_version:row.version,recorded_at:now(req)});
   await remember(tx,who.user.id,null,b.client_uuid,S.INTAKE,kind,row.id,cmd.digest,original);return {original,current:await view(req,tx,row)};
 }
-export async function recoverOwn(req:FastifyRequest,tx:RepositoryFactory,uuid:string){const who=await citizen(req,tx),cmd=await prior(tx,who.user.id,uuid);if(!cmd||cmd.namespace!==S.INTAKE)throw new AppError(404,'INTAKE_COMMAND_UNRESOLVED','No resolved own command; keep pending UUID');return {original:S.IntakeOriginal.parse(cmd.result),current:await ownDetail(req,tx,cmd.resource_id)};}
+export async function recoverOwn(req:FastifyRequest,tx:RepositoryFactory,uuid:string){const who=await citizen(req,tx),cmd=await prior(tx,who.user.id,uuid);if(!cmd||cmd.namespace!==S.INTAKE)throw new AppError(404,'INTAKE_COMMAND_UNRESOLVED','Your earlier request has no result yet. Keep the page open and check again shortly; do not send it again.');return {original:S.IntakeOriginal.parse(cmd.result),current:await ownDetail(req,tx,cmd.resource_id)};}
 
 const reliefView=(ctx:AccessContext)=>canOpenSub(ctx.person,'sakuna','relief-and-logistics')&&can(ctx.person,'sakuna','Relief & logistics','View');
 export async function staffContext(req:FastifyRequest,tx:RepositoryFactory):Promise<z.infer<typeof S.StaffContext>>{const ctx=await staff(req,tx),rows=await bindings(tx,ctx.person.id),allowed=reliefView(ctx)&&rows.length>0;return {contract:S.ASSESS,actor:actor(ctx),assignments:await Promise.all(rows.map(r=>bindingDto(tx,r))),capabilities:{view_queue:capability(allowed),start_assessment:capability(allowed&&can(ctx.person,'sakuna','Relief & logistics','Approve relief'))},server_time:now(req)};}
@@ -132,7 +132,7 @@ async function scoped(req:FastifyRequest,tx:RepositoryFactory,id:string,approve=
   const binding=(await bindings(tx,ctx.person.id)).find(a=>a.program_key===null||row.program_key!==null&&a.program_key===row.program_key);
   if(!binding)throw new AppError(403,'INTAKE_ASSIGNMENT_REQUIRED','Current program or overall Tulong assignment required');
   const identity=await canonicalFamily(tx,row.family_id);
-  if(identity.owner_user_id!==row.owner_user_id||identity.owner_account_id!==row.owner_account_id)throw new AppError(409,'INTAKE_FAMILY_CHANGED','Canonical intake owner requires verification');
+  if(identity.owner_user_id!==row.owner_user_id||identity.owner_account_id!==row.owner_account_id)throw new AppError(409,'INTAKE_FAMILY_CHANGED',"The intake's owner needs to be checked first. Reload the intake.");
   assertInScope(ctx.person,'sakuna',(await tx.repo(C.barangays).require(identity.barangay_id)).name);
   const f=await tx.repo(C.families).require(row.family_id),head=await tx.repo(C.individuals).require(f.head_individual_id),members=await tx.repo(C.familyMembers).find({where:{family_id:f.id},limit:501});limit(members.length);
   const family={family_id:f.id,family_name:`${head.first_name} ${head.last_name} family`,members:[{member_id:head.id,name:`${head.first_name} ${head.last_name}`,is_head:true},...members.map(m=>({member_id:m.id,name:m.full_name,is_head:false}))]};
@@ -158,10 +158,10 @@ export async function start(req:FastifyRequest,tx:RepositoryFactory,id:string,b:
   const original=S.AssessmentOriginal.parse({namespace:S.ASSESS,client_uuid:b.client_uuid,attempt_id:b.attempt_id,kind:'start_assessment',actor_user_id:d.ctx.user.id,acting_person_id:d.ctx.person.id,intake_id:id,before_version:d.row.version,intake_version:row.version,program_key:row.program_key,assignment_id:d.binding.id,assignment_version:d.binding.version,stage:'under_review',rule_revision:null,stock_effect:'none',recorded_at:now(req)});
   await remember(tx,d.ctx.user.id,d.ctx.person.id,b.client_uuid,S.ASSESS,'start_assessment',id,cmd.digest,original);await appendAudit(tx,req,{action:'relief_intake.start_assessment',entity:'relief_intake',entity_id:id,after:original});return {original,current:await staffDetail(req,tx,id)};
 }
-export async function recoverAssessment(req:FastifyRequest,tx:RepositoryFactory,uuid:string){const ctx=await staff(req,tx),cmd=await prior(tx,ctx.user.id,uuid);if(!cmd||cmd.namespace!==S.ASSESS||cmd.acting_person_id!==ctx.person.id)throw new AppError(404,'ASSESSMENT_COMMAND_UNRESOLVED','No resolved own command; keep pending UUID');return {original:S.AssessmentOriginal.parse(cmd.result),current:(await scoped(req,tx,cmd.resource_id,true)).value};}
+export async function recoverAssessment(req:FastifyRequest,tx:RepositoryFactory,uuid:string){const ctx=await staff(req,tx),cmd=await prior(tx,ctx.user.id,uuid);if(!cmd||cmd.namespace!==S.ASSESS||cmd.acting_person_id!==ctx.person.id)throw new AppError(404,'ASSESSMENT_COMMAND_UNRESOLVED','Your earlier request has no result yet. Keep the page open and check again shortly; do not send it again.');return {original:S.AssessmentOriginal.parse(cmd.result),current:(await scoped(req,tx,cmd.resource_id,true)).value};}
 
 async function control(req:FastifyRequest,tx:RepositoryFactory,person:string){
-  const ctx=await staff(req,tx);assertSub(ctx.person,'access','Admin users');assertSub(ctx.person,'access','Permissions');const target=await findTarget(tx,person);if(target.profile.person_id!==person)throw new AppError(404,'NOT_FOUND','Use the target person_id');
+  const ctx=await staff(req,tx);assertSub(ctx.person,'access','Admin users');assertSub(ctx.person,'access','Permissions');const target=await findTarget(tx,person);if(target.profile.person_id!==person)throw new AppError(404,'NOT_FOUND','Choose the person from the list.');
   let editable=true;try{assertEditable(ctx,target);}catch(e){if(!(e instanceof AppError&&e.statusCode===403))throw e;editable=false;}
   const rows=await tx.repo(C.reliefIntakeAssignments).find({where:{person_id:person},limit:501});limit(rows.length);
   return {ctx,target,value:S.AssignmentControl.parse({contract:S.ASSIGN,actor:actor(ctx),target:{user_id:target.user.id,person_id:person,label:target.profile.display_name,active:!target.user.disabled_at},capabilities:{grant:capability(editable&&!target.user.disabled_at&&can(ctx.person,'access','Permissions','Grant')),revoke:capability(editable&&can(ctx.person,'access','Permissions','Revoke'))},assignments:await Promise.all(rows.map(async r=>({...await bindingDto(tx,r),person_id:person,active:r.active,recorded_at:r.recorded_at}))),programs:(await programs(tx)).map(({key,label,label_source})=>({key,label,label_source})),server_time:now(req)})};
@@ -183,4 +183,4 @@ export async function assign(req:FastifyRequest,tx:RepositoryFactory,person:stri
   await tx.repo(C.reliefIntakeAssignmentHistory).insert({assignment_id:row.id,assignment_version:row.version,actor_user_id:d.ctx.user.id,acting_person_id:d.ctx.person.id,snapshot:data});
   await remember(tx,d.ctx.user.id,d.ctx.person.id,b.client_uuid,S.ASSIGN,original.kind,person,cmd.digest,original);await appendAudit(tx,req,{action:'relief_intake.'+original.kind,entity:'relief_intake_assignment',entity_id:row.id,after:original});return {original,current:await assignmentControl(req,tx,person)};
 }
-export async function recoverAssignment(req:FastifyRequest,tx:RepositoryFactory,uuid:string){const ctx=await staff(req,tx),cmd=await prior(tx,ctx.user.id,uuid);if(!cmd||cmd.namespace!==S.ASSIGN||cmd.acting_person_id!==ctx.person.id)throw new AppError(404,'ASSIGNMENT_COMMAND_UNRESOLVED','No resolved own command; keep pending UUID');const original=S.AssignmentOriginal.parse(cmd.result),d=await control(req,tx,cmd.resource_id);assertEditable(ctx,d.target);assertCan(ctx.person,'access','Permissions',original.kind==='assign'?'Grant':'Revoke');return {original,current:d.value};}
+export async function recoverAssignment(req:FastifyRequest,tx:RepositoryFactory,uuid:string){const ctx=await staff(req,tx),cmd=await prior(tx,ctx.user.id,uuid);if(!cmd||cmd.namespace!==S.ASSIGN||cmd.acting_person_id!==ctx.person.id)throw new AppError(404,'ASSIGNMENT_COMMAND_UNRESOLVED','Your earlier request has no result yet. Keep the page open and check again shortly; do not send it again.');const original=S.AssignmentOriginal.parse(cmd.result),d=await control(req,tx,cmd.resource_id);assertEditable(ctx,d.target);assertCan(ctx.person,'access','Permissions',original.kind==='assign'?'Grant':'Revoke');return {original,current:d.value};}

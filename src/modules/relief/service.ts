@@ -23,7 +23,7 @@ export async function reliefAccessTarget(req:FastifyRequest,tx:RepositoryFactory
   const ctx=await access(req,tx);
   if(!ctx.actor.superAdmin||ctx.viewingAs)throw new AppError(403,'SUPER_ADMIN_ONLY','Actual Super Admin required');
   const target=await findTarget(tx,personId);
-  if(target.profile.person_id!==personId)throw new AppError(404,'NOT_FOUND','Use the target person_id');
+  if(target.profile.person_id!==personId)throw new AppError(404,'NOT_FOUND','Choose the person from the list.');
   const acl=await tx.repo(C.reliefAccess).findOne({person_id:target.profile.person_id}),disabled=!!target.user.disabled_at;
   return {contract:'S07-RELIEF-ACCESS-1' as const,actor:{user_id:ctx.user.id,person_id:ctx.actor.id},target:{user_id:target.user.id,person_id:target.profile.person_id,profile_id:target.profile.id,disabled},access:{id:acl?.id??null,version:acl?.version??0,office_ids:acl?.office_ids??[],warehouse_ids:acl?.warehouse_ids??[]},capabilities:{assign:{allowed:!disabled,reasons:disabled?[{code:'TARGET_DISABLED',detail:'Target staff account is disabled'}]:[]}}};
 }
@@ -75,12 +75,12 @@ function notes(ctx: Context, value: string) {
   if (value) assertCan(ctx.person,'sakuna',item,'View relief notes');
 }
 export async function replay(req: FastifyRequest, tx: RepositoryFactory, actor: string, uuid: string, body: unknown) {
-  if(await tx.repo(C.reliefPhysicalCommands).findOne({actor_user_id:actor,client_uuid:uuid})||await tx.repo(C.reliefCoverageCommands).findOne({actor_user_id:actor,client_uuid:uuid}))throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID belongs to a coverage or decision command');
-  if(await tx.repo(C.reliefRuleCommands).findOne({actor_user_id:actor,client_uuid:uuid}))throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID belongs to a rule or mapping command');
+  if(await tx.repo(C.reliefPhysicalCommands).findOne({actor_user_id:actor,client_uuid:uuid})||await tx.repo(C.reliefCoverageCommands).findOne({actor_user_id:actor,client_uuid:uuid}))throw new AppError(409,'IDEMPOTENCY_CONFLICT','This request was already used for coverage or a decision. Start again from the page.');
+  if(await tx.repo(C.reliefRuleCommands).findOne({actor_user_id:actor,client_uuid:uuid}))throw new AppError(409,'IDEMPOTENCY_CONFLICT','This request was already used for a rule or mapping. Start again from the page.');
   const digest = hash({path:req.routeOptions.url,params:req.params,acting_person:req.staffCtx?.person.id ?? null,body});
   const prior = await tx.repo(C.reliefCommands).findOne({actor_user_id:actor,client_uuid:uuid});
-  if (prior && prior.digest !== digest) throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID is bound to a different command');
-  if(prior&&!('entity_id' in prior.result))throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID belongs to another command kind');
+  if (prior && prior.digest !== digest) throw new AppError(409,'IDEMPOTENCY_CONFLICT','This request was already used for a different action. Start again from the page.');
+  if(prior&&!('entity_id' in prior.result))throw new AppError(409,'IDEMPOTENCY_CONFLICT','This request was already used for a different kind of action. Start again from the page.');
   return {digest,prior:prior&&'entity_id' in prior.result?{...prior,result:prior.result}:null};
 }
 export async function remember(req: FastifyRequest, tx: RepositoryFactory, actor: string, uuid: string, digest: string, row: {id:string;version:number}, kind: ReceiptType['kind']) {
@@ -102,7 +102,7 @@ function initial(fields: z.infer<typeof RequestCreate>['fields'], identity: Awai
 }
 export async function createRequest(req: FastifyRequest, tx: RepositoryFactory, body: z.infer<typeof RequestCreate>) {
   const ctx = await access(req,tx,'Request relief'); notes(ctx,body.private_note); await references(req,tx,ctx,body.fields);
-  if (body.fields.target.kind !== 'family') throw new AppError(503,'RELIEF_CENTRE_DEPENDENCY_UNAVAILABLE','Canonical centre recipient authority unavailable');
+  if (body.fields.target.kind !== 'family') throw new AppError(503,'RELIEF_CENTRE_DEPENDENCY_UNAVAILABLE','Centre recipients cannot be checked right now. Try again shortly.');
   const identity = await canonicalFamily(tx,body.fields.target.family_id);
   const cmd = await replay(req,tx,ctx.user.id,body.client_uuid,body);
   if (cmd.prior) { await scoped(req,tx,cmd.prior.resource_id,'Request relief'); markNoChange(req); return cmd.prior.result; }
@@ -127,7 +127,7 @@ export async function own(req: FastifyRequest, tx: RepositoryFactory) {
   const who = await requireCitizen(req); const account = await tx.repo(C.residentAccounts).require(who.account.id); const user = await tx.repo(C.users).require(who.user.id);
   if (account.blocked || user.disabled_at) throw new AppError(403,'ACCOUNT_BLOCKED','Current account unavailable');
   const family = await tx.repo(C.families).findOne({owner_account_id:account.id});
-  if (!family) throw new AppError(404,'NOT_FOUND','No own canonical family');
+  if (!family) throw new AppError(404,'NOT_FOUND','No family is recorded for your account yet.');
   return {account,user,identity:await canonicalFamily(tx,family.id)};
 }
 export async function owned(req: FastifyRequest, tx: RepositoryFactory, id: string) {
@@ -195,5 +195,5 @@ export async function warehouseReference(req: FastifyRequest, tx: RepositoryFact
   provenance(req,data.provenance);
 }
 export function provenance(req:FastifyRequest,source:{checked_at:string;expires_at:string}){
-  const n=Date.parse(time(req));if(Date.parse(source.checked_at)>n||Date.parse(source.expires_at)<=n||Date.parse(source.checked_at)>=Date.parse(source.expires_at))throw new AppError(422,'RELIEF_SOURCE_NOT_CURRENT','Current reference provenance required');
+  const n=Date.parse(time(req));if(Date.parse(source.checked_at)>n||Date.parse(source.expires_at)<=n||Date.parse(source.checked_at)>=Date.parse(source.expires_at))throw new AppError(422,'RELIEF_SOURCE_NOT_CURRENT','Where this reference came from cannot be confirmed. Reload the page and choose it again.');
 }

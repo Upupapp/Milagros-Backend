@@ -21,16 +21,16 @@ export async function canonicalFamily(tx: RepositoryFactory, familyId: string) {
   if (household.owner_account_id !== account.id || head.account_id !== account.id
       || family.barangay_id !== account.barangay_id || household.barangay_id !== account.barangay_id || head.barangay_id !== account.barangay_id
       || members.some(m => m.owner_account_id !== account.id || m.household_id !== household.id)) {
-    throw new AppError(409, 'EVAC_IDENTITY_INCONSISTENT', 'Canonical household and member references require correction');
+    throw new AppError(409, 'EVAC_IDENTITY_INCONSISTENT', 'The household and its members need to be corrected first. Fix the household record, then try again.');
   }
   if (account.blocked) throw new AppError(403, 'EVAC_ACCOUNT_BLOCKED', 'Current account is blocked');
   const user = await tx.repo(C.users).require(account.user_id);
   if (user.kind !== 'citizen' || user.disabled_at) throw new AppError(403, 'EVAC_ACCOUNT_BLOCKED', 'Current resident identity is unavailable');
   const ids = [head.id, ...members.sort((a, b) => a.id.localeCompare(b.id)).map(m => m.id)];
-  if (new Set(ids).size !== ids.length) throw new AppError(409, 'EVAC_IDENTITY_INCONSISTENT', 'Duplicate canonical individual');
+  if (new Set(ids).size !== ids.length) throw new AppError(409, 'EVAC_IDENTITY_INCONSISTENT', 'This person is listed twice. Correct the household record first.');
   const memberKeys: Record<string,string> = { [head.id]: `account:${account.id}` };
   for (const member of members) {
-    if (member.linked_account_id && !await tx.repo(C.residentAccounts).get(member.linked_account_id)) throw new AppError(409, 'EVAC_IDENTITY_INCONSISTENT', 'Linked canonical account is unavailable');
+    if (member.linked_account_id && !await tx.repo(C.residentAccounts).get(member.linked_account_id)) throw new AppError(409, 'EVAC_IDENTITY_INCONSISTENT', 'The resident account linked to this person is no longer available. Correct the household record first.');
     memberKeys[member.id] = member.linked_account_id ? `account:${member.linked_account_id}` : `member:${member.id}`;
   }
   if (new Set(Object.values(memberKeys)).size !== ids.length) throw new AppError(409,'EVAC_IDENTITY_INCONSISTENT','The same linked person is listed more than once');
@@ -57,7 +57,7 @@ export async function qrFamily(tx: RepositoryFactory, signer: IdSigner, token: s
   const account = await tx.repo(C.residentAccounts).require(card.account_id);
   if (account.blocked || accessLevelOf(account.status) !== 'Verified') throw new AppError(422, 'EVAC_QR_NOT_CURRENT', 'Resident account is not currently verified and active');
   const family = await tx.repo(C.families).findOne({ owner_account_id: account.id });
-  if (!family) throw new AppError(409, 'EVAC_FAMILY_UNAVAILABLE', 'No canonical family is available; lookup cannot create one');
+  if (!family) throw new AppError(409, 'EVAC_FAMILY_UNAVAILABLE', 'No family is recorded for this person, and a search cannot create one. Add the family in the household record first.');
   return { ...await canonicalFamily(tx, family.id), identity: 'verified_resident_qr' as const, resident_id: card.id, resident_id_version: card.version,
     arrival_confirmed: false as const, admission_authorized: false as const };
 }

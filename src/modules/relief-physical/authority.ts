@@ -47,10 +47,10 @@ export async function load(req:FastifyRequest,tx:RepositoryFactory,id:string){
  if(!intake||!op||!saved)throw new AppError(404,'PHYSICAL_OPERATION_UNAVAILABLE','No approved mapped physical operation');
  const decision=ManualDecision.parse(saved.decision);
  if(decision.kind!=='approve'||!decision.claim||!decision.line)throw new AppError(409,'PHYSICAL_APPROVAL_REQUIRED','An explicit approved allocation is required');
- if(decision.mapping_version!==op.mapping.version||decision.publication.id!==op.mapping.publication.id)throw new AppError(503,'PHYSICAL_APPROVAL_LINEAGE','Immutable approval and mapping lineage required');
+ if(decision.mapping_version!==op.mapping.version||decision.publication.id!==op.mapping.publication.id)throw new AppError(503,'PHYSICAL_APPROVAL_LINEAGE','The approval and mapping history cannot be confirmed, so this is paused. Contact the system administrator.');
  const claimRow=await tx.repo(C.reliefCoverageClaims).findOne({intake_id:id});if(!claimRow||claimRow.id!==decision.claim.id)throw new AppError(503,'PHYSICAL_CLAIM_LINEAGE','Original live allocation required');
  const claim=Claim.parse(claimRow.claim);
- if(claim.decision_id!==decision.id||claim.recorded_at!==decision.claim.recorded_at||bodyHash({...claim,version:decision.claim.version,state:decision.claim.state})!==bodyHash(decision.claim))throw new AppError(503,'PHYSICAL_CLAIM_LINEAGE','Claim allocation provenance cannot change');
+ if(claim.decision_id!==decision.id||claim.recorded_at!==decision.claim.recorded_at||bodyHash({...claim,version:decision.claim.version,state:decision.claim.state})!==bodyHash(decision.claim))throw new AppError(503,'PHYSICAL_CLAIM_LINEAGE',"Where this claim's allocation came from cannot be changed.");
  const key=op.mapping.program.key,svc=await tx.repo(C.services).findOne({key,kind:'tulong'});
  if(!svc)throw new AppError(403,'PHYSICAL_PROGRAMME_ACCESS','Current programme access reference required');
  const assignment=staff.assignments.find(a=>a.scope.kind==='tulong_overall'||a.scope.program.key===key);if(!assignment)throw new AppError(403,'PHYSICAL_ASSIGNMENT_REQUIRED','Current programme or overall assignment required');
@@ -58,18 +58,18 @@ export async function load(req:FastifyRequest,tx:RepositoryFactory,id:string){
  const acl=await tx.repo(C.reliefAccess).findOne({person_id:who.person.id}),officeId=op.mapping.line.item.office.id;
  if(!acl?.office_ids.includes(officeId))throw new AppError(403,'PHYSICAL_OFFICE_SCOPE','Explicit original programme office access required');
  const identity=await canonicalFamily(tx,intake.family_id);
- if(identity.owner_account_id!==intake.owner_account_id||identity.owner_user_id!==intake.owner_user_id)throw new AppError(409,'PHYSICAL_CANONICAL_OWNER','Current canonical intake owner requires reconciliation');
+ if(identity.owner_account_id!==intake.owner_account_id||identity.owner_user_id!==intake.owner_user_id)throw new AppError(409,'PHYSICAL_CANONICAL_OWNER',"The intake's owner changed. Reload the intake and check it again.");
  for(const bar of new Set([intake.barangay_id,identity.barangay_id]))assertInScope(who.person,'sakuna',(await tx.repo(C.barangays).require(bar)).name);
  const def=await liveDefinition(tx,svc),window=await tx.repo(C.programWindows).findOne({service_key:key}),currentOffice=def?(await resolveOfficeLabel(tx,def.office)):null;
  if(currentOffice&&!acl.office_ids.includes(currentOffice.id))throw new AppError(403,'PHYSICAL_CURRENT_OFFICE_SCOPE','Explicit current programme office access required');
  const publication=await tx.repo(C.reliefRulePublications).require(decision.publication.id),policy=Material.parse(publication.material.material);
  const item=await tx.repo(C.reliefItems).require(decision.line.item_id),cycle=await tx.repo(C.reliefCycles).require(op.mapping.cycle.id),active=(await tx.repo(C.reliefRuleHeads).findOne({program_key:key}))?.active;
  const stored=await tx.repo(C.reliefPhysicalStates).findOne({intake_id:id}),state=S.State.parse(stored?.data??{reservation:null,release:null,delivery:null,receipt:null,variance:null,cancellation:null}),at=req.server.deps.clock.now().toISOString();
- if(!stored&&intake.stage!=='approved')throw new AppError(503,'PHYSICAL_STATE_UNAVAILABLE','Normal physical lineage is missing; no events or quantities may be inferred');
+ if(!stored&&intake.stage!=='approved')throw new AppError(503,'PHYSICAL_STATE_UNAVAILABLE','The release history is incomplete, so no quantities are assumed. Contact the system administrator.');
  const originalReservation=state.reservation;
  if(stored){
   const commands=await tx.repo(C.reliefPhysicalCommands).find({where:{intake_id:id},limit:501});bounded(commands.length);commands.sort((a,b)=>a.original.physical_version-b.original.physical_version);const last=commands.at(-1);
-  if(commands.length!==stored.version||commands.some((c,i)=>c.original.physical_version!==i+1)||!last||last.original.intake_version!==intake.version||last.original.operation_version!==op.version||last.original.claim_version!==claim.version||last.public_event.stage!==intake.stage||bodyHash(S.State.parse(last.original))!==bodyHash(stored.data))throw new AppError(503,'PHYSICAL_HISTORY_UNAVAILABLE','Complete normal immutable command/state lineage required');
+  if(commands.length!==stored.version||commands.some((c,i)=>c.original.physical_version!==i+1)||!last||last.original.intake_version!==intake.version||last.original.operation_version!==op.version||last.original.claim_version!==claim.version||last.public_event.stage!==intake.stage||bodyHash(S.State.parse(last.original))!==bodyHash(stored.data))throw new AppError(503,'PHYSICAL_HISTORY_UNAVAILABLE','The full release history is needed and is not available. Contact the system administrator.');
  }
  if(state.reservation){state.reservation={...state.reservation,lot:await lotView(req,tx,state.reservation.lot.lot_id,officeId),due:state.reservation.state==='active'&&state.reservation.expires_at!==null&&Date.parse(at)>=Date.parse(state.reservation.expires_at)};}
  const aliases=await recipientAliases(tx,identity.member_ids.map(member=>identity.member_keys[member]!)),members=await tx.repo(C.reliefCoverageClaimMembers).find({where:{claim_id:claim.id},limit:501});bounded(members.length);

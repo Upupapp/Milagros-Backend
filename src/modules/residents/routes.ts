@@ -253,7 +253,7 @@ export const residentRoutes: FastifyPluginAsyncZod = async (app) => {
     if (q.cursor) {
       const after = Buffer.from(q.cursor, 'base64url').toString();
       start = accounts.findIndex((a) => a.id === after) + 1;
-      if (start === 0) throw new AppError(400, 'INVALID_CURSOR', 'Unknown cursor');
+      if (start === 0) throw new AppError(400, 'INVALID_CURSOR', 'The list changed since it was loaded. Reload it and try again.');
     }
     const page = accounts.slice(start, start + q.limit);
     const items = [];

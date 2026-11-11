@@ -17,7 +17,7 @@ async function validatePlan(req:FastifyRequest,tx:RepositoryFactory,eventId:stri
   if(Date.parse(plan.observed_at)>now.getTime()||manilaDate(new Date(plan.observed_at))<event.started_on||plan.due<manilaDate(new Date(plan.observed_at)))throw new AppError(400,'INVALID_IMPROVEMENT_DATE','Observation must be nonfuture, on/after event start, and due day cannot precede it');
   const role=await tx.repo(C.roles).require(plan.owner_role_id);
   const office=await tx.repo(C.offices).require(officeId);
-  if(role.office!==office.name)throw new AppError(400,'INVALID_ACCOUNTABLE_ROLE','Canonical role must belong to the selected accountable office');
+  if(role.office!==office.name)throw new AppError(400,'INVALID_ACCOUNTABLE_ROLE','Choose a role from the office you selected.');
 }
 export async function writeImprovement(req:FastifyRequest,tx:RepositoryFactory,action:'create'|'save'|'close',id:string|null,body:z.infer<typeof ImprovementCreate>|z.infer<typeof ImprovementSave>|z.infer<typeof Close>){
   const original=id?await tx.repo(C.improvements).require(id):null;
@@ -26,7 +26,7 @@ export async function writeImprovement(req:FastifyRequest,tx:RepositoryFactory,a
   const {report,ctx}=await reportAccess(req,tx,reportId,action==='close'?'Close improvements':'Edit improvements');
   const digest=hash({action,id,body,acting_person_id:ctx.person.id});
   const prior=await tx.repo(C.improvementCommands).findOne({actor_user_id:ctx.user.id,client_uuid:body.client_uuid});
-  if(prior){if(prior.request_hash!==digest)throw new AppError(409,'IDEMPOTENCY_CONFLICT','Improvement UUID was used with a different command');await reportAccess(req,tx,prior.result.report_id);markNoChange(req);return prior.result;}
+  if(prior){if(prior.request_hash!==digest)throw new AppError(409,'IDEMPOTENCY_CONFLICT','This improvement request was already used for a different action. Start again from the page.');await reportAccess(req,tx,prior.result.report_id);markNoChange(req);return prior.result;}
   let result:ImprovementRow;
   if(!original){
     if(!report.office_ids.includes(create.office_id)||!report.barangay_ids.includes(create.barangay_id))throw new AppError(403,'IMPROVEMENT_OUT_OF_SCOPE','Finding must use a report office and barangay');

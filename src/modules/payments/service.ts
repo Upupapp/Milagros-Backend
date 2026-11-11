@@ -363,7 +363,7 @@ export async function noteDiscrepancy(req: FastifyRequest, body: { date: string;
   assertLguWide(ctx);
   const deps = req.server.deps;
   const key = body.provider_ref ?? body.payment_ref;
-  if (!key) throw new AppError(400, 'VALIDATION_FAILED', 'Send the provider_ref or payment_ref of the discrepancy', { field: 'provider_ref' });
+  if (!key) throw new AppError(400, 'VALIDATION_FAILED', 'Say which payment the note is for: its provider reference or its payment reference.', { field: 'provider_ref' });
   const note = body.note.trim();
   return deps.store.run(async (tx) => {
     const saved = await tx.repo(C.reconciliations).findOne({ date: body.date });

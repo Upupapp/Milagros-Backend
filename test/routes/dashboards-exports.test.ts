@@ -138,20 +138,24 @@ describe('Dashboards: overview exports (Q-50, Q-56)', () => {
       assert.ok(about.includes('Relief stock (test only) (Export reports is not granted)'));
     });
 
-    it('Q-56 and QA1-09: every refused attempt is audited with its reason', async () => {
-      for (const page of ['dokyu', 'tulong', 'payments']) {
-        const r = await call('GET', `/staff/overview-exports/${page}?format=xlsx&prepared_for=Synthetic`, sa);
-        assert.equal(r.statusCode, 403, page);
-        assert.equal(r.json().error.code, 'EXPORT_POLICY_PENDING');
-      }
+    it('Q-56 (Kim): Dokyu, Tulong and Payments for the Super Admin and the heads; QA1-09: every refusal audited', async () => {
+      for (const page of ['dokyu', 'tulong', 'payments']) assert.equal((await call('GET', `/staff/overview-exports/${page}?format=xlsx`, sa)).statusCode, 200, page);
+      // treasurer1 holds the Municipal Treasurer head role: Payments yes; Tulong no; Dokyu no (the Treasurer's services are switched off).
+      const treasurer = bearer(await signIn(app, staff('treasurer1')));
+      assert.equal((await call('GET', '/staff/overview-exports/payments?format=pdf', treasurer)).statusCode, 200);
+      const dk = await call('GET', '/staff/overview-exports/dokyu?format=xlsx&prepared_for=Synthetic', treasurer);
+      assert.deepEqual([dk.statusCode, dk.json().error.code], [403, 'EXPORT_NOT_GRANTED']);
+      assert.equal((await call('GET', '/staff/overview-exports/tulong?format=xlsx', treasurer)).json().error.code, 'NO_ACCESS', 'no Tulong tab at all');
+      const staffRole = await call('GET', '/staff/overview-exports/tulong?format=xlsx', bearer(await signIn(app, staff('mswdo2'))));
+      assert.deepEqual([staffRole.statusCode, staffRole.json().error.message], [403, 'Exporting the Tulong overview is for the Super Admin and the Municipal Social Welfare and Development Officer']);
       const viewer = async () => bearer(await signIn(app, staff('viewer')));
       assert.equal((await call('GET', '/staff/overview-exports/sakuna?format=xlsx', await viewer())).json().error.code, 'EXPORT_NOT_GRANTED');
       // No tab, and viewing as someone: refused and audited too.
       assert.equal((await call('GET', '/staff/overview-exports/sakuna?format=pdf', bearer(await signIn(app, staff('editor1'))))).json().error.code, 'NO_ACCESS');
       assert.equal((await call('GET', '/staff/overview-exports/sakuna?format=pdf', { ...sa, 'x-view-as': 'tawad1' })).json().error.code, 'ACTUAL_ACTOR_REQUIRED');
       const reasons = (await audits('overview.export_refused')).map((a) => (a.after as { reason: string }).reason).sort();
-      assert.deepEqual(reasons, ['ACTUAL_ACTOR_REQUIRED', 'EXPORT_NOT_GRANTED', 'EXPORT_POLICY_PENDING', 'EXPORT_POLICY_PENDING', 'EXPORT_POLICY_PENDING', 'NO_ACCESS']);
-      assert.equal(((await audits('overview.export_refused'))[0]!.after as { prepared_for: string | null }).prepared_for, 'Synthetic');
+      assert.deepEqual(reasons, ['ACTUAL_ACTOR_REQUIRED', 'EXPORT_NOT_GRANTED', 'EXPORT_NOT_GRANTED', 'EXPORT_NOT_GRANTED', 'NO_ACCESS', 'NO_ACCESS']);
+      assert.ok((await audits('overview.export_refused')).some((a) => (a.after as { prepared_for: string | null }).prepared_for === 'Synthetic'), 'Prepared for is in the refusal audit');
     });
 
     it('residents: the export keeps the age × sex suppression, writes words not codes, and no population figure', async () => {

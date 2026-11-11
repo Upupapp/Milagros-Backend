@@ -16,6 +16,7 @@ import { access as profileAccess } from '../centres/service.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { canCommand, canLegacy, channelOf, checkType, filterBarangay, loadCommand, loadLegacy, type RegisterFilters, type SourceBlock } from './register.ts';
 import { advisorySummary, centreSummary, incidentSummary } from '../overview/summary.ts';
+import { canExportOverview } from '../overview/policy.ts';
 import { SERIES_MIN_N, endOfDay, firstDayOf, medianPerDay, perDay, shiftDay, type Spark } from '../overview/series.ts';
 import { ANALYTICS_LIMIT, available, compareHead, comparedBlock, denied, figures, guarded, previousRange, rangeOf as envelopeRange, testData, type Compared, type Range } from '../overview/envelope.ts';
 
@@ -233,14 +234,15 @@ export async function incidentAnalytics(req: FastifyRequest, q: RegisterFilters 
   }
   return {
     contract: 'sakuna-analytics-incidents-v1' as const, generated_at: at, timezone: 'Asia/Manila' as const, range,
+    can_export: await canExportOverview(store, person, 'sakuna'),
     filters: { barangay_id: q.barangay_id ?? null, event_id: q.event_id ?? null, type: q.type ?? null, source: q.source ?? null },
     ...testData(req), compare,
     ...now, summary: incidentSummary(now, { barangay, other: !!(q.event_id || q.type || q.source) }),
     // GF-20: the daily series for the figure cards, each under its block gate (API-DASHBOARDS §6).
     series: await incidentSeries(req, store, person, q, barangay, range, now.command, now.legacy),
     not_available: [
-      { metric: 'incident_occurred_at', reason: 'Only the server receipt time is stored; when an incident happened is not recorded' },
-      { metric: 'arrival_server_time', reason: '"Arrived" times are entered by staff (validated as non-future and in order), not recorded by the server' },
+      { metric: 'incident_occurred_at', reason: 'Only the time the report was received is stored; when the incident happened is not recorded' },
+      { metric: 'arrival_server_time', reason: '"Arrived" times are entered by staff, not recorded automatically' },
     ],
   };
 }
@@ -400,13 +402,14 @@ export async function centreAnalytics(req: FastifyRequest, q: { barangay_id?: st
   req.staffCtx = undefined;
   return {
     contract: 'sakuna-analytics-centres-v1' as const, generated_at: at, timezone: 'Asia/Manila' as const, range, filters: { barangay_id: q.barangay_id ?? null },
+    can_export: await canExportOverview(store, person, 'sakuna'),
     ...testData(req), compare,
     listing, profiles, roster, managed, flows, summary: centreSummary({ roster, listing }, { barangay }),
     // GF-20: the daily series for the figure cards (API-DASHBOARDS §6).
     series: await centreSeries(req, store, barangay, range, roster, managed),
     not_available: [
-      { metric: 'historical_capacity_series', reason: 'Approved capacity and reservations have no day-by-day history; people present per day is the roster now less the recorded movements (series.cards.present)' },
-      { metric: 'legacy_occupancy_as_admissions', reason: 'Legacy and sample centre occupancy is typed in by hand, not counted from admissions' },
+      { metric: 'historical_capacity_series', reason: "Approved capacity and reservations are not kept day by day; people present per day is worked out from today's count and the recorded arrivals and departures" },
+      { metric: 'legacy_occupancy_as_admissions', reason: 'Occupancy in the older centre list and the sample centres is typed in by hand, not counted from admissions' },
     ],
   };
 }
@@ -611,6 +614,7 @@ export async function advisoryAnalytics(req: FastifyRequest, q: { from?: string 
   }
   return {
     contract: 'sakuna-analytics-advisories-v1' as const, generated_at: at, timezone: 'Asia/Manila' as const, range, filters: { office_id: q.office_id ?? null, level: q.level ?? null },
+    can_export: await canExportOverview(store, person, 'sakuna'),
     ...testData(req), compare,
     managed, legacy, summary: advisorySummary({ managed, legacy }, { level: q.level, other: !!q.office_id }),
     // GF-20: in effect at the end of each day (API-DASHBOARDS §6).
@@ -618,7 +622,7 @@ export async function advisoryAnalytics(req: FastifyRequest, q: { from?: string 
     not_available: [
       { metric: 'scheduled', reason: 'No scheduled-publication state exists' },
       { metric: 'category', reason: 'No category field is stored; the figures by level and by audience are shown instead' },
-      { metric: 'delivery', reason: 'The alert delivery transport is unavailable by default; "Inbox notices addressed" counts notices put in residents’ inboxes, not deliveries' },
+      { metric: 'delivery', reason: 'Text and push delivery are not switched on; "Inbox notices addressed" counts notices put in residents’ inboxes, not deliveries' },
     ],
   };
 }

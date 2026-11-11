@@ -2,6 +2,25 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: demo round
+
+- **Overview exports (Q-56, Kim):** Dokyu, Tulong and Payments for the Super Admin and the heads (Dokyu: heads of the
+  offices running an active Dokyu service; Tulong: the MSWDO head; Payments: the Municipal Treasurer); others 403
+  `EXPORT_NOT_GRANTED` (was `EXPORT_POLICY_PENDING`). Mapping: API-DASHBOARDS.md v0.10.
+- **Categories (QA8-01):** whoever may write Balita posts or events can read `GET /staff/categories`.
+- **`can_export`** on every overview reply (Q-56), from the same rule as the export route.
+- **P-k6:** new `reconciliation.data.matched_share`, on the same reconciled days as its daily series; the range keeps its last day.
+- **Plain messages:** error messages and not-available reasons read as product language; codes unchanged. Exports print
+  reasons in words without codes.
+- **QA9-01:** server messages are rewritten one by one in plain words that keep their instruction (who must act, what
+  to change); the filter only drops decision codes and route hints and never replaces a message. Codes are unchanged.
+- **QA9-03:** exports print words for every key ("Not found at the payment provider", "Closure review", …), Yes/No for
+  booleans, and "Sample centres left out"; `verification.data.waiting_by_day_basis` is now `days_since_submission`.
+- **Display names:** `GET /staff/access/catalog` adds `subs[].display_label` ("Sample checkout", "Sample arrival") and
+  `tabs[].action_labels` ("Edit review provenance" → "Edit review source"); the stored names stay the grant keys. Refusal
+  messages use the display names. Advisory notes no longer say "canonical".
+- **`scripts/demo-cleanup.ts`:** lists (`--dry-run`) or removes test-looking Balita posts and comments, one audit row each.
+
 ## Unreleased: board series for the dashboard charts (GF-20 to GF-26)
 
 Additive. Shapes: `implementation/sprint-plan/API-DASHBOARDS.md` v0.9, §6.

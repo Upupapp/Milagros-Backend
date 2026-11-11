@@ -112,7 +112,7 @@ export async function editReference<K extends Kind>(req:FastifyRequest,tx:Reposi
   const row=await current(tx,ctx,kind,id);await validate(req,tx,ctx,kind,body.data);
   const cmd=await replay(req,tx,ctx.user.id,body.client_uuid,body);
   // An exact retry of an applied edit answers with the current record, never a stale-version 409.
-  if(cmd.prior){if(cmd.prior.resource_kind!==kind||cmd.prior.resource_id!==id)throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID belongs to another command');markNoChange(req);return row;}
+  if(cmd.prior){if(cmd.prior.resource_kind!==kind||cmd.prior.resource_id!==id)throw new AppError(409,'IDEMPOTENCY_CONFLICT','This request was already used for a different action. Start again from the page.');markNoChange(req);return row;}
   assertVersion(spec.entity,row,body.expected_version);
   const diff=changedOnly(row as Record<string,unknown>,body.data as Record<string,unknown>);
   if(!Object.keys(diff).length){markNoChange(req);await remember(req,tx,ctx.user.id,body.client_uuid,cmd.digest,row,kind);return row;}

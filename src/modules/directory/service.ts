@@ -261,7 +261,7 @@ export async function putRetention(req: FastifyRequest, record: string, body: { 
   const ctx = await staffFor(req, SET_TAB, 'Data retention', 'Edit');
   if (!RETENTION_RECORDS[record]) throw new AppError(404, 'NOT_FOUND', `Unknown record "${record}"; use one of ${Object.keys(RETENTION_RECORDS).join(', ')}`);
   if (body.basis.trim().length < 5) throw new AppError(400, 'BASIS_REQUIRED', 'Cite the legal basis or LGU decision (at least 5 characters)', { field: 'basis' });
-  if (body.action !== 'keep' && body.keep_days === null) throw new AppError(400, 'VALIDATION_FAILED', 'Archive or delete needs keep_days', { field: 'keep_days' });
+  if (body.action !== 'keep' && body.keep_days === null) throw new AppError(400, 'VALIDATION_FAILED', 'Say how many days to keep the records before they are archived or deleted.', { field: 'keep_days' });
   if (record === 'audit_log' && body.action === 'delete') throw new AppError(400, 'VALIDATION_FAILED', 'Audit entries are never deleted; archive them instead', { field: 'action' });
   const { store, clock } = req.server.deps;
   const rules = await retentionRules(store);

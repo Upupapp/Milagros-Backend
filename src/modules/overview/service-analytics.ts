@@ -7,6 +7,7 @@ import { subSlug } from '../access/portal/nav.ts';
 import { assertInScope, requireStaff, scopeIn } from '../access/service.ts';
 import { KIND_SUBS } from '../catalog/service.ts';
 import { switchedOff } from '../catalog/dokyu-offer.ts';
+import { canExportOverview } from './policy.ts';
 import { DONE_STATUSES, OPEN_REQUEST_STATUSES } from '../requests/dto.ts';
 import { PICKUP_SUBS } from '../requests/staff.ts';
 import { CLASSES } from '../residents/options.ts';
@@ -448,6 +449,7 @@ export async function serviceAnalytics(req: FastifyRequest, q: ServiceQuery) {
   const showsPayments = 'fees' in now && now.fees?.data;
   const body = {
     contract: 'service-analytics-v1' as const, kind, generated_at: at, timezone: 'Asia/Manila' as const, range,
+    can_export: await canExportOverview(store, person, kind),
     filters: { barangay_id: q.barangay_id ?? null, service_key: q.service_key ?? null },
     ...testData(req, showsPayments ? ['MOCK_PAYMENTS'] : []), compare,
     ...now, pickup, ...(budgets ? { budgets } : {}),
@@ -459,7 +461,7 @@ export async function serviceAnalytics(req: FastifyRequest, q: ServiceQuery) {
         { metric: 'set_aside', reason: 'An approval stores no amount; the amount is fixed only when the payout is recorded' },
         { metric: 'goods_and_services_value', reason: 'Goods and service payouts have no peso value' },
         { metric: 'other_sectors', reason: 'Only Senior Citizen, PWD, Solo Parent and 4Ps are recorded classes' },
-      ] : [{ metric: 'pickup_reminder', reason: 'A reminder to every resident waiting is a bulk message, held for the notification decision (Q-06)' }]),
+      ] : [{ metric: 'pickup_reminder', reason: 'A reminder to every resident waiting would be a bulk message; it waits for the decision on notifications' }]),
     ],
   };
   const sq = { barangay: s.barangay, service: q.service_key ? (await store.repo(C.services).findOne({ key: q.service_key }))?.item ?? null : null };

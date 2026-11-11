@@ -13,7 +13,7 @@ import type { Dispatch, ResourceCheck, ResourceCreate, ResourceEdit, ResourceFie
 export async function canonicalPerson(tx:RepositoryFactory,id:string){
   const profile=await tx.repo(C.staffProfiles).findOne({person_id:id});
   const user=profile?await tx.repo(C.users).get(profile.user_id):null;
-  if(!profile||!user||user.kind!=='staff'||user.disabled_at)throw new AppError(400,'INVALID_RESPONDER','Active canonical staff responder required');return profile;
+  if(!profile||!user||user.kind!=='staff'||user.disabled_at)throw new AppError(400,'INVALID_RESPONDER','Choose an active staff member as the responder.');return profile;
 }
 async function validFields(tx:RepositoryFactory,data:z.infer<typeof ResourceFields>,checkedAt?:string){
   await tx.repo(C.offices).require(data.office_id);
@@ -24,14 +24,14 @@ async function validFields(tx:RepositoryFactory,data:z.infer<typeof ResourceFiel
     const profile=await canonicalPerson(tx,id);
     const user=await tx.repo(C.users).require(profile.user_id);
     const acl=await tx.repo(C.commandAccess).findOne({person_id:id});
-    if(checkedAt&&[profile.updated_at,user.updated_at,acl?.updated_at??''].some(at=>at>checkedAt))throw new AppError(400,'INVALID_READINESS_TIME','Inspection must follow canonical responder/office dependency changes');
+    if(checkedAt&&[profile.updated_at,user.updated_at,acl?.updated_at??''].some(at=>at>checkedAt))throw new AppError(400,'INVALID_READINESS_TIME','Inspect the resource again: its responder or office changed after the last inspection.');
     if(!profile.super_admin&&!acl?.office_ids.includes(data.office_id))throw new AppError(400,'RESPONDER_OFFICE_UNAVAILABLE','Responder must have explicit command-office assignment');
     const service=await tx.repo(C.barangays).find({in:{id:data.barangay_ids}});
     if(profile.scope!=='lgu'&&service.some(b=>!profile.scope.includes(b.name)))throw new AppError(400,'RESPONDER_AREA_UNAVAILABLE','Responder scope must cover the resource service area');
     people.push({id,profile_version:profile.version,user_version:user.version,acl_id:acl?.id??null,acl_version:acl?.version??0});
   }
-  if(data.kind!=='equipment'&&data.quantity!==1)throw new AppError(400,'RESOURCE_UNIT_IDENTITY','Each team/vehicle is one canonical unit; select multiple IDs for multiple units');
-  if(data.kind==='team'&&!data.member_person_ids.includes(data.lead_person_id))throw new AppError(400,'INVALID_TEAM_LEAD','Team lead must be in its canonical roster');
+  if(data.kind!=='equipment'&&data.quantity!==1)throw new AppError(400,'RESOURCE_UNIT_IDENTITY','Each team or vehicle is one unit. Select several units if you need more than one.');
+  if(data.kind==='team'&&!data.member_person_ids.includes(data.lead_person_id))throw new AppError(400,'INVALID_TEAM_LEAD','The team lead must be a member of the team.');
   const keys=data.capabilities.map(c=>`${c.capability}:${c.unit}`);
   if(new Set(keys).size!==keys.length)throw new AppError(400,'DUPLICATE_CAPABILITY','Capability/unit pairs must be unique per resource');
   return hash({name:data.name,kind:data.kind,office_id:data.office_id,barangay_ids:data.barangay_ids,lead_person_id:data.lead_person_id,member_person_ids:data.member_person_ids,quantity:data.quantity,capabilities:data.capabilities,notes:data.notes,people});
@@ -63,7 +63,7 @@ export async function writeResource(req:FastifyRequest,tx:RepositoryFactory,acti
   const digest=hash({action,id,body,acting_person_id:ctx.person.id});
   const prior=await tx.repo(C.commandCommands).findOne({actor_user_id:ctx.user.id,client_uuid:body.client_uuid});
   if(prior){
-    if(prior.request_hash!==digest||prior.result_kind!=='resource')throw new AppError(409,'IDEMPOTENCY_CONFLICT','UUID was used for another command');
+    if(prior.request_hash!==digest||prior.result_kind!=='resource')throw new AppError(409,'IDEMPOTENCY_CONFLICT','This request was already used for a different action. Start again from the page.');
     const previous=prior.result as CommandResourceRow;officeAllowed(ctx.offices,previous.office_id);markNoChange(req);return previous;
   }
   let saved:CommandResourceRow;
@@ -113,7 +113,7 @@ export async function allocate(req:FastifyRequest,tx:RepositoryFactory,incident:
     if(!r.barangay_ids.includes(incident.barangay_id)||!(await effectiveReady(tx,r,now)).available||r.quantity-r.reserved_quantity<selection.quantity)throw new AppError(409,'RESOURCE_NOT_AVAILABLE','Review current area/readiness/capacity before allocating',{resource_id:r.id});
     await validFields(tx,r);
     if(r.kind==='team'){
-      for(const person of r.member_person_ids){if(teamPeople.has(person))throw new AppError(409,'OVERLAPPING_TEAM_ROSTER','Selected teams overlap canonical responders; capacity cannot be counted twice');teamPeople.add(person);people.add(person);}
+      for(const person of r.member_person_ids){if(teamPeople.has(person))throw new AppError(409,'OVERLAPPING_TEAM_ROSTER','The selected teams share responders, so their capacity would be counted twice. Choose teams that do not share members.');teamPeople.add(person);people.add(person);}
       if(r.lead_person_id===body.lead_person_id)leadFound=true;
     }
     if(r.kind==='vehicle')people.add(r.lead_person_id);

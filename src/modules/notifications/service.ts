@@ -163,7 +163,7 @@ export async function createBroadcast(req: FastifyRequest, body: { title: string
   const { store, clock, jobs } = req.server.deps;
   const now = clock.now();
   const when = body.scheduled_at ? new Date(body.scheduled_at) : now;
-  if (when.getTime() < now.getTime() - 60_000) throw new AppError(400, 'VALIDATION_FAILED', 'scheduled_at is in the past', { field: 'scheduled_at' });
+  if (when.getTime() < now.getTime() - 60_000) throw new AppError(400, 'VALIDATION_FAILED', 'The scheduled time is in the past. Choose a later time.', { field: 'scheduled_at' });
   return store.run(async (tx) => {
     const row = await tx.repo(C.broadcasts).insert({
       title: body.title.trim(), body: body.body.trim(), category: body.category ?? 'advisories', level: body.level ?? 'info', audience_barangays: await audience(tx, ctx, body.audience_barangays ?? []),
@@ -268,7 +268,7 @@ const encodeLogCursor = (l: DeliveryLogRow) => Buffer.from(`${l.created_at}|${l.
 function decodeLogCursor(cursor: string): { at: string; id: string } {
   const raw = Buffer.from(cursor, 'base64url').toString('utf8');
   const i = raw.lastIndexOf('|');
-  if (i < 1 || i === raw.length - 1) throw new AppError(400, 'INVALID_CURSOR', 'Unknown cursor', { field: 'cursor' });
+  if (i < 1 || i === raw.length - 1) throw new AppError(400, 'INVALID_CURSOR', 'The list changed since it was loaded. Reload it and try again.', { field: 'cursor' });
   return { at: raw.slice(0, i), id: raw.slice(i + 1) };
 }
 /**

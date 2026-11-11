@@ -20,6 +20,7 @@ const base = { tags: ['overview'], security: [{ bearerAuth: [] }] };
 const n = z.number().int();
 const nn = z.number().nullable();
 const Head = {
+  can_export: z.boolean().meta({ description: 'Q-56: whether GET /staff/overview-exports/{page} would let you export this overview (the same rule); the portal shows Export summary exactly then' }),
   generated_at: z.string(), timezone: z.literal('Asia/Manila'), range: z.object({ from: z.string(), to: z.string(), basis: z.string() }),
   filters: z.record(z.string(), z.string().nullable()), ...TestDataOut, compare: CompareOut,
   not_available: z.array(z.object({ metric: z.string(), reason: z.string() })),
@@ -150,7 +151,7 @@ const Registrations = z.object({ registered: n, registered_in_range: n, by_week:
 const Verification = z.object({
   waiting: n, by_status: z.record(z.string(), n), oldest_waiting_days: nn, waiting_by_age: z.array(z.object({ band: z.string(), count: n })),
   waiting_by_day: z.array(z.object({ band: z.enum(['today', '1_day', '2_days_or_more']), count: n })).meta({ description: 'GF-25: the board bands by Manila calendar days since submission (interim until Q-68); they add up to waiting' }),
-  waiting_by_day_basis: z.literal('interim_Q-68_board_bands'),
+  waiting_by_day_basis: z.literal('days_since_submission').meta({ description: 'The bands count Manila calendar days since submission (the board bands, interim until Kim answers Q-68)' }),
   verified_in_range: n, rejected_in_range: n, time_to_verify: Days,
 });
 const Funnel = z.object({
@@ -178,7 +179,7 @@ const Collections = z.object({
 });
 const States = z.object({ basis: z.literal('created_at'), started: n, by_status: z.record(z.string(), n), problems: z.object({ failed: n, expired: n, refunded: n }) });
 const Pending = z.object({ meaning: z.literal('started_not_yet_paid'), pending: n, oldest: z.array(PayRow) });
-const Recon = z.object({ basis: z.string(), days_in_range: n, days_reconciled: n, matched: n, discrepancies: n, by_kind: z.record(z.string(), n) });
+const Recon = z.object({ basis: z.string(), days_in_range: n, days_reconciled: n, matched: n, discrepancies: n, by_kind: z.record(z.string(), n), matched_share: z.number().nullable().meta({ description: 'P-k6: matched ÷ (matched + discrepancies) over the reconciled days, percent with one decimal; the same days and basis as series.cards.matched_share; null when nothing was checked' }) });
 const NetByMethodByDay = z.object({ basis: z.literal('paid_at'), bucket: z.literal('day'), methods: z.array(z.string()), points: z.array(z.object({ date: z.string(), GCash: n, Maya: n, Onsite: n })) }).meta({ description: 'GF-26: net centavos per method per day; the days add up to collections.by_method' });
 const RangeQuery = { from: Day.optional(), to: Day.optional(), barangay_id: z.string().min(1).max(64).optional(), compare: CompareQuery };
 const Method = z.enum(['GCash', 'Maya', 'Onsite']);

@@ -14,7 +14,7 @@ import {liveDefinition} from '../catalog/service.ts';
  */
 export async function recipientBinding(tx:RepositoryFactory,id:string,at:string){
  const intake=await tx.repo(C.reliefIntakes).require(id),identity=await canonicalFamily(tx,intake.family_id),family=await tx.repo(C.families).require(intake.family_id);
- if(identity.owner_user_id!==intake.owner_user_id||identity.owner_account_id!==intake.owner_account_id)throw new AppError(409,'RELIEF_QR_STALE','Canonical owner changed');
+ if(identity.owner_user_id!==intake.owner_user_id||identity.owner_account_id!==intake.owner_account_id)throw new AppError(409,'RELIEF_QR_STALE','The owner changed. Reload the record and check it again.');
  const op=await tx.repo(C.reliefOperations).findOne({intake_id:id}),saved=await tx.repo(C.reliefDecisions).findOne({intake_id:id}),decision=saved?ManualDecision.parse(saved.decision):null;
  const reasons:string[]=[];
  if(!op)reasons.push('RELIEF_QR_MAPPING_REQUIRED');if(!decision||decision.kind!=='approve'||!decision.line||!decision.claim)reasons.push('RELIEF_QR_APPROVAL_REQUIRED');
@@ -23,10 +23,10 @@ export async function recipientBinding(tx:RepositoryFactory,id:string,at:string)
  let claim=null,sourceCurrent=false,sourceFacts:unknown=null,recipientOkay=false;
  if(op&&decision?.kind==='approve'&&decision.line&&decision.claim){
   const stored=await tx.repo(C.reliefCoverageClaims).findOne({intake_id:id});
-  if(!stored||stored.id!==decision.claim.id||decision.mapping_version!==op.mapping.version||decision.publication.id!==op.mapping.publication.id)throw new AppError(503,'RELIEF_QR_SOURCE_UNAVAILABLE','Approved claim lineage unavailable');
+  if(!stored||stored.id!==decision.claim.id||decision.mapping_version!==op.mapping.version||decision.publication.id!==op.mapping.publication.id)throw new AppError(503,'RELIEF_QR_SOURCE_UNAVAILABLE',"The approved claim's history cannot be confirmed right now. Try again shortly.");
   claim=Claim.parse(stored.claim);
-  if(claim.decision_id!==decision.id||bodyHash({...claim,version:decision.claim.version,state:decision.claim.state})!==bodyHash(decision.claim))throw new AppError(503,'RELIEF_QR_SOURCE_UNAVAILABLE','Claim provenance differs');
-  const members=await tx.repo(C.reliefCoverageClaimMembers).find({where:{claim_id:claim.id},limit:501});if(members.length>500)throw new AppError(503,'RELIEF_QR_SOURCE_UNAVAILABLE','Bounded complete recipient lineage required');
+  if(claim.decision_id!==decision.id||bodyHash({...claim,version:decision.claim.version,state:decision.claim.state})!==bodyHash(decision.claim))throw new AppError(503,'RELIEF_QR_SOURCE_UNAVAILABLE',"This claim's details changed. Reload it and check again.");
+  const members=await tx.repo(C.reliefCoverageClaimMembers).find({where:{claim_id:claim.id},limit:501});if(members.length>500)throw new AppError(503,'RELIEF_QR_SOURCE_UNAVAILABLE',"The recipient's full history is needed and is not available. Try again shortly.");
   recipientOkay=!aliases.ambiguous&&!headAliases.ambiguous&&members.some(m=>headAliases.keys.includes(m.member_key));
   const svc=await tx.repo(C.services).findOne({key:op.mapping.program.key,kind:'tulong'}),def=svc?await liveDefinition(tx,svc):null,window=await tx.repo(C.programWindows).findOne({service_key:op.mapping.program.key});
   const office=def?(await resolveOfficeLabel(tx,def.office)):null;

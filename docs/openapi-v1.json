@@ -13625,11 +13625,16 @@
                                 },
                                 "label": {
                                   "type": "string"
+                                },
+                                "display_label": {
+                                  "type": "string",
+                                  "description": "What staff see; label stays the key (for Sakuna it is also the grant item name)"
                                 }
                               },
                               "required": [
                                 "slug",
-                                "label"
+                                "label",
+                                "display_label"
                               ],
                               "additionalProperties": false
                             }
@@ -13639,6 +13644,16 @@
                             "items": {
                               "type": "string"
                             }
+                          },
+                          "action_labels": {
+                            "type": "object",
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "additionalProperties": {
+                              "type": "string"
+                            },
+                            "description": "Display names for actions whose stored name differs (the stored name stays the key in grants)"
                           },
                           "item_groups": {
                             "type": "array",
@@ -13670,6 +13685,7 @@
                           "lgu_only",
                           "subs",
                           "actions",
+                          "action_labels",
                           "item_groups"
                         ],
                         "additionalProperties": false
@@ -304466,6 +304482,10 @@
                         "sakuna-analytics-summary-v1"
                       ]
                     },
+                    "can_export": {
+                      "type": "boolean",
+                      "description": "Q-56: whether the Sakuna overview export would be allowed for you (the same rule as GET /staff/overview-exports/sakuna)"
+                    },
                     "generated_at": {
                       "type": "string"
                     },
@@ -305185,6 +305205,7 @@
                   },
                   "required": [
                     "contract",
+                    "can_export",
                     "generated_at",
                     "timezone",
                     "range",
@@ -305337,6 +305358,10 @@
                       "enum": [
                         "sakuna-analytics-incidents-v1"
                       ]
+                    },
+                    "can_export": {
+                      "type": "boolean",
+                      "description": "Q-56: whether the Sakuna overview export would be allowed for you (the same rule as GET /staff/overview-exports/sakuna)"
                     },
                     "generated_at": {
                       "type": "string"
@@ -306615,6 +306640,7 @@
                   },
                   "required": [
                     "contract",
+                    "can_export",
                     "generated_at",
                     "timezone",
                     "range",
@@ -306734,6 +306760,10 @@
                       "enum": [
                         "sakuna-analytics-centres-v1"
                       ]
+                    },
+                    "can_export": {
+                      "type": "boolean",
+                      "description": "Q-56: whether the Sakuna overview export would be allowed for you (the same rule as GET /staff/overview-exports/sakuna)"
                     },
                     "generated_at": {
                       "type": "string"
@@ -307783,6 +307813,7 @@
                   },
                   "required": [
                     "contract",
+                    "can_export",
                     "generated_at",
                     "timezone",
                     "range",
@@ -307918,6 +307949,10 @@
                       "enum": [
                         "sakuna-analytics-advisories-v1"
                       ]
+                    },
+                    "can_export": {
+                      "type": "boolean",
+                      "description": "Q-56: whether the Sakuna overview export would be allowed for you (the same rule as GET /staff/overview-exports/sakuna)"
                     },
                     "generated_at": {
                       "type": "string"
@@ -308516,6 +308551,7 @@
                   },
                   "required": [
                     "contract",
+                    "can_export",
                     "generated_at",
                     "timezone",
                     "range",
@@ -323249,6 +323285,10 @@
                         "resident-analytics-v1"
                       ]
                     },
+                    "can_export": {
+                      "type": "boolean",
+                      "description": "Q-56: whether GET /staff/overview-exports/{page} would let you export this overview (the same rule); the portal shows Export summary exactly then"
+                    },
                     "generated_at": {
                       "type": "string"
                     },
@@ -323661,8 +323701,9 @@
                                 },
                                 "waiting_by_day_basis": {
                                   "type": "string",
+                                  "description": "The bands count Manila calendar days since submission (the board bands, interim until Kim answers Q-68)",
                                   "enum": [
-                                    "interim_Q-68_board_bands"
+                                    "days_since_submission"
                                   ]
                                 },
                                 "verified_in_range": {
@@ -324952,6 +324993,7 @@
                   },
                   "required": [
                     "contract",
+                    "can_export",
                     "generated_at",
                     "timezone",
                     "range",
@@ -325090,6 +325132,10 @@
                       "enum": [
                         "payment-analytics-v1"
                       ]
+                    },
+                    "can_export": {
+                      "type": "boolean",
+                      "description": "Q-56: whether GET /staff/overview-exports/{page} would let you export this overview (the same rule); the portal shows Export summary exactly then"
                     },
                     "generated_at": {
                       "type": "string"
@@ -325713,6 +325759,13 @@
                                     "minimum": -9007199254740991,
                                     "maximum": 9007199254740991
                                   }
+                                },
+                                "matched_share": {
+                                  "description": "P-k6: matched ÷ (matched + discrepancies) over the reconciled days, percent with one decimal; the same days and basis as series.cards.matched_share; null when nothing was checked",
+                                  "type": [
+                                    "number",
+                                    "null"
+                                  ]
                                 }
                               },
                               "required": [
@@ -325721,7 +325774,8 @@
                                 "days_reconciled",
                                 "matched",
                                 "discrepancies",
-                                "by_kind"
+                                "by_kind",
+                                "matched_share"
                               ],
                               "additionalProperties": false
                             },
@@ -326248,6 +326302,7 @@
                   },
                   "required": [
                     "contract",
+                    "can_export",
                     "generated_at",
                     "timezone",
                     "range",
@@ -326612,6 +326667,10 @@
                         "dokyu",
                         "tulong"
                       ]
+                    },
+                    "can_export": {
+                      "type": "boolean",
+                      "description": "Q-56: whether GET /staff/overview-exports/{page} would let you export this overview (the same rule); the portal shows Export summary exactly then"
                     },
                     "generated_at": {
                       "type": "string"
@@ -328746,6 +328805,7 @@
                   "required": [
                     "contract",
                     "kind",
+                    "can_export",
                     "generated_at",
                     "timezone",
                     "range",

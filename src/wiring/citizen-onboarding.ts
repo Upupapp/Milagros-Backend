@@ -87,7 +87,7 @@ export class CitizenOnboarding {
       if (barangays.includes(this.tracked.get(uid)!.account.barangay)) throw pending();
     }
     const projected = await this.engine.repo(C.users).find({ where: { record_authority: 'firestore_onboarding_v1' }, limit: 501 });
-    if (projected.length > 500) throw new AppError(503, 'REGISTRY_SCOPE_LIMIT', 'Registry projection requires a narrower checkpoint');
+    if (projected.length > 500) throw new AppError(503, 'REGISTRY_SCOPE_LIMIT', 'There are too many records to sync at once. Try again later.');
     for (const user of projected) {
       const account = await this.engine.repo(C.residentAccounts).findOne({ user_id: user.id });
       if (account && barangays.includes(account.barangay) && !seen.has(user.auth_uid)) {
@@ -105,7 +105,7 @@ export class CitizenOnboarding {
         const change = changes.get(name)?.get(old.id);
         if (!change) return old;
         if (!isDeepStrictEqual(change.before, old)) throw stale();
-        if (!change.after) throw new AppError(409, 'CLOUD_USER_PROTECTED', 'Cloud user records cannot be removed through the local projection');
+        if (!change.after) throw new AppError(409, 'CLOUD_USER_PROTECTED', 'Sign-in accounts cannot be removed from here.');
         return change.after as T;
       };
       const history = [...before.history];
@@ -144,7 +144,7 @@ export class CitizenOnboarding {
     const allowedEmail = body.email ? normalizeEmail(body.email) : null;
     if (!allowedEmail || !this.allowedEmails.has(allowedEmail)) throw new AppError(503, 'ONBOARDING_UNAVAILABLE', 'Registration is not available for this staging test account');
     if (!(deps.auth instanceof FirebaseAuthProvider) || !body.client_uuid || !body.email || !body.password) {
-      throw new AppError(400, 'VALIDATION_FAILED', 'Email, password and client_uuid are required');
+      throw new AppError(400, 'VALIDATION_FAILED', 'Enter the email and password.');
     }
     const email = normalizeEmail(body.email), mobile = normalizeMobile(body.mobile);
     if (!email || !mobile) throw new AppError(400, 'VALIDATION_FAILED', 'Valid email and mobile required');

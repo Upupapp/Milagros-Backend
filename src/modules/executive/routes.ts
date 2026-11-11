@@ -50,10 +50,10 @@ export const executiveRoutes:FastifyPluginAsyncZod=async app=>{
       const p=normalize(req.body);const ctx=await scope(req,tx,p.office_ids,p.barangay_ids,'Generate reports');
       const digest=hash({params:p,acting_person_id:ctx.person.id});
       const prior=await tx.repo(C.disasterReports).findOne({actor_user_id:ctx.user.id,client_uuid:req.body.client_uuid});
-      if(prior){if(prior.request_hash!==digest)throw new AppError(409,'IDEMPOTENCY_CONFLICT','Report UUID was used with different parameters');await reportAccess(req,tx,prior.id);markNoChange(req);return reportDto(prior);}
+      if(prior){if(prior.request_hash!==digest)throw new AppError(409,'IDEMPOTENCY_CONFLICT','This report request was already sent with different settings. Start a new report.');await reportAccess(req,tx,prior.id);markNoChange(req);return reportDto(prior);}
       validPeriod(req,p);
       const built='source_basis'in p?await makeCurrentManifest(req,tx,p,scopeKey(p.office_ids,p.barangay_ids)):await makeManifest(req,tx,p);
-      if(Buffer.byteLength(JSON.stringify(built.manifest))>1024*1024)throw new AppError(409,'REPORT_SIZE_LIMIT','Report exceeds1MiB frozen manifest limit; narrow scope');
+      if(Buffer.byteLength(JSON.stringify(built.manifest))>1024*1024)throw new AppError(409,'REPORT_SIZE_LIMIT','This report would be too large to save. Choose fewer offices, barangays or days.');
       const saved=await tx.repo(C.disasterReports).insert({actor_user_id:ctx.user.id,acting_person_id:ctx.person.id,client_uuid:req.body.client_uuid,request_hash:digest,scope_key:scopeKey(p.office_ids,p.barangay_ids),event_id:p.event_id,office_ids:p.office_ids,barangay_ids:p.barangay_ids,source_damage:built.sourceDamage,manifest:built.manifest,manifest_sha256:hash(built.manifest),source_links:built.sourceLinks,...('bindings'in built?{current_source_bindings:built.bindings}:{})});
       await appendAudit(tx,req,{action:'report.generate',entity:'disaster_report',entity_id:saved.id,after:{manifest_sha256:saved.manifest_sha256,params:p}});return reportDto(saved);
     });return reply.code(201).send(result);

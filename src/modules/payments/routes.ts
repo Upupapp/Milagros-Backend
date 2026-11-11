@@ -172,7 +172,7 @@ export const paymentDevRoutes: FastifyPluginAsyncZod = async (app) => {
           + `<form method="post" action="${esc(action)}"><input type="hidden" name="outcome" value="failed"><button type="submit">Cancel payment</button></form>`
         : `<p>This checkout is ${esc(p.status)}. ${RETURN_TEXT}</p>`;
       // An HTML page for browsers; the JSON schema above describes the API answer.
-      return reply.type('text/html; charset=utf-8').send(page('Milagros payment (demo)', body) as never);
+      return reply.type('text/html; charset=utf-8').send(page('Milagros payment (test payment)', body) as never);
     }
     return { provider_ref: req.params.providerRef, payment_ref: p.ref, amount, status: p.status, simulate: `POST /api/v1/dev/payments/${p.id}/simulate {"outcome":"paid"|"failed"}` };
   });
@@ -188,7 +188,7 @@ export const paymentDevRoutes: FastifyPluginAsyncZod = async (app) => {
     const { deps } = req.server;
     const p = await deps.store.repo(C.payments).findOne({ provider_ref: req.params.providerRef });
     if (!p || !p.provider_ref) throw new AppError(404, 'NOT_FOUND', 'No such checkout');
-    if (!deps.payments.signedEvent) throw new AppError(409, 'NOT_MOCK', 'Only the mock gateway can be simulated');
+    if (!deps.payments.signedEvent) throw new AppError(409, 'NOT_MOCK', 'Only test payments can be completed from this page.');
     let text: string;
     if (p.status !== 'pending') text = `This checkout is already ${p.status}.`;
     else {
@@ -211,7 +211,7 @@ export const paymentDevRoutes: FastifyPluginAsyncZod = async (app) => {
     const repo = deps.store.repo(C.payments);
     const p = (await repo.get(req.params.id)) ?? (await repo.findOne({ ref: req.params.id }));
     if (!p || !p.provider_ref) throw new AppError(404, 'NOT_FOUND', 'No online payment with that id');
-    if (!deps.payments.signedEvent) throw new AppError(409, 'NOT_MOCK', 'Only the mock gateway can be simulated');
+    if (!deps.payments.signedEvent) throw new AppError(409, 'NOT_MOCK', 'Only test payments can be completed from this page.');
     const { body, headers } = deps.payments.signedEvent(p.provider_ref, req.body.outcome, req.body.amount_centavos ?? p.amount_centavos, deps.clock.now());
     return handleWebhook(deps, deps.payments.name, body, headers);
   });
