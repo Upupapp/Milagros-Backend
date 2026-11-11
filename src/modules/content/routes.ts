@@ -5,9 +5,10 @@ import { ExpectedVersion, ExpectedVersionQuery, NextCursor, PageQuery } from '..
 import {
   addComment, createCategory, createEvent, createPost, deleteEvent, deleteMyComment, deletePost, feed, getEvent, getPost, listComments, listEvents, moderateComment,
   POST_KINDS, publicCategories, recordView, setEventStatus, setInterest, setLike, setPostStatus, setSave, staffCategories, staffComments, staffEvents, staffPosts,
-  staffGetEvent, staffGetPost, updateCategory, updateEvent, updatePost,
+  staffGetEvent, staffGetPost, updateCategory, updateEvent, updatePost, schedulePost, unschedulePost,
 } from './service.ts';
 import { balitaSummary, postAudience } from './balita-overview.ts';
+import { BALITA_INCLUDE, balitaExport, recentBalitaExports } from './balita-export.ts';
 
 const bearer = [{ bearerAuth: [] }];
 const optional: Array<Record<string, string[]>> = [{}, { bearerAuth: [] }];
@@ -16,13 +17,15 @@ const Params = z.object({ id: z.string().min(1) });
 const Status = z.enum(['Draft', 'Published', 'Archived']);
 const Kind = z.enum(POST_KINDS);
 const Day = z.iso.date();
-const Comment = z.object({ id: z.string(), author: z.string(), body: z.string(), time: z.string() });
+const Comment = z.object({ id: z.string(), author: z.string(), body: z.string(), time: z.string(),
+  hidden: z.boolean().meta({ description: 'Q-76 (BL-33): hidden by the LGU; author and body are empty and the app shows "Hidden by the LGU"' }) });
 const Post = z.object({
   id: z.string(), official: z.string(), author: z.string(), barangay: z.string().nullable(), title: z.string(), kind: Kind, body: z.string(), time: z.string(),
   media: z.object({ path: z.string(), type: z.enum(['image', 'video']), isAsset: z.boolean(), fileName: z.string().nullable() }).nullable(),
   gallery: z.array(z.object({ path: z.string(), type: z.enum(['image', 'video']) })),
   likes: z.number().int(), liked: z.boolean(), shares: z.number().int(), viewCount: z.number().int(), sample: z.boolean(), commentTotal: z.number().int(), comments: z.array(Comment),
   category: z.string().nullable(), saved: z.boolean(), publishedAt: z.string().nullable(),
+  commentsAllowed: z.boolean().meta({ description: 'BL-23: false: no comment box, "Comments are turned off for this post."; earlier comments stay readable' }),
 }).meta({ id: 'Post' });
 const Event = z.object({
   id: z.string(), title: z.string(), date: z.string(), time: z.string(), venue: z.string(), imagePath: z.string().nullable(), category: z.string().nullable(), summary: z.string().nullable(),
@@ -68,6 +71,7 @@ const BalitaSummary = z.object({
   by_category: sourceOf(z.array(z.object({ key: z.string().nullable(), name: z.string(), hidden: z.boolean(), count: z.number().int() }))).meta({ description: 'Posts live now per category (key null: No category); Barangay and Kind apply, Category does not' }),
 }).meta({ id: 'BalitaSummary' });
 const PostBody = z.object({
+  allow_comments: z.boolean().optional().meta({ description: 'BL-23: residents may comment (default true); on a live post it needs Publish like any live edit' }),
   kind: Kind.optional(), title: z.string().trim().min(3).max(200), body: z.string().trim().min(1).max(10000), official: z.string().max(120).optional(), author: z.string().max(120).optional(),
   barangay: z.string().nullable().optional(), category: z.string().nullable().optional(), media: z.array(z.object({ file_id: z.string().min(1), type: z.enum(['image', 'video']).optional() })).max(10).optional(),
 });
@@ -139,6 +143,20 @@ export const contentRoutes: FastifyPluginAsyncZod = async (app) => {
       description: 'registered: resident accounts in the barangay (or the whole LGU with no barangay or whole_lgu), blocked ones left out, the same audience the notification fan-out uses. notify_on: those of them with Balita notifications turned on (opt-in).',
       response: { 200: z.object({ barangay: z.string().nullable(), scope: z.enum(['barangay', 'whole_lgu']), registered: z.number().int(), notify_on: z.number().int(), basis: z.string(), notify_basis: z.string() }), ...errorResponses(400, 401, 403) } },
   }, async (req) => postAudience(req, req.query.barangay));
+  app.post('/staff/balita/export', {
+    schema: { tags, operationId: 'exportBalitaSummary', summary: 'The Balita summary report as .pdf, .xlsx or .docx (BL-30, Q-73; Publish; audited)', security: bearer,
+      description: 'period: the last 7, 30 (default) or 90 days ending today. include: summary, published, comments, drafts (default all; at least one). prepared_for: free text, at most 120 characters after trimming. No resident names (authors read "Resident"); hidden comments are listed without their text. One audit row per file (balita.export); every refusal is audited too (balita.export_refused).',
+      body: z.object({ format: z.enum(['pdf', 'xlsx', 'docx']), period: z.union([z.literal(7), z.literal(30), z.literal(90)]).optional(), include: z.array(z.enum(BALITA_INCLUDE)).max(4).optional(), prepared_for: z.string().max(200).optional() }),
+      response: { 200: z.any().meta({ description: 'The file bytes' }), ...errorResponses(400, 401, 403, 409) } },
+  }, async (req, reply) => {
+    const r = await balitaExport(req, req.body);
+    const type = { pdf: 'application/pdf', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }[req.body.format];
+    return reply.header('content-type', type).header('content-disposition', `attachment; filename="${r.filename}"`).header('x-export-rows', String(r.rows)).header('cache-control', 'private, no-store').send(r.bytes);
+  });
+  app.get('/staff/balita/exports', {
+    schema: { tags, operationId: 'listMyBalitaExports', summary: 'My last three Balita exports, from the export audit (BL-31 "Recent reports")', security: bearer,
+      response: { 200: z.object({ items: z.array(z.object({ at: z.string(), by: z.string(), format: z.string().nullable(), period_days: z.number().int().nullable(), from: z.string().nullable(), to: z.string().nullable(), prepared_for: z.string().nullable() })) }), ...errorResponses(401, 403) } },
+  }, async (req) => recentBalitaExports(req));
   app.get('/staff/balita/summary', {
     schema: { tags, operationId: 'staffBalitaSummary', summary: 'The Balita posts page figure cards (BL-02)', security: bearer, querystring: z.object(Filters),
       description: 'Each figure is counted from stored records under the filters; past days are rebuilt from publish times and the archive and delete audit rows. Balita posts View; Upcoming events also needs Events View (denied otherwise).',
@@ -149,6 +167,14 @@ export const contentRoutes: FastifyPluginAsyncZod = async (app) => {
   app.patch('/staff/posts/:id', { schema: { tags, operationId: 'updatePost', summary: 'Edit a post (Write; a live post also needs Publish)', security: bearer, params: Params, body: PostBody.partial().extend({ expected_version: ExpectedVersion }), response: { 200: StaffPost, ...errorResponses(400, 401, 403, 404, 409) } } }, async (req) => updatePost(req, req.params.id, req.body));
   app.post('/staff/posts/:id/publish', { schema: { tags, operationId: 'publishPost', summary: 'Publish a draft (Publish)', security: bearer, params: Params, querystring: ExpectedVersionQuery, response: { 200: StaffPost, ...errorResponses(401, 403, 404, 409) } } }, async (req) => setPostStatus(req, req.params.id, 'Published', req.query.expected_version));
   app.post('/staff/posts/:id/archive', { schema: { tags, operationId: 'archivePost', summary: 'Archive a post (Publish)', security: bearer, params: Params, querystring: ExpectedVersionQuery, response: { 200: StaffPost, ...errorResponses(401, 403, 404, 409) } } }, async (req) => setPostStatus(req, req.params.id, 'Archived', req.query.expected_version));
+  app.post('/staff/posts/:id/schedule', {
+    schema: { tags, operationId: 'schedulePost', summary: 'Schedule a draft to publish at a time (BL-25; Publish)', security: bearer, params: Params,
+      description: '10 minutes to 90 days ahead (400 SCHEDULE_TOO_SOON / SCHEDULE_TOO_FAR). A job publishes it then, with published_at = the time and published_by = who scheduled it, and the notifications go out then. Saving the same time again is a no-op.',
+      body: z.object({ at: z.iso.datetime({ offset: true }), expected_version: ExpectedVersion }), response: { 200: StaffPost, ...errorResponses(400, 401, 403, 404, 409) } },
+  }, async (req) => schedulePost(req, req.params.id, req.body.at, req.body.expected_version));
+  app.delete('/staff/posts/:id/schedule', {
+    schema: { tags, operationId: 'unschedulePost', summary: 'Cancel a schedule (BL-25; Publish); the post stays a draft', security: bearer, params: Params, querystring: ExpectedVersionQuery, response: { 200: StaffPost, ...errorResponses(401, 403, 404, 409) } },
+  }, async (req) => unschedulePost(req, req.params.id, req.query.expected_version));
   app.delete('/staff/posts/:id', { schema: { tags, operationId: 'deletePost', summary: 'Delete a draft (Write)', security: bearer, params: Params, querystring: ExpectedVersionQuery, response: { 200: Deleted, ...errorResponses(401, 403, 404, 409) } } }, async (req) => deletePost(req, req.params.id, req.query.expected_version));
 
   // ---- staff: comments

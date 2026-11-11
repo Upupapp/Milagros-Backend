@@ -6410,13 +6410,18 @@
                 },
                 "time": {
                   "type": "string"
+                },
+                "hidden": {
+                  "type": "boolean",
+                  "description": "Q-76 (BL-33): hidden by the LGU; author and body are empty and the app shows \"Hidden by the LGU\""
                 }
               },
               "required": [
                 "id",
                 "author",
                 "body",
-                "time"
+                "time",
+                "hidden"
               ],
               "additionalProperties": false
             }
@@ -6435,6 +6440,10 @@
               "string",
               "null"
             ]
+          },
+          "commentsAllowed": {
+            "type": "boolean",
+            "description": "BL-23: false: no comment box, \"Comments are turned off for this post.\"; earlier comments stay readable"
           }
         },
         "required": [
@@ -6457,7 +6466,8 @@
           "comments",
           "category",
           "saved",
-          "publishedAt"
+          "publishedAt",
+          "commentsAllowed"
         ],
         "additionalProperties": false
       },
@@ -308867,6 +308877,10 @@
                           "time": {
                             "type": "string"
                           },
+                          "hidden": {
+                            "type": "boolean",
+                            "description": "Q-76 (BL-33): hidden by the LGU; author and body are empty and the app shows \"Hidden by the LGU\""
+                          },
                           "mine": {
                             "type": "boolean"
                           }
@@ -308876,6 +308890,7 @@
                           "author",
                           "body",
                           "time",
+                          "hidden",
                           "mine"
                         ],
                         "additionalProperties": false
@@ -308990,6 +309005,10 @@
                     "time": {
                       "type": "string"
                     },
+                    "hidden": {
+                      "type": "boolean",
+                      "description": "Q-76 (BL-33): hidden by the LGU; author and body are empty and the app shows \"Hidden by the LGU\""
+                    },
                     "mine": {
                       "type": "boolean"
                     }
@@ -308999,6 +309018,7 @@
                     "author",
                     "body",
                     "time",
+                    "hidden",
                     "mine"
                   ],
                   "additionalProperties": false
@@ -310136,6 +310156,10 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "allow_comments": {
+                    "description": "BL-23: residents may comment (default true); on a live post it needs Publish like any live edit",
+                    "type": "boolean"
+                  },
                   "kind": {
                     "type": "string",
                     "enum": [
@@ -310375,6 +310399,247 @@
         }
       }
     },
+    "/api/v1/staff/balita/export": {
+      "post": {
+        "operationId": "exportBalitaSummary",
+        "summary": "The Balita summary report as .pdf, .xlsx or .docx (BL-30, Q-73; Publish; audited)",
+        "tags": [
+          "balita"
+        ],
+        "description": "period: the last 7, 30 (default) or 90 days ending today. include: summary, published, comments, drafts (default all; at least one). prepared_for: free text, at most 120 characters after trimming. No resident names (authors read \"Resident\"); hidden comments are listed without their text. One audit row per file (balita.export); every refusal is audited too (balita.export_refused).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "format": {
+                    "type": "string",
+                    "enum": [
+                      "pdf",
+                      "xlsx",
+                      "docx"
+                    ]
+                  },
+                  "period": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "enum": [
+                          7
+                        ]
+                      },
+                      {
+                        "type": "number",
+                        "enum": [
+                          30
+                        ]
+                      },
+                      {
+                        "type": "number",
+                        "enum": [
+                          90
+                        ]
+                      }
+                    ]
+                  },
+                  "include": {
+                    "maxItems": 4,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "summary",
+                        "published",
+                        "comments",
+                        "drafts"
+                      ]
+                    }
+                  },
+                  "prepared_for": {
+                    "type": "string",
+                    "maxLength": 200
+                  }
+                },
+                "required": [
+                  "format"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file bytes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "The file bytes"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff/balita/exports": {
+      "get": {
+        "operationId": "listMyBalitaExports",
+        "summary": "My last three Balita exports, from the export audit (BL-31 \"Recent reports\")",
+        "tags": [
+          "balita"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "at": {
+                            "type": "string"
+                          },
+                          "by": {
+                            "type": "string"
+                          },
+                          "format": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "period_days": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "from": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "to": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "prepared_for": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "at",
+                          "by",
+                          "format",
+                          "period_days",
+                          "from",
+                          "to",
+                          "prepared_for"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/staff/balita/summary": {
       "get": {
         "operationId": "staffBalitaSummary",
@@ -310548,6 +310813,10 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "allow_comments": {
+                    "description": "BL-23: residents may comment (default true); on a live post it needs Publish like any live edit",
+                    "type": "boolean"
+                  },
                   "kind": {
                     "type": "string",
                     "enum": [
@@ -310890,6 +311159,206 @@
       "post": {
         "operationId": "archivePost",
         "summary": "Archive a post (Publish)",
+        "tags": [
+          "balita"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "in": "query",
+            "name": "expected_version",
+            "required": false,
+            "description": "v1.1.3: the `version` you last read; 409 VERSION_CONFLICT if the record moved on (0 is checked too)"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffPost"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff/posts/{id}/schedule": {
+      "post": {
+        "operationId": "schedulePost",
+        "summary": "Schedule a draft to publish at a time (BL-25; Publish)",
+        "tags": [
+          "balita"
+        ],
+        "description": "10 minutes to 90 days ahead (400 SCHEDULE_TOO_SOON / SCHEDULE_TOO_FAR). A job publishes it then, with published_at = the time and published_by = who scheduled it, and the notifications go out then. Saving the same time again is a no-op.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  },
+                  "expected_version": {
+                    "description": "v1.1.3: the `version` you last read; 409 VERSION_CONFLICT if the record moved on (0 is checked too)",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "at"
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffPost"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "unschedulePost",
+        "summary": "Cancel a schedule (BL-25; Publish); the post stays a draft",
         "tags": [
           "balita"
         ],

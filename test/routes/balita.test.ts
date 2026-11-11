@@ -44,11 +44,12 @@ describe('balita and events (Sprint 22)', () => {
     const all: string[] = a.items.map((p: { id: string }) => p.id);
     let cursor = a.next_cursor as string | null;
     while (cursor) { const r = (await call('GET', `/posts?limit=2&cursor=${cursor}`)).json(); all.push(...r.items.map((p: { id: string }) => p.id)); cursor = r.next_cursor; }
-    assert.equal(all.length, 5);
-    assert.equal(new Set(all).size, 5);
-    assert.equal((await call('GET', '/posts?kind=Barangay')).json().items.length, 1);
+    // Q-76 (BL-33): the sample Tawad post reaches only Tawad's signed-in residents, so a guest sees the 4 Whole LGU posts.
+    assert.equal(all.length, 4);
+    assert.equal(new Set(all).size, 4);
+    assert.equal((await call('GET', '/posts?kind=Barangay')).json().items.length, 0);
     assert.equal((await call('GET', '/posts?barangay=Tawad')).json().items.length, 4);
-    assert.equal((await call('GET', '/posts?category=Health')).json().items.length, 2);
+    assert.equal((await call('GET', '/posts?category=Health')).json().items.length, 1, 'the Health post for Tawad is not shown to guests (Q-76)');
     assert.equal((await call('GET', '/posts?saved=true')).statusCode, 401);
     assert.equal((await call('GET', '/categories')).json().items.length, 6);
   });
@@ -122,7 +123,9 @@ describe('balita and events (Sprint 22)', () => {
     assert.equal((await call('POST', `/staff/comments/${id}/moderate`, viewer, { action: 'hide', reason: 'Spam link' })).statusCode, 403);
     const hid = await call('POST', `/staff/comments/${id}/moderate`, editor, { action: 'hide', reason: 'Spam link' });
     assert.equal(hid.statusCode, 200, hid.body);
-    assert.equal((await call('GET', `/posts/${postId}/comments`)).json().items.length, 0);
+    // Q-76 (BL-33): the hidden comment keeps its place without its text ("Hidden by the LGU" in the app).
+    const after = (await call('GET', `/posts/${postId}/comments`)).json().items;
+    assert.deepEqual(after.map((c: { hidden: boolean; body: string }) => [c.hidden, c.body]), [[true, '']]);
     assert.equal((await call('GET', `/posts/${postId}`)).json().commentTotal, 0);
     assert.equal((await call('POST', `/staff/comments/${id}/moderate`, editor, { action: 'restore' })).json().status, 'Visible');
     const audits = await app.deps.store.repo(C.auditLog).all({ entity_id: id });

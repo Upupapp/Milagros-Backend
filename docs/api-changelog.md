@@ -2,6 +2,19 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: Balita redesign, BE parts of B2 and B3 (BL-23, BL-25, BL-33, BL-34, BL-30)
+
+The contract: `implementation/sprint-plan/API-BALITA.md` v0.2, §5 to §9.
+- **Comment switch (BL-23):** `allow_comments` on posts; public `Post.commentsAllowed`; 409 `COMMENTS_OFF`.
+- **Scheduling (BL-25):** `POST`/`DELETE /staff/posts/:id/schedule` (Publish), 10 minutes to 90 days ahead; a
+  minute job publishes due drafts at their time and notifies then; a Write-only edit clears the schedule.
+- **Changed behaviour (BL-33, Q-76):** the public feed, post, comments and commenting show a barangay post only to
+  signed-in residents of that barangay (guests: Whole LGU posts only); hidden comments come back as `hidden: true`
+  with no author or text (new `Comment.hidden`).
+- **Notification wording (BL-34, Q-74):** "{kind}: {title}" with the first 90 characters of the text.
+- **Export (BL-30, Q-73):** `POST /staff/balita/export` (pdf, xlsx, docx; Prepared for; audited, refusals too) and
+  `GET /staff/balita/exports` (my last three).
+
 ## Unreleased: Balita redesign B0 (BL-01 to BL-04)
 
 Additive. The contract: `implementation/sprint-plan/API-BALITA.md` v0.1.
