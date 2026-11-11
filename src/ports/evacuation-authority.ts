@@ -1,6 +1,9 @@
-import type { Delta, Placement } from '../modules/evacuees/transitions.ts';
 import type { RepositoryFactory } from './repository.ts';
 import { AppError } from '../lib/errors.ts';
+/** A physical place in a centre. Same shape as the evacuees module's own Placement. */
+export interface Placement { centre_id: string; room_id: string }
+/** A change in a placement's counts. Same shape as the evacuees module's own Delta. */
+export interface Delta { placement: Placement; present: number; reserved: number }
 
 /** Proposed S05 integration boundary; requires acceptance before any runtime adapter can enable admissions.
  * No remote side effect may be hidden in this port: changes must join the SAME transaction as S06 state,
