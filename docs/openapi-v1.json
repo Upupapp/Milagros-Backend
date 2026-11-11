@@ -6272,6 +6272,102 @@
         ],
         "additionalProperties": false
       },
+      "SeriesPoint": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "description": "Asia/Manila calendar day"
+          },
+          "value": {
+            "description": "null: not known for that day (see null_reasons); never 0 by default",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "n": {
+            "description": "median series: the cases that day (value null when n < 5); matched_share: the payments collected that day",
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "part": {
+            "description": "matched_share only: the payments matched that day",
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "date",
+          "value"
+        ],
+        "additionalProperties": false
+      },
+      "SeriesSparkline": {
+        "type": "object",
+        "properties": {
+          "card": {
+            "type": "string",
+            "description": "The board figure card (GRAPH-FIDELITY.md), e.g. D-k1"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "end_of_day",
+              "per_day",
+              "median_per_day",
+              "share_per_day",
+              "cumulative"
+            ]
+          },
+          "unit": {
+            "type": "string"
+          },
+          "basis": {
+            "type": "string"
+          },
+          "points": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SeriesPoint"
+            },
+            "description": "One per day of the range, oldest first"
+          },
+          "value_7d_ago": {
+            "description": "end_of_day only: the figure at the end of the day 7 days before today (null otherwise or before data)",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "value_30d_ago": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "null_reasons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Why some points are null: AFTER_TODAY, BEFORE_FIRST_RECORD, BEFORE_RECORDING, FEWER_THAN_5_CASES, NOTHING_ON_THE_DAY"
+          }
+        },
+        "required": [
+          "card",
+          "kind",
+          "unit",
+          "basis",
+          "points",
+          "value_7d_ago",
+          "value_30d_ago",
+          "null_reasons"
+        ],
+        "additionalProperties": false
+      },
       "Post": {
         "type": "object",
         "properties": {
@@ -304215,6 +304311,207 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "preparedness": {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "available",
+                            "partial",
+                            "denied",
+                            "unavailable"
+                          ]
+                        },
+                        "reasons": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "complete": {
+                          "type": "boolean"
+                        },
+                        "checked_at": {
+                          "type": "string"
+                        },
+                        "data": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "basis": {
+                                  "type": "string",
+                                  "enum": [
+                                    "validated_and_current_today"
+                                  ]
+                                },
+                                "barangays_in_scope": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "current": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "by_group": {
+                                  "type": "object",
+                                  "properties": {
+                                    "validated": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "pending": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "stale": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "unassessed": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "validated",
+                                    "pending",
+                                    "stale",
+                                    "unassessed"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "required": [
+                                "basis",
+                                "barangays_in_scope",
+                                "current",
+                                "by_group"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "reasons",
+                        "complete",
+                        "checked_at",
+                        "data"
+                      ],
+                      "additionalProperties": false,
+                      "description": "GF-26 (S-s5): barangays with a validated assessment current today, of the barangays in scope (= GET /staff/barangay-preparedness groups.validated); Barangay preparedness View"
+                    },
+                    "situation_reports": {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "available",
+                            "partial",
+                            "denied",
+                            "unavailable"
+                          ]
+                        },
+                        "reasons": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "complete": {
+                          "type": "boolean"
+                        },
+                        "checked_at": {
+                          "type": "string"
+                        },
+                        "data": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "basis": {
+                                  "type": "string",
+                                  "enum": [
+                                    "created_at"
+                                  ]
+                                },
+                                "kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "situation"
+                                  ]
+                                },
+                                "total": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "bucket": {
+                                  "type": "string",
+                                  "enum": [
+                                    "day"
+                                  ]
+                                },
+                                "points": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "start": {
+                                        "type": "string"
+                                      },
+                                      "count": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      }
+                                    },
+                                    "required": [
+                                      "start",
+                                      "count"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                }
+                              },
+                              "required": [
+                                "basis",
+                                "kind",
+                                "total",
+                                "bucket",
+                                "points"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "reasons",
+                        "complete",
+                        "checked_at",
+                        "data"
+                      ],
+                      "additionalProperties": false,
+                      "description": "GF-26 (S-s8): saved situation reports per day you may open (Reports & executive View, each report access-checked)"
                     }
                   },
                   "required": [
@@ -304229,7 +304526,9 @@
                     "damage",
                     "stock",
                     "relief",
-                    "not_available"
+                    "not_available",
+                    "preparedness",
+                    "situation_reports"
                   ],
                   "additionalProperties": false
                 }
@@ -304816,6 +305115,51 @@
                                           ],
                                           "additionalProperties": false
                                         },
+                                        "to_first_responding": {
+                                          "type": "object",
+                                          "properties": {
+                                            "n": {
+                                              "type": "integer",
+                                              "minimum": -9007199254740991,
+                                              "maximum": 9007199254740991
+                                            },
+                                            "median_minutes": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "integer",
+                                                  "minimum": -9007199254740991,
+                                                  "maximum": 9007199254740991
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
+                                            },
+                                            "p90_minutes": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "integer",
+                                                  "minimum": -9007199254740991,
+                                                  "maximum": 9007199254740991
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
+                                            },
+                                            "basis": {
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "n",
+                                            "median_minutes",
+                                            "p90_minutes",
+                                            "basis"
+                                          ],
+                                          "additionalProperties": false,
+                                          "description": "GF-24: server receipt to the first server-recorded Responding (minutes), the same rules as to_first_dispatch"
+                                        },
                                         "to_closure_approved": {
                                           "type": "object",
                                           "properties": {
@@ -304913,6 +305257,7 @@
                                       "required": [
                                         "to_first_validation",
                                         "to_first_dispatch",
+                                        "to_first_responding",
                                         "to_closure_approved",
                                         "to_reported_arrival",
                                         "excluded_adopted_legacy"
@@ -305383,6 +305728,184 @@
                         "type": "string"
                       },
                       "description": "Q-51: the fixed-template sentence for this source, when every figure it uses is available (OVERVIEW-SPEC §7.1)"
+                    },
+                    "series": {
+                      "type": "object",
+                      "properties": {
+                        "bucket": {
+                          "type": "string",
+                          "enum": [
+                            "day"
+                          ]
+                        },
+                        "today": {
+                          "type": "string",
+                          "description": "Asia/Manila today: value_7d_ago and value_30d_ago count back from it"
+                        },
+                        "min_n": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "cards": {
+                          "type": "object",
+                          "properties": {
+                            "active": {
+                              "type": "object",
+                              "properties": {
+                                "status": {
+                                  "type": "string",
+                                  "enum": [
+                                    "available",
+                                    "partial",
+                                    "denied",
+                                    "unavailable"
+                                  ]
+                                },
+                                "reasons": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                },
+                                "data": {
+                                  "anyOf": [
+                                    {
+                                      "$ref": "#/components/schemas/SeriesSparkline"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "status",
+                                "reasons",
+                                "data"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "sos": {
+                              "type": "object",
+                              "properties": {
+                                "status": {
+                                  "type": "string",
+                                  "enum": [
+                                    "available",
+                                    "partial",
+                                    "denied",
+                                    "unavailable"
+                                  ]
+                                },
+                                "reasons": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                },
+                                "data": {
+                                  "anyOf": [
+                                    {
+                                      "$ref": "#/components/schemas/SeriesSparkline"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "status",
+                                "reasons",
+                                "data"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "legacy_sos": {
+                              "type": "object",
+                              "properties": {
+                                "status": {
+                                  "type": "string",
+                                  "enum": [
+                                    "available",
+                                    "partial",
+                                    "denied",
+                                    "unavailable"
+                                  ]
+                                },
+                                "reasons": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                },
+                                "data": {
+                                  "anyOf": [
+                                    {
+                                      "$ref": "#/components/schemas/SeriesSparkline"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "status",
+                                "reasons",
+                                "data"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "median_to_dispatch": {
+                              "type": "object",
+                              "properties": {
+                                "status": {
+                                  "type": "string",
+                                  "enum": [
+                                    "available",
+                                    "partial",
+                                    "denied",
+                                    "unavailable"
+                                  ]
+                                },
+                                "reasons": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                },
+                                "data": {
+                                  "anyOf": [
+                                    {
+                                      "$ref": "#/components/schemas/SeriesSparkline"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "status",
+                                "reasons",
+                                "data"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "bucket",
+                        "today",
+                        "min_n",
+                        "cards"
+                      ],
+                      "additionalProperties": false,
+                      "description": "API-DASHBOARDS §6 (GF-20): daily series for the incident figure cards, each under its block gate"
                     }
                   },
                   "required": [
@@ -305397,7 +305920,8 @@
                     "command",
                     "legacy",
                     "not_available",
-                    "summary"
+                    "summary",
+                    "series"
                   ],
                   "additionalProperties": false
                 }
@@ -306444,6 +306968,112 @@
                         "type": "string"
                       },
                       "description": "Q-51: the fixed-template sentence for this source, when every figure it uses is available (OVERVIEW-SPEC §7.1)"
+                    },
+                    "series": {
+                      "type": "object",
+                      "properties": {
+                        "bucket": {
+                          "type": "string",
+                          "enum": [
+                            "day"
+                          ]
+                        },
+                        "today": {
+                          "type": "string",
+                          "description": "Asia/Manila today: value_7d_ago and value_30d_ago count back from it"
+                        },
+                        "min_n": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "cards": {
+                          "type": "object",
+                          "properties": {
+                            "present": {
+                              "type": "object",
+                              "properties": {
+                                "status": {
+                                  "type": "string",
+                                  "enum": [
+                                    "available",
+                                    "partial",
+                                    "denied",
+                                    "unavailable"
+                                  ]
+                                },
+                                "reasons": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                },
+                                "data": {
+                                  "anyOf": [
+                                    {
+                                      "$ref": "#/components/schemas/SeriesSparkline"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "status",
+                                "reasons",
+                                "data"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "capacity_left": {
+                              "type": "object",
+                              "properties": {
+                                "status": {
+                                  "type": "string",
+                                  "enum": [
+                                    "available",
+                                    "partial",
+                                    "denied",
+                                    "unavailable"
+                                  ]
+                                },
+                                "reasons": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                },
+                                "data": {
+                                  "anyOf": [
+                                    {
+                                      "$ref": "#/components/schemas/SeriesSparkline"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "status",
+                                "reasons",
+                                "data"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "bucket",
+                        "today",
+                        "min_n",
+                        "cards"
+                      ],
+                      "additionalProperties": false,
+                      "description": "API-DASHBOARDS §6 (GF-20): daily series for the evacuation centre figure cards, each under its block gate"
                     }
                   },
                   "required": [
@@ -306461,7 +307091,8 @@
                     "managed",
                     "flows",
                     "not_available",
-                    "summary"
+                    "summary",
+                    "series"
                   ],
                   "additionalProperties": false
                 }
@@ -307070,6 +307701,112 @@
                         "type": "string"
                       },
                       "description": "Q-51: the fixed-template sentence for this source, when every figure it uses is available (OVERVIEW-SPEC §7.1)"
+                    },
+                    "series": {
+                      "type": "object",
+                      "properties": {
+                        "bucket": {
+                          "type": "string",
+                          "enum": [
+                            "day"
+                          ]
+                        },
+                        "today": {
+                          "type": "string",
+                          "description": "Asia/Manila today: value_7d_ago and value_30d_ago count back from it"
+                        },
+                        "min_n": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "cards": {
+                          "type": "object",
+                          "properties": {
+                            "in_effect": {
+                              "type": "object",
+                              "properties": {
+                                "status": {
+                                  "type": "string",
+                                  "enum": [
+                                    "available",
+                                    "partial",
+                                    "denied",
+                                    "unavailable"
+                                  ]
+                                },
+                                "reasons": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                },
+                                "data": {
+                                  "anyOf": [
+                                    {
+                                      "$ref": "#/components/schemas/SeriesSparkline"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "status",
+                                "reasons",
+                                "data"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "legacy_in_effect": {
+                              "type": "object",
+                              "properties": {
+                                "status": {
+                                  "type": "string",
+                                  "enum": [
+                                    "available",
+                                    "partial",
+                                    "denied",
+                                    "unavailable"
+                                  ]
+                                },
+                                "reasons": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                },
+                                "data": {
+                                  "anyOf": [
+                                    {
+                                      "$ref": "#/components/schemas/SeriesSparkline"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "status",
+                                "reasons",
+                                "data"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "bucket",
+                        "today",
+                        "min_n",
+                        "cards"
+                      ],
+                      "additionalProperties": false,
+                      "description": "API-DASHBOARDS §6 (GF-20): daily series for the advisory figure cards, each under its block gate"
                     }
                   },
                   "required": [
@@ -307084,7 +307821,8 @@
                     "managed",
                     "legacy",
                     "not_available",
-                    "summary"
+                    "summary",
+                    "series"
                   ],
                   "additionalProperties": false
                 }
@@ -321341,6 +322079,39 @@
                                     "additionalProperties": false
                                   }
                                 },
+                                "waiting_by_day": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "band": {
+                                        "type": "string",
+                                        "enum": [
+                                          "today",
+                                          "1_day",
+                                          "2_days_or_more"
+                                        ]
+                                      },
+                                      "count": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      }
+                                    },
+                                    "required": [
+                                      "band",
+                                      "count"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "description": "GF-25: the board bands by Manila calendar days since submission (interim until Q-68); they add up to waiting"
+                                },
+                                "waiting_by_day_basis": {
+                                  "type": "string",
+                                  "enum": [
+                                    "interim_Q-68_board_bands"
+                                  ]
+                                },
                                 "verified_in_range": {
                                   "type": "integer",
                                   "minimum": -9007199254740991,
@@ -321389,6 +322160,8 @@
                                 "by_status",
                                 "oldest_waiting_days",
                                 "waiting_by_age",
+                                "waiting_by_day",
+                                "waiting_by_day_basis",
                                 "verified_in_range",
                                 "rejected_in_range",
                                 "time_to_verify"
@@ -321876,6 +322649,49 @@
                                   "enum": [
                                     true
                                   ]
+                                },
+                                "added_in_range": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "group": {
+                                        "type": "string",
+                                        "enum": [
+                                          "resident_accounts",
+                                          "staff_entered_people"
+                                        ]
+                                      },
+                                      "channel": {
+                                        "type": "string",
+                                        "enum": [
+                                          "app",
+                                          "walk_in",
+                                          "outreach",
+                                          "not_recorded"
+                                        ]
+                                      },
+                                      "count": {
+                                        "anyOf": [
+                                          {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "group",
+                                      "channel",
+                                      "count"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "description": "GF-25: records added in the range by kind and channel (accounts by created_at, staff-entered people by created_at); the two groups are never summed; null past the household bound"
                                 }
                               },
                               "required": [
@@ -321883,7 +322699,8 @@
                                 "staff_entered_people",
                                 "recorded_since",
                                 "groups",
-                                "not_summable"
+                                "not_summable",
+                                "added_in_range"
                               ],
                               "additionalProperties": false
                             },
@@ -322348,6 +323165,236 @@
                         "data"
                       ],
                       "additionalProperties": false
+                    },
+                    "series": {
+                      "type": "object",
+                      "properties": {
+                        "bucket": {
+                          "type": "string",
+                          "enum": [
+                            "day"
+                          ]
+                        },
+                        "today": {
+                          "type": "string",
+                          "description": "Asia/Manila today: value_7d_ago and value_30d_ago count back from it"
+                        },
+                        "min_n": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "recorded_since": {
+                          "type": "object",
+                          "properties": {
+                            "id_claimed": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "id_claimed"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "cards": {
+                          "type": "object",
+                          "properties": {
+                            "waiting": {
+                              "type": "object",
+                              "properties": {
+                                "status": {
+                                  "type": "string",
+                                  "enum": [
+                                    "available",
+                                    "partial",
+                                    "denied",
+                                    "unavailable"
+                                  ]
+                                },
+                                "reasons": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                },
+                                "data": {
+                                  "anyOf": [
+                                    {
+                                      "$ref": "#/components/schemas/SeriesSparkline"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "status",
+                                "reasons",
+                                "data"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "verified": {
+                              "type": "object",
+                              "properties": {
+                                "status": {
+                                  "type": "string",
+                                  "enum": [
+                                    "available",
+                                    "partial",
+                                    "denied",
+                                    "unavailable"
+                                  ]
+                                },
+                                "reasons": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                },
+                                "data": {
+                                  "anyOf": [
+                                    {
+                                      "$ref": "#/components/schemas/SeriesSparkline"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "status",
+                                "reasons",
+                                "data"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "claimed": {
+                              "type": "object",
+                              "properties": {
+                                "status": {
+                                  "type": "string",
+                                  "enum": [
+                                    "available",
+                                    "partial",
+                                    "denied",
+                                    "unavailable"
+                                  ]
+                                },
+                                "reasons": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                },
+                                "data": {
+                                  "anyOf": [
+                                    {
+                                      "$ref": "#/components/schemas/SeriesSparkline"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "status",
+                                "reasons",
+                                "data"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "median_to_verify": {
+                              "type": "object",
+                              "properties": {
+                                "status": {
+                                  "type": "string",
+                                  "enum": [
+                                    "available",
+                                    "partial",
+                                    "denied",
+                                    "unavailable"
+                                  ]
+                                },
+                                "reasons": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                },
+                                "data": {
+                                  "anyOf": [
+                                    {
+                                      "$ref": "#/components/schemas/SeriesSparkline"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "status",
+                                "reasons",
+                                "data"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "resubmitted": {
+                              "type": "object",
+                              "properties": {
+                                "status": {
+                                  "type": "string",
+                                  "enum": [
+                                    "available",
+                                    "partial",
+                                    "denied",
+                                    "unavailable"
+                                  ]
+                                },
+                                "reasons": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                },
+                                "data": {
+                                  "anyOf": [
+                                    {
+                                      "$ref": "#/components/schemas/SeriesSparkline"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "status",
+                                "reasons",
+                                "data"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "bucket",
+                        "today",
+                        "min_n",
+                        "recorded_since",
+                        "cards"
+                      ],
+                      "additionalProperties": false,
+                      "description": "API-DASHBOARDS §6 (GF-20): daily series for the Residents figure cards, each under its block gate"
                     }
                   },
                   "required": [
@@ -322367,7 +323414,8 @@
                     "digital_id",
                     "channels",
                     "households",
-                    "demographics"
+                    "demographics",
+                    "series"
                   ],
                   "additionalProperties": false
                 }
@@ -323112,6 +324160,12 @@
                                     "minimum": -9007199254740991,
                                     "maximum": 9007199254740991
                                   }
+                                },
+                                "collected_on_reconciled_days": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991,
+                                  "description": "P-k6: payments collected on the reconciled days, as each reconciliation counted them (matched over this is the card share)"
                                 }
                               },
                               "required": [
@@ -323120,7 +324174,8 @@
                                 "days_reconciled",
                                 "matched",
                                 "discrepancies",
-                                "by_kind"
+                                "by_kind",
+                                "collected_on_reconciled_days"
                               ],
                               "additionalProperties": false
                             },
@@ -323259,6 +324314,390 @@
                         "data"
                       ],
                       "additionalProperties": false
+                    },
+                    "series": {
+                      "type": "object",
+                      "properties": {
+                        "bucket": {
+                          "type": "string",
+                          "enum": [
+                            "day"
+                          ]
+                        },
+                        "today": {
+                          "type": "string",
+                          "description": "Asia/Manila today: value_7d_ago and value_30d_ago count back from it"
+                        },
+                        "min_n": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "cards": {
+                          "type": "object",
+                          "properties": {
+                            "collected": {
+                              "type": "object",
+                              "properties": {
+                                "status": {
+                                  "type": "string",
+                                  "enum": [
+                                    "available",
+                                    "partial",
+                                    "denied",
+                                    "unavailable"
+                                  ]
+                                },
+                                "reasons": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                },
+                                "data": {
+                                  "anyOf": [
+                                    {
+                                      "$ref": "#/components/schemas/SeriesSparkline"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "status",
+                                "reasons",
+                                "data"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "payments": {
+                              "type": "object",
+                              "properties": {
+                                "status": {
+                                  "type": "string",
+                                  "enum": [
+                                    "available",
+                                    "partial",
+                                    "denied",
+                                    "unavailable"
+                                  ]
+                                },
+                                "reasons": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                },
+                                "data": {
+                                  "anyOf": [
+                                    {
+                                      "$ref": "#/components/schemas/SeriesSparkline"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "status",
+                                "reasons",
+                                "data"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "pending": {
+                              "type": "object",
+                              "properties": {
+                                "status": {
+                                  "type": "string",
+                                  "enum": [
+                                    "available",
+                                    "partial",
+                                    "denied",
+                                    "unavailable"
+                                  ]
+                                },
+                                "reasons": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                },
+                                "data": {
+                                  "anyOf": [
+                                    {
+                                      "$ref": "#/components/schemas/SeriesSparkline"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "status",
+                                "reasons",
+                                "data"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "failed_or_expired": {
+                              "type": "object",
+                              "properties": {
+                                "status": {
+                                  "type": "string",
+                                  "enum": [
+                                    "available",
+                                    "partial",
+                                    "denied",
+                                    "unavailable"
+                                  ]
+                                },
+                                "reasons": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                },
+                                "data": {
+                                  "anyOf": [
+                                    {
+                                      "$ref": "#/components/schemas/SeriesSparkline"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "status",
+                                "reasons",
+                                "data"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "e_wallet_share": {
+                              "type": "object",
+                              "properties": {
+                                "status": {
+                                  "type": "string",
+                                  "enum": [
+                                    "available",
+                                    "partial",
+                                    "denied",
+                                    "unavailable"
+                                  ]
+                                },
+                                "reasons": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                },
+                                "data": {
+                                  "anyOf": [
+                                    {
+                                      "$ref": "#/components/schemas/SeriesSparkline"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "status",
+                                "reasons",
+                                "data"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "matched_share": {
+                              "type": "object",
+                              "properties": {
+                                "status": {
+                                  "type": "string",
+                                  "enum": [
+                                    "available",
+                                    "partial",
+                                    "denied",
+                                    "unavailable"
+                                  ]
+                                },
+                                "reasons": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                },
+                                "data": {
+                                  "anyOf": [
+                                    {
+                                      "$ref": "#/components/schemas/SeriesSparkline"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "status",
+                                "reasons",
+                                "data"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "refunded": {
+                              "type": "object",
+                              "properties": {
+                                "status": {
+                                  "type": "string",
+                                  "enum": [
+                                    "available",
+                                    "partial",
+                                    "denied",
+                                    "unavailable"
+                                  ]
+                                },
+                                "reasons": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                },
+                                "data": {
+                                  "anyOf": [
+                                    {
+                                      "$ref": "#/components/schemas/SeriesSparkline"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "status",
+                                "reasons",
+                                "data"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "net_by_method_by_day": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "available",
+                                "partial",
+                                "denied",
+                                "unavailable"
+                              ]
+                            },
+                            "reasons": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "data": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "basis": {
+                                      "type": "string",
+                                      "enum": [
+                                        "paid_at"
+                                      ]
+                                    },
+                                    "bucket": {
+                                      "type": "string",
+                                      "enum": [
+                                        "day"
+                                      ]
+                                    },
+                                    "methods": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "points": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "date": {
+                                            "type": "string"
+                                          },
+                                          "GCash": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "Maya": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "Onsite": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          }
+                                        },
+                                        "required": [
+                                          "date",
+                                          "GCash",
+                                          "Maya",
+                                          "Onsite"
+                                        ],
+                                        "additionalProperties": false
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "basis",
+                                    "bucket",
+                                    "methods",
+                                    "points"
+                                  ],
+                                  "additionalProperties": false,
+                                  "description": "GF-26: net centavos per method per day; the days add up to collections.by_method"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "reasons",
+                            "data"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "bucket",
+                        "today",
+                        "min_n",
+                        "cards",
+                        "net_by_method_by_day"
+                      ],
+                      "additionalProperties": false,
+                      "description": "API-DASHBOARDS §6 (GF-20, GF-26): daily series for the Payments figure cards and P-1, each under its block gate"
                     }
                   },
                   "required": [
@@ -323276,7 +324715,8 @@
                     "collections",
                     "states",
                     "reconciliation",
-                    "pending"
+                    "pending",
+                    "series"
                   ],
                   "additionalProperties": false
                 }
@@ -324021,11 +325461,32 @@
                                             "type": "integer",
                                             "minimum": -9007199254740991,
                                             "maximum": 9007199254740991
+                                          },
+                                          "within": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991,
+                                            "description": "GF-22: released requests in this bucket whose processing time (to Mark to Release, or to the release when direct) was within their own service published time"
+                                          },
+                                          "over": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991,
+                                            "description": "GF-22: over their own service published time"
+                                          },
+                                          "no_target": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991,
+                                            "description": "GF-22: their service publishes no processing time (within + over + no_target = count)"
                                           }
                                         },
                                         "required": [
                                           "working_days",
-                                          "count"
+                                          "count",
+                                          "within",
+                                          "over",
+                                          "no_target"
                                         ],
                                         "additionalProperties": false
                                       }
@@ -325055,6 +326516,680 @@
                         "data"
                       ],
                       "additionalProperties": false
+                    },
+                    "series": {
+                      "type": "object",
+                      "properties": {
+                        "bucket": {
+                          "type": "string",
+                          "enum": [
+                            "day"
+                          ]
+                        },
+                        "today": {
+                          "type": "string",
+                          "description": "Asia/Manila today: value_7d_ago and value_30d_ago count back from it"
+                        },
+                        "min_n": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "cards": {
+                          "type": "object",
+                          "properties": {
+                            "open": {
+                              "type": "object",
+                              "properties": {
+                                "status": {
+                                  "type": "string",
+                                  "enum": [
+                                    "available",
+                                    "partial",
+                                    "denied",
+                                    "unavailable"
+                                  ]
+                                },
+                                "reasons": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                },
+                                "data": {
+                                  "anyOf": [
+                                    {
+                                      "$ref": "#/components/schemas/SeriesSparkline"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "status",
+                                "reasons",
+                                "data"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "released": {
+                              "type": "object",
+                              "properties": {
+                                "status": {
+                                  "type": "string",
+                                  "enum": [
+                                    "available",
+                                    "partial",
+                                    "denied",
+                                    "unavailable"
+                                  ]
+                                },
+                                "reasons": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                },
+                                "data": {
+                                  "anyOf": [
+                                    {
+                                      "$ref": "#/components/schemas/SeriesSparkline"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "status",
+                                "reasons",
+                                "data"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "mark_to_release": {
+                              "type": "object",
+                              "properties": {
+                                "status": {
+                                  "type": "string",
+                                  "enum": [
+                                    "available",
+                                    "partial",
+                                    "denied",
+                                    "unavailable"
+                                  ]
+                                },
+                                "reasons": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                },
+                                "data": {
+                                  "anyOf": [
+                                    {
+                                      "$ref": "#/components/schemas/SeriesSparkline"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "status",
+                                "reasons",
+                                "data"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "median_turnaround": {
+                              "type": "object",
+                              "properties": {
+                                "status": {
+                                  "type": "string",
+                                  "enum": [
+                                    "available",
+                                    "partial",
+                                    "denied",
+                                    "unavailable"
+                                  ]
+                                },
+                                "reasons": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                },
+                                "data": {
+                                  "anyOf": [
+                                    {
+                                      "$ref": "#/components/schemas/SeriesSparkline"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "status",
+                                "reasons",
+                                "data"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "waiting_requirements": {
+                              "type": "object",
+                              "properties": {
+                                "status": {
+                                  "type": "string",
+                                  "enum": [
+                                    "available",
+                                    "partial",
+                                    "denied",
+                                    "unavailable"
+                                  ]
+                                },
+                                "reasons": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                },
+                                "data": {
+                                  "anyOf": [
+                                    {
+                                      "$ref": "#/components/schemas/SeriesSparkline"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "status",
+                                "reasons",
+                                "data"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "fees": {
+                              "type": "object",
+                              "properties": {
+                                "status": {
+                                  "type": "string",
+                                  "enum": [
+                                    "available",
+                                    "partial",
+                                    "denied",
+                                    "unavailable"
+                                  ]
+                                },
+                                "reasons": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                },
+                                "data": {
+                                  "anyOf": [
+                                    {
+                                      "$ref": "#/components/schemas/SeriesSparkline"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "status",
+                                "reasons",
+                                "data"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "decided": {
+                              "type": "object",
+                              "properties": {
+                                "status": {
+                                  "type": "string",
+                                  "enum": [
+                                    "available",
+                                    "partial",
+                                    "denied",
+                                    "unavailable"
+                                  ]
+                                },
+                                "reasons": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                },
+                                "data": {
+                                  "anyOf": [
+                                    {
+                                      "$ref": "#/components/schemas/SeriesSparkline"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "status",
+                                "reasons",
+                                "data"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "cash": {
+                              "type": "object",
+                              "properties": {
+                                "status": {
+                                  "type": "string",
+                                  "enum": [
+                                    "available",
+                                    "partial",
+                                    "denied",
+                                    "unavailable"
+                                  ]
+                                },
+                                "reasons": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                },
+                                "data": {
+                                  "anyOf": [
+                                    {
+                                      "$ref": "#/components/schemas/SeriesSparkline"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "status",
+                                "reasons",
+                                "data"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "budget_used": {
+                              "type": "object",
+                              "properties": {
+                                "status": {
+                                  "type": "string",
+                                  "enum": [
+                                    "available",
+                                    "partial",
+                                    "denied",
+                                    "unavailable"
+                                  ]
+                                },
+                                "reasons": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                },
+                                "data": {
+                                  "anyOf": [
+                                    {
+                                      "$ref": "#/components/schemas/SeriesSparkline"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "status",
+                                "reasons",
+                                "data"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "median_to_decide": {
+                              "type": "object",
+                              "properties": {
+                                "status": {
+                                  "type": "string",
+                                  "enum": [
+                                    "available",
+                                    "partial",
+                                    "denied",
+                                    "unavailable"
+                                  ]
+                                },
+                                "reasons": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                },
+                                "data": {
+                                  "anyOf": [
+                                    {
+                                      "$ref": "#/components/schemas/SeriesSparkline"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "status",
+                                "reasons",
+                                "data"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "waiting": {
+                              "type": "object",
+                              "properties": {
+                                "status": {
+                                  "type": "string",
+                                  "enum": [
+                                    "available",
+                                    "partial",
+                                    "denied",
+                                    "unavailable"
+                                  ]
+                                },
+                                "reasons": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                },
+                                "data": {
+                                  "anyOf": [
+                                    {
+                                      "$ref": "#/components/schemas/SeriesSparkline"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "status",
+                                "reasons",
+                                "data"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "filed_by_weekday_week": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "available",
+                                "partial",
+                                "denied",
+                                "unavailable"
+                              ]
+                            },
+                            "reasons": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "data": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "basis": {
+                                      "type": "string",
+                                      "enum": [
+                                        "submitted_at"
+                                      ]
+                                    },
+                                    "from": {
+                                      "type": "string"
+                                    },
+                                    "to": {
+                                      "type": "string"
+                                    },
+                                    "not_filtered_by_dates": {
+                                      "type": "boolean",
+                                      "enum": [
+                                        true
+                                      ]
+                                    },
+                                    "weekdays": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "weeks": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "start": {
+                                            "type": "string",
+                                            "description": "Monday"
+                                          },
+                                          "days": {
+                                            "type": "array",
+                                            "items": {
+                                              "type": "object",
+                                              "properties": {
+                                                "date": {
+                                                  "type": "string"
+                                                },
+                                                "weekday": {
+                                                  "type": "integer",
+                                                  "minimum": -9007199254740991,
+                                                  "maximum": 9007199254740991,
+                                                  "description": "1 Monday … 7 Sunday"
+                                                },
+                                                "count": {
+                                                  "anyOf": [
+                                                    {
+                                                      "type": "integer",
+                                                      "minimum": -9007199254740991,
+                                                      "maximum": 9007199254740991
+                                                    },
+                                                    {
+                                                      "type": "null"
+                                                    }
+                                                  ],
+                                                  "description": "null for a day after today"
+                                                }
+                                              },
+                                              "required": [
+                                                "date",
+                                                "weekday",
+                                                "count"
+                                              ],
+                                              "additionalProperties": false
+                                            }
+                                          }
+                                        },
+                                        "required": [
+                                          "start",
+                                          "days"
+                                        ],
+                                        "additionalProperties": false
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "basis",
+                                    "from",
+                                    "to",
+                                    "not_filtered_by_dates",
+                                    "weekdays",
+                                    "weeks"
+                                  ],
+                                  "additionalProperties": false,
+                                  "description": "GF-21: requests filed per weekday in the last six Monday-start weeks (this week included), whatever the dates above"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "reasons",
+                            "data"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "budget_cash_by_month": {
+                          "description": "Tulong only",
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "available",
+                                "partial",
+                                "denied",
+                                "unavailable"
+                              ]
+                            },
+                            "reasons": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "data": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "basis": {
+                                      "type": "string",
+                                      "enum": [
+                                        "paid_at"
+                                      ]
+                                    },
+                                    "range_to": {
+                                      "type": "string"
+                                    },
+                                    "programmes": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "service_key": {
+                                            "type": "string"
+                                          },
+                                          "item": {
+                                            "type": "string"
+                                          },
+                                          "period": {
+                                            "type": "object",
+                                            "properties": {
+                                              "from": {
+                                                "type": "string"
+                                              },
+                                              "to": {
+                                                "type": "string"
+                                              }
+                                            },
+                                            "required": [
+                                              "from",
+                                              "to"
+                                            ],
+                                            "additionalProperties": false
+                                          },
+                                          "cash_released_scope": {
+                                            "type": "string"
+                                          },
+                                          "months": {
+                                            "type": "array",
+                                            "items": {
+                                              "type": "object",
+                                              "properties": {
+                                                "month": {
+                                                  "type": "string",
+                                                  "description": "YYYY-MM"
+                                                },
+                                                "cash_released_centavos": {
+                                                  "type": "integer",
+                                                  "minimum": -9007199254740991,
+                                                  "maximum": 9007199254740991
+                                                }
+                                              },
+                                              "required": [
+                                                "month",
+                                                "cash_released_centavos"
+                                              ],
+                                              "additionalProperties": false
+                                            }
+                                          }
+                                        },
+                                        "required": [
+                                          "service_key",
+                                          "item",
+                                          "period",
+                                          "cash_released_scope",
+                                          "months"
+                                        ],
+                                        "additionalProperties": false
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "basis",
+                                    "range_to",
+                                    "programmes"
+                                  ],
+                                  "additionalProperties": false,
+                                  "description": "GF-23: cash released per month of each shown budget period; the months add up to the budget cash_released_centavos"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "reasons",
+                            "data"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "bucket",
+                        "today",
+                        "min_n",
+                        "cards",
+                        "filed_by_weekday_week"
+                      ],
+                      "additionalProperties": false,
+                      "description": "API-DASHBOARDS §6 (GF-20, GF-21, GF-23): daily series for the board charts, each under its block gate"
                     }
                   },
                   "required": [
@@ -325070,7 +327205,8 @@
                     "not_available",
                     "summary",
                     "queue",
-                    "pickup"
+                    "pickup",
+                    "series"
                   ],
                   "additionalProperties": false
                 }

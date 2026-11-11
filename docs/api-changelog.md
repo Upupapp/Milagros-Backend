@@ -2,6 +2,19 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: board series for the dashboard charts (GF-20 to GF-26)
+
+Additive. Shapes: `implementation/sprint-plan/API-DASHBOARDS.md` v0.9, §6.
+- **`series` on every overview reply** (incidents, evacuation centres, advisories, service-analytics, resident-analytics,
+  payment-analytics): one daily series per board figure card, each under its block's gate; end-of-day figures with
+  `value_7d_ago` / `value_30d_ago`; medians with `n` (null under 5); null points with `null_reasons`, never 0.
+- **Payments P-k6:** `series.cards.matched_share` per reconciled day and `reconciliation.data.collected_on_reconciled_days`.
+- **Chart data:** `series.filed_by_weekday_week` (GF-21), `within`/`over`/`no_target` on each release bucket (GF-22),
+  `series.budget_cash_by_month` (GF-23), `timings.to_first_responding` (GF-24), `verification.data.waiting_by_day` and
+  `channels.data.added_in_range` (GF-25), `series.net_by_method_by_day`, and the Sakuna summary blocks `preparedness`
+  and `situation_reports` (GF-26).
+- **Not stored:** capacity left per day (`CAPACITY_HISTORY_NOT_STORED`).
+
 ## Unreleased: dashboards final fix round (QA-3, UX re-check)
 
 Additive. Field list: `implementation/sprint-plan/API-DASHBOARDS.md` v0.8, "Changes".

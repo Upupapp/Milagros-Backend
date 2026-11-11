@@ -16,6 +16,7 @@ import { access as profileAccess } from '../centres/service.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { canCommand, canLegacy, channelOf, checkType, filterBarangay, loadCommand, loadLegacy, type RegisterFilters, type SourceBlock } from './register.ts';
 import { advisorySummary, centreSummary, incidentSummary } from '../overview/summary.ts';
+import { SERIES_MIN_N, endOfDay, firstDayOf, medianPerDay, perDay, shiftDay, type Spark } from '../overview/series.ts';
 import { ANALYTICS_LIMIT, available, compareHead, comparedBlock, denied, figures, guarded, previousRange, rangeOf as envelopeRange, testData, type Compared, type Range } from '../overview/envelope.ts';
 
 /**
@@ -161,6 +162,8 @@ export async function commandIncidentStats(tx: RepositoryFactory, person: Person
     timings: {
       to_first_validation: timing(timed.flatMap((c) => since(c, firstPhase(c, 'validated'))), 'server_recorded_at'),
       to_first_dispatch: timing(timed.flatMap((c) => since(c, firstPhase(c, 'dispatched'))), 'server_recorded_at'),
+      // GF-24: report to the first server-recorded Responding, the same rules as to_first_dispatch.
+      to_first_responding: timing(timed.flatMap((c) => since(c, firstPhase(c, 'responding'))), 'server_recorded_at'),
       to_closure_approved: timing(timed.flatMap((c) => since(c, firstPhase(c, 'closed'))), 'server_recorded_at'),
       to_reported_arrival: timing(timed.flatMap((c) => since(c, firstArrival.get(c.id) ?? null)), 'staff_reported_occurred_at'),
       excluded_adopted_legacy: cases.length - timed.length,
@@ -221,6 +224,8 @@ export async function incidentAnalytics(req: FastifyRequest, q: RegisterFilters 
     filters: { barangay_id: q.barangay_id ?? null, event_id: q.event_id ?? null, type: q.type ?? null, source: q.source ?? null },
     ...testData(req), compare,
     ...now, summary: incidentSummary(now, { barangay, other: !!(q.event_id || q.type || q.source) }),
+    // GF-20: the daily series for the figure cards, each under its block gate (API-DASHBOARDS §6).
+    series: await incidentSeries(req, store, person, q, barangay, range, now.command, now.legacy),
     not_available: [
       { metric: 'incident_occurred_at', reason: 'Only the server receipt time is stored; when an incident happened is not recorded' },
       { metric: 'arrival_server_time', reason: '"Arrived" times are entered by staff (validated as non-future and in order), not recorded by the server' },
@@ -385,8 +390,10 @@ export async function centreAnalytics(req: FastifyRequest, q: { barangay_id?: st
     contract: 'sakuna-analytics-centres-v1' as const, generated_at: at, timezone: 'Asia/Manila' as const, range, filters: { barangay_id: q.barangay_id ?? null },
     ...testData(req), compare,
     listing, profiles, roster, managed, flows, summary: centreSummary({ roster, listing }, { barangay }),
+    // GF-20: the daily series for the figure cards (API-DASHBOARDS §6).
+    series: await centreSeries(req, store, barangay, range, roster, managed),
     not_available: [
-      { metric: 'historical_present_series', reason: 'Daily arrivals and departures only; point-in-time occupancy history is not reconstructed' },
+      { metric: 'historical_capacity_series', reason: 'Approved capacity and reservations have no day-by-day history; people present per day is the roster now less the recorded movements (series.cards.present)' },
       { metric: 'legacy_occupancy_as_admissions', reason: 'Legacy and sample centre occupancy is typed in by hand, not counted from admissions' },
     ],
   };
@@ -437,6 +444,130 @@ export async function legacyAdvisoryStats(req: FastifyRequest, tx: RepositoryFac
   };
 }
 
+// ---------------------------------------------------------------- GF-20: series for the Sakuna figure cards
+
+type Gate = { status: SourceBlock<unknown>['status']; reasons: string[]; data: Spark | null };
+const shut = (b: { status: SourceBlock<unknown>['status']; reasons: string[] }): Gate => ({ status: b.status, reasons: b.reasons, data: null });
+const tooManyGate = (): Gate => ({ status: 'unavailable', reasons: ['ANALYTICS_LOCAL_LIMIT'], data: null });
+const isLimit = (e: unknown) => e instanceof AppError && (e.code === 'ANALYTICS_LOCAL_LIMIT' || e.code === 'REGISTER_LOCAL_LIMIT');
+
+/**
+ * S-k1 active (end of day, from each case's phase timeline), S-k2 SOS per day (command, and older-app reports apart),
+ * S-k6 median report-to-dispatch per day of dispatch (n < 5: null). The page's other filters apply, as on the figures.
+ */
+async function incidentSeries(req: FastifyRequest, tx: RepositoryFactory, person: Person, f: RegisterFilters, barangay: string | undefined, range: Range, command: SourceBlock<unknown>, legacy: SourceBlock<unknown>) {
+  const today = manilaDate(req.server.deps.clock.now());
+  const w = { today, firstDay: null };
+  const cards: Record<string, Gate> = {};
+  const commandOn = command.data !== null && !('excluded_by_filter' in (command.data as object));
+  if (!commandOn) for (const k of ['active', 'sos', 'median_to_dispatch']) cards[k] = command.data === null ? shut(command) : { status: 'unavailable', reasons: ['EXCLUDED_BY_FILTER'], data: null };
+  else {
+    try {
+      // Every case received up to today (bounded): a case received long ago can still be active on a day of the range.
+      const got = await loadCommand(tx, person, { ...f, from: undefined, to: today }, barangay, ANALYTICS_LIMIT);
+      const cases = got?.cases ?? [];
+      const received = got?.received ?? new Map<string, string>();
+      const g = { status: command.status, reasons: command.reasons };
+      const phaseAt = (c: CommandCaseRow, end: number) => { let p: string | null = Date.parse(received.get(c.id)!) < end ? 'received' : null; for (const u of c.public_updates) if (Date.parse(u.recorded_at) < end) p = u.phase; return p; };
+      cards['active'] = { ...g, data: endOfDay('S-k1', 'cases', 'phase_timeline_server_recorded', range, w, (end) => cases.filter((c) => { const p = phaseAt(c, end); return p !== null && ACTIVE.includes(p); }).length) };
+      cards['sos'] = { ...g, data: perDay('S-k2', 'cases', 'server_received_at', range, w, cases.filter((c) => c.assessment.type === 'sos').map((c) => ({ at: received.get(c.id)! }))) };
+      const timed = cases.filter((c) => !c.legacy_origin).flatMap((c) => { const d = firstPhase(c, 'dispatched'); return d ? [{ at: d, value: Math.round(minutesBetween(received.get(c.id)!, d)) }] : []; });
+      cards['median_to_dispatch'] = { ...g, data: medianPerDay('S-k6', 'minutes', 'server_received_to_first_dispatched', range, w, timed, (v) => v) };
+    } catch (e) { if (!isLimit(e)) throw e; for (const k of ['active', 'sos', 'median_to_dispatch']) cards[k] = tooManyGate(); }
+  }
+  const legacyOn = legacy.data !== null && !('excluded_by_filter' in (legacy.data as object));
+  if (!legacyOn) cards['legacy_sos'] = legacy.data === null ? shut(legacy) : { status: 'unavailable', reasons: ['EXCLUDED_BY_FILTER'], data: null };
+  else {
+    try {
+      const rows = (await loadLegacy(tx, person, { ...f, from: range.from, to: range.to }, barangay, ANALYTICS_LIMIT)) ?? [];
+      cards['legacy_sos'] = { status: legacy.status, reasons: legacy.reasons, data: perDay('S-k2', 'reports', 'created_at', range, w, rows.filter((r) => r.type_key === 'sos').map((r) => ({ at: r.created_at }))) };
+    } catch (e) { if (!isLimit(e)) throw e; cards['legacy_sos'] = tooManyGate(); }
+  }
+  return { bucket: 'day' as const, today, min_n: SERIES_MIN_N, cards };
+}
+
+/**
+ * S-k3 people present at the end of each day: the roster count now, less the recorded movements after that day (arrivals
+ * and transfers received in, check-outs and transfers out), under the flows' scope. Days before the first recorded
+ * movement are null. S-k4 capacity left: approved capacity and reservations have no day-by-day history, so it is
+ * unavailable (CAPACITY_HISTORY_NOT_STORED), never estimated.
+ */
+async function centreSeries(req: FastifyRequest, tx: RepositoryFactory, barangay: string | undefined, range: Range, roster: SourceBlock<{ present_people: number }>, managed: SourceBlock<unknown>) {
+  const today = manilaDate(req.server.deps.clock.now());
+  const cards: Record<string, Gate> = {};
+  cards['capacity_left'] = managed.data === null ? shut(managed) : { status: 'unavailable', reasons: ['CAPACITY_HISTORY_NOT_STORED'], data: null };
+  if (roster.data === null) cards['present'] = shut(roster);
+  else {
+    try {
+      req.staffCtx = undefined;
+      const ctx = await evacuationAccess(req, tx);
+      const earliest = [range.from, shiftDay(today, -30)].sort()[0]!;
+      const rows = await tx.repo(C.evacuationHistory).find({ in: { action: ['arrive', 'checkout', 'depart', 'receive'] }, range: { field: 'created_at', ...manilaDays(earliest, null) }, limit: ANALYTICS_LIMIT + 1 });
+      if (rows.length > ANALYTICS_LIMIT) throw new AppError(409, 'ANALYTICS_LOCAL_LIMIT', 'Too many evacuation events');
+      const first = await tx.repo(C.evacuationHistory).find({ in: { action: ['arrive', 'checkout', 'depart', 'receive'] }, limit: ANALYTICS_LIMIT + 1 });
+      const names = new Map((await tx.repo(C.barangays).find({})).map((b) => [b.id, b.name]));
+      const synthetic = await syntheticCentres(tx);
+      const visible = (h: (typeof rows)[number]) => {
+        const name = names.get(h.snapshot.barangay_id);
+        if (!name || !inScope(ctx.person, 'sakuna', name) || (barangay && name !== barangay)) return false;
+        if (ctx.offices && !ctx.offices.includes(h.snapshot.office_id)) return false;
+        const centres = h.snapshot.state.stays.filter((s) => h.detail?.member_ids.includes(s.member_id)).flatMap((s) => (s.placement ? [s.placement.centre_id] : []));
+        return !centres.some((c) => synthetic.has(c));
+      };
+      const sign: Record<string, number> = { arrive: 1, receive: 1, checkout: -1, depart: -1 };
+      const moves = rows.filter(visible).map((h) => ({ at: Date.parse(h.created_at), delta: (sign[h.action] ?? 0) * (h.detail?.member_ids.length ?? 0) }));
+      // Past the bound there is plenty of history (every day known); with no movement at all only today is known.
+      const firstDay = first.length > ANALYTICS_LIMIT ? null : firstDayOf(first.filter(visible).map((h) => h.created_at)) ?? today;
+      const now = roster.data.present_people;
+      const spark = endOfDay('S-k3', 'people', 'present_now_less_recorded_movements_after_each_day', range, { today, firstDay }, (end) => now - moves.filter((m) => m.at >= end).reduce((t, m) => t + m.delta, 0));
+      cards['present'] = { status: roster.status, reasons: roster.reasons, data: spark };
+    } catch (e) {
+      if (isLimit(e)) cards['present'] = tooManyGate();
+      else if (e instanceof AppError && e.statusCode === 403) cards['present'] = { status: 'denied', reasons: [e.code], data: null };
+      else throw e;
+    } finally { req.staffCtx = undefined; }
+  }
+  return { bucket: 'day' as const, today, min_n: SERIES_MIN_N, cards };
+}
+
+/**
+ * S-k5 advisories in effect at the end of each day. S04: from each advisory's saved history (the state and expiry of
+ * its last snapshot before the end of the day; whether its audience still applied is not replayed). Older advisories:
+ * published, not yet expired, and not archived by then (archived at its last update, the only time stored).
+ */
+async function advisorySeries(req: FastifyRequest, tx: RepositoryFactory, person: Person, q: { office_id?: string | undefined; level?: AlertRow['content']['level'] | undefined }, range: Range, managed: SourceBlock<unknown>, legacy: SourceBlock<unknown>) {
+  const today = manilaDate(req.server.deps.clock.now());
+  const w = { today, firstDay: null };
+  const cards: Record<string, Gate> = {};
+  if (managed.data === null) cards['in_effect'] = shut(managed);
+  else {
+    req.staffCtx = undefined;
+    await alertAccess(req, tx);
+    req.staffCtx = undefined;
+    const ids = await visibleIds(req, tx, { ...(q.office_id ? { office_id: q.office_id } : {}), ...(q.level ? { level: q.level } : {}) });
+    req.staffCtx = undefined;
+    const history = ids.length ? await tx.repo(C.alertHistory).find({ in: { advisory_id: ids }, limit: ANALYTICS_LIMIT + 1 }) : [];
+    if (history.length > ANALYTICS_LIMIT) cards['in_effect'] = tooManyGate();
+    else {
+      const by = new Map<string, Array<{ at: number; state: string; expires: number }>>();
+      for (const h of history) { const a = by.get(h.advisory_id) ?? []; a.push({ at: Date.parse(h.recorded_at), state: h.snapshot.state, expires: Date.parse(h.snapshot.content.expires_at) }); by.set(h.advisory_id, a); }
+      for (const a of by.values()) a.sort((x, y) => x.at - y.at);
+      cards['in_effect'] = { status: managed.status, reasons: managed.reasons, data: endOfDay('S-k5', 'advisories', 'alert_history_state_and_expiry', range, w, (end) => [...by.values()].filter((a) => { const last = a.filter((x) => x.at < end).pop(); return !!last && last.state === 'Published' && last.expires > end; }).length) };
+    }
+  }
+  if (legacy.data === null) cards['legacy_in_effect'] = shut(legacy);
+  else {
+    const all = await tx.repo(C.advisories).find({ in: { alert_managed: [false, undefined] }, ...(q.level ? { where: { level: q.level } } : {}), limit: ANALYTICS_LIMIT + 1 });
+    if (all.length > ANALYTICS_LIMIT) cards['legacy_in_effect'] = tooManyGate();
+    else {
+      const rows = all.filter((a) => a.audience_barangays.length === 0 || a.audience_barangays.some((b) => inScope(person, 'sakuna', b)));
+      const live = (a: AdvisoryRow, end: number) => !!a.published_at && Date.parse(a.published_at) < end && (!a.expires_at || Date.parse(a.expires_at) > end) && (a.status === 'Published' || (a.status === 'Archived' && Date.parse(a.updated_at) >= end));
+      cards['legacy_in_effect'] = { status: legacy.status, reasons: legacy.reasons, data: endOfDay('S-k5', 'advisories', 'published_at_expires_at_archived_at_last_update', range, w, (end) => rows.filter((a) => live(a, end)).length) };
+    }
+  }
+  return { bucket: 'day' as const, today, min_n: SERIES_MIN_N, cards };
+}
+
 const POINT_IN_TIME_ADVISORY = ['in_effect_now', 'in_effect_by_level', 'expired_published', 'published_trend'];
 
 export async function advisoryAnalytics(req: FastifyRequest, q: { from?: string | undefined; to?: string | undefined; office_id?: string | undefined; level?: 'info' | 'warning' | 'danger' | undefined; compare?: 'previous' | undefined }) {
@@ -465,6 +596,8 @@ export async function advisoryAnalytics(req: FastifyRequest, q: { from?: string 
     contract: 'sakuna-analytics-advisories-v1' as const, generated_at: at, timezone: 'Asia/Manila' as const, range, filters: { office_id: q.office_id ?? null, level: q.level ?? null },
     ...testData(req), compare,
     managed, legacy, summary: advisorySummary({ managed, legacy }, { level: q.level, other: !!q.office_id }),
+    // GF-20: in effect at the end of each day (API-DASHBOARDS §6).
+    series: await advisorySeries(req, store, person, q, range, managed, legacy),
     not_available: [
       { metric: 'scheduled', reason: 'No scheduled-publication state exists' },
       { metric: 'category', reason: 'No category field is stored; the figures by level and by audience are shown instead' },

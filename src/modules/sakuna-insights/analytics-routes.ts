@@ -5,6 +5,8 @@ import { advisoryAnalytics, centreAnalytics, incidentAnalytics } from './analyti
 import { sakunaSummary } from './summary.ts';
 import { Day, RegisterFilters } from './routes.ts';
 import { CompareOut, CompareQuery, TestDataOut } from '../overview/envelope.ts';
+import { Cards, SeriesHead } from '../overview/series-schema.ts';
+const series = (keys: string[], what: string) => z.object({ ...SeriesHead, cards: Cards(keys) }).meta({ description: `API-DASHBOARDS §6 (GF-20): daily series for the ${what} figure cards, each under its block gate` });
 
 const base = { tags: ['sakuna'], security: [{ bearerAuth: [] }] };
 const counts = z.record(z.string(), z.number().int());
@@ -27,7 +29,7 @@ const CommandStats = z.object({
   total: n, by_phase: counts, by_type: counts, by_barangay: z.array(z.object({ barangay_id: z.string(), barangay: z.string(), count: n })), by_source: counts, by_staff_channel: counts,
   by_reported_urgency: counts, by_reviewed_severity: counts,
   resolution: z.object({ active: n, closed_resolved: n, closed_referred: n, closed_unable_to_complete: n, legacy_closed: n }), trend: Trend,
-  timings: z.object({ to_first_validation: Timing, to_first_dispatch: Timing, to_closure_approved: Timing, to_reported_arrival: Timing, excluded_adopted_legacy: n }),
+  timings: z.object({ to_first_validation: Timing, to_first_dispatch: Timing, to_first_responding: Timing.meta({ description: 'GF-24: server receipt to the first server-recorded Responding (minutes), the same rules as to_first_dispatch' }), to_closure_approved: Timing, to_reported_arrival: Timing, excluded_adopted_legacy: n }),
   step_timings: z.array(StepTiming).meta({ description: 'DB-11: per-step median and p90 (minutes) from the case phase timeline; null figures when n < step_timings_min_n; adopted legacy excluded' }),
   step_timings_min_n: n,
   active_now: n.nullable().meta({ description: 'QA3-B02: command cases active now in scope (point in time, the non-date filters applied); null past the bound' }), active_now_reason: z.literal('ANALYTICS_LOCAL_LIMIT').nullable(),
@@ -75,7 +77,7 @@ export const sakunaAnalyticsRoutes: FastifyPluginAsyncZod = async (app) => {
       ...base, operationId: 'getIncidentAnalytics', summary: 'Incident figures per store from stored records, with server-recorded timings (Sakuna v2 §3)',
       description: 'Blocks `command` (Command & response scope) and `legacy` (Incident reports scope) are each available, denied or unavailable (local bound: ANALYTICS_LOCAL_LIMIT). Range: inclusive Manila dates, default the last 90 days (as the register), at most 366. Timings: medians and p90 in minutes from server receipt to the first server-recorded validation, dispatch and approved closure; adopted legacy cases are excluded from timings; "arrived" uses staff-entered times and says so.',
       querystring: z.object({ from: RegisterFilters.from, to: RegisterFilters.to, barangay_id: RegisterFilters.barangay_id, event_id: RegisterFilters.event_id, type: RegisterFilters.type, source: RegisterFilters.source, compare: CompareQuery }),
-      response: { 200: z.object({ contract: z.literal('sakuna-analytics-incidents-v1'), ...head, filters: z.record(z.string(), z.string().nullable()), command: block(z.union([CommandStats, Excluded])), legacy: block(z.union([LegacyStats, Excluded])), not_available: NotAvailable, summary: Summary }), ...errorResponses(400, 401, 403) },
+      response: { 200: z.object({ contract: z.literal('sakuna-analytics-incidents-v1'), ...head, filters: z.record(z.string(), z.string().nullable()), command: block(z.union([CommandStats, Excluded])), legacy: block(z.union([LegacyStats, Excluded])), not_available: NotAvailable, summary: Summary, series: series(['active', 'sos', 'legacy_sos', 'median_to_dispatch'], 'incident') }), ...errorResponses(400, 401, 403) },
     },
   }, async (req) => incidentAnalytics(req, req.query));
 
@@ -84,7 +86,7 @@ export const sakunaAnalyticsRoutes: FastifyPluginAsyncZod = async (app) => {
       ...base, operationId: 'getCentreAnalytics', summary: 'Evacuation centre figures: manual listing, admission-backed occupancy, daily evacuee flows (Sakuna v2 §3)',
       description: '`listing`: legacy centres (Evacuation centres), occupancy typed in by hand and labelled so. `profiles`: managed centre profiles as reported (Centre profiles, the sub behind the Evacuation centres page). `roster`: people recorded present per centre within the caller\'s evacuation office and barangay scope (Evacuee monitoring; no office: denied EVAC_OFFICE_UNASSIGNED). `managed`: assigned managed centres with approved readiness and a counter (Centre readiness, View readiness private); others are excluded with reasons, never zero; no assigned readiness centre: denied READINESS_CENTRE_UNASSIGNED. `flows`: people arriving, checking out and transferring per day from the immutable evacuation history (Evacuee monitoring, office and barangay scope). Synthetic-arrival centres are excluded.',
       querystring: z.object({ from: Day.optional(), to: Day.optional(), barangay_id: z.string().min(1).max(64).optional(), compare: CompareQuery }),
-      response: { 200: z.object({ contract: z.literal('sakuna-analytics-centres-v1'), ...head, filters: z.record(z.string(), z.string().nullable()), listing: block(Listing), profiles: block(Profiles), roster: block(Roster), managed: block(Managed), flows: block(Flows), not_available: NotAvailable, summary: Summary }), ...errorResponses(400, 401, 403) },
+      response: { 200: z.object({ contract: z.literal('sakuna-analytics-centres-v1'), ...head, filters: z.record(z.string(), z.string().nullable()), listing: block(Listing), profiles: block(Profiles), roster: block(Roster), managed: block(Managed), flows: block(Flows), not_available: NotAvailable, summary: Summary, series: series(['present', 'capacity_left'], 'evacuation centre') }), ...errorResponses(400, 401, 403) },
     },
   }, async (req) => centreAnalytics(req, req.query));
 
@@ -93,7 +95,7 @@ export const sakunaAnalyticsRoutes: FastifyPluginAsyncZod = async (app) => {
       ...base, operationId: 'getAdvisoryAnalytics', summary: 'Advisory figures for S04 and legacy advisories (Sakuna v2 §3)',
       description: 'State and level totals count advisories created in the range; trends count publications in the range. S04 needs an advisory office assignment (none: denied ALERT_OFFICE_UNASSIGNED). No scheduled state, no category and no real delivery data exist (see not_available).',
       querystring: z.object({ from: Day.optional(), to: Day.optional(), office_id: z.uuid().optional(), level: z.enum(['info', 'warning', 'danger']).optional(), compare: CompareQuery }),
-      response: { 200: z.object({ contract: z.literal('sakuna-analytics-advisories-v1'), ...head, filters: z.record(z.string(), z.string().nullable()), managed: block(ManagedAdvisories), legacy: block(LegacyAdvisories), not_available: NotAvailable, summary: Summary }), ...errorResponses(400, 401, 403) },
+      response: { 200: z.object({ contract: z.literal('sakuna-analytics-advisories-v1'), ...head, filters: z.record(z.string(), z.string().nullable()), managed: block(ManagedAdvisories), legacy: block(LegacyAdvisories), not_available: NotAvailable, summary: Summary, series: series(['in_effect', 'legacy_in_effect'], 'advisory') }), ...errorResponses(400, 401, 403) },
     },
   }, async (req) => advisoryAnalytics(req, req.query));
 };
@@ -111,7 +113,10 @@ const summaryRoutes: FastifyPluginAsyncZod = async (app) => {
       ...base, operationId: 'getSakunaSummaryAnalytics', summary: 'Damage assessments submitted, low-stock lots and relief releases for the Sakuna overview (DB-12)',
       description: '`damage`: barangays with a submitted or validated assessment whose latest submission falls in the range (Damage & needs View + damage office; none: denied DAMAGE_OFFICE_UNASSIGNED). `stock`: lots at or below their item low-stock line, now (Relief & logistics View + relief office; test_only until Q-26; lots with no opening make it partial SOME_LOTS_UNKNOWN). `relief`: physical relief releases recorded in the range (Relief & logistics). Each block has its own gate; 403 NO_ACCESS only with neither sub. Range default: the last 90 days.',
       querystring: z.object({ from: Day.optional(), to: Day.optional(), barangay_id: z.string().min(1).max(64).optional(), compare: CompareQuery }),
-      response: { 200: z.object({ contract: z.literal('sakuna-analytics-summary-v1'), ...head, filters: z.record(z.string(), z.string().nullable()), damage: block(DamageSummary), stock: block(StockSummary), relief: block(ReliefSummary), not_available: NotAvailable }), ...errorResponses(400, 401, 403) },
+      response: { 200: z.object({ contract: z.literal('sakuna-analytics-summary-v1'), ...head, filters: z.record(z.string(), z.string().nullable()), damage: block(DamageSummary), stock: block(StockSummary), relief: block(ReliefSummary), not_available: NotAvailable,
+        preparedness: block(z.object({ basis: z.literal('validated_and_current_today'), barangays_in_scope: n, current: n, by_group: z.object({ validated: n, pending: n, stale: n, unassessed: n }) })).meta({ description: 'GF-26 (S-s5): barangays with a validated assessment current today, of the barangays in scope (= GET /staff/barangay-preparedness groups.validated); Barangay preparedness View' }),
+        situation_reports: block(z.object({ basis: z.literal('created_at'), kind: z.literal('situation'), total: n, bucket: z.literal('day'), points: z.array(z.object({ start: z.string(), count: n })) })).meta({ description: 'GF-26 (S-s8): saved situation reports per day you may open (Reports & executive View, each report access-checked)' }),
+      }), ...errorResponses(400, 401, 403) },
     },
   }, async (req, reply) => { reply.header('cache-control', 'private, no-store'); return sakunaSummary(req, req.query); });
 };

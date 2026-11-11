@@ -11,6 +11,7 @@ import { ANALYTICS_LIMIT, available, compareHead, comparedBlock, denied, guarded
 import { resolveBarangay, spread, trendOf } from './service-analytics.ts';
 import { combineTables, suppressTable, type SuppressedTable } from './suppress.ts';
 import { residentSummary } from './summary.ts';
+import { SERIES_MIN_N, dayOf, endOfDay, medianPerDay, perDay, shiftDay, type Spark } from './series.ts';
 
 /**
  * DB-30 (API-DASHBOARDS §3): registered residents, verification, the sign-up funnel, Digital IDs (issued and claimed),
@@ -72,18 +73,22 @@ async function householdIds(tx: RepositoryFactory, s: Scope) {
 }
 
 /** How people came to be on record: resident accounts are self-registered in the app; staff enter household members (Q-53, Q-60). */
-async function channels(tx: RepositoryFactory, s: Scope) {
+async function channels(tx: RepositoryFactory, s: Scope, range: Range) {
   const accountTotal = Object.values(await tx.repo(C.residentAccounts).countBy('barangay', { in: within(s) as never })).reduce((a, b) => a + b, 0);
   const since = (await recordingSince(tx)).registration_channel;
   // QA3-B08: past the bound only the staff-entered split is unknown (null, with its reason); the account count stays.
   let split: { walk_in: number | null; outreach: number | null; not_recorded: number | null } = { walk_in: null, outreach: null, not_recorded: null };
+  let inRangeSplit: { walk_in: number | null; outreach: number | null; not_recorded: number | null } = { walk_in: null, outreach: null, not_recorded: null };
   let reason: 'ANALYTICS_LOCAL_LIMIT' | null = null;
   try {
     const ids = await householdIds(tx, s);
-    const members = ids.length ? await tx.repo(C.familyMembers).project({ where: { source: 'Admin Portal', linked_account_id: null }, in: { household_id: ids }, limit: ANALYTICS_LIMIT + 1 }, ['registration_channel']) : [];
+    const members = ids.length ? await tx.repo(C.familyMembers).project({ where: { source: 'Admin Portal', linked_account_id: null }, in: { household_id: ids }, limit: ANALYTICS_LIMIT + 1 }, ['registration_channel', 'created_at']) : [];
     if (members.length > ANALYTICS_LIMIT) throw tooMany('household members');
     split = { walk_in: members.filter((m) => m.registration_channel === 'walk_in').length, outreach: members.filter((m) => m.registration_channel === 'outreach').length, not_recorded: members.filter((m) => !m.registration_channel).length };
+    const added = members.filter((m) => inRange(m.created_at, range));
+    inRangeSplit = { walk_in: added.filter((m) => m.registration_channel === 'walk_in').length, outreach: added.filter((m) => m.registration_channel === 'outreach').length, not_recorded: added.filter((m) => !m.registration_channel).length };
   } catch (e) { if (!(e instanceof AppError && e.code === 'ANALYTICS_LOCAL_LIMIT')) throw e; reason = 'ANALYTICS_LOCAL_LIMIT'; }
+  const createdInRange = (await tx.repo(C.residentAccounts).countBy('barangay', { in: within(s) as never, range: { field: 'created_at', ...manilaDays(range.from, range.to) } })) as Record<string, number>;
   return {
     resident_accounts: { app: accountTotal, basis: 'every_account_is_self_registered_in_the_app' as const },
     staff_entered_people: { ...split, basis: 'household_members_added_by_staff_without_an_account' as const, reason },
@@ -95,6 +100,13 @@ async function channels(tx: RepositoryFactory, s: Scope) {
       { key: 'staff_entered_people' as const, label: 'Household members added by staff', rows: [{ channel: 'walk_in' as const, count: split.walk_in }, { channel: 'outreach' as const, count: split.outreach }, { channel: 'not_recorded' as const, count: split.not_recorded }], recorded_since: since },
     ],
     not_summable: true as const,
+    // GF-25: the same two kinds of record, added in the range (the board's "Added in this range" bar); never summed.
+    added_in_range: [
+      { group: 'resident_accounts' as const, channel: 'app' as const, count: Object.values(createdInRange).reduce((a, b) => a + b, 0) as number | null },
+      { group: 'staff_entered_people' as const, channel: 'walk_in' as const, count: inRangeSplit.walk_in },
+      { group: 'staff_entered_people' as const, channel: 'outreach' as const, count: inRangeSplit.outreach },
+      { group: 'staff_entered_people' as const, channel: 'not_recorded' as const, count: inRangeSplit.not_recorded },
+    ],
   };
 }
 
@@ -125,6 +137,14 @@ async function verification(req: FastifyRequest, tx: RepositoryFactory, s: Scope
     waiting: open.length, by_status: { 'Pending Review': open.filter((x) => x.status === 'Pending Review').length, Resubmitted: open.filter((x) => x.status === 'Resubmitted').length },
     oldest_waiting_days: waiting.length ? Math.round(Math.max(...waiting) * 10) / 10 : null,
     waiting_by_age: [{ band: 'under_1_day', count: band(0, 1) }, { band: '1_to_2_days', count: band(1, 3) }, { band: '3_to_6_days', count: band(3, 7) }, { band: '7_days_or_more', count: band(7, Infinity) }],
+    // GF-25 (interim until Kim answers Q-68): the board's bands by Manila calendar days since submission; they add up to waiting.
+    waiting_by_day: (() => {
+      const today = manilaDate(req.server.deps.clock.now());
+      const age = (iso: string) => Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${day(iso)}T00:00:00Z`)) / DAY_MS);
+      const ages = open.map((x) => age(x.submitted_at));
+      return [{ band: 'today' as const, count: ages.filter((a) => a <= 0).length }, { band: '1_day' as const, count: ages.filter((a) => a === 1).length }, { band: '2_days_or_more' as const, count: ages.filter((a) => a >= 2).length }];
+    })(),
+    waiting_by_day_basis: 'interim_Q-68_board_bands' as const,
     verified_in_range: approved.length, rejected_in_range: inR.filter((d) => d.status === 'Rejected').length,
     time_to_verify: { basis: 'submitted_to_approved', n: t.n, median_days: t.median, p90_days: t.p90 },
   };
@@ -218,6 +238,53 @@ async function demographics(req: FastifyRequest, tx: RepositoryFactory, s: Scope
   return { basis: 'registered_residents_age_today' as const, unit: 'barangay' as const, barangays: s.names.length, hidden_barangays: parts.filter((p) => p.hidden_table).length, age_by_sex: table };
 }
 
+// ---------------------------------------------------------------- GF-20: series for the Residents figure cards
+
+/**
+ * R-k2 to R-k6 (R-k1 is the weekly `by_week` already). Each under its block's gate. These are the cards' own record
+ * counts (submissions, claims), not demographic cells, so the Q-17 age × sex suppression does not apply; medians keep
+ * the n < 5 rule. Claims start on their recorded-since date: earlier days are null (BEFORE_RECORDING).
+ */
+async function residentSeries(req: FastifyRequest, tx: RepositoryFactory, s: Scope, range: Range, verificationBlock: SourceBlock<unknown>, digitalBlock: SourceBlock<unknown>) {
+  const today = manilaDate(req.server.deps.clock.now());
+  const w = { today, firstDay: null };
+  const earliest = [range.from, shiftDay(today, -30)].sort()[0]!;
+  const gateOf = (b: SourceBlock<unknown>) => ({ status: b.status, reasons: b.reasons });
+  const off = (b: SourceBlock<unknown>) => ({ ...gateOf(b), data: null });
+  const cards: Record<string, { status: SourceBlock<unknown>['status']; reasons: string[]; data: Spark | null }> = {};
+  if (verificationBlock.data === null) for (const k of ['waiting', 'verified', 'median_to_verify', 'resubmitted']) cards[k] = off(verificationBlock);
+  else {
+    const open = await tx.repo(C.verificationSubmissions).project({ in: { status: [...PENDING], ...within(s) } as never, limit: ANALYTICS_LIMIT + 1 }, ['id', 'attempt', 'submitted_at', 'decided_at', 'status']);
+    const closed = await tx.repo(C.verificationSubmissions).project({ in: { status: ['Approved', 'Rejected', 'Revoked'], ...within(s) } as never, range: { field: 'updated_at', ...manilaDays(earliest, null) }, limit: ANALYTICS_LIMIT + 1 }, ['id', 'attempt', 'submitted_at', 'decided_at', 'status']);
+    if (open.length > ANALYTICS_LIMIT || closed.length > ANALYTICS_LIMIT) for (const k of ['waiting', 'verified', 'median_to_verify', 'resubmitted']) cards[k] = { status: 'unavailable', reasons: ['ANALYTICS_LOCAL_LIMIT'], data: null };
+    else {
+      const rows = [...open, ...closed];
+      const pendingAt = (r: (typeof rows)[number], end: number) => Date.parse(r.submitted_at) < end && (!r.decided_at || Date.parse(r.decided_at) >= end);
+      const approved = closed.filter((d) => (d.status === 'Approved' || d.status === 'Revoked') && d.decided_at);
+      const g = gateOf(verificationBlock);
+      cards['waiting'] = { ...g, data: endOfDay('R-k2', 'submissions', 'submitted_at_and_decided_at', range, w, (end) => rows.filter((r) => pendingAt(r, end)).length) };
+      cards['verified'] = { ...g, data: perDay('R-k3', 'submissions', 'decided_at', range, w, approved.map((d) => ({ at: d.decided_at! }))) };
+      cards['median_to_verify'] = { ...g, data: medianPerDay('R-k5', 'days', 'submitted_to_approved', range, w, approved.map((d) => ({ at: d.decided_at!, value: (Date.parse(d.decided_at!) - Date.parse(d.submitted_at)) / DAY_MS }))) };
+      // A resubmission is a later attempt (attempt 2+, opened as Resubmitted) while it waits.
+      cards['resubmitted'] = { ...g, data: endOfDay('R-k6', 'submissions', 'attempt_2_or_later_waiting', range, w, (end) => rows.filter((r) => r.attempt > 1 && pendingAt(r, end)).length) };
+    }
+  }
+  const since = (await recordingSince(tx)).id_claimed;
+  if (digitalBlock.data === null) cards['claimed'] = off(digitalBlock);
+  else if (!since) cards['claimed'] = { status: 'unavailable', reasons: ['NOT_RECORDED'], data: null };
+  else {
+    const scope = idScopeOf(s);
+    const claims = scope.names.length ? await tx.repo(C.residentIdClaims).project({ in: { barangay: scope.names } as never, limit: ANALYTICS_LIMIT + 1 }, ['claimed_at']) : [];
+    if (claims.length > ANALYTICS_LIMIT) cards['claimed'] = { status: 'unavailable', reasons: ['ANALYTICS_LOCAL_LIMIT'], data: null };
+    else {
+      const times = claims.map((c) => Date.parse(c.claimed_at));
+      const spark = endOfDay('R-k4', 'digital_ids', 'first_fetch_of_own_active_id_since_recording', range, { today, firstDay: dayOf(since) }, (end) => times.filter((t) => t < end).length);
+      cards['claimed'] = { ...gateOf(digitalBlock), data: { ...spark, null_reasons: spark.null_reasons.map((r) => (r === 'BEFORE_FIRST_RECORD' ? 'BEFORE_RECORDING' : r)) } };
+    }
+  }
+  return { bucket: 'day' as const, today, min_n: SERIES_MIN_N, recorded_since: { id_claimed: since }, cards };
+}
+
 export async function residentAnalytics(req: FastifyRequest, q: { from?: string | undefined; to?: string | undefined; barangay_id?: string | undefined; compare?: 'previous' | undefined }) {
   const { person } = await requireStaff(req);
   if (!canOpenTab(person, 'residents')) throw new AppError(403, 'NO_ACCESS', 'No access to Residents');
@@ -255,9 +322,11 @@ export async function residentAnalytics(req: FastifyRequest, q: { from?: string 
     ...testData(req), compare,
     ...now,
     digital_id,
-    channels: partialChannels(await gate(registry, () => channels(store, s))),
+    channels: partialChannels(await gate(registry, () => channels(store, s, range))),
     households: partial(households_),
     demographics: await gate(registry, () => demographics(req, store, s)),
+    // GF-20: the daily series for the figure cards, each under its block gate (API-DASHBOARDS §6).
+    series: await residentSeries(req, store, s, range, now.verification, digital_id),
     not_available: [
       { metric: 'population_share', reason: 'No census or population figure is used (Q-52): registered counts only' },
       { metric: 'resubmission_reasons', reason: 'The reason for a resubmission is free text, not a recorded category' },
