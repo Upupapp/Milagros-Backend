@@ -76,7 +76,7 @@ import { paymentDevRoutes, paymentRoutes, paymentWebhookRoutes } from './modules
 import { verificationRoutes } from './modules/verification/routes.ts';
 import { catalogRoutes } from './modules/catalog/routes.ts';
 import { seedCatalog } from './modules/catalog/service.ts';
-import { applyDokyuTwoServices } from './modules/catalog/dokyu-offer.ts';
+import { applyDokyuTwoServices, markTemplateSamples } from './modules/catalog/dokyu-offer.ts';
 import { requestRoutes } from './modules/requests/routes.ts';
 import { staffRequestRoutes } from './modules/requests/staff-routes.ts';
 import { MAX_UPLOAD_BYTES } from './modules/files/purposes.ts';
@@ -149,6 +149,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
   await seedCatalog(deps.store);
   // DOKYU-TWO-SERVICES.md: once per environment, switch off the Dokyu services other than the two offered (system audit).
   await applyDokyuTwoServices(deps.store, deps.clock);
+  await markTemplateSamples(deps.store, deps.clock);
   await seedSakuna(deps.store);
   await seedContent(deps.store, { samples: false });
   await seedAppContent(deps.store);

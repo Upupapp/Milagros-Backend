@@ -13,7 +13,7 @@ import { assertSub, requireStaff, type StaffContext } from '../access/service.ts
 import { blankService, publishIssues, toKey, type ServiceDefinition } from './portal/service-def.ts';
 import { schemaIssues } from './schema.ts';
 import { canonicalServiceKey, mobileServiceKey, normalizeDefinitionKeys } from './keys.ts';
-import { isOptionalRequirement, seedDefinitions } from './seed.ts';
+import { hasSampleText, isOptionalRequirement, seedDefinitions } from './seed.ts';
 import { assertDokyuAdmin, mayDokyuAdmin, switchedOff } from './dokyu-offer.ts';
 import { SLOT_FREE, applyOverride, windowReason, windowRowFor } from '../tulong/windows.ts';
 import { manilaDate } from '../../lib/time.ts';
@@ -125,6 +125,7 @@ function catalogItemDto(svc: ServiceRow, def: ServiceDefinition, now: Date, slot
     assistance: def.kind === 'tulong' ? def.assistance : null,
     window: def.window, eligibility: def.eligibility,
     status: svc.status as 'Published' | 'Paused', version: def.version,
+    sample: hasSampleText(def),
     accepting_requests: reason === '', closed_reason: reason || null,
   };
 }

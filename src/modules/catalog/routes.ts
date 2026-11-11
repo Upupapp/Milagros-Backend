@@ -35,6 +35,7 @@ const CatalogItem = z.object({
   window: z.object({ mode: z.string(), from: z.string(), to: z.string(), slots: z.number().nullable() }),
   eligibility: z.object({ minAge: z.number().nullable(), maxAge: z.number().nullable(), barangays: z.array(z.string()), oncePer: z.string() }),
   status: z.enum(['Published', 'Paused']), version: z.number().int(), accepting_requests: z.boolean(), closed_reason: z.string().nullable(),
+  sample: z.boolean().meta({ description: 'Some of its text (fee, processing time, requirements, description) is a sample the LGU has not confirmed: that text carries "Sample: confirm with the office"; show it as written' }),
 }).meta({ id: 'CatalogItem', description: 'The mobile CatalogItem JSON (key … formSpec, same names) plus the definition fields an admin-made service adds' });
 
 /** DOKYU-TWO-SERVICES.md: what the portal may offer on a service (in Dokyu only the Super Admin adds, copies, restores, or publishes a new service). */

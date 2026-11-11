@@ -74,8 +74,10 @@ export const PORTAL_ITEM: Record<string, { item: string; group: string }> = {
 
 /** "₱50.00" → 50; "Free" → null (no payment); anything else (ranges, formulas) → assessed by the office. */
 export function parseFee(fee: string): { required: boolean; amount: number | null } {
-  if (/^free$/i.test(fee.trim())) return { required: false, amount: null };
-  const m = /^₱\s?([0-9,]+(?:\.[0-9]+)?)$/.exec(fee.trim());
+  // A sample amount keeps its value for (test) payments; the suffix only says it is not confirmed (SAMPLE_SUFFIX).
+  const text = fee.endsWith(SAMPLE_SUFFIX) ? fee.slice(0, -SAMPLE_SUFFIX.length) : fee;
+  if (/^free$/i.test(text.trim())) return { required: false, amount: null };
+  const m = /^₱\s?([0-9,]+(?:\.[0-9]+)?)$/.exec(text.trim());
   return { required: true, amount: m ? Number(m[1]!.replace(/,/g, '')) : null };
 }
 
@@ -111,6 +113,15 @@ export const DOKYU_INITIAL_OFFER: readonly string[] = ['dokyu_mcro_live_birth', 
 
 /** Marks text as a sample until the office confirms it (Kim's answer 1: never presented as fact). */
 const SAMPLE_NOTE = 'Sample: confirm with the office';
+/**
+ * DOKYU-TWO-SERVICES.md follow-up (Kim, 11 Nov): a template value the LGU has not confirmed keeps its text and gets this
+ * suffix, so it never reads as fact ("₱155.00 · Sample: confirm with the office"). parseFee ignores the suffix.
+ */
+export const SAMPLE_SUFFIX = ` · ${SAMPLE_NOTE}`;
+/** The offered services whose fee and processing time come from the app template, not the LGU. */
+export const SAMPLE_VALUES: ReadonlySet<string> = new Set(['mcro_live_birth']);
+/** Whether any text of a definition is marked as a sample (CatalogItem.sample). */
+export const hasSampleText = (d: { fee: string; days: string; requirements: string[]; description: string }) => [d.fee, d.days, d.description, ...d.requirements].some((t) => t.includes(SAMPLE_NOTE) || /^Sample service/.test(t));
 
 /**
  * Dokyu services the backend seeds that the app's catalogue (mock_catalog.dart, vendored as mobile-catalog.json) does
@@ -146,7 +157,8 @@ function definitionFromMobile(kind: 'dokyu' | 'tulong', m: MobileCatalogItem, cr
   const fee = kind === 'tulong' ? { required: false, amount: null } : parseFee(m.fee);
   return normalizeDefinitionKeys({
     key: m.key, kind, name: m.name, group: mapped?.group ?? (kind === 'tulong' ? 'Social welfare' : 'Barangay'), office: m.office,
-    description: BACKEND_DESCRIPTION[m.key] ?? '', fee: kind === 'tulong' ? 'Free' : m.fee, payment: { ...fee, methods: ['GCash', 'Maya', 'Onsite'] }, days: m.days,
+    description: BACKEND_DESCRIPTION[m.key] ?? '', fee: kind === 'tulong' ? 'Free' : SAMPLE_VALUES.has(m.key) ? `${m.fee}${SAMPLE_SUFFIX}` : m.fee, payment: { ...fee, methods: ['GCash', 'Maya', 'Onsite'] },
+    days: SAMPLE_VALUES.has(m.key) ? `${m.days}${SAMPLE_SUFFIX}` : m.days,
     requirements: [...m.requirements], process: [...m.process], handledBy: barangay ? 'barangay' : 'lgu',
     formSpec: { steps: uniqueLabels(structuredClone(m.formSpec?.steps ?? [])) }, source: null,
     status: !mapped ? 'Draft' : offered ? 'Published' : 'Archived', createdBy, version: 1,

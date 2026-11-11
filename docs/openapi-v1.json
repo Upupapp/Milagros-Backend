@@ -10041,6 +10041,10 @@
               "string",
               "null"
             ]
+          },
+          "sample": {
+            "type": "boolean",
+            "description": "Some of its text (fee, processing time, requirements, description) is a sample the LGU has not confirmed: that text carries \"Sample: confirm with the office\"; show it as written"
           }
         },
         "required": [
@@ -10069,7 +10073,8 @@
           "status",
           "version",
           "accepting_requests",
-          "closed_reason"
+          "closed_reason",
+          "sample"
         ],
         "additionalProperties": false,
         "description": "The mobile CatalogItem JSON (key … formSpec, same names) plus the definition fields an admin-made service adds"

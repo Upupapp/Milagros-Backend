@@ -8,7 +8,8 @@ import { after, before, describe, it } from 'node:test';
 import type { FastifyInstance } from 'fastify';
 import { C } from '../../src/data/collections.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
-import { DOKYU_TWO_SETTING, applyDokyuTwoServices } from '../../src/modules/catalog/dokyu-offer.ts';
+import { DOKYU_TWO_SETTING, SAMPLE_MARKS_SETTING, applyDokyuTwoServices, markTemplateSamples } from '../../src/modules/catalog/dokyu-offer.ts';
+import { parseFee } from '../../src/modules/catalog/seed.ts';
 import { DOKYU_INITIAL_OFFER, PORTAL_ITEM, seedDefinitions } from '../../src/modules/catalog/seed.ts';
 import { schemaIssues } from '../../src/modules/catalog/schema.ts';
 import { requireStaff } from '../../src/modules/access/service.ts';
@@ -69,6 +70,35 @@ describe('Dokyu limited to two documents (DOKYU-TWO-SERVICES.md)', () => {
     assert.equal(item.handledBy, 'lgu');
     const target = (await call('GET', `/staff/services/${DEATH}/processing-days`, sa)).json();
     assert.equal(target.processing_days_max, null);
+  });
+
+  it('the live-birth template fee and time read as samples; the amount still works for payments', async () => {
+    const item = (await call('GET', `/catalog/${LIVE_BIRTH}`)).json();
+    assert.equal(item.fee, '₱155.00 · Sample: confirm with the office');
+    assert.equal(item.days, '3-5 working days · Sample: confirm with the office');
+    assert.deepEqual(item.payment, { required: true, amount: 155, methods: ['GCash', 'Maya', 'Onsite'] });
+    assert.equal(item.sample, true);
+    assert.equal((await call('GET', `/catalog/${DEATH}`)).json().sample, true);
+    assert.deepEqual(parseFee(item.fee), { required: true, amount: 155 }, 'the suffix never turns it into an assessed fee');
+    // A filed request keeps the fixed amount: a pending counter payment of ₱155.00.
+    const filed = await call('POST', '/citizen/requests', perlita, { client_uuid: randomUUID(), service_key: 'mcro_live_birth', form_fields: {}, purpose: 'School enrollment (synthetic)', payment_method: 'Onsite' });
+    assert.equal(filed.statusCode, 201, filed.body);
+    const pay = (await app.deps.store.repo(C.payments).all()).find((p) => p.request_id === filed.json().id);
+    assert.equal(pay?.amount_centavos, 15500);
+  });
+
+  it('existing data: the template text is marked once, audited, and staff wording is left alone', async () => {
+    const store = app.deps.store;
+    const v = (await store.repo(C.serviceVersions).findOne({ service_key: LIVE_BIRTH, number: 1 }))!;
+    await store.repo(C.serviceVersions).update(v.id, { definition: { ...v.definition, fee: '₱155.00', days: '3-5 working days' } });
+    await store.repo(C.systemSettings).delete((await store.repo(C.systemSettings).findOne({ key: SAMPLE_MARKS_SETTING }))!.id);
+    assert.deepEqual(await markTemplateSamples(store, clock), [LIVE_BIRTH]);
+    const after = (await store.repo(C.serviceVersions).findOne({ service_key: LIVE_BIRTH, number: 1 }))!.definition as { fee: string; days: string };
+    assert.deepEqual([after.fee, after.days], ['₱155.00 · Sample: confirm with the office', '3-5 working days · Sample: confirm with the office']);
+    const row = (await store.repo(C.auditLog).all()).filter((a) => a.action === 'service.mark_sample');
+    assert.equal(row.length, 1);
+    assert.equal(row[0]!.actor_name, 'system');
+    assert.equal(await markTemplateSamples(store, clock), null, 'once per environment');
   });
 
   it('residents see only the two documents; Tulong is unchanged', async () => {

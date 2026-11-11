@@ -6,7 +6,7 @@ import { C } from '../../src/data/collections.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
 import { portalSchemaIssues, schemaIssues } from '../../src/modules/catalog/schema.ts';
 import { canonicalServiceKey, mobileServiceKey, normalizeDefinitionKeys } from '../../src/modules/catalog/keys.ts';
-import { MOBILE_CATALOG, PORTAL_ITEM, parseFee, seedDefinitions, uniqueLabels } from '../../src/modules/catalog/seed.ts';
+import { MOBILE_CATALOG, PORTAL_ITEM, SAMPLE_SUFFIX, SAMPLE_VALUES, parseFee, seedDefinitions, uniqueLabels } from '../../src/modules/catalog/seed.ts';
 import { bearer, buildDemoApp, signIn, reopenDokyu } from '../helpers.ts';
 
 const staff = (id: string) => `${id}@milagros-admin.test`;
@@ -59,6 +59,8 @@ describe('service catalogue (Sprint 12)', () => {
       // Repeated labels (Marriage License parties) are made unique so the item passes the publish checks.
       // Decision 5: Tulong is served free whatever the app catalogue says (the app shows Social Pension as Free since 690df78).
       if (keyed.key.startsWith('tulong_')) keyed.fee = 'Free';
+      // Kim (11 Nov): the live-birth template fee and time read as samples (DOKYU-TWO-SERVICES.md).
+      if (SAMPLE_VALUES.has(m.key)) { keyed.fee = `${keyed.fee}${SAMPLE_SUFFIX}`; keyed.days = `${keyed.days}${SAMPLE_SUFFIX}`; }
       const norm = keyed.formSpec ? { ...keyed, formSpec: { ...keyed.formSpec, steps: uniqueLabels(structuredClone(keyed.formSpec.steps) as never) } } : keyed;
       const item = served.get(norm.key) as Record<string, unknown>;
       assert.ok(item, m.key);

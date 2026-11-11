@@ -4,7 +4,8 @@ import type { Clock } from '../../ports/clock.ts';
 import type { DataStore, RepositoryFactory } from '../../ports/repository.ts';
 import type { Person } from '../access/engine.ts';
 import type { ServiceDefinition } from './portal/service-def.ts';
-import { DOKYU_INITIAL_OFFER } from './seed.ts';
+import { DOKYU_INITIAL_OFFER, MOBILE_CATALOG, SAMPLE_SUFFIX, SAMPLE_VALUES } from './seed.ts';
+import { canonicalServiceKey } from './keys.ts';
 
 /**
  * Dokyu limited to two documents (DOKYU-TWO-SERVICES.md, Kim 11 Nov 2026).
@@ -48,6 +49,39 @@ export function assertDokyuAdmin(p: Person, kind: string, action: DokyuAdminActi
 
 export const DOKYU_TWO_SETTING = 'catalog_dokyu_two_services';
 const NOTE = 'Status set to Archived (Dokyu limited to two documents, DOKYU-TWO-SERVICES.md)';
+
+export const SAMPLE_MARKS_SETTING = 'catalog_template_sample_marks';
+
+/**
+ * Once per environment (Kim, 11 Nov): the template fee and processing time of an offered service seeded before the
+ * change (SAMPLE_VALUES, the live-birth copy) get the sample suffix in its stored versions, so they never read as fact.
+ * Only text still equal to the app template is changed; anything staff wrote is left alone. The amount stays (parseFee
+ * ignores the suffix). One system audit row per service changed (service.mark_sample).
+ */
+export async function markTemplateSamples(store: DataStore, clock: Clock): Promise<string[] | null> {
+  return store.run(async (tx) => {
+    if (await tx.repo(C.systemSettings).findOne({ key: SAMPLE_MARKS_SETTING })) return null;
+    const changed: string[] = [];
+    for (const m of MOBILE_CATALOG.documentTypes.filter((x) => SAMPLE_VALUES.has(x.key))) {
+      const key = canonicalServiceKey(m.key);
+      let touched = false;
+      for (const v of await tx.repo(C.serviceVersions).all({ service_key: key })) {
+        const def = v.definition as unknown as ServiceDefinition;
+        const fee = def.fee === m.fee ? `${m.fee}${SAMPLE_SUFFIX}` : def.fee;
+        const days = def.days === m.days ? `${m.days}${SAMPLE_SUFFIX}` : def.days;
+        if (fee === def.fee && days === def.days) continue;
+        await tx.repo(C.serviceVersions).update(v.id, { definition: { ...def, fee, days } as unknown as Record<string, unknown> });
+        touched = true;
+      }
+      if (touched) {
+        await systemAudit(tx, 'service.mark_sample', 'service', key, { fee: m.fee, days: m.days }, { fee: `${m.fee}${SAMPLE_SUFFIX}`, days: `${m.days}${SAMPLE_SUFFIX}`, reason: 'template_values_not_confirmed' });
+        changed.push(key);
+      }
+    }
+    await tx.repo(C.systemSettings).insert({ key: SAMPLE_MARKS_SETTING, value: { applied_at: clock.now().toISOString(), changed } });
+    return changed;
+  });
+}
 
 /** A system audit row: there is no HTTP request at boot, so it is written directly with the system as actor. */
 async function systemAudit(tx: RepositoryFactory, action: string, entity: string, entityId: string, before: unknown, after: unknown) {
