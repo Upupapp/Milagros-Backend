@@ -37,8 +37,8 @@ export const PORTAL_ITEM: Record<string, { item: string; group: string }> = {
   dokyu_first_time_jobseeker: { item: 'First Time Job Seeker', group: 'Barangay' },
   mcro_live_birth: { item: 'Live Birth copy', group: 'Civil registry' },
   /**
-   * DOKYU-TWO-SERVICES.md (Kim, 11 Nov 2026). The portal names the item "Death Certificate copy" (portal lane p3/dokyu-two);
-   * until the backend re-vendors nav.ts with it, the item is not in TAB_ITEMS, so only the Super Admin can be granted it.
+   * DOKYU-TWO-SERVICES.md (Kim, 11 Nov 2026). The portal item "Death Certificate copy" (portal 7cb5dd9, re-vendored in
+   * nav.ts): in the Civil registry group, so the Civil Registrar role covers it.
    */
   mcro_death_certificate: { item: 'Death Certificate copy', group: 'Civil registry' },
   dokyu_marriage_license: { item: 'Marriage License', group: 'Civil registry' },

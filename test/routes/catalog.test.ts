@@ -166,10 +166,9 @@ describe('service catalogue (Sprint 12)', () => {
     const viewer = bearer(await signIn(app, staff('viewer')));
     const list = (await call('GET', '/staff/services?kind=dokyu', viewer)).json();
     assert.equal(list.can_add, false);
-    // 20: drafts are only for their author and the Super Admin, and the death certificate's item (Death Certificate copy) is
-    // not in the vendored nav.ts yet, so nobody but the Super Admin holds View on it (DOKYU-TWO-SERVICES.md, needs the portal).
-    assert.equal(list.items.length, 20, 'drafts are only for their author and the Super Admin');
-    assert.ok(!list.items.some((i: { key: string }) => i.key === 'dokyu_mcro_death_certificate'));
+    // 21 with the death certificate: its item (Death Certificate copy) is in the vendored nav.ts since portal 7cb5dd9.
+    assert.equal(list.items.length, 21, 'drafts are only for their author and the Super Admin');
+    assert.ok(list.items.some((i: { key: string }) => i.key === 'dokyu_mcro_death_certificate'));
     assert.ok(list.items.every((i: { can_manage: boolean }) => !i.can_manage));
     const denied = await call('POST', '/staff/services/dokyu_residency/pause', viewer);
     assert.equal(denied.statusCode, 403);

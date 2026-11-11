@@ -18,6 +18,8 @@ Additive. The contract: `implementation/sprint-plan/DOKYU-TWO-SERVICES.md`, sect
 - **New fields:** `switched_off`, `can_publish`, `can_restore`, `can_copy` on `GET /staff/services` items and on
   `StaffService`; `service_switched_off` on staff request rows and detail; `switched_off` on
   `service-analytics` `queue.data.services[]`, where a switched-off service is listed only while it has requests.
+- **Re-vendored portal `nav.ts` (portal 7cb5dd9):** the Dokyu item "Death Certificate copy" (Civil registry) can be
+  granted; the Civil Registrar role covers it. Dokyu now has 21 grantable items.
 
 ## Unreleased: dashboards final fix round (QA-3, UX re-check)
 

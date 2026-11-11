@@ -54,7 +54,7 @@ export const subSlug = slug;
 export const TAB_ITEMS: Record<string, { group: string; items: string[] }[]> = {
   dokyu: [
     { group: 'Barangay', items: ['Barangay Clearance', 'Residency', 'Indigency', 'Brgy Business Clearance', 'Brgy Certification', 'First Time Job Seeker'] },
-    { group: 'Civil registry', items: ['Live Birth copy', 'Marriage License', 'Marriage Certificate copy', 'Delayed Birth', 'Delayed Death', 'Fetal Death', 'Late Birth brgy cert', 'Death registration brgy cert'] },
+    { group: 'Civil registry', items: ['Live Birth copy', 'Marriage License', 'Marriage Certificate copy', 'Delayed Birth', 'Delayed Death', 'Fetal Death', 'Late Birth brgy cert', 'Death registration brgy cert', 'Death Certificate copy'] },
     { group: 'Business & tax', items: ['Cedula', 'Business Permit (New)', 'RPT Clearance', 'Locational Clearance'] },
     { group: 'IDs', items: ['Senior Citizen ID', 'Pet Registration'] },
   ],

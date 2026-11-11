@@ -165,6 +165,23 @@ describe('Dokyu limited to two documents (DOKYU-TWO-SERVICES.md)', () => {
     assert.equal((await call('POST', '/staff/services/tulong_medical/copy', mswdo)).statusCode, 201);
   });
 
+  it('the death certificate item can be granted (portal nav.ts re-vendored) and its requests reach that staff member', async () => {
+    const users = (await call('GET', '/staff/users', sa)).json();
+    const u = (users.items ?? users).find((x: { email?: string }) => (x.email ?? '').startsWith('treasurer1@'));
+    const detail = (await call('GET', `/staff/users/${u.id}`, sa)).json();
+    const tabs = structuredClone(detail.person?.tabs ?? detail.tabs);
+    tabs.dokyu.items['Death Certificate copy'] = ['View', 'Process', 'Approve', 'Release'];
+    const put = await call('PUT', `/staff/users/${u.id}/grants`, sa, { tabs, expected_version: detail.version });
+    assert.equal(put.statusCode, 200, put.body);
+    treasurer = bearer(await signIn(app, staff('treasurer1')));
+    const filed = await call('POST', '/citizen/requests', perlita, { client_uuid: randomUUID(), service_key: DEATH, form_fields: {}, purpose: 'Insurance claim (synthetic)', payment_method: 'Onsite' });
+    assert.equal(filed.statusCode, 201, filed.body);
+    const q = (await call('GET', '/staff/requests?kind=dokyu', treasurer)).json();
+    const row = q.items.find((r: { service_key: string }) => r.service_key === DEATH);
+    assert.ok(row, 'the granted staff member sees the death-certificate request');
+    assert.equal(row.service_switched_off, false);
+  });
+
   it('dashboards and exports still work; a switched-off service shows only with requests, marked switched_off', async () => {
     const body = (await call('GET', '/staff/service-analytics?kind=dokyu', sa)).json();
     assert.equal(body.queue.status, 'available');

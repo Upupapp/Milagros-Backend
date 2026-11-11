@@ -58,8 +58,8 @@ describe('access model (ported access.spec.ts)', () => {
     assert.deepEqual(toggleAction(['View', 'Process', 'Approve'], 'View'), []);
   });
 
-  it('names the 20 Dokyu services, 11 Tulong programs (ERPAT since portal 1ac6e0f) and 15 IDs as grantable items', () => {
-    assert.equal(itemsOf(tabByKey('dokyu')!).length, 20);
+  it('names the 21 Dokyu services (Death Certificate copy since portal 7cb5dd9), 11 Tulong programs (ERPAT since portal 1ac6e0f) and 15 IDs as grantable items', () => {
+    assert.equal(itemsOf(tabByKey('dokyu')!).length, 21);
     assert.equal(itemsOf(tabByKey('tulong')!).length, 11);
     assert.equal(itemsOf(tabByKey('digital-id')!).length, 15);
     assert.deepEqual(itemsOf(tabByKey('payments')!), ['Transactions', 'Payment methods', 'Reconciliation']);
