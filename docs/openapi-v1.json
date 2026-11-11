@@ -325713,6 +325713,13 @@
                                     "minimum": -9007199254740991,
                                     "maximum": 9007199254740991
                                   }
+                                },
+                                "matched_share": {
+                                  "description": "P-k6: matched ÷ (matched + discrepancies) over the reconciled days, percent with one decimal; the same days and basis as series.cards.matched_share; null when nothing was checked",
+                                  "type": [
+                                    "number",
+                                    "null"
+                                  ]
                                 }
                               },
                               "required": [
@@ -325721,7 +325728,8 @@
                                 "days_reconciled",
                                 "matched",
                                 "discrepancies",
-                                "by_kind"
+                                "by_kind",
+                                "matched_share"
                               ],
                               "additionalProperties": false
                             },

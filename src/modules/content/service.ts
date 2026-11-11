@@ -8,7 +8,8 @@ import { AppError } from '../../lib/errors.ts';
 import type { DataStore, NewRow, RepositoryFactory } from '../../ports/repository.ts';
 import { requireCitizen } from '../../plugins/auth.ts';
 import { assertCan, assertSub, requireStaff } from '../access/service.ts';
-import { can } from '../access/engine.ts';
+import { can, canOpenSub } from '../access/engine.ts';
+import { subSlug } from '../access/portal/nav.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, markNoChange, saveChange } from '../audit/no-change.ts';
 import { optionalPageAfterId } from '../../lib/pagination.ts';
@@ -64,7 +65,11 @@ export async function publicCategories(store: DataStore) {
   return { items: (await store.repo(C.postCategories).all({ status: 'Active' })).sort((a, b) => a.sort - b.sort).map((c) => ({ key: c.key, name: c.name })) };
 }
 export async function staffCategories(req: FastifyRequest) {
-  await staffFor(req, SUB.categories, 'View');
+  // QA8-01: whoever may write Balita posts or events reads the list to pick a category (read only); editing it still
+  // needs the Categories & tags page.
+  const ctx = await requireStaff(req);
+  const writes = (sub: string) => canOpenSub(ctx.person, TAB, subSlug(sub)) && can(ctx.person, TAB, sub, 'Write');
+  if (!writes(SUB.posts) && !writes(SUB.events)) await staffFor(req, SUB.categories, 'View');
   const { store } = req.server.deps;
   const [cats, posts, events] = await Promise.all([store.repo(C.postCategories).all(), store.repo(C.posts).all(), store.repo(C.calendarEvents).all()]);
   return {

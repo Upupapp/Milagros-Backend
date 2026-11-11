@@ -129,6 +129,14 @@ describe('board series (GF-20 to GF-26)', () => {
       assert.deepEqual(ms.find((p) => p.date === '2026-11-09'), { date: '2026-11-09', value: 75, matched: 3, discrepancies: 1, share: 75 });
       assert.deepEqual(ms.find((p) => p.date === '2026-11-10'), { date: '2026-11-10', value: null, matched: 0, discrepancies: 0, share: null });
       assert.deepEqual(ms.find((p) => p.date === '2026-11-08'), { date: '2026-11-08', value: null, matched: null, discrepancies: null, share: null });
+      // P-k6 (QA-7): the card uses the same days and basis as the series, the last day of the range included.
+      await app.deps.store.repo(C.reconciliations).insert({ date: '2026-11-11', by_user_id: 'synthetic', by: 'Synthetic test', totals: [], matched: 1, discrepancies: [] } as never);
+      const b2 = await get('/staff/payment-analytics?from=2026-10-13&to=2026-11-11');
+      const pts = (b2.series.cards as Record<string, Card>)['matched_share']!.data!.points.filter((p) => p.matched !== null && p.matched !== undefined);
+      const m = pts.reduce((t, p) => t + (p.matched ?? 0), 0), d = pts.reduce((t, p) => t + (p.discrepancies ?? 0), 0);
+      assert.deepEqual([b2.reconciliation.data.matched, b2.reconciliation.data.discrepancies, b2.reconciliation.data.days_reconciled], [m, d, pts.length]);
+      assert.equal(b2.reconciliation.data.matched_share, Math.round((m / (m + d)) * 1000) / 10);
+      assert.ok(pts.some((p) => p.date === '2026-11-11'), 'the last day is in both');
       const c = b.series.cards as Record<string, Card>;
       assert.equal(sum(c['payments']!), b.collections.data.payments);
       assert.equal(sum(c['collected']!), b.collections.data.net_centavos);
@@ -137,7 +145,7 @@ describe('board series (GF-20 to GF-26)', () => {
       for (const m of b.collections.data.by_method) assert.equal(byMethod.reduce((t: number, p: Record<string, number>) => t + p[m.method]!, 0), m.net_centavos, m.method);
       const matched = c['matched_share']!;
       assert.equal(matched.data!.card, 'P-k6');
-      const days = await app.deps.store.repo(C.reconciliations).all();
+      const days = (await app.deps.store.repo(C.reconciliations).all()).filter((d) => d.date !== '2026-11-11'); // read before that day was added
       for (const p of matched.data!.points) {
         const r = days.find((d) => d.date === p.date);
         if (!r) { assert.deepEqual([p.value, p.matched, p.discrepancies, p.share], [null, null, null, null]); continue; }

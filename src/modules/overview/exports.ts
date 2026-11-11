@@ -14,7 +14,7 @@ import { sakunaSummary } from '../sakuna-insights/summary.ts';
 import { INCIDENT_TYPES } from '../sakuna/service.ts';
 import type { RegisterFilters } from '../sakuna-insights/register.ts';
 import { paymentAnalytics } from './payment-analytics.ts';
-import { canExportSakuna, exportAllowed, type OverviewPage } from './policy.ts';
+import { OVERVIEW_HEADS, canExportSakuna, exportAllowed, type OverviewPage } from './policy.ts';
 import { residentAnalytics } from './resident-analytics.ts';
 import { serviceAnalytics } from './service-analytics.ts';
 import type { SuppressedTable } from './suppress.ts';
@@ -200,8 +200,11 @@ export async function overviewExport(req: FastifyRequest, page: OverviewPage, fo
   const forWhom = preparedFor(q.prepared_for);
   if (ctx.viewingAs) await refuse(req, page, format, 'ACTUAL_ACTOR_REQUIRED', forWhom, 'Export as yourself, not while viewing as someone else');
   if (!canOpenTab(ctx.person, TAB[page])) await refuse(req, page, format, 'NO_ACCESS', forWhom, `No access to the ${SECTION[page]} overview`);
-  const rule = exportAllowed(ctx.person, page);
-  if (!rule.allowed) await refuse(req, page, format, rule.code!, forWhom, rule.code === 'EXPORT_POLICY_PENDING' ? `Exporting the ${SECTION[page]} overview waits for the owner's decision (Q-56)` : `Exporting the ${SECTION[page]} overview needs an Export permission in that section`);
+  // The Dokyu heads are those of the offices running a service residents can request now (Published or Paused).
+  const activeDokyu = page === 'dokyu' ? (await req.server.deps.store.repo(C.services).all({ kind: 'dokyu' })).filter((s) => s.published_version !== null && (s.status === 'Published' || s.status === 'Paused')).map((s) => s.item) : [];
+  const rule = exportAllowed(ctx.person, page, activeDokyu);
+  const who = page === 'dokyu' || page === 'tulong' || page === 'payments' ? `the Super Admin and ${OVERVIEW_HEADS[page].replace(/ \([^)]*\)$/, '')}` : null;
+  if (!rule.allowed) await refuse(req, page, format, rule.code!, forWhom, who ? `Exporting the ${SECTION[page]} overview is for ${who}` : `Exporting the ${SECTION[page]} overview needs an Export permission in that section`);
   const { store, clock } = req.server.deps;
   const got = await exportParts(req, page, q);
   const rowCount = got.parts.reduce((s, p) => s + p.rows.length, 0);

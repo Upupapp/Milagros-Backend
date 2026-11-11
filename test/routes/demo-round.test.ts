@@ -1,0 +1,75 @@
+// Demo round: plain messages, categories for Balita writers (QA8-01) and the test-record cleanup. Synthetic data only.
+import assert from 'node:assert/strict';
+import { after, before, describe, it } from 'node:test';
+import type { FastifyInstance } from 'fastify';
+import { C } from '../../src/data/collections.ts';
+import { plainMessage } from '../../src/lib/plain-copy.ts';
+import { findTestRecords, removeTestRecords } from '../../src/modules/content/demo-cleanup.ts';
+import { PERLITA, bearer, buildDemoApp, signIn } from '../helpers.ts';
+import { caller, staff, type H } from '../request-helpers.ts';
+
+describe('demo round', () => {
+  let app: FastifyInstance;
+  let call: ReturnType<typeof caller>;
+  let editor: H, writer: H, perlita: H;
+  before(async () => {
+    app = await buildDemoApp();
+    call = caller(app);
+    editor = bearer(await signIn(app, staff('editor1')));
+    perlita = bearer(await signIn(app, PERLITA));
+    const sa = bearer(await signIn(app, staff('sa')));
+    const cur = (await call('GET', '/staff/users/mswdo2', sa)).json().person;
+    assert.equal((await call('PUT', '/staff/users/mswdo2/grants', sa, { tabs: { ...cur.tabs, balita: { subs: ['balita-posts'], items: { 'Balita posts': ['View', 'Write'] } } } })).statusCode, 200);
+    writer = bearer(await signIn(app, staff('mswdo2')));
+  });
+  after(() => app.close());
+
+  it('messages read as plain product language; the code stays', async () => {
+    assert.equal(plainMessage(403, 'Exporting advisories needs Export reports on Advisories & alerts (Q-17)'), 'Exporting advisories needs Export reports on Advisories & alerts');
+    assert.equal(plainMessage(403, 'Finish registration first (POST /api/v1/citizen/register)'), 'Finish registration first');
+    assert.equal(plainMessage(409, 'Linked canonical account is unavailable'), 'This cannot be done right now: it changed or is not ready yet. Refresh and try again.');
+    assert.equal(plainMessage(409, 'UUID is bound to a different request'), 'This cannot be done right now: it changed or is not ready yet. Refresh and try again.');
+    assert.equal(plainMessage(400, 'Choose how to pay: GCash, Maya, Onsite'), 'Choose how to pay: GCash, Maya, Onsite');
+    assert.equal(plainMessage(400, 'Sample: confirm with the office'), 'Sample: confirm with the office', 'honesty labels stay');
+    const nf = await call('GET', '/staff/nowhere', editor);
+    assert.deepEqual([nf.statusCode, nf.json().error.code, nf.json().error.message], [404, 'NOT_FOUND', 'This page or action does not exist.']);
+    const e = await call('GET', '/staff/overview-exports/sakuna?format=pdf', writer);
+    assert.ok(!/\(Q-\d+\)|QA\d|canonical|endpoint|API/.test(e.json().error.message), e.json().error.message);
+  });
+
+  it('QA8-01: a Balita writer reads the categories (read only); editing them still needs Categories & tags', async () => {
+    const r = await call('GET', '/staff/categories', writer);
+    assert.equal(r.statusCode, 200, r.body);
+    assert.ok(r.json().items.length > 0);
+    assert.equal((await call('POST', '/staff/categories', writer, { name: 'Synthetic' })).statusCode, 403);
+    const other = bearer(await signIn(app, staff('tawad1')));
+    assert.equal((await call('GET', '/staff/categories', other)).statusCode, 403, 'no Balita writing and no categories page: no list');
+  });
+
+  it('the cleanup lists, then removes test records with an audit row each; samples and real posts stay', async () => {
+    const make = async (title: string, body: string) => { const r = await call('POST', '/staff/posts', editor, { title, body }); assert.equal(r.statusCode, 201, r.body); await call('POST', `/staff/posts/${r.json().id}/publish`, editor); return r.json().id as string; };
+    const t1 = await make('TEST post please ignore', 'Checking the feed.');
+    const t2 = await make('Road repair schedule', 'Side-by-side check of the portal and the app.');
+    const keep = await make('Road repair schedule for Monday', 'Expect delays near the plaza.');
+    const c1 = (await call('POST', `/posts/${keep}/comments`, perlita, { body: 'QA comment from the run' })).json().id as string;
+    const c2 = (await call('POST', `/posts/${keep}/comments`, perlita, { body: 'Thank you for the notice!' })).json().id as string;
+    await call('POST', `/posts/${t1}/comments`, perlita, { body: 'A comment on the test post' });
+    const samples = (await app.deps.store.repo(C.posts).all()).filter((p) => p.is_sample).length;
+    const found = await app.deps.store.run((tx) => findTestRecords(tx));
+    assert.deepEqual(found.map((i) => [i.kind, i.id]).sort(), [['comment', c1], ['post', t1], ['post', t2]].sort());
+    assert.equal(found.find((i) => i.id === t1)!.comments, 1);
+    // A dry run is just the list: nothing changed yet.
+    assert.ok(await app.deps.store.repo(C.posts).get(t1));
+    assert.equal(await removeTestRecords(app.deps.store, found), 3);
+    assert.equal(await app.deps.store.repo(C.posts).get(t1), null);
+    assert.equal(await app.deps.store.repo(C.posts).get(t2), null);
+    assert.ok(await app.deps.store.repo(C.posts).get(keep));
+    assert.equal(await app.deps.store.repo(C.postComments).get(c1), null);
+    assert.ok(await app.deps.store.repo(C.postComments).get(c2));
+    assert.equal(await app.deps.store.repo(C.postComments).count({ post_id: t1 }), 0, 'its comments went with the post');
+    assert.equal((await app.deps.store.repo(C.posts).all()).filter((p) => p.is_sample).length, samples, 'samples stay');
+    const rows = (await app.deps.store.repo(C.auditLog).all()).filter((a) => a.action.startsWith('demo_cleanup.'));
+    assert.deepEqual(rows.map((a) => a.action).sort(), ['demo_cleanup.comment_removed', 'demo_cleanup.post_removed', 'demo_cleanup.post_removed']);
+    assert.equal((await app.deps.store.run((tx) => findTestRecords(tx))).length, 0, 'a second run finds nothing');
+  });
+});

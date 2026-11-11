@@ -131,7 +131,8 @@ const REASON_WORDS: Record<string, string> = {
   ANALYTICS_LOCAL_LIMIT: 'too many records for one report; narrow the date range', SOME_CENTRES_UNKNOWN: 'some centres could not be counted',
   EXPORT_NOT_GRANTED: 'Export reports is not granted',
 };
-const reasonText = (codes: string[]) => codes.map((c) => (REASON_WORDS[c] ? `${REASON_WORDS[c]} (${c})` : c)).join('; ');
+// Demo copy: reasons in words only (no codes); an unknown code reads as its words.
+const reasonText = (codes: string[]) => codes.map((c) => REASON_WORDS[c] ?? c.toLowerCase().replace(/_/g, ' ')).join('; ');
 const statusText = (status: string, codes: string[]) => (STATUS_WORDS[status] ?? status) + (codes.length ? `: ${reasonText(codes)}` : '');
 
 /** Readable block names per dataset (E2E1-14). */

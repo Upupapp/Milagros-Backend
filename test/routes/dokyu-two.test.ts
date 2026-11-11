@@ -269,8 +269,8 @@ describe('Dokyu limited to two documents (DOKYU-TWO-SERVICES.md)', () => {
     assert.deepEqual(one.queue.data.services.map((r: { service_key: string; switched_off: boolean }) => [r.service_key, r.switched_off]), [['dokyu_pet_registration', true]], 'asked for by key, it is shown');
     const tulong = (await call('GET', '/staff/service-analytics?kind=tulong', sa)).json();
     assert.ok(tulong.queue.data.services.every((r: { switched_off: boolean }) => r.switched_off === false));
-    // The Dokyu overview file is still refused to everyone until Q-56 (unchanged); its content builder carries the label.
-    assert.equal((await call('GET', '/staff/overview-exports/dokyu?format=xlsx', sa)).json().error.code, 'EXPORT_POLICY_PENDING');
+    // Q-56 (Kim): the Super Admin and the heads export the Dokyu overview; its content builder carries the label.
+    assert.equal((await call('GET', '/staff/overview-exports/dokyu?format=xlsx', sa)).statusCode, 200, 'Q-56: the Super Admin exports the Dokyu overview');
     const parts = (await call('GET', '/staff/test-export-parts/dokyu', sa)).json().parts as Array<{ name: string; rows: Array<[string, unknown]> }>;
     const requests = parts.find((p) => p.name === 'Requests')!.rows;
     assert.ok(requests.some(([f, v]) => f.includes('Switched off') && v === true), 'a switched-off row is labelled in the file');

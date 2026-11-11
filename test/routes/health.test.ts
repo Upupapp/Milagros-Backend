@@ -31,7 +31,7 @@ describe('health and platform', () => {
   it('unknown routes use the error envelope', async () => {
     const res = await app.inject({ method: 'GET', url: '/api/v1/nope?x=1' });
     assert.equal(res.statusCode, 404);
-    assert.deepEqual(res.json(), { error: { code: 'NOT_FOUND', message: 'Route GET /api/v1/nope not found' } });
+    assert.deepEqual(res.json(), { error: { code: 'NOT_FOUND', message: 'This page or action does not exist.' } });
   });
 
   it('every response carries a request id, honouring a safe incoming one', async () => {

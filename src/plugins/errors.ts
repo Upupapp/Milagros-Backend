@@ -2,6 +2,7 @@ import type { FastifyError, FastifyInstance } from 'fastify';
 import { hasZodFastifySchemaValidationErrors, isResponseSerializationError } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { AppError, type ErrorBody } from '../lib/errors.ts';
+import { plainMessage } from '../lib/plain-copy.ts';
 import { InvalidCursorError, InvalidValueError, NotFoundError, UniqueViolationError, VersionConflictError } from '../ports/repository.ts';
 import { StorageUnavailableError } from '../ports/storage.ts';
 
@@ -10,8 +11,8 @@ function fromDataError(err: Error): AppError | null {
   if (err instanceof NotFoundError) return new AppError(404, 'NOT_FOUND', err.message);
   if (err instanceof VersionConflictError) return new AppError(409, 'VERSION_CONFLICT', 'The record changed; reload and retry', { expected: err.expected, actual: err.actual });
   if (err instanceof UniqueViolationError) return new AppError(409, 'DUPLICATE', err.message, { fields: err.fields });
-  if (err instanceof InvalidCursorError) return new AppError(400, 'INVALID_CURSOR', 'Invalid cursor');
-  if (err instanceof InvalidValueError) return new AppError(400, 'VALIDATION_FAILED', 'Text must not contain the NUL character (U+0000)');
+  if (err instanceof InvalidCursorError) return new AppError(400, 'INVALID_CURSOR', 'The list moved on. Reload it and try again.');
+  if (err instanceof InvalidValueError) return new AppError(400, 'VALIDATION_FAILED', 'The text contains a character that cannot be saved. Remove it and try again.');
   if (err instanceof StorageUnavailableError) return new AppError(503, 'STORAGE_UNAVAILABLE', 'File storage is unavailable; try again shortly');
   return null;
 }
@@ -103,7 +104,8 @@ export function registerErrorHandling(app: FastifyInstance, opts: { maxUploadByt
 
     if (err instanceof AppError) {
       status = err.statusCode;
-      body = { error: { code: err.code, message: err.message, details: err.details } };
+      // Demo copy: the code stays for clients; the message a person reads is plain (lib/plain-copy.ts).
+      body = { error: { code: err.code, message: plainMessage(status, err.message), details: err.details } };
     } else if (hasZodFastifySchemaValidationErrors(err)) {
       status = 400;
       body = {
@@ -122,12 +124,12 @@ export function registerErrorHandling(app: FastifyInstance, opts: { maxUploadByt
       if (typeof fe.statusCode === 'number' && fe.statusCode >= 400 && fe.statusCode < 500) {
         status = fe.statusCode;
         const friendly: Record<string, [string, string]> = {
-          FST_ERR_CTP_BODY_TOO_LARGE: ['PAYLOAD_TOO_LARGE', 'The request body is too large'],
-          FST_ERR_CTP_INVALID_MEDIA_TYPE: ['UNSUPPORTED_MEDIA_TYPE', 'Send application/json (or multipart/form-data for uploads)'],
-          FST_ERR_CTP_INVALID_JSON_BODY: ['INVALID_JSON', 'The request body is not valid JSON'],
-          FST_ERR_CTP_EMPTY_JSON_BODY: ['INVALID_JSON', 'The JSON body is empty'],
+          FST_ERR_CTP_BODY_TOO_LARGE: ['PAYLOAD_TOO_LARGE', 'That is too large to send.'],
+          FST_ERR_CTP_INVALID_MEDIA_TYPE: ['UNSUPPORTED_MEDIA_TYPE', 'That kind of form is not accepted here.'],
+          FST_ERR_CTP_INVALID_JSON_BODY: ['INVALID_JSON', 'The form could not be read. Try again.'],
+          FST_ERR_CTP_EMPTY_JSON_BODY: ['INVALID_JSON', 'The form was empty. Try again.'],
         };
-        const [code, message] = (fe.code && friendly[fe.code]) || [fe.code ?? 'BAD_REQUEST', fe.message];
+        const [code, message] = (fe.code && friendly[fe.code]) || [fe.code ?? 'BAD_REQUEST', plainMessage(fe.statusCode, fe.message)];
         body = { error: { code, message } };
         // v1.1.1: a multipart file over the server-wide limit (outside a route's own handling) is still FILE_TOO_LARGE.
         if (fe.code === 'FST_REQ_FILE_TOO_LARGE') body = { error: { code: 'FILE_TOO_LARGE', message: 'The file is too large', details: { purpose: null, max_bytes: opts.maxUploadBytes ?? null } } };
@@ -143,6 +145,6 @@ export function registerErrorHandling(app: FastifyInstance, opts: { maxUploadByt
   });
 
   app.setNotFoundHandler((req, reply) => {
-    void reply.code(404).send({ error: { code: 'NOT_FOUND', message: `Route ${req.method} ${req.url.split('?')[0]} not found` } });
+    void reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'This page or action does not exist.' } });
   });
 }

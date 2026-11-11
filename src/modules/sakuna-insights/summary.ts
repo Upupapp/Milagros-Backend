@@ -173,7 +173,7 @@ export async function sakunaSummary(req: FastifyRequest, q: { from?: string | un
     preparedness: canOpenSub(person, 'sakuna', subSlug('Barangay preparedness')) ? await guarded(at, async () => available(at, await preparednessSummary(req, store, barangay))) : denied<Awaited<ReturnType<typeof preparednessSummary>>>(at),
     situation_reports: canOpenSub(person, 'sakuna', subSlug(REPORTS_ITEM)) && can(person, 'sakuna', REPORTS_ITEM, 'View') ? await guarded(at, async () => available(at, await situationReports(req, store, range))) : denied<Awaited<ReturnType<typeof situationReports>>>(at),
     not_available: [
-      { metric: 'stock_authority', reason: 'Relief stock is test data until the LGU confirms the stock records (Q-26)' },
+      { metric: 'stock_authority', reason: 'Relief stock is test data until the LGU confirms the stock records' },
       { metric: 'people_served', reason: 'Releases are counted per recorded release; people reached per release are not summed here' },
     ],
   };

@@ -172,7 +172,7 @@ export const paymentDevRoutes: FastifyPluginAsyncZod = async (app) => {
           + `<form method="post" action="${esc(action)}"><input type="hidden" name="outcome" value="failed"><button type="submit">Cancel payment</button></form>`
         : `<p>This checkout is ${esc(p.status)}. ${RETURN_TEXT}</p>`;
       // An HTML page for browsers; the JSON schema above describes the API answer.
-      return reply.type('text/html; charset=utf-8').send(page('Milagros payment (demo)', body) as never);
+      return reply.type('text/html; charset=utf-8').send(page('Milagros payment (test payment)', body) as never);
     }
     return { provider_ref: req.params.providerRef, payment_ref: p.ref, amount, status: p.status, simulate: `POST /api/v1/dev/payments/${p.id}/simulate {"outcome":"paid"|"failed"}` };
   });

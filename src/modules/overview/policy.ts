@@ -1,4 +1,5 @@
 import { can, canAny, tabByKey, visibleBarangays, type Person } from '../access/engine.ts';
+import { roleByKey } from '../access/portal/roles.ts';
 
 /**
  * Interim owner rules for the overviews, each in one function so a decision changes one line (coordinator, 11 Nov).
@@ -20,12 +21,25 @@ export type OverviewPage = (typeof OVERVIEW_PAGES)[number];
 export const SAKUNA_EXPORT_ITEMS = ['Incident reports', 'Command & response', 'Evacuation centres', 'Centre profiles', 'Centre readiness', 'Evacuee monitoring', 'Advisories & alerts', 'Relief & logistics', 'Damage & needs'] as const;
 export const canExportSakuna = (p: Person, item: string) => p.superAdmin || can(p, 'sakuna', item, 'Export reports');
 
+/** The head of an office: the person holds an office's head role (roles.ts: level Head), not its staff role. */
+const headOf = (p: Person) => { const r = roleByKey(p.roleKey ?? ''); return r && r.level === 'Head' ? r : null; };
+/** Who may export the Dokyu, Tulong and Payments overviews (Kim, Q-56), besides the Super Admin. */
+export const OVERVIEW_HEADS = {
+  dokyu: 'the heads of the offices that run the Dokyu services residents can request (Approve on an active service)',
+  tulong: 'the Municipal Social Welfare and Development Officer',
+  payments: 'the Municipal Treasurer',
+} as const;
+
 /**
  * Q-56: who may export an overview. Sakuna: Export reports on at least one block's data (each block then needs its own,
- * QA1-06). Residents: the Export action on any Residents item. Dokyu, Tulong and Payments: nobody until Kim decides
- * (403 EXPORT_POLICY_PENDING).
+ * QA1-06). Residents: the Export action on any Residents item. Dokyu, Tulong and Payments (Kim): the Super Admin and
+ * the heads in OVERVIEW_HEADS; anyone else 403 EXPORT_NOT_GRANTED.
  */
-export function exportAllowed(p: Person, page: OverviewPage): { allowed: boolean; code: 'EXPORT_NOT_GRANTED' | 'EXPORT_POLICY_PENDING' | null } {
+export function exportAllowed(p: Person, page: OverviewPage, activeDokyuItems: readonly string[] = []): { allowed: boolean; code: 'EXPORT_NOT_GRANTED' | null } {
+  const yes = (ok: boolean) => ({ allowed: ok, code: ok ? null : 'EXPORT_NOT_GRANTED' as const });
+  if (page === 'dokyu') return yes(p.superAdmin || (!!headOf(p) && activeDokyuItems.some((item) => can(p, 'dokyu', item, 'Approve'))));
+  if (page === 'tulong') return yes(p.superAdmin || headOf(p)?.key === 'mswdo');
+  if (page === 'payments') return yes(p.superAdmin || headOf(p)?.key === 'treasurer');
   if (page === 'sakuna') {
     const ok = SAKUNA_EXPORT_ITEMS.some((s) => canExportSakuna(p, s));
     return { allowed: ok, code: ok ? null : 'EXPORT_NOT_GRANTED' };
@@ -34,5 +48,5 @@ export function exportAllowed(p: Person, page: OverviewPage): { allowed: boolean
     const ok = canAny(p, 'residents', 'Export');
     return { allowed: ok, code: ok ? null : 'EXPORT_NOT_GRANTED' };
   }
-  return { allowed: false, code: 'EXPORT_POLICY_PENDING' };
+  return { allowed: false, code: 'EXPORT_NOT_GRANTED' };
 }

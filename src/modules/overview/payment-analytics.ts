@@ -59,18 +59,33 @@ async function pending(tx: RepositoryFactory, s: Scope) {
   return { meaning: 'started_not_yet_paid' as const, pending: rows.length, oldest: rows.sort((a, b) => a.created_at.localeCompare(b.created_at)).slice(0, 20).map(row) };
 }
 
+/**
+ * P-k6 (QA-7): the reconciled days of a range, read once for the card and its daily series alike. The upper bound is
+ * the day after `to` and the dates are checked again, so the last day is never lost to a string comparison
+ * (a Postgres collation can order "2026-11-11~" before "2026-11-11").
+ */
+async function reconciledDays(tx: RepositoryFactory, range: Pick<Range, 'from' | 'to'>) {
+  const next = new Date(Date.parse(`${range.to}T00:00:00Z`) + DAY_MS).toISOString().slice(0, 10);
+  const rows = (await tx.repo(C.reconciliations).find({ range: { field: 'date', gte: range.from, lt: next }, limit: 400 })).filter((r) => r.date >= range.from && r.date <= range.to);
+  if (rows.length > 366) throw new AppError(409, 'ANALYTICS_LOCAL_LIMIT', 'Too many reconciliation days');
+  return rows;
+}
+/** matched ÷ (matched + discrepancies), percent with one decimal; null when nothing was checked. */
+const matchedShare = (matched: number, discrepancies: number) => (matched + discrepancies > 0 ? Math.round((matched / (matched + discrepancies)) * 1000) / 10 : null);
+
 /** Days reconciled in range against the provider's report, with matched and discrepancies (Reconciliation page). */
 async function reconciliation(tx: RepositoryFactory, s: Scope, range: Range) {
   // A day's reconciliation covers every barangay; it is shown only to LGU-wide staff, as the Reconciliation page is.
   if (visibleBarangays(s.person, tabByKey('payments')) !== null || s.barangay) throw new AppError(403, 'LGU_SCOPE_REQUIRED', 'Reconciliation covers every barangay');
   if (s.method) throw new AppError(409, 'NOT_BY_METHOD', 'Reconciliation is by day, not by payment method');
   // QA1-11: the range is in the query (a range is at most 366 days, so at most 366 rows; the bound is still checked).
-  const rows = await tx.repo(C.reconciliations).find({ range: { field: 'date', gte: range.from, lt: `${range.to}~` }, limit: 400 });
-  if (rows.length > 366) throw new AppError(409, 'ANALYTICS_LOCAL_LIMIT', 'Too many reconciliation days');
+  const rows = await reconciledDays(tx, range);
   const kinds = (k: ReconciliationRow['discrepancies'][number]['kind']) => rows.reduce((t, r) => t + r.discrepancies.filter((d) => d.kind === k).length, 0);
   return {
     basis: 'reconciled_days' as const, days_in_range: Math.round((Date.parse(range.to) - Date.parse(range.from)) / DAY_MS) + 1, days_reconciled: rows.length,
     matched: rows.reduce((t, r) => t + r.matched, 0), discrepancies: rows.reduce((t, r) => t + r.discrepancies.length, 0),
+    // P-k6: the card's figure, on the same days and basis as series.cards.matched_share.
+    matched_share: matchedShare(rows.reduce((t, r) => t + r.matched, 0), rows.reduce((t, r) => t + r.discrepancies.length, 0)),
     by_kind: { missing_at_provider: kinds('missing_at_provider'), missing_here: kinds('missing_here'), amount_mismatch: kinds('amount_mismatch') },
   };
 }
@@ -137,13 +152,12 @@ async function paymentSeries(req: FastifyRequest, tx: RepositoryFactory, s: Scop
   // reconciliation (its own counts when it was run). A day not reconciled is a null point (NOT_RECONCILED).
   if (blocks.reconciliation.data === null) cards['matched_share'] = off(blocks.reconciliation);
   else {
-    const recs = new Map((await tx.repo(C.reconciliations).find({ range: { field: 'date', gte: range.from, lt: `${range.to}~` }, limit: 400 })).map((r) => [r.date, r]));
+    const recs = new Map((await reconciledDays(tx, range)).map((r) => [r.date, r]));
     const days = daysOf(range);
     const points = days.map((date) => {
       const r = recs.get(date);
       if (!r || date > today) return { date, value: null, matched: null, discrepancies: null, share: null };
-      const checked = r.matched + r.discrepancies.length;
-      const share = checked > 0 ? Math.round((r.matched / checked) * 1000) / 10 : null;
+      const share = matchedShare(r.matched, r.discrepancies.length);
       return { date, value: share, matched: r.matched, discrepancies: r.discrepancies.length, share };
     });
     const reasons = [
@@ -193,8 +207,8 @@ export async function paymentAnalytics(req: FastifyRequest, q: { from?: string |
     not_available: [
       { metric: 'bank_transfer', reason: 'No bank-transfer method exists; the methods are GCash, Maya and Onsite' },
       { metric: 'deposits', reason: 'Deposits are not recorded' },
-      { metric: 'treasury_confirmation', reason: 'No treasury confirmation step exists (Q-20); "matched" is against the provider report' },
-      { metric: 'payer_name', reason: 'Payment rows carry the request reference, not the payer (Q-17)' },
+      { metric: 'treasury_confirmation', reason: "There is no treasury confirmation step; \"matched\" is checked against the payment provider's report" },
+      { metric: 'payer_name', reason: "Payments show the request reference, not the payer's name" },
     ],
   };
   return { ...body, summary: paymentSummary(body, { barangay: s.barangay, method: q.method }) };

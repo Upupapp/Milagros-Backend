@@ -459,7 +459,7 @@ export async function serviceAnalytics(req: FastifyRequest, q: ServiceQuery) {
         { metric: 'set_aside', reason: 'An approval stores no amount; the amount is fixed only when the payout is recorded' },
         { metric: 'goods_and_services_value', reason: 'Goods and service payouts have no peso value' },
         { metric: 'other_sectors', reason: 'Only Senior Citizen, PWD, Solo Parent and 4Ps are recorded classes' },
-      ] : [{ metric: 'pickup_reminder', reason: 'A reminder to every resident waiting is a bulk message, held for the notification decision (Q-06)' }]),
+      ] : [{ metric: 'pickup_reminder', reason: 'A reminder to every resident waiting would be a bulk message; it waits for the decision on notifications' }]),
     ],
   };
   const sq = { barangay: s.barangay, service: q.service_key ? (await store.repo(C.services).findOne({ key: q.service_key }))?.item ?? null : null };

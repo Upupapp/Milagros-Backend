@@ -328,10 +328,10 @@ export async function residentAnalytics(req: FastifyRequest, q: { from?: string 
     // GF-20: the daily series for the figure cards, each under its block gate (API-DASHBOARDS §6).
     series: await residentSeries(req, store, s, range, now.verification, digital_id),
     not_available: [
-      { metric: 'population_share', reason: 'No census or population figure is used (Q-52): registered counts only' },
+      { metric: 'population_share', reason: 'No census or population figure is used: registered counts only' },
       { metric: 'resubmission_reasons', reason: 'The reason for a resubmission is free text, not a recorded category' },
-      { metric: 'digital_id_opened_before_recording', reason: 'Whether an ID issued before recording began was opened is not known (Q-53)' },
-      { metric: 'channel_filter', reason: 'Every resident account is self-registered in the app, so a channel filter would show all or nothing; the split is in the channels block' },
+      { metric: 'digital_id_opened_before_recording', reason: 'Whether an ID issued before recording began was opened is not known' },
+      { metric: 'channel_filter', reason: 'Every resident account is created in the app, so a channel filter would show all or nothing; the split is shown under "How residents registered"' },
     ],
   };
   return { ...body, summary: residentSummary(body, { barangay }) };

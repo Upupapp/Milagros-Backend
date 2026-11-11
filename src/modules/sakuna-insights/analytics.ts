@@ -239,8 +239,8 @@ export async function incidentAnalytics(req: FastifyRequest, q: RegisterFilters 
     // GF-20: the daily series for the figure cards, each under its block gate (API-DASHBOARDS §6).
     series: await incidentSeries(req, store, person, q, barangay, range, now.command, now.legacy),
     not_available: [
-      { metric: 'incident_occurred_at', reason: 'Only the server receipt time is stored; when an incident happened is not recorded' },
-      { metric: 'arrival_server_time', reason: '"Arrived" times are entered by staff (validated as non-future and in order), not recorded by the server' },
+      { metric: 'incident_occurred_at', reason: 'Only the time the report was received is stored; when the incident happened is not recorded' },
+      { metric: 'arrival_server_time', reason: '"Arrived" times are entered by staff, not recorded automatically' },
     ],
   };
 }
@@ -405,8 +405,8 @@ export async function centreAnalytics(req: FastifyRequest, q: { barangay_id?: st
     // GF-20: the daily series for the figure cards (API-DASHBOARDS §6).
     series: await centreSeries(req, store, barangay, range, roster, managed),
     not_available: [
-      { metric: 'historical_capacity_series', reason: 'Approved capacity and reservations have no day-by-day history; people present per day is the roster now less the recorded movements (series.cards.present)' },
-      { metric: 'legacy_occupancy_as_admissions', reason: 'Legacy and sample centre occupancy is typed in by hand, not counted from admissions' },
+      { metric: 'historical_capacity_series', reason: "Approved capacity and reservations are not kept day by day; people present per day is worked out from today's count and the recorded arrivals and departures" },
+      { metric: 'legacy_occupancy_as_admissions', reason: 'Occupancy in the older centre list and the sample centres is typed in by hand, not counted from admissions' },
     ],
   };
 }
@@ -618,7 +618,7 @@ export async function advisoryAnalytics(req: FastifyRequest, q: { from?: string 
     not_available: [
       { metric: 'scheduled', reason: 'No scheduled-publication state exists' },
       { metric: 'category', reason: 'No category field is stored; the figures by level and by audience are shown instead' },
-      { metric: 'delivery', reason: 'The alert delivery transport is unavailable by default; "Inbox notices addressed" counts notices put in residents’ inboxes, not deliveries' },
+      { metric: 'delivery', reason: 'Text and push delivery are not switched on; "Inbox notices addressed" counts notices put in residents’ inboxes, not deliveries' },
     ],
   };
 }
