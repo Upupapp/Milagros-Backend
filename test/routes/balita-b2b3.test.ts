@@ -101,7 +101,7 @@ describe('Balita BL-23, BL-25, BL-33, BL-34, BL-30', () => {
     const mine = await draft({ kind: 'Barangay', barangay: perlitaBarangay });
     const theirs = await draft({ kind: 'Barangay', barangay: other });
     for (const id of [mine.id, theirs.id]) assert.equal((await call('POST', `/staff/posts/${id}/publish`, editor)).statusCode, 200);
-    const feed = async (h: H = {}) => { const ids: string[] = []; let cursor: string | null = null; do { const r = (await call('GET', `/posts?limit=50${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`, h)).json(); ids.push(...r.items.map((x: { id: string }) => x.id)); cursor = r.next_cursor; } while (cursor); return ids; };
+    const feed = async (h: H = {}) => { const ids: string[] = []; let cursor: string | null = null; do { const r: { items: Array<{ id: string }>; next_cursor: string | null } = (await call('GET', `/posts?limit=50${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`, h)).json(); ids.push(...r.items.map((x: { id: string }) => x.id)); cursor = r.next_cursor; } while (cursor); return ids; };
     const asResident = await feed(perlita);
     assert.ok(asResident.includes(mine.id) && !asResident.includes(theirs.id));
     const asGuest = await feed();
