@@ -909,6 +909,11 @@ export interface PostRow extends Row {
   published_by: string | null;
   created_by: string;
   is_sample: boolean;
+  /** BL-23: residents may comment (absent on older rows: true). */
+  allow_comments?: boolean;
+  /** BL-25: when a scheduled draft is published, and who scheduled it (absent: not scheduled). */
+  scheduled_at?: string | null;
+  scheduled_by?: string | null;
 }
 interface PostLikeRow extends Row { post_id: string; user_id: string }
 interface PostSaveRow extends Row { post_id: string; user_id: string }

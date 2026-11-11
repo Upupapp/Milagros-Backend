@@ -7,6 +7,7 @@ import {
   POST_KINDS, publicCategories, recordView, setEventStatus, setInterest, setLike, setPostStatus, setSave, staffCategories, staffComments, staffEvents, staffPosts,
   staffGetEvent, staffGetPost, updateCategory, updateEvent, updatePost,
 } from './service.ts';
+import { balitaSummary, postAudience } from './balita-overview.ts';
 
 const bearer = [{ bearerAuth: [] }];
 const optional: Array<Record<string, string[]>> = [{}, { bearerAuth: [] }];
@@ -32,6 +33,10 @@ const StaffPost = z.object({
   id: z.string(), kind: Kind, title: z.string(), body: z.string(), official: z.string(), author: z.string(), barangay: z.string().nullable(), category: z.string().nullable(),
   media: z.array(z.object({ file_id: z.string(), type: z.enum(['image', 'video']) })), status: Status, published_at: z.string().nullable(), published_by: z.string().nullable(),
   created_by: z.string(), is_sample: z.boolean(), created_at: z.string(), updated_at: z.string(), version: z.number().int(),
+  comment_count: z.number().int().meta({ description: 'BL-01: visible comments (hidden ones are not counted)' }),
+  like_count: z.number().int(), view_count: z.number().int().meta({ description: 'Daily-deduplicated views, as the app counts them' }),
+  allow_comments: z.boolean().meta({ description: 'BL-23: residents may comment (true unless turned off)' }),
+  scheduled_at: z.string().nullable().meta({ description: 'BL-25: a draft set to publish at this time; null when not scheduled' }), scheduled_by: z.string().nullable(),
 }).meta({ id: 'StaffPost' });
 const StaffEvent = z.object({
   id: z.string(), title: z.string(), starts_on: z.string(), ends_on: z.string().nullable(), date_label: z.string(), time_label: z.string(), venue: z.string(), where_note: z.string().nullable(),
@@ -44,6 +49,24 @@ const StaffComment = z.object({
   id: z.string(), post_id: z.string(), post_title: z.string(), author: z.string(), body: z.string(), status: z.enum(['Visible', 'Hidden']), created_at: z.string(),
   moderated_by: z.string().nullable(), moderated_at: z.string().nullable(), moderation_reason: z.string().nullable(),
 }).meta({ id: 'StaffComment' });
+const Filters = {
+  barangay: z.string().min(1).max(64).optional().meta({ description: 'BL-01: a barangay name, or whole_lgu for posts to the whole LGU' }),
+  kind: Kind.optional(),
+  category: z.string().min(1).max(64).optional().meta({ description: 'BL-01: a category key (or name), or none for posts without one' }),
+};
+const Daily = z.array(z.object({ date: z.string(), value: z.number().int() }));
+const Figure = z.object({ now: z.number().int().nullable(), then_30d: z.number().int(), daily: Daily, basis: z.string() });
+const sourceOf = <T extends z.ZodType>(data: T) => z.object({ status: z.enum(['available', 'partial', 'denied', 'unavailable']), reasons: z.array(z.string()), complete: z.boolean(), checked_at: z.string(), data: data.nullable() });
+const BalitaSummary = z.object({
+  contract: z.literal('balita-summary-v1'), generated_at: z.string(), timezone: z.literal('Asia/Manila'), today: z.string(),
+  filters: z.object({ barangay: z.string().nullable(), kind: z.string().nullable(), category: z.string().nullable() }),
+  test_data: z.boolean(), test_data_reasons: z.array(z.string()),
+  published: sourceOf(Figure).meta({ description: 'Posts live now, at the end of the day 30 days ago, and at the end of each of the last 30 days' }),
+  drafts: sourceOf(Figure.extend({ scheduled: z.number().int() })).meta({ description: 'Drafts now (scheduled: those with a schedule), 30 days ago, and per day' }),
+  comments: sourceOf(z.object({ last_24h: z.number().int(), previous_24h: z.number().int(), daily: Daily, basis: z.string() })).meta({ description: 'Visible comments on the filtered posts: the last 24 hours, the 24 hours before, and per day' }),
+  upcoming_events: sourceOf(Figure.extend({ kind_filter_applies: z.literal(false) })).meta({ description: 'Published events dated that day or later; Barangay and Category apply, Kind does not; denied without Events View' }),
+  by_category: sourceOf(z.array(z.object({ key: z.string().nullable(), name: z.string(), hidden: z.boolean(), count: z.number().int() }))).meta({ description: 'Posts live now per category (key null: No category); Barangay and Kind apply, Category does not' }),
+}).meta({ id: 'BalitaSummary' });
 const PostBody = z.object({
   kind: Kind.optional(), title: z.string().trim().min(3).max(200), body: z.string().trim().min(1).max(10000), official: z.string().max(120).optional(), author: z.string().max(120).optional(),
   barangay: z.string().nullable().optional(), category: z.string().nullable().optional(), media: z.array(z.object({ file_id: z.string().min(1), type: z.enum(['image', 'video']).optional() })).max(10).optional(),
@@ -106,9 +129,21 @@ export const contentRoutes: FastifyPluginAsyncZod = async (app) => {
 
   // ---- staff: posts
   app.get('/staff/posts', {
-    schema: { tags, operationId: 'staffListPosts', summary: 'All posts (drafts and archive included)', security: bearer, querystring: z.object({ status: Status.optional(), q: z.string().max(100).optional(), ...PageQuery }),
-      response: { 200: z.object({ items: z.array(StaffPost), counts: z.object({ Draft: z.number().int(), Published: z.number().int(), Archived: z.number().int() }), next_cursor: NextCursor }), ...errorResponses(400, 401, 403) } },
+    schema: { tags, operationId: 'staffListPosts', summary: 'All posts (drafts and archive included)', security: bearer, querystring: z.object({ status: Status.optional(), q: z.string().max(100).optional(), ...Filters, sort: z.enum(['updated', 'created']).optional().meta({ description: 'Newest first by the last change (default) or by creation (the redesign)' }), ...PageQuery }),
+      description: 'BL-01: barangay, kind, category and q filter the list and the status counts alike; counts are per status under the other filters.',
+      response: { 200: z.object({ items: z.array(StaffPost), counts: z.object({ Draft: z.number().int(), Published: z.number().int(), Archived: z.number().int() }), total: z.number().int().meta({ description: 'Posts matching every filter, status included' }), next_cursor: NextCursor }), ...errorResponses(400, 401, 403) } },
   }, async (req) => staffPosts(req, req.query));
+  app.get('/staff/posts/audience', {
+    schema: { tags, operationId: 'staffPostAudience', summary: 'Who a post for this scope reaches (BL-04; Write)', security: bearer,
+      querystring: z.object({ barangay: Filters.barangay }),
+      description: 'registered: resident accounts in the barangay (or the whole LGU with no barangay or whole_lgu), blocked ones left out, the same audience the notification fan-out uses. notify_on: those of them with Balita notifications turned on (opt-in).',
+      response: { 200: z.object({ barangay: z.string().nullable(), scope: z.enum(['barangay', 'whole_lgu']), registered: z.number().int(), notify_on: z.number().int(), basis: z.string(), notify_basis: z.string() }), ...errorResponses(400, 401, 403) } },
+  }, async (req) => postAudience(req, req.query.barangay));
+  app.get('/staff/balita/summary', {
+    schema: { tags, operationId: 'staffBalitaSummary', summary: 'The Balita posts page figure cards (BL-02)', security: bearer, querystring: z.object(Filters),
+      description: 'Each figure is counted from stored records under the filters; past days are rebuilt from publish times and the archive and delete audit rows. Balita posts View; Upcoming events also needs Events View (denied otherwise).',
+      response: { 200: BalitaSummary, ...errorResponses(400, 401, 403) } },
+  }, async (req, reply) => { reply.header('cache-control', 'private, no-store'); return balitaSummary(req, req.query); });
   app.get('/staff/posts/:id', { schema: { tags, operationId: 'staffGetPost', summary: 'One post, drafts and archive included (v1.1.3)', security: bearer, params: Params, response: { 200: StaffPost, ...errorResponses(401, 403, 404) } } }, async (req) => staffGetPost(req, req.params.id));
   app.post('/staff/posts', { schema: { tags, operationId: 'createPost', summary: 'Write a draft post (Write)', security: bearer, body: PostBody, response: { 201: StaffPost, ...errorResponses(400, 401, 403, 409) } } }, async (req, reply) => reply.code(201).send(await createPost(req, req.body)));
   app.patch('/staff/posts/:id', { schema: { tags, operationId: 'updatePost', summary: 'Edit a post (Write; a live post also needs Publish)', security: bearer, params: Params, body: PostBody.partial().extend({ expected_version: ExpectedVersion }), response: { 200: StaffPost, ...errorResponses(400, 401, 403, 404, 409) } } }, async (req) => updatePost(req, req.params.id, req.body));
@@ -118,7 +153,9 @@ export const contentRoutes: FastifyPluginAsyncZod = async (app) => {
 
   // ---- staff: comments
   app.get('/staff/comments', {
-    schema: { tags, operationId: 'staffListComments', summary: 'Comments for moderation', security: bearer, querystring: z.object({ status: z.enum(['Visible', 'Hidden']).optional(), post_id: z.string().optional() }), response: { 200: z.object({ items: z.array(StaffComment) }), ...errorResponses(401, 403) } },
+    schema: { tags, operationId: 'staffListComments', summary: 'Comments for moderation', security: bearer, querystring: z.object({ status: z.enum(['Visible', 'Hidden']).optional(), post_id: z.string().optional(), since: z.iso.datetime({ offset: true }).optional().meta({ description: 'BL-03: comments created at or after this time' }), ...PageQ }),
+      description: 'BL-03: newest first. With limit (at most 50) it pages with a keyset cursor, stable while new comments arrive; without limit every comment is returned, as before.',
+      response: { 200: z.object({ items: z.array(StaffComment.extend({ post_status: Status.nullable().meta({ description: 'The post status (null if the post is gone)' }) })), next_cursor: z.string().nullable(), total: z.number().int() }), ...errorResponses(400, 401, 403) } },
   }, async (req) => staffComments(req, req.query));
   app.post('/staff/comments/:id/moderate', {
     schema: { tags, operationId: 'moderateComment', summary: 'Hide (with a reason) or restore a comment (Publish on Balita posts)', security: bearer, params: Params, body: z.object({ action: z.enum(['hide', 'restore']), reason: z.string().max(300).optional() }), response: { 200: StaffComment, ...errorResponses(400, 401, 403, 404, 409) } },

@@ -16,6 +16,7 @@ import { attachFile } from '../files/service.ts';
 import { publicFilePath } from '../appcontent/service.ts';
 import { fullName } from '../identity/service.ts';
 import { resolveBarangayRef } from '../reference/barangay-ref.ts';
+import { matches, postCounts, resolveFilters, type PostFilters } from './balita-overview.ts';
 
 const TAB = 'balita';
 const SUB = { posts: 'Balita posts', events: 'Events', categories: 'Categories & tags' } as const;
@@ -229,25 +230,42 @@ export async function deleteMyComment(req: FastifyRequest, id: string, commentId
 }
 
 // ---------------------------------------------------------------- posts (staff)
+type Counts = { comment_count: number; like_count: number; view_count: number };
+/** The post as stored (also the audit snapshot); replies add its counts (staffPostOut, the list). */
 const staffPostDto = (p: PostRow) => ({
   id: p.id, kind: p.kind, title: p.title, body: p.body, official: p.official, author: p.author, barangay: p.barangay, category: p.category_key, media: p.media, status: p.status,
   published_at: p.published_at, published_by: p.published_by, created_by: p.created_by, is_sample: p.is_sample, created_at: p.created_at, updated_at: p.updated_at, version: p.version,
+  // BL-23, BL-25: the comment switch and the schedule.
+  allow_comments: p.allow_comments ?? true, scheduled_at: p.scheduled_at ?? null, scheduled_by: p.scheduled_by ?? null,
 });
+const withCounts = (p: PostRow, c: Counts | undefined) => ({ ...staffPostDto(p), ...(c ?? { comment_count: 0, like_count: 0, view_count: 0 }) });
+/** BL-01: a post with its visible comments, likes and views (every StaffPost reply). */
+async function staffPostOut(tx: RepositoryFactory, p: PostRow) { return withCounts(p, (await postCounts(tx, [p.id])).get(p.id)); }
 type Page = { limit?: number | undefined; cursor?: string | undefined };
-export async function staffPosts(req: FastifyRequest, q: { status?: ContentStatus | undefined; q?: string | undefined } & Page) {
+/**
+ * BL-01: barangay (a name or whole_lgu), kind and category (a key or none) filter the list and the status counts alike;
+ * so does the search. `counts` is by status under every other filter (the tabs). `sort=created` orders by creation
+ * (the redesign), the default stays the last change (v1.1).
+ */
+export async function staffPosts(req: FastifyRequest, q: { status?: ContentStatus | undefined; q?: string | undefined; sort?: 'updated' | 'created' | undefined } & PostFilters & Page) {
   await staffFor(req, SUB.posts, 'View');
-  let rows = await req.server.deps.store.repo(C.posts).all();
+  const { store } = req.server.deps;
+  const f = await resolveFilters(store, q);
+  let rows = (await store.repo(C.posts).all()).filter((r) => matches(r, f));
+  if (q.q) { const n = q.q.toLowerCase(); rows = rows.filter((r) => r.title.toLowerCase().includes(n) || r.body.toLowerCase().includes(n)); }
   const counts = { Draft: 0, Published: 0, Archived: 0 };
   for (const r of rows) counts[r.status]++;
   if (q.status) rows = rows.filter((r) => r.status === q.status);
-  if (q.q) { const n = q.q.toLowerCase(); rows = rows.filter((r) => r.title.toLowerCase().includes(n) || r.body.toLowerCase().includes(n)); }
-  const page = optionalPageAfterId(rows.sort((a, b) => b.updated_at.localeCompare(a.updated_at) || b.id.localeCompare(a.id)), q.cursor, q.limit);
-  return { items: page.items.map(staffPostDto), counts, next_cursor: page.next_cursor };
+  const by = q.sort === 'created' ? (r: PostRow) => r.created_at : (r: PostRow) => r.updated_at;
+  const page = optionalPageAfterId(rows.sort((a, b) => by(b).localeCompare(by(a)) || b.id.localeCompare(a.id)), q.cursor, q.limit);
+  const stats = await postCounts(store, page.items.map((p) => p.id));
+  return { items: page.items.map((p) => withCounts(p, stats.get(p.id))), counts, total: rows.length, next_cursor: page.next_cursor };
 }
 /** v1.1.3: one post, drafts and archive included (same access as the list). */
 export async function staffGetPost(req: FastifyRequest, id: string) {
   await staffFor(req, SUB.posts, 'View');
-  return staffPostDto(await staffPost(req.server.deps.store, id));
+  const { store } = req.server.deps;
+  return staffPostOut(store, await staffPost(store, id));
 }
 interface PostInput {
   kind?: PostRow['kind'] | undefined; title?: string | undefined; body?: string | undefined; official?: string | undefined; author?: string | undefined;
@@ -272,7 +290,7 @@ export async function createPost(req: FastifyRequest, input: PostInput & { title
     const media = input.media?.length ? await attachMedia(tx, saved.id, input.media) : [];
     const row = media.length ? await tx.repo(C.posts).update(saved.id, { media }) : saved;
     await appendAudit(tx, req, { action: 'post.create', entity: 'post', entity_id: row.id, before: null, after: staffPostDto(row) });
-    return staffPostDto(row);
+    return staffPostOut(tx, row);
   });
 }
 async function staffPost(tx: RepositoryFactory, id: string) {
@@ -297,7 +315,7 @@ export async function updatePost(req: FastifyRequest, id: string, input: PostInp
       meta: p.is_sample ? { is_sample: false } : undefined,
       audit: (saved) => ({ action: 'post.update', entity: 'post', entity_id: p.id, before: staffPostDto(p), after: staffPostDto(saved) }),
     });
-    return staffPostDto(saved);
+    return staffPostOut(tx, saved);
   });
 }
 export async function setPostStatus(req: FastifyRequest, id: string, to: 'Published' | 'Archived', expectedVersion?: number) {
@@ -313,7 +331,7 @@ export async function setPostStatus(req: FastifyRequest, id: string, to: 'Publis
     const saved = await tx.repo(C.posts).update(p.id, patch, p.version);
     await appendAudit(tx, req, { action: to === 'Published' ? 'post.publish' : 'post.archive', entity: 'post', entity_id: p.id, before: { status: p.status }, after: { status: to } });
     if (to === 'Published') await events.emit(tx, { type: 'post.published', entity: 'post', entity_id: p.id, payload: { title: p.title, kind: p.kind, barangay: p.barangay } }, { actor_user_id: ctx.user.id, request_id: req.id });
-    return staffPostDto(saved);
+    return staffPostOut(tx, saved);
   });
 }
 export async function deletePost(req: FastifyRequest, id: string, expectedVersion?: number) {
@@ -334,14 +352,23 @@ const staffCommentDto = (c: PostCommentRow, title: string) => ({
   id: c.id, post_id: c.post_id, post_title: title, author: c.author_name, body: c.body, status: c.status, created_at: c.created_at,
   moderated_by: c.moderated_by, moderated_at: c.moderated_at, moderation_reason: c.moderation_reason,
 });
-export async function staffComments(req: FastifyRequest, q: { status?: PostCommentRow['status'] | undefined; post_id?: string | undefined }) {
+/**
+ * BL-03: newest first by (created_at, id). With `limit` it pages with a keyset cursor, so comments arriving meanwhile
+ * never shift a page; without it every comment is returned, as before. `since` keeps comments created at or after it.
+ * Each item carries its post's status.
+ */
+export async function staffComments(req: FastifyRequest, q: { status?: PostCommentRow['status'] | undefined; post_id?: string | undefined; since?: string | undefined } & Page) {
   await staffFor(req, SUB.posts, 'View');
   const { store } = req.server.deps;
   let rows = await store.repo(C.postComments).all();
   if (q.status) rows = rows.filter((c) => c.status === q.status);
   if (q.post_id) rows = rows.filter((c) => c.post_id === q.post_id);
-  const titles = new Map((await store.repo(C.posts).all()).map((p) => [p.id, p.title]));
-  return { items: rows.sort((a, b) => b.created_at.localeCompare(a.created_at)).map((c) => staffCommentDto(c, titles.get(c.post_id) ?? '')) };
+  if (q.since) { const s = Date.parse(q.since); rows = rows.filter((c) => Date.parse(c.created_at) >= s); }
+  const posts = new Map((await store.repo(C.posts).all()).map((p) => [p.id, p]));
+  const out = (c: PostCommentRow) => ({ ...staffCommentDto(c, posts.get(c.post_id)?.title ?? ''), post_status: posts.get(c.post_id)?.status ?? null });
+  if (q.limit === undefined) return { items: rows.sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id)).map(out), next_cursor: null, total: rows.length };
+  const pg = page(rows, (c) => c.created_at, q.cursor, q.limit);
+  return { items: pg.items.map(out), next_cursor: pg.next_cursor, total: rows.length };
 }
 export async function moderateComment(req: FastifyRequest, id: string, body: { action: 'hide' | 'restore'; reason?: string | undefined }) {
   const ctx = await staffFor(req, SUB.posts, 'Publish');

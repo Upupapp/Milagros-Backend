@@ -2,6 +2,17 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: Balita redesign B0 (BL-01 to BL-04)
+
+Additive. The contract: `implementation/sprint-plan/API-BALITA.md` v0.1.
+- **`GET /staff/posts`:** `barangay` (name or `whole_lgu`), `kind`, `category` (key or `none`) and `sort=created`;
+  `counts` follow the filters; new `total`. `StaffPost` adds `comment_count` (visible), `like_count`, `view_count`,
+  `allow_comments`, `scheduled_at`, `scheduled_by`.
+- **`GET /staff/balita/summary`** (new): the posts page figure cards, with the value 30 days ago and 30 daily points
+  rebuilt from stored times and the audit log; Upcoming events denied without Events View.
+- **`GET /staff/comments`:** `limit`, `cursor`, `since`; newest first; `post_status` on each item; `total`, `next_cursor`.
+- **`GET /staff/posts/audience`** (new, Write): `registered` residents and `notify_on` (Balita notifications on).
+
 ## Unreleased: dashboards final fix round (QA-3, UX re-check)
 
 Additive. Field list: `implementation/sprint-plan/API-DASHBOARDS.md` v0.8, "Changes".
