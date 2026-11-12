@@ -22,6 +22,7 @@ import { manilaDate } from '../src/lib/time.ts';
 import { emptyContent } from '../src/modules/damage/schemas.ts';
 import { canonicalFamily } from '../src/modules/evacuees/identity.ts';
 import { storeUpload } from '../src/modules/files/service.ts';
+import { CONTRACT as ARRIVAL_CONTRACT } from '../src/modules/normal-arrival/schemas.ts';
 import { alertFixture } from '../test/alert-fixtures.ts';
 import { commandFixture } from '../test/command-fixtures.ts';
 import { bearer, PERLITA, signIn } from '../test/helpers.ts';
@@ -112,7 +113,7 @@ try {
   // keep their hand-reported figures.
   const readiness = ['View', 'View readiness private', 'Prepare centre readiness', 'Submit centre readiness', 'Approve centre readiness', 'View readiness history'];
   const sakuna = { subs: ['relief-and-logistics', 'centre-readiness', 'evacuee-monitoring'],
-    items: { 'Relief & logistics': ['View', 'Receive stock', 'Declare opening stock'], 'Centre readiness': readiness, 'Evacuee monitoring': ['View', 'View evacuee needs'] } };
+    items: { 'Relief & logistics': ['View', 'Receive stock', 'Declare opening stock'], 'Centre readiness': readiness, 'Evacuee monitoring': ['View', 'Register evacuees', 'Manage evacuation', 'View evacuee needs'] } };
   await call('PUT', '/staff/users/viewer/grants', { scope: 'lgu', tabs: { sakuna } });
   // The approver may also assign readiness roles: the Super Admin cannot assign themselves, and needs an assignment to see "Capacity left".
   await call('PUT', '/staff/users/mswdo2/grants', { scope: 'lgu', tabs: { sakuna, access: { subs: ['permissions'], items: { Permissions: ['View', 'Grant'] } } } });
@@ -143,12 +144,39 @@ try {
     await call('POST', `${root}/submit`, await guard(), manager);
     const submission = (await view()).declaration!.submission!.id;
     await call('POST', `${root}/decisions`, { ...await guard(), submission_id: submission, decision: 'approved', reason: 'Sample approval for QA' }, approver);
-    managed.push({ id, name, capacity: cap, readiness: 'approved' });
+    managed.push({ id, name, room, capacity: cap, readiness: 'approved', present: 0 });
+  }
+
+  // 7. Two sample families of four checked in at the Tawad centre through the normal arrival flow, so the centre cards and
+  // "People in centres" are not all zero. Each demo household gets one sample child first (they have three people each).
+  const operatorProfile = (await app.deps.store.repo(C.staffProfiles).findOne({ person_id: 'viewer' }))!;
+  const evacuationAccess = await app.deps.store.repo(C.evacuationAccess).findOne({ person_id: 'viewer' });
+  await call('PUT', `/staff/evacuation-office-access/${operatorProfile.id}`, { expected_version: evacuationAccess?.version ?? 0, office_ids: [office.id], receiving_centre_ids: [] });
+  const operator = bearer(await signIn(app, 'viewer@milagros-admin.test'));
+  const tawad = managed[0]!, arrival = '/staff/normal-arrival';
+  const key = () => ({ contract: ARRIVAL_CONTRACT, client_uuid: randomUUID(), attempt_id: randomUUID() });
+  const arrivals = [];
+  for (const [email, child] of [['perlita.quiambao@example.com', 'Sample Child Quiambao'], ['rosario.villanueva@example.com', 'Sample Child Villanueva']] as const) {
+    const resident = bearer(await signIn(app, email));
+    await call('POST', '/citizen/family-members', { full_name: child, relationship_to_head: 'Son', sex: 'Male', birthdate: '2016-05-01' }, resident);
+    const familyId = (await call('GET', '/citizen/household', undefined, resident)).family.familyId as string;
+    const needs = (await call('GET', `/staff/families/${familyId}/vulnerability`)).state;
+    const none = { status: 'none', help: '' };
+    await call('PATCH', `/staff/families/${familyId}/vulnerability`, { expected_version: needs.version, members: needs.members.map((m: object) => ({ ...m, medical: none, mobility: none, assisted: none })), source: 'Sample needs check for QA' });
+    const registered = await call('POST', `${arrival}/registry`, { ...key(), family_id: familyId, office_id: office.id }, operator);
+    const aggregate = registered.original.aggregate_id as string, members = (registered.current.display.members as { member_id: string }[]).map((m) => m.member_id);
+    const options = await call('GET', `${arrival}/aggregates/${aggregate}/options?member_ids=${members.join(',')}&limit=20`, undefined, operator);
+    const selection = options.items.find((c: { centre_id: string }) => c.centre_id === tawad.id).rooms.find((r: { room_id: string }) => r.room_id === tawad.room).selection;
+    const draft = (await call('POST', `${arrival}/drafts`, { ...key(), aggregate_id: aggregate, expected_version: selection.aggregate_version, draft_id: null, expected_draft_version: 0, selection }, operator)).original;
+    const confirmed = (await call('POST', `${arrival}/confirmations`, { ...key(), aggregate_id: aggregate, draft_id: draft.draft_id, expected_draft_version: draft.draft_version, selection_hash: draft.selection_hash, physical_confirmed: true, manual_source: 'Sample in-person check for QA' }, operator)).original;
+    await call('POST', `${arrival}/arrivals`, { ...key(), aggregate_id: aggregate, expected_version: confirmed.aggregate_version, draft_id: confirmed.draft_id, expected_draft_version: confirmed.draft_version, confirmation_id: confirmed.confirmation_id, selection_hash: confirmed.selection_hash }, operator);
+    arrivals.push({ family_id: familyId, people: members.length, centre: tawad.name });
+    tawad.present += members.length;
   }
 
   const summary = {
     sample: true, data_dir: config.DATA_DIR, uploads_dir: config.UPLOADS_DIR, created_at: now().toISOString(),
-    event: { id: event.id, name: event.name }, incidents, centres: managed,
+    event: { id: event.id, name: event.name }, incidents, centres: managed, arrivals,
     advisories: { live: live.bundle.advisory.id, ended: ended.bundle.advisory.id },
     damage, relief: { warehouse: warehouse.id, above_line: `${rice.name} (500, line 100)`, below_line: `${milk.name} (6, line 20)`, requests },
     sign_in: 'sa@milagros-admin.test / demo',
