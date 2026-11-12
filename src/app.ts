@@ -72,6 +72,7 @@ import { seedDirectory } from './modules/directory/service.ts';
 import { seedAppContent } from './modules/appcontent/service.ts';
 import { seedContent } from './modules/content/service.ts';
 import { seedSakuna } from './modules/sakuna/service.ts';
+import { seedLguHotlines } from './modules/coordination/seed.ts';
 import { paymentDevRoutes, paymentRoutes, paymentWebhookRoutes } from './modules/payments/routes.ts';
 import { verificationRoutes } from './modules/verification/routes.ts';
 import { catalogRoutes } from './modules/catalog/routes.ts';
@@ -163,6 +164,8 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
   if (devEnabled && (config.SEED_DEMO_ON_BOOT ?? config.NODE_ENV === 'development')) {
     await seedDemoUsers(deps.store, deps.auth);
     await seedDemoHouseholds(deps.store);
+    // BE-06: the LGU's published hotlines as verified, published public contacts (demo builds only).
+    await seedLguHotlines(deps.store);
     await seedContent(deps.store, { samples: true });
     await deps.store.run((tx) => scanAll(tx, deps.clock));
     await deps.store.run((tx) => backfillResidentIds(tx, deps.clock, config.RESIDENT_ID_YEARS));

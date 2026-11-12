@@ -2,6 +2,19 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: BE-06 the LGU's published hotlines in the demo seed (owner, 12 Nov 2026)
+
+- Demo builds (`SEED_DEMO_ON_BOOT`, and `npm run seed`) now seed six verified, published public coordination contacts,
+  in this `order`: MDRRMO Milagros, Masbate +639632260916; Municipal Health Office +639319990458; Bureau of Fire
+  Protection +639213571676; PNP Milagros, Masbate +639985986045; Philippine Coast Guard +639466324458; LGU main line
+  (Office of the Mayor) +63565782035. Source on each: "Municipality of Milagros website,
+  milagrosmasbate.gov.ph/company (checked 2 Oct 2026)", the list the mobile app's MockCatalog.emergencyHotlines cites.
+  Verification and the source run from 2 Oct 2026 to 2 Oct 2027. "Verified" means checked against that list, not
+  dialled.
+- So `GET /coordination-contacts` returns these six on a fresh demo server. 911 is unchanged: it stays the protected
+  fallback on `GET /hotlines`. Seeding is idempotent: a number that is already a managed contact is left as staff
+  set it. Production boots are not seeded. No API shape changed.
+
 ## Unreleased: BE-05 withdrawn and superseded advisories rewrite the inbox (owner, 12 Nov 2026)
 
 - When staff withdraw an advisory, or a newer advisory supersedes it, every resident inbox row made from it

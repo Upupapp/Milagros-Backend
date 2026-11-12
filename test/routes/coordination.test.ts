@@ -8,6 +8,7 @@ import {AppError} from '../../src/lib/errors.ts';
 import type {RepositoryFactory} from '../../src/ports/repository.ts';
 import {bearer,buildDemoApp,PERLITA,signIn} from '../helpers.ts';
 import {coordinationFixture} from '../coordination-fixtures.ts';
+import {LGU_HOTLINES,seedLguHotlines} from '../../src/modules/coordination/seed.ts';
 
 describe('BE-S10 managed canonical contact lifecycle, privacy and explicit scope',()=>{
  let app:FastifyInstance;let clock:ManualClock;let f:Awaited<ReturnType<typeof coordinationFixture>>;
@@ -160,3 +161,25 @@ describe('BE-03 staff-set order of the public coordination contacts',()=>{
   assert.equal((await f.call('POST','/staff/coordination-contacts/'+randomUUID()+'/order',f.sa,{client_uuid:randomUUID(),expected_version:1,order:1})).statusCode,404);
  });
 });
+
+describe('BE-06 the LGU published hotlines are seeded as verified, published public contacts',()=>{
+ let app:FastifyInstance;
+ beforeEach(async()=>{app=await buildDemoApp({}, {clock:new ManualClock('2026-11-12T05:00:00Z')});});
+ afterEach(()=>app.close());
+ it('lists the six numbers in the LGU order, in E.164, with the LGU source; 911 stays on the older list',async()=>{
+  const r=await app.inject({url:'/api/v1/coordination-contacts?limit=50'});assert.equal(r.statusCode,200,r.body);const items=r.json().items as {name:string;phone:string;public_source_label:string;availability:string;jurisdiction:string[]}[];
+  assert.deepEqual(items.map(i=>[i.name,i.phone]),[
+   ['MDRRMO Milagros, Masbate','+639632260916'],['Municipal Health Office','+639319990458'],['Bureau of Fire Protection','+639213571676'],
+   ['PNP Milagros, Masbate','+639985986045'],['Philippine Coast Guard','+639466324458'],['LGU main line (Office of the Mayor)','+63565782035']]);
+  for(const i of items){assert.equal(i.public_source_label,'Municipality of Milagros website, milagrosmasbate.gov.ph/company (checked 2 Oct 2026)');assert.equal(i.availability,'unknown');assert.deepEqual(i.jurisdiction,[]);}
+  const legacy=await app.inject({url:'/api/v1/hotlines'});assert.equal(legacy.statusCode,200,legacy.body);assert.ok((legacy.json().items as {number:string}[]).some(h=>h.number==='911'),'911 is still the protected fallback');
+ });
+ it('is idempotent and never overwrites what staff changed',async()=>{
+  assert.equal((await seedLguHotlines(app.deps.store)).added,0);
+  const sa=bearer(await signIn(app,'sa@milagros-admin.test'));const row=(await app.deps.store.repo(C.hotlines).findOne({managed_directory:true,number:LGU_HOTLINES[0]!.phone}))!;
+  const edit=await app.inject({method:'PATCH',url:'/api/v1/staff/coordination-contacts/'+row.id,headers:sa,payload:{client_uuid:randomUUID(),expected_version:row.version,data:{...row.coordination!.data,name:'MDRRMO operations (staff edit)'}}});assert.equal(edit.statusCode,200,edit.body);
+  assert.equal((await seedLguHotlines(app.deps.store)).added,0);assert.equal((await app.deps.store.repo(C.hotlines).require(row.id)).coordination!.data.name,'MDRRMO operations (staff edit)');
+  assert.equal((await app.deps.store.repo(C.hotlines).find({where:{managed_directory:true},limit:50})).length,LGU_HOTLINES.length);
+ });
+});
+

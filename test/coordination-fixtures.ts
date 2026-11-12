@@ -4,8 +4,12 @@ import type {FastifyInstance} from 'fastify';
 import {C} from '../src/data/collections.ts';
 import {bearer,signIn} from './helpers.ts';
 import {caller} from './request-helpers.ts';
+import {LGU_HOTLINES} from '../src/modules/coordination/seed.ts';
 let fixtureNumber=0;
+/** The demo boot seeds the LGU's published hotlines (BE-06). Lifecycle tests start from an empty directory, so remove them. */
+export async function withoutSeededHotlines(app:FastifyInstance){const phones=new Set(LGU_HOTLINES.map(h=>h.phone));for(const r of await app.deps.store.repo(C.hotlines).find({where:{managed_directory:true},limit:501}))if(r.number&&phones.has(r.number))await app.deps.store.repo(C.hotlines).delete(r.id);}
 export async function coordinationFixture(app:FastifyInstance){
+ await withoutSeededHotlines(app);
  const n=++fixtureNumber;const call=caller(app);const sa=bearer(await signIn(app,'sa@milagros-admin.test'));const viewer=bearer(await signIn(app,'viewer@milagros-admin.test'));
  const office=(await app.deps.store.repo(C.offices).find({limit:1}))[0]!;const bars=await app.deps.store.repo(C.barangays).find({limit:2});
  const at=app.deps.clock.now().toISOString();const until=new Date(app.deps.clock.now().getTime()+3600000).toISOString();
