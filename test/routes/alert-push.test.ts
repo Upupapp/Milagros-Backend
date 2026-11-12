@@ -8,6 +8,8 @@ import {ManualClock} from '../../src/ports/clock.ts';
 import {MockChannel} from '../../src/adapters/notify/mock.ts';
 import type {OutboundMessage,SendResult} from '../../src/ports/notify.ts';
 import {PUSH_BODY_BYTES,pushBody} from '../../src/modules/notifications/notifier.ts';
+import {RETIRE_NOTICES_JOB,queueRetireNotices,retiredNotice} from '../../src/modules/alerts/push.ts';
+import {FANOUT_CHUNK} from '../../src/modules/notifications/service.ts';
 import {ADVISORY_PUSH_SETTING,advisoryPushEnabled,advisoryRoute,dangerAdvisoryRoute,noticePublished,setAdvisoryPush} from '../../src/modules/alerts/push.ts';
 import {spawnSync} from 'node:child_process';
 import {bearer,buildDemoApp,NICANOR,PERLITA,signIn} from '../helpers.ts';
@@ -174,3 +176,51 @@ describe('BE-04 push body fits an FCM payload',()=>{
     const wide='ñ'.repeat(2000);const w=pushBody(wide);assert.ok(Buffer.byteLength(w,'utf8')<=PUSH_BODY_BYTES);assert.match(w,/^ñ+…$/);
   });
 });
+
+describe('BE-05 withdrawn and superseded advisories rewrite the resident inbox rows (owner, 12 Nov 2026)',()=>{
+  let app:FastifyInstance;let sa:Record<string,string>;let channel:FlakyChannel;
+  beforeEach(async()=>{channel=new FlakyChannel();app=await buildDemoApp({},{clock:new ManualClock('2026-10-15T00:00:00.000Z'),channel});sa=bearer(await signIn(app,'sa@milagros-admin.test'));await app.deps.store.run(tx=>setAdvisoryPush(tx,true));});
+  afterEach(()=>app.close());
+  const rows=async(id:string)=>(await app.deps.store.repo(C.notifications).all({kind:'alert.published'})).filter(n=>n.data['advisory_id']===id);
+  const drain=async()=>{for(let i=0;i<20;i++)if(!(await app.deps.jobs.runDue()))break;};
+  const retireAudits=async(id:string)=>(await app.deps.store.repo(C.auditLog).all({action:'alert.notices_retired'})).filter(a=>a.entity_id===id);
+  it('withdrawal rewrites title and body only, keeps link, data and read state, and pushes nothing new',async()=>{
+    const f=await alertFixture(app,sa,'Published',true);await drain();const id=f.bundle.advisory.id;const before=await rows(id);assert.ok(before.length>=1);
+    const read=before.find(n=>n.user_id===f.account.user_id)!;await app.deps.store.repo(C.notifications).update(read.id,{read_at:'2026-10-15T00:00:01.000Z'});
+    const sent=channel.sent.length;
+    await f.request('POST',f.path+'/withdraw',{client_uuid:randomUUID(),expected_version:f.bundle.advisory.version,reason:'Synthetic withdrawal'});await drain();
+    const after=await rows(id);assert.equal(after.length,before.length);
+    for(const n of after){const old=before.find(b=>b.id===n.id)!;
+      assert.equal(n.title,'Withdrawn: '+f.content.title);assert.equal(n.body,'This advisory was withdrawn. Open it to see the current status.');
+      assert.deepEqual([n.kind,n.category,n.level,n.deep_link,n.data,n.dedupe_key,n.user_id],[old.kind,old.category,old.level,old.deep_link,old.data,old.dedupe_key,old.user_id]);}
+    assert.equal(after.find(n=>n.id===read.id)!.read_at,'2026-10-15T00:00:01.000Z','read state is kept');
+    assert.ok(after.filter(n=>n.id!==read.id).every(n=>n.read_at===null));
+    assert.equal(channel.sent.length,sent,'no new push');
+    assert.equal((await retireAudits(id)).length,1);assert.equal((((await retireAudits(id))[0]!.after) as Record<string,unknown>)['rows'],before.length);
+    // The app still opens it and sees the current state.
+    const opened=await app.inject({method:'GET',url:'/api/v1/citizen/alert-notifications/'+read.id,headers:f.citizen});assert.equal(opened.statusCode,200,opened.body);assert.equal(opened.json().state,'withdrawn');
+    // Idempotent: running it again changes nothing.
+    await app.deps.store.run(tx=>queueRetireNotices(app.deps.jobs,tx,id,'withdrawn'));await drain();assert.deepEqual((await rows(id)).map(n=>[n.title,n.body]),after.map(n=>[n.title,n.body]));
+  });
+  it('a superseded advisory says a newer version replaced it; the replacement keeps its own words',async()=>{
+    const old=await alertFixture(app,sa,'Published',true);const next=await alertFixture(app,sa,'Published',true,{title:'Synthetic replacement advisory'});await drain();
+    await old.request('POST',old.path+'/supersede',{client_uuid:randomUUID(),expected_version:old.bundle.advisory.version,reason:'Synthetic newer version',replacement_id:next.bundle.advisory.id});await drain();
+    for(const n of await rows(old.bundle.advisory.id)){assert.equal(n.title,'Updated: '+old.content.title);assert.equal(n.body,'A newer version replaced this advisory. Open it to read the current one.');}
+    for(const n of await rows(next.bundle.advisory.id)){assert.equal(n.title,'Synthetic replacement advisory');assert.equal(n.body,next.content.body);}
+  });
+  it('rewrites in pages of FANOUT_CHUNK, each with its own audit row, and older generic rows take the advisory title',async()=>{
+    const f=await alertFixture(app,sa,'Published',true);await drain();const a=await app.deps.store.repo(C.alertAdvisories).require(f.bundle.advisory.id);const key=`alert:${a.id}:${a.content_revision}`;
+    const extra=FANOUT_CHUNK*2+5;
+    await app.deps.store.run(async tx=>{for(let i=0;i<extra;i++)await tx.repo(C.notifications).insert({user_id:'synthetic-user-'+i,category:'advisories',kind:'alert.published',level:'warning',title:'Advisory update available',body:'Open to check the current authorized advisory.',deep_link:`milagros://advisories/${a.id}`,data:{advisory_id:a.id,content_revision:String(a.content_revision),contract:'S04-1'},event_id:null,dedupe_key:key,read_at:null});});
+    const total=(await rows(a.id)).length;
+    await app.deps.store.run(tx=>queueRetireNotices(app.deps.jobs,tx,a.id,'withdrawn'));await drain();
+    const after=await rows(a.id);assert.equal(after.length,total);assert.ok(after.every(n=>n.title==='Withdrawn: '+f.content.title),'all pages rewritten, generic rows use the advisory title');
+    const audits=await retireAudits(a.id);assert.equal(audits.length,Math.ceil(total/FANOUT_CHUNK));assert.equal(audits.reduce((s,x)=>s+Number((x.after as Record<string,unknown>)['rows']),0),total);
+    assert.ok((await app.deps.store.repo(C.jobs).all({})).filter(j=>j.name===RETIRE_NOTICES_JOB).length>=3);
+  });
+  it('builds the two wordings',()=>{
+    assert.deepEqual(retiredNotice('withdrawn','Flood watch'),{title:'Withdrawn: Flood watch',body:'This advisory was withdrawn. Open it to see the current status.'});
+    assert.deepEqual(retiredNotice('superseded','Flood watch'),{title:'Updated: Flood watch',body:'A newer version replaced this advisory. Open it to read the current one.'});
+  });
+});
+

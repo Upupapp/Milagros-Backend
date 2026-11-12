@@ -12,7 +12,7 @@ import {assertVersion,markNoChange} from '../audit/no-change.ts';
 import {hash} from '../damage/service.ts';
 import {access,actor,communityScope,officeAllowed,scoped,snapshotScope} from './access.ts';
 import {applicable,audience,currentMembership,normalizedContent,validateProvenance} from './audience.ts';
-import {noticePublished} from './push.ts';
+import {noticePublished,queueRetireNotices} from './push.ts';
 import type {ContentType,Create,Edit,Review,Decision,Supersede,OutreachInput,FollowupInput} from './schemas.ts';
 
 const now=(req:FastifyRequest)=>req.server.deps.clock.now().toISOString();
@@ -101,7 +101,9 @@ export async function mutate(req:FastifyRequest,tx:RepositoryFactory,id:string,a
   }else if(action==='withdraw'||action==='supersede'){
     if(['Withdrawn','Superseded'].includes(a.state))throw new AppError(409,'ADVISORY_TERMINAL','Terminal advisory cannot be revived or silently replaced');
     if(action==='supersede'){const b=body as z.infer<typeof Supersede>;if(b.replacement_id===id)throw new AppError(400,'INVALID_SUPERSESSION','Replacement must be another advisory');const replacement=(await scoped(req,tx,b.replacement_id)).advisory;const ready=await applicable(tx,replacement,at);if(replacement.state!=='Published'||!ready.approved||replacement.content.expires_at<=at||replacement.content.issued_at>at||replacement.office_id!==a.office_id)throw new AppError(409,'REPLACEMENT_NOT_CURRENT','Publish a currently approved replacement in the same issuing office');next.superseded_by=replacement.id;}
-    next.state=action==='withdraw'?'Withdrawn':'Superseded';next.withdrawal_reason=(body as z.infer<typeof Decision>).reason;
+    next.state=action==='withdraw'?'Withdrawn':'Superseded';
+    // BE-05: rewrite the resident inbox rows made from this advisory (no push), in chunks, in a job queued in this unit of work. See ./push.ts.
+    await queueRetireNotices(req.server.deps.jobs,tx,id,action==='withdraw'?'withdrawn':'superseded');next.withdrawal_reason=(body as z.infer<typeof Decision>).reason;
     const deliveries=await tx.repo(C.alertDeliveries).find({where:{advisory_id:id}});for(const d of deliveries)if(d.state==='queued'){const cancelled=await tx.repo(C.alertDeliveries).update(d.id,{state:'cancelled',retry_eligible:false,error:'Advisory withdrawn or superseded'},d.version);await tx.repo(C.alertDeliveryHistory).insert({delivery_id:d.id,attempt_id:d.attempt_id,recorded_at:at,action:'withdrawal_cancel',snapshot:cancelled});}
   }else if(action==='outreach'){
     if(['Withdrawn','Superseded'].includes(a.state)||a.content.expires_at<=at)throw new AppError(409,'ADVISORY_NOT_CURRENT','Cannot confirm current outreach for withdrawn/superseded/expired content');

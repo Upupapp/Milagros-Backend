@@ -23,7 +23,9 @@
 import { isDeepStrictEqual } from 'node:util';
 import { C, type AlertRow, type NotificationLevel } from '../../data/collections.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
+import type { Deps } from '../../container.ts';
 import type { NewNotification, Notifier } from '../notifications/notifier.ts';
+import { FANOUT_CHUNK } from '../notifications/service.ts';
 
 export const ADVISORY_PUSH_SETTING = 'advisory_push';
 
@@ -127,4 +129,52 @@ export async function noticePublished(tx: RepositoryFactory, deps: { notifier: P
     }
   }
   return decision;
+}
+
+/**
+ * BE-05 (owner, 12 Nov 2026): when staff withdraw an advisory, or a new advisory supersedes it, every resident inbox row
+ * made from it (kind `alert.published`, any published revision) is rewritten to say so, so the old words do not stay in
+ * the inbox. Only `title` and `body` change: the deep link, kind, data (contract, advisory id, revision) and read state
+ * stay, and no push is sent. A phone notification already delivered cannot be recalled; this changes the inbox only.
+ *
+ * Runs as the `alert.notices.retire` job, one page of FANOUT_CHUNK rows per unit of work, found through the
+ * `dedupe_key` index (`alert:<id>:<revision>`), each page queueing the next. Rewriting is idempotent, so a retried
+ * page changes nothing twice. Each page writes one system audit row (`alert.notices_retired`).
+ */
+export const RETIRE_NOTICES_JOB = 'alert.notices.retire';
+export type RetireOutcome = 'withdrawn' | 'superseded';
+const GENERIC_TITLE = 'Advisory update available';
+export function retiredNotice(outcome: RetireOutcome, originalTitle: string): { title: string; body: string } {
+  return outcome === 'withdrawn'
+    ? { title: `Withdrawn: ${originalTitle}`, body: 'This advisory was withdrawn. Open it to see the current status.' }
+    : { title: `Updated: ${originalTitle}`, body: 'A newer version replaced this advisory. Open it to read the current one.' };
+}
+export interface RetirePage { advisory_id: string; outcome: RetireOutcome; revision: number; cursor: string | null; page: number }
+const retireKey = (p: RetirePage) => `alert-retire:${p.advisory_id}:${p.revision}:${p.page}`;
+export async function queueRetireNotices(jobs: Deps['jobs'], tx: RepositoryFactory, advisoryId: string, outcome: RetireOutcome) {
+  const first: RetirePage = { advisory_id: advisoryId, outcome, revision: 1, cursor: null, page: 0 };
+  await jobs.enqueue(RETIRE_NOTICES_JOB, { ...first }, { key: retireKey(first), tx });
+}
+export async function retireNoticesPage(deps: Pick<Deps, 'store' | 'jobs'>, p: RetirePage) {
+  await deps.store.run(async (tx) => {
+    const a = await tx.repo(C.alertAdvisories).get(p.advisory_id);
+    if (!a || p.revision > a.content_revision) return;
+    const page = await tx.repo(C.notifications).list({ where: { dedupe_key: `alert:${a.id}:${p.revision}` }, limit: FANOUT_CHUNK, cursor: p.cursor });
+    const prefix = p.outcome === 'withdrawn' ? 'Withdrawn: ' : 'Updated: ';
+    let rewritten = 0;
+    for (const n of page.items) {
+      if (n.kind !== 'alert.published' || n.data['advisory_id'] !== a.id || n.title.startsWith('Withdrawn: ') || n.title.startsWith('Updated: ')) continue;
+      const original = n.title === GENERIC_TITLE ? a.content.title : n.title;
+      await tx.repo(C.notifications).update(n.id, retiredNotice(p.outcome, original));
+      rewritten++;
+    }
+    await tx.repo(C.auditLog).insert({
+      actor_user_id: null, actor_person_id: null, actor_name: 'system (advisory notice rewrite)', viewing_as_person_id: null, viewing_as_name: null,
+      action: 'alert.notices_retired', entity: 'alert_advisory', entity_id: a.id, before: null,
+      after: { outcome: p.outcome, revision: p.revision, page: p.page, rows: rewritten, title_prefix: prefix.trim() }, request_id: null, ip: null,
+    });
+    const next: RetirePage | null = page.next_cursor ? { ...p, cursor: page.next_cursor, page: p.page + 1 }
+      : p.revision < a.content_revision ? { ...p, revision: p.revision + 1, cursor: null, page: 0 } : null;
+    if (next) await deps.jobs.enqueue(RETIRE_NOTICES_JOB, { ...next }, { key: retireKey(next), tx });
+  });
 }

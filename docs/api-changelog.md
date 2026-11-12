@@ -2,6 +2,20 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: BE-05 withdrawn and superseded advisories rewrite the inbox (owner, 12 Nov 2026)
+
+- When staff withdraw an advisory, or a newer advisory supersedes it, every resident inbox row made from it
+  (`kind: alert.published`, any published revision) is rewritten. Withdrawn: title `Withdrawn: <original title>`,
+  body "This advisory was withdrawn. Open it to see the current status." Superseded: title
+  `Updated: <original title>`, body "A newer version replaced this advisory. Open it to read the current one."
+- Only `title` and `body` change. `deep_link`, `kind`, `category`, `level`, `data` (contract, advisory id, revision)
+  and `read_at` stay, and no push is sent. Rows written before BE-04 (generic title) take the advisory's title.
+- The rewrite runs as the `alert.notices.retire` job, queued in the withdraw/supersede unit of work, in pages of
+  FANOUT_CHUNK (200) rows; it is idempotent, and each page writes a system audit row `alert.notices_retired`
+  (`after: {outcome, revision, page, rows}`). The rows change within moments of the withdrawal, not in the same
+  response.
+- A phone notification already delivered cannot be recalled: this changes the in-app inbox only. No API shape changed.
+
 ## Unreleased: BE-04 advisories reach residents in their own words (owner ruling, 12 Nov 2026)
 
 - **Resident advisory notice (`kind: alert.published`, contract `S04-1`).** The inbox row and its push now carry the
