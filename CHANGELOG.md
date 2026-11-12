@@ -3,6 +3,20 @@
 API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); app-facing gaps in
 [`docs/mobile-contract-gaps.md`](docs/mobile-contract-gaps.md). This file records repository-level changes.
 
+## Unreleased: BE-09 demo seed fixes (branch `be-09-seed-fixes`)
+
+Demo seed only (`SEED_DEMO_ON_BOOT`, `SEED_DEMO_REQUESTS`); production boots are unchanged.
+- Sample events: Eye & Hearing Screening, Milagros Fiesta Bazaar and Palit Basura carry sample dates 3, 10 and 17
+  days after the seed day, so the app's Events tab (Upcoming) is not empty. The three named dated occasions (Coastal
+  Cleanup 2026, the Pagdangan Festival concert and contest) keep their dates. On a later demo boot an ended,
+  unedited sample of the first three moves to its next sample dates; nothing is added twice.
+- Seeded requests emit the `request.submitted` and `request.status_changed` events a real one does, so Perlita's
+  inbox gets the usual notices through the request handlers. Requests seeded earlier (or by `npm run seed`) get them
+  on the next demo boot while still as seeded and without a notice.
+- Not changed: the public `GET /centre-profiles` still lists no sample centres. It shows only profiles a staff member
+  adopted and shared with a dated attestation, its payload has no sample flag, and the app's API build shows those
+  rows without a sample label, so putting the three sample centres there needs an owner decision.
+
 ## Unreleased: Sakuna v2 (branch `p2/sakuna-v2`)
 
 - E2E-1 fixes: programme office labels resolve and the rules list stays up (E2E1-04); assistance form messages name the

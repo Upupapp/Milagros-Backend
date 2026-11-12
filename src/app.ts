@@ -166,10 +166,10 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
     await seedDemoHouseholds(deps.store);
     // BE-06: the LGU's published hotlines as verified, published public contacts (demo builds only).
     await seedLguHotlines(deps.store);
-    await seedContent(deps.store, { samples: true });
+    await seedContent(deps.store, { samples: true, now: deps.clock.now() });
     await deps.store.run((tx) => scanAll(tx, deps.clock));
     await deps.store.run((tx) => backfillResidentIds(tx, deps.clock, config.RESIDENT_ID_YEARS));
-    if (config.SEED_DEMO_REQUESTS) await seedDemoRequests(deps.store, deps.clock);
+    if (config.SEED_DEMO_REQUESTS) await seedDemoRequests(deps.store, deps.clock, deps.events);
   }
 
   app.addHook('onSend', async (req, reply) => {

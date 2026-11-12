@@ -140,7 +140,8 @@ describe('balita and events (Sprint 22)', () => {
     assert.equal(items.length, 6);
     assert.equal(items[0].title, 'Eye & Hearing Screening');
     assert.equal(items[0].upcoming, true);
-    assert.equal(items.filter((e: { upcoming: boolean }) => e.upcoming).length, 1);
+    // BE-09: three samples are dated from the seed day (Oct 4 here); the three named dated occasions stay past.
+    assert.deepEqual(items.filter((e: { upcoming: boolean }) => e.upcoming).map((e: { date: string }) => e.date), ['Oct 7, 2026', 'Oct 14–15, 2026', 'Oct 21, 2026']);
     for (const k of ['id', 'title', 'date', 'time', 'venue', 'imagePath', 'category', 'summary', 'agenda', 'whereNote', 'endedDetail', 'upcoming', 'isFree', 'barangay', 'startsOn']) assert.ok(k in items[0], k);
     assert.equal((await call('GET', '/events?when=week')).json().items.length, 1); // 5–11 Oct includes Oct 7 (clock is Oct 5 now)
     assert.equal((await call('GET', '/events?category=festival')).json().items.length, 2);

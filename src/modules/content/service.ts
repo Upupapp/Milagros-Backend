@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { definedOnly } from '../../lib/objects.ts';
 import { byKeyDesc, keysetPageDesc } from '../../lib/pagination.ts';
 import type { FastifyRequest } from 'fastify';
@@ -691,7 +692,11 @@ const sampleEvent = (title: string, starts_on: string, ends_on: string | null, d
   title, starts_on, ends_on, date_label, time_label, venue, where_note: null, category_key: category, summary: null, agenda: [], image_file_id: null, barangay: null, is_free: true,
   ended_detail: null, status: 'Published', published_at: '2026-09-01T00:00:00.000Z', published_by: 'Seed', created_by: 'Seed', is_sample: true, ...extra,
 });
-/** Sample events from the app's mock_catalog.dart. */
+/**
+ * Sample events from the app's mock_catalog.dart. The three that name a dated occasion (the 2026 coastal cleanup and the
+ * Pagdangan Festival's 160th founding anniversary) keep their dates and stay past; the others carry sample dates counted
+ * from the seed day (`SAMPLE_EVENT_DAYS`), so the app's Events tab, which opens on Upcoming, has something to show.
+ */
 const EVENT_SEED: NewRow<EventRow>[] = [
   sampleEvent('Milagros Fiesta Bazaar', '2026-09-26', '2026-09-27', 'Sep 26–27, 2026', 'Whole day', 'Municipal Coliseum, Municipal Government Center, Bacolod', 'community'),
   sampleEvent('Eye & Hearing Screening', '2026-10-07', null, 'Oct 7, 2026', '8:00 AM', 'Milagros Municipal Covered Court, Baclay, Bacolod', 'health'),
@@ -700,16 +705,57 @@ const EVENT_SEED: NewRow<EventRow>[] = [
   sampleEvent('Pagdangan Festival free concert · 160th founding anniversary', '2026-05-17', null, 'May 17, 2026', 'Evening', 'Milagros Boulevard, Poblacion', 'festival'),
   sampleEvent('Carmelado Culinary Contest · Pagdangan Festival', '2026-05-19', null, 'May 19, 2026', '8:00 PM', 'Milagros Boulevard, Poblacion', 'festival'),
 ];
+/** BE-09: sample events dated from the seed day, as [days from the seed day, days it lasts]. Sample dates, not the LGU's. */
+const SAMPLE_EVENT_DAYS: Record<string, [number, number]> = {
+  'Eye & Hearing Screening': [3, 1],
+  'Milagros Fiesta Bazaar': [10, 2],
+  'Palit Basura, Balyo Bugas at Pagkain': [17, 1],
+};
+const plusDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00.000Z`) + n * 86_400_000).toISOString().slice(0, 10);
+/** "Nov 15, 2026", "Nov 22–23, 2026", "Nov 30 – Dec 1, 2026" (the seed's own label style). */
+function rangeLabel(from: string, to: string | null) {
+  if (!to || to === from) return defaultLabel(from);
+  if (from.slice(0, 4) !== to.slice(0, 4)) return `${defaultLabel(from)} – ${defaultLabel(to)}`;
+  const day = (d: string) => `${MONTHS[Number(d.slice(5, 7)) - 1]} ${Number(d.slice(8, 10))}`;
+  return from.slice(0, 7) === to.slice(0, 7) ? `${day(from)}–${Number(to.slice(8, 10))}, ${to.slice(0, 4)}` : `${day(from)} – ${day(to)}, ${to.slice(0, 4)}`;
+}
+function sampleDates(title: string, today: string): Pick<EventRow, 'starts_on' | 'ends_on' | 'date_label'> | null {
+  const days = SAMPLE_EVENT_DAYS[title];
+  if (!days) return null;
+  const starts_on = plusDays(today, days[0]);
+  const ends_on = days[1] > 1 ? plusDays(starts_on, days[1] - 1) : null;
+  return { starts_on, ends_on, date_label: rangeLabel(starts_on, ends_on) };
+}
+/** The fields a staff edit could change, apart from the dates: equal to the seed means the sample is untouched. */
+const SAMPLE_FIXED = ['title', 'time_label', 'venue', 'where_note', 'category_key', 'summary', 'agenda', 'image_file_id', 'barangay', 'is_free', 'ended_detail', 'status', 'is_sample', 'created_by'] as const;
 
-/** Categories are upserted by key; sample posts and events go only into empty collections (staff edits survive). */
-export async function seedContent(store: DataStore, opts: { samples: boolean }) {
+/**
+ * Categories are upserted by key; sample posts and events go only into empty collections (staff edits survive).
+ * BE-09: with samples, a dated-from-seed sample event that has ended and that nobody edited moves forward to its next
+ * sample dates, so a demo started weeks ago still has upcoming events. Fixed-date samples and edited events are left alone.
+ */
+export async function seedContent(store: DataStore, opts: { samples: false } | { samples: true; now: Date }) {
   return store.run(async (tx) => {
     let categories = 0;
     for (const c of CATEGORY_SEED) if (!(await tx.repo(C.postCategories).findOne({ key: c.key }))) { await tx.repo(C.postCategories).insert(structuredClone(c)); categories++; }
     let posts = 0;
     let events = 0;
-    if (opts.samples && (await tx.repo(C.posts).count()) === 0) for (const p of POST_SEED) { await tx.repo(C.posts).insert(structuredClone(p)); posts++; }
-    if (opts.samples && (await tx.repo(C.calendarEvents).count()) === 0) for (const e of EVENT_SEED) { await tx.repo(C.calendarEvents).insert(structuredClone(e)); events++; }
-    return { categories, posts, events };
+    let events_redated = 0;
+    if (!opts.samples) return { categories, posts, events, events_redated };
+    const today = manilaDate(opts.now);
+    if ((await tx.repo(C.posts).count()) === 0) for (const p of POST_SEED) { await tx.repo(C.posts).insert(structuredClone(p)); posts++; }
+    if ((await tx.repo(C.calendarEvents).count()) === 0) {
+      for (const e of EVENT_SEED) { await tx.repo(C.calendarEvents).insert({ ...structuredClone(e), ...sampleDates(e.title, today) }); events++; }
+    } else {
+      for (const row of await tx.repo(C.calendarEvents).all({ status: 'Published' })) {
+        const seed = EVENT_SEED.find((e) => e.title === row.title);
+        const next = sampleDates(row.title, today);
+        if (!seed || !next || (row.ends_on ?? row.starts_on) >= today) continue;
+        if (!SAMPLE_FIXED.every((k) => isDeepStrictEqual(row[k], seed[k]))) continue;
+        await tx.repo(C.calendarEvents).update(row.id, next, row.version);
+        events_redated++;
+      }
+    }
+    return { categories, posts, events, events_redated };
   });
 }

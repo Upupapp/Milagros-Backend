@@ -1,13 +1,20 @@
 import { C, type RequestRow } from '../data/collections.ts';
 import type { Clock } from '../ports/clock.ts';
-import type { DataStore } from '../ports/repository.ts';
+import type { DataStore, RepositoryFactory } from '../ports/repository.ts';
 import { definitionAt } from '../modules/catalog/service.ts';
+import type { EventBus } from '../modules/events/bus.ts';
 import { fullName } from '../modules/identity/service.ts';
+import { statusPayload } from '../modules/requests/staff.ts';
 
 /**
  * The mobile app's six demo requests for Perlita (requests_service.dart `_seedDemoStatusSimulationsIfNeeded`, decision 8):
  * same ids (as client_uuid), SAMPLE references, statuses, actors and remarks. Filed 5 days before boot, last moved 1 day
  * before. Synthetic only; idempotent (skipped when the reference exists).
+ *
+ * BE-09: each seeded request also emits the domain events a real one does (`request.submitted` as the resident files it,
+ * `request.status_changed` for the status it is in), so the resident's inbox gets the same notices through the same
+ * handlers (wiring/domain-handlers.ts) and templates. A request seeded without them (an older seed, or `npm run seed`,
+ * which has no event bus) gets them on the next demo boot while it is still as seeded and has no notice yet.
  */
 interface DemoRequest {
   id: string; reference: string; service: string; purpose: string; status: string; actor: string; remarks: string;
@@ -24,7 +31,26 @@ export const DEMO_REQUESTS: DemoRequest[] = [
 ];
 const DEMO_REQUEST_OWNER = 'perlita.quiambao@example.com';
 
-export async function seedDemoRequests(store: DataStore, clock: Clock): Promise<number> {
+type Emit = Pick<EventBus, 'emit'>;
+
+/** The events a resident filing the request and staff moving it would have emitted (same payloads). */
+async function emitAsFiled(tx: RepositoryFactory, events: Emit, row: RequestRow, remarks: string) {
+  await events.emit(tx, { type: 'request.submitted', entity: 'request', entity_id: row.id, payload: { user_id: row.applicant_user_id, reference: row.reference_no, type_name: row.type_name, kind: row.kind } }, { actor_user_id: row.applicant_user_id });
+  await events.emit(tx, { type: 'request.status_changed', entity: 'request', entity_id: row.id, payload: statusPayload(row, remarks) }, { actor_user_id: null });
+}
+
+/** Still exactly as seeded (nobody moved it) and nothing told the resident about it yet, sent or waiting to be sent. */
+async function needsNotices(tx: RepositoryFactory, row: RequestRow, d: DemoRequest) {
+  const asSeeded = row.status === d.status && row.status_history.length === 2 && row.status_history[0]?.status === 'Submitted' && row.status_history[1]?.status === d.status;
+  if (!asSeeded) return false;
+  const notices = await tx.repo(C.notifications).all({ user_id: row.applicant_user_id });
+  if (notices.some((n) => n.data['request_id'] === row.id)) return false;
+  const pending = await tx.repo(C.outboxEvents).all({ dispatched_at: null });
+  return !pending.some((e) => e.entity === 'request' && e.entity_id === row.id);
+}
+
+/** `events` (the app's bus) also writes the resident's notices; without it only the requests are seeded. */
+export async function seedDemoRequests(store: DataStore, clock: Clock, events?: Emit): Promise<number> {
   const user = await store.repo(C.users).findOne({ email: DEMO_REQUEST_OWNER });
   const account = user ? await store.repo(C.residentAccounts).findOne({ user_id: user.id }) : null;
   if (!user || !account) return 0;
@@ -32,7 +58,16 @@ export async function seedDemoRequests(store: DataStore, clock: Clock): Promise<
   const daysAgo = (d: number) => new Date(now - d * 24 * 3600_000).toISOString();
   let n = 0;
   for (const d of DEMO_REQUESTS) {
-    if (await store.repo(C.requests).findOne({ reference_no: d.reference })) continue;
+    const existing = await store.repo(C.requests).findOne({ reference_no: d.reference });
+    if (existing) {
+      if (events && existing.applicant_user_id === user.id) {
+        await store.run(async (tx) => {
+          const row = await tx.repo(C.requests).get(existing.id);
+          if (row && await needsNotices(tx, row, d)) await emitAsFiled(tx, events, row, d.remarks);
+        });
+      }
+      continue;
+    }
     const svc = await store.repo(C.services).findOne({ key: d.service });
     if (!svc || svc.published_version === null) continue;
     const def = await definitionAt(store, svc.key, svc.published_version);
@@ -57,7 +92,10 @@ export async function seedDemoRequests(store: DataStore, clock: Clock): Promise<
       appeal: null, release: null, submitted_at: filed, closed_at: closed, rejected_at: closed, claimed_by_user_id: null, claimed_by_name: null,
       source: 'Mobile App', encoded_by_user_id: null, fee_assessed: false,
     };
-    await store.run((tx) => tx.repo(C.requests).insert(row));
+    await store.run(async (tx) => {
+      const saved = await tx.repo(C.requests).insert(row);
+      if (events) await emitAsFiled(tx, events, saved, d.remarks);
+    });
     n++;
   }
   return n;
