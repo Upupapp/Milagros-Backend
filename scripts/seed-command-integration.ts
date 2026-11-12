@@ -14,7 +14,7 @@ if(!root.endsWith('milagros-backend-s03'))throw new Error('Run only from the iso
 let exists=false;
 try{await access(receipt);exists=true;}catch{/* First additive seed only. */}
 if(exists)throw new Error('S03 fixtures already exist; refusing duplicate mutation');
-const config=parseConfig({NODE_ENV:'development',DATA_ADAPTER:'file',DATA_DIR:data,STORAGE:'local',UPLOADS_DIR:uploads,LOG_LEVEL:'silent',SEED_DEMO_ON_BOOT:'true',SEED_DEMO_REQUESTS:'false'});
+const config=parseConfig({NODE_ENV:'development',DATA_ADAPTER:'file',DATA_DIR:data,STORAGE:'local',UPLOADS_DIR:uploads,LOG_LEVEL:'silent',SEED_DEMO_ON_BOOT:'true',SEED_DEMO_REQUESTS:'false',SEED_DEMO_CENTRES:'false'});
 const app=await buildApp({config,logger:false});
 try{
   await app.ready();

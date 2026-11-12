@@ -323,6 +323,7 @@ named). "Secret" = keep it in the host's secret store; never commit, log or bake
 | `AUTH_MOCK_OTP_CODE` | (mock refused) | `123456` | | Dev only |
 | `SEED_DEMO_ON_BOOT` | | on in development | | Mock auth only |
 | `SEED_DEMO_REQUESTS` | | `true` | | With the demo users |
+| `SEED_DEMO_CENTRES` | | `true` | | With the demo users: sample centre profiles, shared publicly |
 | `FIREBASE_PROJECT_ID` | with `NOTIFY=fcm` | | | |
 | `FIREBASE_WEB_API_KEY` | (firebase refused) | | | Public identifier |
 | `FIREBASE_USER_MAPPING_COLLECTION` | | `milagros_user_mappings` | | |

@@ -12,7 +12,7 @@ if(process.platform==='win32'){
   const sid=execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-Command','[System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value'],{encoding:'utf8',windowsHide:true}).trim();assert(/^S-1-\d+(?:-\d+)+$/.test(sid));
   execFileSync('icacls.exe',[root,'/inheritance:r','/grant:r',`*${sid}:(OI)(CI)F`,'*S-1-5-18:(OI)(CI)F','*S-1-5-32-544:(OI)(CI)F'],{stdio:'pipe',windowsHide:true});
 }
-const app=await buildApp({config:parseConfig({NODE_ENV:'development',AUTH_PROVIDER:'mock',DATA_ADAPTER:'file',DATA_DIR:join(root,'collections'),STORAGE:'local',UPLOADS_DIR:join(root,'uploads'),SEED_DEMO_ON_BOOT:'true',SEED_DEMO_REQUESTS:'false',LOG_LEVEL:'silent'}),logger:false});
+const app=await buildApp({config:parseConfig({NODE_ENV:'development',AUTH_PROVIDER:'mock',DATA_ADAPTER:'file',DATA_DIR:join(root,'collections'),STORAGE:'local',UPLOADS_DIR:join(root,'uploads'),SEED_DEMO_ON_BOOT:'true',SEED_DEMO_REQUESTS:'false',SEED_DEMO_CENTRES:'false',LOG_LEVEL:'silent'}),logger:false});
 try{
   await app.ready();assert(!app.server.listening);assert(!app.deps.background.running);
   const login=async(identifier:string)=>{const r=await app.inject({method:'POST',url:'/api/v1/auth/sign-in',payload:{method:'password',identifier,password:'demo'}});assert.equal(r.statusCode,200);return r.json();};

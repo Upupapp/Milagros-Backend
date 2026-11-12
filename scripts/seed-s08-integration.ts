@@ -8,7 +8,7 @@ import { DEMO_PASSWORD } from '../src/ports/auth.ts';
 import { emptyContent } from '../src/modules/damage/schemas.ts';
 import { storeUpload } from '../src/modules/files/service.ts';
 
-const config=loadConfig({SEED_DEMO_ON_BOOT:'true',SEED_DEMO_REQUESTS:'false'});
+const config=loadConfig({SEED_DEMO_ON_BOOT:'true',SEED_DEMO_REQUESTS:'false',SEED_DEMO_CENTRES:'false'});
 const expected=resolve('data/integration-support');
 if(config.NODE_ENV==='production'||config.DATA_ADAPTER!=='file'||resolve(config.DATA_DIR)!==expected||!resolve('.').endsWith('milagros-backend-s08'))throw new Error('S08 fixture script requires its isolated checkout and data/integration-support; no reset supported');
 const app=await buildApp({config,logger:false});

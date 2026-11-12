@@ -48,14 +48,19 @@ async function unique(tx:RepositoryFactory,p:ProfileData,barangay:string,id?:str
 export async function assertLegacyCentreIdentity(tx:RepositoryFactory,name:string,barangay:string,id?:string){const rows=await tx.repo(C.evacuationCentres).find({where:{managed_profile:true,barangay},limit:501});bound(rows.length);if(rows.some(r=>r.id!==id&&r.name.trim().toLowerCase()===name.trim().toLowerCase()))throw new AppError(409,'CENTRE_MANAGED_IDENTITY',"This centre is already managed. Review it from the centre's own page.");}
 function preserveServices(profile:ProfileData,existing?:ProfileData):ProfileData{return profile.reported_services===undefined&&existing?.reported_services!==undefined?{...profile,reported_services:existing.reported_services}:profile;}
 function legacy(p:ProfileData,barangay:string,s:CentreState){return {name:p.name,barangay,managed_profile:true,profile_state:s};}
-export async function create(req:FastifyRequest,tx:RepositoryFactory,body:z.infer<typeof Create>,adoptId?:string,expectedVersion?:number){
- const ctx=await access(req,tx,'Edit centre profiles');actual(ctx);privateWrite(ctx);const b=await validate(tx,ctx,body.profile);
- const cmd=await command(req,tx,ctx,body.client_uuid,{...body,adoptId,expectedVersion});if(cmd.prior){await scoped(req,tx,cmd.prior.centre_id,'Edit centre profiles');markNoChange(req);return cmd.prior.result;}
+/**
+ * BE-09b: `sample` marks a new profile as a sample (sample_origin, is_sample), for the demo seed only (centres/demo.ts).
+ * No route passes it, and it is refused outside a non-production mock-auth server or for an actor that is not a demo user.
+ */
+function assertSampleAllowed(req:FastifyRequest,ctx:Context,adoptId?:string){const c=req.server.config;if(adoptId||c.NODE_ENV==='production'||c.AUTH_PROVIDER!=='mock'||!ctx.user.demo)throw new AppError(403,'CENTRE_SAMPLE_DEMO_ONLY','Sample centre profiles exist only in the demo');}
+export async function create(req:FastifyRequest,tx:RepositoryFactory,body:z.infer<typeof Create>,adoptId?:string,expectedVersion?:number,opts:{sample?:true}={}){
+ const ctx=await access(req,tx,'Edit centre profiles');actual(ctx);privateWrite(ctx);const sample=opts.sample===true;if(sample)assertSampleAllowed(req,ctx,adoptId);const b=await validate(tx,ctx,body.profile);
+ const cmd=await command(req,tx,ctx,body.client_uuid,{...body,adoptId,expectedVersion,...(sample?{sample}:{})});if(cmd.prior){await scoped(req,tx,cmd.prior.centre_id,'Edit centre profiles');markNoChange(req);return cmd.prior.result;}
  await unique(tx,body.profile,b.name,adoptId);const old=adoptId?await tx.repo(C.evacuationCentres).require(adoptId):null;
  if(old){if(!ctx.actor.superAdmin)throw new AppError(403,'SUPER_ADMIN_ONLY','Only the Super Admin, signed in as themselves, can adopt an older centre record.');if(old.managed_profile)throw new AppError(409,'CENTRE_ALREADY_MANAGED','Use managed profile edit');assertInScope(ctx.person,'sakuna',old.barangay);assertVersion('evacuation_centre',old,expectedVersion);if(old.barangay!==b.name)throw new AppError(409,'CENTRE_ADOPTION_BOUNDARY','Adopt in the existing barangay before explicit scoped relocation');}
  const profile=preserveServices(body.profile,old?.profile_state?.profile);
- const s:CentreState={profile,content_revision:1,supplied_by:ctx.user.id,supplied_at:time(req),sample_origin:old?.is_sample??false,sharing:null};
- const row=old?await tx.repo(C.evacuationCentres).update(old.id,legacy(profile,b.name,s),old.version):await tx.repo(C.evacuationCentres).insert({...legacy(profile,b.name,s),total_capacity:0,current_occupancy:0,services:[],amenities:[],contact_number:null,status:'Standby',lat:null,lng:null,is_sample:false});
+ const s:CentreState={profile,content_revision:1,supplied_by:ctx.user.id,supplied_at:time(req),sample_origin:sample||(old?.is_sample??false),sharing:null};
+ const row=old?await tx.repo(C.evacuationCentres).update(old.id,legacy(profile,b.name,s),old.version):await tx.repo(C.evacuationCentres).insert({...legacy(profile,b.name,s),total_capacity:0,current_occupancy:0,services:[],amenities:[],contact_number:null,status:'Standby',lat:null,lng:null,is_sample:sample});
  await record(req,tx,ctx,row,old?'adopt':'create');return receipt(req,tx,ctx,body.client_uuid,cmd.hash,row);
 }
 export async function edit(req:FastifyRequest,tx:RepositoryFactory,id:string,body:z.infer<typeof Edit>){

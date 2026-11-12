@@ -8,7 +8,7 @@ import {bearer,signIn} from '../test/helpers.ts';
 import {alertFixture} from '../test/alert-fixtures.ts';
 const root=resolve(import.meta.dirname,'..');if(!root.endsWith('milagros-backend-s04'))throw new Error('Run only in isolated S04 implementation checkout');
 const receipt=resolve(root,'../design-memory/section-reports/S04/backend/fixtures.json');let exists=false;try{await access(receipt);exists=true;}catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;}if(exists)throw new Error('S04 receipt exists; refusing duplicate shared fixture writes');
-const app=await buildApp({config:parseConfig({NODE_ENV:'development',DATA_ADAPTER:'file',DATA_DIR:resolve(root,'data/integration-support'),STORAGE:'local',UPLOADS_DIR:resolve(root,'uploads/integration-support'),SEED_DEMO_ON_BOOT:'true',SEED_DEMO_REQUESTS:'false',LOG_LEVEL:'silent'}),logger:false});
+const app=await buildApp({config:parseConfig({NODE_ENV:'development',DATA_ADAPTER:'file',DATA_DIR:resolve(root,'data/integration-support'),STORAGE:'local',UPLOADS_DIR:resolve(root,'uploads/integration-support'),SEED_DEMO_ON_BOOT:'true',SEED_DEMO_REQUESTS:'false',SEED_DEMO_CENTRES:'false',LOG_LEVEL:'silent'}),logger:false});
 try{
   await app.ready();const sa=bearer(await signIn(app,'sa@milagros-admin.test'));
   // Public first; subsequent membership assignment does not retarget an explicitly public municipality advisory.

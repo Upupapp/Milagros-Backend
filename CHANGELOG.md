@@ -13,9 +13,13 @@ Demo seed only (`SEED_DEMO_ON_BOOT`, `SEED_DEMO_REQUESTS`); production boots are
 - Seeded requests emit the `request.submitted` and `request.status_changed` events a real one does, so Perlita's
   inbox gets the usual notices through the request handlers. Requests seeded earlier (or by `npm run seed`) get them
   on the next demo boot while still as seeded and without a notice.
-- Not changed: the public `GET /centre-profiles` still lists no sample centres. It shows only profiles a staff member
-  adopted and shared with a dated attestation, its payload has no sample flag, and the app's API build shows those
-  rows without a sample label, so putting the three sample centres there needs an owner decision.
+- BE-09b (owner decision, option b): four sample centre profiles, "Sample Centre: Matanglad / Jamorawon / Tawad /
+  Bacolod", saved and shared by the demo Super Admin through the centre-profile service (`modules/centres/demo.ts`),
+  so residents see them on `GET /centre-profiles`. No address, capacity, manager, contact or location is given.
+  They are marked samples (`sample_origin`, `is_sample`) by a demo-only option of `create` that no route passes and
+  that refuses production, non-mock auth or a non-demo actor. Sharing lasts 90 days; a later demo boot shares an
+  unedited, unwithdrawn sample again when under 30 days remain. The three staff sample centres stay in
+  `GET /evacuation-centres`. New setting `SEED_DEMO_CENTRES` (default `true`; tests and the fixture scripts set it off).
 
 ## Unreleased: Sakuna v2 (branch `p2/sakuna-v2`)
 

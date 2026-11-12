@@ -319,6 +319,8 @@ export const ConfigSchema = z.object({
   /** Wallet ID numbers are sealed with AES-256-GCM under this secret (≥32 chars). Unset: generated into DATA_DIR (file) or per process. */
   WALLET_ENC_KEY: z.string().min(32).optional(),
   SEED_DEMO_REQUESTS: z.enum(['true', 'false']).default('true').transform((v) => v === 'true'),
+  /** BE-09b: with the demo users, also seed sample centre profiles shared on GET /centre-profiles (modules/centres/demo.ts). */
+  SEED_DEMO_CENTRES: z.enum(['true', 'false']).default('true').transform((v) => v === 'true'),
   AUTH_TOKEN_TTL_S: z.coerce.number().int().min(60).max(30 * 86400).default(12 * 3600),
   /** v1.1: lifetime of a mock refresh token (sliding: each refresh issues a new one). */
   AUTH_REFRESH_TTL_S: z.coerce.number().int().min(300).max(365 * 86400).default(30 * 86400),
