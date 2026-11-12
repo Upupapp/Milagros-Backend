@@ -1,39 +1,53 @@
 #!/usr/bin/env bash
-# Staging deploy for the Milagros backend (OPS-03). TEMPLATE: nothing here has been run against a real server.
-# Installed on the staging VM by hand (docs/staging-deploy.md) and called by the webhook listener with one argument:
-# the full or short git SHA of a commit on origin/main. It builds Dockerfile.staging at that commit with BUILD_COMMIT
-# and BUILT_AT (BE-07), swaps the running container (same env file, same data volume, same port), checks
-# GET /api/v1/health/live reports that commit, and puts the previous container back if it does not.
+# Staging deploy for the Milagros backend (OPS-03). Installed on the staging VM by hand (docs/staging-deploy.md) and
+# called by the webhook listener with one argument: the full or short git SHA of a commit on origin/main.
 #
 #   deploy.sh <sha>
 #
-# The VM is SHARED (LGUIDS-SHARED-LINODE): this script touches only the Milagros container, image, env file, data
-# volume and its own backup folder. It never restarts Caddy or any other service, and never prunes other images.
+# It follows the layout the staging server already uses (recorded 12 Nov 2026, docs/staging-deploy.md §1):
+#   - the API is ONE plain `docker run` container named milagros-staging-<commit>, on a stock Node image, running the
+#     source with tsx from a release folder $BASE/main-<commit>-<time> mounted at /app;
+#   - the data, uploads and secrets are host folders mounted into it; the settings are its environment;
+#   - eBPCO's Caddy container reaches it on the $NETWORK network by the alias $ALIAS, and 127.0.0.1:3401 is published.
 #
-# Before the swap it copies the data (with the old container stopped, so the copy is consistent) to a dated folder
-# under $BACKUP_DIR and keeps the last $BACKUP_KEEP copies. Linode backups are off, so these are the only backups.
+# What it does:
+#   1. checks the SHA is on origin/main, and unpacks that commit into a new release folder (git archive);
+#   2. copies start.mjs from the live release if the commit has none, and runs `npm ci` in a throwaway container of the
+#      SAME image the live container uses;
+#   3. stops the live container (kept, not removed: it is the rollback), and backs up the data and uploads to
+#      $BACKUP_DIR (the last $BACKUP_KEEP kept: Linode backups are off, so these are the only backups);
+#   4. starts milagros-staging-<commit> with the live container's image, environment and mounts (only /app changes),
+#      the same network alias and port, and BUILD_COMMIT/BUILT_AT (BE-07);
+#   5. waits for GET /api/v1/health/live to report that commit; if it does not, removes the new container and starts
+#      the previous one again.
 #
-# Every run appends to $LOG. One deploy at a time ($LOCK). Exit 0 = deployed; anything else = not deployed (and, if the
-# swap had started, the previous container is running again).
+# The VM is SHARED (LGUIDS-SHARED-LINODE): this script touches only Milagros containers (name prefix $NAME_PREFIX),
+# Milagros folders under $BASE, and its log. It never restarts Caddy, Docker or any other service, never pulls or
+# prunes images, and never removes a release folder or another container.
+#
+# Every run appends to $LOG. One deploy at a time ($LOCK). Exit 0 = deployed (or already live); anything else = not
+# deployed, and if the swap had started, the previous container is running again.
 set -euo pipefail
 
-# ---- Placeholders: set these on the VM (see docs/staging-deploy.md). -------------------------------------------------
+# ---- Settings (defaults match the server as recorded on 12 Nov 2026) --------------------------------------------------
+BASE="${BASE:-/srv/milagros-support-staging}"              # release folders live here
 REPO_DIR="${REPO_DIR:-/opt/milagros/Milagros-Backend}"     # a clone of the repo, fetched with the read-only deploy key
-ENV_FILE="${ENV_FILE:-/opt/milagros/staging.env}"          # the API's settings today (never committed)
-DATA_VOLUME="${DATA_VOLUME:-milagros-data}"                # docker volume (or host dir) mounted at /var/lib/milagros
-CONTAINER="${CONTAINER:-milagros-api}"                     # name of the running API container
-PORT_BIND="${PORT_BIND:-127.0.0.1:3401:3401}"              # Caddy proxies to this; keep it on 127.0.0.1
-IMAGE="${IMAGE:-milagros-api-staging}"                     # local image name; tags are the commit SHA
+NAME_PREFIX="${NAME_PREFIX:-milagros-staging-}"            # the live container is <prefix><commit>
+NETWORK="${NETWORK:-milagros-support-staging}"             # the network eBPCO's Caddy shares with the API
+ALIAS="${ALIAS:-milagros-food-20261102-r1}"                # Caddy's reverse_proxy target name; never change it here
+PORT_BIND="${PORT_BIND:-127.0.0.1:3401:3401}"
 HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:3401/api/v1/health/live}"
-HEALTH_TRIES="${HEALTH_TRIES:-30}"                         # x 2 s
-BACKUP_DIR="${BACKUP_DIR:-/opt/milagros/backups}"         # dated copies of the data volume
+HEALTH_TRIES="${HEALTH_TRIES:-60}"                         # x 2 s (tsx compiles on start)
+BACKUP_DIR="${BACKUP_DIR:-$BASE/backups}"
 BACKUP_KEEP="${BACKUP_KEEP:-5}"
 LOG="${LOG:-/var/log/milagros-deploy.log}"
-LOCK="${LOCK:-/tmp/milagros-deploy.lock}"
+LOCK="${LOCK:-/run/lock/milagros-deploy.lock}"
+DOCKER="${DOCKER:-docker}"                                  # overridable for the script's own test (deploy.test.sh)
 # -----------------------------------------------------------------------------------------------------------------------
 
 log() { printf '%s [deploy] %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" | tee -a "$LOG"; }
 fail() { log "FAILED: $*"; exit 1; }
+d() { "$DOCKER" "$@"; }
 
 exec 9>"$LOCK"
 flock -n 9 || { echo "Another deploy is running; try again shortly." >&2; exit 75; }
@@ -42,67 +56,120 @@ SHA_IN="${1:-}"
 [[ "$SHA_IN" =~ ^[0-9a-f]{7,40}$ ]] || fail "refused: '$SHA_IN' is not a git SHA (7-40 lowercase hex characters)"
 log "requested $SHA_IN"
 
-cd "$REPO_DIR"
-git fetch --quiet origin main
-SHA="$(git rev-parse --verify --quiet "${SHA_IN}^{commit}")" || fail "refused: $SHA_IN is not a known commit"
-git merge-base --is-ancestor "$SHA" origin/main || fail "refused: $SHA is not on origin/main"
+git -C "$REPO_DIR" fetch --quiet origin main
+SHA="$(git -C "$REPO_DIR" rev-parse --verify --quiet "${SHA_IN}^{commit}")" || fail "refused: $SHA_IN is not a known commit"
+git -C "$REPO_DIR" merge-base --is-ancestor "$SHA" origin/main || fail "refused: $SHA is not on origin/main"
 SHORT="${SHA:0:7}"
+NEW="$NAME_PREFIX$SHORT"
 
-git checkout --quiet --detach "$SHA"
-log "building $SHORT"
-docker build --quiet -f Dockerfile.staging \
-  --build-arg BUILD_COMMIT="$SHORT" --build-arg BUILT_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-  -t "$IMAGE:$SHORT" . >>"$LOG" 2>&1 || fail "docker build of $SHORT failed (see $LOG)"
+# ---- The live container: exactly one running Milagros container, or we cannot tell what to replace. ----------------
+mapfile -t LIVE < <(d ps --format '{{.Names}}' | grep -E "^${NAME_PREFIX}[0-9a-f]{7,40}\$" || true)
+[[ ${#LIVE[@]} -eq 1 ]] || fail "refused: expected one running ${NAME_PREFIX}* container, found ${#LIVE[@]} (${LIVE[*]:-none})"
+OLD="${LIVE[0]}"
+if [[ "$OLD" == "$NEW" ]]; then log "$SHORT is already live ($OLD); nothing to do"; exit 0; fi
+if d inspect "$NEW" >/dev/null 2>&1; then
+  # A stopped container from an earlier deploy of the same commit (it was rolled back, or later replaced).
+  [[ "$(d inspect -f '{{.State.Running}}' "$NEW")" == false ]] || fail "refused: $NEW exists and is running"
+  d rm "$NEW" >/dev/null && log "removed the stopped container $NEW from an earlier deploy of $SHORT"
+fi
 
-run_new() {
-  docker run -d --name "$CONTAINER" --restart unless-stopped --env-file "$ENV_FILE" \
-    -v "$DATA_VOLUME:/var/lib/milagros" -p "$PORT_BIND" "$IMAGE:$SHORT" >/dev/null
+IMAGE="$(d inspect -f '{{.Image}}' "$OLD")"
+mapfile -t CMD < <(d inspect -f '{{range .Config.Cmd}}{{println .}}{{end}}' "$OLD" | sed '/^$/d')
+[[ ${#CMD[@]} -gt 0 ]] || fail "could not read the command of $OLD"
+
+# Mounts: every one of the live container's, except /app (the release). Bind sources only; refuse anything odd.
+OLD_APP=""; MOUNTS=(); DATA_SRCS=()
+while IFS='|' read -r type src dst rw; do
+  [[ -n "$dst" ]] || continue
+  [[ "$type" == bind ]] || fail "refused: $OLD has a $type mount at $dst; this script only reproduces bind mounts"
+  [[ "$src" != *:* && "$dst" != *:* ]] || fail "refused: mount path with ':' ($src -> $dst)"
+  if [[ "$dst" == /app ]]; then OLD_APP="$src"; continue; fi
+  if [[ "$rw" == true ]]; then MOUNTS+=(-v "$src:$dst"); else MOUNTS+=(-v "$src:$dst:ro"); fi
+  [[ "$dst" == /var/lib/milagros/* ]] && DATA_SRCS+=("$src")
+done < <(d inspect -f '{{range .Mounts}}{{.Type}}|{{.Source}}|{{.Destination}}|{{.RW}}{{println}}{{end}}' "$OLD")
+[[ -n "$OLD_APP" ]] || fail "refused: $OLD has no /app mount, so it is not the layout this script knows"
+[[ ${#DATA_SRCS[@]} -gt 0 ]] || fail "refused: $OLD mounts nothing under /var/lib/milagros, so there is nothing to back up"
+
+# Environment: the live container's, minus what the image or this deploy sets. Written mode 600, removed on exit.
+umask 077
+ENV_TMP="$(mktemp "${TMPDIR:-/run}/milagros-deploy-env.XXXXXX")"
+SWAPPING=0
+on_exit() {
+  rm -f "$ENV_TMP"
+  if [[ "$SWAPPING" == 1 ]]; then # an unexpected error between stopping the old container and the verdict
+    SWAPPING=0; log "unexpected error during the swap; putting $OLD back"
+    d rm -f "$NEW" >/dev/null 2>&1 || true
+    restore_old
+  fi
 }
-healthy() {
+trap on_exit EXIT
+d inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$OLD" | sed '/^$/d' \
+  | grep -v -E '^(PATH|NODE_VERSION|YARN_VERSION|BUILD_COMMIT|BUILT_AT)=' >"$ENV_TMP" || true
+if grep -q -v -E '^[A-Za-z_][A-Za-z0-9_]*=' "$ENV_TMP"; then fail "refused: a setting of $OLD spans lines; copy it by hand"; fi
+[[ -s "$ENV_TMP" ]] || fail "refused: $OLD has no settings to copy"
+umask 022
+
+# ---- The release folder ------------------------------------------------------------------------------------------
+REL="$BASE/main-$SHORT-$(date -u +%Y%m%d-%H%M%S)"
+mkdir "$REL.partial"
+git -C "$REPO_DIR" archive "$SHA" | tar -x -C "$REL.partial"
+if [[ ! -f "$REL.partial/start.mjs" ]]; then
+  [[ -f "$OLD_APP/start.mjs" ]] || fail "$SHORT has no start.mjs and neither does the live release ($OLD_APP)"
+  cp "$OLD_APP/start.mjs" "$REL.partial/start.mjs"
+  log "copied start.mjs from the live release $OLD_APP"
+fi
+log "installing $SHORT into $REL"
+d run --rm -v "$REL.partial:/app" -w /app "$IMAGE" npm ci --omit=dev --ignore-scripts --no-audit --no-fund >>"$LOG" 2>&1 \
+  || fail "npm ci for $SHORT failed (see $LOG); the live container was not touched"
+mv "$REL.partial" "$REL"
+
+# ---- Swap ----------------------------------------------------------------------------------------------------------
+healthy() { # $1 = commit to expect, or "" for any healthy answer
   local body
   for _ in $(seq 1 "$HEALTH_TRIES"); do
-    if body="$(curl -fsS --max-time 3 "$HEALTH_URL" 2>/dev/null)" && grep -q "\"commit\":\"$SHORT\"" <<<"$body"; then return 0; fi
+    if body="$(curl -fsS --max-time 3 "$HEALTH_URL" 2>/dev/null)" && grep -q '"status":"ok"' <<<"$body" \
+      && { [[ -z "$1" ]] || grep -q "\"commit\":\"$1\"" <<<"$body"; }; then return 0; fi
     sleep 2
   done
   return 1
 }
+restore_old() {
+  d start "$OLD" >/dev/null && log "started $OLD again"
+  if healthy ""; then log "$OLD answers /health/live again"; else log "WARNING: $OLD did not answer /health/live; check it by hand"; fi
+}
 
-HAD_OLD=false
-if docker inspect "$CONTAINER" >/dev/null 2>&1; then
-  HAD_OLD=true
-  docker rm -f "$CONTAINER-previous" >/dev/null 2>&1 || true
-  docker stop "$CONTAINER" >/dev/null
-  docker rename "$CONTAINER" "$CONTAINER-previous"
-  log "stopped the running container (kept as $CONTAINER-previous)"
-fi
+SWAPPING=1
+d stop "$OLD" >/dev/null
+log "stopped $OLD (kept for rollback)"
 
-# Back up the data while nothing writes to it. The new image (Debian, has cp) does the copy, so no other image is pulled.
-STAMP="$(date -u +%Y%m%dT%H%M%SZ)-$SHORT"
+STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 mkdir -p "$BACKUP_DIR"
-if docker run --rm --user root --entrypoint sh -v "$DATA_VOLUME:/src:ro" -v "$BACKUP_DIR:/dst" "$IMAGE:$SHORT" \
-     -c "cp -a /src/. /dst/data-$STAMP.partial && mv /dst/data-$STAMP.partial /dst/data-$STAMP" >>"$LOG" 2>&1; then
-  log "backed up the data to $BACKUP_DIR/data-$STAMP"
-  # Keep the newest $BACKUP_KEEP complete copies (names sort by time).
-  find "$BACKUP_DIR" -maxdepth 1 -type d -name 'data-*' ! -name '*.partial' | sort | head -n -"$BACKUP_KEEP" | while read -r old; do rm -rf -- "$old"; log "removed old backup $old"; done
+BACKUP="$BACKUP_DIR/milagros-data-$STAMP-before-$SHORT.tgz"
+if tar -czf "$BACKUP.partial" -C / "${DATA_SRCS[@]#/}" 2>>"$LOG" && mv "$BACKUP.partial" "$BACKUP"; then
+  log "backed up ${DATA_SRCS[*]} to $BACKUP"
+  find "$BACKUP_DIR" -maxdepth 1 -type f -name 'milagros-data-*.tgz' | sort | head -n -"$BACKUP_KEEP" \
+    | while read -r old; do rm -f -- "$old"; log "removed old backup $old"; done
 else
+  rm -f -- "$BACKUP.partial"
   log "backup failed; not deploying"
-  rm -rf -- "$BACKUP_DIR/data-$STAMP.partial"
-  if [[ "$HAD_OLD" == true ]]; then docker rename "$CONTAINER-previous" "$CONTAINER"; docker start "$CONTAINER" >/dev/null; log "previous container is running again"; fi
+  SWAPPING=0; restore_old
   fail "$SHORT not deployed (backup failed)"
 fi
 
-if run_new && healthy; then
-  log "OK: $SHORT is live and /health/live reports it"
-  [[ "$HAD_OLD" == true ]] && docker rm "$CONTAINER-previous" >/dev/null && log "removed the previous container"
-  exit 0
+BUILT_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+if d run -d --name "$NEW" --restart unless-stopped --env-file "$ENV_TMP" \
+     -e "BUILD_COMMIT=$SHORT" -e "BUILT_AT=$BUILT_AT" "${MOUNTS[@]}" -v "$REL:/app" -w /app \
+     -p "$PORT_BIND" --network "$NETWORK" --network-alias "$ALIAS" "$IMAGE" "${CMD[@]}" >/dev/null; then
+  d network connect bridge "$NEW" 2>>"$LOG" || log "note: could not also attach $NEW to the default bridge (the old one was)"
+  if healthy "$SHORT"; then
+    SWAPPING=0
+    log "OK: $NEW is live and /health/live reports $SHORT (previous: $OLD, stopped; release $REL)"
+    exit 0
+  fi
 fi
 
 log "health check did not report $SHORT; rolling back"
-docker logs --tail 50 "$CONTAINER" >>"$LOG" 2>&1 || true
-docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
-if [[ "$HAD_OLD" == true ]]; then
-  docker rename "$CONTAINER-previous" "$CONTAINER"
-  docker start "$CONTAINER" >/dev/null
-  log "previous container is running again"
-fi
+d logs --tail 50 "$NEW" >>"$LOG" 2>&1 || true
+d rm -f "$NEW" >/dev/null 2>&1 || true
+SWAPPING=0; restore_old
 fail "$SHORT not deployed"

@@ -419,11 +419,14 @@ Re-run `npm audit` and `npm audit --omit=dev` on every dependency change.
   (`g6-standard-1`, $12/month), region `ap-south`, created 30 Aug 2026, **Linode backups off**. Caddy answers in front
   of the API. DNS for `lguids.com.ph` is not hosted at Linode.
 - Around 9 Nov 2026 (before Sakuna v2) it reported 560 OpenAPI paths, with adapters data=file, auth=firebase,
-  storage=local, notify=mock and payments=mock, and an uptime of about 2 days. Which commit it runs is not recorded.
+  storage=local, notify=mock and payments=mock, and an uptime of about 2 days.
   From BE-07 on, `GET /api/v1/health/live` reports `build.commit` when a build sets `BUILD_COMMIT`.
-- The VM is **shared** with other LGUIDS services. Deploys touch only the Milagros container, image, env file and data
-  volume, never restart Caddy or another service (Caddy gets a `reload`), and back up the data directory before each
-  deploy (the last 5 dated copies are kept). With Linode backups off, those copies are the only backups. How to deploy:
+- On 12 Nov 2026 it ran commit `bbebb24` as one plain `docker run` container (`milagros-staging-bbebb24`, stock Node
+  image, source run with tsx from `/srv/milagros-support-staging/main-bbebb24-…`), reached by eBPCO's Caddy container
+  through the network alias `milagros-food-20261102-r1`. The full layout is in `docs/staging-deploy.md` §1.
+- The VM is **shared** with Taytay, Esperanza and eBPCO. Deploys touch only Milagros containers and folders, never
+  restart Caddy or another service (Caddy gets a `reload`), and archive the data and uploads before each deploy (the
+  last 5 are kept). With Linode backups off, those archives are the only backups. How to deploy:
   `docs/staging-deploy.md` (OPS-03; not yet installed on the VM).
 
 ## 9. Decisions for the owner (not made here)

@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+# Exercises scripts/staging/deploy.sh against a FAKE docker and curl (no Docker, no network, nothing outside a temp
+# folder). It checks the refusals, the happy path (same image, mounts, env, network alias and port; only /app changes;
+# a backup is written; the env file is removed) and the rollback when the new container never reports its commit.
+#
+#   bash scripts/staging/deploy.test.sh
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+DEPLOY="$HERE/deploy.sh"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+pass=0; failn=0
+ok() { pass=$((pass+1)); echo "  ok   $*"; }
+no() { failn=$((failn+1)); echo "  FAIL $*"; }
+check() { if eval "$2"; then ok "$1"; else no "$1"; fi; }
+
+# --- a repo with main and a side branch ---------------------------------------------------------------------------
+git init -q --bare "$T/origin.git"
+git clone -q "$T/origin.git" "$T/work" 2>/dev/null
+( cd "$T/work" && git checkout -q -b main && echo '{"name":"x"}' >package.json && echo '{}' >package-lock.json \
+  && git add . && git -c user.email=t@t -c user.name=t commit -qm one && git push -q origin main \
+  && git checkout -q -b side && echo x >side.txt && git add . && git -c user.email=t@t -c user.name=t commit -qm side \
+  && git push -q origin side )
+git clone -q "$T/origin.git" "$T/repo" -b main
+MAIN="$(git -C "$T/repo" rev-parse origin/main)"; SIDE="$(git -C "$T/work" rev-parse side)"
+
+# --- fake server state ---------------------------------------------------------------------------------------------
+setup() {
+  rm -rf "$T/srv" "$T/state" "$T/log"; mkdir -p "$T/srv/main-bbebb24-old" "$T/srv/support/data" "$T/srv/support/uploads" "$T/srv/support/secrets" "$T/state"
+  echo 'import "./src/server.ts"' >"$T/srv/main-bbebb24-old/start.mjs"
+  echo '{"a":1}' >"$T/srv/support/data/x.json"; echo key >"$T/srv/support/secrets/f.json"
+  echo running >"$T/state/milagros-staging-bbebb24"
+  echo milagros-staging-bbebb24 >"$T/state/.live"
+  : >"$T/log"
+}
+mkdir -p "$T/bin"
+cat >"$T/bin/docker" <<EOF
+#!/usr/bin/env bash
+S="$T/state"; SRV="$T/srv"
+echo "docker \$*" >>"$T/docker.calls"
+case "\$1" in
+  ps) for f in "\$S"/milagros-*; do [[ -e "\$f" ]] || continue; [[ "\$(cat "\$f")" == running ]] && basename "\$f"; done; echo ebpco-caddy-1; exit 0 ;;
+  inspect)
+    if [[ "\$2" == -f ]]; then fmt="\$3"; name="\$4"; else fmt=""; name="\$2"; fi
+    [[ -e "\$S/\$name" ]] || exit 1
+    case "\$fmt" in
+      '') echo '[{}]' ;;
+      *State.Running*) [[ "\$(cat "\$S/\$name")" == running ]] && echo true || echo false ;;
+      '{{.Image}}') echo sha256:9f0dde62d10e ;;
+      *Config.Cmd*) printf 'node\n--import\ntsx\n/app/start.mjs\n' ;;
+      *Mounts*) printf 'bind|%s|/app|true\nbind|%s|/run/secrets/firebase.json|false\nbind|%s|/var/lib/milagros/data|true\nbind|%s|/var/lib/milagros/uploads|true\n' \
+                  "\$SRV/main-bbebb24-old" "\$SRV/support/secrets/f.json" "\$SRV/support/data" "\$SRV/support/uploads" ;;
+      *Config.Env*) printf 'NODE_ENV=development\nPORT=3401\nFIREBASE_WEB_API_KEY=secret-value\nPATH=/usr/bin\nNODE_VERSION=24\nYARN_VERSION=1\n' ;;
+    esac ;;
+  stop) echo stopped >"\$S/\$2" ;;
+  start) echo running >"\$S/\$2" ;;
+  rm) [[ "\$2" == -f ]] && shift; rm -f "\$S/\$2" ;;
+  logs) echo "fake logs" ;;
+  network) exit 0 ;;
+  run)
+    if [[ "\$2" == --rm ]]; then app="\$(sed -n 's/^\(.*\):\/app\$/\1/p' <<<"\$4")"; mkdir -p "\$app/node_modules"; exit 0; fi
+    name=""; args=("\$@"); for i in "\${!args[@]}"; do [[ "\${args[\$i]}" == --name ]] && name="\${args[\$((i+1))]}"; [[ "\${args[\$i]}" == --env-file ]] && cp "\${args[\$((i+1))]}" "$T/envfile.seen"; done
+    printf '%s\n' "\$@" >"$T/run.args"; echo running >"\$S/\$name"; echo "\$name" >"\$S/.live" ;;
+esac
+EOF
+cat >"$T/bin/curl" <<EOF
+#!/usr/bin/env bash
+live=""; for f in "$T"/state/milagros-*; do [[ -e "\$f" && "\$(cat "\$f")" == running ]] && live="\$(basename "\$f")"; done; [[ -n "\$live" ]] || exit 7
+c="\${live#milagros-staging-}"; [[ "\$c" == bbebb24 ]] && c=null || c="\"\$c\""
+[[ -e "$T/never-healthy" && "\$c" != null ]] && exit 7
+echo "{\"status\":\"ok\",\"uptime_s\":1,\"build\":{\"commit\":\$c,\"built_at\":null}}"
+EOF
+printf '#!/bin/sh\nexit 0\n' >"$T/bin/sleep"
+chmod +x "$T/bin/"*
+
+run() { PATH="$T/bin:$PATH" BASE="$T/srv" REPO_DIR="$T/repo" BACKUP_DIR="$T/srv/backups" LOG="$T/log" LOCK="$T/lock" \
+  TMPDIR="$T" HEALTH_TRIES=2 bash "$DEPLOY" "$@" >"$T/out" 2>&1; }
+SHORT="${MAIN:0:7}"
+
+echo "deploy.sh"
+setup; if run main; then no "refuses a branch name"; else ok "refuses a branch name"; fi
+setup; if run "${SIDE:0:7}"; then no "refuses a commit that is not on origin/main"; else check "refuses a commit that is not on origin/main" 'grep -q "not on origin/main" "$T/out"'; fi
+
+setup; rm -f "$T/docker.calls" "$T/never-healthy"
+if run "$SHORT"; then ok "deploys a commit on main"; else no "deploys a commit on main: $(tail -3 "$T/out")"; fi
+check "new container is milagros-staging-<commit> and running" '[[ "$(cat "$T/state/milagros-staging-$SHORT")" == running ]]'
+check "old container is stopped, not removed" '[[ "$(cat "$T/state/milagros-staging-bbebb24")" == stopped ]]'
+check "same image" 'grep -qx "sha256:9f0dde62d10e" "$T/run.args"'
+check "keeps the network alias Caddy uses" 'grep -qx -- "--network-alias" "$T/run.args" && grep -qx "milagros-food-20261102-r1" "$T/run.args" && grep -qx "milagros-support-staging" "$T/run.args"'
+check "publishes 127.0.0.1:3401" 'grep -qx "127.0.0.1:3401:3401" "$T/run.args"'
+check "reuses data, uploads and the read-only secret" 'grep -qx "$T/srv/support/data:/var/lib/milagros/data" "$T/run.args" && grep -qx "$T/srv/support/uploads:/var/lib/milagros/uploads" "$T/run.args" && grep -qx "$T/srv/support/secrets/f.json:/run/secrets/firebase.json:ro" "$T/run.args"'
+check "mounts the new release at /app" 'grep -qE "^$T/srv/main-$SHORT-[0-9]{8}-[0-9]{6}:/app\$" "$T/run.args"'
+check "runs the same command" '[[ "$(tail -4 "$T/run.args" | tr "\n" " ")" == "node --import tsx /app/start.mjs " ]]'
+check "sets BUILD_COMMIT" 'grep -qx "BUILD_COMMIT=$SHORT" "$T/run.args"'
+check "copies settings, drops image ones" 'grep -qx "FIREBASE_WEB_API_KEY=secret-value" "$T/envfile.seen" && ! grep -q "^PATH=\|^NODE_VERSION=" "$T/envfile.seen"'
+check "no setting value on the command line" '! grep -q secret-value "$T/run.args"'
+check "removes the env file" '! ls "$T"/milagros-deploy-env.* >/dev/null 2>&1'
+check "copies start.mjs into the release" 'ls "$T"/srv/main-"$SHORT"-*/start.mjs >/dev/null'
+check "installed dependencies" 'ls -d "$T"/srv/main-"$SHORT"-*/node_modules >/dev/null'
+check "writes a backup with data and uploads, not the secret" 'f=$(ls "$T"/srv/backups/milagros-data-*-before-"$SHORT".tgz) && tar -tzf "$f" | grep -q "support/data/x.json" && ! tar -tzf "$f" | grep -q secrets'
+check "never touches another container" '! grep -q "ebpco" "$T/docker.calls"'
+
+if run "$SHORT"; then check "already live: does nothing" 'grep -q "already live" "$T/out"'; else no "already live: does nothing"; fi
+
+setup; touch "$T/never-healthy"; rm -rf "$T/srv/backups"
+if run "$SHORT"; then no "rolls back when the new container never reports its commit"; else
+  check "rolls back when the new container never reports its commit" '[[ ! -e "$T/state/milagros-staging-$SHORT" && "$(cat "$T/state/milagros-staging-bbebb24")" == running ]]'
+  check "logs the rollback" 'grep -q "rolling back" "$T/log" && grep -q "answers /health/live again" "$T/log"'
+fi
+rm -f "$T/never-healthy"
+
+setup; echo running >"$T/state/milagros-staging-aaaaaaa"
+if run "$SHORT"; then no "refuses when two Milagros containers run"; else check "refuses when two Milagros containers run" 'grep -q "expected one running" "$T/out"'; fi
+
+echo "$pass passed, $failn failed"
+[[ $failn -eq 0 ]]

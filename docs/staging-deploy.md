@@ -1,60 +1,63 @@
 # Staging deploy hook (OPS-03)
 
-**Status: guide and templates only. Nothing here has been run against the staging server, and nothing is deployed by
-this repo.** Deploying needs the owner's approval (AGENTS.md rule 7). There are no GitHub Actions: the hook is called
-by a person (or a script they run) with one commit SHA.
+**Status: guide and templates. Not yet installed on the staging server.** Deploying needs the owner's approval
+(AGENTS.md rule 7). There are no GitHub Actions: the hook is called by a person (or a script they run) with one commit
+SHA.
 
 What it gives you: `POST https://milagros-api.staging.lguids.com.ph/hooks/deploy-staging` with a secret header and
-`{"commit": "<sha>"}` builds that commit of `main` on the VM, swaps the API container, checks that
-`GET /api/v1/health/live` reports that commit (BE-07, `build.commit`), and puts the previous container back if it does
-not.
+`{"commit": "<sha>"}` unpacks that commit of `main` on the VM, swaps the API container, checks that
+`GET /api/v1/health/live` reports that commit (BE-07, `build.commit`), and starts the previous container again if it
+does not.
 
 The pieces:
 
-- `scripts/staging/deploy.sh`: the deploy itself (one SHA in; build, swap, health check, rollback, log).
+- `scripts/staging/deploy.sh`: the deploy itself (one SHA in; release folder, install, backup, swap, health check,
+  rollback, log). `scripts/staging/deploy.test.sh` runs it against a fake Docker.
 - `scripts/staging/hooks.json`: the [adnanh/webhook](https://github.com/adnanh/webhook) listener's config.
-- This guide, for whoever has SSH access to the staging VM: the Linode **LGUIDS-SHARED-LINODE** behind Caddy
-  (`docs/production.md` §8).
+- This guide, for whoever has a shell on the staging VM: the Linode **LGUIDS-SHARED-LINODE** (`docs/production.md` §8).
 
-**The VM is shared with other LGUIDS services.** Everything here touches only the Milagros container, image, env file,
-data volume and backup folder:
+**The VM is shared with Taytay, Esperanza and eBPCO.** Everything here touches only Milagros containers, Milagros
+folders and one new listener service:
 
-- Never restart Caddy, Docker or any other service. Caddy gets `systemctl reload caddy` after `caddy validate`.
+- Never restart Caddy, Docker or any other service. Caddy is **eBPCO's container** (`ebpco-caddy-1`); it gets a
+  `caddy reload` after `caddy validate`, and only with the eBPCO owner's agreement, because its config is their file.
 - Never run a global prune (`docker system prune` or `docker image prune`): it would delete other projects' images.
-- Only the new `milagros-webhook` service is added. Nothing else changes.
-- Linode backups are off for this VM. `deploy.sh` copies the Milagros data to a dated folder before every deploy and
-  keeps the last 5 (`/opt/milagros/backups/data-<time>-<commit>`). Those copies are the only backups, so check that
-  they appear.
+- Linode backups are off for this VM. `deploy.sh` archives the Milagros data and uploads before every deploy and keeps
+  the last 5 (`/srv/milagros-support-staging/backups/milagros-data-<time>-before-<commit>.tgz`). Those are the only
+  backups, so check that they appear.
 
-Placeholders used below and in the templates (change them to match the VM): `/opt/milagros` (install folder),
-`/opt/milagros/backups` (data backups),
-`/opt/milagros/staging.env` (the API's settings), `milagros-data` (data volume), `milagros-api` (container name),
-`127.0.0.1:3401` (where the API listens for Caddy), `REPLACE_WITH_THE_LONG_RANDOM_TOKEN` (the hook token).
+## 1. How the API runs (recorded 12 Nov 2026, read-only checks)
 
-## 1. See how the API runs today
+| | On the server |
+|---|---|
+| Container | `milagros-staging-bbebb24`, one plain `docker run` (no Compose), `restart=unless-stopped`, as root |
+| Image | stock `node` image (`sha256:9f0dde62d10e…`, 28 Oct 2026), not a Milagros build; no ffmpeg |
+| Command | `node --import tsx /app/start.mjs` (`start.mjs` is not in the repo; it lives in the release folder) |
+| Code | `/srv/milagros-support-staging/main-bbebb24-20261110-063926` → `/app` (a source tree with `node_modules`) |
+| Data | `/srv/milagros-support-staging/support-20261030-r1/{data,uploads}` → `/var/lib/milagros/{data,uploads}` (11 MB, file adapter) |
+| Secret | `…/support-20261030-r1/secrets/firebase-runtime-r1.json` → `/run/secrets/firebase.json` (read-only) |
+| Settings | the container's environment (`ENV_FILE=/nonexistent`, so no `.env` file is read) |
+| Networks | default `bridge`, and `milagros-support-staging` (gateway `172.20.0.1`) with the alias `milagros-food-20261102-r1` |
+| Port | `127.0.0.1:3401` |
+| Caddy | `ebpco-caddy-1`, config `/opt/ebpco/Caddyfile` (mounted read-only at `/etc/caddy/Caddyfile`); the Milagros block is `reverse_proxy milagros-food-20261102-r1:3401` |
 
-Before changing anything, write down what is there, so the deploy script can reproduce it.
+`deploy.sh` reproduces the live container from what it reads with `docker inspect` (image, command, environment,
+mounts): only `/app` changes, to the new release folder, plus `BUILD_COMMIT` and `BUILT_AT`. The network alias must
+stay `milagros-food-20261102-r1`, or Caddy loses the API. Earlier hand-made scripts are in `/root/deploy-milagros.sh`
+and `/root/fix-milagros.sh`.
+
+If any of this has changed, run the checks again before installing:
 
 ```sh
-docker ps --format '{{.Names}}\t{{.Image}}\t{{.Ports}}\t{{.Status}}'
-docker inspect milagros-api --format '{{json .Config.Env}}' | head -c 2000   # settings: do not paste secrets anywhere
-docker inspect milagros-api --format '{{json .Mounts}}'                      # the data volume or host folder
-systemctl list-units --type=service | grep -i -E 'milagros|node|caddy'      # if it runs as a service instead
-cat /etc/caddy/Caddyfile
+docker ps --format '{{.Names}}\t{{.Image}}\t{{.Ports}}\t{{.Status}}' | grep milagros
+docker inspect milagros-staging-bbebb24 --format '{{json .Mounts}}'
+docker inspect milagros-staging-bbebb24 --format '{{range $k,$v := .NetworkSettings.Networks}}{{$k}} {{$v.Aliases}} {{$v.Gateway}}{{println}}{{end}}'
 ```
-
-- If the API runs in Docker: keep its settings in `/opt/milagros/staging.env` (one `KEY=value` per line, mode 600,
-  owner root), and note its data volume or folder and its port. Set `ENV_FILE`, `DATA_VOLUME`, `CONTAINER` and
-  `PORT_BIND` in `deploy.sh` to match. The script reuses them on every deploy.
-- If it runs under systemd (not Docker): stop here and tell the backend developer. `deploy.sh` assumes Docker, and it
-  needs adapting first.
-- Record the commit it runs today, if anyone knows it. From BE-07 on, `curl -s 127.0.0.1:3401/api/v1/health/live`
-  shows it once a build sets `BUILD_COMMIT`.
 
 ## 2. A read-only deploy key for the repo
 
 ```sh
-sudo mkdir -p /opt/milagros && cd /opt/milagros
+sudo mkdir -p /opt/milagros
 sudo ssh-keygen -t ed25519 -N '' -C 'milagros-staging-deploy (read-only)' -f /root/.ssh/milagros_deploy
 sudo cat /root/.ssh/milagros_deploy.pub
 ```
@@ -77,40 +80,78 @@ sudo git clone github-milagros:Upupapp/Milagros-Backend.git /opt/milagros/Milagr
 
 ```sh
 sudo cp /opt/milagros/Milagros-Backend/scripts/staging/deploy.sh /opt/milagros/deploy.sh
-sudo chmod 750 /opt/milagros/deploy.sh                   # then edit the placeholders at the top
+sudo chmod 750 /opt/milagros/deploy.sh                   # its defaults match §1; change them only if §1 changed
 sudo touch /var/log/milagros-deploy.log
-sudo apt-get install -y webhook                          # adnanh/webhook (Debian/Ubuntu package)
-sudo cp /opt/milagros/Milagros-Backend/scripts/staging/hooks.json /etc/webhook/hooks.json
-sudo chmod 600 /etc/webhook/hooks.json                   # it will hold the token
+sudo apt-get install -y webhook                          # adnanh/webhook (Ubuntu package)
+sudo mkdir -p /etc/webhook
+sudo cp /opt/milagros/Milagros-Backend/scripts/staging/hooks.json /etc/webhook/milagros-hooks.json
+sudo chmod 600 /etc/webhook/milagros-hooks.json          # it will hold the token
 ```
 
-Run the listener on localhost only. Caddy is the only way in:
+The listener must be reachable by the Caddy **container**, so it cannot listen on `127.0.0.1` (inside a container that
+is the container itself). It listens on the `milagros-support-staging` network's gateway, `172.20.0.1`, which only
+the containers on that network (Milagros and eBPCO's Caddy) and the server itself can reach:
 
 ```sh
 sudo tee /etc/systemd/system/milagros-webhook.service >/dev/null <<'EOF'
 [Unit]
 Description=Milagros staging deploy hook
-After=network.target docker.service
+After=network-online.target docker.service
+Wants=docker.service
 [Service]
-ExecStart=/usr/bin/webhook -hooks /etc/webhook/hooks.json -ip 127.0.0.1 -port 9000 -verbose
+ExecStart=/usr/bin/webhook -hooks /etc/webhook/milagros-hooks.json -ip 172.20.0.1 -port 9000 -verbose
 Restart=on-failure
+RestartSec=5
 [Install]
 WantedBy=multi-user.target
 EOF
 sudo systemctl daemon-reload && sudo systemctl enable --now milagros-webhook
+sudo systemctl status milagros-webhook --no-pager | head -5
 ```
 
-## 4. The Caddy route
+If `sudo ufw status` says `active`, let the Caddy container reach it (and nothing else):
+`sudo ufw allow from 172.20.0.0/16 to 172.20.0.1 port 9000 proto tcp`.
 
-In the staging site block of `/etc/caddy/Caddyfile`, put this **above** the API's own `reverse_proxy` line:
+## 4. The Caddy route (eBPCO's Caddy: agree it with the eBPCO owner first)
+
+`/opt/ebpco/Caddyfile` is mounted into the container as a single file. Edit it **in place** (`nano` does; `sed -i`
+and some editors write a new file, and the container would keep seeing the old one). Keep a copy first:
+
+```sh
+sudo cp -p /opt/ebpco/Caddyfile /opt/ebpco/Caddyfile.bak-$(date +%Y%m%d)
+sudo nano /opt/ebpco/Caddyfile
+```
+
+Change only the Milagros block, from
 
 ```
-handle /hooks/* {
-	reverse_proxy 127.0.0.1:9000
+milagros-api.staging.lguids.com.ph {
+    reverse_proxy milagros-food-20261102-r1:3401
 }
 ```
 
-Then `sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy`.
+to
+
+```
+milagros-api.staging.lguids.com.ph {
+    handle /hooks/* {
+        reverse_proxy 172.20.0.1:9000
+    }
+    handle {
+        reverse_proxy milagros-food-20261102-r1:3401
+    }
+}
+```
+
+Then check the container sees the change, validate, and reload (a reload keeps every site up; never restart it):
+
+```sh
+sudo docker exec ebpco-caddy-1 grep -n -A8 milagros-api.staging /etc/caddy/Caddyfile
+sudo docker exec ebpco-caddy-1 caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+sudo docker exec ebpco-caddy-1 caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
+```
+
+If validate fails, put the copy back (`sudo cp -p /opt/ebpco/Caddyfile.bak-<date> /opt/ebpco/Caddyfile`) and stop.
 
 ## 5. The token
 
@@ -118,11 +159,10 @@ Then `sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload
 openssl rand -hex 32
 ```
 
-Put it in `/etc/webhook/hooks.json` in place of `REPLACE_WITH_THE_LONG_RANDOM_TOKEN`, then
-`sudo systemctl restart milagros-webhook`. Keep it in the team's password manager. **Never commit it**: the repo copy
-keeps the placeholder. To change it later, edit the file and restart the listener the same way. The listener checks it
-on the `X-Deploy-Token` header and passes only `payload.commit` to the script. The script refuses anything that is not
-a hex SHA of a commit on `origin/main`.
+Put it in `/etc/webhook/milagros-hooks.json` in place of `REPLACE_WITH_THE_LONG_RANDOM_TOKEN`, then
+`sudo systemctl restart milagros-webhook` (only this service). Keep it in the team's password manager. **Never commit
+it**: the repo copy keeps the placeholder. The listener checks it on the `X-Deploy-Token` header and passes only
+`payload.commit` to the script. The script refuses anything that is not a hex SHA of a commit on `origin/main`.
 
 ## 6. Test
 
@@ -135,18 +175,31 @@ curl -sS -X POST https://milagros-api.staging.lguids.com.ph/hooks/deploy-staging
 curl -sS https://milagros-api.staging.lguids.com.ph/api/v1/health/live      # build.commit should be $SHA
 ```
 
-Check that a backup folder appeared under `/opt/milagros/backups`. Also check the refusals: a wrong token gets `Hook rules were not satisfied.`, `{"commit":"main"}` is refused as not a
-SHA, and a SHA from another branch is refused as not on `origin/main`. On the VM, `tail -f /var/log/milagros-deploy.log`
-shows every run.
+The first call waits for the whole deploy (a few minutes: `npm ci`, then start-up). Check that a backup appeared in
+`/srv/milagros-support-staging/backups`, and that `docker ps` shows `milagros-staging-<sha>` running and the old one
+stopped. Also check the refusals: a wrong token gets `Hook rules were not satisfied.`, `{"commit":"main"}` is refused
+as not a SHA, and a SHA from another branch is refused as not on `origin/main`. `tail -f /var/log/milagros-deploy.log`
+on the VM shows every run.
+
+## Rolling back by hand
+
+The previous container is kept, stopped, after every deploy:
+
+```sh
+docker ps -a --filter name=milagros-staging- --format '{{.Names}}\t{{.Status}}'
+sudo docker stop milagros-staging-<new> && sudo docker start milagros-staging-<previous>
+```
+
+Its release folder is still in `/srv/milagros-support-staging`, so it starts exactly as before. To restore data, stop
+the Milagros container, extract a backup over the data folders (`sudo tar -xzf <backup>.tgz -C /`), then start it.
 
 ## What it does not do
 
 - It never deploys on its own. Nothing calls it on a push, and there is no GitHub Actions workflow.
-- It does not migrate data. Staging uses the file store (`/var/lib/milagros`), which the new container reuses as is.
-- It keeps one previous container for rollback, for the length of a deploy only. Older Milagros images stay in
-  `docker images milagros-api-staging`. Remove those by name only, never with a global prune (the VM is shared):
-  `docker images milagros-api-staging --format '{{.Repository}}:{{.Tag}}' | tail -n +4 | xargs -r docker rmi`
-  keeps the newest three.
-- To restore data: stop the Milagros container, copy a backup folder's contents back into the data volume (the same
-  way `deploy.sh` copies it out, in reverse), then start the container. Only the Milagros container is stopped.
-- Cost: it runs on the existing VM, with no new service. The build uses the VM's own CPU for a few minutes.
+- It does not migrate data. Staging uses the file store, which the new container reuses as is.
+- It does not remove old release folders or stopped Milagros containers. Remove them by name when no longer needed
+  (never the running one, never another project's): `docker rm milagros-staging-<old>` and
+  `sudo rm -rf /srv/milagros-support-staging/main-<old>-<time>`.
+- It does not change the image. The stock Node image has no ffmpeg, so MP4 evidence checks
+  (`src/adapters/media/local-ffmpeg.ts`) cannot run on staging until the image does.
+- Cost: it runs on the existing VM, with no new service. `npm ci` uses the VM's own CPU for a few minutes.
