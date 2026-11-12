@@ -3,6 +3,16 @@
 API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); app-facing gaps in
 [`docs/mobile-contract-gaps.md`](docs/mobile-contract-gaps.md). This file records repository-level changes.
 
+## Unreleased: BE-10 request chat (branch `be-10-request-chat`)
+
+- New module `src/modules/request-chat/` (routes, chat service, office tools) with collections `request_chats`,
+  `request_chat_messages`, `chat_quick_replies`, `chat_settings` (Postgres migration 0005) and upload purpose
+  `chat_photo`. API in `docs/api-changelog.md`.
+- `request.chat_message` notices through `wiring/domain-handlers.ts`; the retention sweep and privacy erasure delete a
+  request's chat with the request.
+- Demo seed (SEED_DEMO_ON_BOOT + SEED_DEMO_REQUESTS): a short sample conversation on SAMPLE-TUL-0004 (MSWDO staff) and
+  SAMPLE-DOK-0014 (Barangay Secretary, one reply unread), without inbox notices.
+
 ## Unreleased: BE-09 demo seed fixes (branch `be-09-seed-fixes`)
 
 Demo seed only (`SEED_DEMO_ON_BOOT`, `SEED_DEMO_REQUESTS`); production boots are unchanged.

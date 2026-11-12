@@ -376,7 +376,9 @@ const AuditCollections = {
 export type FilePurpose =
   | 'centre_configuration_evidence'
   | 'id_scan' | 'selfie' | 'profile_photo' | 'requirement' | 'wallet_front' | 'wallet_back' | 'signature' | 'incident_photo'
-  | 'post_media' | 'banner' | 'poster' | 'welcome_screen' | 'portrait' | 'service_source' | 'output_document' | 'privacy_export' | 'staff_export' | 'damage_evidence' | 'command_citizen_evidence' | 'command_staff_evidence';
+  | 'post_media' | 'banner' | 'poster' | 'welcome_screen' | 'portrait' | 'service_source' | 'output_document' | 'privacy_export' | 'staff_export' | 'damage_evidence' | 'command_citizen_evidence' | 'command_staff_evidence'
+  /** BE-10: a photo sent in a request chat (not a submitted requirement). */
+  | 'chat_photo';
 
 export interface FileRow extends Row {
   owner_user_id: string;
@@ -1233,8 +1235,60 @@ export interface RequestRow extends Row {
   fee_assessed: boolean;
 }
 
+// ---- Request chat (BE-10): one thread per request, between the resident and the office staff who can open it.
+export type ChatSender = 'resident' | 'staff' | 'auto';
+/** One message. Ordered by `seq` (1, 2, … within its request); `at` is when it was sent. */
+export interface RequestChatMessageRow extends Row {
+  request_id: string;
+  seq: number;
+  from: ChatSender;
+  /** The resident's name, the staff member's role title (never a personal name) or "Automatic reply". */
+  author_label: string;
+  /** Who sent it (null for an automatic reply). */
+  author_user_id: string | null;
+  body: string | null;
+  photo_file_id: string | null;
+  at: string;
+  /** The sender's idempotency key (unique per sender). */
+  client_uuid: string | null;
+}
+/** The thread's read model: its id is the request id; it exists once the first message is sent. */
+export interface RequestChatRow extends Row {
+  request_id: string;
+  applicant_user_id: string;
+  kind: 'dokyu' | 'tulong';
+  item: string;
+  barangay: string;
+  office: string;
+  message_count: number;
+  last_message: { from: ChatSender; body_preview: string | null; has_photo: boolean; at: string; message_id: string } | null;
+  last_message_at: string | null;
+  /** Read markers (message ids) and the unread counts they leave: staff and automatic messages for the resident, resident messages for staff. */
+  resident_read_up_to: string | null;
+  staff_read_up_to: string | null;
+  resident_unread: number;
+  staff_unread: number;
+  /** The Manila date of the last automatic reply (at most one per chat per day). */
+  last_auto_reply_day: string | null;
+  /** When the resident was last told about a staff message: staff messages within 2 minutes of it share that notice. */
+  last_staff_notice_at: string | null;
+}
+/** A saved reply office staff insert with one tap (at most 30 per office). `office` is the request's office label. */
+export interface ChatQuickReplyRow extends Row { office: string; title: string; body: string; created_by_user_id: string; updated_by_user_id: string }
+export interface ChatOfficeHoursDay { day: number; open: string; close: string }
+/** An office's chat settings. Absent: the defaults (sample hours, auto-reply off). */
+export interface ChatSettingsRow extends Row {
+  office: string;
+  auto_reply: { enabled: boolean; message: string; hours: { tz: 'Asia/Manila'; days: ChatOfficeHoursDay[] } };
+  updated_by_user_id: string;
+}
+
 const RequestCollections = {
   requests: defineCollection<RequestRow>('requests', [['reference_no'], ['applicant_user_id', 'client_uuid']], { indexes: [['applicant_user_id'], ['applicant_account_id'], ['kind', 'status'], ['status'], ['service_key'], ['reference_no']], sorted: ['submitted_at', 'updated_at'] }),
+  requestChats: defineCollection<RequestChatRow>('request_chats', [['request_id']], { indexes: [['applicant_user_id'], ['kind'], ['barangay'], ['item'], ['office']] }),
+  requestChatMessages: defineCollection<RequestChatMessageRow>('request_chat_messages', [['request_id', 'seq'], ['author_user_id', 'client_uuid']], { indexes: [['request_id']] }),
+  chatQuickReplies: defineCollection<ChatQuickReplyRow>('chat_quick_replies', [], { indexes: [['office']] }),
+  chatSettings: defineCollection<ChatSettingsRow>('chat_settings', [['office']]),
 } as const;
 
 // ---- Support and privacy (Sprint 26)

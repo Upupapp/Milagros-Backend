@@ -2,6 +2,32 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: BE-10 request chat (owner, 12 Nov 2026)
+
+One chat per request between the resident and the office staff who can open it (tag `request-chat`; shared contract
+FE-12 / MB-13). The thread id is the request id; `:id` also takes the reference.
+- Resident: `GET /citizen/request-chats` (every own request, `last_message: null` when none; newest message first, then
+  newest request), `GET /citizen/requests/{id}/chat?after=` (oldest first, 500 at most, `has_more`),
+  `POST /citizen/requests/{id}/chat/messages` `{client_uuid, body?, file_id?}` (201; the same `client_uuid` again 200
+  with the same message), `POST /citizen/requests/{id}/chat/read` `{up_to}` (204).
+- Staff: `GET /staff/request-chats?filter=all|unread&kind=&office=`, `GET /staff/requests/{id}/chat`,
+  `POST /staff/requests/{id}/chat/messages`, `POST /staff/requests/{id}/chat/read`; quick replies
+  `GET|POST /staff/chat-quick-replies`, `PATCH|DELETE /staff/chat-quick-replies/{id}` (versions, 30 per office);
+  `GET|PUT /staff/chat-settings` (after-hours automatic reply and office hours; SAMPLE hours Monday to Friday 8:00 to
+  17:00 with `sample: true`, auto-reply off, until someone saves them).
+- Who: reading follows `GET /staff/requests/{id}` (queue or pickup list, View on the item, barangay scope). Replying also
+  needs Process, Approve or Release on the item and the right level (`can_reply`; 403 `MISSING_ACTION` / `WRONG_LEVEL`).
+  Staff appear under their role title, never a name. A full ID number in staff text is 400 `FULL_ID_NOT_ALLOWED`.
+- Text 1 to 2000 characters after trimming (400 `VALIDATION_FAILED`, `details[0]` `{path: "/body", field: "body"}`).
+  Photos: new upload purpose `chat_photo` (JPEG, PNG or WebP, 10 MB), not a submitted requirement.
+- Open from submission; 30 days after Released, final Rejected (appeal denied, or the appeal days over), Completed or
+  Cancelled it is read-only for both sides (409 `CHAT_CLOSED`; `state {open, closes_at, closed_reason}`).
+- A staff or automatic message writes an inbox notice (`category: requests`, `kind: request.chat_message`, title
+  `Message from <office>` / `Automatic reply from <office>`, deep link `milagros://requests/<id>/chat`, data
+  `{request_id, reference}`) and a push; staff messages within 2 minutes of a notified one share its notice. Every post
+  is audited (`request.chat_message`). Chats go with their request under the retention rules.
+- OpenAPI refrozen.
+
 ## Unreleased: BE-07 which build a server runs (owner, 12 Nov 2026)
 
 - **`GET /health/live` adds `build: {commit, built_at}`** (additive). The values come from two new optional settings,

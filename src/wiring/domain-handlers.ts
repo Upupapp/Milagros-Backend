@@ -13,6 +13,7 @@ import type { NewNotification } from '../modules/notifications/notifier.ts';
 import { balitaNotice, publishDuePosts } from '../modules/content/service.ts';
 import { CASE_EVENTS, caseNotice, enabledCaseNotices } from '../modules/notifications/case-notices.ts';
 import { buildExport, eraseResident } from '../modules/support/service.ts';
+import { CHAT_EVENT } from '../modules/request-chat/service.ts';
 import { runExport } from '../modules/reports/service.ts';
 import { retentionSweep } from '../modules/retention/sweep.ts';
 import { sweepSessions } from '../modules/identity/sessions.ts';
@@ -123,6 +124,23 @@ export function registerDomainHandlers(deps: Deps, config: Config): void {
       case 'Rejected': return { kind: 'request.rejected', level: 'warning', title: p['kind'] === 'tulong' ? 'Application not approved' : 'Request not approved', body: `${ref}: ${String(p['remarks'] ?? '')}${p['guidance'] ? ` ${String(p['guidance'])}` : ''}` };
       default: return null;
     }
+  });
+
+  // ---- Request chat (BE-10): a staff or automatic message tells the resident (request-chat/service.ts decides which
+  // messages get a notice: staff messages within two minutes of a notified one share it).
+  events.on(CHAT_EVENT, 'notify-request-chat', async (e) => {
+    const p = e.payload;
+    const userId = p['user_id'];
+    const requestId = e.entity_id;
+    if (typeof userId !== 'string' || !requestId) return;
+    const auto = p['from'] === 'auto';
+    const office = String(p['office_name']);
+    await store.run((tx) => notifier.notify(tx, {
+      user_id: userId, category: 'requests', kind: CHAT_EVENT, level: 'info', event_id: e.id,
+      title: auto ? `Automatic reply from ${office}` : `Message from ${office}`,
+      body: String(p['preview'] ?? '') || (p['has_photo'] ? 'Sent a photo' : ''),
+      deep_link: `milagros://requests/${requestId}/chat`, data: { request_id: requestId, reference: String(p['reference'] ?? '') },
+    }));
   });
 
   // ---- Duplicate accounts (Sprint 11): match on register and nightly; tell the verified owner; tell a blocked second account.

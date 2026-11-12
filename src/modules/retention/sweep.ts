@@ -1,6 +1,7 @@
 import { C } from '../../data/collections.ts';
 import type { Deps } from '../../container.ts';
 import { DONE_STATUSES } from '../requests/dto.ts';
+import { deleteRequestChat } from '../request-chat/service.ts';
 import { retentionRules } from '../directory/service.ts';
 import { retentionDecision } from '../support/service.ts';
 
@@ -33,8 +34,10 @@ export async function retentionSweep(deps: Deps): Promise<SweepResult> {
     };
     await sweep('incident_reports', await tx.repo(C.incidents).all(), (r) => !r.command_managed&&r.status === 'Closed', (r) => tx.repo(C.incidents).delete(r.id));
     const requests = await tx.repo(C.requests).all();
-    await sweep('document_requests', requests.filter((r) => r.kind === 'dokyu'), (r) => DONE_STATUSES.has(r.status), (r) => tx.repo(C.requests).delete(r.id));
-    await sweep('assistance_applications', requests.filter((r) => r.kind === 'tulong'), (r) => DONE_STATUSES.has(r.status), (r) => tx.repo(C.requests).delete(r.id));
+    // BE-10: a request's chat follows the request's retention (it goes with it).
+    const dropRequest = async (id: string) => { await deleteRequestChat(tx, id, at); await tx.repo(C.requests).delete(id); };
+    await sweep('document_requests', requests.filter((r) => r.kind === 'dokyu'), (r) => DONE_STATUSES.has(r.status), (r) => dropRequest(r.id));
+    await sweep('assistance_applications', requests.filter((r) => r.kind === 'tulong'), (r) => DONE_STATUSES.has(r.status), (r) => dropRequest(r.id));
     await sweep('payments', await tx.repo(C.payments).all(), (r) => r.status !== 'pending', (r) => tx.repo(C.payments).delete(r.id));
     await sweep('verification_documents', await tx.repo(C.verificationSubmissions).all(), (r) => r.status !== 'Pending Review' && r.status !== 'Resubmitted', async (r) => {
       for (const fid of [r.id_scan_file_id, r.selfie_file_id]) if (fid) { const f = await tx.repo(C.files).get(fid); if (f && !f.deleted_at) await tx.repo(C.files).update(fid, { deleted_at: at }); }

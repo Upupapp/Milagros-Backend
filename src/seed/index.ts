@@ -2,6 +2,7 @@ import type { AuthProvider } from '../ports/auth.ts';
 import type { DataStore } from '../ports/repository.ts';
 import { seedDemoUsers } from './demo.ts';
 import { seedDemoRequests } from './demo-requests.ts';
+import { seedDemoChats } from './demo-chats.ts';
 import { seedDemoHouseholds } from './demo-households.ts';
 import { scanAll } from '../modules/duplicates/matcher.ts';
 import { backfillResidentIds } from '../modules/residentid/service.ts';
@@ -19,5 +20,5 @@ import { applyDokyuTwoServices, markTemplateSamples } from '../modules/catalog/d
 
 /** Everything `npm run seed` loads. Synthetic data only. Later sprints add demo users, catalogue, content, … */
 export async function seedAll(store: DataStore, auth: AuthProvider) {
-  return { reference: await seedReference(store), catalog: await seedCatalog(store), dokyu_switched_off: (await applyDokyuTwoServices(store, systemClock))?.length ?? 0, template_samples_marked: (await markTemplateSamples(store, systemClock))?.length ?? 0, sakuna: await seedSakuna(store), lgu_hotlines: await seedLguHotlines(store), content: await seedContent(store, { samples: true, now: systemClock.now() }), app_content: await seedAppContent(store), directory: await seedDirectory(store), templates: await seedTemplates(store), faq: await seedFaq(store), demo_users: await seedDemoUsers(store, auth), demo_households: await seedDemoHouseholds(store), demo_duplicates: await store.run((tx) => scanAll(tx, systemClock)), demo_resident_ids: await store.run((tx) => backfillResidentIds(tx, systemClock, 3)), demo_requests: await seedDemoRequests(store, systemClock) };
+  return { reference: await seedReference(store), catalog: await seedCatalog(store), dokyu_switched_off: (await applyDokyuTwoServices(store, systemClock))?.length ?? 0, template_samples_marked: (await markTemplateSamples(store, systemClock))?.length ?? 0, sakuna: await seedSakuna(store), lgu_hotlines: await seedLguHotlines(store), content: await seedContent(store, { samples: true, now: systemClock.now() }), app_content: await seedAppContent(store), directory: await seedDirectory(store), templates: await seedTemplates(store), faq: await seedFaq(store), demo_users: await seedDemoUsers(store, auth), demo_households: await seedDemoHouseholds(store), demo_duplicates: await store.run((tx) => scanAll(tx, systemClock)), demo_resident_ids: await store.run((tx) => backfillResidentIds(tx, systemClock, 3)), demo_requests: await seedDemoRequests(store, systemClock), demo_chats: await seedDemoChats(store, systemClock) };
 }

@@ -19,6 +19,7 @@ import { assertVersion, saveChange } from '../audit/no-change.ts';
 import { retentionRules, RETENTION_RECORDS, type RetentionRule } from '../directory/service.ts';
 import { fullName } from '../identity/service.ts';
 import { FAQ_SEED } from './faq-seed.ts';
+import { deleteRequestChat } from '../request-chat/service.ts';
 
 const TAB = 'support';
 /** Days the LGU gives itself to answer a privacy request. A placeholder until a DPO is named (open decision). */
@@ -427,6 +428,8 @@ export async function eraseResident(deps: Deps, id: string) {
         if (d.erase) del.push(row);
         else { keep(record, d.reason); anyKept = true; }
       }
+      // BE-10: a request's chat goes with it (chat messages follow the request's retention).
+      if (record === 'document_requests' || record === 'assistance_applications') for (const row of del) bump('request_chat_messages', await deleteRequestChat(tx, row.id, now.toISOString()));
       await wipe(coll, del, record, files);
     }
     // The profile stays while anything else is kept (those records name the resident).

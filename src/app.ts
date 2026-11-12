@@ -81,10 +81,12 @@ import { seedCatalog } from './modules/catalog/service.ts';
 import { applyDokyuTwoServices, markTemplateSamples } from './modules/catalog/dokyu-offer.ts';
 import { requestRoutes } from './modules/requests/routes.ts';
 import { staffRequestRoutes } from './modules/requests/staff-routes.ts';
+import { requestChatRoutes } from './modules/request-chat/routes.ts';
 import { MAX_UPLOAD_BYTES } from './modules/files/purposes.ts';
 import { registerAuth } from './plugins/auth.ts';
 import { seedDemoUsers } from './seed/demo.ts';
 import { seedDemoRequests } from './seed/demo-requests.ts';
+import { seedDemoChats } from './seed/demo-chats.ts';
 import { seedDemoHouseholds } from './seed/demo-households.ts';
 import { scanAll } from './modules/duplicates/matcher.ts';
 import { registerDomainHandlers } from './wiring/domain-handlers.ts';
@@ -170,7 +172,11 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
     await seedContent(deps.store, { samples: true, now: deps.clock.now() });
     await deps.store.run((tx) => scanAll(tx, deps.clock));
     await deps.store.run((tx) => backfillResidentIds(tx, deps.clock, config.RESIDENT_ID_YEARS));
-    if (config.SEED_DEMO_REQUESTS) await seedDemoRequests(deps.store, deps.clock, deps.events);
+    if (config.SEED_DEMO_REQUESTS) {
+      await seedDemoRequests(deps.store, deps.clock, deps.events);
+      // BE-10: a short sample conversation on two of the seeded requests (staff by role title).
+      await seedDemoChats(deps.store, deps.clock);
+    }
     // BE-09b: sample centre profiles residents see on GET /centre-profiles (the staff sample centres stay as they are).
     if (config.SEED_DEMO_CENTRES) await seedDemoCentres(app);
   }
@@ -238,6 +244,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
       await api.register(catalogRoutes);
       await api.register(requestRoutes);
       await api.register(staffRequestRoutes);
+      await api.register(requestChatRoutes);
       await api.register(paymentRoutes);
       await api.register(tulongRoutes);
       await api.register(residentIdRoutes);

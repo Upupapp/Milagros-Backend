@@ -45,6 +45,21 @@ async function evacSubject(app: FastifyInstance) {
 async function evacAudit(app: FastifyInstance) { const { subject } = await evacSubject(app); app.deps.evacuationAuthority = new SyntheticEvacuationAuthority(app.deps.clock); return evacuationFixture(app,subject.email); }
 
 type Ctx = { app: FastifyInstance; sa: Record<string, string> };
+// BE-10 request chat: a Tulong application with a resident message, and an MSWDO quick reply.
+const CHAT_OFFICE = 'Municipal Social Welfare and Development Office';
+let chatSubjectNumber = 0;
+async function chatRequest(app: FastifyInstance) {
+  const n = ++chatSubjectNumber, call = caller(app);
+  const who = await verifiedCitizen(app, { first: `Chat${n}`, last: 'Audit', mobile: `0917777${String(n).padStart(4, '0')}`, barangay: 'Matanglad' });
+  const r = await call('POST', '/citizen/requests', who.h, { client_uuid: randomUUID(), service_key: 'tulong_medical' });
+  assert.equal(r.statusCode, 201, r.body);
+  const m = await call('POST', `/citizen/requests/${r.json().id}/chat/messages`, who.h, { client_uuid: randomUUID(), body: 'Audit chat message' });
+  assert.equal(m.statusCode, 201, m.body);
+  return { id: r.json().id as string, message: m.json().id as string };
+}
+const chatQuickReply = async (app: FastifyInstance) => (await app.deps.store.repo(C.chatQuickReplies).insert({ office: CHAT_OFFICE, title: 'Audit', body: 'Audit quick reply', created_by_user_id: 'audit', updated_by_user_id: 'audit' })).id;
+const CHAT_AUTO_REPLY = { enabled: true, message: 'Audit automatic reply, {next_open}.', hours: { tz: 'Asia/Manila', days: [{ day: 1, open: '08:00', close: '17:00' }] } };
+
 type Case = (c: Ctx) => Promise<{ method: string; url: string; payload?: unknown; headers?: Record<string, string>; expectedStatus?: number; expectedNoAudit?:boolean }>;
 let reliefSubjectNumber=0;
 async function reliefAudit(app:FastifyInstance){const n=++reliefSubjectNumber;const who=await verifiedCitizen(app,{first:`Relief${n}`,last:'Audit',mobile:`0917555${String(n).padStart(4,'0')}`,barangay:'Matanglad'});return reliefFixture(app,who.email);}
@@ -500,6 +515,12 @@ const CASES: Record<string, Case> = {
   'PATCH /staff/notification-templates/{key}': async () => ({ method: 'PATCH', url: '/staff/notification-templates/request.released', payload: { body: '{body} Thank you.' } }),
   'POST /staff/broadcasts': async () => ({ method: 'POST', url: '/staff/broadcasts', payload: { title: 'Audit broadcast', body: 'Audit broadcast body', audience_barangays: ['Bacolod'] } }),
   'POST /staff/broadcasts/{id}/cancel': async (c) => ({ method: 'POST', url: `/staff/broadcasts/${await scheduledBroadcast(c)}/cancel` }),
+  'POST /staff/requests/{id}/chat/messages': async ({ app }) => ({ method: 'POST', url: `/staff/requests/${(await chatRequest(app)).id}/chat/messages`, payload: { client_uuid: randomUUID(), body: 'Audit coverage chat reply' } }),
+  'POST /staff/requests/{id}/chat/read': async ({ app }) => { const t = await chatRequest(app); return { method: 'POST', url: `/staff/requests/${t.id}/chat/read`, payload: { up_to: t.message }, expectedNoAudit: true }; },
+  'POST /staff/chat-quick-replies': async () => ({ method: 'POST', url: '/staff/chat-quick-replies', payload: { office: CHAT_OFFICE, title: 'Audit', body: 'Audit quick reply' } }),
+  'PATCH /staff/chat-quick-replies/{id}': async ({ app }) => ({ method: 'PATCH', url: `/staff/chat-quick-replies/${await chatQuickReply(app)}`, payload: { title: 'Audit title changed', expected_version: 1 } }),
+  'DELETE /staff/chat-quick-replies/{id}': async ({ app }) => ({ method: 'DELETE', url: `/staff/chat-quick-replies/${await chatQuickReply(app)}?expected_version=1` }),
+  'PUT /staff/chat-settings': async () => ({ method: 'PUT', url: '/staff/chat-settings', payload: { office: CHAT_OFFICE, auto_reply: CHAT_AUTO_REPLY, expected_version: 0 } }),
   'POST /staff/problem-reports/{id}/reply': async (c) => ({ method: 'POST', url: `/staff/problem-reports/${await problem(c, 'New')}/reply`, payload: { text: 'Audit coverage reply text' } }),
   'POST /staff/problem-reports/{id}/close': async (c) => ({ method: 'POST', url: `/staff/problem-reports/${await problem(c, 'Replied')}/close` }),
   'POST /staff/faq': async () => ({ method: 'POST', url: '/staff/faq', payload: { section: 'Audit', question: 'Audit question?', answer: 'Audit answer' } }),
@@ -631,7 +652,7 @@ describe('no-change staff edits (v1.1.2)', () => {
       const first = await send(req.method, req.url, req.payload ?? {},req.headers);
       assert.ok(first.res.statusCode < 300, `${key} first → ${first.res.statusCode} ${first.res.body}`);
       assert.equal(first.audits, 1);
-      const replayPayload = req.url.startsWith('/staff/families/') ? { ...(req.payload as object), expected_version: first.res.json().state.version } : req.url.startsWith('/staff/barangays/') ? { ...(req.payload as object), expected_version: first.res.json().assessment.version } : req.url.startsWith('/staff/damage-office-access/')||req.url.startsWith('/staff/report-office-access/')||req.url.startsWith('/staff/command-office-access/')||req.url.startsWith('/staff/alert-office-access/')||req.url.startsWith('/staff/evacuation-office-access/')||req.url.startsWith('/staff/relief-access/')||req.url.startsWith('/staff/coordination-access/') ? {...(req.payload as object),expected_version:first.res.json().version} : req.payload ?? {};
+      const replayPayload = req.url.startsWith('/staff/families/') ? { ...(req.payload as object), expected_version: first.res.json().state.version } : req.url.startsWith('/staff/barangays/') ? { ...(req.payload as object), expected_version: first.res.json().assessment.version } : req.url.startsWith('/staff/damage-office-access/')||req.url.startsWith('/staff/report-office-access/')||req.url.startsWith('/staff/command-office-access/')||req.url.startsWith('/staff/alert-office-access/')||req.url.startsWith('/staff/evacuation-office-access/')||req.url.startsWith('/staff/relief-access/')||req.url.startsWith('/staff/coordination-access/')||req.url.startsWith('/staff/chat-quick-replies/')||req.url.startsWith('/staff/chat-settings') ? {...(req.payload as object),expected_version:first.res.json().version} : req.payload ?? {};
       const replay = await send(req.method, req.url, replayPayload,req.headers);
       assert.equal(replay.res.statusCode, 200, `${key} replay → ${replay.res.statusCode} ${replay.res.body}`);
       assert.equal(replay.audits, 0, `${key}: a no-change edit leaves no audit row`);
