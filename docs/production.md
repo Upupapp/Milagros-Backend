@@ -406,7 +406,20 @@ major-version change.
 
 Re-run `npm audit` and `npm audit --omit=dev` on every dependency change.
 
-## 8. Decisions for the owner (not made here)
+## 8. The staging server (OPS-02, owner confirmed 12 Nov 2026)
+
+- `https://milagros-api.staging.lguids.com.ph` runs on the Linode **LGUIDS-SHARED-LINODE**: a Linode 2GB
+  (`g6-standard-1`, $12/month), region `ap-south`, created 30 Aug 2026, **Linode backups off**. Caddy answers in front
+  of the API. DNS for `lguids.com.ph` is not hosted at Linode.
+- Around 9 Nov 2026 (before Sakuna v2) it reported 560 OpenAPI paths, with adapters data=file, auth=firebase,
+  storage=local, notify=mock and payments=mock, and an uptime of about 2 days. Which commit it runs is not recorded.
+  From BE-07 on, `GET /api/v1/health/live` reports `build.commit` when a build sets `BUILD_COMMIT`.
+- The VM is **shared** with other LGUIDS services. Deploys touch only the Milagros container, image, env file and data
+  volume, never restart Caddy or another service (Caddy gets a `reload`), and back up the data directory before each
+  deploy (the last 5 dated copies are kept). With Linode backups off, those copies are the only backups. How to deploy:
+  `docs/staging-deploy.md` (OPS-03; not yet installed on the VM).
+
+## 9. Decisions for the owner (not made here)
 
 - Hosting provider, the reverse proxy/load balancer in front of the API, TLS certificates and the domain.
 - The secret store, and whether keys live in environment variables or a KMS/HSM (especially `ID_SIGNING_KEY`).

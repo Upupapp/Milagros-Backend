@@ -7,6 +7,12 @@
 #
 #   deploy.sh <sha>
 #
+# The VM is SHARED (LGUIDS-SHARED-LINODE): this script touches only the Milagros container, image, env file, data
+# volume and its own backup folder. It never restarts Caddy or any other service, and never prunes other images.
+#
+# Before the swap it copies the data (with the old container stopped, so the copy is consistent) to a dated folder
+# under $BACKUP_DIR and keeps the last $BACKUP_KEEP copies. Linode backups are off, so these are the only backups.
+#
 # Every run appends to $LOG. One deploy at a time ($LOCK). Exit 0 = deployed; anything else = not deployed (and, if the
 # swap had started, the previous container is running again).
 set -euo pipefail
@@ -20,6 +26,8 @@ PORT_BIND="${PORT_BIND:-127.0.0.1:3401:3401}"              # Caddy proxies to th
 IMAGE="${IMAGE:-milagros-api-staging}"                     # local image name; tags are the commit SHA
 HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:3401/api/v1/health/live}"
 HEALTH_TRIES="${HEALTH_TRIES:-30}"                         # x 2 s
+BACKUP_DIR="${BACKUP_DIR:-/opt/milagros/backups}"         # dated copies of the data volume
+BACKUP_KEEP="${BACKUP_KEEP:-5}"
 LOG="${LOG:-/var/log/milagros-deploy.log}"
 LOCK="${LOCK:-/tmp/milagros-deploy.lock}"
 # -----------------------------------------------------------------------------------------------------------------------
@@ -66,6 +74,21 @@ if docker inspect "$CONTAINER" >/dev/null 2>&1; then
   docker stop "$CONTAINER" >/dev/null
   docker rename "$CONTAINER" "$CONTAINER-previous"
   log "stopped the running container (kept as $CONTAINER-previous)"
+fi
+
+# Back up the data while nothing writes to it. The new image (Debian, has cp) does the copy, so no other image is pulled.
+STAMP="$(date -u +%Y%m%dT%H%M%SZ)-$SHORT"
+mkdir -p "$BACKUP_DIR"
+if docker run --rm --user root --entrypoint sh -v "$DATA_VOLUME:/src:ro" -v "$BACKUP_DIR:/dst" "$IMAGE:$SHORT" \
+     -c "cp -a /src/. /dst/data-$STAMP.partial && mv /dst/data-$STAMP.partial /dst/data-$STAMP" >>"$LOG" 2>&1; then
+  log "backed up the data to $BACKUP_DIR/data-$STAMP"
+  # Keep the newest $BACKUP_KEEP complete copies (names sort by time).
+  find "$BACKUP_DIR" -maxdepth 1 -type d -name 'data-*' ! -name '*.partial' | sort | head -n -"$BACKUP_KEEP" | while read -r old; do rm -rf -- "$old"; log "removed old backup $old"; done
+else
+  log "backup failed; not deploying"
+  rm -rf -- "$BACKUP_DIR/data-$STAMP.partial"
+  if [[ "$HAD_OLD" == true ]]; then docker rename "$CONTAINER-previous" "$CONTAINER"; docker start "$CONTAINER" >/dev/null; log "previous container is running again"; fi
+  fail "$SHORT not deployed (backup failed)"
 fi
 
 if run_new && healthy; then

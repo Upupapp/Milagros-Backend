@@ -13,9 +13,21 @@ The pieces:
 
 - `scripts/staging/deploy.sh`: the deploy itself (one SHA in; build, swap, health check, rollback, log).
 - `scripts/staging/hooks.json`: the [adnanh/webhook](https://github.com/adnanh/webhook) listener's config.
-- This guide, for whoever has SSH access to the staging VM (assumed: the Linode VM behind Caddy).
+- This guide, for whoever has SSH access to the staging VM: the Linode **LGUIDS-SHARED-LINODE** behind Caddy
+  (`docs/production.md` §8).
+
+**The VM is shared with other LGUIDS services.** Everything here touches only the Milagros container, image, env file,
+data volume and backup folder:
+
+- Never restart Caddy, Docker or any other service. Caddy gets `systemctl reload caddy` after `caddy validate`.
+- Never run a global prune (`docker system prune` or `docker image prune`): it would delete other projects' images.
+- Only the new `milagros-webhook` service is added. Nothing else changes.
+- Linode backups are off for this VM. `deploy.sh` copies the Milagros data to a dated folder before every deploy and
+  keeps the last 5 (`/opt/milagros/backups/data-<time>-<commit>`). Those copies are the only backups, so check that
+  they appear.
 
 Placeholders used below and in the templates (change them to match the VM): `/opt/milagros` (install folder),
+`/opt/milagros/backups` (data backups),
 `/opt/milagros/staging.env` (the API's settings), `milagros-data` (data volume), `milagros-api` (container name),
 `127.0.0.1:3401` (where the API listens for Caddy), `REPLACE_WITH_THE_LONG_RANDOM_TOKEN` (the hook token).
 
@@ -123,7 +135,7 @@ curl -sS -X POST https://milagros-api.staging.lguids.com.ph/hooks/deploy-staging
 curl -sS https://milagros-api.staging.lguids.com.ph/api/v1/health/live      # build.commit should be $SHA
 ```
 
-Also check the refusals: a wrong token gets `Hook rules were not satisfied.`, `{"commit":"main"}` is refused as not a
+Check that a backup folder appeared under `/opt/milagros/backups`. Also check the refusals: a wrong token gets `Hook rules were not satisfied.`, `{"commit":"main"}` is refused as not a
 SHA, and a SHA from another branch is refused as not on `origin/main`. On the VM, `tail -f /var/log/milagros-deploy.log`
 shows every run.
 
@@ -131,6 +143,10 @@ shows every run.
 
 - It never deploys on its own. Nothing calls it on a push, and there is no GitHub Actions workflow.
 - It does not migrate data. Staging uses the file store (`/var/lib/milagros`), which the new container reuses as is.
-- It keeps one previous container for rollback, for the length of a deploy only. Older images stay in
-  `docker images milagros-api-staging` until someone prunes them (`docker image prune`).
+- It keeps one previous container for rollback, for the length of a deploy only. Older Milagros images stay in
+  `docker images milagros-api-staging`. Remove those by name only, never with a global prune (the VM is shared):
+  `docker images milagros-api-staging --format '{{.Repository}}:{{.Tag}}' | tail -n +4 | xargs -r docker rmi`
+  keeps the newest three.
+- To restore data: stop the Milagros container, copy a backup folder's contents back into the data volume (the same
+  way `deploy.sh` copies it out, in reverse), then start the container. Only the Milagros container is stopped.
 - Cost: it runs on the existing VM, with no new service. The build uses the VM's own CPU for a few minutes.
