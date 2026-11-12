@@ -9,7 +9,8 @@ FE-12 / MB-13). The thread id is the request id; `:id` also takes the reference.
 - Resident: `GET /citizen/request-chats` (every own request, `last_message: null` when none; newest message first, then
   newest request), `GET /citizen/requests/{id}/chat?after=` (oldest first, 500 at most, `has_more`),
   `POST /citizen/requests/{id}/chat/messages` `{client_uuid, body?, file_id?}` (201; the same `client_uuid` again 200
-  with the same message), `POST /citizen/requests/{id}/chat/read` `{up_to}` (204).
+  with the same message), `POST /citizen/requests/{id}/chat/read` `{up_to}` (204; also
+  marks the resident's unread `request.chat_message` inbox notices of that chat read, up to that message).
 - Staff: `GET /staff/request-chats?filter=all|unread&kind=&office=`, `GET /staff/requests/{id}/chat`,
   `POST /staff/requests/{id}/chat/messages`, `POST /staff/requests/{id}/chat/read`; quick replies
   `GET|POST /staff/chat-quick-replies`, `PATCH|DELETE /staff/chat-quick-replies/{id}` (versions, 30 per office);

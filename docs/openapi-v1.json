@@ -298110,6 +298110,7 @@
         "tags": [
           "request-chat"
         ],
+        "description": "Also marks my unread inbox notices of this chat (`request.chat_message`) read, for the messages up to `up_to`, so the bell stops counting them. A notice for a newer message stays unread.",
         "requestBody": {
           "required": true,
           "content": {

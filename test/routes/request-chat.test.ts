@@ -266,6 +266,57 @@ describe('request chat (BE-10)', () => {
     assert.ok(audit.filter((x) => x.action === 'request.chat_message').length >= 8, 'every post is audited (both sides)');
   });
 
+  it('reading the chat marks its inbox notices up to that message read, and only those', async () => {
+    assert.equal((await call('POST', '/citizen/notifications/read-all', ben.h, {})).statusCode, 200);
+    clock.set('2026-11-10T04:00:00.000Z'); // Tuesday 12:00, office hours
+    await resign();
+    const first = (await say(mswdo2, aid, { body: 'Your papers are complete.' }, 'staff')).json() as Msg;
+    // A chat notice that cannot be traced to its message: read when written before the next office message.
+    const untraced = await app.deps.store.repo(C.notifications).insert({
+      user_id: ben.userId, category: 'requests', kind: 'request.chat_message', level: 'info', title: 'Synthetic chat notice', body: '',
+      deep_link: null, data: { request_id: aid }, event_id: null, read_at: null,
+    });
+    tick(3 * 60_000);
+    const second = (await say(mswdo2, aid, { body: 'You may claim on Friday.' }, 'staff')).json() as Msg;
+    const other = (await say(tawad1, doc, { body: 'Your Indigency is being prepared.' }, 'staff')).json() as Msg;
+    const plain = await app.deps.store.repo(C.notifications).insert({
+      user_id: ben.userId, category: 'account', kind: 'account.welcome', level: 'info', title: 'Synthetic notice', body: 'Not about a chat.',
+      deep_link: null, data: { request_id: aid }, event_id: null, read_at: null,
+    });
+    const unread = async () => (await app.deps.store.repo(C.notifications).all({ user_id: ben.userId })).filter((n) => !n.read_at);
+    const chatNotice = async (requestId: string) => (await notices(ben.userId)).filter((n) => n.data['request_id'] === requestId && n.id !== untraced.id);
+    assert.equal((await chatNotice(aid)).filter((n) => !n.read_at).length, 2);
+    assert.equal((await chatNotice(doc)).filter((n) => !n.read_at).length, 1);
+    let bell = (await call('GET', '/citizen/notifications', ben.h)).json().unread;
+    assert.equal(bell.all, 5);
+    // Staff reading their side changes no resident notice.
+    assert.equal((await call('POST', `/staff/requests/${aid}/chat/read`, mswdo2, { up_to: second.id })).statusCode, 204);
+    assert.equal((await unread()).length, 5);
+    // Up to the first reply: its notice is read; the newer reply's, the other chat's and the non-chat notice stay unread.
+    tick();
+    assert.equal((await call('POST', `/citizen/requests/${aid}/chat/read`, ben.h, { up_to: first.id })).statusCode, 204);
+    const left = new Set((await unread()).map((n) => n.id));
+    const otherNotice = (await chatNotice(doc)).find((n) => n.body === other.body)!;
+    const n1 = (await chatNotice(aid)).find((n) => n.body === first.body);
+    const n2 = (await chatNotice(aid)).find((n) => n.body === second.body);
+    assert.equal(left.has(n1!.id), false);
+    assert.equal((await app.deps.store.repo(C.notifications).get(n1!.id))!.read_at, clock.now().toISOString(), 'read like POST /citizen/notifications/{id}/read');
+    assert.equal(left.has(n2!.id), true, 'a notice for a message newer than up_to stays unread');
+    assert.equal(left.has(otherNotice.id), true, "another request's chat notice stays unread");
+    assert.equal(left.has(plain.id), true, 'a notice of another kind stays unread');
+    assert.equal(left.has(untraced.id), false, 'written before the next office message');
+    bell = (await call('GET', '/citizen/notifications', ben.h)).json().unread;
+    assert.deepEqual([bell.all, bell.requests, bell.account], [3, 2, 1]);
+    // Up to the newest: the second reply's notice too. Reading again changes nothing.
+    assert.equal((await call('POST', `/citizen/requests/${aid}/chat/read`, ben.h, { up_to: second.id })).statusCode, 204);
+    assert.deepEqual((await unread()).map((n) => n.id).sort(), [otherNotice.id, plain.id].sort());
+    assert.equal((await call('POST', `/citizen/requests/${aid}/chat/read`, ben.h, { up_to: second.id })).statusCode, 204);
+    assert.equal((await unread()).length, 2);
+    // The other chat's notice goes when that chat is read.
+    assert.equal((await call('POST', `/citizen/requests/${doc}/chat/read`, ben.h, { up_to: other.id })).statusCode, 204);
+    assert.deepEqual((await unread()).map((n) => n.id), [plain.id]);
+  });
+
   it('manages quick replies per office with versions and a cap of 30', async () => {
     const empty = (await call('GET', `/staff/chat-quick-replies?office=${encodeURIComponent(MSWDO)}`, mswdo2)).json();
     assert.deepEqual(empty, { items: [], offices: [{ office: MSWDO, can_edit: true }] });

@@ -9,7 +9,8 @@ API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); 
   `request_chat_messages`, `chat_quick_replies`, `chat_settings` (Postgres migration 0005) and upload purpose
   `chat_photo`. API in `docs/api-changelog.md`.
 - `request.chat_message` notices through `wiring/domain-handlers.ts`; the retention sweep and privacy erasure delete a
-  request's chat with the request.
+  request's chat with the request. A resident's chat read marks their `request.chat_message` notices of that chat read,
+  up to the message read (in the same transaction), so the bell does not count messages already read.
 - Demo seed (SEED_DEMO_ON_BOOT + SEED_DEMO_REQUESTS): a short sample conversation on SAMPLE-TUL-0004 (MSWDO staff) and
   SAMPLE-DOK-0014 (Barangay Secretary, one reply unread), without inbox notices.
 

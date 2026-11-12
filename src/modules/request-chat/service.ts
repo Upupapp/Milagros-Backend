@@ -207,14 +207,40 @@ async function post(req: FastifyRequest, r: RequestRow, sender: Sender, input: P
   }
 }
 
-/** Moves a read marker forward to `upTo` (a message of this chat) and recounts what is still unread on that side. */
-async function markRead(tx: RepositoryFactory, r: RequestRow, side: 'resident' | 'staff', upTo: string, move = true) {
+/**
+ * The resident read the chat up to `target`: their unread `request.chat_message` inbox notices for this request whose
+ * message is at or before it become read, the way POST /citizen/notifications/{id}/read marks one (`read_at`), so the
+ * bell stops counting messages already read in the chat. A notice names its message through its outbox event
+ * (`event_id` → payload.message_id); one that cannot be traced is read when it was written before the next office
+ * message after `target` (the notice is written just after its message).
+ */
+async function readChatNotices(tx: RepositoryFactory, r: RequestRow, all: RequestChatMessageRow[], target: RequestChatMessageRow, at: string) {
+  const notices = (await tx.repo(C.notifications).find({ where: { user_id: r.applicant_user_id, kind: CHAT_EVENT, read_at: null } }))
+    .filter((n) => n.data['request_id'] === r.id);
+  if (!notices.length) return;
+  const seqOf = new Map(all.map((m) => [m.id, m.seq]));
+  const next = all.find((m) => m.seq > target.seq && m.from !== 'resident')?.at ?? null;
+  for (const n of notices) {
+    const event = n.event_id ? await tx.repo(C.outboxEvents).get(n.event_id) : null;
+    const seq = seqOf.get(String(event?.payload['message_id'] ?? ''));
+    const covered = seq !== undefined ? seq <= target.seq : next === null || n.created_at < next;
+    if (covered) await tx.repo(C.notifications).update(n.id, { read_at: at });
+  }
+}
+
+/**
+ * Moves a read marker forward to `upTo` (a message of this chat) and recounts what is still unread on that side. A
+ * resident read also marks their chat notices up to that message read (readChatNotices), even when the marker is
+ * already there (a notice can be written after the chat was read).
+ */
+async function markRead(tx: RepositoryFactory, r: RequestRow, side: 'resident' | 'staff', upTo: string, at: string, move = true) {
   const chats = tx.repo(C.requestChats);
   const chat = await chats.findOne({ request_id: r.id });
   const all = chat ? await threadOf(tx, r.id) : [];
   const target = all.find((m) => m.id === upTo);
   if (!chat || !target) throw fieldError('up_to', 'That message is not in this chat');
   if (!move) return;
+  if (side === 'resident') await readChatNotices(tx, r, all, target, at);
   const marker = side === 'resident' ? chat.resident_read_up_to : chat.staff_read_up_to;
   const current = all.find((m) => m.id === marker)?.seq ?? 0;
   if (target.seq <= current) return;
@@ -254,7 +280,8 @@ export async function residentPost(req: FastifyRequest, id: string, input: PostI
 
 export async function residentRead(req: FastifyRequest, id: string, upTo: string) {
   const { user } = await requireCitizen(req);
-  await req.server.deps.store.run(async (tx) => markRead(tx, await myRequest(tx, user.id, id), 'resident', upTo));
+  const { store, clock } = req.server.deps;
+  await store.run(async (tx) => markRead(tx, await myRequest(tx, user.id, id), 'resident', upTo, clock.now().toISOString()));
 }
 
 // ---------------------------------------------------------------- staff
@@ -313,9 +340,10 @@ export async function staffPost(req: FastifyRequest, id: string, input: PostInpu
  */
 export async function staffRead(req: FastifyRequest, id: string, upTo: string) {
   const { person } = await requireStaff(req);
-  await req.server.deps.store.run(async (tx) => {
+  const { store, clock } = req.server.deps;
+  await store.run(async (tx) => {
     const r = await requestForStaff(tx, person, id);
-    await markRead(tx, r, 'staff', upTo, canReply(person, r));
+    await markRead(tx, r, 'staff', upTo, clock.now().toISOString(), canReply(person, r));
   });
   markNoChange(req);
 }

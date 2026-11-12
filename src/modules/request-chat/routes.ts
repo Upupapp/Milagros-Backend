@@ -93,6 +93,7 @@ export const requestChatRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post('/citizen/requests/:id/chat/read', {
     schema: {
       tags, operationId: 'readMyRequestChat', summary: 'Mark the chat read up to a message',
+      description: 'Also marks my unread inbox notices of this chat (`request.chat_message`) read, for the messages up to `up_to`, so the bell stops counting them. A notice for a newer message stays unread.',
       security: bearer, params: IdParams, body: ReadBody, response: { 204: z.null(), ...errorResponses(400, 401, 403, 404) },
     },
   }, async (req, reply) => {
