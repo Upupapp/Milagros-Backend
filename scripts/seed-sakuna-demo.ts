@@ -58,23 +58,12 @@ try {
     incidents.push({ id: f.own.id, ref: f.bundle.incident?.ref ?? f.own.ref, phase, type });
   }
 
-  // 3. Three evacuation centres with occupancy: nearly full, about a third, on standby.
-  const centres = [];
-  for (const [name, brgy, cap, occ, status] of [
-    ['Sample Centre: Tawad covered court', 'Tawad', 300, 296, 'Open'],
-    ['Sample Centre: Poblacion West gym', 'Poblacion West', 500, 180, 'Open'],
-    ['Sample Centre: Bangad chapel hall', 'Bangad', 120, 0, 'Standby'],
-  ] as const) {
-    const c = await call('POST', '/staff/evacuation-centres', { name, barangay: brgy, total_capacity: cap, current_occupancy: occ, status });
-    centres.push({ id: c.id, name, occupancy: `${occ}/${cap}` });
-  }
-
-  // 4. Two advisories: one in effect, one ended (withdrawn after its all clear).
+  // 3. Two advisories: one in effect, one ended (withdrawn after its all clear).
   const live = await alertFixture(app, sa, 'Published', true, { title: 'Sample: stay away from the river banks', level: 'warning', body: 'Sample advisory for QA. Water is rising along the river; keep away from the banks until the all clear.' });
   const ended = await alertFixture(app, sa, 'Published', true, { title: 'Sample: strong winds tonight', level: 'info', body: 'Sample advisory for QA. Strong winds are expected tonight; secure loose roofing.' });
   await call('POST', ended.path + '/withdraw', { client_uuid: randomUUID(), expected_version: ended.bundle.advisory.version, reason: 'Sample all clear: the winds have passed' });
 
-  // 5. Damage assessments for three barangays in the event: validated, waiting for review, draft.
+  // 4. Damage assessments for three barangays in the event: validated, waiting for review, draft.
   const office = (await app.deps.store.repo(C.offices).findOne({ key: 'mdrrmo' }))!;
   const user = (await app.deps.store.repo(C.users).findOne({ id: (await app.deps.store.repo(C.staffProfiles).findOne({ person_id: 'sa' }))!.user_id }))!;
   const pdf = await PDFDocument.create(); pdf.addPage([100, 100]);
@@ -90,7 +79,7 @@ try {
     damage.push({ id: x.assessment.id, barangay: brgy, status: x.assessment.status });
   }
 
-  // 6. Relief: rice above its low-stock line, infant milk below it, and two family requests waiting.
+  // 5. Relief: rice above its low-stock line, infant milk below it, and two family requests waiting.
   const citizen = bearer(await signIn(app, PERLITA));
   const family = await canonicalFamily(app.deps.store, (await call('GET', '/citizen/household', undefined, citizen)).family.familyId);
   const provenance = { source: 'Sample stock for QA, not LGU inventory', checked_at: now().toISOString(), expires_at: new Date(now().getTime() + 30 * 86400000).toISOString() };
@@ -117,9 +106,49 @@ try {
     requests.push((await call('POST', '/staff/relief-requests', { client_uuid: randomUUID(), fields, private_note: '' })).entity_id as string);
   }
 
+  // 6. Three evacuation centres as managed centre profiles (what the Evacuation centres board reads), each with an
+  // approved readiness record whose limit is its capacity, so "Capacity left" shows. Occupancy on those views is counted
+  // from people checked in, never typed in, so these centres start empty; the default seed's three older-list centres
+  // keep their hand-reported figures.
+  const readiness = ['View', 'View readiness private', 'Prepare centre readiness', 'Submit centre readiness', 'Approve centre readiness', 'View readiness history'];
+  const sakuna = { subs: ['relief-and-logistics', 'centre-readiness', 'evacuee-monitoring'],
+    items: { 'Relief & logistics': ['View', 'Receive stock', 'Declare opening stock'], 'Centre readiness': readiness, 'Evacuee monitoring': ['View', 'View evacuee needs'] } };
+  await call('PUT', '/staff/users/viewer/grants', { scope: 'lgu', tabs: { sakuna } });
+  // The approver may also assign readiness roles: the Super Admin cannot assign themselves, and needs an assignment to see "Capacity left".
+  await call('PUT', '/staff/users/mswdo2/grants', { scope: 'lgu', tabs: { sakuna, access: { subs: ['permissions'], items: { Permissions: ['View', 'Grant'] } } } });
+  const manager = bearer(await signIn(app, 'viewer@milagros-admin.test')), approver = bearer(await signIn(app, 'mswdo2@milagros-admin.test'));
+  const managed = [];
+  for (const [name, brgy, cap, status] of [
+    ['Sample Centre: Tawad covered court', 'Tawad', 300, 'Open'],
+    ['Sample Centre: Poblacion West gym', 'Poblacion West', 500, 'Open'],
+    ['Sample Centre: Bangad chapel hall', 'Bangad', 120, 'Standby'],
+  ] as const) {
+    const b = await barangay(brgy);
+    const profile = { name, barangay_id: b.id, address: `Sample address, ${brgy}`, manager: 'Sample centre manager', contact: 'Sample contact', reported_capacity: cap, reported_status: status, latitude: null, longitude: null, location_source: '', source_evidence: 'Sample profile for QA, not an LGU facility record' };
+    const id = (await call('POST', '/staff/centre-profiles', { client_uuid: randomUUID(), profile })).entity_id as string;
+    const row = () => app.deps.store.repo(C.evacuationCentres).require(id);
+    await call('POST', `/staff/centre-profiles/${id}/share`, { client_uuid: randomUUID(), expected_version: (await row()).version, attested: true, checked_at: now().toISOString(), expires_at: provenance.expires_at, evidence: 'Sample sharing for QA, not a facility endorsement' });
+    const configuration = (await call('POST', '/staff/centre-configurations', { client_uuid: randomUUID(), centre_id: id, profile_revision: 1 })).configuration_id as string;
+    const zone = randomUUID(), room = randomUUID();
+    await call('POST', `/staff/centre-configurations/${configuration}/inventory`, { client_uuid: randomUUID(), expected_version: 1, profile_revision: 1, inventory: { zones: [{ id: zone, name: 'Main zone', archived: false }], rooms: [{ id: room, zone_id: zone, name: 'Main hall', people: cap, accessible: 'Yes', restrictions: '', archived: false }] } });
+    const evidence = (await call('POST', `/staff/centre-configurations/${configuration}/evidence`, { client_uuid: randomUUID(), expected_version: 2, profile_revision: 1, fields: { kind: 'capacity', subject: 'Sample capacity check', claimed_assessor: 'Sample assessor', qualification_source: 'Sample source for QA', status: 'Not assessed', room_id: null, limit: cap, unit: 'people', source: 'Sample private source', source_revision: 'SAMPLE-1', effective: null, expires: null, finding: 'Sample finding', action: 'Sample action' } })).resource_id as string;
+    const root = `/staff/centre-readiness/${id}`;
+    await call('POST', `${root}/assignments/viewer`, { client_uuid: randomUUID(), expected_version: 0, manager: true, mdrrmo: false, mdrrmo_office_id: null });
+    await call('POST', `${root}/assignments/mswdo2`, { client_uuid: randomUUID(), expected_version: 0, manager: false, mdrrmo: true, mdrrmo_office_id: office.id });
+    await call('POST', `${root}/assignments/sa`, { client_uuid: randomUUID(), expected_version: 0, manager: true, mdrrmo: true, mdrrmo_office_id: office.id }, approver);
+    const view = async () => (await call('GET', root, undefined, manager)) as { basis: { basis_hash: string }; declaration: { version: number; material_version: number; submission?: { id: string } } | null };
+    const guard = async () => { const v = await view(); return { client_uuid: randomUUID(), expected_version: v.declaration?.version ?? 0, expected_material_version: v.declaration?.material_version ?? 0, expected_basis_hash: v.basis.basis_hash }; };
+    const material = { source: 'Sample readiness declaration for QA', source_revision: 'SAMPLE-1', evidence: [{ id: evidence, version: 1 }], effective: new Date(now().getTime() - 60000).toISOString(), expires: null, centre_limit: cap, ready: 'yes', rooms: [{ room_id: room, limit: cap, ready: 'yes', accessible: 'yes', medical: 'yes', assisted: 'yes' }], opening: { intent: 'establish', source: 'Sample empty opening', remaining_present: 0, remaining_reserved: 0, basis_reviewed: true, non_overlap: true } };
+    await call('POST', `${root}/material`, { ...await guard(), material }, manager);
+    await call('POST', `${root}/submit`, await guard(), manager);
+    const submission = (await view()).declaration!.submission!.id;
+    await call('POST', `${root}/decisions`, { ...await guard(), submission_id: submission, decision: 'approved', reason: 'Sample approval for QA' }, approver);
+    managed.push({ id, name, capacity: cap, readiness: 'approved' });
+  }
+
   const summary = {
     sample: true, data_dir: config.DATA_DIR, uploads_dir: config.UPLOADS_DIR, created_at: now().toISOString(),
-    event: { id: event.id, name: event.name }, incidents, centres,
+    event: { id: event.id, name: event.name }, incidents, centres: managed,
     advisories: { live: live.bundle.advisory.id, ended: ended.bundle.advisory.id },
     damage, relief: { warehouse: warehouse.id, above_line: `${rice.name} (500, line 100)`, below_line: `${milk.name} (6, line 20)`, requests },
     sign_in: 'sa@milagros-admin.test / demo',
