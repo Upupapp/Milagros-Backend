@@ -2524,6 +2524,30 @@
         "additionalProperties": false,
         "description": "The demo accounts, like the Admin Portal sign-in picker. Synthetic only."
       },
+      "HealthBuild": {
+        "type": "object",
+        "properties": {
+          "commit": {
+            "description": "Git commit the server was built from (BUILD_COMMIT); null = unknown",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "built_at": {
+            "description": "When it was built (BUILT_AT); null = unknown",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "commit",
+          "built_at"
+        ],
+        "additionalProperties": false
+      },
       "HealthLive": {
         "type": "object",
         "properties": {
@@ -2533,11 +2557,15 @@
           },
           "uptime_s": {
             "type": "number"
+          },
+          "build": {
+            "$ref": "#/components/schemas/HealthBuild"
           }
         },
         "required": [
           "status",
-          "uptime_s"
+          "uptime_s",
+          "build"
         ],
         "additionalProperties": false
       },
@@ -12766,7 +12794,7 @@
         "tags": [
           "health"
         ],
-        "description": "Returns 200 while the process is up.",
+        "description": "Returns 200 while the process is up. v1.18 BE-07: `build` names the commit and build time when the deployment set BUILD_COMMIT and BUILT_AT (null = unknown).",
         "responses": {
           "200": {
             "description": "Default Response",

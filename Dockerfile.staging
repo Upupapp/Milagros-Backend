@@ -8,6 +8,11 @@ RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund && npm cache clean -
 COPY src ./src
 RUN mkdir -p /var/lib/milagros/data /var/lib/milagros/uploads && chown -R node:node /var/lib/milagros
 USER node
+# BE-07: which build this is, shown by GET /health/live. Unset by default (reported as unknown), e.g.
+#   docker build -f Dockerfile.staging --build-arg BUILD_COMMIT=$(git rev-parse --short HEAD) --build-arg BUILT_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ) .
+ARG BUILD_COMMIT=
+ARG BUILT_AT=
+ENV BUILD_COMMIT=$BUILD_COMMIT BUILT_AT=$BUILT_AT
 ENV NODE_ENV=development AUTH_PROVIDER=firebase HOST=0.0.0.0 PORT=3401 SEED_DEMO_ON_BOOT=false SEED_DEMO_REQUESTS=false ENV_FILE=/nonexistent
 EXPOSE 3401
 CMD ["node", "--import", "tsx", "src/server.ts"]

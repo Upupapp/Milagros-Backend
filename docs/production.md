@@ -306,6 +306,8 @@ named). "Secret" = keep it in the host's secret store; never commit, log or bake
 | `PUBLIC_BASE_URL` | set it | from the request | | Public origin for absolute links |
 | `LOG_LEVEL` | | `info` | | |
 | `SHUTDOWN_TIMEOUT_MS` | | `8000` | | Graceful shutdown limit |
+| `BUILD_COMMIT` | Recommended | unset (unknown) | | Git SHA of the build, shown by `GET /health/live` (`build.commit`). Set at build time (`docker build --build-arg BUILD_COMMIT=$(git rev-parse --short HEAD)`). 7-40 lowercase hex; empty counts as unset (BE-07) |
+| `BUILT_AT` | Recommended | unset (unknown) | | Build time, ISO 8601 with offset, shown by `GET /health/live` (`build.built_at`); empty counts as unset (BE-07) |
 | `CORS_ORIGINS` | https only | `http://localhost:4200` | | Exact origins; `*` refused |
 | `TRUST_PROXY` | not `true`, at most 5 hops, no range wider than /8 (/104 IPv4-mapped) | `false` | | Hop count (= the real number of proxies) or proxy IPs/CIDRs |
 | `DATA_ADAPTER` | | `file` | | `memory`, `file`, `postgres` |

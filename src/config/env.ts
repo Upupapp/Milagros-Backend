@@ -372,6 +372,13 @@ export const ConfigSchema = z.object({
    */
   SHUTDOWN_TIMEOUT_MS: z.coerce.number().int().min(1000).max(600_000).default(8000),
   /**
+   * BE-07: which build is running, echoed by GET /health/live so anyone can tell what a server runs. Set at build or
+   * deploy time (Dockerfile.staging takes it as a build ARG). Optional: unset or empty means unknown, never an error;
+   * a value that is set must look right (a 7-40 character hex git SHA; an ISO 8601 time with offset).
+   */
+  BUILD_COMMIT: z.preprocess((v) => (v === '' ? undefined : v), z.string().trim().regex(/^[0-9a-f]{7,40}$/, 'BUILD_COMMIT must be a git SHA (7-40 lowercase hex characters)').optional()),
+  BUILT_AT: z.preprocess((v) => (v === '' ? undefined : v), z.iso.datetime({ offset: true, error: 'BUILT_AT must be an ISO 8601 time, e.g. 2026-11-12T05:00:00Z' }).optional()),
+  /**
    * Behind a reverse proxy or load balancer, which hops to trust for the client IP (X-Forwarded-For): `false` (default,
    * direct exposure), a hop count such as `1`, or a comma-separated list of proxy IPs/CIDRs. Without it, every request
    * looks like it comes from the proxy, and per-IP limits (sign-in) would throttle all residents together. With

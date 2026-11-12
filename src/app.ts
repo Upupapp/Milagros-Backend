@@ -193,7 +193,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
 
   await app.register(
     async (api) => {
-      await api.register(healthRoutes, { checks: { config: () => true, data: () => deps.store.ready() } });
+      await api.register(healthRoutes, { checks: { config: () => true, data: () => deps.store.ready() }, build: { commit: config.BUILD_COMMIT, built_at: config.BUILT_AT } });
       await api.register(referenceRoutes);
       await api.register(identityRoutes);
       await api.register(sessionRoutes);

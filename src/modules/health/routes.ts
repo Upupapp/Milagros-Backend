@@ -1,7 +1,11 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 
-const Live = z.object({ status: z.literal('ok'), uptime_s: z.number() }).meta({ id: 'HealthLive' });
+const Build = z.object({
+  commit: z.string().nullable().meta({ description: 'Git commit the server was built from (BUILD_COMMIT); null = unknown' }),
+  built_at: z.string().nullable().meta({ description: 'When it was built (BUILT_AT); null = unknown' }),
+}).meta({ id: 'HealthBuild' });
+const Live = z.object({ status: z.literal('ok'), uptime_s: z.number(), build: Build }).meta({ id: 'HealthLive' });
 const Ready = z
   .object({
     status: z.enum(['ok', 'degraded']),
@@ -12,7 +16,8 @@ const Ready = z
 
 type ReadinessCheck = () => Promise<boolean> | boolean;
 
-export const healthRoutes: FastifyPluginAsyncZod<{ checks?: Record<string, ReadinessCheck> }> = async (app, opts) => {
+export const healthRoutes: FastifyPluginAsyncZod<{ checks?: Record<string, ReadinessCheck>; build?: { commit?: string | undefined; built_at?: string | undefined } }> = async (app, opts) => {
+  const build = { commit: opts.build?.commit ?? null, built_at: opts.build?.built_at ?? null };
   app.get(
     '/health/live',
     {
@@ -20,11 +25,11 @@ export const healthRoutes: FastifyPluginAsyncZod<{ checks?: Record<string, Readi
         tags: ['health'],
         operationId: 'healthLive',
         summary: 'Liveness probe',
-        description: 'Returns 200 while the process is up.',
-        response: { 200: Live.meta({ example: { status: 'ok', uptime_s: 12.3 } }) },
+        description: 'Returns 200 while the process is up. v1.18 BE-07: `build` names the commit and build time when the deployment set BUILD_COMMIT and BUILT_AT (null = unknown).',
+        response: { 200: Live.meta({ example: { status: 'ok', uptime_s: 12.3, build: { commit: '5caece7', built_at: '2026-11-12T05:00:00Z' } } }) },
       },
     },
-    async () => ({ status: 'ok' as const, uptime_s: Math.round(process.uptime() * 10) / 10 }),
+    async () => ({ status: 'ok' as const, uptime_s: Math.round(process.uptime() * 10) / 10, build }),
   );
 
   app.get(

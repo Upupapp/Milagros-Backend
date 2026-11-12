@@ -2,6 +2,16 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: BE-07 which build a server runs (owner, 12 Nov 2026)
+
+- **`GET /health/live` adds `build: {commit, built_at}`** (additive). The values come from two new optional settings,
+  `BUILD_COMMIT` (git SHA, 7–40 lowercase hex) and `BUILT_AT` (ISO 8601 with offset), set at build or deploy time.
+  Unset or empty means unknown and is reported as `null`, never as an error. A malformed value stops the server at
+  startup so a deploy typo is caught.
+- `Dockerfile.staging` takes both as build ARGs (default unset), e.g. `docker build -f Dockerfile.staging
+  --build-arg BUILD_COMMIT=$(git rev-parse --short HEAD) --build-arg BUILT_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ) .`.
+  Documented in `.env.example` and `docs/production.md`. OpenAPI refrozen.
+
 ## Unreleased: BE-06 the LGU's published hotlines in the demo seed (owner, 12 Nov 2026)
 
 - Demo builds (`SEED_DEMO_ON_BOOT`, and `npm run seed`) now seed six verified, published public coordination contacts,
