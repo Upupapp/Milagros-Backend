@@ -1,7 +1,7 @@
 // S04 advisory push switch (P1-MDR-03). OFF by default: a published advisory writes the resident's inbox row only,
 // exactly as before. ON: the same row goes through the Notifier, which pushes it to the resident's devices and applies
-// their preferences (general advisories channel, quiet hours). Danger-level advisories stay inbox-only either way until
-// Q-06 decides the danger override (see dangerAdvisoryRoute in src/modules/alerts/push.ts).
+// their preferences (general advisories channel, quiet hours). Danger-level advisories push as Emergency (always on,
+// rings through quiet hours): Q-06 owner ruling, 12 Nov 2026 (see dangerAdvisoryRoute in src/modules/alerts/push.ts).
 // Reads the same settings as the server (environment or .env.local). Runs no listener and no background work.
 //
 //   npx tsx scripts/advisory-push.ts          show the switch
@@ -34,7 +34,7 @@ try {
   }
   const on = await store.run((tx) => advisoryPushEnabled(tx));
   console.log(on
-    ? 'advisory_push ON: S04 advisories write the inbox row and push it through the Notifier (general advisories channel and quiet hours apply). Danger level: inbox only, pending Q-06.'
+    ? 'advisory_push ON: S04 advisories write the inbox row and push it through the Notifier (general advisories channel and quiet hours apply). Danger level: Emergency (always on, rings through quiet hours).'
     : 'advisory_push off: S04 advisories write the inbox row only. No push.');
 } finally {
   await app.close();

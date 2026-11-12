@@ -1,15 +1,18 @@
 /**
  * The resident notice written when an S04 advisory is published (P1-MDR-03, IG-41).
  *
- * - The inbox row is always the same: kind `alert.published`, contract `S04-1`, the generic title and body, and one
- *   row per eligible account and content revision (dedupe key `alert:<id>:<revision>`). The app opens it through
- *   `/citizen/alert-notifications/:id`, which accepts only that kind and contract (IG-12).
- * - Push is a deployment switch, OFF by default, because Q-06 ("Should S04 advisories also push?") is open. It lives
- *   in the `advisory_push` system setting (no env var); `scripts/advisory-push.ts` shows and flips it.
+ * - The inbox row: kind `alert.published`, contract `S04-1`, the advisory's own title and body (owner ruling, 12 Nov
+ *   2026, BE-04), and one row per eligible account and content revision (dedupe key `alert:<id>:<revision>`), so a
+ *   re-published revision brings its new words. The row is a copy made at publication; the app opens the current
+ *   advisory through `/citizen/alert-notifications/:id`, which accepts only that kind and contract (IG-12).
+ * - Push is a deployment switch, OFF by default. It lives in the `advisory_push` system setting (no env var);
+ *   `scripts/advisory-push.ts` shows and flips it. The push carries the same title and body (the body shortened to fit
+ *   an FCM payload; see `pushBody` in notifications/notifier.ts).
  *   - Off: the row is written directly, exactly as before P1-MDR-03. Nothing is queued and nothing is pushed.
  *   - On: the row is written through the Notifier, which queues one push per device and applies the resident's
  *     preferences: the general advisories channel (off = inbox only, logged `muted`) and quiet hours (silent push).
- * - Danger-level advisories stay inbox-only even with the switch on; see `dangerAdvisoryRoute` (Q-06).
+ * - Danger-level advisories push too when the switch is on (Q-06 advisory part, owner ruling 12 Nov 2026), as Emergency:
+ *   see `dangerAdvisoryRoute`.
  * - A paused `advisory.published` template stops the push for non-danger advisories, as the S04 audience preview
  *   (`paused_push`) already tells staff before they publish; the delivery log records it as `paused`.
  * - Every real change of the switch writes one audit row (`settings.advisory_push.update`).
@@ -54,12 +57,12 @@ export async function setAdvisoryPush(tx: RepositoryFactory, enabled: boolean, a
 
 export type AdvisoryNotice = Required<Pick<NewNotification, 'user_id' | 'category' | 'kind' | 'level' | 'title' | 'body' | 'deep_link' | 'data' | 'event_id' | 'dedupe_key'>>;
 
-/** The inbox notice for one resident: generic on purpose, it carries no advisory text and proves no delivery. */
+/** The inbox notice for one resident: the advisory's own title and body (BE-04). It proves no delivery. */
 export function advisoryNotice(a: AlertRow, userId: string): AdvisoryNotice {
   const level: NotificationLevel = a.content.level === 'danger' ? 'urgent' : a.content.level;
   return {
-    user_id: userId, category: 'advisories', kind: 'alert.published', level, title: 'Advisory update available',
-    body: 'Open to check the current authorized advisory. This notice does not prove delivery or completed outreach.',
+    user_id: userId, category: 'advisories', kind: 'alert.published', level, title: a.content.title,
+    body: a.content.body,
     deep_link: `milagros://advisories/${a.id}`, data: { advisory_id: a.id, content_revision: String(a.content_revision), contract: 'S04-1' },
     event_id: null, dedupe_key: `alert:${a.id}:${a.content_revision}`,
   };
@@ -67,31 +70,24 @@ export function advisoryNotice(a: AlertRow, userId: string): AdvisoryNotice {
 
 /** `inbox_only`: the row alone, as before P1-MDR-03. `notifier`: the row plus a preference-aware push. */
 export type AdvisoryRoute = 'inbox_only' | 'notifier';
-export type AdvisoryRouteReason = 'push_switch_off' | 'danger_pending_q06' | 'template_paused' | 'push';
+export type AdvisoryRouteReason = 'push_switch_off' | 'template_paused' | 'push';
 
 /**
- * EXTENSION POINT: danger-level override (Q-06, "should danger-level advisories bypass quiet hours and mutes?").
+ * Danger-level advisories (Q-06, advisory part: decided by the owner on 12 Nov 2026, "danger advisories send a push too").
  *
- * A danger advisory's notice has level `urgent`. The Notifier treats `urgent` as Emergency: the locked
- * `emergency_advisories` channel (always on), no mute, and it rings through quiet hours. Sending a danger advisory
- * through the Notifier would therefore BE the override, and Q-06 has not decided it. Until it does, danger
- * advisories keep today's behaviour (inbox row, no push) even with the switch on.
- *
- * When Q-06 is answered:
- * - "bypass quiet hours and mutes": return 'notifier' here. Nothing else changes.
- * - "push, but respect quiet hours and mutes like other advisories": the Notifier has no input for that today, so
- *   lane C (owner of `notifications/notifier.ts`) must add one, e.g. a preference-channel override, and this
- *   function then returns 'notifier' with it.
+ * A danger advisory's notice has level `urgent`, which the Notifier treats as Emergency: the locked
+ * `emergency_advisories` channel (always on), no mute, and it rings through quiet hours. That matches what the staff
+ * audience preview already tells staff for danger (no paused template, no muted residents; alerts/audience.ts) and the
+ * older advisory path, where danger is Emergency too. So danger goes through the Notifier like warning and info.
  */
 export function dangerAdvisoryRoute(): AdvisoryRoute {
-  return 'inbox_only';
+  return 'notifier';
 }
 
 export function advisoryRoute(a: AlertRow, pushEnabled: boolean, templatePaused: boolean): { route: AdvisoryRoute; reason: AdvisoryRouteReason } {
   if (!pushEnabled) return { route: 'inbox_only', reason: 'push_switch_off' };
   if (a.content.level === 'danger') {
-    const route = dangerAdvisoryRoute();
-    return { route, reason: route === 'notifier' ? 'push' : 'danger_pending_q06' };
+    return { route: dangerAdvisoryRoute(), reason: 'push' };
   }
   if (templatePaused) return { route: 'inbox_only', reason: 'template_paused' };
   return { route: 'notifier', reason: 'push' };

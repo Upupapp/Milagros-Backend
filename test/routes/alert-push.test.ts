@@ -7,6 +7,7 @@ import {C,type AlertRow,type NotificationRow} from '../../src/data/collections.t
 import {ManualClock} from '../../src/ports/clock.ts';
 import {MockChannel} from '../../src/adapters/notify/mock.ts';
 import type {OutboundMessage,SendResult} from '../../src/ports/notify.ts';
+import {PUSH_BODY_BYTES,pushBody} from '../../src/modules/notifications/notifier.ts';
 import {ADVISORY_PUSH_SETTING,advisoryPushEnabled,advisoryRoute,dangerAdvisoryRoute,noticePublished,setAdvisoryPush} from '../../src/modules/alerts/push.ts';
 import {spawnSync} from 'node:child_process';
 import {bearer,buildDemoApp,NICANOR,PERLITA,signIn} from '../helpers.ts';
@@ -19,9 +20,9 @@ class FlakyChannel extends MockChannel{
 }
 
 /** The row S04 publish wrote before P1-MDR-03 (service.ts:98 at 86006ba), field for field. */
-function preChangeRow(a:Pick<AlertRow,'id'|'content_revision'>&{content:{level:'info'|'warning'|'danger'}},userId:string){
+function preChangeRow(a:Pick<AlertRow,'id'|'content_revision'>&{content:{level:'info'|'warning'|'danger';title:string;body:string}},userId:string){
   const key=`alert:${a.id}:${a.content_revision}`;
-  return{user_id:userId,category:'advisories',kind:'alert.published',level:a.content.level==='danger'?'urgent':a.content.level,title:'Advisory update available',body:'Open to check the current authorized advisory. This notice does not prove delivery or completed outreach.',deep_link:`milagros://advisories/${a.id}`,data:{advisory_id:a.id,content_revision:String(a.content_revision),contract:'S04-1'},event_id:null,dedupe_key:key,read_at:null};
+  return{user_id:userId,category:'advisories',kind:'alert.published',level:a.content.level==='danger'?'urgent':a.content.level,title:a.content.title,body:a.content.body,deep_link:`milagros://advisories/${a.id}`,data:{advisory_id:a.id,content_revision:String(a.content_revision),contract:'S04-1'},event_id:null,dedupe_key:key,read_at:null};
 }
 const BASE=['id','version','created_at','updated_at'];
 function stripped(row:NotificationRow){const out:Record<string,unknown>={};for(const [k,v] of Object.entries(row))if(!BASE.includes(k))out[k]=v;return out;}
@@ -77,20 +78,27 @@ describe('P1-MDR-03 S04 advisory push through the Notifier',()=>{
     const loud=channel.sent.find(m=>m.to===perlitaToken)!,quiet=channel.sent.find(m=>m.to===lizaToken)!;assert.ok(loud.transport==='push'&&quiet.transport==='push');
     // General advisories channel (warning level), not the emergency one; quiet hours deliver silently.
     assert.equal(loud.message.android.notification.channel_id,'advisories');assert.equal(loud.message.data['contract'],'S04-1');assert.equal(loud.message.data['kind'],'alert.published');assert.equal(loud.message.apns.payload.aps.sound,'default');assert.equal(loud.message.apns.payload.aps['interruption-level'],undefined);
+    // BE-04: the push carries the advisory's own title and body.
+    assert.equal(loud.message.notification.title,bundle.advisory.content.title);assert.equal(loud.message.notification.body,bundle.advisory.content.body);
     assert.equal(quiet.message.data['quiet'],'true');assert.equal(quiet.message.apns.payload.aps.sound,undefined);assert.equal(quiet.message.android.notification.default_sound,false);
     // The tap target is the same S04 notice the app already opens.
     const mine=rows.find(n=>n.user_id===perlita.userId)!;assert.equal(loud.message.data['notification_id'],mine.id);const opened=await app.inject({method:'GET',url:'/api/v1/citizen/alert-notifications/'+mine.id,headers:perlita.h});assert.equal(opened.statusCode,200,opened.body);
   });
 
-  it('keeps danger advisories inbox-only while the Q-06 override is undecided, and honours a paused advisory template',async()=>{
-    await app.deps.store.run(tx=>setAdvisoryPush(tx,true));assert.equal(dangerAdvisoryRoute(),'inbox_only');
+  it('pushes danger advisories as Emergency (Q-06 owner ruling, 12 Nov 2026), and a paused template holds only non-danger pushes',async()=>{
+    await app.deps.store.run(tx=>setAdvisoryPush(tx,true));assert.equal(dangerAdvisoryRoute(),'notifier');
     const perlita=await resident(PERLITA,{token:'synthetic-danger-'+randomUUID(),prefs:{channels:{general_advisories:false},quiet_hours:{enabled:true,start:'07:00',end:'09:00'}}});
     const danger=await alertFixture(app,sa,'Approved',true,{level:'danger'});const d=(await publish(danger)).bundle;const dangerRows=await notices(d.advisory.id);
-    const mine=dangerRows.find(n=>n.user_id===perlita.userId)!;assert.deepEqual(stripped(mine),preChangeRow(d.advisory,perlita.userId));assert.equal(mine.level,'urgent');assert.equal((await logFor(dangerRows.map(n=>n.id))).length,0);
-    assert.equal(notifyCalls,0);await app.deps.jobs.runDue();assert.equal(channel.sent.length,0);
+    const mine=dangerRows.find(n=>n.user_id===perlita.userId)!;assert.deepEqual(stripped(mine),preChangeRow(d.advisory,perlita.userId));assert.equal(mine.level,'urgent');
+    // Emergency: it reaches a resident who muted general advisories, and rings through her quiet hours.
+    assert.equal(notifyCalls,dangerRows.length);await app.deps.jobs.runDue();
+    const loud=channel.sent.find(m=>m.transport==='push'&&m.message.data['notification_id']===mine.id);assert.ok(loud&&loud.transport==='push','the danger advisory is pushed');
+    assert.equal(loud.message.android.notification.channel_id,'emergency');assert.equal(loud.message.apns.payload.aps.sound,'default');assert.equal(loud.message.apns.payload.aps['interruption-level'],'time-sensitive');assert.equal(loud.message.data['quiet'],undefined);
+    assert.equal(loud.message.notification.title,d.advisory.content.title);assert.equal(loud.message.notification.body,d.advisory.content.body);
+    const sentBefore=channel.sent.length;notifyCalls=0;
     const paused=await app.inject({method:'PATCH',url:'/api/v1/staff/notification-templates/advisory.published',headers:sa,payload:{status:'Paused'}});assert.equal(paused.statusCode,200,paused.body);
     const info=await alertFixture(app,sa,'Approved',true,{level:'info'});const i=(await publish(info)).bundle;
-    const infoRows=await notices(i.advisory.id);assert.ok(infoRows.length>=1);assert.equal(notifyCalls,0);await app.deps.jobs.runDue();assert.equal(channel.sent.length,0);
+    const infoRows=await notices(i.advisory.id);assert.ok(infoRows.length>=1);assert.equal(notifyCalls,0);await app.deps.jobs.runDue();assert.equal(channel.sent.length,sentBefore);
     // Paused template: one delivery-log row per notice, as the Notifier logs a paused template (a muted resident stays muted).
     const held=await logFor(infoRows.map(n=>n.id));assert.equal(held.length,infoRows.length);
     for(const d of held){assert.equal(d.status,d.user_id===perlita.userId?'muted':'paused');assert.deepEqual([d.transport,d.device_id,d.to,d.payload,d.error,d.provider],['push',null,null,null,null,'mock']);assert.ok(d.barangay);}
@@ -98,7 +106,7 @@ describe('P1-MDR-03 S04 advisory push through the Notifier',()=>{
     // With the switch off a paused template logs nothing: there is no push to hold.
     await app.deps.store.run(tx=>setAdvisoryPush(tx,false));const off=(await publish(await alertFixture(app,sa,'Approved',true,{level:'info'}))).bundle;const offRows=await notices(off.advisory.id);assert.ok(offRows.length>=1);assert.equal((await logFor(offRows.map(n=>n.id))).length,0);
     const sample={id:'x',content_revision:1,content:{level:'danger'}} as unknown as AlertRow;
-    assert.deepEqual(advisoryRoute(sample,false,false),{route:'inbox_only',reason:'push_switch_off'});assert.deepEqual(advisoryRoute(sample,true,false),{route:'inbox_only',reason:'danger_pending_q06'});
+    assert.deepEqual(advisoryRoute(sample,false,false),{route:'inbox_only',reason:'push_switch_off'});assert.deepEqual(advisoryRoute(sample,true,false),{route:'notifier',reason:'push'});assert.deepEqual(advisoryRoute(sample,true,true),{route:'notifier',reason:'push'},'a paused template never holds a danger push');
     assert.deepEqual(advisoryRoute({...sample,content:{level:'warning'}} as unknown as AlertRow,true,true),{route:'inbox_only',reason:'template_paused'});assert.deepEqual(advisoryRoute({...sample,content:{level:'warning'}} as unknown as AlertRow,true,false),{route:'notifier',reason:'push'});
   });
 
@@ -155,5 +163,14 @@ describe('P1-MDR-03 S04 advisory push through the Notifier',()=>{
       const r=spawnSync(process.execPath,['--import','tsx','scripts/advisory-push.ts',...args],{encoding:'utf8',env:{...process.env,ENV_FILE:'/nonexistent',DATA_ADAPTER:'memory'},timeout:60000});
       assert.equal(r.status,1,`${args.join(' ')}: ${r.stdout}${r.stderr}`);assert.match(r.stderr,/Usage: npx tsx scripts\/advisory-push\.ts \[--on \| --off\]/);assert.equal(r.stdout,'');
     }
+  });
+});
+
+describe('BE-04 push body fits an FCM payload',()=>{
+  it('passes short bodies through and cuts long ones on a character boundary with an ellipsis',()=>{
+    assert.equal(pushBody('Keep away from the river.'),'Keep away from the river.');
+    const long='Lumikas na po. '.repeat(400);const cut=pushBody(long);
+    assert.ok(Buffer.byteLength(cut,'utf8')<=PUSH_BODY_BYTES);assert.ok(cut.endsWith('…'));assert.ok(long.startsWith(cut.slice(0,-1)));
+    const wide='ñ'.repeat(2000);const w=pushBody(wide);assert.ok(Buffer.byteLength(w,'utf8')<=PUSH_BODY_BYTES);assert.match(w,/^ñ+…$/);
   });
 });

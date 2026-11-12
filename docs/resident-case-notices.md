@@ -48,6 +48,12 @@ Enable a notice only after the owner approves it (Q-06), or in a throwaway test 
 - `data.notice` is `<key>`.
 - The mobile app routes on `deep_link`, then falls back to the `case.<area>.` kind.
 
+## Q-06 ruling for advisories (owner, 12 Nov 2026)
+
+The advisory part of Q-06 is decided (BE-04): an S04 advisory's resident notice carries the advisory's own title and
+body, and danger-level advisories push too, as Emergency, whenever the `advisory_push` switch is on. See
+`src/modules/alerts/push.ts`. The case notices below are a separate part of Q-06 and stay open.
+
 ## The list for the owner (Q-06)
 Status words come only from `app_status.dart` labels (Q-05). Command phases use the mobile `commandPhaseStatus`
 mapping. Relief and evacuation stages have no label, so their notices carry no status word.

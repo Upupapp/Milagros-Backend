@@ -53,6 +53,19 @@ function render(template: string, vars: Record<string, string>): string {
   return template.replace(/\{([a-z_]+)\}/g, (_m, k: string) => vars[k] ?? '').replace(/\s+/g, ' ').trim();
 }
 
+/**
+ * FCM refuses a payload over 4 KB (notification plus data). Inbox bodies can be long (an advisory body is up to 4,000
+ * characters), so the push carries at most PUSH_BODY_BYTES of the body, cut on a character boundary with "…"; the
+ * full text stays in the inbox row. Short bodies pass through unchanged.
+ */
+export const PUSH_BODY_BYTES = 1500;
+export function pushBody(body: string, max = PUSH_BODY_BYTES): string {
+  if (Buffer.byteLength(body, 'utf8') <= max) return body;
+  let out = '';
+  for (const ch of body) { if (Buffer.byteLength(out + ch + '…', 'utf8') > max) break; out += ch; }
+  return out.trimEnd() + '…';
+}
+
 /** The FCM HTTP v1 message a real push would send (the mock channel records exactly this). */
 /** `quiet`: inside the resident's quiet hours the push still arrives, without sound (the app's "sound only"). */
 function fcmMessage(n: NotificationRow, token: string, quiet = false): PushMessage {
@@ -61,7 +74,7 @@ function fcmMessage(n: NotificationRow, token: string, quiet = false): PushMessa
     to: token,
     message: {
       token,
-      notification: { title: n.title, body: n.body },
+      notification: { title: n.title, body: pushBody(n.body) },
       data: { notification_id: n.id, kind: n.kind, level: n.level, category: n.category, ...(n.deep_link ? { deep_link: n.deep_link } : {}), ...n.data, ...(quiet ? { quiet: 'true' } : {}) },
       android: { priority: HIGH.includes(n.category) || n.level === 'urgent' ? 'high' : 'normal', notification: { channel_id: n.level === 'urgent' ? 'emergency' : n.category, ...(quiet ? { default_sound: false, notification_priority: 'PRIORITY_LOW' } : {}) } },
       apns: { payload: { aps: { ...(quiet ? {} : { sound: 'default' }), 'thread-id': n.category, ...(n.level === 'urgent' ? { 'interruption-level': 'time-sensitive' } : {}) } } },

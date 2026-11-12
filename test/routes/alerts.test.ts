@@ -34,7 +34,7 @@ describe('BE-S04 canonical advisories and targeting',()=>{
     b=await f.request('PATCH',f.path,{client_uuid:randomUUID(),expected_version:b.advisory.version,content:{...f.content,body:'Changed authoritative content'},reason:'Explicit correction'});assert.equal(b.approval_current,false);assert.equal(b.advisory.state,'Draft');assert.equal(b.outreach.at(-1).applicable,false);
     b=await f.request('PATCH',f.path,{client_uuid:randomUUID(),expected_version:b.advisory.version,content:f.content,reason:'Revert content'});assert.equal(b.approval_current,false);assert.equal(b.advisory.content_revision,revision+2);
   });
-  it('withdraws/expirs public actions and keeps notifications generic/currently resolved',async()=>{
+  it('withdraws/expirs public actions; the notice copy never carries the protective action and the app resolves the current advisory',async()=>{
     const f=await alertFixture(app,sa,'Published');const id=f.bundle.advisory.id;const note=(await app.deps.store.repo(C.notifications).findOne({user_id:f.account.user_id,kind:'alert.published'}))!;assert.ok(!note.body.includes(f.content.protective_action));
     clock.advance(86400001);f.citizen=bearer(await signIn(app,PERLITA));sa=bearer(await signIn(app,'sa@milagros-admin.test'));let r=await call('GET','/citizen/alert-advisories/'+id,f.citizen);assert.equal(r.statusCode,200,r.body);assert.equal(r.json().state,'expired');assert.equal(r.json().protective_action,null);assert.equal(r.json().body,f.content.body);
     assert.equal((await f.request('GET',f.path,undefined,sa)).approval_current,false);

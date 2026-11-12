@@ -2,6 +2,22 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: BE-04 advisories reach residents in their own words (owner ruling, 12 Nov 2026)
+
+- **Resident advisory notice (`kind: alert.published`, contract `S04-1`).** The inbox row and its push now carry the
+  advisory's own `title` and, as the notification body, its `body`. They replaced the generic "Advisory update
+  available / Open to check the current authorized advisory…". The fields and their names are unchanged
+  (`title`, `body`, `deep_link`, `data.advisory_id`, `data.content_revision`, `data.contract`), so no app change is
+  needed to read them. The row is a copy made at publication: a re-published revision writes a new row with its new
+  words, and `GET /citizen/alert-notifications/{id}` still returns the advisory's current state (a withdrawn advisory
+  reads `withdrawn` there, while the old inbox row keeps the words it was sent with).
+- **Push body length.** Every push now carries at most 1,500 bytes of the body, cut on a character boundary with "…",
+  so a long advisory fits FCM's 4 KB payload. The inbox row keeps the full text. Shorter notices are unchanged.
+- **Danger advisories push (Q-06, advisory part).** With the `advisory_push` switch on, a danger advisory is now pushed
+  too, as Emergency: the `emergency` channel, always on, ringing through quiet hours. It is not held by a paused
+  template. This matches what the staff audience preview already showed for danger. Before, a danger advisory stayed
+  inbox-only. Who receives an advisory, the switch, withdrawal, audit and the staff delivery wording are unchanged.
+
 ## Unreleased: BE-03 order of the public emergency contacts
 
 - **New `POST /staff/coordination-contacts/{id}/order`** (`orderCoordinationContact`): body
