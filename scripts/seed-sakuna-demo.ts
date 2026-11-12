@@ -174,9 +174,21 @@ try {
     tawad.present += members.length;
   }
 
+  // 8. One verified, published public emergency contact (what Sakuna > Hotlines and the app's Emergency contacts read),
+  // first in the order residents see. Its number uses the unassigned +999 country code, so it cannot be dialled. The
+  // national 911 line is not added here: it stays the protected fallback on the older hotline list (GET /hotlines),
+  // which a managed contact may not copy or adopt.
+  const contactData = { name: 'Sample MDRRMO operations desk', organization: 'Sample office for QA', group: 'MDRRMO', office_id: office.id, barangay_ids: [], event_ids: [], centre_ids: [], phone: '+999000000001', website: null, visibility: 'public', public_location: 'Sample location, Poblacion', private_location: 'Sample internal location', public_source_label: 'Sample source for QA, not an LGU number', source_evidence: 'Sample private source note', source_checked_at: now().toISOString(), source_expires_at: provenance.expires_at, fallback: 'Sample: call 911 if this line does not answer', private_note: '' };
+  const contactId = (await call('POST', '/staff/coordination-contacts', { client_uuid: randomUUID(), data: contactData })).entity_id as string;
+  const contactPath = `/staff/coordination-contacts/${contactId}`;
+  const contactVersion = async () => (await app.deps.store.repo(C.hotlines).require(contactId)).version;
+  await call('POST', `${contactPath}/verify`, { client_uuid: randomUUID(), expected_version: await contactVersion(), attested: true, checked_at: now().toISOString(), expires_at: provenance.expires_at, evidence: 'Sample check for QA' });
+  await call('POST', `${contactPath}/publish`, { client_uuid: randomUUID(), expected_version: await contactVersion() });
+  await call('POST', `${contactPath}/order`, { client_uuid: randomUUID(), expected_version: await contactVersion(), order: 1 });
+
   const summary = {
     sample: true, data_dir: config.DATA_DIR, uploads_dir: config.UPLOADS_DIR, created_at: now().toISOString(),
-    event: { id: event.id, name: event.name }, incidents, centres: managed, arrivals,
+    event: { id: event.id, name: event.name }, incidents, centres: managed, arrivals, public_contact: { id: contactId, name: contactData.name, order: 1 },
     advisories: { live: live.bundle.advisory.id, ended: ended.bundle.advisory.id },
     damage, relief: { warehouse: warehouse.id, above_line: `${rice.name} (500, line 100)`, below_line: `${milk.name} (6, line 20)`, requests },
     sign_in: 'sa@milagros-admin.test / demo',

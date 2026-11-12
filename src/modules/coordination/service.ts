@@ -13,7 +13,7 @@ import {assertVersion,markNoChange} from '../audit/no-change.ts';
 import {hash} from '../damage/service.ts';
 import {isSessionRevoked} from '../identity/sessions.ts';
 import {canonicalPhone,safeWebsite} from './phone.ts';
-import type {AccessType,ContactDataType,ContactState,ReceiptType,Create,Edit,Key,Verify,Reason,AvailabilityInput,Query} from './schemas.ts';
+import type {AccessType,ContactDataType,ContactState,ReceiptType,Create,Edit,Key,Verify,Reason,AvailabilityInput,OrderInput,Query} from './schemas.ts';
 import {State} from './schemas.ts';
 
 export const item='Coordination directory';
@@ -94,8 +94,10 @@ export async function edit(req:FastifyRequest,tx:RepositoryFactory,id:string,bod
   const s:ContactState={...state(row),data,content_revision:state(row).content_revision+1,verification:null,publication:null,revoked_at:null,revoked_reason:null,availability:emptyAvailability()};
   const saved=await tx.repo(C.hotlines).update(id,legacyFields(s),row.version);await record(req,tx,ctx,saved,'edit');return remember(req,tx,ctx,body.client_uuid,cmd.digest,saved);
 }
-const actions={verify:'Verify coordination contacts',publish:'Publish coordination contacts',withdraw:'Publish coordination contacts',revoke:'Revoke coordination contacts',availability:'Report contact availability'} as const;
-export async function operate(req:FastifyRequest,tx:RepositoryFactory,id:string,op:keyof typeof actions,body:z.infer<typeof Key>|z.infer<typeof Verify>|z.infer<typeof Reason>|z.infer<typeof AvailabilityInput>){
+const actions={verify:'Verify coordination contacts',publish:'Publish coordination contacts',withdraw:'Publish coordination contacts',revoke:'Revoke coordination contacts',availability:'Report contact availability',order:'Edit coordination contacts'} as const;
+/** Staff-set order first (1, 2, ...); contacts with no order after them, in the order the store returns. Stable. */
+const byOrder=(rows:HotlineRow[])=>[...rows].sort((a,b)=>(a.coordination?.order??Infinity)-(b.coordination?.order??Infinity));
+export async function operate(req:FastifyRequest,tx:RepositoryFactory,id:string,op:keyof typeof actions,body:z.infer<typeof Key>|z.infer<typeof Verify>|z.infer<typeof Reason>|z.infer<typeof AvailabilityInput>|z.infer<typeof OrderInput>){
   const {ctx,row}=await scoped(req,tx,id,actions[op],true);actual(ctx);if(op==='verify'||op==='revoke'||op==='availability')assertCan(ctx.person,'sakuna',item,'View coordination private');
   const cmd=await command(req,tx,ctx,body.client_uuid,body);if(cmd.prior){markNoChange(req);return cmd.prior.result;}assertVersion('hotline',row,body.expected_version);
   const s=structuredClone(state(row));const t=Date.parse(now(req));
@@ -109,6 +111,7 @@ export async function operate(req:FastifyRequest,tx:RepositoryFactory,id:string,
     if(!current(req,s)||s.data.visibility!=='public')throw new AppError(409,'DIRECTORY_NOT_VERIFIED_PUBLIC','Current verification and explicit public visibility required');await uniqueChannel(tx,s.data,id);
     s.publication={content_revision:s.content_revision,verification_id:s.verification!.id,published_by:ctx.user.id,at:now(req)};
   }else if(op==='withdraw'){s.publication=null;}
+  else if(op==='order'){const o=(body as z.infer<typeof OrderInput>).order;if(o===(s.order??null)){markNoChange(req);return remember(req,tx,ctx,body.client_uuid,cmd.digest,row);}s.order=o;}
   else if(op==='revoke'){s.verification=null;s.publication=null;s.revoked_at=now(req);s.revoked_reason=(body as z.infer<typeof Reason>).reason;s.availability=emptyAvailability();}
   else{
     const a=(body as z.infer<typeof AvailabilityInput>).availability;
@@ -120,7 +123,7 @@ export async function operate(req:FastifyRequest,tx:RepositoryFactory,id:string,
 }
 export async function staffList(req:FastifyRequest,tx:RepositoryFactory,q:z.infer<typeof Query>){
   const ctx=await access(req,tx);const rows=await tx.repo(C.hotlines).find({where:{managed_directory:true},limit:501});bound(rows.length);const visible:HotlineRow[]=[];
-  for(const row of rows){try{await scoped(req,tx,row.id);}catch(e){if(e instanceof AppError&&e.statusCode===403)continue;throw e;}const d=state(row).data;if(q.group&&d.group!==q.group||q.search&&!`${d.name} ${d.organization}`.toLowerCase().includes(q.search.toLowerCase()))continue;visible.push(row);}
+  for(const row of byOrder(rows)){try{await scoped(req,tx,row.id);}catch(e){if(e instanceof AppError&&e.statusCode===403)continue;throw e;}const d=state(row).data;if(q.group&&d.group!==q.group||q.search&&!`${d.name} ${d.organization}`.toLowerCase().includes(q.search.toLowerCase()))continue;visible.push(row);}
   const page=pageAfterId(visible,q.cursor,q.limit,'coord-staff:');await auditRead(req,tx,null,'list');return {...page,items:page.items.map(r=>dto(req,r,ctx)),server_time:now(req)};
 }
 async function publicDto(req:FastifyRequest,tx:RepositoryFactory,row:HotlineRow){
@@ -133,7 +136,7 @@ async function publicDto(req:FastifyRequest,tx:RepositoryFactory,row:HotlineRow)
   return {id:row.id,version:row.version,content_revision:s.content_revision,name:s.data.name,organization:s.data.organization,group:s.data.group,jurisdiction,phone:s.data.phone,website:s.data.website,public_location:s.data.public_location,public_source_label:s.data.public_source_label,verification_statement:'Channel verification recorded by authorized staff' as const,checked_at:v.checked_at,verification_expires_at:v.expires_at,fallback:s.data.fallback,availability:fresh?a.value:'unknown' as const,availability_checked_at:fresh?a.checked_at:null,availability_expires_at:fresh?a.expires_at:null,server_time:now(req),valid_until:new Date(deadline).toISOString(),dial_requires_fresh_detail:true as const};
 }
 export async function publicDetail(req:FastifyRequest,tx:RepositoryFactory,id:string){const row=await tx.repo(C.hotlines).get(id);const result=row?.managed_directory?await publicDto(req,tx,row):null;if(!result)throw new AppError(404,'PUBLIC_CONTACT_UNAVAILABLE','Current published contact unavailable');return result;}
-export async function publicList(req:FastifyRequest,tx:RepositoryFactory,q:z.infer<typeof Query>){const rows=await tx.repo(C.hotlines).find({where:{managed_directory:true},limit:501});bound(rows.length);const eligible=[];for(const r of rows){const p=await publicDto(req,tx,r);if(p)eligible.push(p);}const safe=eligible.filter(p=>(!q.group||p.group===q.group)&&(!q.search||`${p.name} ${p.organization}`.toLowerCase().includes(q.search.toLowerCase())));const page=pageAfterId(safe,q.cursor,q.limit,'coord-public:');return {...page,availability:eligible.length?'available' as const:'unavailable' as const,server_time:now(req),valid_until:new Date(Math.min(Date.parse(now(req))+30000,...eligible.map(p=>Date.parse(p.valid_until)))).toISOString()};}
+export async function publicList(req:FastifyRequest,tx:RepositoryFactory,q:z.infer<typeof Query>){const rows=await tx.repo(C.hotlines).find({where:{managed_directory:true},limit:501});bound(rows.length);const eligible=[];for(const r of byOrder(rows)){const p=await publicDto(req,tx,r);if(p)eligible.push(p);}const safe=eligible.filter(p=>(!q.group||p.group===q.group)&&(!q.search||`${p.name} ${p.organization}`.toLowerCase().includes(q.search.toLowerCase())));const page=pageAfterId(safe,q.cursor,q.limit,'coord-public:');return {...page,availability:eligible.length?'available' as const:'unavailable' as const,server_time:now(req),valid_until:new Date(Math.min(Date.parse(now(req))+30000,...eligible.map(p=>Date.parse(p.valid_until)))).toISOString()};}
 /** Guard both legacy writes and public projection: managed lifecycle cannot be bypassed through shown+number. */
 export async function assertLegacyChannel(tx:RepositoryFactory,number:string|null|undefined){if(!number)return;const normalized=number.replace(/[() -]/g,'');if((await tx.repo(C.hotlines).find({where:{managed_directory:true,number:normalized},limit:1})).length)throw new AppError(409,'MANAGED_DIRECTORY_CHANNEL','Use managed coordination lifecycle for this channel');}
 export function assertLegacyRow(row:HotlineRow){if(row.managed_directory)throw new AppError(409,'MANAGED_DIRECTORY_CONTACT','Use managed coordination lifecycle and current scope');}

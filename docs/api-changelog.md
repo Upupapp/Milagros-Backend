@@ -2,6 +2,17 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: BE-03 order of the public emergency contacts
+
+- **New `POST /staff/coordination-contacts/{id}/order`** (`orderCoordinationContact`): body
+  `{client_uuid, expected_version, order}`, `order` 1–999 or `null` to clear. Needs Edit coordination contacts on the
+  contact, the actual signed-in actor (no view-as), and the exact version (409 `VERSION_CONFLICT`); the same order again
+  is a no-op. Audited as `coordination.order` with a history row. It is not part of the contact details, so it never
+  changes `content_revision`, verification or publication.
+- **`GET /coordination-contacts` and `GET /staff/coordination-contacts` follow that order** (1 first). Contacts with
+  no order come after the ordered ones, in the order they had before. Staff responses carry it as `state.order`
+  (absent or `null` = no order). The public item shape is unchanged.
+
 ## Unreleased: demo round
 
 - **Overview exports (Q-56, Kim):** Dokyu, Tulong and Payments for the Super Admin and the heads (Dokyu: heads of the

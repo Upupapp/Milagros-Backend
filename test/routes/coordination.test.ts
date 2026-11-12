@@ -119,3 +119,44 @@ describe('BE-S10 managed canonical contact lifecycle, privacy and explicit scope
   const withdraw=await f.call('POST',f.path+'/withdraw',f.sa,{client_uuid:randomUUID(),expected_version:(await f.raw()).version,reason:'Synthetic withdrawal'});assert.equal(withdraw.statusCode,200,withdraw.body);assert.equal((await f.call('GET','/coordination-contacts/'+f.id)).statusCode,404);
  });
 });
+
+describe('BE-03 staff-set order of the public coordination contacts',()=>{
+ let app:FastifyInstance;let clock:ManualClock;
+ beforeEach(async()=>{clock=new ManualClock('2026-10-16T05:30:00Z');app=await buildDemoApp({}, {clock});});
+ afterEach(()=>app.close());
+ const order=(f:Awaited<ReturnType<typeof coordinationFixture>>,value:number|null,version:number,headers=f.sa)=>f.call('POST',f.path+'/order',headers,{client_uuid:randomUUID(),expected_version:version,order:value});
+ const names=async(f:Awaited<ReturnType<typeof coordinationFixture>>,path='/coordination-contacts',headers?:Record<string,string>)=>{const r=await f.call('GET',path,headers);assert.equal(r.statusCode,200,r.body);return (r.json().items as {name?:string;state?:{data:{name:string}}}[]).map(i=>i.name??i.state!.data.name);};
+ it('residents and staff see the order staff set; unordered contacts follow in the existing order; publication is untouched',async()=>{
+  const a=await coordinationFixture(app),b=await coordinationFixture(app),c=await coordinationFixture(app);for(const f of [a,b,c])await f.publish();
+  const before=await names(a);assert.equal(before.length,3);const [first,second,third]=before as [string,string,string];
+  const byName=new Map([a,b,c].map(f=>[f.data.name,f]));const last=byName.get(third)!,top=byName.get(first)!;
+  const published=await last.raw();const r=await order(last,1,published.version);assert.equal(r.statusCode,200,r.body);
+  const after=await last.raw();assert.equal(after.coordination!.order,1);assert.equal(after.coordination!.content_revision,published.coordination!.content_revision);assert.deepEqual(after.coordination!.publication,published.coordination!.publication);assert.deepEqual(after.coordination!.verification,published.coordination!.verification);
+  assert.equal(r.json().content_revision,published.coordination!.content_revision);
+  assert.deepEqual(await names(a),[third,first,second],'ordered first, then the unordered ones in their existing order');
+  assert.equal((await order(top,2,(await top.raw()).version)).statusCode,200);
+  assert.deepEqual(await names(a),[third,first,second]);
+  assert.deepEqual(await names(a,'/staff/coordination-contacts',a.sa),[third,first,second],'the staff list uses the same order');
+  assert.equal((await order(last,null,(await last.raw()).version)).statusCode,200);assert.equal((await last.raw()).coordination!.order,null);
+  assert.deepEqual(await names(a),[first,second,third],'cleared: back among the unordered ones, in the existing order, after the ordered contact');
+  const audit=await app.deps.store.repo(C.auditLog).find({where:{action:'coordination.order',entity_id:last.id},limit:10});assert.equal(audit.length,2);
+  const history=await app.deps.store.repo(C.directoryHistory).find({where:{contact_id:last.id,action:'order'},limit:10});assert.equal(history.length,2);
+ });
+ it('the same order again changes nothing; a stale version is refused; an edit keeps the order',async()=>{
+  const f=await coordinationFixture(app);const first=await order(f,3,(await f.raw()).version);assert.equal(first.statusCode,200,first.body);
+  const v=(await f.raw()).version;const same=await order(f,3,v);assert.equal(same.statusCode,200,same.body);assert.equal((await f.raw()).version,v);
+  const stale=await order(f,4,v-1);assert.equal(stale.statusCode,409,stale.body);assert.equal(stale.json().error.code,'VERSION_CONFLICT');
+  const edit=await f.call('PATCH',f.path,f.sa,{client_uuid:randomUUID(),expected_version:(await f.raw()).version,data:{...f.data,name:'Synthetic renamed'}});assert.equal(edit.statusCode,200,edit.body);assert.equal((await f.raw()).coordination!.order,3);
+ });
+ it('validates the order and needs Edit coordination contacts on the contact',async()=>{
+  const f=await coordinationFixture(app);const v=(await f.raw()).version;
+  for(const bad of [0,1000,1.5,'1'])assert.equal((await f.call('POST',f.path+'/order',f.sa,{client_uuid:randomUUID(),expected_version:v,order:bad})).statusCode,400,String(bad));
+  assert.equal((await f.call('POST',f.path+'/order',f.sa,{client_uuid:randomUUID(),expected_version:v})).statusCode,400,'order is required (null clears it)');
+  assert.equal((await f.call('POST',f.path+'/order',{},{client_uuid:randomUUID(),expected_version:v,order:1})).statusCode,401);
+  assert.equal((await order(f,1,v,bearer(await signIn(app,PERLITA)))).statusCode,403,'residents cannot reorder');
+  await f.grant(['View']);await f.assign();const viewer=bearer(await signIn(app,'viewer@milagros-admin.test'));
+  const denied=await order(f,1,v,viewer);assert.equal(denied.statusCode,403,denied.body);
+  await f.grant();const allowed=await order(f,1,v,bearer(await signIn(app,'viewer@milagros-admin.test')));assert.equal(allowed.statusCode,200,allowed.body);
+  assert.equal((await f.call('POST','/staff/coordination-contacts/'+randomUUID()+'/order',f.sa,{client_uuid:randomUUID(),expected_version:1,order:1})).statusCode,404);
+ });
+});

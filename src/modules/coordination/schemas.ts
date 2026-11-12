@@ -6,7 +6,8 @@ export const ContactData=z.object({name:z.string().trim().min(1).max(120),organi
 export const Verification=z.object({id:z.uuid(),content_revision:z.number().int().positive(),verified_by:z.uuid().nullable(),recorded_at:z.string(),checked_at:z.string(),expires_at:z.string(),evidence:z.string()});
 export const Publication=z.object({content_revision:z.number().int().positive(),verification_id:z.uuid(),published_by:z.uuid().nullable(),at:z.string()});
 export const Availability=z.object({value:z.enum(['unknown','reported_available','reported_unavailable']),source_evidence:z.string().trim().max(2000),checked_at:z.iso.datetime({offset:true}).nullable(),expires_at:z.iso.datetime({offset:true}).nullable()}).strict();
-export const State=z.object({data:ContactData,content_revision:z.number().int().positive(),verification:Verification.nullable(),publication:Publication.nullable(),revoked_at:z.string().nullable(),revoked_reason:z.string().nullable(),availability:Availability});
+export const Order=z.number().int().min(1).max(999).nullable().meta({description:'Position residents see (1 first). null = after every ordered contact, in the existing order. Not part of the contact details: changing it never touches verification or publication.'});
+export const State=z.object({data:ContactData,content_revision:z.number().int().positive(),verification:Verification.nullable(),publication:Publication.nullable(),revoked_at:z.string().nullable(),revoked_reason:z.string().nullable(),availability:Availability,order:Order.optional()});
 const StaffState=State.extend({data:ContactData.extend({source_evidence:z.string()})});
 export const Contact=z.object({id:z.uuid(),version:z.number().int().positive(),created_at:z.string(),updated_at:z.string(),state:StaffState,verification_current:z.boolean(),publication_current:z.boolean(),server_time:z.string()});
 export const Key=z.object({client_uuid:z.uuid(),expected_version:z.number().int().nonnegative()}).strict();
@@ -15,6 +16,7 @@ export const Edit=Key.extend({data:ContactData}).strict();
 export const Verify=Key.extend({attested:z.literal(true),checked_at:z.iso.datetime({offset:true}),expires_at:z.iso.datetime({offset:true}),evidence:Text}).strict();
 export const Reason=Key.extend({reason:Text}).strict();
 export const AvailabilityInput=Key.extend({availability:Availability}).strict();
+export const OrderInput=Key.extend({order:Order}).strict();
 export const Receipt=z.object({entity_id:z.uuid(),version:z.number().int().positive(),content_revision:z.number().int().positive(),command_uuid:z.uuid(),recorded_at:z.string()});
 export const AccessData=z.object({lgu:z.boolean(),office_ids:IDs,barangay_ids:IDs,event_ids:IDs,centre_ids:IDs}).strict();
 export const AccessInput=AccessData.extend({expected_version:z.number().int().nonnegative()}).strict();
