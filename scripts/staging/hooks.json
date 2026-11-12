@@ -1,0 +1,20 @@
+[
+  {
+    "id": "deploy-staging",
+    "execute-command": "/opt/milagros/deploy.sh",
+    "command-working-directory": "/opt/milagros",
+    "include-command-output-in-response": true,
+    "include-command-output-in-response-on-error": true,
+    "http-methods": ["POST"],
+    "pass-arguments-to-command": [
+      { "source": "payload", "name": "commit" }
+    ],
+    "trigger-rule": {
+      "match": {
+        "type": "value",
+        "value": "REPLACE_WITH_THE_LONG_RANDOM_TOKEN",
+        "parameter": { "source": "header", "name": "X-Deploy-Token" }
+      }
+    }
+  }
+]
