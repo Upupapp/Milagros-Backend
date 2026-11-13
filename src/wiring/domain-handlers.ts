@@ -108,6 +108,8 @@ export function registerDomainHandlers(deps: Deps, config: Config): void {
     kind: 'request.cancelled', level: 'info', title: 'Request cancelled', body: `${String(p['reference'])} was cancelled.`,
   }));
 
+  /** Staff text as one sentence: a reason typed with or without its own full stop ends in exactly one. */
+  const sentence = (text: string) => { const t = text.trim(); return /[.!?]$/.test(t) ? t : `${t}.`; };
   requestNote('request.status_changed', 'notify-request-status', (p) => {
     const ref = `${String(p['type_name'])} · ${String(p['reference'])}`;
     const remarks = String(p['remarks'] ?? '');
@@ -117,7 +119,7 @@ export function registerDomainHandlers(deps: Deps, config: Config): void {
     if (remarks.startsWith('Appeal denied')) return { kind: 'request.appeal_denied', level: 'warning', title: 'Appeal denied', body: `${ref}: ${remarks.slice('Appeal denied: '.length)} This decision is final.` };
     switch (p['status']) {
       case 'Under Verification': return { kind: 'request.under_verification', level: 'info', title: 'Being verified', body: `${ref} is now being checked by the office.` };
-      case 'Under Review': return { kind: 'request.flagged', level: 'actionRequired', title: 'A requirement needs attention', body: `${ref}: ${String(p['flag'] ?? p['remarks'] ?? '')}. Replace it, then resubmit.` };
+      case 'Under Review': return { kind: 'request.flagged', level: 'actionRequired', title: 'A requirement needs attention', body: `${ref}: ${sentence(String(p['flag'] ?? p['remarks'] ?? ''))} Replace it, then resubmit.` };
       case 'Approved': return { kind: 'request.approved', level: 'success', title: p['kind'] === 'tulong' ? 'Application approved' : 'Request approved', body: `${ref} was approved.` };
       case 'Mark to Release': return { kind: 'request.ready', level: 'success', title: 'Ready for release', body: `${ref} is ready.${p['claim_code'] ? ` Show claim code ${String(p['claim_code'])} when you pick it up.` : ''}` };
       case 'Released': return { kind: 'request.released', level: 'success', title: 'Released', body: `${ref} was released.` };

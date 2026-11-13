@@ -88,12 +88,15 @@ describe('staff workflow and walk-ins (Sprint 14)', () => {
     // Flag the ID: the resident is told, replaces it, and resubmits.
     assert.equal((await move(tawad1, id, { to: 'Under Review', requirement: 'Birth certificate', reason: 'Blurry photo' })).json().error.code, 'UNKNOWN_REQUIREMENT');
     assert.equal((await move(tawad1, id, { to: 'Under Review', requirement: ID, reason: 'no' })).json().error.code, 'REASON_REQUIRED');
-    const flagged = await move(tawad1, id, { to: 'Under Review', requirement: ID, reason: 'The photo is blurry' });
+    const flagged = await move(tawad1, id, { to: 'Under Review', requirement: ID, reason: 'The photo is blurry.' });
     assert.equal(flagged.statusCode, 200, flagged.body);
     assert.equal(flagged.json().request.flaggedRequirements.length, 1);
     assert.equal(flagged.json().requirements[0].received, false);
     assert.equal((await move(tawad1, id, { to: 'Under Review', requirement: ID, reason: 'Again blurry' })).json().error.code, 'STEP_BLOCKED', 'every requirement is already flagged');
     assert.ok((await notesFor(app, ben.userId)).includes('request.flagged'));
+    // INV-01: a reason that ends in a full stop reads as one sentence in the inbox (was "blurry.. Replace it").
+    const flagNote = (await app.deps.store.repo(C.notifications).all({ user_id: ben.userId })).find((n) => n.kind === 'request.flagged')!;
+    assert.match(flagNote.body, /The photo is blurry\. Replace it, then resubmit\.$/);
     const flagId = flagged.json().request.flaggedRequirements[0].id as string;
     assert.equal((await call('POST', `/citizen/requests/${id}/resubmit`, ben.h)).json().error.code, 'FLAGS_OPEN');
     const oldFile = flagged.json().request.attachments[0].id as string;
