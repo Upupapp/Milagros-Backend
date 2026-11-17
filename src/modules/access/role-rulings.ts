@@ -12,8 +12,10 @@ import { isDeepStrictEqual } from 'node:util';
 import { C } from '../../data/collections.ts';
 import type { Clock } from '../../ports/clock.ts';
 import type { DataStore, RepositoryFactory } from '../../ports/repository.ts';
-import { roleByKey } from './portal/roles.ts';
-import { TABS, tabByKey } from './portal/nav.ts';
+import { SERVER_ADVISORY_ACTIONS, SERVER_SAKUNA_SUBS, roleByKey } from './portal/roles.ts';
+import { TABS, subSlug, tabByKey } from './portal/nav.ts';
+import type { StaffProfileRow } from '../../data/collections.ts';
+import { registerSectionPermissions } from './section-permissions.ts';
 import type { Person, TabGrant } from './portal/types.ts';
 
 type Grant = Record<string, TabGrant>;
@@ -32,6 +34,13 @@ interface RoleRuling {
    * replies, but not edit that office's quick replies, office hours or automatic reply (request-chat/offices.ts).
    */
   officeToolsStay: boolean;
+  /**
+   * The role's own office (by `offices.key`), assigned once to the holders the ruling brings up, for the office-scoped
+   * functions it names: `alert` = advisory offices (PUT /staff/alert-office-access), `command` = Command & response offices
+   * (PUT /staff/command-office-access). Only ever the office the role belongs to; anything else stays the Super Admin's
+   * deliberate step. Giving the role later assigns it too (admin.ts applyRole, assignRoleRulingOffices).
+   */
+  offices?: { key: string; kinds: ReadonlyArray<'alert' | 'command'> };
 }
 
 /** The two Dokyu documents the owner kept (DOKYU-TWO-SERVICES.md), by their portal item; roles.ts calls them MSWDO_CIVIL. */
@@ -47,6 +56,24 @@ function dokyuPart(roleKey: string, items: readonly string[], subs: string[]): G
   return { dokyu: { subs: g.subs.filter((s) => slugs.includes(s)), items: Object.fromEntries(items.filter((i) => g.items[i]).map((i) => [i, [...g.items[i]!]])) } };
 }
 
+/**
+ * PROPOSED (owner approval pending), 17 Nov 2026 (QA-04 H1/H3/H4/H5; portal FE-22 a446300): the Sakuna sub functions the
+ * MDRRMO roles gain, Command & response and those the backend registers (Coordination directory, Centre profiles, Centre
+ * readiness), and the advisory actions (Edit/Review/Approve/Send advisory, targeting, outreach, follow-up).
+ */
+const MDRRMO_NEW_SUBS = ['Command & response', ...Object.keys(SERVER_SAKUNA_SUBS)];
+
+/** The vendored MDRRMO role's Sakuna grant narrowed to what the proposal adds (the rest the role already had). */
+function mdrrmoPart(roleKey: string): Grant {
+  const g = roleByKey(roleKey)?.grant['sakuna'];
+  if (!g) return {};
+  const slugs = MDRRMO_NEW_SUBS.map(subSlug);
+  const items: Record<string, string[]> = Object.fromEntries(MDRRMO_NEW_SUBS.filter((i) => g.items[i]).map((i) => [i, [...g.items[i]!]]));
+  const advisory = (g.items['Advisories & alerts'] ?? []).filter((a) => SERVER_ADVISORY_ACTIONS.includes(a));
+  if (advisory.length) items['Advisories & alerts'] = advisory;
+  return { sakuna: { subs: g.subs.filter((s) => slugs.includes(s)), items } };
+}
+
 export const ROLE_RULINGS: readonly RoleRuling[] = [
   {
     id: 'mswdo_dokyu_civil_docs',
@@ -60,21 +87,37 @@ export const ROLE_RULINGS: readonly RoleRuling[] = [
     adds: Object.fromEntries(['mswdo', 'mswdo-staff'].map((k) => [k, dokyuPart(k, CIVIL_DOCS_FOR_MSWDO, MSWDO_DOKYU_SUBS)])),
     officeToolsStay: true,
   },
+  {
+    id: 'mdrrmo_incident_response_advisories',
+    decided: '2026-11-17',
+    decision:
+      'PROPOSED (owner approval pending), 17 Nov 2026, QA-04 H1/H3/H4/H5: the MDRRMO works the incident reports the app files, '
+      + 'composes and publishes advisories, keeps the hotlines the app shows and the centres it lists. Portal roles.ts (FE-22, '
+      + 'a446300): the MDRRMO head gets Command & response (View, Edit, Verify, Dispatch, Respond, Close), the advisory actions, '
+      + 'the Coordination directory, Centre profiles and Centre readiness; its staff the same without the deciding actions. '
+      + 'Holders are assigned the MDRRMO office for advisories and Command & response (the office the app files reports under). '
+      + 'Revert the proposed commit to drop it; a run already applied stays (additive).',
+    adds: Object.fromEntries(['mdrrmo', 'mdrrmo-staff'].map((k) => [k, mdrrmoPart(k)])),
+    officeToolsStay: false,
+    offices: { key: 'mdrrmo', kinds: ['alert', 'command'] },
+  },
 ];
 
-/** `base` plus `add`: sub functions, items and actions joined, in the portal's tab, sub function and action order. */
+/**
+ * `base` plus `add`: sub functions, items and actions joined, the stored ones in their order and the added ones after, in
+ * the ruling's (the vendored role's) order, so a holder brought up reads as the role does. Only the tab's sub functions
+ * and actions are kept (BE-14: order-preserving; the portal orders the backend-registered Sakuna sub functions its own way).
+ */
 function mergeGrant(base: Grant, add: Grant): Grant {
   const out: Grant = structuredClone(base);
   for (const [key, g] of Object.entries(add)) {
     const tab = tabByKey(key)!;
     const cur = out[key] ?? { subs: [], items: {} };
-    const subs = new Set([...cur.subs, ...g.subs]);
+    const join = (a: readonly string[], b: readonly string[]) => [...a, ...b.filter((x) => !a.includes(x))];
+    const slugs = new Set(tab.subs.map((s) => s.slug));
     const items = { ...cur.items };
-    for (const [item, actions] of Object.entries(g.items)) {
-      const have = new Set([...(items[item] ?? []), ...actions]);
-      items[item] = tab.actions.filter((a) => have.has(a));
-    }
-    out[key] = { subs: tab.subs.map((s) => s.slug).filter((s) => subs.has(s)), items };
+    for (const [item, actions] of Object.entries(g.items)) items[item] = join(items[item] ?? [], actions).filter((a) => tab.actions.includes(a));
+    out[key] = { subs: join(cur.subs, g.subs).filter((s) => slugs.has(s)), items };
   }
   return Object.fromEntries(TABS.filter((t) => out[t.key]).map((t) => [t.key, out[t.key]!]));
 }
@@ -98,7 +141,44 @@ async function systemAudit(tx: RepositoryFactory, action: string, entity: string
   });
 }
 
-interface RulingOutcome { id: string; roles: string[]; holders: string[] }
+interface RulingOutcome { id: string; roles: string[]; holders: string[]; offices: string[] }
+
+/** One office assignment a ruling made: the kind, and the row before (null: none) and after. */
+export interface OfficeChange { kind: 'alert' | 'command'; before: unknown; after: unknown }
+
+/**
+ * Gives the staff member the ruling's office for each kind they lack it in (additive; never a turned-off account or the
+ * Super Admin, as PUT …-office-access refuses those). Returns what changed; the caller audits it.
+ */
+async function assignRulingOffices(tx: RepositoryFactory, spec: NonNullable<RoleRuling['offices']>, profile: Pick<StaffProfileRow, 'person_id' | 'user_id' | 'super_admin'>): Promise<OfficeChange[]> {
+  if (profile.super_admin) return [];
+  const office = await tx.repo(C.offices).findOne({ key: spec.key });
+  const user = await tx.repo(C.users).get(profile.user_id);
+  if (!office || !user || user.disabled_at) return [];
+  const done: OfficeChange[] = [];
+  for (const kind of spec.kinds) {
+    const person_id = profile.person_id;
+    const before = kind === 'alert' ? await tx.repo(C.alertAccess).findOne({ person_id }) : await tx.repo(C.commandAccess).findOne({ person_id });
+    if (before?.office_ids.includes(office.id)) continue;
+    const office_ids = [...(before?.office_ids ?? []), office.id].sort();
+    const after = kind === 'alert'
+      ? (before ? await tx.repo(C.alertAccess).update(before.id, { office_ids }) : await tx.repo(C.alertAccess).insert({ person_id, office_ids }))
+      : (before ? await tx.repo(C.commandAccess).update(before.id, { office_ids }) : await tx.repo(C.commandAccess).insert({ person_id, office_ids, event_ids: null }));
+    done.push({ kind, before: before ?? null, after });
+  }
+  return done;
+}
+
+/**
+ * PROPOSED (BE-14): the offices a ruling gives holders of the person's role (only the role's own office), for someone
+ * who is given the role now (POST /staff/users/{id}/apply-role, which records the changes in its `staff_user.role.apply`
+ * audit row) and the demo MDRRMO people the seed creates after the boot. Additive.
+ */
+export async function assignRoleRulingOffices(tx: RepositoryFactory, profile: Pick<StaffProfileRow, 'person_id' | 'user_id' | 'super_admin' | 'role_key'>): Promise<OfficeChange[]> {
+  const out: OfficeChange[] = [];
+  for (const r of ROLE_RULINGS) if (r.offices && profile.role_key && r.adds[profile.role_key]) out.push(...await assignRulingOffices(tx, r.offices, profile));
+  return out;
+}
 
 /**
  * Existing holders. Giving a role copies its grant to the person (grants.ts applyRoleTo); a later change to the role does
@@ -106,12 +186,17 @@ interface RulingOutcome { id: string; roles: string[]; holders: string[] }
  * - every stored role the ruling names that staff edited (customized_at; the reference seed leaves those alone, while it
  *   brings unedited built-in roles up to the vendored list) gets the ruling's access added;
  * - every staff member whose role_key is one of those roles (not the Super Admin) gets it added to their own grants.
+ * - where the ruling names `offices`, every such staff member (not a turned-off account) is assigned the role's own office
+ *   for those office-scoped functions, if they lack it (`alert.office_access.ruling` / `command.office_access.ruling`).
  * Additive only: nothing anyone holds is taken away, scope is untouched, and someone who already has it is left as is.
  * One system audit row per role and per person changed (`role.ruling` / `staff_user.grants.ruling`) and one for the run.
  * The setting row records that it ran, so a later boot changes nothing and access removed afterwards stays removed.
  * Returns what changed per ruling applied now (null for a ruling already applied).
  */
 export async function applyRoleRulings(store: DataStore, clock: Clock): Promise<Array<RulingOutcome | null>> {
+  // The rulings name sub functions and actions the backend registers on top of nav.ts; `npm run seed` runs this without
+  // building the app, so register them here too (idempotent).
+  registerSectionPermissions();
   const out: Array<RulingOutcome | null> = [];
   for (const ruling of ROLE_RULINGS) {
     out.push(await store.run(async (tx) => {
@@ -119,6 +204,7 @@ export async function applyRoleRulings(store: DataStore, clock: Clock): Promise<
       if (await tx.repo(C.systemSettings).findOne({ key: setting })) return null;
       const roles: string[] = [];
       const holders: string[] = [];
+      const offices: string[] = [];
       for (const [roleKey, add] of Object.entries(ruling.adds)) {
         const role = await tx.repo(C.roles).findOne({ key: roleKey });
         if (role) {
@@ -131,6 +217,11 @@ export async function applyRoleRulings(store: DataStore, clock: Clock): Promise<
         }
         for (const profile of await tx.repo(C.staffProfiles).all({ role_key: roleKey })) {
           if (profile.super_admin) continue;
+          if (ruling.offices) {
+            const changes = await assignRulingOffices(tx, ruling.offices, profile);
+            for (const c of changes) await systemAudit(tx, `${c.kind}.office_access.ruling`, `${c.kind}_office_access`, profile.person_id, c.before, c.after);
+            if (changes.length) offices.push(profile.person_id);
+          }
           const rows = await tx.repo(C.staffGrants).all({ staff_id: profile.id });
           const before: Grant = Object.fromEntries(rows.map((g) => [g.tab, { subs: g.subs, items: g.items }]));
           const after = mergeGrant(before, add);
@@ -145,10 +236,10 @@ export async function applyRoleRulings(store: DataStore, clock: Clock): Promise<
           holders.push(profile.person_id);
         }
       }
-      const value = { applied_at: clock.now().toISOString(), decided: ruling.decided, roles, holders };
+      const value = { applied_at: clock.now().toISOString(), decided: ruling.decided, roles, holders, ...(ruling.offices ? { offices } : {}) };
       await tx.repo(C.systemSettings).insert({ key: setting, value });
       await systemAudit(tx, `settings.${setting}.apply`, 'system_setting', setting, null, value);
-      return { id: ruling.id, roles, holders };
+      return { id: ruling.id, roles, holders, offices };
     }));
   }
   return out;

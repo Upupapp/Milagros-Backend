@@ -255,7 +255,7 @@ describe('BE-12: MSWDO works the two Civil Registrar documents', () => {
 
     // Once per environment: access taken away afterwards stays taken away.
     await store.repo(C.staffGrants).update(m2.id, { items: { Indigency: ['View'] } });
-    assert.deepEqual(await applyRoleRulings(store, clock), [null]);
+    assert.ok((await applyRoleRulings(store, clock)).every((r) => r === null));
     assert.deepEqual((await store.repo(C.staffGrants).require(m2.id)).items, { Indigency: ['View'] });
   });
 });

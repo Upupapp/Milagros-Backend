@@ -2,6 +2,35 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: BE-14 PROPOSED (owner approval pending): MDRRMO roles cover incident response and advisories
+
+A separate commit, so it can be reverted alone. No schema change (OpenAPI not refrozen). Behaviour and data only.
+- **Built-in roles** (portal `roles.ts` re-vendored at `a446300`, FE-22; `GET /staff/roles`, `GET /staff/roles/{key}`,
+  `POST /staff/users/{id}/apply-role`): `mdrrmo` adds Sakuna › Command & response (View, Edit, Verify, Dispatch,
+  Respond, Close), Advisories & alerts' Edit / Review / Approve / Send advisory, Manage advisory targeting, Record
+  outreach and Manage advisory followup, the Coordination directory (its 7 actions), Centre profiles (5) and Centre
+  readiness (5). `mdrrmo-staff` the same without Close, Publish, Approve advisory, Send advisory, Publish / Revoke
+  coordination contacts, Share centre profiles and Approve centre readiness. Existing lines and LGU-wide scope unchanged.
+  The withheld-defaults list (`defaults.ts`) is unchanged: it governs the broad defaults only.
+- **The MDRRMO office comes with the role.** `POST /staff/users/{id}/apply-role` with `mdrrmo` or `mdrrmo-staff` also
+  adds the MDRRMO office (`offices.key = mdrrmo`, the office the app files reports under) to the person's advisory and
+  Command & response office assignments (the rows `GET /staff/alert-office-access` / `/staff/command-office-access`
+  list), unless the account is turned off; recorded in the same `staff_user.role.apply` audit row (`after.office_access`).
+  Additive: other offices stay, and applying another role later removes none. So an MDRRMO account sees the reports the
+  app files (`GET /staff/command-incidents`, `/staff/incident-register`) and composes advisories
+  (`POST /staff/alert-advisories`) at once. No other role assigns an office; `PUT /staff/…-office-access` stays the way
+  to change them. Coordination directory object scope and centre-readiness assignments are not assigned.
+- **Existing holders** (`role-rulings.ts`, ruling `mdrrmo_incident_response_advisories`, setting
+  `access_ruling_mdrrmo_incident_response_advisories`): once per environment at boot, staff holding `mdrrmo` or
+  `mdrrmo-staff` get the added access and, unless the account is turned off, the MDRRMO office (`offices.key = mdrrmo`,
+  the office the app files reports under) in their advisory and Command & response office assignments, added to any
+  they hold. Additive; system audit rows `staff_user.grants.ruling`, `alert.office_access.ruling`,
+  `command.office_access.ruling`. A ruling's merge now keeps the stored order and appends what it adds.
+- **Sample people** (portal `access.ts` PEOPLE at `a446300`; `GET /staff/users`, view-as, the demo seed): new
+  `mdrrmo-head` (MDRRMO Head, `mdrrmo`) and `mdrrmo1` (MDRRMO Staff 1, `mdrrmo-staff`), whole LGU. Dev: `GET /dev/users`
+  and `dev_accounts` add `mdrrmo-head@milagros-admin.test` and `mdrrmo1@milagros-admin.test` (password `demo`, mock auth
+  outside production only), seeded with the MDRRMO advisory and Command & response office.
+
 ## Unreleased: BE-14 Home banner order (17 Nov 2026)
 
 No schema change. A banner's `sort` (the portal's Order, 0-based) sent to `POST /staff/banners` or

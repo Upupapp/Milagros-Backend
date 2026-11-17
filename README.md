@@ -185,7 +185,7 @@ npm run check               # typecheck + ESLint + node:test (fastify.inject) + 
 The backend keeps read-only copies of client files: the Admin Portal's access model
 (`src/modules/access/portal/{nav,roles,people}.ts` from `src/app/core/{nav,roles,access}.ts`), its service-definition
 schema (`src/modules/catalog/portal/service-definition.schema.json`), and the mobile catalogue
-(`src/seed/mobile-catalog.json`, generated from `lib/services/mock_catalog.dart`). Current sources: portal `2f77b1b` (FE-21; access.ts PEOPLE; roles.ts from `7799c6d`, nav.ts unchanged since `1ac6e0f`),
+(`src/seed/mobile-catalog.json`, generated from `lib/services/mock_catalog.dart`). Current sources: portal `a446300` (FE-22, PROPOSED MDRRMO roles, owner approval pending; roles.ts and access.ts PEOPLE; nav.ts unchanged since `1ac6e0f`),
 mobile `690df78`. `npm test` checks them two ways (`test/parity.ts`):
 
 - **always:** each copy must hash to `test/fixtures/client-parity.json`, so a hand edit to a vendored file fails the gate;
@@ -200,4 +200,6 @@ disaster-response sub functions listed in `src/modules/access/portal/defaults.ts
 them (P1-PRE-03). A role change re-vendored from the portal reaches unedited stored roles on the next boot, but not the
 people who already hold the role (giving a role copies its grant): `src/modules/access/role-rulings.ts` (backend-only)
 names such an owner ruling, read from the vendored list, and adds it to existing holders and edited roles once per
-environment at boot (BE-12, 17 Nov 2026: the MSWDO roles work the live-birth and death certificate copies).
+environment at boot (BE-12, 17 Nov 2026: the MSWDO roles work the live-birth and death certificate copies; BE-14, PROPOSED,
+owner approval pending: the MDRRMO roles' incident response and advisories, with the MDRRMO office for advisories and
+Command & response).

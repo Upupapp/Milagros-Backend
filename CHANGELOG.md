@@ -3,6 +3,22 @@
 API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); app-facing gaps in
 [`docs/mobile-contract-gaps.md`](docs/mobile-contract-gaps.md). This file records repository-level changes.
 
+## Unreleased: BE-14 PROPOSED (owner approval pending): MDRRMO roles cover incident response and advisories
+
+Its own commit on `be-14-mdrrmo-qa-fixes`; revert it to drop the proposal (QA-04 H1/H3/H4/H5).
+- Re-vendored `roles.ts` and `people.ts` from portal `a446300` (FE-22, `fe-22-mdrrmo-qa-fixes`): the MDRRMO roles gain
+  Command & response, the advisory actions, Coordination directory, Centre profiles and Centre readiness (staff without
+  the deciding actions); samples `mdrrmo-head` and `mdrrmo1`. `defaults.ts` re-exports `subSlug` for the vendored
+  roles.ts; `test/parity.ts` also drops a non-null assertion before `]`. Client-parity snapshot refreshed (portal
+  `a446300`, detached worktree; mobile `c768e6b`).
+- `role-rulings.ts`: ruling `mdrrmo_incident_response_advisories` adds the access to existing holders once per
+  environment and assigns them the MDRRMO office for advisories and Command & response (`offices`); `applyRoleRulings`
+  registers the backend Sakuna sub functions first (so `npm run seed` keeps them) and its merge keeps the stored order.
+- `POST /staff/users/{id}/apply-role` with an MDRRMO role assigns the same office (`assignRoleRulingOffices`, recorded
+  in the `staff_user.role.apply` audit row); the demo seed gives it to the two MDRRMO samples.
+- Tests: `test/routes/be14-mdrrmo-roles-proposed.test.ts`; `access-defaults` lets the proposed roles hold Command &
+  response; demo staff counts.
+
 ## Unreleased: BE-14 Home banner order (branch `be-14-mdrrmo-qa-fixes`)
 
 - App content: publishing a banner applies its edited `sort` as its position (`placeAt`), for the staff list and

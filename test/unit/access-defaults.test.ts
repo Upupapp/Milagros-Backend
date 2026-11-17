@@ -87,8 +87,12 @@ describe('default grants after the P1-PRE-02 re-vendor', () => {
     for (const who of differing) assert.deepEqual(vendored[who], withoutWithheld(portal[who]!), who);
   });
 
-  it('no built-in role and no sample person holds a withheld sub function', () => {
-    for (const [who, tabs] of Object.entries(vendored)) {
+  it('no built-in role and no sample person holds a withheld sub function (bar the proposed MDRRMO roles)', () => {
+    // PROPOSED (owner approval pending; portal a446300, BE-14): the MDRRMO roles and their two samples hold Command &
+    // response by an explicit role line. The withheld list itself (the broad defaults) is unchanged.
+    const proposed = ['role mdrrmo', 'role mdrrmo-staff', 'sample mdrrmo-head', 'sample mdrrmo1'];
+    for (const who of proposed) assert.ok(vendored[who]!['sakuna']!.subs.includes('command-and-response'), who);
+    for (const [who, tabs] of Object.entries(vendored).filter(([w]) => !proposed.includes(w))) {
       for (const w of withheld) {
         const t = tabs[w.tab];
         if (!t) continue;

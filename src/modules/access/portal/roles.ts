@@ -1,9 +1,9 @@
-// VENDORED from Upupapp/Milagros-Admin-Portal src/app/core/roles.ts @ 7799c6d (read-only copy; keep in sync, see test/unit/portal-parity.test.ts and npm run parity:refresh).
+// VENDORED from Upupapp/Milagros-Admin-Portal src/app/core/roles.ts @ a446300 (read-only copy; keep in sync, see test/unit/portal-parity.test.ts and npm run parity:refresh).
 // VENDORED edits, each undone by the parity test: OFFICES, OfficeSpec and Line exported for the offices seed; non-null assertions and .ts
 // VENDORED import paths for strict TS; TabGrant from ./types.ts; and the tab list comes from ./defaults.ts instead of ./nav.ts, so the broad
 // VENDORED defaults leave out the withheld disaster-response sub functions (see defaults.ts; P1-PRE-03, Q-01, Q-02, Q-03, Q-15).
 import type { TabGrant } from './types.ts';
-import { TABS, TAB_ITEMS, tabByKey, roleDefaultItems } from './defaults.ts';
+import { TABS, TAB_ITEMS, tabByKey, roleDefaultItems, subSlug } from './defaults.ts';
 
 /**
  * Roles, by office and position, as a Philippine municipality is organised.
@@ -46,8 +46,26 @@ export interface RoleDef {
 export type Line = [string, string[], string[] | '*', string[]];
 export interface OfficeSpec { key: string; group: RoleGroup; office: string; head: string; level?: 'Head' | 'Elected'; basis: string; listed?: boolean; scope?: 'lgu' | 'barangay'; staff?: string; note?: string; lines: Line[] }
 
-/** Actions that decide something. The head of an office holds them; its staff do the work up to that point. */
-const DECIDING = ['Approve', 'Refund', 'Publish', 'Grant', 'Revoke', 'Suspend', 'Issue', 'Close'];
+/**
+ * Sakuna sub functions and actions the backend registers on top of `nav.ts` (Milagros-Backend
+ * `src/modules/access/section-permissions.ts`), as far as a role here names them. They are the server's permission units,
+ * so the portal shows them only in API builds (`tabsFromSidebar`); a role may still name them, and `grantOf` gives them
+ * their slug as the backend does.
+ */
+export const SERVER_SAKUNA_SUBS: Readonly<Record<string, readonly string[]>> = {
+  'Coordination directory': ['Edit coordination contacts', 'Verify coordination contacts', 'Publish coordination contacts', 'Revoke coordination contacts', 'Report contact availability', 'View coordination private', 'View coordination audit'],
+  'Centre profiles': ['Edit centre profiles', 'Share centre profiles', 'View centre private', 'View centre history', 'Import centre profiles'],
+  'Centre readiness': ['View readiness private', 'Prepare centre readiness', 'Submit centre readiness', 'Approve centre readiness', 'View readiness history'],
+};
+/** Advisories & alerts actions the backend registers on the Sakuna tab (the same file). */
+export const SERVER_ADVISORY_ACTIONS: readonly string[] = ['Edit advisory', 'Review advisory', 'Approve advisory', 'Send advisory', 'Manage advisory targeting', 'Record outreach', 'Manage advisory followup'];
+
+/**
+ * Actions that decide something. The head of an office holds them; its staff do the work up to that point. The Sakuna
+ * actions the backend adds count too where they approve, publish, send or revoke.
+ */
+const DECIDING = ['Approve', 'Refund', 'Publish', 'Grant', 'Revoke', 'Suspend', 'Issue', 'Close',
+  'Approve advisory', 'Send advisory', 'Publish coordination contacts', 'Revoke coordination contacts', 'Share centre profiles', 'Approve centre readiness'];
 const CIVIL = roleDefaultItems('dokyu')![1]!.items;
 const BARANGAY_DOCS = roleDefaultItems('dokyu')![0]!.items;
 /**
@@ -108,7 +126,16 @@ export const OFFICES: OfficeSpec[] = [
   { key: 'hrmo', group: 'Frontline offices', office: 'Municipal Human Resource Management Office', head: 'Head, Municipal Human Resource Management Office', basis: 'Listed by the LGU',
     lines: [['access', ['Admin users', 'Roles', 'Audit log'], '*', ['View']]] },
   { key: 'mdrrmo', group: 'Frontline offices', office: 'Municipal Disaster Risk Reduction Management Office', head: 'Local Disaster Risk Reduction and Management Officer', basis: 'RA 10121', staff: 'MDRRMO staff',
-    lines: [['sakuna', ['Incident reports', 'Hotlines', 'Evacuation centres', 'Advisories & alerts'], '*', ['View', 'Respond', 'Publish']], ['notifications', ['Broadcasts', 'Delivery log'], '*', ['View', 'Send']], ['dashboard', ['My work queue'], '*', ['View']]] },
+    // PROPOSED, 17 Nov 2026 (QA-04), awaiting the owner's approval: the office's own emergency work. The incident reports
+    // the app files (Command & response), the hotlines the app shows (Coordination directory), the centres it lists
+    // (Centre profiles) and their readiness, which the MDRRMO approves, and composing and publishing advisories.
+    lines: [['sakuna', ['Incident reports', 'Hotlines', 'Evacuation centres', 'Advisories & alerts'], '*', ['View', 'Respond', 'Publish']],
+      ['sakuna', ['Advisories & alerts'], '*', ['View', ...SERVER_ADVISORY_ACTIONS]],
+      ['sakuna', ['Command & response'], '*', ['View', 'Edit', 'Verify', 'Dispatch', 'Respond', 'Close']],
+      ['sakuna', ['Coordination directory'], '*', ['View', ...SERVER_SAKUNA_SUBS['Coordination directory']!]],
+      ['sakuna', ['Centre profiles'], '*', ['View', ...SERVER_SAKUNA_SUBS['Centre profiles']!]],
+      ['sakuna', ['Centre readiness'], '*', ['View', ...SERVER_SAKUNA_SUBS['Centre readiness']!]],
+      ['notifications', ['Broadcasts', 'Delivery log'], '*', ['View', 'Send']], ['dashboard', ['My work queue'], '*', ['View']]] },
   { key: 'peso', group: 'Frontline offices', office: 'Public Employment Service Office', head: 'PESO Manager', basis: 'RA 10691', staff: 'PESO staff',
     lines: [['tulong', ['Applications', 'Programs', 'Windows & eligibility'], ['TUPAD', 'TESDA'], ['View', 'Process', 'Approve']], ['dokyu', ['Request queue'], ['First Time Job Seeker'], ['View']], ['dashboard', ['My work queue'], '*', ['View']]] },
   { key: 'pdao', group: 'Frontline offices', office: 'Persons with Disability Affairs Office', head: 'Disability Affairs Officer', basis: 'RA 10070', staff: 'PDAO staff',
@@ -145,14 +172,24 @@ export const OFFICES: OfficeSpec[] = [
     lines: everyTab(['View'], ['access']) },
 ];
 
+/** A tab's sub functions in order: nav.ts's, then (Sakuna) the ones the backend registers. */
+const subsOf = (tabKey: string) => {
+  const own = tabByKey(tabKey)!.subs;
+  const more = tabKey === 'sakuna' ? Object.keys(SERVER_SAKUNA_SUBS).map((label) => ({ label, slug: subSlug(label) })).filter((s) => !own.some((o) => o.slug === s.slug)) : [];
+  return [...own, ...more];
+};
+
+/** Several lines may name the same tab (each with its own actions); their sub functions and actions add up. */
 function grantOf(lines: Line[], drop: string[]): Record<string, TabGrant> {
   const out: Record<string, TabGrant> = {};
   for (const [tabKey, subs, items, actions] of lines) {
-    const tab = tabByKey(tabKey)!;
     const allowed = actions.filter((a) => !drop.includes(a));
     const defaults = roleDefaultItems(tabKey);
     const names = defaults ? (items === '*' ? defaults.flatMap((g) => g.items) : items) : subs;
-    out[tabKey] = { subs: tab.subs.filter((s) => subs.includes(s.label)).map((s) => s.slug), items: Object.fromEntries(names.map((n) => [n, [...allowed]])) };
+    const g = (out[tabKey] ??= { subs: [], items: {} });
+    const slugs = new Set([...g.subs, ...subsOf(tabKey).filter((s) => subs.includes(s.label)).map((s) => s.slug)]);
+    g.subs = subsOf(tabKey).map((s) => s.slug).filter((s) => slugs.has(s));
+    for (const n of names) g.items[n] = [...new Set([...(g.items[n] ?? []), ...allowed])];
   }
   return out;
 }
@@ -170,7 +207,7 @@ export const roleByKey = (key: string) => ROLES.find((r) => r.key === key);
 export function describeRole(r: RoleDef): { tab: string; text: string }[] {
   return Object.entries(r.grant).map(([key, g]) => {
     const tab = tabByKey(key)!;
-    const subs = tab.subs.filter((s) => g.subs.includes(s.slug)).map((s) => s.label);
+    const subs = subsOf(key).filter((s) => g.subs.includes(s.slug)).map((s) => s.label);
     const actions = Array.from(new Set(Object.values(g.items).flat()));
     const all = TAB_ITEMS[key]?.flatMap((x) => x.items) ?? [];
     const items = TAB_ITEMS[key] ? (Object.keys(g.items).length === all.length ? 'all ' + all.length + ' items' : Object.keys(g.items).join(', ')) : '';

@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { C, type ResidentAccountRow, type Sex } from '../data/collections.ts';
 import { DEMO_PASSWORD } from '../ports/auth.ts';
 import { DEMO_STAFF } from './demo-staff.ts';
+import { assignRoleRulingOffices } from '../modules/access/role-rulings.ts';
 import { resolveBarangayRef } from '../modules/reference/barangay-ref.ts';
 import type { AuthProvider } from '../ports/auth.ts';
 import { completeness, individualFromAccount } from '../modules/residents/profile.ts';
@@ -171,6 +172,9 @@ export async function seedDemoUsers(store: DataStore, auth: AuthProvider) {
       for (const [tab, g] of Object.entries(p.tabs)) {
         await tx.repo(C.staffGrants).insert({ staff_id: profile.id, tab, subs: [...g.subs], items: structuredClone(g.items) });
       }
+      // PROPOSED (owner approval pending; BE-14): the demo MDRRMO people get their own office for advisories and Command &
+      // response, as the ruling gives existing holders (role-rulings.ts). They are created after the boot ran it.
+      await assignRoleRulingOffices(tx, profile);
     });
     staff++;
   }

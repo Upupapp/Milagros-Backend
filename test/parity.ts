@@ -44,8 +44,8 @@ export interface Snapshot {
 
 const lf = (s: string) => s.replace(/\r\n/g, '\n');
 const read = (rel: string) => lf(readFileSync(new URL(rel, import.meta.url), 'utf8'));
-/** Non-null assertions (`x!.y`, `x![0]`) are a strict-TS edit, so neither side keeps them. */
-const noBang = (s: string) => s.replace(/!(\.|\[)/g, '$1');
+/** Non-null assertions (`x!.y`, `x![0]`, `[...x['k']!]`) are a strict-TS edit, so neither side keeps them. */
+const noBang = (s: string) => s.replace(/!(\.|\[|\])/g, '$1');
 /** Key-sorted, indented JSON, so equal data gives equal text and a mismatch diffs line by line. */
 function canonical(value: unknown): string {
   const sort = (v: unknown): unknown =>

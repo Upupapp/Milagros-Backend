@@ -1,4 +1,4 @@
-// VENDORED from Upupapp/Milagros-Admin-Portal src/app/core/access.ts @ 2f77b1b: itemsOf + the PEOPLE sample admins (role-named, no real people).
+// VENDORED from Upupapp/Milagros-Admin-Portal src/app/core/access.ts @ a446300: itemsOf + the PEOPLE sample admins (role-named, no real people).
 // VENDORED edits, each undone by the parity test: non-null assertions and .ts import paths for strict TS; the tab list comes from ./defaults.ts
 // VENDORED instead of ./nav.ts, so the sample viewer leaves out the withheld disaster-response sub functions (see defaults.ts). The portal's
 // VENDORED /staff/me client helpers between itemsOf and the samples are not vendored. The access engine (can, visibleBarangays, …) is ported in engine.ts.
@@ -22,8 +22,34 @@ const grant = (key: string, subs: string[], items: Record<string, string[]>): Ta
 const each = (names: string[], actions: string[]) => Object.fromEntries(names.map((n) => [n, actions]));
 
 /**
+ * PROPOSED (17 Nov 2026, QA-04), awaiting the owner's approval (docs/ROLES.md): the MDRRMO's Sakuna access, as roles.ts
+ * gives it. Command & response, the Coordination directory, Centre profiles and Centre readiness are the backend's sub
+ * functions; in the sample-data build only the first is a page of its own.
+ */
+function mdrrmoSakuna(head: boolean): TabGrant {
+  const drop = head ? [] : ['Publish', 'Close', 'Approve advisory', 'Send advisory', 'Publish coordination contacts', 'Revoke coordination contacts', 'Share centre profiles', 'Approve centre readiness'];
+  const keep = (a: string[]) => a.filter((x) => !drop.includes(x));
+  return {
+    subs: ['incident-reports', 'hotlines', 'evacuation-centres', 'advisories-and-alerts', 'command-and-response', 'coordination-directory', 'centre-profiles', 'centre-readiness'],
+    items: {
+      'Incident reports': keep(['View', 'Respond', 'Publish']), Hotlines: keep(['View', 'Respond', 'Publish']), 'Evacuation centres': keep(['View', 'Respond', 'Publish']),
+      'Advisories & alerts': keep(['View', 'Respond', 'Publish', 'Edit advisory', 'Review advisory', 'Approve advisory', 'Send advisory', 'Manage advisory targeting', 'Record outreach', 'Manage advisory followup']),
+      'Command & response': keep(['View', 'Edit', 'Verify', 'Dispatch', 'Respond', 'Close']),
+      'Coordination directory': keep(['View', 'Edit coordination contacts', 'Verify coordination contacts', 'Publish coordination contacts', 'Revoke coordination contacts', 'Report contact availability', 'View coordination private', 'View coordination audit']),
+      'Centre profiles': keep(['View', 'Edit centre profiles', 'Share centre profiles', 'View centre private', 'View centre history', 'Import centre profiles']),
+      'Centre readiness': keep(['View', 'View readiness private', 'Prepare centre readiness', 'Submit centre readiness', 'Approve centre readiness', 'View readiness history']),
+    },
+  };
+}
+const mdrrmoTabs = (head: boolean): Record<string, TabGrant> => ({
+  sakuna: mdrrmoSakuna(head),
+  notifications: grant('notifications', ['Broadcasts', 'Delivery log'], each(['Broadcasts', 'Delivery log'], ['View', 'Send'])),
+  dashboard: grant('dashboard', ['My work queue'], each(['My work queue'], ['View'])),
+});
+
+/**
  * Sample admin users, for local mode only (no backend). Names are roles, not real people. The backend seeds the first five;
- * the MSWDO Head (FE-19) is local only until it does.
+ * the MSWDO Head (FE-19) and the two MDRRMO people (FE-22, with the proposed MDRRMO role) are local only until it does.
  */
 export const PEOPLE: Person[] = [
   { id: 'sa', name: 'Super Admin', role: 'Super Admin', superAdmin: true, scope: 'lgu', tabs: {} },
@@ -64,4 +90,6 @@ export const PEOPLE: Person[] = [
     id: 'viewer', name: 'Auditor', role: 'View-only auditor', roleKey: 'auditor', superAdmin: false, scope: 'lgu',
     tabs: Object.fromEntries(TABS.filter((x) => x.key !== 'access').map((x) => [x.key, all(x, ['View'])])),
   },
+  { id: 'mdrrmo-head', name: 'MDRRMO Head', role: 'Local Disaster Risk Reduction and Management Officer', roleKey: 'mdrrmo', superAdmin: false, scope: 'lgu', tabs: mdrrmoTabs(true) },
+  { id: 'mdrrmo1', name: 'MDRRMO Staff 1', role: 'MDRRMO staff', roleKey: 'mdrrmo-staff', superAdmin: false, scope: 'lgu', tabs: mdrrmoTabs(false) },
 ];

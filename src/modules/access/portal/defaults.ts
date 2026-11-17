@@ -18,9 +18,9 @@
  * can be given them under Access control › Permissions. To apply a decision, shorten this list (and the pinned copy in
  * the test); explicit role lines change in the portal's roles.ts and are re-vendored.
  */
-import { TABS as PORTAL_TABS, TAB_ITEMS, roleDefaultItems, tabByKey, type Tab } from './nav.ts';
+import { TABS as PORTAL_TABS, TAB_ITEMS, roleDefaultItems, subSlug, tabByKey, type Tab } from './nav.ts';
 
-export { TAB_ITEMS, roleDefaultItems, tabByKey, type Tab };
+export { TAB_ITEMS, roleDefaultItems, subSlug, tabByKey, type Tab };
 
 /** Tab key → sub function labels the broad defaults leave out (see above). */
 export const WITHHELD_FROM_DEFAULTS: Readonly<Record<string, readonly string[]>> = {
