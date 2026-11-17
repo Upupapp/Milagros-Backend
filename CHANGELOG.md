@@ -3,6 +3,11 @@
 API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); app-facing gaps in
 [`docs/mobile-contract-gaps.md`](docs/mobile-contract-gaps.md). This file records repository-level changes.
 
+## Unreleased: BE-14 Home banner order (branch `be-14-mdrrmo-qa-fixes`)
+
+- App content: publishing a banner applies its edited `sort` as its position (`placeAt`), for the staff list and
+  `GET /app-content` alike; `sort` is no longer kept in published data or sent to the app. Found by the MIO app agent.
+
 ## Unreleased: BE-14 QA-04 (MDRRMO / Sakuna) fixes (branch `be-14-mdrrmo-qa-fixes`)
 
 Backend findings of QA-04 (MDRRMO / Sakuna, 17 Nov 2026). API details in `docs/api-changelog.md`.

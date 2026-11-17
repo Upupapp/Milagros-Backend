@@ -2,6 +2,16 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: BE-14 Home banner order (17 Nov 2026)
+
+No schema change. A banner's `sort` (the portal's Order, 0-based) sent to `POST /staff/banners` or
+`PATCH /staff/banners/{id}` is its position once published: `POST /staff/banners/{id}/publish` moves it to that place
+among the banners (clamped to the end) and renumbers them 0..n-1, so `GET /staff/banners` (`sort`) and
+`GET /app-content` `banners` list the same order. Before, the edited value stayed inside the banner's data and the
+published order never changed. A draft does not reorder anything until Publish. The position lives on the item only:
+published data (`live`) no longer keeps `sort`, and `GET /app-content` items no longer carry it (the app follows the
+order sent). The publish audit row records `sort` before and after.
+
 ## Unreleased: BE-14 QA-04 (MDRRMO / Sakuna) fixes (17 Nov 2026)
 
 OpenAPI refrozen (`docs/openapi-v1.json`): two response fields and one optional field added, descriptions changed. No

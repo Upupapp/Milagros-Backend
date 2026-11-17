@@ -40,7 +40,8 @@ export const publicFilePath = (id: string) => `/api/v1/public-files/${id}`;
 function publicItem(r: AppContentRow) {
   const live = r.live!;
   const photo = typeof live['photo_file_id'] === 'string' ? (live['photo_file_id'] as string) : null;
-  const { photo_file_id: _p, ...rest } = live;
+  // The order is the row's position (the bundle's order); a `sort` kept in older published data is not sent.
+  const { photo_file_id: _p, sort: _s, ...rest } = live;
   return { id: r.id, key: r.key, ...rest, photo_url: photo ? publicFilePath(photo) : null };
 }
 
@@ -185,14 +186,36 @@ export async function publishContent(req: FastifyRequest, kind: AppContentKind, 
     const r = await rowOf(tx, kind, id);
     assertVersion('app_content', r, expectedVersion);
     if (!r.draft && r.status === 'Live') throw new AppError(409, 'NOTHING_TO_PUBLISH', 'There are no unpublished changes');
-    const live = r.draft ?? r.live;
-    if (!live) throw new AppError(409, 'NOTHING_TO_PUBLISH', 'There is nothing to publish');
+    const published = r.draft ?? r.live;
+    if (!published) throw new AppError(409, 'NOTHING_TO_PUBLISH', 'There is nothing to publish');
+    // BE-14: an edited Order (`sort`) is the item's position, applied on Publish: it moves to that place among its kind and
+    // the others close up (0-based, clamped). The position is kept on the row only, so no stale copy stays in the data.
+    const { sort: wanted, ...live } = published;
     const at = clock.now().toISOString();
-    const saved = await tx.repo(C.appContent).update(r.id, { live, draft: null, status: 'Live', published_by: ctx.actor.name, published_at: at }, r.version);
-    await appendAudit(tx, req, { action: `app_content.${kind}.publish`, entity: 'app_content', entity_id: r.id, before: { live: r.live, status: r.status }, after: { live, status: 'Live' } });
+    let saved = await tx.repo(C.appContent).update(r.id, { live, draft: null, status: 'Live', published_by: ctx.actor.name, published_at: at }, r.version);
+    if (typeof wanted === 'number') saved = await placeAt(tx, saved, wanted);
+    await appendAudit(tx, req, { action: `app_content.${kind}.publish`, entity: 'app_content', entity_id: r.id, before: { live: r.live, status: r.status, sort: r.sort }, after: { live, status: 'Live', sort: saved.sort } });
     await events.emit(tx, { type: 'app_content.published', entity: 'app_content', entity_id: r.id, payload: { kind, key: r.key } }, { actor_user_id: ctx.user.id, request_id: req.id });
     return staffDto(req, saved);
   });
+}
+
+/**
+ * Puts the item at `position` (0-based, clamped) among the items of its kind in their current order (sort, then key) and
+ * numbers them 0..n-1, so the staff lists and GET /app-content show the same order. Returns the item's saved row.
+ */
+async function placeAt(tx: RepositoryFactory, row: AppContentRow, position: number): Promise<AppContentRow> {
+  const repo = tx.repo(C.appContent);
+  const others = (await repo.all({ kind: row.kind })).filter((x) => x.id !== row.id).sort((a, b) => a.sort - b.sort || a.key.localeCompare(b.key));
+  const order = [...others];
+  order.splice(Math.max(0, Math.min(Math.trunc(position), order.length)), 0, row);
+  let out = row;
+  for (const [i, x] of order.entries()) {
+    if (x.sort === i) continue;
+    const saved = await repo.update(x.id, { sort: i }, x.version);
+    if (x.id === row.id) out = saved;
+  }
+  return out;
 }
 
 /** Hide takes a live item off the app at once (Publish). Show it again with publish. */
