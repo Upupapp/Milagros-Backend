@@ -93,7 +93,7 @@ export const sakunaAnalyticsRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get('/staff/sakuna-analytics/advisories', {
     schema: {
       ...base, operationId: 'getAdvisoryAnalytics', summary: 'Advisory figures for S04 and legacy advisories (Sakuna v2 §3)',
-      description: 'State and level totals count advisories created in the range; trends count publications in the range. S04 needs an advisory office assignment (none: denied ALERT_OFFICE_UNASSIGNED). No scheduled state, no category and no real delivery data exist (see not_available).',
+      description: 'State and level totals count advisories created in the range; trends count publications in the range. S04 needs an advisory office assignment (none: denied ALERT_OFFICE_UNASSIGNED). `managed` is the set GET /staff/alert-advisories lists (the board and the library); `legacy` is older advisories (GET /advisories), which neither lists and the app does not show, so add them to `managed` only as a separate, labelled figure. `summary` counts `managed` only (BE-14, QA-04 M3). No scheduled state, no category and no real delivery data exist (see not_available).',
       querystring: z.object({ from: Day.optional(), to: Day.optional(), office_id: z.uuid().optional(), level: z.enum(['info', 'warning', 'danger']).optional(), compare: CompareQuery }),
       response: { 200: z.object({ contract: z.literal('sakuna-analytics-advisories-v1'), ...head, filters: z.record(z.string(), z.string().nullable()), managed: block(ManagedAdvisories), legacy: block(LegacyAdvisories), not_available: NotAvailable, summary: Summary, series: series(['in_effect', 'legacy_in_effect'], 'advisory') }), ...errorResponses(400, 401, 403) },
     },

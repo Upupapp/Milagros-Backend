@@ -75,6 +75,9 @@ describe('overview summary sentences (Q-51)', () => {
     assert.equal(advisorySummary({ managed: ok({ in_effect_now: 1 }), legacy: ok({ in_effect_now: 0 }) })[0], '1 advisory is in effect now.');
     // QA3-B03: a block that isn't available (denied, excluded, not exported) drops its sentence.
     assert.deepEqual(advisorySummary({ managed: { status: 'denied', data: null }, legacy: ok({ in_effect_now: 2 }) }), []);
+    // QA-04 M3: older advisories are not on the board or in the library, so the sentence leaves them out.
+    assert.equal(advisorySummary({ managed: ok({ in_effect_now: 1 }), legacy: ok({ in_effect_now: 1 }) })[0], '1 advisory is in effect now.');
+    assert.equal(advisorySummary({ managed: ok({ in_effect_now: 0 }), legacy: { status: 'denied', data: null } })[0], 'No advisories are in effect now.');
     assert.deepEqual(centreSummary({ roster: { status: 'denied', data: null }, listing: ok({ manual_occupancy: { items: [] } }) }), []);
   });
 });

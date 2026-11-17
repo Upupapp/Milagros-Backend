@@ -3,6 +3,16 @@
 API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); app-facing gaps in
 [`docs/mobile-contract-gaps.md`](docs/mobile-contract-gaps.md). This file records repository-level changes.
 
+## Unreleased: BE-14 QA-04 (MDRRMO / Sakuna) fixes (branch `be-14-mdrrmo-qa-fixes`)
+
+Backend findings of QA-04 (MDRRMO / Sakuna, 17 Nov 2026). API details in `docs/api-changelog.md`.
+- Older advisories: `POST /staff/advisories/{id}/publish` no longer notifies residents (QA-04 H6). The
+  `notify-advisory-audience` handler, the `advisory.published` emit and `notifyAdvisory` are gone; the data stays.
+- Advisory office: no assignment answers 403 `ALERT_OFFICE_UNASSIGNED`; the list and context say so in
+  `withheld_reason` (QA-04 H2/H3).
+- Advisory analytics `summary` counts the S04 advisories the lists show, not older ones (QA-04 M3).
+- Centre profile edit receipt adds `public_share_ended` (QA-04 M6); behaviour unchanged (owner decision).
+
 ## Unreleased: BE-13 QA-03 (MIO) fixes (branch `be-13-mio-qa-fixes`)
 
 Backend findings of QA-03 (Municipal Information Office, 17 Nov 2026). API details in `docs/api-changelog.md`.

@@ -158,7 +158,7 @@ export const sakunaRoutes: FastifyPluginAsyncZod = async (app) => {
     preValidation: async (req) => { const q = req.query as Record<string, unknown>; if (typeof q['level'] === 'string') q['level'] = q['level'].trim().toLowerCase(); },
     schema: {
       tags, operationId: 'staffAdvisoryAudienceCount', summary: 'How many residents an advisory would reach (v1.1.4; preview for the publish confirm)',
-      description: '`barangays`: comma-separated names or ids; empty = all barangays (LGU-wide staff only; others 403 OUT_OF_SCOPE). `level` defaults to `info` (any casing). Everyone gets the inbox notice; `push_recipients` excludes residents who turned General advisories off, unless `level` is `danger` (Emergency, always on). `devices` counts registered push devices of those recipients (not `placeholder-` tokens, which are no phone). A Paused template holds non-emergency pushes.',
+      description: 'Counts the residents in an audience. BE-14: publishing through POST /staff/advisories/{id}/publish no longer notifies them (see that route); the figures describe the audience, not a send. `barangays`: comma-separated names or ids; empty = all barangays (LGU-wide staff only; others 403 OUT_OF_SCOPE). `level` defaults to `info` (any casing). `inbox` is everyone in the audience; `push_recipients` excludes residents who turned General advisories off, unless `level` is `danger` (Emergency, always on). `devices` counts registered push devices of those recipients (not `placeholder-` tokens, which are no phone). A Paused template holds non-emergency pushes.',
       security: bearer, querystring: z.object({ level: Level.optional(), barangays: z.string().max(2000).optional() }),
       response: {
         200: z.object({
@@ -184,7 +184,7 @@ export const sakunaRoutes: FastifyPluginAsyncZod = async (app) => {
     schema: { tags, operationId: 'updateAdvisory', summary: 'Edit a draft advisory (Publish)', security: bearer, params: Params, body: AdvisoryBody.partial().extend({ expected_version: ExpectedVersion }), response: { 200: StaffAdvisory, ...errorResponses(400, 401, 403, 404, 409) } },
   }, async (req) => updateAdvisory(req, req.params.id, req.body));
   app.post('/staff/advisories/:id/publish', {
-    schema: { tags, operationId: 'publishAdvisory', summary: 'Publish: shows it and notifies residents in the audience (Publish)', security: bearer, params: Params, querystring: ExpectedVersionQuery, response: { 200: StaffAdvisory, ...errorResponses(400, 401, 403, 404, 409) } },
+    schema: { tags, operationId: 'publishAdvisory', summary: 'Publish an older advisory: lists it in GET /advisories (Publish)', description: 'BE-14 (QA-04 H6): residents are no longer notified (`notified` stays 0). The app opens advisory notices only for S04 advisories (GET /citizen/alert-advisories/{id}), so this route\'s notice could not be opened. To reach residents, adopt it (POST /staff/alert-legacy-advisories/{id}/adopt) and publish it as an S04 advisory.', security: bearer, params: Params, querystring: ExpectedVersionQuery, response: { 200: StaffAdvisory, ...errorResponses(400, 401, 403, 404, 409) } },
   }, async (req) => publishAdvisory(req, req.params.id, req.query.expected_version));
   app.post('/staff/advisories/:id/archive', {
     schema: { tags, operationId: 'archiveAdvisory', summary: 'Take an advisory down (Publish)', security: bearer, params: Params, querystring: ExpectedVersionQuery, response: { 200: StaffAdvisory, ...errorResponses(401, 403, 404, 409) } },

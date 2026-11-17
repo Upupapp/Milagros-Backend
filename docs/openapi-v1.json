@@ -63431,6 +63431,20 @@
                     },
                     "notice": {
                       "type": "string"
+                    },
+                    "withheld_reason": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "ALERT_OFFICE_UNASSIGNED"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "BE-14: why this may hold nothing for you. ALERT_OFFICE_UNASSIGNED: no advisory office is assigned to you (PUT /staff/alert-office-access/{personId}, Access control), so no advisory, office or community is in your scope; null otherwise (the Super Admin sees every office)."
                     }
                   },
                   "required": [
@@ -63438,7 +63452,8 @@
                     "barangays",
                     "provider",
                     "server_time",
-                    "notice"
+                    "notice",
+                    "withheld_reason"
                   ],
                   "additionalProperties": false
                 }
@@ -67091,11 +67106,26 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "withheld_reason": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "ALERT_OFFICE_UNASSIGNED"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "BE-14: why this may hold nothing for you. ALERT_OFFICE_UNASSIGNED: no advisory office is assigned to you (PUT /staff/alert-office-access/{personId}, Access control), so no advisory, office or community is in your scope; null otherwise (the Super Admin sees every office)."
                     }
                   },
                   "required": [
                     "items",
-                    "next_cursor"
+                    "next_cursor",
+                    "withheld_reason"
                   ],
                   "additionalProperties": false
                 }
@@ -125539,6 +125569,7 @@
         "tags": [
           "centres"
         ],
+        "description": "Any material change (status and capacity included) clears the public share, so the app stops listing the centre until it is shared again. `public_share_ended` says whether this edit did that.",
         "requestBody": {
           "required": true,
           "content": {
@@ -125800,6 +125831,10 @@
                     },
                     "recorded_at": {
                       "type": "string"
+                    },
+                    "public_share_ended": {
+                      "description": "True when this edit ended a public share that was in effect: the app no longer lists the centre until it is shared again (POST /staff/centre-profiles/{id}/share). False when the centre was not shared, or the edit changed nothing. Absent only on a replay of an edit recorded before BE-14.",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -305336,7 +305371,7 @@
         "tags": [
           "sakuna"
         ],
-        "description": "`barangays`: comma-separated names or ids; empty = all barangays (LGU-wide staff only; others 403 OUT_OF_SCOPE). `level` defaults to `info` (any casing). Everyone gets the inbox notice; `push_recipients` excludes residents who turned General advisories off, unless `level` is `danger` (Emergency, always on). `devices` counts registered push devices of those recipients (not `placeholder-` tokens, which are no phone). A Paused template holds non-emergency pushes.",
+        "description": "Counts the residents in an audience. BE-14: publishing through POST /staff/advisories/{id}/publish no longer notifies them (see that route); the figures describe the audience, not a send. `barangays`: comma-separated names or ids; empty = all barangays (LGU-wide staff only; others 403 OUT_OF_SCOPE). `level` defaults to `info` (any casing). `inbox` is everyone in the audience; `push_recipients` excludes residents who turned General advisories off, unless `level` is `danger` (Emergency, always on). `devices` counts registered push devices of those recipients (not `placeholder-` tokens, which are no phone). A Paused template holds non-emergency pushes.",
         "parameters": [
           {
             "schema": {
@@ -305631,10 +305666,11 @@
     "/api/v1/staff/advisories/{id}/publish": {
       "post": {
         "operationId": "publishAdvisory",
-        "summary": "Publish: shows it and notifies residents in the audience (Publish)",
+        "summary": "Publish an older advisory: lists it in GET /advisories (Publish)",
         "tags": [
           "sakuna"
         ],
+        "description": "BE-14 (QA-04 H6): residents are no longer notified (`notified` stays 0). The app opens advisory notices only for S04 advisories (GET /citizen/alert-advisories/{id}), so this route's notice could not be opened. To reach residents, adopt it (POST /staff/alert-legacy-advisories/{id}/adopt) and publish it as an S04 advisory.",
         "parameters": [
           {
             "schema": {
@@ -310171,7 +310207,7 @@
         "tags": [
           "sakuna"
         ],
-        "description": "State and level totals count advisories created in the range; trends count publications in the range. S04 needs an advisory office assignment (none: denied ALERT_OFFICE_UNASSIGNED). No scheduled state, no category and no real delivery data exist (see not_available).",
+        "description": "State and level totals count advisories created in the range; trends count publications in the range. S04 needs an advisory office assignment (none: denied ALERT_OFFICE_UNASSIGNED). `managed` is the set GET /staff/alert-advisories lists (the board and the library); `legacy` is older advisories (GET /advisories), which neither lists and the app does not show, so add them to `managed` only as a separate, labelled figure. `summary` counts `managed` only (BE-14, QA-04 M3). No scheduled state, no category and no real delivery data exist (see not_available).",
         "parameters": [
           {
             "schema": {

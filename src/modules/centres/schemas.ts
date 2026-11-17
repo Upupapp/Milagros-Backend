@@ -22,9 +22,14 @@ export const Create=z.object({client_uuid:z.uuid(),profile:Profile}).strict();
 export const Edit=Key.extend({profile:Profile}).strict();
 export const Sharing=Key.extend({attested:z.literal(true),checked_at:z.iso.datetime({offset:true}),expires_at:z.iso.datetime({offset:true}),evidence:text}).strict();
 export const Receipt=z.object({entity_id:z.uuid(),version:z.number().int().positive(),content_revision:z.number().int().positive(),command_uuid:z.uuid(),recorded_at:z.string()});
+/**
+ * QA-04 M6 (BE-14): a material edit clears sharing, so a centre the app listed drops out of it until it is shared again
+ * (unchanged behaviour; owner decision). The edit receipt says when that happened, so the portal can tell the editor.
+ */
+export const EditReceipt=Receipt.extend({public_share_ended:z.boolean().optional().meta({description:'True when this edit ended a public share that was in effect: the app no longer lists the centre until it is shared again (POST /staff/centre-profiles/{id}/share). False when the centre was not shared, or the edit changed nothing. Absent only on a replay of an edit recorded before BE-14.'})});
 export const StaffCentre=z.object({id:z.uuid(),version:z.number().int(),created_at:z.string(),updated_at:z.string(),state:State.extend({supplied_by:z.uuid().nullable(),profile:Profile.safeExtend({manager:z.string(),source_evidence:z.string()}),sharing:Share.extend({shared_by:z.uuid().nullable()}).nullable()}),sharing_current:z.boolean(),location_review:z.literal('unconfirmed'),operational_authority:z.literal('unavailable'),server_time:z.string()});
 export const PublicCentre=z.object({reported_services:ReportedServices,services_checked_at:z.string(),id:z.uuid(),version:z.number().int(),content_revision:z.number().int(),name:z.string(),barangay:z.string(),address:z.string(),latitude:z.number().nullable(),longitude:z.number().nullable(),location_state:z.literal('supplied_unconfirmed'),reported_capacity:z.number().int().nullable(),reported_status:z.enum(['Standby','Open','Full','Closed']),occupancy:z.null(),usable_capacity:z.null(),admission:z.literal('unavailable'),navigation_authority:z.literal('unavailable'),shared_at:z.string(),expires_at:z.string(),server_time:z.string(),valid_until:z.string()});
 export const Query=z.object({limit:z.coerce.number().int().min(1).max(50).default(25),cursor:z.string().optional()});
 export type ProfileData=z.infer<typeof Profile>;
 export type CentreState=z.infer<typeof State>;
-export type ReceiptData=z.infer<typeof Receipt>;
+export type ReceiptData=z.infer<typeof Receipt>&{public_share_ended?:boolean};

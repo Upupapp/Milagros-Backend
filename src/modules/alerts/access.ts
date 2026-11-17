@@ -10,7 +10,17 @@ export async function access(req:FastifyRequest,tx:RepositoryFactory,action='Vie
   const acl=await tx.repo(C.alertAccess).findOne({person_id:ctx.person.id});
   return {...ctx,offices:ctx.person.superAdmin?null:acl?.office_ids??[]};
 }
-export function officeAllowed(offices:string[]|null,id:string){if(offices&&!offices.includes(id))throw new AppError(403,'ALERT_OFFICE_OUT_OF_SCOPE','Explicit advisory office assignment required');}
+/**
+ * QA-04 H2/H3 (BE-14): a person with no advisory office at all gets ALERT_OFFICE_UNASSIGNED (the code the analytics already
+ * use), so the portal can say "no advisory office is assigned to you" rather than a generic refusal. Offices are assigned
+ * separately (PUT /staff/alert-office-access/{personId}); a role never assigns one.
+ */
+export function officeAllowed(offices:string[]|null,id:string){
+  if(offices&&offices.length===0)throw new AppError(403,'ALERT_OFFICE_UNASSIGNED','No advisory office is assigned to you. Ask the person who manages Access control to assign one.');
+  if(offices&&!offices.includes(id))throw new AppError(403,'ALERT_OFFICE_OUT_OF_SCOPE','This advisory belongs to an office that is not assigned to you');
+}
+/** Why an advisory list or context may hold nothing for this person: null, or ALERT_OFFICE_UNASSIGNED (no office at all). */
+export const withheldReason=(offices:string[]|null)=>offices&&offices.length===0?'ALERT_OFFICE_UNASSIGNED' as const:null;
 export async function communityScope(req:FastifyRequest,tx:RepositoryFactory,id:string,action='View'){
   const ctx=await access(req,tx,action);const community=await tx.repo(C.alertCommunities).require(id);officeAllowed(ctx.offices,community.office_id);const b=await tx.repo(C.barangays).require(community.barangay_id);assertInScope(ctx.person,'sakuna',b.name);return{ctx,community,barangay:b};
 }

@@ -90,11 +90,12 @@ describe('notifications (Sprint 25)', () => {
     const y = await verifiedCitizen(app, { first: 'Teodora', last: 'Tawadnon', mobile: '09175550102', barangay: 'Tawad' });
     assert.equal((await call('POST', '/devices', y.h, { push_token: 'tok-teodora-0001', platform: 'android' })).statusCode, 201);
     assert.equal((await call('PUT', '/citizen/notification-preferences', y.h, { quiet_hours: { enabled: true, start: '08:00', end: '10:00' } })).statusCode, 200);
-    const adv = await call('POST', '/staff/advisories', sa, { title: 'Evacuate now', body: 'Pre-emptive evacuation for low-lying Tawad.', level: 'danger', audience_barangays: ['Tawad'] });
-    assert.equal(adv.statusCode, 201, adv.body);
-    assert.equal((await call('POST', `/staff/advisories/${adv.json().id}/publish`, sa)).statusCode, 200);
+    // An Emergency (urgent) advisory notice. The older advisory route no longer notifies (BE-14, QA-04 H6); S04 danger
+    // advisories reach residents as urgent notices like this one.
+    await app.deps.store.run((tx) => app.deps.notifier.notify(tx, { user_id: y.userId, category: 'advisories', kind: 'alert.published', level: 'urgent',
+      title: 'Evacuate now', body: 'Pre-emptive evacuation for low-lying Tawad.', deep_link: 'milagros://advisories', data: {}, dedupe_key: 'quiet-hours-urgent' }));
     await drain();
-    const urgent = (await notes(y.userId)).find((n) => n.kind === 'advisory.published')!;
+    const urgent = (await notes(y.userId)).find((n) => n.kind === 'alert.published')!;
     assert.equal(urgent.level, 'urgent');
     assert.deepEqual(await logsFor(urgent.id), ['sent']);
     const sent = (await app.deps.store.repo(C.deliveryLog).all({ notification_id: urgent.id }))[0]!;

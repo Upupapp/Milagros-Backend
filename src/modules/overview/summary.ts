@@ -54,9 +54,14 @@ export function centreSummary(b: { roster?: Block; listing?: Block }, q: Filters
   const head = `${present === 0 ? 'No people are' : `${count(present, 'person', 'people')} ${be(present)}`} checked in at evacuation centres now`;
   return [m === 0 ? `${head}.` : `${head}, plus ${n(m)} reported by hand.`];
 }
+/**
+ * Counts the advisories the board and the library list (GET /staff/alert-advisories: S04, the `managed` block) and no
+ * others (QA-04 M3, BE-14). Older advisories (`legacy`, GET /advisories) are listed on neither and the app does not show
+ * them, so they stay in their own block and out of this sentence.
+ */
 export function advisorySummary(b: { managed?: Block; legacy?: Block }, q: Filters = {}): Out {
-  if (q.other || !ok(b.managed, b.legacy)) return [];
-  const v = d<{ in_effect_now: number }>(b.managed).in_effect_now + d<{ in_effect_now: number }>(b.legacy).in_effect_now;
+  if (q.other || !ok(b.managed)) return [];
+  const v = d<{ in_effect_now: number }>(b.managed).in_effect_now;
   const lv = q.level ? `${q.level} ` : '';
   return [v === 0 ? `No ${lv}advisories are in effect now.` : `${count(v, `${lv}advisory`, `${lv}advisories`)} ${be(v)} in effect now.`];
 }

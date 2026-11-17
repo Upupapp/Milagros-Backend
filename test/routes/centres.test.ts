@@ -21,7 +21,7 @@ describe('S05-A1 durable reported centre profile and explicit sharing',()=>{
  });
  it('material edit/revert clears sharing and exclusive expiry withholds without fallback',async()=>{
   await f.publish();clock.advance(3600000);assert.equal((await f.call('GET','/centre-profiles/'+f.id)).statusCode,404);clock.advance(-3600000);
-  const changed={...f.profile,address:'Synthetic changed address'};for(const profile of [changed,f.profile]){const r=await f.call('PATCH',f.path,f.sa,{client_uuid:randomUUID(),expected_version:(await f.raw()).version,profile});assert.equal(r.statusCode,200,r.body);assert.equal((await f.raw()).profile_state!.sharing,null);assert.equal((await f.call('GET','/centre-profiles/'+f.id)).statusCode,404);}
+  const changed={...f.profile,address:'Synthetic changed address'};let first=true;for(const profile of [changed,f.profile]){const r=await f.call('PATCH',f.path,f.sa,{client_uuid:randomUUID(),expected_version:(await f.raw()).version,profile});assert.equal(r.statusCode,200,r.body);assert.equal(r.json().public_share_ended,first,'QA-04 M6: the receipt says when the edit ended a share in effect');first=false;assert.equal((await f.raw()).profile_state!.sharing,null);assert.equal((await f.call('GET','/centre-profiles/'+f.id)).statusCode,404);}
   assert.equal((await f.raw()).profile_state!.content_revision,3);assert.equal((await f.call('GET',f.path,f.sa)).json().location_review,'unconfirmed');
  });
  it('immutable receipts/no-op/current GET remain separate; stale and changed UUID fail',async()=>{

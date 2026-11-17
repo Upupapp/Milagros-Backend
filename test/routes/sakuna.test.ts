@@ -147,7 +147,7 @@ describe('sakuna (Sprint 21)', () => {
     assert.equal((await call('DELETE', `/staff/evacuation-centres/${made.json().id}`, sa)).statusCode, 200);
   });
 
-  it('publishes advisories to their barangay audience and notifies those residents', async () => {
+  it('publishes older advisories to their barangay audience without a notice residents cannot open (QA-04 H6)', async () => {
     const tawadResident = await verifiedCitizen(app, { first: 'Lorna', last: 'Advisory', mobile: '09175552101', barangay: 'Tawad' });
     const draft = await call('POST', '/staff/advisories', sa, { title: 'Flood watch', body: 'Rivers near Tawad are rising. Prepare to evacuate.', level: 'warning', audience_barangays: ['Tawad'] });
     assert.equal(draft.statusCode, 201, draft.body);
@@ -159,10 +159,12 @@ describe('sakuna (Sprint 21)', () => {
     assert.equal(pub.statusCode, 200, pub.body);
     assert.equal((await call('GET', '/advisories?barangay=Tawad')).json().items.length, 1);
     assert.equal((await call('GET', '/advisories?barangay=Matanglad')).json().items.length, 0);
-    assert.ok((await notesFor(app, tawadResident.userId)).includes('advisory.published'));
-    const perlitaUser = (await call('GET', '/auth/me', perlita)).json().user.id;
-    assert.ok(!(await notesFor(app, perlitaUser)).includes('advisory.published'));
-    assert.equal((await app.deps.store.repo(C.advisories).get(id))!.notified, (await app.deps.store.repo(C.residentAccounts).all({ barangay: 'Tawad' })).length);
+    // The app opens advisory notices only for S04 advisories, so this route notifies nobody and records none.
+    await app.deps.background.drain();
+    assert.ok(!(await notesFor(app, tawadResident.userId)).includes('advisory.published'));
+    const notices = await app.deps.store.repo(C.notifications).all({ user_id: tawadResident.userId });
+    assert.ok(!notices.some((n) => String(n.deep_link ?? '').includes(id)), 'no notice links to the older advisory');
+    assert.equal((await app.deps.store.repo(C.advisories).get(id))!.notified, 0);
     assert.equal((await call('PATCH', `/staff/advisories/${id}`, sa, { title: 'Changed' })).json().error.code, 'NOT_DRAFT');
     assert.equal((await call('POST', `/staff/advisories/${id}/archive`, sa)).statusCode, 200);
     assert.equal((await call('GET', '/advisories')).json().items.length, 0);

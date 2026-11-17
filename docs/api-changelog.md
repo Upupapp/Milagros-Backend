@@ -2,6 +2,33 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: BE-14 QA-04 (MDRRMO / Sakuna) fixes (17 Nov 2026)
+
+OpenAPI refrozen (`docs/openapi-v1.json`): two response fields and one optional field added, descriptions changed. No
+operation, status code or field removed.
+- **Older advisories notify nobody (QA-04 H6).** `POST /staff/advisories/{id}/publish` still publishes (the advisory is
+  listed in `GET /advisories` and counted in the `legacy` analytics block) but no longer sends residents an inbox notice
+  or push: its notice linked to `milagros://advisories/<id>`, which the app opens only for S04 advisories
+  (`GET /citizen/alert-advisories/{id}`), so residents got "Advisory unavailable". `notified` stays `0`. To reach
+  residents, adopt it (`POST /staff/alert-legacy-advisories/{id}/adopt`, same id) and publish it as an S04 advisory,
+  which notifies through `alert.published`. `GET /staff/advisories/audience-count` still counts the audience. Stored data
+  and earlier notices are unchanged.
+- **No advisory office (QA-04 H2/H3).** A staff member with no advisory office assignment now gets **403
+  `ALERT_OFFICE_UNASSIGNED`** ("No advisory office is assigned to you…", the code the advisory analytics already use)
+  from compose (`POST /staff/alert-advisories`), a record, its actions and communities (it was the generic
+  `ALERT_OFFICE_OUT_OF_SCOPE`). `ALERT_OFFICE_OUT_OF_SCOPE` stays for a record of an office the person is not assigned
+  while they hold another. `GET /staff/alert-advisories` and
+  `GET /staff/alert-context` add **`withheld_reason`**: `"ALERT_OFFICE_UNASSIGNED"` when the person has no advisory
+  office (the list is then empty), else `null` (always `null` for the Super Admin). Offices are still assigned only by
+  `PUT /staff/alert-office-access/{personId}`; a role never assigns one.
+- **Advisory summary (QA-04 M3).** `GET /staff/sakuna-analytics/advisories` `summary` (and the overview export's
+  sentence) counts `managed` only, the set `GET /staff/alert-advisories` lists (board and library). The `legacy` block is
+  unchanged and labelled as older advisories neither lists and the app does not show.
+- **Centre edit receipt (QA-04 M6).** `PATCH /staff/centre-profiles/{id}` answers `EditReceipt`: the receipt plus
+  `public_share_ended` (boolean), `true` when the edit ended a public share in effect (the app stops listing the centre
+  until `POST /staff/centre-profiles/{id}/share`). Behaviour unchanged (any material edit, status and capacity included,
+  clears sharing; owner decision). Absent only on a replay of an edit recorded before this version.
+
 ## Unreleased: BE-13 QA-03 (MIO) fixes (17 Nov 2026)
 
 OpenAPI refrozen (`docs/openapi-v1.json`): one enum narrowed, descriptions added. No operation, status code or field

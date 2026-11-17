@@ -456,7 +456,7 @@ export async function updateAdvisory(req: FastifyRequest, id: string, input: Adv
 
 export async function publishAdvisory(req: FastifyRequest, id: string, expectedVersion?: number) {
   const ctx = await staffFor(req, SUB.advisories, 'Publish');
-  const { store, clock, events } = req.server.deps;
+  const { store, clock } = req.server.deps;
   return store.run(async (tx) => {
     const a = await advisoryForStaff(tx, ctx, id);
     assertVersion('advisory', a, expectedVersion);
@@ -465,7 +465,8 @@ export async function publishAdvisory(req: FastifyRequest, id: string, expectedV
     if (a.expires_at && a.expires_at <= at) throw new AppError(400, 'VALIDATION_FAILED', 'The end time is in the past. Choose a later time.', { field: 'expires_at' });
     const saved = await tx.repo(C.advisories).update(a.id, { status: 'Published', published_at: at, published_by: ctx.actor.name }, a.version);
     await appendAudit(tx, req, { action: 'advisory.publish', entity: 'advisory', entity_id: a.id, before: { status: a.status }, after: { status: 'Published', audience: saved.audience_barangays } });
-    await events.emit(tx, { type: 'advisory.published', entity: 'advisory', entity_id: a.id, payload: { title: a.title, level: a.level, audience_barangays: a.audience_barangays } }, { actor_user_id: ctx.user.id, request_id: req.id });
+    // QA-04 H6 (BE-14): no resident notice. The app opens advisory notices only for S04 advisories, so this older route's
+    // notice could not be opened; `notified` stays 0. To reach residents, adopt it (POST /staff/alert-legacy-advisories/{id}/adopt).
     return staffAdvisoryDto(saved);
   });
 }
@@ -479,19 +480,6 @@ export async function archiveAdvisory(req: FastifyRequest, id: string, expectedV
     const saved = await tx.repo(C.advisories).update(a.id, { status: 'Archived' }, a.version);
     await appendAudit(tx, req, { action: 'advisory.archive', entity: 'advisory', entity_id: a.id, before: { status: a.status }, after: { status: 'Archived' } });
     return staffAdvisoryDto(saved);
-  });
-}
-
-/** Notifies every resident account in the audience (whole LGU when empty). Runs from the outbox handler. */
-/** Queues the advisory's notices for its audience (chunked by the caller's fan-out) and records how many were addressed. */
-export async function notifyAdvisory(store: DataStore, audience: (tx: RepositoryFactory, barangays: string[]) => Promise<string[]>, fanOut: (tx: RepositoryFactory, userIds: string[]) => Promise<unknown>, advisoryId: string) {
-  return store.run(async (tx) => {
-    const a = await tx.repo(C.advisories).get(advisoryId);
-    if (!a || a.alert_managed || a.status !== 'Published') return 0;
-    const users = await audience(tx, a.audience_barangays);
-    await fanOut(tx, users);
-    await tx.repo(C.advisories).update(a.id, { notified: users.length });
-    return users.length;
   });
 }
 

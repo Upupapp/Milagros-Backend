@@ -188,7 +188,7 @@ export async function cancelBroadcast(req: FastifyRequest, id: string) {
   });
 }
 /** Residents a notice goes to: not blocked, and in one of `barangays` (empty or null = the whole LGU). */
-export async function audienceUserIds(tx: RepositoryFactory, barangays: readonly string[] | null): Promise<string[]> {
+async function audienceUserIds(tx: RepositoryFactory, barangays: readonly string[] | null): Promise<string[]> {
   const rows = await tx.repo(C.residentAccounts).find(barangays?.length ? { in: { barangay: barangays } } : {});
   return rows.filter((a) => !a.blocked).map((a) => a.user_id);
 }
@@ -201,7 +201,7 @@ const chunks = <T>(xs: T[], n = FANOUT_CHUNK): T[][] => Array.from({ length: Mat
  * Queues `notify.fanout` jobs (one per FANOUT_CHUNK recipients) in the caller's unit of work. Each notice must carry an
  * `event_id` or `dedupe_key` so a retried chunk never notifies anyone twice.
  */
-export async function queueFanOut(jobs: Deps['jobs'], tx: RepositoryFactory, key: string, userIds: string[], notice: Omit<NewNotification, 'user_id'>): Promise<number> {
+async function queueFanOut(jobs: Deps['jobs'], tx: RepositoryFactory, key: string, userIds: string[], notice: Omit<NewNotification, 'user_id'>): Promise<number> {
   if (!notice.event_id && !notice.dedupe_key) throw new Error('fan-out notices need an event_id or dedupe_key');
   const parts = chunks(userIds);
   for (const [i, user_ids] of parts.entries()) await jobs.enqueue('notify.fanout', { user_ids, notice }, { key: `fanout:${key}:${i}`, tx });

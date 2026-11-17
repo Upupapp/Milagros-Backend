@@ -7,8 +7,7 @@ import { matchAccount, scanAll } from '../modules/duplicates/matcher.ts';
 import { rememberRequestFiles } from '../modules/masterfile/service.ts';
 import { expireStale } from '../modules/payments/service.ts';
 import { autoCloseWindows } from '../modules/tulong/service.ts';
-import { notifyAdvisory } from '../modules/sakuna/service.ts';
-import { audienceUserIds, fanOut, queueFanOut, remindEvents, runFanOutChunk, sendBroadcast, sendBroadcastChunk, recordFailedBroadcastChunk } from '../modules/notifications/service.ts';
+import { fanOut, remindEvents, runFanOutChunk, sendBroadcast, sendBroadcastChunk, recordFailedBroadcastChunk } from '../modules/notifications/service.ts';
 import type { NewNotification } from '../modules/notifications/notifier.ts';
 import { balitaNotice, publishDuePosts } from '../modules/content/service.ts';
 import { CASE_EVENTS, caseNotice, enabledCaseNotices } from '../modules/notifications/case-notices.ts';
@@ -254,16 +253,9 @@ export function registerDomainHandlers(deps: Deps, config: Config): void {
       });
     });
   }
-  events.on('advisory.published', 'notify-advisory-audience', async (e) => {
-    const advisoryId = e.entity_id;
-    if (!advisoryId) return;
-    // Danger advisories are Emergency: always delivered, never held by quiet hours (S25).
-    const level = e.payload['level'] === 'danger' ? 'urgent' : e.payload['level'] === 'warning' ? 'warning' : 'info';
-    await notifyAdvisory(store, audienceUserIds, (tx, userIds) => queueFanOut(jobs, tx, `advisory:${e.id}`, userIds, {
-      category: 'advisories', kind: 'advisory.published', level, event_id: e.id, title: String(e.payload['title']),
-      body: 'A new advisory from the LGU. Open it for details.', deep_link: `milagros://advisories/${advisoryId}`, data: { advisory_id: advisoryId },
-    }), advisoryId);
-  });
+  // QA-04 H6 (BE-14): the older advisory route (POST /staff/advisories/{id}/publish) no longer notifies residents. Its
+  // notice linked to milagros://advisories/<id>, which the app opens only for S04 advisories (/citizen/alert-advisories),
+  // so residents got a notice they could not open. S04 advisories notify through alerts/push.ts.
 
   // ---- Notifications (Sprint 25): broadcasts, opt-in Balita/Events, event reminders
   jobs.register('broadcast.send', async (p) => {
