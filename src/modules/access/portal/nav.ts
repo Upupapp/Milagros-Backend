@@ -1,4 +1,4 @@
-// VENDORED from Upupapp/Milagros-Admin-Portal src/app/core/nav.ts @ 1ac6e0f (read-only copy; keep in sync, see test/unit/portal-parity.test.ts and npm run parity:refresh).
+// VENDORED from Upupapp/Milagros-Admin-Portal src/app/core/nav.ts @ 7799c6d (read-only copy; keep in sync, see test/unit/portal-parity.test.ts and npm run parity:refresh).
 /** The portal's structure: 5 clusters, 14 tabs, and each tab's sub functions. */
 export interface SubFunction {
   label: string;

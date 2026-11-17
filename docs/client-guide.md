@@ -14,7 +14,7 @@ npm run reset                  # wipe ./data and reseed
 ## Sign in (mock auth)
 - `POST /dev/auth/sign-in {identifier, password}` returns `{token}`.
   - Residents: `perlita.quiambao@example.com` (verified, Matanglad) and `nicanor.sarmiento@example.com` (unverified, Jamorawon), password `demo`. v1.1.1 adds eight portal E2E residents in Tawad and Bacolod (`GET /dev/users`).
-  - Staff: `<id>@milagros-admin.test`, password `demo`. Ids are `sa`, `mswdo2`, `tawad1`, `editor1`, `viewer` and the rest of the portal's PEOPLE, plus (v1.1.6) the synthetic cashiers `treasurer1` (Municipal Treasurer) and `tawadtreas` (Barangay Treasurer, Tawad).
+  - Staff: `<id>@milagros-admin.test`, password `demo`. Ids are `sa`, `mswdo2`, `mswdo-head` (portal 7799c6d), `tawad1`, `editor1`, `viewer` and the rest of the portal's PEOPLE, plus (v1.1.6) the synthetic cashiers `treasurer1` (Municipal Treasurer) and `tawadtreas` (Barangay Treasurer, Tawad), and (BE-12) `mcr1` (Civil Registrar staff, LGU-wide).
 - Phone OTP: `POST /dev/auth/otp/start`, then `/verify`. The code is `AUTH_MOCK_OTP_CODE` (123456).
 - **Production sign-in (v1.1):** `POST /auth/sign-in` with `{method:"password", identifier, password}`, or `POST /auth/otp/start {phone}` then `POST /auth/sign-in {method:"otp", challenge_id, code}`. It returns `{token, expires_at, refresh_token, refresh_expires_at, session_id, user:{id, kind, display_name, person_id}}`, where `kind` is `staff` or `citizen`. Use these in the apps; `/dev/auth/*` stays for local tooling. `GET /auth/methods` says which methods the server runs.
 - Send `Authorization: Bearer <token>`. Access tokens last 12 h (`AUTH_TOKEN_TTL_S`).

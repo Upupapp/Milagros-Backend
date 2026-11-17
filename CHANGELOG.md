@@ -3,6 +3,27 @@
 API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); app-facing gaps in
 [`docs/mobile-contract-gaps.md`](docs/mobile-contract-gaps.md). This file records repository-level changes.
 
+## Unreleased: BE-12 MSWDO works the two Dokyu documents (branch `be-12-mswdo-dokyu`)
+
+Owner decisions, 17 Nov 2026: "Dokyu should only be for birth and death cert" and "it is also part of MSWDO" (MSWDO staff
+process those requests; the issuing office stays the Office of the Municipal Civil Registrar). API shapes unchanged.
+- Re-vendored the portal's access model from FE-19 (portal `7799c6d`, branch `fe-19-mswdo-dokyu`): `roles.ts`
+  (`MSWDO_CIVIL`: the `mswdo` role adds Dokyu `Live Birth copy` and `Death Certificate copy` with View, Process,
+  Approve, Release; `mswdo-staff` with View, Process, Release) and `people.ts` (MSWDO Staff 2 now holds those two with
+  View, Process, Release on Request queue and Release & pickup, no longer Indigency; new sample `mswdo-head`, MSWDO
+  Head, whole LGU). `nav.ts` unchanged. Client-parity snapshot refreshed. The Civil Registrar roles are unchanged.
+- Existing holders: giving a role copies its grant, so new `src/modules/access/role-rulings.ts` names the ruling (read
+  from the vendored roles) and `applyRoleRulings` runs once per environment at boot (setting
+  `access_ruling_mswdo_dokyu_civil_docs`): every staff member whose `role_key` is `mswdo` or `mswdo-staff`, and an
+  edited (`customized_at`) role row, get the two items added. Additive; system audit rows `staff_user.grants.ruling`,
+  `role.ruling`, `settings.access_ruling_mswdo_dokyu_civil_docs.apply`. `npm run seed` runs it too.
+- Request chat: an item lent by such a ruling (`officeToolsStay`) lets the person reply with that office's quick
+  replies but not edit its quick replies, hours or automatic reply (`request-chat/offices.ts`).
+- Demo seed: SAMPLE-DOK-0014..16 are the live-birth copy (Approved, paid, sample chat now answered by "MSWDO staff"),
+  the death certificate (Under Verification, fee to be assessed) and the live-birth copy (Rejected, the app's sample
+  reason). Demo staff: `mswdo-head` (from PEOPLE) and a server-side `mcr1` (Civil Registrar Staff 1). An existing local
+  data folder keeps its earlier demo requests (skipped by reference): `npm run reset`.
+
 ## Unreleased: BE-10 request chat (branch `be-10-request-chat`)
 
 - New module `src/modules/request-chat/` (routes, chat service, office tools) with collections `request_chats`,

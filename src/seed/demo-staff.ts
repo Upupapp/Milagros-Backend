@@ -17,6 +17,9 @@ function fromRole(id: string, name: string, roleKey: string, scope: Person['scop
 export const SERVER_DEMO_STAFF: Person[] = [
   fromRole('treasurer1', 'Municipal Treasurer 1', 'treasurer', 'lgu'),
   fromRole('tawadtreas', 'Brgy. Tawad Treasurer', 'barangay-treasurer', ['Tawad']),
+  // BE-12 (owner, 17 Nov 2026): the two Dokyu documents are worked by the Civil Registrar and the MSWDO. PEOPLE has the
+  // MSWDO Head since portal 7799c6d (FE-19) but no Civil Registrar, so the demo gets one Civil Registrar staff member.
+  fromRole('mcr1', 'Civil Registrar Staff 1', 'civil-registrar-staff', 'lgu'),
 ];
 
 /** Every demo staff member: the portal's sample people, then the server-side additions. */

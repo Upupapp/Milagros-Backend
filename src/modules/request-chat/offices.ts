@@ -3,6 +3,7 @@ import { C } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { can, type Person } from '../access/engine.ts';
+import { lentByRuling } from '../access/role-rulings.ts';
 import { definitionAt } from '../catalog/service.ts';
 import { wrongLevel } from '../requests/staff.ts';
 
@@ -56,7 +57,9 @@ export function officeAccess(p: Person, offices: Map<string, OfficeItem[]>, offi
   const own = items.some((i) => i.handled_by === 'lgu') ? items.filter((i) => i.handled_by === 'lgu') : items;
   return {
     view: items.some((i) => can(p, i.kind, i.item, 'View')),
-    edit: own.some((i) => CHAT_REPLY_ACTIONS.some((a) => can(p, i.kind, i.item, a))),
+    // BE-12: an item an owner ruling lent to the person's role (MSWDO on the Civil Registrar's two documents) does not
+    // make that office's tools theirs: they reply with its quick replies, its own staff keep them.
+    edit: own.some((i) => !lentByRuling(p, i.kind, i.item) && CHAT_REPLY_ACTIONS.some((a) => can(p, i.kind, i.item, a))),
   };
 }
 

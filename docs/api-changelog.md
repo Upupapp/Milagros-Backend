@@ -2,6 +2,28 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: BE-12 MSWDO works the two Dokyu documents (owner, 17 Nov 2026)
+
+No schema change (OpenAPI not refrozen). Behaviour and data only.
+- **Built-in roles** (portal `roles.ts` re-vendored at `7799c6d`; `GET /staff/roles`, `GET /staff/roles/{key}`,
+  `POST /staff/users/{id}/apply-role`): `mswdo` adds Dokyu items `Live Birth copy` and `Death Certificate copy` with
+  `View, Process, Approve, Release`; `mswdo-staff` the same items with `View, Process, Release` (no Approve: the head
+  decides). Dokyu subs stay `request-queue`, `release-and-pickup`. `civil-registrar` and `civil-registrar-staff` are
+  unchanged. Owner's decision, not a legal source.
+- So MSWDO staff see those requests in `GET /staff/requests?kind=dokyu`, `GET /staff/pickup?kind=dokyu` and
+  `GET /staff/request-chats`, open them, claim, tick, start verification, flag, mark to release, release and set an
+  assessed fee (`POST /staff/requests/{id}/fee`, Process); the MSWDO head also approves and rejects. Counter payments
+  stay with the Treasurer roles (403 `CASHIER_ROLE_REQUIRED`). The request, catalogue, chat `office_name` and notices
+  keep "Office of the Municipal Civil Registrar"; MSWDO replies carry their role title (`author_label`).
+- `GET /staff/chat-quick-replies` lists that office for MSWDO with `can_edit: false`; creating or editing its quick
+  replies or `PUT /staff/chat-settings` answers 403 `MISSING_ACTION`. The Civil Registrar keeps them.
+- People who already hold `mswdo` or `mswdo-staff` get the two items once, at the first boot of this version (system
+  audit `staff_user.grants.ruling`). The Dokyu overview export and `canManageService` follow their existing rules, so
+  the MSWDO head (Approve on two active Dokyu services, LGU-wide) now passes them.
+- Sample people (`GET /staff/users`, view-as): MSWDO Staff 2 (`mswdo2`) works the two copies and no longer has
+  Indigency; new `mswdo-head`. Dev: `GET /dev/users` and `dev_accounts` add `mswdo-head@milagros-admin.test` and
+  `mcr1@milagros-admin.test` (password `demo`, mock auth outside production only).
+
 ## Unreleased: BE-11 Dokyu QA-02 fixes (17 Nov 2026)
 
 - **A closed request takes no payment.** Cancelling (`POST /citizen/requests/{id}/cancel`) or rejecting (transition to

@@ -110,7 +110,7 @@ describe('default grants after the P1-PRE-02 re-vendor', () => {
 
   it('ERPAT joins exactly the grants that hold every Tulong item', () => {
     const holders = Object.entries(vendored).filter(([, tabs]) => tabs['tulong']?.items['ERPAT']).map(([who]) => who).sort();
-    assert.deepEqual(holders, ['role administrator', 'role auditor', 'role mayor', 'role mswdo', 'role mswdo-staff', 'sample viewer']);
+    assert.deepEqual(holders, ['role administrator', 'role auditor', 'role mayor', 'role mswdo', 'role mswdo-staff', 'sample mswdo-head', 'sample viewer']);
     for (const [who, tabs] of Object.entries(vendored)) {
       const items = tabs['tulong']?.items;
       if (!items?.['ERPAT']) continue;

@@ -22,10 +22,11 @@ const DEMO_CHATS: Array<{ reference: string; staffRole: string; lines: Line[]; s
     ],
   },
   {
-    reference: 'SAMPLE-DOK-0014', staffRole: 'barangay-secretary', staffRead: true, residentRead: false,
+    // BE-12 (owner, 17 Nov 2026): MSWDO staff process the live-birth copy; the chat stays the Civil Registrar's (office label).
+    reference: 'SAMPLE-DOK-0014', staffRole: 'mswdo-staff', staffRead: true, residentRead: false,
     lines: [
-      { from: 'resident', hoursAgo: 30, body: 'Hello po, when can I pick up my Barangay Clearance?' },
-      { from: 'staff', hoursAgo: 20, body: 'Your Barangay Clearance is approved. We will send you a notice when it is ready for release at the Barangay Hall.' },
+      { from: 'resident', hoursAgo: 30, body: 'Hello po, when can I pick up my birth certificate?' },
+      { from: 'staff', hoursAgo: 20, body: 'Your Certificate of Live Birth request is approved. We will send you a notice when the copy is ready for release at the municipal office.' },
     ],
   },
 ];

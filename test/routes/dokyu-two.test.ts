@@ -15,11 +15,12 @@ import { schemaIssues } from '../../src/modules/catalog/schema.ts';
 import { requireStaff } from '../../src/modules/access/service.ts';
 import { exportParts } from '../../src/modules/overview/exports.ts';
 import type { OverviewPage } from '../../src/modules/overview/policy.ts';
-import { PERLITA, bearer, buildDemoApp, signIn } from '../helpers.ts';
+import { PERLITA, bearer, buildDemoApp, reopenDokyu, signIn } from '../helpers.ts';
 import { caller, staff, type H, withRequiredFiles } from '../request-helpers.ts';
 
 const LIVE_BIRTH = 'dokyu_mcro_live_birth';
 const DEATH = 'dokyu_mcro_death_certificate';
+const PERMIT = 'dokyu_business_new';
 const SWITCHED_OFF = seedDefinitions().filter((s) => s.def.kind === 'dokyu' && !DOKYU_INITIAL_OFFER.includes(s.def.key)).map((s) => s.def.key).sort();
 
 describe('Dokyu limited to two documents (DOKYU-TWO-SERVICES.md)', () => {
@@ -27,6 +28,8 @@ describe('Dokyu limited to two documents (DOKYU-TWO-SERVICES.md)', () => {
   let call: ReturnType<typeof caller>;
   const clock = new ManualClock('2026-11-11T01:00:00.000Z');
   let sa: H, perlita: H, treasurer: H, tawad1: H, mswdo: H;
+  /** A Business Permit request filed before the service was switched off (BE-12: the demo seed files only the two documents). */
+  let permitRef = '';
 
   before(async () => {
     // A test-only route returns the figures the overview export would write (as in dashboards-exports.test.ts).
@@ -39,6 +42,16 @@ describe('Dokyu limited to two documents (DOKYU-TWO-SERVICES.md)', () => {
     treasurer = bearer(await signIn(app, staff('treasurer1')));
     tawad1 = bearer(await signIn(app, staff('tawad1')));
     mswdo = bearer(await signIn(app, staff('mswdo2')));
+    // Filed while the service was on, then switched off again (both written directly, as reopenDokyu does: no audit row).
+    await reopenDokyu(app, [PERMIT]);
+    const filed = await call('POST', '/citizen/requests', perlita, await withRequiredFiles(app, perlita, { client_uuid: randomUUID(), service_key: PERMIT, form_fields: {}, purpose: 'New business registration', payment_method: 'GCash' }));
+    assert.equal(filed.statusCode, 201, filed.body);
+    permitRef = filed.json().referenceNumber;
+    assert.equal((await call('POST', `/staff/requests/${filed.json().id}/transition`, sa, { to: 'Under Verification' })).statusCode, 200);
+    const svc = (await app.deps.store.repo(C.services).findOne({ key: PERMIT }))!;
+    const v = (await app.deps.store.repo(C.serviceVersions).findOne({ service_key: PERMIT, number: svc.published_version! }))!;
+    await app.deps.store.repo(C.serviceVersions).update(v.id, { definition: { ...v.definition, status: 'Archived' } });
+    await app.deps.store.repo(C.services).update(svc.id, { status: 'Archived' });
   });
   after(() => app.close());
 
@@ -130,9 +143,9 @@ describe('Dokyu limited to two documents (DOKYU-TWO-SERVICES.md)', () => {
   it('requests already filed stay readable and are still worked by staff', async () => {
     const mine = (await call('GET', '/citizen/requests', perlita)).json();
     const items = (mine.items ?? mine) as Array<{ id: string; reference_number?: string; reference?: string }>;
-    assert.ok(JSON.stringify(items).includes('SAMPLE-DOK-0015'), 'the resident still sees the business permit request');
+    assert.ok(JSON.stringify(items).includes(permitRef), 'the resident still sees the business permit request');
     const queue = (await call('GET', '/staff/requests?kind=dokyu&status=all', treasurer)).json();
-    const row = queue.items.find((r: { reference_no: string }) => r.reference_no === 'SAMPLE-DOK-0015');
+    const row = queue.items.find((r: { reference_no: string }) => r.reference_no === permitRef);
     assert.ok(row, 'the Treasurer still sees it in the queue');
     assert.equal(row.service_switched_off, true);
     const detail = (await call('GET', `/staff/requests/${row.id}`, treasurer)).json();

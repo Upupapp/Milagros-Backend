@@ -184,7 +184,9 @@ describe('appeals, release and pickup (Sprint 15)', () => {
     const row = list.items.find((x: { id: string }) => x.id === id);
     assert.equal(row.pickup, 'Barangay Tawad Hall');
     assert.equal(row.can_release, true);
-    assert.equal((await call('GET', '/staff/pickup?kind=dokyu', mswdo2)).json().error.code, 'NO_ACCESS');
+    // MSWDO Staff 2 opens Release & pickup since portal 7799c6d (the two certified copies, BE-12) but not for Indigency.
+    assert.ok(!(await call('GET', '/staff/pickup?kind=dokyu', mswdo2)).json().items.some((x: { id: string }) => x.id === id));
+    assert.equal((await call('GET', '/staff/pickup?kind=dokyu', bearer(await signIn(app, staff('editor1'))))).json().error.code, 'NO_ACCESS');
 
     assert.equal((await move(tawad1, id, { to: 'Released', claim_code: citizen.claim_code })).json().error.code, 'RELEASED_TO_REQUIRED');
     assert.equal((await move(tawad1, id, { to: 'Released', released_to: 'Carmela Apela', claim_code: 'AAAA-AAAA' })).json().error.code, 'CLAIM_CODE_MISMATCH');

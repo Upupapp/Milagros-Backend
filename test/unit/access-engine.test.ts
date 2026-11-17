@@ -34,8 +34,11 @@ describe('access model (ported access.spec.ts)', () => {
     assert.equal(can(p, 'tulong', 'Medical AICS', 'Approve'), true);
     assert.equal(can(p, 'tulong', 'Medical AICS', 'Release'), false);
     assert.equal(can(p, 'tulong', 'Food AICS', 'View'), false);
-    assert.equal(can(p, 'dokyu', 'Indigency', 'View'), true);
-    assert.equal(can(p, 'dokyu', 'Indigency', 'Process'), false);
+    // Portal 7799c6d (owner, 17 Nov 2026): the two certified copies, worked up to the decision; no longer Indigency.
+    assert.equal(can(p, 'dokyu', 'Live Birth copy', 'Process'), true);
+    assert.equal(can(p, 'dokyu', 'Death Certificate copy', 'Release'), true);
+    assert.equal(can(p, 'dokyu', 'Live Birth copy', 'Approve'), false);
+    assert.equal(can(p, 'dokyu', 'Indigency', 'View'), false);
   });
 
   it('limits a barangay-scoped person to their barangays, except on LGU-only tabs', () => {

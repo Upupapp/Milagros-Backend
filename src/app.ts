@@ -85,6 +85,7 @@ import { requestChatRoutes } from './modules/request-chat/routes.ts';
 import { MAX_UPLOAD_BYTES } from './modules/files/purposes.ts';
 import { registerAuth } from './plugins/auth.ts';
 import { seedDemoUsers } from './seed/demo.ts';
+import { applyRoleRulings } from './modules/access/role-rulings.ts';
 import { seedDemoRequests } from './seed/demo-requests.ts';
 import { seedDemoChats } from './seed/demo-chats.ts';
 import { seedDemoHouseholds } from './seed/demo-households.ts';
@@ -150,6 +151,8 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
   // Reference data is idempotent and needed everywhere (barangays, statuses, offices, settings).
   if(!config.RECOVERY_EXISTING_STORE){
   await seedReference(deps.store);
+  // BE-12: once per environment, existing holders of a role an owner ruling extends get its access (system audit).
+  await applyRoleRulings(deps.store, deps.clock);
   await seedCatalog(deps.store);
   // DOKYU-TWO-SERVICES.md: once per environment, switch off the Dokyu services other than the two offered (system audit).
   await applyDokyuTwoServices(deps.store, deps.clock);

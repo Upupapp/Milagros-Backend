@@ -49,8 +49,9 @@ describe('v1.1.2 (A3 portal)', () => {
       assert.equal(d.json().access, 'walk_in');
     });
     it('View alone is still not enough, and the catalogue list stays behind its page', async () => {
-      // mswdo2 has View (no Process) on Indigency.
-      assert.equal((await call('GET', '/staff/services/dokyu_indigency', mswdo2)).statusCode, 403);
+      // The Tawad Barangay Treasurer has View (no Process) on Indigency. (mswdo2 had it until portal 7799c6d, BE-12.)
+      const tawadtreas = bearer(await signIn(app, staff('tawadtreas')));
+      assert.equal((await call('GET', '/staff/services/dokyu_indigency', tawadtreas)).statusCode, 403);
       // No View or Process on Educational AICS: the service stays hidden (404, as before).
       assert.equal((await call('GET', '/staff/services/tulong_educational', mswdo2)).statusCode, 404);
       assert.equal((await call('GET', '/staff/services?kind=tulong', mswdo2)).statusCode, 403);

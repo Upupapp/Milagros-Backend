@@ -208,12 +208,13 @@ describe('request chat (BE-10)', () => {
     assert.equal((await say(mswdo2, far, { body: 'Hello.' }, 'staff')).json().error.code, 'OUT_OF_SCOPE');
     assert.ok(!(await call('GET', '/staff/request-chats', mswdo2)).json().items.some((i: { request_id: string }) => i.request_id === far));
     assert.equal((await thread(mswdo2, randomUUID(), 'staff')).statusCode, 404);
-    // View only (MSWDO Staff 2 on Indigency, the auditor everywhere): reads, cannot reply.
+    // View only (the auditor everywhere; MSWDO Staff 2 no longer holds Indigency since portal 7799c6d): reads, cannot reply.
     assert.equal((await say(ben.h, doc, { body: 'Para saan po ang Indigency?' })).statusCode, 201);
-    const viewOnly = await thread(mswdo2, doc, 'staff');
+    const viewOnly = await thread(viewer, doc, 'staff');
     assert.equal(viewOnly.statusCode, 200);
     assert.equal(viewOnly.json().can_reply, false);
-    assert.equal((await say(mswdo2, doc, { body: 'For your medical assistance.' }, 'staff')).json().error.code, 'MISSING_ACTION');
+    assert.equal((await say(viewer, doc, { body: 'For your medical assistance.' }, 'staff')).json().error.code, 'MISSING_ACTION');
+    assert.equal((await thread(mswdo2, doc, 'staff')).statusCode, 403, 'no View on the item: MSWDO Staff 2 cannot open it');
     assert.equal((await say(viewer, aid, { body: 'Auditor here.' }, 'staff')).json().error.code, 'MISSING_ACTION');
     const auditorList = (await call('GET', '/staff/request-chats', viewer)).json().items;
     assert.ok(auditorList.every((i: { can_reply: boolean }) => i.can_reply === false));
@@ -320,7 +321,9 @@ describe('request chat (BE-10)', () => {
   it('manages quick replies per office with versions and a cap of 30', async () => {
     const empty = (await call('GET', `/staff/chat-quick-replies?office=${encodeURIComponent(MSWDO)}`, mswdo2)).json();
     assert.deepEqual(empty, { items: [], offices: [{ office: MSWDO, can_edit: true }] });
-    assert.deepEqual((await call('GET', '/staff/chat-quick-replies', mswdo2)).json().offices, [{ office: MSWDO, can_edit: true }]);
+    // BE-12 (owner, 17 Nov 2026): MSWDO staff also work the Civil Registrar's two documents; they use that office's quick
+    // replies, its own staff keep its tools.
+    assert.deepEqual((await call('GET', '/staff/chat-quick-replies', mswdo2)).json().offices, [{ office: MSWDO, can_edit: true }, { office: 'Office of the Municipal Civil Registrar', can_edit: false }]);
     // Certificate of Indigency is an MSWDO document worked at the barangay: the Tawad secretary uses the office's quick
     // replies but does not edit them (the office's own LGU-handled services decide who edits).
     const tawadOffices = (await call('GET', '/staff/chat-quick-replies', tawad1)).json().offices as Array<{ office: string; can_edit: boolean }>;

@@ -39,7 +39,8 @@ export async function seedReference(store: DataStore) {
         key: r.key, title: r.title, office: r.office, group: r.group, level: r.level, basis: r.basis,
         listed: r.listed, scope: r.scope, note: r.note ?? null, grant: structuredClone(r.grant),
       })),
-      // Roles edited in the portal (v1.1) keep their edits across restarts.
+      // Roles edited in the portal (v1.1) keep their edits across restarts (BE-12: applyRoleRulings adds an owner ruling to
+      // an edited role and to the people who hold the role, once).
       (existing) => !!existing.customized_at,
     ),
     system_settings: await upsert(tx, C.systemSettings, 'key', Object.entries(SYSTEM_SETTINGS).map(([key, value]) => ({ key, value }))),

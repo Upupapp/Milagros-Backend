@@ -18,13 +18,13 @@ function fresh() {
 }
 
 describe('demo seed', () => {
-  it('loads 11 synthetic citizens and the 5 portal sample staff plus 2 Treasurers (v1.1.6), idempotently', async () => {
+  it('loads 11 synthetic citizens and the 6 portal sample staff (MSWDO Head since portal 7799c6d) plus 2 Treasurers (v1.1.6) and a Civil Registrar staff (BE-12), idempotently', async () => {
     const { store, auth } = fresh();
     const first = await seedAll(store, auth);
-    assert.deepEqual(first.demo_users, { citizens: 11, staff: 7, staff_synced: 0 });
+    assert.deepEqual(first.demo_users, { citizens: 11, staff: 9, staff_synced: 0 });
     const second = await seedAll(store, auth);
     assert.deepEqual(second.demo_users, { citizens: 0, staff: 0, staff_synced: 0 });
-    assert.equal(await store.repo(C.users).count({ kind: 'staff' }), 7);
+    assert.equal(await store.repo(C.users).count({ kind: 'staff' }), 9);
     assert.equal(await store.repo(C.residentAccounts).count(), 11);
     for (const u of await store.repo(C.users).all()) assert.match(u.email!, /@(example\.com|milagros-admin\.test)$/);
   });

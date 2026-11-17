@@ -8,7 +8,8 @@ import { statusPayload } from '../modules/requests/staff.ts';
 
 /**
  * The mobile app's six demo requests for Perlita (requests_service.dart `_seedDemoStatusSimulationsIfNeeded`, decision 8):
- * same ids (as client_uuid), SAMPLE references, statuses, actors and remarks. Filed 5 days before boot, last moved 1 day
+ * same SAMPLE references and statuses; the three Dokyu ones use the two offered documents (BE-12), the Tulong ones keep
+ * the app's ids (as client_uuid), actors and remarks. Filed 5 days before boot, last moved 1 day
  * before. Synthetic only; idempotent (skipped when the reference exists).
  *
  * BE-09: each seeded request also emits the domain events a real one does (`request.submitted` as the resident files it,
@@ -20,11 +21,19 @@ interface DemoRequest {
   id: string; reference: string; service: string; purpose: string; status: string; actor: string; remarks: string;
   method?: 'GCash'; receipt?: string; adminRemarks?: string; guidance?: string;
 }
+/** The app's sample rejection reason for the live-birth copy (mock_catalog.dart `demoRejectionReason`). */
+const BIRTH_REASON = 'The record details you provided did not match the civil registry entry on file. Please verify the exact registered name and date, then resubmit your request.';
+/**
+ * BE-12 (owner, 17 Nov 2026): Dokyu offers only the live-birth and death certificate copies, so the seeded Dokyu stories use
+ * those two (the app's Barangay Clearance, Business Permit and Indigency samples are switched off). The issuing office stays
+ * the Civil Registrar on the resident's screens, also where MSWDO staff process the request.
+ */
+const CIVIL_REGISTRAR_STAFF = 'Office of the Municipal Civil Registrar Staff';
 const EDU_REASON = 'Submitted school enrollment document could not be verified for the current academic term. Please submit an updated Certificate of Enrollment or Registration issued by the school.';
 export const DEMO_REQUESTS: DemoRequest[] = [
-  { id: 'demo-dokyu-barangay-clearance', reference: 'SAMPLE-DOK-0014', service: 'dokyu_barangay_clearance', purpose: 'Proof of Residency', status: 'Approved', actor: 'Barangay Staff', remarks: 'Your Barangay Clearance request has been approved.', method: 'GCash', receipt: 'SAMPLE-PAY-0014' },
-  { id: 'demo-dokyu-business-permit', reference: 'SAMPLE-DOK-0015', service: 'dokyu_business_new', purpose: 'New business registration', status: 'Under Verification', actor: 'Business Permits and Licensing Office Staff', remarks: 'Your Business Permit request is being verified.', method: 'GCash' },
-  { id: 'demo-dokyu-certificate-indigency', reference: 'SAMPLE-DOK-0016', service: 'dokyu_indigency', purpose: 'Medical Assistance', status: 'Rejected', actor: 'Municipal Social Welfare and Development Office Staff', remarks: 'Your Certificate of Indigency request was rejected.', receipt: 'SAMPLE-PAY-0016', adminRemarks: 'Your Certificate of Indigency request was rejected.' },
+  { id: 'demo-dokyu-live-birth', reference: 'SAMPLE-DOK-0014', service: 'dokyu_mcro_live_birth', purpose: 'For submission as a scholarship and school enrollment requirement.', status: 'Approved', actor: CIVIL_REGISTRAR_STAFF, remarks: 'Your Certificate of Live Birth request has been approved.', method: 'GCash', receipt: 'SAMPLE-PAY-0014' },
+  { id: 'demo-dokyu-death-certificate', reference: 'SAMPLE-DOK-0015', service: 'dokyu_mcro_death_certificate', purpose: 'Insurance claim requirement', status: 'Under Verification', actor: CIVIL_REGISTRAR_STAFF, remarks: 'Your Death Certificate request is being verified.', method: 'GCash' },
+  { id: 'demo-dokyu-live-birth-rejected', reference: 'SAMPLE-DOK-0016', service: 'dokyu_mcro_live_birth', purpose: 'Passport application', status: 'Rejected', actor: CIVIL_REGISTRAR_STAFF, remarks: BIRTH_REASON, adminRemarks: BIRTH_REASON },
   { id: 'demo-tulong-medical', reference: 'SAMPLE-TUL-0004', service: 'tulong_medical', purpose: 'Hospital bill assistance', status: 'Under Verification', actor: 'Municipal Social Welfare and Development Office Staff', remarks: 'Your Medical Assistance request is being verified.' },
   { id: 'demo-tulong-financial', reference: 'SAMPLE-TUL-0005', service: 'tulong_financial', purpose: 'Social case study assistance', status: 'Approved', actor: 'Municipal Social Welfare and Development Office Staff', remarks: 'Your Financial Assistance request has been approved.' },
   { id: 'demo-tulong-educational', reference: 'SAMPLE-TUL-0006', service: 'tulong_educational', purpose: 'Tuition and allowance support', status: 'Rejected', actor: 'Office of the Municipal Mayor Staff', remarks: EDU_REASON, adminRemarks: EDU_REASON, guidance: 'Upload an updated school document and submit a new Educational Assistance application.' },
