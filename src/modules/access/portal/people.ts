@@ -1,4 +1,4 @@
-// VENDORED from Upupapp/Milagros-Admin-Portal src/app/core/access.ts @ 7799c6d: itemsOf + the PEOPLE sample admins (role-named, no real people).
+// VENDORED from Upupapp/Milagros-Admin-Portal src/app/core/access.ts @ 2f77b1b: itemsOf + the PEOPLE sample admins (role-named, no real people).
 // VENDORED edits, each undone by the parity test: non-null assertions and .ts import paths for strict TS; the tab list comes from ./defaults.ts
 // VENDORED instead of ./nav.ts, so the sample viewer leaves out the withheld disaster-response sub functions (see defaults.ts). The portal's
 // VENDORED /staff/me client helpers between itemsOf and the samples are not vendored. The access engine (can, visibleBarangays, …) is ported in engine.ts.
@@ -57,7 +57,8 @@ export const PEOPLE: Person[] = [
   },
   {
     id: 'editor1', name: 'Content Editor 1', role: 'Content editor', roleKey: 'information-staff', superAdmin: false, scope: 'lgu',
-    tabs: { balita: all(t('balita')), 'app-content': all(t('app-content')) },
+    // FE-21 (QA-03 L3): the Content editor role (MIO staff) writes and edits but does not publish; the head does.
+    tabs: { balita: all(t('balita'), ['View', 'Write']), 'app-content': all(t('app-content'), ['View', 'Edit']) },
   },
   {
     id: 'viewer', name: 'Auditor', role: 'View-only auditor', roleKey: 'auditor', superAdmin: false, scope: 'lgu',

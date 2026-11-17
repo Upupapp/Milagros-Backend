@@ -289,7 +289,10 @@ const OFFICE_DIRECTORY_SEED: NewRow<DirectoryOfficeRow>[] = [
   office('mho', 'Municipal Health Office', 'Rural health services and the RHU', 5, { head_name: 'Irene Grace G. Calucin', head_title: 'Municipal Health Officer', five_days: true, handles: ['Consultations', 'Immunization', 'Health certificates'] }),
   office('treasurer', "Treasurer's Office", 'Payments, cedula and tax clearances', 6),
 ];
-const SOURCE = 'App directory (discovery_catalog.dart), as listed by the LGU';
+/** BE-13 (QA-03 L5): the LGU page the names come from (portal Elected officials note; mobile README sources table). */
+const SOURCE = 'LGU website (milagrosmasbate.gov.ph/elected-officials)';
+/** What the seed said before BE-13: it pointed back at the app's own file. Untouched seeded rows are moved to SOURCE. */
+const OLD_SOURCE = 'App directory (discovery_catalog.dart), as listed by the LGU';
 const official = (name: string, position: string, kind: OfficialRow['kind'], sort: number): NewRow<OfficialRow> => ({ name, position, kind, photo_file_id: null, term: null, source: SOURCE, shown: true, sort });
 const OFFICIALS_SEED: NewRow<OfficialRow>[] = [
   official('Hon. Natividad Isabel R. Magbalon', 'Municipal Mayor', 'executive', 0),
@@ -311,6 +314,7 @@ export async function seedDirectory(store: DataStore) {
     const out = { offices: 0, officials: 0, hours: 0, halls: 0, settings: 0 };
     if ((await tx.repo(C.directoryOffices).count()) === 0) for (const r of OFFICE_DIRECTORY_SEED) { await tx.repo(C.directoryOffices).insert(structuredClone(r)); out.offices++; }
     if ((await tx.repo(C.officials).count()) === 0) for (const r of OFFICIALS_SEED) { await tx.repo(C.officials).insert(structuredClone(r)); out.officials++; }
+    else for (const r of await tx.repo(C.officials).all()) if (r.source === OLD_SOURCE) await tx.repo(C.officials).update(r.id, { source: SOURCE }, r.version);
     if ((await tx.repo(C.officeHours).count()) === 0) for (const r of HOURS_SEED) { await tx.repo(C.officeHours).insert(structuredClone(r)); out.hours++; }
     const halls = new Set((await tx.repo(C.barangayHalls).all()).map((h) => h.barangay));
     for (const { name } of BARANGAYS) {

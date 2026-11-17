@@ -312077,7 +312077,8 @@
                             "description": "Q-76 (BL-33): hidden by the LGU; author and body are empty and the app shows \"Hidden by the LGU\""
                           },
                           "mine": {
-                            "type": "boolean"
+                            "type": "boolean",
+                            "description": "The signed-in resident wrote it. BE-13: also true on their own hidden comment (hidden: true, still no author or text), so the app can tell them it was theirs"
                           }
                         },
                         "required": [
@@ -313374,10 +313375,12 @@
                     "maxLength": 10000
                   },
                   "official": {
+                    "description": "BE-13: the source residents read (the app shows the official, else the author). Missing, or the signed-in staff member's own name: their role's office when the LGU lists it, else \"Milagros, Masbate LGU\". Empty stays empty",
                     "type": "string",
                     "maxLength": 120
                   },
                   "author": {
+                    "description": "BE-13: missing, empty or the signed-in staff member's own name: the official, else the office source as for `official`",
                     "type": "string",
                     "maxLength": 120
                   },
@@ -314031,10 +314034,12 @@
                     "maxLength": 10000
                   },
                   "official": {
+                    "description": "BE-13: the source residents read (the app shows the official, else the author). Missing, or the signed-in staff member's own name: their role's office when the LGU lists it, else \"Milagros, Masbate LGU\". Empty stays empty",
                     "type": "string",
                     "maxLength": 120
                   },
                   "author": {
+                    "description": "BE-13: missing, empty or the signed-in staff member's own name: the official, else the office source as for `official`",
                     "type": "string",
                     "maxLength": 120
                   },
@@ -317360,12 +317365,10 @@
                     "type": "string",
                     "enum": [
                       "home",
-                      "services",
                       "balita",
                       "events",
                       "dokyu",
-                      "tulong",
-                      "profile"
+                      "tulong"
                     ]
                   },
                   "caption": {
@@ -317661,12 +317664,10 @@
                     "type": "string",
                     "enum": [
                       "home",
-                      "services",
                       "balita",
                       "events",
                       "dokyu",
-                      "tulong",
-                      "profile"
+                      "tulong"
                     ]
                   },
                   "caption": {

@@ -16,7 +16,8 @@ describe('Balita BL-23, BL-25, BL-33, BL-34, BL-30', () => {
   let editor: H, writer: H, perlita: H, viewer: H;
   let perlitaBarangay = '';
   const resign = async () => {
-    editor = bearer(await signIn(app, staff('editor1'))); viewer = bearer(await signIn(app, staff('viewer')));
+    // BE-13: the Publish holder is the Information office head (mio1); the sample editor1 holds no Publish since portal FE-21.
+    editor = bearer(await signIn(app, staff('mio1'))); viewer = bearer(await signIn(app, staff('viewer')));
     perlita = bearer(await signIn(app, PERLITA)); writer = bearer(await signIn(app, staff('mswdo2')));
   };
   const draft = async (extra: Record<string, unknown> = {}) => {
@@ -114,7 +115,7 @@ describe('Balita BL-23, BL-25, BL-33, BL-34, BL-30', () => {
     assert.equal((await call('POST', `/staff/comments/${c.json().id}/moderate`, editor, { action: 'hide', reason: 'Synthetic reason' })).statusCode, 200);
     const list = (await call('GET', `/posts/${mine.id}/comments`, perlita)).json();
     const hidden = list.items.find((x: { id: string }) => x.id === c.json().id);
-    assert.deepEqual([hidden.hidden, hidden.body, hidden.author, hidden.mine], [true, '', '', false]);
+    assert.deepEqual([hidden.hidden, hidden.body, hidden.author, hidden.mine], [true, '', '', true]); // BE-13: the author is told it was theirs
     const post = (await call('GET', `/posts/${mine.id}`, perlita)).json();
     assert.ok(!JSON.stringify(post).includes('Synthetic comment to be hidden'), 'the hidden text never leaves the server');
     assert.ok(!JSON.stringify(list).includes('Synthetic comment to be hidden'));

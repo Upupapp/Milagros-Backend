@@ -8,7 +8,8 @@ import {
 import { AppError } from '../../lib/errors.ts';
 import type { DataStore, NewRow, RepositoryFactory } from '../../ports/repository.ts';
 import { requireCitizen } from '../../plugins/auth.ts';
-import { assertCan, assertSub, requireStaff } from '../access/service.ts';
+import { assertCan, assertSub, requireStaff, type StaffContext } from '../access/service.ts';
+import { roleByKey } from '../access/portal/roles.ts';
 import { can, canOpenSub } from '../access/engine.ts';
 import { subSlug } from '../access/portal/nav.ts';
 import { appendAudit } from '../audit/audit.ts';
@@ -119,12 +120,24 @@ const commentDto = (c: PostCommentRow) => (c.status === 'Visible'
   ? { id: c.id, author: c.author_name, body: c.body, time: c.created_at, hidden: false }
   : { id: c.id, author: '', body: '', time: c.created_at, hidden: true });
 
+/**
+ * BE-13 (QA-03 M4): residents never see a staff member's own name as a post's source. A post saved before BE-13 may
+ * carry the name of the staff member who wrote, published or scheduled it (the portal pre-filled Author with it); the
+ * app then reads the LGU instead. Other values (an office, the LGU, a barangay's own byline) are shown as stored.
+ */
+function publicSource(p: PostRow): { official: string; author: string } {
+  const staff = new Set([p.created_by, p.published_by, p.scheduled_by].filter((x): x is string => !!x && x !== 'Seed').map((x) => x.trim()));
+  const official = staff.has(p.official.trim()) ? LGU : p.official;
+  const author = staff.has(p.author.trim()) ? official || LGU : p.author;
+  return { official, author };
+}
+
 /** The app's `Announcement` keys (models/announcement.dart), plus `category`, `saved` and `publishedAt`. */
 function publicPostDto(req: FastifyRequest, p: PostRow, s: PostStats) {
   const first = p.media[0];
   const sorted = [...s.comments, ...s.hidden].sort((a, b) => b.created_at.localeCompare(a.created_at));
   return {
-    id: p.id, official: p.official, author: p.author, barangay: p.barangay, title: p.title, kind: p.kind, body: p.body, time: p.published_at ?? p.created_at,
+    id: p.id, ...publicSource(p), barangay: p.barangay, title: p.title, kind: p.kind, body: p.body, time: p.published_at ?? p.created_at,
     media: first ? { path: mediaUrl(req, first.file_id), type: first.type, isAsset: false, fileName: null } : null,
     gallery: p.media.map((m) => ({ path: mediaUrl(req, m.file_id), type: m.type })),
     likes: s.likes, liked: s.liked, shares: 0, viewCount: s.views, sample: p.is_sample, commentTotal: s.comments.length, comments: sorted.slice(0, 3).map(commentDto),
@@ -182,7 +195,9 @@ export async function listComments(req: FastifyRequest, id: string, q: { cursor?
   const rows = await store.repo(C.postComments).all({ post_id: id });
   const pg = page(rows, (c) => c.created_at, q.cursor, q.limit ?? 20);
   const me = viewer(req);
-  return { items: pg.items.map((c) => ({ ...commentDto(c), mine: c.status === 'Visible' && c.user_id === me })), next_cursor: pg.next_cursor };
+  // BE-13 (QA-03 L10): the author's own hidden comment is `mine: true, hidden: true` (still no text), so the app can tell
+  // them it was theirs; everyone else gets the same placeholder with `mine: false`.
+  return { items: pg.items.map((c) => ({ ...commentDto(c), mine: me !== null && c.user_id === me })), next_cursor: pg.next_cursor };
 }
 
 // ---------------------------------------------------------------- engagement (signed-in residents; guests read only)
@@ -298,6 +313,20 @@ interface PostInput {
   kind?: PostRow['kind'] | undefined; title?: string | undefined; body?: string | undefined; official?: string | undefined; author?: string | undefined;
   barangay?: string | null | undefined; category?: string | null | undefined; media?: { file_id: string; type?: 'image' | 'video' | undefined }[] | undefined;
 }
+/**
+ * BE-13 (QA-03 M4), the portal's `officeSource` (balita-data.ts, FE-21): the source a staff member's post defaults to is
+ * their role's office when the LGU lists that office (core/roles.ts `listed`, LGU-wide), else the LGU itself. Never a
+ * person's name. The Information office is not on the LGU's list, so MIO posts read "Milagros, Masbate LGU".
+ */
+function officeSource(ctx: StaffContext): string {
+  const r = ctx.profile.role_key ? roleByKey(ctx.profile.role_key) : undefined;
+  return r && r.listed && r.scope === 'lgu' ? r.office : LGU;
+}
+/** A source the client sent, trimmed; the signed-in staff member's own name counts as none (BE-13). */
+function sentSource(ctx: StaffContext, v: string | undefined): string | undefined {
+  const t = v?.trim();
+  return t !== undefined && (t === ctx.actor.name.trim() || t === ctx.person.name.trim()) ? undefined : t;
+}
 async function attachMedia(tx: RepositoryFactory, postId: string, media: NonNullable<PostInput['media']>) {
   const out: PostRow['media'] = [];
   for (const m of media) {
@@ -309,8 +338,11 @@ async function attachMedia(tx: RepositoryFactory, postId: string, media: NonNull
 export async function createPost(req: FastifyRequest, input: PostInput & { title: string; body: string }) {
   const ctx = await staffFor(req, SUB.posts, 'Write');
   return req.server.deps.store.run(async (tx) => {
+    // BE-13: no official sent (or the writer's own name) → their office source; an empty official stays empty (the app
+    // then shows the author). No author (empty, or the writer's name) → the official, else the office source.
+    const official = sentSource(ctx, input.official) ?? officeSource(ctx);
     const saved = await tx.repo(C.posts).insert({
-      kind: input.kind ?? 'Abiso', title: input.title.trim(), body: input.body.trim(), official: input.official?.trim() ?? LGU, author: input.author?.trim() || input.official?.trim() || LGU,
+      kind: input.kind ?? 'Abiso', title: input.title.trim(), body: input.body.trim(), official, author: sentSource(ctx, input.author) || official || officeSource(ctx),
       barangay: (await barangayName(tx, input.barangay)) ?? null, category_key: (await categoryKey(tx, input.category)) ?? null, media: [], status: 'Draft',
       published_at: null, published_by: null, created_by: ctx.actor.name, is_sample: false,
       allow_comments: input.allow_comments ?? true, scheduled_at: null, scheduled_by: null,
@@ -335,7 +367,10 @@ export async function updatePost(req: FastifyRequest, id: string, input: PostInp
     if (p.status === 'Archived') throw new AppError(409, 'ARCHIVED', 'An archived post cannot be edited');
     if (p.status === 'Published') assertCan(ctx.person, TAB, SUB.posts, 'Publish');
     const patch: Partial<PostRow> = {};
-    for (const k of ['kind', 'title', 'body', 'official', 'author'] as const) if (input[k] !== undefined) (patch as Record<string, unknown>)[k] = typeof input[k] === 'string' ? input[k]!.trim() : input[k];
+    for (const k of ['kind', 'title', 'body'] as const) if (input[k] !== undefined) (patch as Record<string, unknown>)[k] = typeof input[k] === 'string' ? input[k]!.trim() : input[k];
+    // BE-13: the editor's own name becomes their office source; an emptied author falls back to the official, else that.
+    if (input.official !== undefined) patch.official = sentSource(ctx, input.official) ?? officeSource(ctx);
+    if (input.author !== undefined) patch.author = sentSource(ctx, input.author) || (patch.official ?? p.official) || officeSource(ctx);
     if (input.barangay !== undefined) patch.barangay = (await barangayName(tx, input.barangay)) ?? null;
     if (input.category !== undefined) patch.category_key = (await categoryKey(tx, input.category)) ?? null;
     if (input.media !== undefined) patch.media = await attachMedia(tx, p.id, input.media);

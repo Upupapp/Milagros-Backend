@@ -15,7 +15,8 @@ describe('app content CMS (Sprint 23)', () => {
   before(async () => {
     app = await buildDemoApp();
     call = caller(app);
-    editor = bearer(await signIn(app, staff('editor1')));
+    // BE-13: the Publish holder is the Information office head (mio1); the sample editor1 holds no Publish since portal FE-21.
+    editor = bearer(await signIn(app, staff('mio1')));
     viewer = bearer(await signIn(app, staff('viewer')));
     const sa = bearer(await signIn(app, staff('sa')));
     const cur = (await call('GET', '/staff/users/mswdo2', sa)).json().person;
@@ -95,8 +96,12 @@ describe('app content CMS (Sprint 23)', () => {
   it('validates posters (no Sakuna poster, one per tab) and app texts', async () => {
     assert.equal((await call('POST', '/staff/posters', editor, { tab: 'sakuna', title: 'Nope' })).statusCode, 400);
     assert.equal((await call('POST', '/staff/posters', editor, { tab: 'balita', title: 'Again' })).json().error.code, 'DUPLICATE');
-    const pr = await call('POST', '/staff/posters', editor, { tab: 'profile', title: 'Ikaw ang Milagros', chips: ['Profile'], audience: 'everyone' });
-    assert.equal(pr.statusCode, 201, pr.body);
+    // BE-13 (QA-03 M2): the app has no Profile or Services tab.
+    for (const tab of ['profile', 'services']) {
+      const pr = await call('POST', '/staff/posters', editor, { tab, title: 'Ikaw ang Milagros', chips: ['Profile'], audience: 'everyone' });
+      assert.equal(pr.statusCode, 400, pr.body);
+      assert.equal(pr.json().error.code, 'VALIDATION_FAILED');
+    }
     const t = await call('POST', '/staff/app-texts', drafter, { where: 'emergency_strip', lang: 'Filipino', text: 'Sa emerhensiya, tumawag sa 911.' });
     assert.equal(t.statusCode, 201, t.body);
     await call('POST', `/staff/app-texts/${t.json().id}/publish`, editor);

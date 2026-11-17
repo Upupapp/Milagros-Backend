@@ -16,7 +16,8 @@ describe('demo round', () => {
   before(async () => {
     app = await buildDemoApp();
     call = caller(app);
-    editor = bearer(await signIn(app, staff('editor1')));
+    // BE-13: the Publish holder is the Information office head (mio1); the sample editor1 holds no Publish since portal FE-21.
+    editor = bearer(await signIn(app, staff('mio1')));
     perlita = bearer(await signIn(app, PERLITA));
     const sa = bearer(await signIn(app, staff('sa')));
     const cur = (await call('GET', '/staff/users/mswdo2', sa)).json().person;

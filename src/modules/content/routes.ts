@@ -72,7 +72,9 @@ const BalitaSummary = z.object({
 }).meta({ id: 'BalitaSummary' });
 const PostBody = z.object({
   allow_comments: z.boolean().optional().meta({ description: 'BL-23: residents may comment (default true); on a live post it needs Publish like any live edit' }),
-  kind: Kind.optional(), title: z.string().trim().min(3).max(200), body: z.string().trim().min(1).max(10000), official: z.string().max(120).optional(), author: z.string().max(120).optional(),
+  kind: Kind.optional(), title: z.string().trim().min(3).max(200), body: z.string().trim().min(1).max(10000), official: z.string().max(120).optional()
+    .meta({ description: 'BE-13: the source residents read (the app shows the official, else the author). Missing, or the signed-in staff member\'s own name: their role\'s office when the LGU lists it, else "Milagros, Masbate LGU". Empty stays empty' }),
+  author: z.string().max(120).optional().meta({ description: 'BE-13: missing, empty or the signed-in staff member\'s own name: the official, else the office source as for `official`' }),
   barangay: z.string().nullable().optional(), category: z.string().nullable().optional(), media: z.array(z.object({ file_id: z.string().min(1), type: z.enum(['image', 'video']).optional() })).max(10).optional(),
 });
 const EventBody = z.object({
@@ -99,7 +101,7 @@ export const contentRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get('/posts/:id/comments', {
     schema: {
       tags, operationId: 'listPostComments', summary: 'Visible comments, newest first', security: optional, params: Params, querystring: z.object(PageQ),
-      response: { 200: z.object({ items: z.array(Comment.extend({ mine: z.boolean() })), next_cursor: z.string().nullable() }), ...errorResponses(400, 401, 404) },
+      response: { 200: z.object({ items: z.array(Comment.extend({ mine: z.boolean().meta({ description: 'The signed-in resident wrote it. BE-13: also true on their own hidden comment (hidden: true, still no author or text), so the app can tell them it was theirs' }) })), next_cursor: z.string().nullable() }), ...errorResponses(400, 401, 404) },
     },
   }, async (req) => listComments(req, req.params.id, req.query));
   app.get('/categories', { schema: { tags, operationId: 'listCategories', summary: 'Active post and event categories', response: { 200: z.object({ items: z.array(z.object({ key: z.string(), name: z.string() })) }) } } }, async (req) => publicCategories(req.server.deps.store));

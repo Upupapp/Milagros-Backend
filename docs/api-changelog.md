@@ -2,6 +2,41 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: BE-13 QA-03 (MIO) fixes (17 Nov 2026)
+
+OpenAPI refrozen (`docs/openapi-v1.json`): one enum narrowed, descriptions added. No operation, status code or field
+removed.
+- **Tab pop-up posters.** `tab` on `POST /staff/posters` and `PATCH /staff/posters/{id}` is now
+  `home | balita | events | dokyu | tulong`, the app's own poster keys (`milagros_promotion.dart`). `services` and
+  `profile` (tabs the app does not have) answer **400 `VALIDATION_FAILED`**. A poster stored earlier for one of those
+  tabs stays in storage but is left out of `GET /app-content` `posters` and `GET /staff/posters`; `GET`, `PATCH` and
+  `DELETE /staff/posters/{id}` still reach it by id, so it can be removed.
+- **Balita post source** (the portal's `officeSource`, FE-21 `balita-data.ts`). `POST /staff/posts`: a missing
+  `official`, or one equal to the signed-in staff member's own display name, becomes their *office source*: their
+  role's office when the LGU lists that office and it is LGU-wide (`core/roles.ts` `listed`, e.g. "Municipal Civil
+  Registrar's Office"), else "Milagros, Masbate LGU" (the Information office is not on the LGU's list, so MIO posts
+  read the LGU; so does the Super Admin). An empty `official` stays empty (the app shows the official, else the
+  author). `author` missing, empty or the writer's own name becomes the official, else the office source.
+  `PATCH /staff/posts/{id}` applies the same to an `official` or `author` it sends. Other values are kept as sent.
+  Before, the portal's pre-filled Author (the writer's own name) reached residents.
+- **Public post DTO** (`GET /posts`, `GET /posts/{id}`; `Post`): `official` or `author` equal to the name of the staff
+  member who created, published or scheduled the post (`created_by`, `published_by`, `scheduled_by`) is replaced
+  with "Milagros, Masbate LGU" (the author falls back to the official when that is set). Staff DTOs show what is stored.
+- **Hidden comments.** `GET /posts/{id}/comments`: `mine` is now `true` on the signed-in resident's own hidden comment
+  (`hidden: true`, `author` and `body` still empty; the moderation reason is never sent). Other residents and guests
+  still get `mine: false`.
+- **Seed data.** Elected officials' `source` is "LGU website (milagrosmasbate.gov.ph/elected-officials)" (was "App
+  directory (discovery_catalog.dart), as listed by the LGU"); stored rows still carrying the old text are updated at
+  boot, edited ones are left alone. The seeded app text `bottom_bar` (English) reads "Home, Tulong, Balita, Events,
+  Menu" (was "Home, Services, Balita, Events, Profile"), likewise for an untouched seeded row.
+- **Demo staff** (mock auth outside production only; `GET /dev/users`, `dev_accounts`): `mio1@milagros-admin.test`
+  ("Municipal Information Officer 1", role `information`) and `miostaff1@milagros-admin.test` ("Content Editor 2",
+  role `information-staff`), password `demo`, whole LGU.
+- **Sample people** (portal `access.ts` PEOPLE re-vendored at `2f77b1b`, FE-21; `GET /staff/users`, view-as, the
+  demo seed): `editor1` (Content Editor 1, `information-staff`) holds Balita View/Write and App content View/Edit, no
+  Publish, matching the role. An existing data folder keeps an untouched `editor1`'s Publish (the boot sync only adds);
+  `POST /staff/access/reset` or `npm run reset` applies it.
+
 ## Unreleased: BE-12 MSWDO works the two Dokyu documents (owner, 17 Nov 2026)
 
 No schema change (OpenAPI not refrozen). Behaviour and data only.

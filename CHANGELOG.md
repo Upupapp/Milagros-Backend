@@ -3,6 +3,25 @@
 API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); app-facing gaps in
 [`docs/mobile-contract-gaps.md`](docs/mobile-contract-gaps.md). This file records repository-level changes.
 
+## Unreleased: BE-13 QA-03 (MIO) fixes (branch `be-13-mio-qa-fixes`)
+
+Backend findings of QA-03 (Municipal Information Office, 17 Nov 2026). API details in `docs/api-changelog.md`.
+- App content: the poster `tab` enum is the app's own keys (`home`, `balita`, `events`, `dokyu`, `tulong`); a poster
+  stored for `services` or `profile` is never served or listed (QA-03 M2). The seeded `bottom_bar` text names the real
+  bar, "Home, Tulong, Balita, Events, Menu" (QA-03 H3, seed text only; the portal hides App text & labels in API builds).
+- Balita: a post's source defaults as the portal's `officeSource` does (the role's office when the LGU lists it, else
+  "Milagros, Masbate LGU"), never the writer's own name; an empty official stays empty; the public post DTO replaces a
+  stored staff name with the LGU (QA-03 M4).
+- Comments: a resident's own hidden comment comes back `mine: true` (QA-03 L10).
+- Directory seed: elected officials cite "LGU website (milagrosmasbate.gov.ph/elected-officials)" (QA-03 L5).
+- Demo staff (mock auth only): `mio1` (Municipal Information Officer 1, role `information`) and `miostaff1` (Content
+  Editor 2, role `information-staff`) in `seed/demo-staff.ts`.
+- Re-vendored `people.ts` from portal `2f77b1b` (FE-21, branch `fe-21-mio-qa-fixes`): sample `editor1` has no
+  Publish (QA-03 L3). `nav.ts` and `roles.ts` unchanged. Client-parity snapshot refreshed (portal `2f77b1b`, mobile
+  `c768e6b`). Tests that need a Publish holder on Balita or App content now sign in as `mio1`.
+- Not changed (owner decision, QA-03 M3): the `information` role has Support › Problem reports View/Reply but not
+  Close, so only the Super Admin can close a problem report.
+
 ## Unreleased: BE-12 MSWDO works the two Dokyu documents (branch `be-12-mswdo-dokyu`)
 
 Owner decisions, 17 Nov 2026: "Dokyu should only be for birth and death cert" and "it is also part of MSWDO" (MSWDO staff

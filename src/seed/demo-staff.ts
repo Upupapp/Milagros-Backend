@@ -20,6 +20,10 @@ export const SERVER_DEMO_STAFF: Person[] = [
   // BE-12 (owner, 17 Nov 2026): the two Dokyu documents are worked by the Civil Registrar and the MSWDO. PEOPLE has the
   // MSWDO Head since portal 7799c6d (FE-19) but no Civil Registrar, so the demo gets one Civil Registrar staff member.
   fromRole('mcr1', 'Civil Registrar Staff 1', 'civil-registrar-staff', 'lgu'),
+  // BE-13 (QA-03): the Information office's head and staff, whom QA had to create by hand. PEOPLE's `editor1` is a
+  // hand-made sample, not either role.
+  fromRole('mio1', 'Municipal Information Officer 1', 'information', 'lgu'),
+  fromRole('miostaff1', 'Content Editor 2', 'information-staff', 'lgu'),
 ];
 
 /** Every demo staff member: the portal's sample people, then the server-side additions. */

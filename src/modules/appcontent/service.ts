@@ -20,8 +20,18 @@ const KINDS: Record<AppContentKind, KindSpec> = {
   welcome: { sub: 'Welcome screens', label: 'Welcome screen', purpose: 'welcome_screen', fixed: true, keyOf: (d) => String(d['n']) },
   text: { sub: 'App text & labels', label: 'App text', purpose: 'banner', fixed: false, keyOf: (d) => `${String(d['where'])}:${String(d['lang'])}` },
 };
-/** Tabs that may carry a pop-up poster. Emergency/Sakuna never has one, so nothing covers the 911 line. */
-export const POSTER_TABS = ['home', 'services', 'balita', 'events', 'dokyu', 'tulong', 'profile'] as const;
+/**
+ * Tabs that may carry a pop-up poster: the app's own keys (milagros_promotion.dart labels, lower-cased by
+ * AppContentService.posterFor). Emergency/Sakuna never has one, so nothing covers the 911 line. BE-13 (QA-03 M2): the
+ * app has no `services` or `profile` tab, so those are refused (400) and a stored poster for one is never served.
+ */
+export const POSTER_TABS = ['home', 'balita', 'events', 'dokyu', 'tulong'] as const;
+const TAB_KEYS: ReadonlySet<string> = new Set(POSTER_TABS);
+/**
+ * A poster stored for a tab the app does not have (created before BE-13) is left in storage but never served to the app
+ * nor listed for staff; it can still be opened or removed by its id.
+ */
+const shown = (r: AppContentRow) => r.kind !== 'poster' || TAB_KEYS.has(r.key);
 export const LANGS = ['English', 'Filipino', 'Masbateño'] as const;
 
 /** Stable, token-free URL for a published picture (served by GET /public-files/:id). */
@@ -36,7 +46,7 @@ function publicItem(r: AppContentRow) {
 
 /** Builds the published bundle the app caches. The ETag is a hash of the bundle, so it only changes on Publish. */
 export async function bundle(store: DataStore) {
-  const rows = (await store.repo(C.appContent).all()).filter((r) => r.status === 'Live' && r.live).sort((a, b) => a.sort - b.sort || a.key.localeCompare(b.key));
+  const rows = (await store.repo(C.appContent).all()).filter((r) => r.status === 'Live' && r.live && shown(r)).sort((a, b) => a.sort - b.sort || a.key.localeCompare(b.key));
   const of = (k: AppContentKind) => rows.filter((r) => r.kind === k).map(publicItem);
   const texts: Record<string, Record<string, string>> = {};
   for (const r of rows.filter((x) => x.kind === 'text')) {
@@ -87,7 +97,7 @@ async function rowOf(tx: RepositoryFactory, kind: AppContentKind, id: string) {
 
 export async function listContent(req: FastifyRequest, kind: AppContentKind, q: { limit?: number | undefined; cursor?: string | undefined } = {}) {
   await staffFor(req, kind, 'View');
-  const rows = await req.server.deps.store.repo(C.appContent).all({ kind });
+  const rows = (await req.server.deps.store.repo(C.appContent).all({ kind })).filter(shown);
   const page = optionalPageAfterId(rows.sort((a, b) => a.sort - b.sort || a.key.localeCompare(b.key)), q.cursor, q.limit);
   return { items: page.items.map((r) => staffDto(req, r)), next_cursor: page.next_cursor };
 }
@@ -217,6 +227,9 @@ export { isPubliclyVisible } from '../files/visibility.ts';
 const seedRow = (kind: AppContentKind, key: string, sort: number, live: Record<string, unknown>): NewRow<AppContentRow> => ({
   kind, key, live, draft: null, status: 'Live', sort, edited_by: 'Seed', edited_at: null, published_by: 'Seed', published_at: '2026-10-03T00:00:00.000Z',
 });
+/** The app's bottom bar (mobile CLAUDE.md, "The bottom bar"). BE-13: the seed said "Home, Services, Balita, Events, Profile". */
+const BOTTOM_BAR = 'Home, Tulong, Balita, Events, Menu';
+const OLD_BOTTOM_BAR = 'Home, Services, Balita, Events, Profile';
 const APP_CONTENT_SEED: NewRow<AppContentRow>[] = [
   seedRow('banner', '1', 0, { alt: 'The MILAGROS letters landmark', caption: 'The MILAGROS letters landmark', photo_file_id: null, link: null }),
   seedRow('banner', '2', 1, { alt: 'Hamos sa Milagros, with the Mayor and the Government Center', caption: 'Hamos sa Milagros! with the Mayor', photo_file_id: null, link: null }),
@@ -232,14 +245,19 @@ const APP_CONTENT_SEED: NewRow<AppContentRow>[] = [
   seedRow('text', 'app_name:English', 0, { where: 'app_name', lang: 'English', text: 'Milagros' }),
   seedRow('text', 'welcome_2_line_b:Filipino', 1, { where: 'welcome_2_line_b', lang: 'Filipino', text: 'Pwede na sa Milagros.' }),
   seedRow('text', 'home_banner_2:Masbateño', 2, { where: 'home_banner_2', lang: 'Masbateño', text: 'Hamos sa Milagros!' }),
-  seedRow('text', 'bottom_bar:English', 3, { where: 'bottom_bar', lang: 'English', text: 'Home, Services, Balita, Events, Profile' }),
+  seedRow('text', 'bottom_bar:English', 3, { where: 'bottom_bar', lang: 'English', text: BOTTOM_BAR }),
   seedRow('text', 'emergency_strip:English', 4, { where: 'emergency_strip', lang: 'English', text: 'In a life-threatening emergency, call 911 or MDRRMO directly' }),
   seedRow('text', 'brand_line:Filipino', 5, { where: 'brand_line', lang: 'Filipino', text: 'Munisipalidad ng Milagros, Masbate' }),
 ];
 /** Seeds only an empty collection, so staff edits survive restarts. */
 export async function seedAppContent(store: DataStore) {
   return store.run(async (tx) => {
-    if ((await tx.repo(C.appContent).count()) > 0) return { inserted: 0 };
+    if ((await tx.repo(C.appContent).count()) > 0) {
+      // BE-13: an untouched seeded bottom-bar text (never edited, no draft) gets the app's real tab names.
+      const bar = await tx.repo(C.appContent).findOne({ kind: 'text', key: 'bottom_bar:English' });
+      if (bar && bar.edited_by === 'Seed' && !bar.draft && bar.live?.['text'] === OLD_BOTTOM_BAR) await tx.repo(C.appContent).update(bar.id, { live: { ...bar.live, text: BOTTOM_BAR } }, bar.version);
+      return { inserted: 0 };
+    }
     for (const r of APP_CONTENT_SEED) await tx.repo(C.appContent).insert(structuredClone(r));
     return { inserted: APP_CONTENT_SEED.length };
   });

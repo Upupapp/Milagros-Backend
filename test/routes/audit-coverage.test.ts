@@ -487,7 +487,12 @@ const CASES: Record<string, Case> = {
   'POST /staff/banners/{id}/hide': async (c) => ({ method: 'POST', url: `/staff/banners/${await acRow(c, 'banner', 'Live', false)}/hide` }),
   'POST /staff/banners/{id}/publish': async (c) => ({ method: 'POST', url: `/staff/banners/${await acRow(c, 'banner', 'Draft', true)}/publish` }),
   'POST /staff/banners/{id}/discard': async (c) => ({ method: 'POST', url: `/staff/banners/${await acRow(c, 'banner', 'Live', true)}/discard` }),
-  'POST /staff/posters': async () => ({ method: 'POST', url: '/staff/posters', payload: { tab: 'services', title: 'Audit poster' } }),
+  // BE-13: only the app's tabs; the seeded Dokyu poster is removed first so its tab is free.
+  'POST /staff/posters': async ({ app }) => {
+    const seeded = await app.deps.store.repo(C.appContent).findOne({ kind: 'poster', key: 'dokyu' });
+    if (seeded) await app.deps.store.repo(C.appContent).delete(seeded.id);
+    return { method: 'POST', url: '/staff/posters', payload: { tab: 'dokyu', title: 'Audit poster' } };
+  },
   'PATCH /staff/posters/{id}': async (c) => ({ method: 'PATCH', url: `/staff/posters/${await acRow(c, 'poster', 'Live', false)}`, payload: { title: 'Audit title 2' } }),
   'DELETE /staff/posters/{id}': async (c) => ({ method: 'DELETE', url: `/staff/posters/${await acRow(c, 'poster', 'Live', false)}` }),
   'POST /staff/posters/{id}/hide': async (c) => ({ method: 'POST', url: `/staff/posters/${await acRow(c, 'poster', 'Live', false)}/hide` }),

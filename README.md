@@ -185,7 +185,7 @@ npm run check               # typecheck + ESLint + node:test (fastify.inject) + 
 The backend keeps read-only copies of client files: the Admin Portal's access model
 (`src/modules/access/portal/{nav,roles,people}.ts` from `src/app/core/{nav,roles,access}.ts`), its service-definition
 schema (`src/modules/catalog/portal/service-definition.schema.json`), and the mobile catalogue
-(`src/seed/mobile-catalog.json`, generated from `lib/services/mock_catalog.dart`). Current sources: portal `7799c6d` (FE-19; roles.ts and access.ts PEOPLE, nav.ts unchanged since `1ac6e0f`),
+(`src/seed/mobile-catalog.json`, generated from `lib/services/mock_catalog.dart`). Current sources: portal `2f77b1b` (FE-21; access.ts PEOPLE; roles.ts from `7799c6d`, nav.ts unchanged since `1ac6e0f`),
 mobile `690df78`. `npm test` checks them two ways (`test/parity.ts`):
 
 - **always:** each copy must hash to `test/fixtures/client-parity.json`, so a hand edit to a vendored file fails the gate;

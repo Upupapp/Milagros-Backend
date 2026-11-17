@@ -23,7 +23,8 @@ describe('balita and events (Sprint 22)', () => {
     call = caller(app);
     perlita = bearer(await signIn(app, PERLITA));
     nicanor = bearer(await signIn(app, NICANOR));
-    editor = bearer(await signIn(app, staff('editor1')));
+    // BE-13: the Publish holder is the Information office head (mio1); the sample editor1 holds no Publish since portal FE-21.
+    editor = bearer(await signIn(app, staff('mio1')));
     viewer = bearer(await signIn(app, staff('viewer')));
     const sa = bearer(await signIn(app, staff('sa')));
     const cur = (await call('GET', '/staff/users/mswdo2', sa)).json().person;
@@ -114,7 +115,7 @@ describe('balita and events (Sprint 22)', () => {
   });
 
   it('moderates comments (hide with a reason, restore)', async () => {
-    editor = bearer(await signIn(app, staff('editor1')));
+    editor = bearer(await signIn(app, staff('mio1')));
     viewer = bearer(await signIn(app, staff('viewer')));
     const list = (await call('GET', `/staff/comments?post_id=${postId}`, viewer)).json().items;
     assert.equal(list.length, 1);
@@ -156,7 +157,7 @@ describe('balita and events (Sprint 22)', () => {
   });
 
   it('manages events and categories with Write vs Publish', async () => {
-    editor = bearer(await signIn(app, staff('editor1')));
+    editor = bearer(await signIn(app, staff('mio1')));
     writer = bearer(await signIn(app, staff('mswdo2')));
     viewer = bearer(await signIn(app, staff('viewer')));
     assert.equal((await call('POST', '/staff/events', writer, { title: 'Parish feast', starts_on: '2026-12-08', ends_on: '2026-12-07', venue: 'Parish church' })).statusCode, 400);

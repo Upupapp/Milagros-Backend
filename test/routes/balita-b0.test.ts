@@ -21,7 +21,8 @@ describe('Balita B0: filters, counts, summary, comments, audience', () => {
   before(async () => {
     app = await buildDemoApp({}, { clock });
     call = caller(app);
-    editor = bearer(await signIn(app, staff('editor1')));
+    // BE-13: the Publish holder is the Information office head (mio1); the sample editor1 holds no Publish since portal FE-21.
+    editor = bearer(await signIn(app, staff('mio1')));
     viewer = bearer(await signIn(app, staff('viewer')));
     perlita = bearer(await signIn(app, PERLITA));
     // A Balita View holder without Events (for the denied card): Balita posts View only.
@@ -101,7 +102,7 @@ describe('Balita B0: filters, counts, summary, comments, audience', () => {
     const d = await call('POST', '/staff/posts', editor, { title: 'Synthetic short-lived draft', body: 'Synthetic.' });
     clock.advance(86_400_000);
     // A day later the sign-ins have expired: sign in again.
-    editor = bearer(await signIn(app, staff('editor1'))); viewer = bearer(await signIn(app, staff('viewer')));
+    editor = bearer(await signIn(app, staff('mio1'))); viewer = bearer(await signIn(app, staff('viewer')));
     perlita = bearer(await signIn(app, PERLITA)); events = bearer(await signIn(app, staff('mswdo2')));
     assert.equal((await call('DELETE', `/staff/posts/${d.json().id}`, editor)).statusCode, 200);
     const later = await get('/staff/balita/summary');
