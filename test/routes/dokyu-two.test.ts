@@ -16,7 +16,7 @@ import { requireStaff } from '../../src/modules/access/service.ts';
 import { exportParts } from '../../src/modules/overview/exports.ts';
 import type { OverviewPage } from '../../src/modules/overview/policy.ts';
 import { PERLITA, bearer, buildDemoApp, signIn } from '../helpers.ts';
-import { caller, staff, type H } from '../request-helpers.ts';
+import { caller, staff, type H, withRequiredFiles } from '../request-helpers.ts';
 
 const LIVE_BIRTH = 'dokyu_mcro_live_birth';
 const DEATH = 'dokyu_mcro_death_certificate';
@@ -81,7 +81,7 @@ describe('Dokyu limited to two documents (DOKYU-TWO-SERVICES.md)', () => {
     assert.equal((await call('GET', `/catalog/${DEATH}`)).json().sample, true);
     assert.deepEqual(parseFee(item.fee), { required: true, amount: 155 }, 'the suffix never turns it into an assessed fee');
     // A filed request keeps the fixed amount: a pending counter payment of ₱155.00.
-    const filed = await call('POST', '/citizen/requests', perlita, { client_uuid: randomUUID(), service_key: 'mcro_live_birth', form_fields: {}, purpose: 'School enrollment (synthetic)', payment_method: 'Onsite' });
+    const filed = await call('POST', '/citizen/requests', perlita, await withRequiredFiles(app, perlita, { client_uuid: randomUUID(), service_key: 'mcro_live_birth', form_fields: {}, purpose: 'School enrollment (synthetic)', payment_method: 'Onsite' }));
     assert.equal(filed.statusCode, 201, filed.body);
     const pay = (await app.deps.store.repo(C.payments).all()).find((p) => p.request_id === filed.json().id);
     assert.equal(pay?.amount_centavos, 15500);
@@ -109,7 +109,7 @@ describe('Dokyu limited to two documents (DOKYU-TWO-SERVICES.md)', () => {
   });
 
   it('no new request under a switched-off service: app, re-application and walk-in alike (409 DOKYU_SERVICE_NOT_OFFERED)', async () => {
-    const app1 = await call('POST', '/citizen/requests', perlita, { client_uuid: randomUUID(), service_key: 'dokyu_indigency', form_fields: { purpose: 'Medical Assistance' } });
+    const app1 = await call('POST', '/citizen/requests', perlita, await withRequiredFiles(app, perlita, { client_uuid: randomUUID(), service_key: 'dokyu_indigency', form_fields: { purpose: 'Medical Assistance' } }));
     assert.equal(app1.statusCode, 409, app1.body);
     assert.equal(app1.json().error.code, 'DOKYU_SERVICE_NOT_OFFERED');
     assert.equal(app1.json().error.message, 'Certificate of Indigency is no longer offered, so it cannot be requested. Requests already filed are still being handled.');
@@ -120,10 +120,10 @@ describe('Dokyu limited to two documents (DOKYU-TWO-SERVICES.md)', () => {
     assert.equal(walkIn.json().error.code, 'DOKYU_SERVICE_NOT_OFFERED');
     // A Tulong archive still reads as not in the catalogue (unchanged).
     assert.equal((await call('POST', '/staff/services/tulong_food/archive', sa)).statusCode, 200);
-    assert.equal((await call('POST', '/citizen/requests', perlita, { client_uuid: randomUUID(), service_key: 'tulong_food', form_fields: {} })).json().error.code, 'NOT_FOUND');
+    assert.equal((await call('POST', '/citizen/requests', perlita, await withRequiredFiles(app, perlita, { client_uuid: randomUUID(), service_key: 'tulong_food', form_fields: {} }))).json().error.code, 'NOT_FOUND');
     assert.equal((await call('POST', '/staff/services/tulong_food/restore', sa)).statusCode, 200);
     // The two offered documents still take requests.
-    const ok = await call('POST', '/citizen/requests', perlita, { client_uuid: randomUUID(), service_key: 'mcro_live_birth', form_fields: {}, purpose: 'School enrollment', payment_method: 'Onsite' });
+    const ok = await call('POST', '/citizen/requests', perlita, await withRequiredFiles(app, perlita, { client_uuid: randomUUID(), service_key: 'mcro_live_birth', form_fields: {}, purpose: 'School enrollment', payment_method: 'Onsite' }));
     assert.equal(ok.statusCode, 201, ok.body);
   });
 
@@ -247,7 +247,7 @@ describe('Dokyu limited to two documents (DOKYU-TWO-SERVICES.md)', () => {
     const put = await call('PUT', `/staff/users/${u.id}/grants`, sa, { tabs, expected_version: detail.version });
     assert.equal(put.statusCode, 200, put.body);
     treasurer = bearer(await signIn(app, staff('treasurer1')));
-    const filed = await call('POST', '/citizen/requests', perlita, { client_uuid: randomUUID(), service_key: DEATH, form_fields: {}, purpose: 'Insurance claim (synthetic)', payment_method: 'Onsite' });
+    const filed = await call('POST', '/citizen/requests', perlita, await withRequiredFiles(app, perlita, { client_uuid: randomUUID(), service_key: DEATH, form_fields: {}, purpose: 'Insurance claim (synthetic)', payment_method: 'Onsite' }));
     assert.equal(filed.statusCode, 201, filed.body);
     const q = (await call('GET', '/staff/requests?kind=dokyu', treasurer)).json();
     const row = q.items.find((r: { service_key: string }) => r.service_key === DEATH);

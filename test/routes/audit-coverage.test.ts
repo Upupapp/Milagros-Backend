@@ -19,7 +19,7 @@ import type { FastifyInstance } from 'fastify';
 import { C } from '../../src/data/collections.ts';
 import { insertPayment } from '../../src/modules/payments/rows.ts';
 import { bearer, buildDemoApp, signIn, reopenDokyu } from '../helpers.ts';
-import { verifiedCitizen } from '../request-helpers.ts';
+import { verifiedCitizen, withRequiredFiles } from '../request-helpers.ts';
 import { manilaDate } from '../../src/lib/time.ts';
 import { damageFixture } from '../damage-fixtures.ts';
 import { reportFixture, improvementFixture } from '../report-fixtures.ts';
@@ -51,7 +51,7 @@ let chatSubjectNumber = 0;
 async function chatRequest(app: FastifyInstance) {
   const n = ++chatSubjectNumber, call = caller(app);
   const who = await verifiedCitizen(app, { first: `Chat${n}`, last: 'Audit', mobile: `0917777${String(n).padStart(4, '0')}`, barangay: 'Matanglad' });
-  const r = await call('POST', '/citizen/requests', who.h, { client_uuid: randomUUID(), service_key: 'tulong_medical' });
+  const r = await call('POST', '/citizen/requests', who.h, await withRequiredFiles(app, who.h, { client_uuid: randomUUID(), service_key: 'tulong_medical' }));
   assert.equal(r.statusCode, 201, r.body);
   const m = await call('POST', `/citizen/requests/${r.json().id}/chat/messages`, who.h, { client_uuid: randomUUID(), body: 'Audit chat message' });
   assert.equal(m.statusCode, 201, m.body);

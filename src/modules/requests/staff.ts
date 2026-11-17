@@ -17,7 +17,8 @@ import { hasCapability } from '../identity/access-level.ts';
 import { findResident } from '../residents/service.ts';
 import { recordCounterPayment } from '../payments/service.ts';
 import { assertCashierFor } from '../payments/cashier.ts';
-import { isOpenRequest, liveClaimCode, toMobileRequest } from './dto.ts';
+import { closeRequestPayments, refundDue } from '../payments/rows.ts';
+import { UNDELIVERED_STATUSES, historyWithKinds, isOpenRequest, liveClaimCode, toMobileRequest } from './dto.ts';
 import { CASE_EVENTS } from '../notifications/case-notices.ts';
 import { nextSteps, stageOf, type Step } from './portal/workflow.ts';
 import { checkFiling, createRequest, isAssessedFee, liveServiceFor, type AttachmentInput } from './service.ts';
@@ -145,6 +146,8 @@ export async function staffDetailDto(tx: RepositoryFactory, ctx: StaffContext, r
   const optional = await optionalAt(tx, r.service_key, r.service_version);
   const svc = await tx.repo(C.services).findOne({ key: r.service_key });
   const steps = stepsFor(ctx.person, r, def, { actor: actorName(ctx), actorUserId: ctx.user.id, now }, optional);
+  // BE-11: a payment made for a request that then closed undelivered is owed back until a cashier refunds it.
+  const owed = r.requires_payment && UNDELIVERED_STATUSES.has(r.status) ? (await tx.repo(C.payments).all({ request_id: r.id })).filter((p) => refundDue(p, r.status)) : [];
   return {
     ...queueRow(ctx.person, r, !!svc && switchedOff(svc)),
     // Staff never see the claim code: the resident shows it at pickup.
@@ -154,8 +157,11 @@ export async function staffDetailDto(tx: RepositoryFactory, ctx: StaffContext, r
       const flag = openFlags(r).find((f) => f.requirement_label === label) ?? null;
       return { label, mandatory: !optional.includes(label), received: r.received_requirements.includes(label), flag: flag ? { id: flag.id, reason: flag.reason, flagged_at: flag.flagged_at } : null, file_ids: r.attachments.filter((a) => a.requirement_label === label).map((a) => a.file_id) };
     }),
-    payment: { required: r.requires_payment, fee: r.fee, needs_fee: needsFee(r), paid: isPaid(r), method: r.payment_method, reference: r.receipt?.reference_number ?? null },
-    history: r.status_history,
+    payment: {
+      required: r.requires_payment, fee: r.fee, needs_fee: needsFee(r), paid: isPaid(r), method: r.payment_method, reference: r.receipt?.reference_number ?? null,
+      refund_due: owed.length > 0, refund_payment_ids: owed.map((p) => p.id),
+    },
+    history: historyWithKinds(r.status_history),
     steps,
     missing_actions: [...new Set(steps.filter((s) => !s.allowed).map((s) => s.action))],
     wrong_level: wrongLevel(ctx.person, r),
@@ -225,7 +231,8 @@ export async function transitionIn(tx: RepositoryFactory, req: FastifyRequest, c
     } else if (body.to === 'Rejected') {
       const reason = body.reason?.trim() ?? '';
       if (reason.length < 10) throw new AppError(400, 'REASON_REQUIRED', 'Give the reason for rejecting (at least 10 characters)', { field: 'reason' });
-      const guidance = body.guidance?.trim() || `Submit a new ${r.type_name} application.`;
+      // BE-11: a Dokyu request is a request; Tulong keeps "application" (the app's wording for both).
+      const guidance = body.guidance?.trim() || `Submit a new ${r.type_name} ${r.kind === 'dokyu' ? 'request' : 'application'}.`;
       patch = { admin_remarks: reason, rejection_guidance: guidance, rejected_at: at, closed_at: at };
       remarks = reason;
     } else if (body.to === 'Under Review') {
@@ -248,9 +255,11 @@ export async function transitionIn(tx: RepositoryFactory, req: FastifyRequest, c
       };
       remarks ||= 'Resident sent the corrected requirement.';
     }
+    // BE-11: rejecting (final or not) voids pending payments; a payment already made is flagged to refund.
+    const notes = body.to === 'Rejected' ? await closeRequestPayments(tx, r, body.to, at, { actor, user_id: ctx.user.id }) : [];
     const updated = await tx.repo(C.requests).update(r.id, {
       ...patch, status: body.to,
-      status_history: [...r.status_history, { status: body.to, at, remarks: remarks || null, actor, by_user_id: ctx.user.id }],
+      status_history: [...r.status_history, { status: body.to, at, remarks: remarks || null, actor, by_user_id: ctx.user.id, kind: 'step' }, ...notes],
     }, r.version);
     // A release names who handed it over and how the claimant was checked (never the claim code itself).
     const release = updated.status === 'Released' && updated.release
@@ -274,7 +283,7 @@ export function statusPayload(r: RequestRow, remarks: string) {
 
 /** Writes into history without moving the status (portal RequestStore.note). */
 function noted(r: RequestRow, actor: string, userId: string, remarks: string, at: string) {
-  return [...r.status_history, { status: r.status, at, remarks, actor, by_user_id: userId }];
+  return [...r.status_history, { status: r.status, at, remarks, actor, by_user_id: userId, kind: 'note' as const }];
 }
 
 export async function tickRequirement(req: FastifyRequest, id: string, body: { requirement: string; received: boolean }) {

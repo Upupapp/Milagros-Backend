@@ -37,7 +37,7 @@ export async function reissueClaimCode(req: FastifyRequest, id: string) {
     const at = clock.now().toISOString();
     const release = { ...r.release, claim_code: newClaimCode(), expires_at: claimExpiry(at, req.server.config.CLAIM_CODE_DAYS) };
     const updated = await tx.repo(C.requests).update(r.id, {
-      release, status_history: [...r.status_history, { status: r.status, at, remarks: 'Claim code reissued.', actor: ctx.actor.name, by_user_id: ctx.user.id }],
+      release, status_history: [...r.status_history, { status: r.status, at, remarks: 'Claim code reissued.', actor: ctx.actor.name, by_user_id: ctx.user.id, kind: 'note' }],
     }, r.version);
     await appendAudit(tx, req, { action: 'request.claim_code_reissue', entity: 'request', entity_id: r.id, before: { expires_at: r.release.expires_at }, after: { expires_at: release.expires_at } });
     await events.emit(tx, { type: 'request.status_changed', entity: 'request', entity_id: r.id, payload: statusPayload(updated, 'Claim code reissued.') }, { actor_user_id: ctx.user.id, request_id: req.id });
@@ -100,7 +100,7 @@ addTransitionHook(async (tx, r, body, at, ctx, req) => {
     return grant
       ? { patch: { appeal, admin_remarks: null, rejection_guidance: null }, remarks: `Appeal granted: ${decision}` }
       : {
-        patch: { appeal, admin_remarks: `Appeal denied: ${decision}`, rejection_guidance: `This decision is final. You may submit a new ${r.type_name} application.`, closed_at: at, rejected_at: r.rejected_at ?? at },
+        patch: { appeal, admin_remarks: `Appeal denied: ${decision}`, rejection_guidance: `This decision is final. You may submit a new ${r.type_name} ${r.kind === 'dokyu' ? 'request' : 'application'}.`, closed_at: at, rejected_at: r.rejected_at ?? at },
         remarks: `Appeal denied: ${decision}`,
       };
   }
@@ -158,7 +158,7 @@ export async function fileMyAppeal(req: FastifyRequest, id: string, grounds: str
     const at = now.toISOString();
     const updated = await tx.repo(C.requests).update(r.id, {
       ...openAppeal(r, text, 'Citizen', at), status: 'Under Review',
-      status_history: [...r.status_history, { status: 'Under Review', at, remarks: 'Appeal filed. A different officer will review the rejection.', actor: 'Citizen', by_user_id: user.id }],
+      status_history: [...r.status_history, { status: 'Under Review', at, remarks: 'Appeal filed. A different officer will review the rejection.', actor: 'Citizen', by_user_id: user.id, kind: 'step' }],
     }, r.version);
     await events.emit(tx, { type: 'request.status_changed', entity: 'request', entity_id: r.id, payload: statusPayload(updated, 'Appeal filed.') }, { actor_user_id: user.id, request_id: req.id });
     return toMobileRequest(updated);

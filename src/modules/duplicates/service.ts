@@ -37,7 +37,7 @@ async function mergeRequests(tx: RepositoryFactory, a: ResidentAccountRow, b: Re
     await tx.repo(C.requests).update(r.id, {
       applicant_user_id: a.user_id, applicant_account_id: a.id, applicant_name: fullName(a), barangay: a.barangay, barangay_id: a.barangay_id,
       ...(clash ? { client_uuid: `${r.client_uuid}-merged` } : {}),
-      status_history: [...r.status_history, { status: r.status, at, remarks: `Moved from duplicate account ${b.resident_no} to ${a.resident_no}.`, actor: 'System', by_user_id: null }],
+      status_history: [...r.status_history, { status: r.status, at, remarks: `Moved from duplicate account ${b.resident_no} to ${a.resident_no}.`, actor: 'System', by_user_id: null, kind: 'note' }],
     });
     moved.push(r.id);
   }

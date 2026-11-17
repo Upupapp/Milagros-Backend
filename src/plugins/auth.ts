@@ -49,6 +49,17 @@ export function registerAuth(app: FastifyInstance): void {
       throw err;
     }
   });
+  // BE-11: a route that needs a token answers a guest 401 before its body, query or params are validated (was 400 for
+  // a guest with a bad body). Routes open to guests (`security` with `{}`), lenient ones and onboarding are unchanged.
+  app.addHook('preValidation', async (req) => {
+    if (req.auth || req.routeOptions.config.lenientAuth || req.routeOptions.config.onboardingRegistration) return;
+    if (bearerRequired(req.routeOptions.schema?.security)) throw new AppError(401, 'UNAUTHORIZED', 'Sign in required');
+  });
+}
+
+/** The route's OpenAPI security needs the bearer token: every alternative names `bearerAuth` (none is `{}`). */
+function bearerRequired(security: unknown): boolean {
+  return Array.isArray(security) && security.length > 0 && security.every((s) => !!s && typeof s === 'object' && 'bearerAuth' in s);
 }
 
 async function authenticate(app: FastifyInstance, header: string): Promise<AuthContext> {

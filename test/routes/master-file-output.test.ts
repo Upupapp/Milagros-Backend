@@ -9,7 +9,7 @@ import { ManualClock } from '../../src/ports/clock.ts';
 import { documentTypeFor } from '../../src/modules/masterfile/doc-types.ts';
 import { winAnsi } from '../../src/modules/requests/output.ts';
 import { bearer, buildDemoApp, signIn, reopenDokyu } from '../helpers.ts';
-import { caller, staff, uploadAs, verifiedCitizen, type H } from '../request-helpers.ts';
+import { caller, staff, uploadAs, verifiedCitizen, type H, withRequiredFiles } from '../request-helpers.ts';
 
 const ID = 'One (1) valid government-issued ID';
 const INDIGENCY = [ID, 'Barangay Certification of Indigency', 'Brief interview / case assessment with the Municipal Social Welfare and Development Office'];
@@ -36,7 +36,7 @@ describe('master file and output documents (Sprint 16)', () => {
   const move = (h: H, id: string, body: Record<string, unknown>) => { tick(); return call('POST', `/staff/requests/${id}/transition`, h, body); };
   async function released(h: H, attachments: unknown[] = []) {
     tick();
-    const r = await call('POST', '/citizen/requests', h, { client_uuid: randomUUID(), service_key: 'dokyu_indigency', form_fields: { purpose: 'Medical Assistance' }, attachments });
+    const r = await call('POST', '/citizen/requests', h, await withRequiredFiles(app, h, { client_uuid: randomUUID(), service_key: 'dokyu_indigency', form_fields: { purpose: 'Medical Assistance' }, attachments }));
     assert.equal(r.statusCode, 201, r.body);
     const id = r.json().id as string;
     for (const requirement of INDIGENCY) await call('POST', `/staff/requests/${id}/requirements`, tawad1, { requirement, received: true });
@@ -69,9 +69,11 @@ describe('master file and output documents (Sprint 16)', () => {
     const id = await released(rita.h, [{ requirement: ID, file_id: fileId }]);
     await app.deps.background.drain();
     let mf = (await call('GET', '/citizen/master-file', rita.h)).json();
-    assert.equal(mf.items.length, 1);
-    assert.deepEqual([mf.items[0].documentType, mf.items[0].origin, mf.items[0].serviceName, mf.items[0].attachment.id], ['valid_government_id', 'Dokyu', 'Certificate of Indigency', fileId]);
-    assert.equal(mf.items[0].attachment.remoteUrl, null);
+    // BE-11: the request also carries its other mandatory file (the barangay certification), as the app sends it.
+    assert.deepEqual(mf.items.map((d: { documentType: string }) => d.documentType).sort(), ['barangay_certification', 'valid_government_id']);
+    const idDoc = mf.items.find((d: { documentType: string }) => d.documentType === 'valid_government_id');
+    assert.deepEqual([idDoc.documentType, idDoc.origin, idDoc.serviceName, idDoc.attachment.id], ['valid_government_id', 'Dokyu', 'Certificate of Indigency', fileId]);
+    assert.equal(idDoc.attachment.remoteUrl, null);
 
     // A manual upload of the same type replaces it; a new type is added.
     const newer = await uploadAs(app, rita.h);
@@ -81,12 +83,12 @@ describe('master file and output documents (Sprint 16)', () => {
     const clearance = await uploadAs(app, rita.h);
     await call('POST', '/citizen/master-file', rita.h, { file_id: clearance, label: 'Barangay Clearance', origin: 'Personal Information' });
     mf = (await call('GET', '/citizen/master-file', rita.h)).json();
-    assert.deepEqual(mf.items.map((d: { documentType: string }) => d.documentType).sort(), ['barangay_clearance', 'valid_government_id']);
+    assert.deepEqual(mf.items.map((d: { documentType: string }) => d.documentType).sort(), ['barangay_certification', 'barangay_clearance', 'valid_government_id']);
     assert.equal(mf.items.find((d: { documentType: string }) => d.documentType === 'valid_government_id').attachment.id, newer);
 
     // Reuse the master-file copy on a new request.
     tick();
-    const reuse = await call('POST', '/citizen/requests', rita.h, { client_uuid: randomUUID(), service_key: 'dokyu_barangay_certification', form_fields: { purpose: 'Others' }, payment_method: 'Onsite', attachments: [{ requirement: ID, file_id: newer, reuse: true }] });
+    const reuse = await call('POST', '/citizen/requests', rita.h, await withRequiredFiles(app, rita.h, { client_uuid: randomUUID(), service_key: 'dokyu_barangay_certification', form_fields: { purpose: 'Others' }, payment_method: 'Onsite', attachments: [{ requirement: ID, file_id: newer, reuse: true }] }));
     assert.equal(reuse.statusCode, 201, reuse.body);
     // Removing it from the master file does not orphan a file a request still uses.
     const doc = mf.items.find((d: { documentType: string }) => d.documentType === 'valid_government_id');
@@ -125,7 +127,7 @@ describe('master file and output documents (Sprint 16)', () => {
 
     assert.equal((await call('GET', `/citizen/requests/${id}/output`, other.h)).statusCode, 404);
     tick();
-    const aid = await call('POST', '/citizen/requests', other.h, { client_uuid: randomUUID(), service_key: 'tulong_medical' });
+    const aid = await call('POST', '/citizen/requests', other.h, await withRequiredFiles(app, other.h, { client_uuid: randomUUID(), service_key: 'tulong_medical' }));
     assert.equal((await call('GET', `/citizen/requests/${aid.json().id}/output`, other.h)).json().error.code, 'NO_OUTPUT');
   });
 

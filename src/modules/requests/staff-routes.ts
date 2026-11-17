@@ -5,7 +5,7 @@ import { errorResponses } from '../../lib/errors.ts';
 import { requireStaff } from '../access/service.ts';
 import { barangayFilter } from '../reference/barangay-ref.ts';
 import { fileMyAppeal, pickupList, reissueClaimCode } from './appeals.ts';
-import { MobileServiceRequest } from './routes.ts';
+import { HistoryKind, MobileServiceRequest } from './routes.ts';
 import { replaceFlagged, resubmitMine } from './service.ts';
 import { assessFee, claimRequest, fileWalkIn, recordPayment, staffQueue, staffRequestDetail, tickRequirement, transitionRequest } from './staff.ts';
 
@@ -32,8 +32,12 @@ const StaffRequestDetail = StaffQueueRow.extend({
   requirements: z.array(z.object({
     label: z.string(), mandatory: z.boolean(), received: z.boolean(), flag: z.object({ id: z.string(), reason: z.string(), flagged_at: z.string() }).nullable(), file_ids: z.array(z.string()),
   })),
-  payment: z.object({ required: z.boolean(), fee: z.string(), needs_fee: z.boolean(), paid: z.boolean(), method: z.string().nullable(), reference: z.string().nullable() }),
-  history: z.array(z.object({ status: z.string(), at: z.string(), remarks: z.string().nullable(), actor: z.string(), by_user_id: z.string().nullable() })),
+  payment: z.object({
+    required: z.boolean(), fee: z.string(), needs_fee: z.boolean(), paid: z.boolean(), method: z.string().nullable(), reference: z.string().nullable(),
+    refund_due: z.boolean().meta({ description: 'BE-11: a payment was made and the request then closed undelivered (Cancelled or Rejected): refund it (POST /staff/payments/{id}/refund). False once refunded in full' }),
+    refund_payment_ids: z.array(z.string()).meta({ description: 'BE-11: the payments to refund (empty unless `refund_due`)' }),
+  }),
+  history: z.array(z.object({ status: z.string(), at: z.string(), remarks: z.string().nullable(), actor: z.string(), by_user_id: z.string().nullable(), kind: HistoryKind })),
   steps: z.array(Step).meta({ description: 'What can happen next (portal nextSteps), with whether this person may take it and why not yet' }),
   missing_actions: z.array(z.string()),
   wrong_level: z.boolean(),

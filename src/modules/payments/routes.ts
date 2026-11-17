@@ -4,13 +4,13 @@ import { C } from '../../data/collections.ts';
 import { AppError, errorResponses } from '../../lib/errors.ts';
 import { staffGuard } from '../access/service.ts';
 import { barangayFilter } from '../reference/barangay-ref.ts';
-import { createIntent, handleWebhook, markPaid, myPayments, myReceipt, noteDiscrepancy, reconcile, reconciliationPreview, refund, staffPayment, staffPayments } from './service.ts';
+import { assertPayableRequest, createIntent, handleWebhook, markPaid, myPayments, myReceipt, noteDiscrepancy, reconcile, reconciliationPreview, refund, staffPayment, staffPayments } from './service.ts';
 
 const bearer = [{ bearerAuth: [] }];
 const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const Payment = z.object({
   id: z.string(), ref: z.string(), request_id: z.string(), request_reference: z.string(), method: z.enum(['GCash', 'Maya', 'Onsite']), provider: z.string(),
-  amount_centavos: z.number().int(), amount: z.string(), currency: z.literal('PHP'), status: z.enum(['pending', 'paid', 'failed', 'expired', 'refunded']),
+  amount_centavos: z.number().int(), amount: z.string(), currency: z.literal('PHP'), status: z.enum(['pending', 'paid', 'failed', 'expired', 'refunded']).meta({ description: 'BE-11: `expired` also covers a payment voided because its request closed (Cancelled or Rejected) before it was paid (event `voided`)' }),
   checkout_url: z.string().nullable().meta({ description: 'Pending online payments only. v1.1.5: an absolute URL (PUBLIC_BASE_URL, else the origin the request came in on, e.g. the LAN address under dev:lan); it was a server-relative path for the mock gateway.' }), expires_at: z.string().nullable(), paid_at: z.string().nullable(), refunded_centavos: z.number().int(), created_at: z.string(),
 }).meta({ id: 'Payment', description: 'A payment for a request. Amounts are integer centavos; `amount` is the display label.' });
 const StaffPayment = Payment.extend({
@@ -18,6 +18,8 @@ const StaffPayment = Payment.extend({
   item: z.string(), provider_ref: z.string().nullable(), recorded_by_user_id: z.string().nullable(),
   refunds: z.array(z.object({ refund_ref: z.string(), amount_centavos: z.number().int(), reason: z.string(), by: z.string(), at: z.string() })),
   reconciliation_id: z.string().nullable(), events: z.array(z.object({ type: z.string(), at: z.string(), provider_event_id: z.string().nullable() })), version: z.number().int(),
+  refund_due: z.boolean().meta({ description: 'BE-11: true while the payment is paid (not fully refunded) and its request closed undelivered (Cancelled or Rejected, final or not): a cashier refunds it with POST /staff/payments/{id}/refund. The request history carries a note saying so.' }),
+  request_status: z.string().nullable().meta({ description: "BE-11: the paid request's current status (null only if the request no longer exists)" }),
 }).meta({ id: 'StaffPayment' });
 const Receipt = z.object({
   type: z.enum(['free', 'gcash', 'maya', 'onsite']), amount: z.string(), referenceNumber: z.string(), dateTime: z.string(), residentName: z.string(),
@@ -87,7 +89,7 @@ export const paymentRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post('/staff/payments/:id/mark-paid', {
     schema: {
       tags: ['payments'], operationId: 'markPaymentPaid', summary: 'Mark an Onsite payment as paid (cash at the counter)',
-      description: 'v1.1.6: cashier only: the Treasurer roles (`treasurer`, `treasurer-staff`; `barangay-treasurer` for barangay-handled fees in their barangays) and the Super Admin. Anyone else: 403 `CASHIER_ROLE_REQUIRED`. Online payments are confirmed by the gateway only.',
+      description: 'v1.1.6: cashier only: the Treasurer roles (`treasurer`, `treasurer-staff`; `barangay-treasurer` for barangay-handled fees in their barangays) and the Super Admin. Anyone else: 403 `CASHIER_ROLE_REQUIRED`. Online payments are confirmed by the gateway only. BE-11: 409 `REQUEST_CLOSED` (`details.status`) when the request is closed (Cancelled, Rejected, Released…); its pending payment was voided (`expired`, event `voided`) when it closed.',
       security: bearer, params: z.object({ id: z.string().min(1) }), response: { 200: StaffPayment, ...errorResponses(401, 403, 404, 409) },
     },
   }, async (req) => markPaid(req, req.params.id));
@@ -189,6 +191,7 @@ export const paymentDevRoutes: FastifyPluginAsyncZod = async (app) => {
     const p = await deps.store.repo(C.payments).findOne({ provider_ref: req.params.providerRef });
     if (!p || !p.provider_ref) throw new AppError(404, 'NOT_FOUND', 'No such checkout');
     if (!deps.payments.signedEvent) throw new AppError(409, 'NOT_MOCK', 'Only test payments can be completed from this page.');
+    if (req.body.outcome === 'paid') await assertPayableRequest(deps.store, p);
     let text: string;
     if (p.status !== 'pending') text = `This checkout is already ${p.status}.`;
     else {
@@ -212,6 +215,7 @@ export const paymentDevRoutes: FastifyPluginAsyncZod = async (app) => {
     const p = (await repo.get(req.params.id)) ?? (await repo.findOne({ ref: req.params.id }));
     if (!p || !p.provider_ref) throw new AppError(404, 'NOT_FOUND', 'No online payment with that id');
     if (!deps.payments.signedEvent) throw new AppError(409, 'NOT_MOCK', 'Only test payments can be completed from this page.');
+    if (req.body.outcome === 'paid') await assertPayableRequest(deps.store, p);
     const { body, headers } = deps.payments.signedEvent(p.provider_ref, req.body.outcome, req.body.amount_centavos ?? p.amount_centavos, deps.clock.now());
     return handleWebhook(deps, deps.payments.name, body, headers);
   });

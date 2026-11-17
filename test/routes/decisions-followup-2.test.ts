@@ -13,7 +13,7 @@ import { normalizeInputKeys, objectKeys } from '../../src/plugins/input-keys.ts'
 import { z } from 'zod';
 import { DEMO_REQUESTS } from '../../src/seed/demo-requests.ts';
 import { bearer, buildDemoApp, signIn, PERLITA, reopenDokyu } from '../helpers.ts';
-import { caller, staff, verifiedCitizen, type H } from '../request-helpers.ts';
+import { caller, staff, verifiedCitizen, type H, withRequiredFiles } from '../request-helpers.ts';
 
 const DAY = 24 * 3600_000;
 const INDIGENCY = ['One (1) valid government-issued ID', 'Barangay Certification of Indigency', 'Brief interview / case assessment with the Municipal Social Welfare and Development Office'];
@@ -43,7 +43,7 @@ describe('decisions follow-up 2', () => {
 
   it('claim codes expire after CLAIM_CODE_DAYS; reissue gives a fresh one and the old stops working', async () => {
     tick();
-    const r = await call('POST', '/citizen/requests', ben.h, { client_uuid: randomUUID(), service_key: 'dokyu_indigency', form_fields: { purpose: 'Medical Assistance' } });
+    const r = await call('POST', '/citizen/requests', ben.h, await withRequiredFiles(app, ben.h, { client_uuid: randomUUID(), service_key: 'dokyu_indigency', form_fields: { purpose: 'Medical Assistance' } }));
     assert.equal(r.statusCode, 201, r.body);
     const id = r.json().id as string;
     for (const requirement of INDIGENCY) await call('POST', `/staff/requests/${id}/requirements`, tawad1, { requirement, received: true });
@@ -86,7 +86,7 @@ describe('decisions follow-up 2', () => {
 
   it('release without a code needs an ID check and remarks; the officer is audited', async () => {
     tick();
-    const r = await call('POST', '/citizen/requests', ben.h, { client_uuid: randomUUID(), service_key: 'dokyu_indigency', form_fields: { purpose: 'Medical Assistance' } });
+    const r = await call('POST', '/citizen/requests', ben.h, await withRequiredFiles(app, ben.h, { client_uuid: randomUUID(), service_key: 'dokyu_indigency', form_fields: { purpose: 'Medical Assistance' } }));
     const id = r.json().id as string;
     for (const requirement of INDIGENCY) await call('POST', `/staff/requests/${id}/requirements`, tawad1, { requirement, received: true });
     await move(tawad1, id, { to: 'Under Verification' });
@@ -103,7 +103,7 @@ describe('decisions follow-up 2', () => {
 
   it('camelCase input keys and mcro_live_birth are accepted and normalized to snake_case', async () => {
     tick();
-    const camel = await call('POST', '/citizen/requests', ben.h, { clientUuid: randomUUID(), serviceKey: 'dokyu_barangay_clearance', formFields: { dateOfBirth: '1990-05-01', purpose: 'Proof of Residency' }, paymentMethod: 'Onsite' });
+    const camel = await call('POST', '/citizen/requests', ben.h, await withRequiredFiles(app, ben.h, { clientUuid: randomUUID(), serviceKey: 'dokyu_barangay_clearance', formFields: { dateOfBirth: '1990-05-01', purpose: 'Proof of Residency' }, paymentMethod: 'Onsite' }));
     assert.equal(camel.statusCode, 201, camel.body);
     const row = await app.deps.store.repo(C.requests).get(camel.json().id);
     assert.equal(row!.service_key, 'dokyu_barangay_clearance');
@@ -148,12 +148,15 @@ describe('decisions follow-up 2', () => {
       if (!f.required) continue;
       form[f.key] = f.options?.length ? f.options[0] : f.type === 'date' ? '1990-01-01' : f.type === 'number' ? 1 : f.type === 'checkbox' ? true : 'Sample answer';
     }
-    const r = await call('POST', '/citizen/requests', ben.h, { client_uuid: randomUUID(), service_key: 'tulong_tupad', purpose: 'Emergency employment', form_fields: form });
+    const r = await call('POST', '/citizen/requests', ben.h, await withRequiredFiles(app, ben.h, { client_uuid: randomUUID(), service_key: 'tulong_tupad', purpose: 'Emergency employment', form_fields: form }));
     assert.equal(r.statusCode, 201, r.body);
     const id = r.json().id as string;
     const d = (await call('GET', `/staff/requests/${id}`, sa)).json();
     assert.equal(d.requirements.find((q: { label: string }) => q.label === optional).mandatory, false);
     await move(sa, id, { to: 'Under Verification' });
+    // BE-11: the mandatory files came with the request (ticked on arrival); staff untick one to see the gate.
+    const mandatory = d.requirements.find((q: { mandatory: boolean }) => q.mandatory).label as string;
+    assert.equal((await call('POST', `/staff/requests/${id}/requirements`, sa, { requirement: mandatory, received: false })).statusCode, 200);
     const blocked = await move(sa, id, { to: 'Approved' });
     assert.equal(blocked.json().error.code, 'STEP_BLOCKED');
     assert.match(blocked.json().error.message, /mandatory requirement/);

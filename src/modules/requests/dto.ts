@@ -1,4 +1,4 @@
-import type { FileRow, RequestAttachment, RequestRow } from '../../data/collections.ts';
+import type { FileRow, RequestAttachment, RequestHistoryEntry, RequestRow } from '../../data/collections.ts';
 import { MIME } from '../files/purposes.ts';
 import { parseFee } from '../catalog/seed.ts';
 import { STATUS_LABELS } from '../reference/data.ts';
@@ -17,6 +17,16 @@ export function appealDeadline(r: Pick<RequestRow, 'rejected_at' | 'status_histo
 
 export const DONE_STATUSES = new Set(['Rejected', 'Released', 'Completed', 'Cancelled', 'Archived']);
 export const isOpenRequest = (r: Pick<RequestRow, 'status'>) => !DONE_STATUSES.has(r.status);
+/** BE-11: closed without the document or help being given: a fee paid for it is owed back, a pending one is void. */
+export const UNDELIVERED_STATUSES: ReadonlySet<string> = new Set(['Rejected', 'Cancelled']);
+
+/**
+ * BE-11: every history entry with its `kind`. Entries written since BE-11 carry it; older ones get the default: an
+ * entry whose status equals the previous entry's status is a note (written without moving the status), else a step.
+ */
+export function historyWithKinds<T extends RequestHistoryEntry>(entries: readonly T[]): (T & { kind: 'step' | 'note' })[] {
+  return entries.map((h, i) => ({ ...h, kind: h.kind ?? (i > 0 && entries[i - 1]!.status === h.status ? 'note' : 'step') }));
+}
 /** Every canonical request status that is still open (an indexed `status IN (…)` for queues and counts). */
 export const OPEN_REQUEST_STATUSES: readonly string[] = STATUS_LABELS.filter((s) => s.kind === 'request' && !DONE_STATUSES.has(s.label)).map((s) => s.label);
 
@@ -43,19 +53,21 @@ export function attachmentFrom(file: FileRow, label: string, at: string, reused:
 export function feeView(r: RequestRow) {
   const amount = r.requires_payment ? parseFee(r.fee).amount : null;
   const feeCentavos = amount === null ? null : Math.round(amount * 100);
-  const due = !r.requires_payment || r.receipt ? 0 : feeCentavos;
+  // BE-11: a closed request is not paid any more (its pending payment is void), so nothing is due on it.
+  const closed = !isOpenRequest(r) && !r.receipt;
+  const due = !r.requires_payment || r.receipt || closed ? 0 : feeCentavos;
   const peso = (c: number) => `₱${(c / 100).toLocaleString('en-PH', { minimumFractionDigits: c % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
   return {
     fee_assessed: r.fee_assessed,
     fee_centavos: feeCentavos,
     amount_due_centavos: due,
     amount_due: due === null ? null : peso(due),
-    payment_instructions: r.requires_payment && !r.receipt && r.payment_method === 'Onsite'
+    payment_instructions: r.requires_payment && !r.receipt && !closed && r.payment_method === 'Onsite'
       ? feeCentavos === null
         ? `The ${r.office} will set the fee. You will be notified; then pay it at the office counter and show reference ${r.reference_no}. Your receipt is issued when staff record the payment.`
         : `Pay ${peso(feeCentavos)} at the ${r.office} counter and show reference ${r.reference_no}. Your receipt is issued when staff record the payment.`
       : null,
-    fee_status: !r.requires_payment ? 'free' as const : r.receipt ? 'paid' as const : feeCentavos === null ? 'awaiting_assessment' as const : 'due' as const,
+    fee_status: !r.requires_payment ? 'free' as const : r.receipt ? 'paid' as const : closed ? 'closed' as const : feeCentavos === null ? 'awaiting_assessment' as const : 'due' as const,
   };
 }
 
@@ -77,7 +89,7 @@ export function toMobileRequest(r: RequestRow) {
     purpose: r.purpose,
     submittedAt: r.submitted_at,
     status: r.status,
-    statusHistory: r.status_history.map((h) => ({ status: h.status, at: h.at, remarks: h.remarks, actor: h.actor })),
+    statusHistory: historyWithKinds(r.status_history).map((h) => ({ status: h.status, at: h.at, remarks: h.remarks, actor: h.actor, kind: h.kind })),
     attachments: r.attachments.map((a) => ({
       id: a.file_id, fileName: a.file_name, category: a.category, sizeBytes: a.size_bytes, localPath: null, remoteUrl: null,
       addedAt: a.added_at, documentTypeLabel: a.requirement_label,

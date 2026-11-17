@@ -10,7 +10,7 @@ import type { FastifyInstance } from 'fastify';
 import { C } from '../../src/data/collections.ts';
 import { looksLikeFullId, parseIdCheck } from '../../src/modules/requests/id-check.ts';
 import { bearer, buildDemoApp, PERLITA, signIn, reopenDokyu } from '../helpers.ts';
-import { caller, type H, staff, uploadAs, verifiedCitizen } from '../request-helpers.ts';
+import { caller, type H, staff, uploadAs, verifiedCitizen, withRequiredFiles } from '../request-helpers.ts';
 
 describe('v1.1.3 (A4 portal)', () => {
   let app: FastifyInstance;
@@ -189,7 +189,7 @@ describe('v1.1.3 (A4 portal)', () => {
     it('release takes id_type + last4, refuses full numbers, still accepts the deprecated free-text check', async () => {
       const ben = await verifiedCitizen(app, { first: 'Idcheck', last: 'Release', mobile: '09171230301', barangay: 'Tawad' });
       const toRelease = async (purpose: string) => {
-        const r = (await call('POST', '/citizen/requests', ben.h, { client_uuid: randomUUID(), service_key: 'dokyu_indigency', form_fields: { purpose } })).json();
+        const r = (await call('POST', '/citizen/requests', ben.h, await withRequiredFiles(app, ben.h, { client_uuid: randomUUID(), service_key: 'dokyu_indigency', form_fields: { purpose } }))).json();
         for (const req of ['One (1) valid government-issued ID', 'Barangay Certification of Indigency', 'Brief interview / case assessment with the Municipal Social Welfare and Development Office']) {
           await call('POST', `/staff/requests/${r.id}/requirements`, tawad1, { requirement: req, received: true });
         }

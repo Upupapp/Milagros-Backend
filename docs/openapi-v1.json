@@ -9411,7 +9411,8 @@
               "failed",
               "expired",
               "refunded"
-            ]
+            ],
+            "description": "BE-11: `expired` also covers a payment voided because its request closed (Cancelled or Rejected) before it was paid (event `voided`)"
           },
           "checkout_url": {
             "description": "Pending online payments only. v1.1.5: an absolute URL (PUBLIC_BASE_URL, else the origin the request came in on, e.g. the LAN address under dev:lan); it was a server-relative path for the mock gateway.",
@@ -9507,7 +9508,8 @@
               "failed",
               "expired",
               "refunded"
-            ]
+            ],
+            "description": "BE-11: `expired` also covers a payment voided because its request closed (Cancelled or Rejected) before it was paid (event `voided`)"
           },
           "checkout_url": {
             "description": "Pending online payments only. v1.1.5: an absolute URL (PUBLIC_BASE_URL, else the origin the request came in on, e.g. the LAN address under dev:lan); it was a server-relative path for the mock gateway.",
@@ -9638,6 +9640,17 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
+          },
+          "refund_due": {
+            "type": "boolean",
+            "description": "BE-11: true while the payment is paid (not fully refunded) and its request closed undelivered (Cancelled or Rejected, final or not): a cashier refunds it with POST /staff/payments/{id}/refund. The request history carries a note saying so."
+          },
+          "request_status": {
+            "description": "BE-11: the paid request's current status (null only if the request no longer exists)",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -9664,7 +9677,9 @@
           "refunds",
           "reconciliation_id",
           "events",
-          "version"
+          "version",
+          "refund_due",
+          "request_status"
         ],
         "additionalProperties": false
       },
@@ -11041,13 +11056,22 @@
                 },
                 "actor": {
                   "type": "string"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "step",
+                    "note"
+                  ],
+                  "description": "BE-11: `step` when the status moved (or the request was filed); `note` for an entry written without moving it (payment received, fee assessed or corrected, claim code reissued, refund due, refund, a move between duplicate accounts), whose `status` is just the status it was in. A timeline maps steps to its status entries and shows notes under them. Entries from before BE-11 are defaulted: same status as the entry before → note, else step."
                 }
               },
               "required": [
                 "status",
                 "at",
                 "remarks",
-                "actor"
+                "actor",
+                "kind"
               ],
               "additionalProperties": false
             }
@@ -11354,7 +11378,7 @@
                 "type": "null"
               }
             ],
-            "description": "v1.1.5: still to pay, in centavos: null while the fee is not set, 0 when free or already receipted"
+            "description": "v1.1.5: still to pay, in centavos: null while the fee is not set, 0 when free or already receipted. BE-11: also 0 once the request is closed unpaid (Cancelled, Rejected…): nothing is to be paid on it"
           },
           "amount_due": {
             "description": "v1.1.5: `amount_due_centavos` formatted (e.g. \"₱250\", \"₱0\"); null while the fee is not set",
@@ -11364,7 +11388,7 @@
             ]
           },
           "payment_instructions": {
-            "description": "v1.1.5: for an unpaid Onsite fee, what to do at the counter (amount, office, reference). Null otherwise.",
+            "description": "v1.1.5: for an unpaid Onsite fee of an open request, what to do at the counter (amount, office, reference). Null otherwise (BE-11: also null once the request is closed).",
             "type": [
               "string",
               "null"
@@ -11376,9 +11400,10 @@
               "free",
               "awaiting_assessment",
               "due",
-              "paid"
+              "paid",
+              "closed"
             ],
-            "description": "v1.1.5: free; awaiting_assessment (the office has not set the fee yet: do not show the catalogue fee); due; paid (receipt issued)"
+            "description": "v1.1.5: free; awaiting_assessment (the office has not set the fee yet: do not show the catalogue fee); due; paid (receipt issued). BE-11: closed, the request closed (Cancelled, Rejected…) before it was paid: nothing is due and it can no longer be paid (409 REQUEST_CLOSED)"
           },
           "version": {
             "type": "integer",
@@ -11832,6 +11857,17 @@
                   "string",
                   "null"
                 ]
+              },
+              "refund_due": {
+                "type": "boolean",
+                "description": "BE-11: a payment was made and the request then closed undelivered (Cancelled or Rejected): refund it (POST /staff/payments/{id}/refund). False once refunded in full"
+              },
+              "refund_payment_ids": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "BE-11: the payments to refund (empty unless `refund_due`)"
               }
             },
             "required": [
@@ -11840,7 +11876,9 @@
               "needs_fee",
               "paid",
               "method",
-              "reference"
+              "reference",
+              "refund_due",
+              "refund_payment_ids"
             ],
             "additionalProperties": false
           },
@@ -11869,6 +11907,14 @@
                     "string",
                     "null"
                   ]
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "step",
+                    "note"
+                  ],
+                  "description": "BE-11: `step` when the status moved (or the request was filed); `note` for an entry written without moving it (payment received, fee assessed or corrected, claim code reissued, refund due, refund, a move between duplicate accounts), whose `status` is just the status it was in. A timeline maps steps to its status entries and shows notes under them. Entries from before BE-11 are defaulted: same status as the entry before → note, else step."
                 }
               },
               "required": [
@@ -11876,7 +11922,8 @@
                 "at",
                 "remarks",
                 "actor",
-                "by_user_id"
+                "by_user_id",
+                "kind"
               ],
               "additionalProperties": false
             }
@@ -295010,7 +295057,7 @@
         "tags": [
           "requests"
         ],
-        "description": "Verified residents only (403 VERIFICATION_REQUIRED). Idempotent on `client_uuid`: a replay returns the same request with 200. Answers are validated against the pinned form spec (visibleWhen, required, types; derivedAge is computed). Attach uploads (purpose requirement) or reuse a file already submitted (`reuse: true`). Errors: 400 FORM_INVALID / UNKNOWN_REQUIREMENT / PAYMENT_METHOD_REQUIRED, 409 SERVICE_CLOSED / NOT_ELIGIBLE / TULONG_ACTIVE / TULONG_ACTIVE_APPLICATION / TULONG_RECEIVED / FORM_OUTDATED. For Tulong, TULONG_ACTIVE_APPLICATION means the latest application is Approved or Mark to Release (not yet released); TULONG_RECEIVED means it is Released or Completed; TULONG_ACTIVE means it is still open before approval. All three refuse the new application and carry `details.request_id` and `details.reference`.",
+        "description": "Verified residents only (403 VERIFICATION_REQUIRED). Idempotent on `client_uuid`: a replay returns the same request with 200. Answers are validated against the pinned form spec (visibleWhen, required, types; derivedAge is computed). Attach uploads (purpose requirement) or reuse a file already submitted (`reuse: true`). BE-11: every mandatory requirement that is a document needs a file in `attachments` (as the app asks): not one the office marked optional, not optional by its wording (\"if applicable\", \"if available\", \"if any\"), and not a staff step or the record details written in Purpose (\"Brief interview…\", \"case study\", \"case assessment\", \"Details of the record being requested\"). Missing: 400 VALIDATION_FAILED, `details[]` one `{path: \"/attachments\", field: \"attachments\", requirement, message}` per missing requirement. A guest (no token) gets 401 before the body is checked. Errors: 400 FORM_INVALID / UNKNOWN_REQUIREMENT / PAYMENT_METHOD_REQUIRED / VALIDATION_FAILED, 409 SERVICE_CLOSED / NOT_ELIGIBLE / TULONG_ACTIVE / TULONG_ACTIVE_APPLICATION / TULONG_RECEIVED / FORM_OUTDATED. For Tulong, TULONG_ACTIVE_APPLICATION means the latest application is Approved or Mark to Release (not yet released); TULONG_RECEIVED means it is Released or Completed; TULONG_ACTIVE means it is still open before approval. All three refuse the new application and carry `details.request_id` and `details.reference`.",
         "requestBody": {
           "required": true,
           "content": {
@@ -295341,13 +295388,22 @@
                           },
                           "actor": {
                             "type": "string"
+                          },
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "step",
+                              "note"
+                            ],
+                            "description": "BE-11: `step` when the status moved (or the request was filed); `note` for an entry written without moving it (payment received, fee assessed or corrected, claim code reissued, refund due, refund, a move between duplicate accounts), whose `status` is just the status it was in. A timeline maps steps to its status entries and shows notes under them. Entries from before BE-11 are defaulted: same status as the entry before → note, else step."
                           }
                         },
                         "required": [
                           "status",
                           "at",
                           "remarks",
-                          "actor"
+                          "actor",
+                          "kind"
                         ],
                         "additionalProperties": false
                       }
@@ -295654,7 +295710,7 @@
                           "type": "null"
                         }
                       ],
-                      "description": "v1.1.5: still to pay, in centavos: null while the fee is not set, 0 when free or already receipted"
+                      "description": "v1.1.5: still to pay, in centavos: null while the fee is not set, 0 when free or already receipted. BE-11: also 0 once the request is closed unpaid (Cancelled, Rejected…): nothing is to be paid on it"
                     },
                     "amount_due": {
                       "description": "v1.1.5: `amount_due_centavos` formatted (e.g. \"₱250\", \"₱0\"); null while the fee is not set",
@@ -295664,7 +295720,7 @@
                       ]
                     },
                     "payment_instructions": {
-                      "description": "v1.1.5: for an unpaid Onsite fee, what to do at the counter (amount, office, reference). Null otherwise.",
+                      "description": "v1.1.5: for an unpaid Onsite fee of an open request, what to do at the counter (amount, office, reference). Null otherwise (BE-11: also null once the request is closed).",
                       "type": [
                         "string",
                         "null"
@@ -295676,9 +295732,10 @@
                         "free",
                         "awaiting_assessment",
                         "due",
-                        "paid"
+                        "paid",
+                        "closed"
                       ],
-                      "description": "v1.1.5: free; awaiting_assessment (the office has not set the fee yet: do not show the catalogue fee); due; paid (receipt issued)"
+                      "description": "v1.1.5: free; awaiting_assessment (the office has not set the fee yet: do not show the catalogue fee); due; paid (receipt issued). BE-11: closed, the request closed (Cancelled, Rejected…) before it was paid: nothing is due and it can no longer be paid (409 REQUEST_CLOSED)"
                     },
                     "version": {
                       "type": "integer",
@@ -299934,7 +299991,7 @@
         "tags": [
           "payments"
         ],
-        "description": "v1.1.6: cashier only: the Treasurer roles (`treasurer`, `treasurer-staff`; `barangay-treasurer` for barangay-handled fees in their barangays) and the Super Admin. Anyone else: 403 `CASHIER_ROLE_REQUIRED`. Online payments are confirmed by the gateway only.",
+        "description": "v1.1.6: cashier only: the Treasurer roles (`treasurer`, `treasurer-staff`; `barangay-treasurer` for barangay-handled fees in their barangays) and the Super Admin. Anyone else: 403 `CASHIER_ROLE_REQUIRED`. Online payments are confirmed by the gateway only. BE-11: 409 `REQUEST_CLOSED` (`details.status`) when the request is closed (Cancelled, Rejected, Released…); its pending payment was voided (`expired`, event `voided`) when it closed.",
         "parameters": [
           {
             "schema": {

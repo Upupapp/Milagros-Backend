@@ -13,7 +13,7 @@ import { C } from '../../src/data/collections.ts';
 import { roleByKey } from '../../src/modules/access/portal/roles.ts';
 import { seedCatalog } from '../../src/modules/catalog/service.ts';
 import { bearer, buildDemoApp, buildTestApp, PERLITA, signIn, reopenDokyu } from '../helpers.ts';
-import { caller, type H, staff, uploadAs, verifiedCitizen } from '../request-helpers.ts';
+import { caller, type H, staff, uploadAs, verifiedCitizen, withRequiredFiles } from '../request-helpers.ts';
 
 const ID = 'One (1) valid government-issued ID';
 const CERT = 'dokyu_barangay_certification';
@@ -36,7 +36,7 @@ describe('v1.1.5 (M3)', () => {
 
   const code = (r: { json: () => { error?: { code: string } } }) => r.json().error?.code;
   const file = async (h: H, body: Record<string, unknown>) => {
-    const r = await call('POST', '/citizen/requests', h, { client_uuid: randomUUID(), ...body });
+    const r = await call('POST', '/citizen/requests', h, await withRequiredFiles(app, h, { client_uuid: randomUUID(), ...body }));
     assert.equal(r.statusCode, 201, r.body);
     return r.json();
   };
@@ -82,7 +82,7 @@ describe('v1.1.5 (M3)', () => {
         for (const [a, expected] of [[app2, 'http://192.168.1.20:3000'], [app3, 'https://api.milagros.example']] as const) {
           const c = caller(a);
           const p = bearer(await signIn(a, PERLITA));
-          const r = (await c('POST', '/citizen/requests', p, { client_uuid: randomUUID(), service_key: CERT, form_fields: { purpose: 'For a scholarship application' }, payment_method: 'GCash', attachments: [{ requirement: ID, file_id: await uploadAs(a, p) }] })).json();
+          const r = (await c('POST', '/citizen/requests', p, await withRequiredFiles(a, p, { client_uuid: randomUUID(), service_key: CERT, form_fields: { purpose: 'For a scholarship application' }, payment_method: 'GCash', attachments: [{ requirement: ID, file_id: await uploadAs(a, p) }] }))).json();
           const res = await a.inject({ method: 'POST', url: `/api/v1/citizen/payments/${r.id}/intent`, headers: { ...p, host: '192.168.1.20:3000' }, payload: { method: 'GCash' } });
           assert.equal(res.statusCode, 201, res.body);
           const url = res.json().payment.checkout_url as string;

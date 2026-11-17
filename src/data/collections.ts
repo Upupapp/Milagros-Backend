@@ -1132,7 +1132,13 @@ const CatalogCollections = {
 
 // ---- Requests (Sprints 13–15). Fields follow the mobile ServiceRequest JSON (models/service_request.dart), snake_case.
 
-export interface RequestHistoryEntry { status: string; at: string; remarks: string | null; actor: string; by_user_id: string | null }
+/**
+ * BE-11: `kind` tells a real step (the status moved, or the request was filed) from a note written without moving it
+ * (payment received, fee assessed, claim code reissued, refund due…), which keeps the current status. Entries written
+ * before BE-11 have none: readers use `historyWithKinds` (requests/dto.ts), which treats an entry whose status equals
+ * the previous entry's as a note.
+ */
+export interface RequestHistoryEntry { status: string; at: string; remarks: string | null; actor: string; by_user_id: string | null; kind?: 'step' | 'note' }
 export interface RequestAttachment {
   file_id: string;
   requirement_label: string;

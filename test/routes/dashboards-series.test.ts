@@ -7,7 +7,7 @@ import { C } from '../../src/data/collections.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
 import { daysOf, endOfDay, medianPerDay, perDay, statusAt, weekdayWeeks } from '../../src/modules/overview/series.ts';
 import { PERLITA, bearer, buildDemoApp, signIn } from '../helpers.ts';
-import { caller, staff, type H } from '../request-helpers.ts';
+import { caller, staff, type H, withRequiredFiles } from '../request-helpers.ts';
 
 type Point = { date: string; value: number | null; n?: number; matched?: number | null; discrepancies?: number | null; share?: number | null };
 type Card = { status: string; reasons: string[]; data: null | { card: string; kind: string; points: Point[]; value_7d_ago: number | null; value_30d_ago: number | null; null_reasons: string[] } };
@@ -61,7 +61,7 @@ describe('board series (GF-20 to GF-26)', () => {
       app = await buildDemoApp({ SEED_DEMO_REQUESTS: 'true' }, { clock });
       call = caller(app); sa = bearer(await signIn(app, staff('sa'))); perlita = bearer(await signIn(app, PERLITA));
       for (const purpose of ['School enrollment (synthetic)', 'Passport application (synthetic)']) {
-        const r = await call('POST', '/citizen/requests', perlita, { client_uuid: randomUUID(), service_key: 'mcro_live_birth', form_fields: {}, purpose, payment_method: 'Onsite' });
+        const r = await call('POST', '/citizen/requests', perlita, await withRequiredFiles(app, perlita, { client_uuid: randomUUID(), service_key: 'mcro_live_birth', form_fields: {}, purpose, payment_method: 'Onsite' }));
         assert.equal(r.statusCode, 201, r.body);
       }
     });

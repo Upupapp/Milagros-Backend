@@ -5,7 +5,7 @@ import { AppError } from '../../lib/errors.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { requireCitizen } from '../../plugins/auth.ts';
 import { ineligibleReason, type ServiceDefinition } from '../catalog/portal/service-def.ts';
-import { definitionAt, liveDefinition, setHasRequests } from '../catalog/service.ts';
+import { definitionAt, liveDefinition, optionalAt, setHasRequests } from '../catalog/service.ts';
 import { manilaDate } from '../../lib/time.ts';
 import { attachFile } from '../files/service.ts';
 import { accessLevelOf, hasCapability } from '../identity/access-level.ts';
@@ -18,7 +18,7 @@ import { validateAnswers } from './form.ts';
 import { parseFee } from '../catalog/seed.ts';
 import { canonicalServiceKey } from '../catalog/keys.ts';
 import { assertDokyuOffered } from '../catalog/dokyu-offer.ts';
-import { insertPayment } from '../payments/rows.ts';
+import { closeRequestPayments, insertPayment } from '../payments/rows.ts';
 import { claimSlot, slotsTaken, windowReason, windowRowFor } from '../tulong/windows.ts';
 
 setHasRequests(async (tx, key) => (await tx.repo(C.requests).count({ service_key: key })) > 0);
@@ -112,6 +112,33 @@ export async function checkFiling(tx: RepositoryFactory, def: ServiceDefinition,
   return answers;
 }
 
+/** Requirement lines the app marks optional by their wording (mobile requirement_document_type.dart `_optionalPhrasing`). */
+const OPTIONAL_PHRASING = /if applicable|if available|if any/i;
+/**
+ * Requirement lines that are not a file the resident attaches (mobile `_notResidentUploadedPhrasing`): a staff step
+ * ("Brief interview / case assessment…") or the details of the record, which the resident writes in Purpose.
+ */
+const NOT_UPLOADED = /brief interview|case study|case assessment|details of the record being requested/i;
+
+/**
+ * BE-11: the requirements a resident must attach a file for when filing in the app, as the app's wizard enforces them:
+ * mandatory (not marked optional by the office, decision 7), not optional by wording, and an actual document.
+ */
+export function uploadRequired(def: Pick<ServiceDefinition, 'requirements'>, optional: readonly string[]): string[] {
+  return def.requirements.filter((label) => !optional.includes(label) && !OPTIONAL_PHRASING.test(label) && !NOT_UPLOADED.test(label));
+}
+
+/** 400 VALIDATION_FAILED naming each mandatory requirement with no file (`details[]`: path, field, requirement, message). */
+async function assertRequiredUploads(tx: RepositoryFactory, def: ServiceDefinition, attachments: readonly AttachmentInput[]) {
+  // A requirement the service does not have is answered first, as before (400 UNKNOWN_REQUIREMENT in createRequest).
+  if (attachments.some((a) => !def.requirements.includes(a.requirement))) return;
+  const given = new Set(attachments.map((a) => a.requirement));
+  const missing = uploadRequired(def, await optionalAt(tx, def.key, def.version)).filter((label) => !given.has(label));
+  if (!missing.length) return;
+  const message = missing.length === 1 ? `Please attach your ${missing[0]}.` : `Please attach: ${missing.join(', ')}.`;
+  throw new AppError(400, 'VALIDATION_FAILED', message, missing.map((label) => ({ path: '/attachments', field: 'attachments', requirement: label, message: `Please attach your ${label}.` })));
+}
+
 /** A fee the office puts an amount on per request: "Assessed by the office" (portal) or a variable app fee ("₱500.00 and up …"). */
 export const isAssessedFee = (fee: string) => fee === 'Assessed by the office' || parseFee(fee).amount === null;
 
@@ -150,7 +177,7 @@ export async function createRequest(tx: RepositoryFactory, refs: Pick<ReferenceS
     client_uuid: n.client_uuid, reference_no: reference, kind: def.kind, service_key: def.key, service_version: def.version, item: svc.item,
     type_name: def.name, office: def.office, handled_by: def.handledBy, barangay: account.barangay, barangay_id: account.barangay_id,
     applicant_user_id: account.user_id, applicant_account_id: account.id, applicant_name: fullName(account), purpose: n.purpose,
-    form_fields: n.answers, status: 'Submitted', status_history: [{ status: 'Submitted', at, remarks: n.history.remarks, actor: n.history.actor, by_user_id: n.history.by_user_id }],
+    form_fields: n.answers, status: 'Submitted', status_history: [{ status: 'Submitted', at, remarks: n.history.remarks, actor: n.history.actor, by_user_id: n.history.by_user_id, kind: 'step' }],
     attachments: [], flagged_requirements: [], received_requirements: [], citizen_remarks: n.citizen_remarks, admin_remarks: null, rejection_guidance: null,
     expected_days: def.days, requires_payment: requiresPayment, fee: def.fee, payment_method: requiresPayment ? n.method : null, receipt: null, appeal: null, release: null,
     submitted_at: at, closed_at: null, rejected_at: null, claimed_by_user_id: null, claimed_by_name: null, source: n.source, encoded_by_user_id: n.encodedBy, fee_assessed: false,
@@ -189,6 +216,9 @@ export async function submitRequest(req: FastifyRequest, body: SubmitInput): Pro
     }
     const now = clock.now();
     const answers = await checkFiling(tx, def, account, body.form_fields ?? {}, now);
+    // BE-11: the app will not send a request without its mandatory files; neither does the API (walk-ins may: staff
+    // see the papers at the counter and tick them as received).
+    await assertRequiredUploads(tx, def, body.attachments ?? []);
     const requiresPayment = def.kind === 'dokyu' && def.payment.required;
     // v1.1.5 fix: Onsite is never settled at filing (spec: staff record counter payments). It waits as a pending counter
     // payment, and the receipt is issued when staff record it (POST /staff/requests/:id/payment or …/payments/:id/mark-paid).
@@ -238,9 +268,11 @@ export async function cancelMyRequest(req: FastifyRequest, id: string, reason?: 
     const r = await myRequest(tx, user.id, id);
     if (!CANCELLABLE.has(r.status)) throw new AppError(409, 'CANNOT_CANCEL', `A request that is ${r.status} can no longer be cancelled`, { status: r.status });
     const at = clock.now().toISOString();
+    // BE-11: a pending payment can no longer be paid; one already made is owed back (a refund-due note follows the step).
+    const notes = await closeRequestPayments(tx, r, 'Cancelled', at, { actor: 'Citizen', user_id: user.id });
     const updated = await tx.repo(C.requests).update(r.id, {
       status: 'Cancelled', closed_at: at,
-      status_history: [...r.status_history, { status: 'Cancelled', at, remarks: reason?.trim() ? `Cancelled by citizen: ${reason.trim()}` : 'Cancelled by citizen.', actor: 'Citizen', by_user_id: user.id }],
+      status_history: [...r.status_history, { status: 'Cancelled', at, remarks: reason?.trim() ? `Cancelled by citizen: ${reason.trim()}` : 'Cancelled by citizen.', actor: 'Citizen', by_user_id: user.id, kind: 'step' }, ...notes],
     }, r.version);
     await events.emit(tx, { type: 'request.cancelled', entity: 'request', entity_id: r.id, payload: { user_id: user.id, reference: r.reference_no } }, { actor_user_id: user.id, request_id: req.id });
     return toMobileRequest(updated);
@@ -287,7 +319,8 @@ export async function resubmitMine(req: FastifyRequest, id: string) {
       status: 'Resubmitted',
       // The replaced papers count as received again; staff can untick them while re-verifying.
       received_requirements: [...new Set([...r.received_requirements, ...labels])],
-      status_history: [...r.status_history, { status: 'Resubmitted', at, remarks: 'Application resubmitted for review.', actor: 'Citizen', by_user_id: user.id }],
+      // BE-11: a Dokyu request is a request; a Tulong application keeps the app's wording.
+      status_history: [...r.status_history, { status: 'Resubmitted', at, remarks: `${r.kind === 'dokyu' ? 'Request' : 'Application'} resubmitted for review.`, actor: 'Citizen', by_user_id: user.id, kind: 'step' }],
     }, r.version);
     await events.emit(tx, { type: 'request.resubmitted', entity: 'request', entity_id: r.id, payload: { user_id: user.id, reference: r.reference_no } }, { actor_user_id: user.id, request_id: req.id });
     return toMobileRequest(updated);

@@ -12,7 +12,7 @@ import { ROLES } from '../../src/modules/access/portal/roles.ts';
 import { assertCashierFor, CASHIER_ROLE_KEYS, isCashier } from '../../src/modules/payments/cashier.ts';
 import { SERVER_DEMO_STAFF } from '../../src/seed/demo-staff.ts';
 import { bearer, buildDemoApp, signIn, reopenDokyu } from '../helpers.ts';
-import { caller, type H, staff, uploadAs, verifiedCitizen } from '../request-helpers.ts';
+import { caller, type H, staff, uploadAs, verifiedCitizen, withRequiredFiles } from '../request-helpers.ts';
 
 const ID = 'One (1) valid government-issued ID';
 const CERT = 'dokyu_barangay_certification';
@@ -43,7 +43,7 @@ describe('v1.1.6', () => {
 
   const code = (r: { json: () => { error?: { code: string } } }) => r.json().error?.code;
   const file = async (h: H, body: Record<string, unknown>) => {
-    const r = await call('POST', '/citizen/requests', h, { client_uuid: randomUUID(), ...body });
+    const r = await call('POST', '/citizen/requests', h, await withRequiredFiles(app, h, { client_uuid: randomUUID(), ...body }));
     assert.equal(r.statusCode, 201, r.body);
     return r.json() as { id: string };
   };

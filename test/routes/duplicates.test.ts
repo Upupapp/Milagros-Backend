@@ -6,7 +6,7 @@ import { C } from '../../src/data/collections.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
 import { matchOf, scanAll } from '../../src/modules/duplicates/matcher.ts';
 import { bearer, buildDemoApp, PERLITA, signIn } from '../helpers.ts';
-import { caller, staff, uploadAs, verifiedCitizen, type H } from '../request-helpers.ts';
+import { caller, staff, uploadAs, verifiedCitizen, type H, withRequiredFiles } from '../request-helpers.ts';
 
 describe('duplicate accounts (Sprint 11)', () => {
   let app: FastifyInstance;
@@ -131,7 +131,7 @@ describe('duplicate accounts (Sprint 11)', () => {
     const rosa = await verifiedCitizen(app, { first: 'Rosa', last: 'Lim', mobile: '09171233001', barangay: 'Tawad' });
     const second = await secondSignUp('Rosa', 'Lim', '09171233002', 'Tawad');
     // The second account has a request on file (filed before it was flagged, e.g. a Sakuna report later): synthesised here.
-    const r = await call('POST', '/citizen/requests', rosa.h, { client_uuid: randomUUID(), service_key: 'tulong_medical' });
+    const r = await call('POST', '/citizen/requests', rosa.h, await withRequiredFiles(app, rosa.h, { client_uuid: randomUUID(), service_key: 'tulong_medical' }));
     assert.equal(r.statusCode, 201, r.body);
     await app.deps.store.run((tx) => tx.repo(C.requests).update(r.json().id, { applicant_user_id: second.userId, applicant_account_id: second.account.id }));
     const d = await pairOf(second.account.id);

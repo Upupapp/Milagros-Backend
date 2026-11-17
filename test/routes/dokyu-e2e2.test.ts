@@ -8,7 +8,7 @@ import type { FastifyInstance } from 'fastify';
 import { C } from '../../src/data/collections.ts';
 import { setEnabledCaseNotices } from '../../src/modules/notifications/case-notices.ts';
 import { bearer, buildDemoApp, signIn, reopenDokyu } from '../helpers.ts';
-import { caller, staff, uploadAs, verifiedCitizen, type H } from '../request-helpers.ts';
+import { caller, staff, uploadAs, verifiedCitizen, type H, withRequiredFiles } from '../request-helpers.ts';
 
 describe('Dokyu E2E-2 fixes', () => {
   let app: FastifyInstance; let call: ReturnType<typeof caller>; let sa: H; let tawad1: H;
@@ -26,7 +26,7 @@ describe('Dokyu E2E-2 fixes', () => {
   const move = async (h: H, id: string, body: Record<string, unknown>) => { const r = await call('POST', `/staff/requests/${id}/transition`, h, body); assert.equal(r.statusCode, 200, r.body); return r.json(); };
   /** A free barangay document taken to Mark to Release, as in the release tests. */
   async function marked() {
-    const r = await call('POST', '/citizen/requests', ben.h, { client_uuid: randomUUID(), service_key: 'dokyu_indigency', form_fields: { purpose: 'Medical Assistance' } });
+    const r = await call('POST', '/citizen/requests', ben.h, await withRequiredFiles(app, ben.h, { client_uuid: randomUUID(), service_key: 'dokyu_indigency', form_fields: { purpose: 'Medical Assistance' } }));
     assert.equal(r.statusCode, 201, r.body);
     const id = r.json().id as string;
     for (const req of ['One (1) valid government-issued ID', 'Barangay Certification of Indigency', 'Brief interview / case assessment with the Municipal Social Welfare and Development Office']) {
@@ -70,7 +70,7 @@ describe('Dokyu E2E-2 fixes', () => {
 
   describe('E2E2-07: the fee-assessed notice', () => {
     async function cedula() {
-      const r = await call('POST', '/citizen/requests', ben.h, { client_uuid: randomUUID(), service_key: 'dokyu_cedula', payment_method: 'Onsite' });
+      const r = await call('POST', '/citizen/requests', ben.h, await withRequiredFiles(app, ben.h, { client_uuid: randomUUID(), service_key: 'dokyu_cedula', payment_method: 'Onsite' }));
       assert.equal(r.statusCode, 201, r.body);
       return r.json() as { id: string; reference_no: string };
     }
@@ -104,7 +104,7 @@ describe('Dokyu E2E-2 fixes', () => {
   describe('QA: payments carry the fee level the cashier rule uses (handled_by)', () => {
     it('the staff payment list and detail say barangay or lgu, as the request does', async () => {
       const pay = async (body: Record<string, unknown>, fee?: number) => {
-        const r = await call('POST', '/citizen/requests', ben.h, { client_uuid: randomUUID(), payment_method: 'GCash', ...body });
+        const r = await call('POST', '/citizen/requests', ben.h, await withRequiredFiles(app, ben.h, { client_uuid: randomUUID(), payment_method: 'GCash', ...body }));
         assert.equal(r.statusCode, 201, r.body);
         if (fee) assert.equal((await call('POST', `/staff/requests/${r.json().id}/fee`, sa, { amount: fee })).statusCode, 200);
         const intent = (await call('POST', `/citizen/payments/${r.json().id}/intent`, ben.h, { method: 'GCash' })).json();
@@ -130,7 +130,7 @@ describe('Dokyu E2E-2 fixes', () => {
 
   describe('E2E2-10: the mock checkout opened from the app can be finished in a browser', () => {
     it('serves a page with Pay and Cancel, completes the payment through the signed webhook, and keeps the JSON for API clients', async () => {
-      const r = (await call('POST', '/citizen/requests', ben.h, { client_uuid: randomUUID(), service_key: 'dokyu_cedula', payment_method: 'GCash' })).json();
+      const r = (await call('POST', '/citizen/requests', ben.h, await withRequiredFiles(app, ben.h, { client_uuid: randomUUID(), service_key: 'dokyu_cedula', payment_method: 'GCash' }))).json();
       assert.equal((await call('POST', `/staff/requests/${r.id}/fee`, sa, { amount: 1250 })).statusCode, 200);
       const intent = await call('POST', `/citizen/payments/${r.id}/intent`, ben.h, { method: 'GCash' });
       assert.equal(intent.statusCode, 201, intent.body);
@@ -157,7 +157,7 @@ describe('Dokyu E2E-2 fixes', () => {
       const again = await app.inject({ method: 'POST', url: `${path}/complete`, headers: { 'content-type': 'application/x-www-form-urlencoded' }, payload: 'outcome=paid' });
       assert.match(again.body, /already paid/);
       // Cancel leaves the request unpaid.
-      const r2 = (await call('POST', '/citizen/requests', ben.h, { client_uuid: randomUUID(), service_key: 'dokyu_cedula', payment_method: 'GCash' })).json();
+      const r2 = (await call('POST', '/citizen/requests', ben.h, await withRequiredFiles(app, ben.h, { client_uuid: randomUUID(), service_key: 'dokyu_cedula', payment_method: 'GCash' }))).json();
       await call('POST', `/staff/requests/${r2.id}/fee`, sa, { amount: 500 });
       const p2 = new URL((await call('POST', `/citizen/payments/${r2.id}/intent`, ben.h, { method: 'GCash' })).json().payment.checkout_url).pathname;
       const cancelled = await app.inject({ method: 'POST', url: `${p2}/complete`, headers: { 'content-type': 'application/x-www-form-urlencoded' }, payload: 'outcome=failed' });

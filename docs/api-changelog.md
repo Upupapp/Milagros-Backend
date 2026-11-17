@@ -2,6 +2,45 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: BE-11 Dokyu QA-02 fixes (17 Nov 2026)
+
+- **A closed request takes no payment.** Cancelling (`POST /citizen/requests/{id}/cancel`) or rejecting (transition to
+  `Rejected`, a first rejection or a denied appeal) voids the request's pending payments, counter or online checkout:
+  they become `expired` with an `events[]` entry `{type: "voided"}` (no new payment status). The `payments.expire` job
+  also voids a pending payment left on a request that closed before this change.
+- `POST /staff/payments/{id}/mark-paid` answers **409 `REQUEST_CLOSED`** (`details.status`) for a closed request, checked
+  before `PAYMENT_NOT_PENDING`, as `POST /staff/requests/{id}/payment` and `POST /citizen/payments/{id}/intent` already
+  did. The dev mock gateway (`POST /dev/payments/{id}/simulate`, `POST /dev/payment-checkouts/{ref}/complete`) answers
+  409 `REQUEST_CLOSED` for `outcome: paid`. A real gateway webhook that still lands is recorded (the money moved) as
+  before: no receipt, a history note "…received after the request closed (…): refund it."
+- **Refund due.** A payment made for a request that then closed undelivered (Cancelled or Rejected) stays `paid` and is
+  flagged: `StaffPayment.refund_due` (boolean) and `StaffPayment.request_status` (string|null) on
+  `GET /staff/payments`, `GET /staff/payments/{id}` and the mark-paid/refund answers; `StaffRequestDetail.payment`
+  adds `refund_due` and `refund_payment_ids`. The request history gets a note "Payment PAY-… was made before the request
+  closed (Rejected|Cancelled): refund it." `refund_due` turns false once `POST /staff/payments/{id}/refund` refunds it in
+  full.
+- **Resident request DTO** (`ServiceRequest`): on a closed request with no receipt, `amount_due_centavos` is `0`,
+  `amount_due` `"₱0"`, `payment_instructions` `null`, and `fee_status` is the new value **`closed`** (enum now
+  `free | awaiting_assessment | due | paid | closed`). A paid request keeps `paid` and its receipt.
+- **History steps and notes.** Every `statusHistory[]` (citizen `ServiceRequest`) and `history[]` (`StaffRequestDetail`)
+  entry has `kind: "step" | "note"`. Steps: filing and every status move (transitions, cancel, resubmit, appeal filed).
+  Notes (status unchanged): payment received, refund and refund due, fee assessed or corrected, claim code reissued, a
+  move between duplicate accounts. Stored entries from before BE-11 have none; the API defaults them at read time
+  (same status as the previous entry: note, else step). Other fields unchanged.
+- **Wording.** For Dokyu the resident reads "request": default rejection guidance "Submit a new <service> request.", a
+  denied appeal "This decision is final. You may submit a new <service> request.", resubmission note "Request
+  resubmitted for review.", and a staff-closed window "Requests are closed…". Tulong keeps "application".
+- **Mandatory files.** `POST /citizen/requests` needs a file in `attachments` for every requirement that is mandatory
+  (not marked optional by the office), not optional by its wording ("if applicable", "if available", "if any") and is
+  a document (not "Brief interview…", "case study", "case assessment", "Details of the record being requested", which
+  is written in Purpose), the app's own rule. Missing: **400 `VALIDATION_FAILED`**, message "Please attach your <label>."
+  (or "Please attach: a, b."), `details[]` one `{path: "/attachments", field: "attachments", requirement, message}` per
+  missing requirement. Walk-ins (`POST /staff/requests/walk-in`) are unchanged.
+- **Guests get 401 first.** On every route whose OpenAPI `security` requires the bearer token, a call with no
+  `Authorization` header now answers 401 `UNAUTHORIZED` before the body, query or params are validated (it was 400
+  `VALIDATION_FAILED` for a bad body). Routes open to guests and the lenient sign-in routes are unchanged.
+- OpenAPI refrozen.
+
 ## Unreleased: BE-10 request chat (owner, 12 Nov 2026)
 
 One chat per request between the resident and the office staff who can open it (tag `request-chat`; shared contract

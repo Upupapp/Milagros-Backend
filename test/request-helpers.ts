@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import type { FastifyInstance } from 'fastify';
 import sharp from 'sharp';
 import { C } from '../src/data/collections.ts';
+import { optionalAt } from '../src/modules/catalog/service.ts';
+import { liveServiceFor, uploadRequired } from '../src/modules/requests/service.ts';
 import { bearer, multipart, signIn } from './helpers.ts';
 
 export type H = Record<string, string>;
@@ -46,4 +48,25 @@ export async function verifiedCitizen(app: FastifyInstance, o: { first: string; 
 export async function notesFor(app: FastifyInstance, userId: string) {
   await app.deps.background.drain();
   return (await app.deps.store.repo(C.notifications).all({ user_id: userId })).map((n) => n.kind);
+}
+
+/**
+ * BE-11: POST /citizen/requests needs a file for every mandatory document requirement, as the app sends them. Adds one
+ * fresh upload (owned by `h`) for each such requirement the body does not attach yet. A body for a service that is not
+ * live is returned as it is, so the test still sees the route's own answer.
+ */
+export async function withRequiredFiles<T extends Record<string, unknown>>(app: FastifyInstance, h: H, body: T): Promise<T> {
+  const key = (body['service_key'] ?? body['serviceKey']) as string | undefined;
+  if (!key) return body;
+  let required: string[];
+  try {
+    const { def } = await liveServiceFor(app.deps.store, key);
+    required = uploadRequired(def, await optionalAt(app.deps.store, def.key, def.version));
+  } catch {
+    return body;
+  }
+  const given = (body['attachments'] as { requirement: string }[] | undefined) ?? [];
+  const add = [];
+  for (const requirement of required.filter((q) => !given.some((a) => a.requirement === q))) add.push({ requirement, file_id: await uploadAs(app, h) });
+  return add.length ? { ...body, attachments: [...given, ...add] } : body;
 }

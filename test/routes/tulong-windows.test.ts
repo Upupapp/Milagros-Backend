@@ -6,7 +6,7 @@ import { C } from '../../src/data/collections.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
 import { autoCloseWindows } from '../../src/modules/tulong/service.ts';
 import { bearer, buildDemoApp, signIn, reopenDokyu } from '../helpers.ts';
-import { caller, staff, verifiedCitizen, type H } from '../request-helpers.ts';
+import { caller, staff, verifiedCitizen, type H, withRequiredFiles } from '../request-helpers.ts';
 
 const MED = 'tulong_medical';
 
@@ -19,7 +19,7 @@ describe('Tulong windows, slots and payouts (Sprint 18)', () => {
   let tawad1: H;
   let viewer: H;
   const people: Awaited<ReturnType<typeof verifiedCitizen>>[] = [];
-  const apply = (h: H, key = MED) => { clock.advance(1000); return call('POST', '/citizen/requests', h, { client_uuid: randomUUID(), service_key: key }); };
+  const apply = async (h: H, key = MED) => { clock.advance(1000); return call('POST', '/citizen/requests', h, await withRequiredFiles(app, h, { client_uuid: randomUUID(), service_key: key })); };
   const win = (h: H, body: Record<string, unknown>, key = MED) => call('PUT', `/staff/programs/${key}/window`, h, body);
   const move = (h: H, id: string, body: Record<string, unknown>) => { clock.advance(1000); return call('POST', `/staff/requests/${id}/transition`, h, body); };
   async function approvedAndMarked(h: H, key = MED) {
@@ -120,7 +120,7 @@ describe('Tulong windows, slots and payouts (Sprint 18)', () => {
     assert.equal((await call('POST', '/staff/payouts', sa, { request_id: id, released_to: 'Again', amount_centavos: 1 })).json().error.code, 'NOT_MARKED');
     const released = (await call('GET', '/staff/payouts?status=Released', sa)).json();
     assert.equal(released.items.find((x: { request_id: string }) => x.request_id === id).payout.amount_centavos, 500000);
-    const dok = await call('POST', '/citizen/requests', people[6]!.h, { client_uuid: randomUUID(), service_key: 'dokyu_indigency', form_fields: { purpose: 'Medical Assistance' } });
+    const dok = await call('POST', '/citizen/requests', people[6]!.h, await withRequiredFiles(app, people[6]!.h, { client_uuid: randomUUID(), service_key: 'dokyu_indigency', form_fields: { purpose: 'Medical Assistance' } }));
     assert.equal((await call('POST', '/staff/payouts', sa, { request_id: dok.json().id, released_to: 'Someone' })).json().error.code, 'NOT_TULONG');
   });
 

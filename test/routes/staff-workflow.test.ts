@@ -5,7 +5,7 @@ import type { FastifyInstance } from 'fastify';
 import { C } from '../../src/data/collections.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
 import { PERLITA, bearer, buildDemoApp, signIn, reopenDokyu } from '../helpers.ts';
-import { caller, notesFor, staff, uploadAs, verifiedCitizen, type H } from '../request-helpers.ts';
+import { caller, notesFor, staff, uploadAs, verifiedCitizen, type H, withRequiredFiles } from '../request-helpers.ts';
 
 const ID = 'One (1) valid government-issued ID';
 const CERT = 'dokyu_barangay_certification';
@@ -23,7 +23,7 @@ describe('staff workflow and walk-ins (Sprint 14)', () => {
   const tick = () => clock.advance(60_000);
   const fileAsBen = async (body: Record<string, unknown>) => {
     tick();
-    const res = await call('POST', '/citizen/requests', ben.h, { client_uuid: randomUUID(), ...body });
+    const res = await call('POST', '/citizen/requests', ben.h, await withRequiredFiles(app, ben.h, { client_uuid: randomUUID(), ...body }));
     assert.equal(res.statusCode, 201, res.body);
     return res.json();
   };
@@ -45,7 +45,7 @@ describe('staff workflow and walk-ins (Sprint 14)', () => {
   it('the queue is scoped by sub, barangay and item; filters accept barangay or barangay_id', async () => {
     const mine = await fileAsBen({ service_key: CERT, form_fields: { purpose: 'For a scholarship application' }, payment_method: 'GCash', attachments: [{ requirement: ID, file_id: await uploadAs(app, ben.h) }] });
     tick();
-    const other = (await call('POST', '/citizen/requests', perlita, { client_uuid: randomUUID(), service_key: 'dokyu_indigency', form_fields: { purpose: 'Medical Assistance' } })).json();
+    const other = (await call('POST', '/citizen/requests', perlita, await withRequiredFiles(app, perlita, { client_uuid: randomUUID(), service_key: 'dokyu_indigency', form_fields: { purpose: 'Medical Assistance' } }))).json();
     const t = (await call('GET', '/staff/requests?kind=dokyu', tawad1)).json();
     assert.deepEqual(t.items.map((r: { id: string }) => r.id), [mine.id], 'Tawad staff do not see Matanglad');
     assert.equal(t.items[0].stage, 0);
@@ -140,7 +140,8 @@ describe('staff workflow and walk-ins (Sprint 14)', () => {
     assert.equal((await move(sa, r.id, { to: 'Under Verification', version: r.version + 5 })).json().error.code, 'VERSION_CONFLICT'); // v1.1.5: was STALE (details.legacy_code)
     const rej = await move(sa, r.id, { to: 'Rejected', reason: 'You are not a resident of this barangay.' });
     assert.equal(rej.statusCode, 200, rej.body);
-    assert.equal(rej.json().request.rejectionGuidance, `Submit a new ${rej.json().type_name as string} application.`, 'default guidance (portal)');
+    // BE-11: a Dokyu request is a "request" (Tulong keeps "application", below).
+    assert.equal(rej.json().request.rejectionGuidance, `Submit a new ${rej.json().type_name as string} request.`, 'default guidance (portal)');
     assert.equal(rej.json().request.adminRemarks, 'You are not a resident of this barangay.');
     const row = await app.deps.store.repo(C.requests).get(r.id);
     assert.ok(row!.rejected_at && row!.closed_at);
@@ -153,6 +154,9 @@ describe('staff workflow and walk-ins (Sprint 14)', () => {
     assert.deepEqual(list.items.map((r: { id: string }) => r.id), [t.id]);
     assert.equal(list.items[0].can_work, true);
     assert.equal((await move(mswdo2, t.id, { to: 'Under Verification' })).statusCode, 200);
+    // BE-11: the app attaches every mandatory file, and attached ones start ticked; staff untick one they did not accept.
+    const first = (await call('GET', `/staff/requests/${t.id}`, mswdo2)).json().requirements[0].label as string;
+    assert.equal((await call('POST', `/staff/requests/${t.id}/requirements`, mswdo2, { requirement: first, received: false })).statusCode, 200);
     const blocked = await move(mswdo2, t.id, { to: 'Approved' });
     assert.equal(blocked.statusCode, 409);
     assert.equal(blocked.json().error.message, 'Tick every mandatory requirement as received first.');

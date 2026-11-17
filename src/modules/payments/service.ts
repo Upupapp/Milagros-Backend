@@ -17,7 +17,7 @@ import { manilaDate } from '../../lib/time.ts';
 import { isOpenRequest } from '../requests/dto.ts';
 import { receiptFor } from '../requests/service.ts';
 import { assertCashierFor } from './cashier.ts';
-import { feeCentavos, insertPayment, pesos } from './rows.ts';
+import { feeCentavos, insertPayment, pesos, refundDue } from './rows.ts';
 
 const ONLINE: readonly OnlineMethod[] = ['GCash', 'Maya'];
 const isOnline = (m: string): m is OnlineMethod => (ONLINE as readonly string[]).includes(m);
@@ -34,14 +34,19 @@ function paymentDto(p: PaymentRow, req?: FastifyRequest) {
   };
 }
 
+/** The paid request's level and status (null when the request is gone). */
+type RequestOf = Pick<RequestRow, 'handled_by' | 'status'> | null;
+
 /**
  * `handled_by` is the paid request's level (`barangay` or `lgu`), the value the cashier rule (`cashier.ts`) checks, so
  * the portal can offer "Mark paid" and refunds only to the cashier the fee belongs to (a Barangay Treasurer never takes
  * a municipal fee). Null only if the request is gone.
  */
-function staffPaymentDto(p: PaymentRow, handledBy: RequestRow['handled_by'] | null, req?: FastifyRequest) {
+function staffPaymentDto(p: PaymentRow, r: RequestOf, req?: FastifyRequest) {
   return {
-    ...paymentDto(p, req), barangay: p.barangay, handled_by: handledBy, item: p.item, provider_ref: p.provider_ref, recorded_by_user_id: p.recorded_by_user_id,
+    ...paymentDto(p, req), barangay: p.barangay, handled_by: r?.handled_by ?? null, item: p.item,
+    // BE-11: paid for a request that then closed undelivered (Cancelled or Rejected): refund it (POST …/refund).
+    refund_due: refundDue(p, r?.status), request_status: r?.status ?? null, provider_ref: p.provider_ref, recorded_by_user_id: p.recorded_by_user_id,
     refunds: p.refunds, reconciliation_id: p.reconciliation_id, events: p.events, version: p.version,
   };
 }
@@ -56,7 +61,7 @@ async function settle(tx: RepositoryFactory, deps: Deps, p: PaymentRow, at: stri
     const note = isOpenRequest(r) ? `Payment ${p.ref} received (${p.method}).` : `Payment ${p.ref} received after the request closed (${r.status}): refund it.`;
     await tx.repo(C.requests).update(r.id, {
       payment_method: p.method, receipt: isOpenRequest(r) ? receiptFor(r, p.method, p.ref, at) : null,
-      status_history: [...r.status_history, { status: r.status, at, remarks: note, actor: by.actor, by_user_id: by.user_id ?? r.applicant_user_id }],
+      status_history: [...r.status_history, { status: r.status, at, remarks: note, actor: by.actor, by_user_id: by.user_id ?? r.applicant_user_id, kind: 'note' }],
     }, r.version);
   }
   await deps.events.emit(tx, { type: 'payment.paid', entity: 'payment', entity_id: p.id, payload: { user_id: p.user_id, ref: p.ref, request_ref: p.request_ref, amount: pesos(p.amount_centavos), method: p.method } }, { actor_user_id: by.user_id, request_id: null });
@@ -126,6 +131,16 @@ export async function myReceipt(req: FastifyRequest, id: string) {
   };
 }
 
+/**
+ * BE-11: the dev mock gateway (checkout page, simulate) completes nothing for a closed request: 409 REQUEST_CLOSED, as
+ * mark-paid, the counter payment and a new intent answer. A real gateway's webhook still records money that moved
+ * (the late-payment path below: no receipt, the payment reads `refund_due`).
+ */
+export async function assertPayableRequest(store: RepositoryFactory, p: Pick<PaymentRow, 'request_id'>) {
+  const r = await store.repo(C.requests).get(p.request_id);
+  if (r && !isOpenRequest(r)) throw new AppError(409, 'REQUEST_CLOSED', `The request is ${r.status}`, { status: r.status });
+}
+
 // ---- Webhooks
 
 /** Verifies and applies a gateway webhook. A repeated event id is a no-op; an unknown provider is 404; a bad signature is 401. */
@@ -162,13 +177,24 @@ export async function handleWebhook(deps: Deps, provider: string, rawBody: strin
   });
 }
 
-/** Expires online checkouts nobody paid in time (job `payments.expire`). */
+/**
+ * Expires online checkouts nobody paid in time (job `payments.expire`). BE-11: also voids a pending payment whose
+ * request is already closed (one left from before BE-11, when closing a request did not void it).
+ */
 export async function expireStale(deps: Deps): Promise<number> {
   const now = deps.clock.now().toISOString();
   return deps.store.run(async (tx) => {
-    const stale = (await tx.repo(C.payments).all({ status: 'pending' })).filter((p) => p.provider !== 'counter' && p.expires_at !== null && p.expires_at <= now);
-    for (const p of stale) await tx.repo(C.payments).update(p.id, { status: 'expired', events: [...p.events, { type: 'expired', at: now, provider_event_id: null }] }, p.version);
-    return stale.length;
+    const pending = await tx.repo(C.payments).all({ status: 'pending' });
+    const ids = [...new Set(pending.map((p) => p.request_id))];
+    const closed = new Set((ids.length ? await tx.repo(C.requests).project({ in: { id: ids } }, ['id', 'status']) : []).filter((r) => !isOpenRequest(r)).map((r) => r.id));
+    let n = 0;
+    for (const p of pending) {
+      const type = closed.has(p.request_id) ? 'voided' : p.provider !== 'counter' && p.expires_at !== null && p.expires_at <= now ? 'expired' : null;
+      if (!type) continue;
+      await tx.repo(C.payments).update(p.id, { status: 'expired', events: [...p.events, { type, at: now, provider_event_id: null }] }, p.version);
+      n++;
+    }
+    return n;
   });
 }
 
@@ -197,15 +223,15 @@ export async function staffPayments(req: FastifyRequest, q: { status?: string | 
   rows.sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id));
   const page = optionalPageAfterId(rows, q.cursor, q.limit);
   const ids = [...new Set(page.items.map((p) => p.request_id))];
-  const levels = new Map((ids.length ? await req.server.deps.store.repo(C.requests).project({ in: { id: ids } }, ['id', 'handled_by']) : []).map((r) => [r.id, r.handled_by]));
-  return { items: page.items.map((p) => staffPaymentDto(p, levels.get(p.request_id) ?? null, req)), total: rows.length, next_cursor: page.next_cursor };
+  const requests = new Map((ids.length ? await req.server.deps.store.repo(C.requests).project({ in: { id: ids } }, ['id', 'handled_by', 'status']) : []).map((r) => [r.id, r]));
+  return { items: page.items.map((p) => staffPaymentDto(p, requests.get(p.request_id) ?? null, req)), total: rows.length, next_cursor: page.next_cursor };
 }
 
 export async function staffPayment(req: FastifyRequest, id: string) {
   const ctx = await requireStaff(req);
   assertSub(ctx.person, 'payments', 'Transactions');
   const p = await paymentForStaff(req.server.deps.store, ctx, id);
-  return staffPaymentDto(p, (await req.server.deps.store.repo(C.requests).get(p.request_id))?.handled_by ?? null, req);
+  return staffPaymentDto(p, await req.server.deps.store.repo(C.requests).get(p.request_id), req);
 }
 
 /**
@@ -231,12 +257,14 @@ export async function markPaid(req: FastifyRequest, id: string) {
     const p = await paymentForStaff(tx, ctx, id);
     const r = await tx.repo(C.requests).require(p.request_id);
     assertCashierFor(ctx.person, r);
+    // BE-11: as POST /staff/requests/{id}/payment: a closed request takes no payment (its pending one was voided).
+    if (!isOpenRequest(r)) throw new AppError(409, 'REQUEST_CLOSED', `The request is ${r.status}`, { status: r.status });
     if (p.status !== 'pending') throw new AppError(409, 'PAYMENT_NOT_PENDING', `Payment ${p.ref} is ${p.status}`);
     if (p.provider !== 'counter') throw new AppError(409, 'ONLINE_PAYMENT', 'Online payments are confirmed by the gateway, not by staff');
     if (r.receipt) throw new AppError(409, 'ALREADY_PAID', 'This request is already paid');
     const paid = await settle(tx, deps, p, deps.clock.now().toISOString(), { actor: actor(ctx), user_id: ctx.user.id }, null);
     await appendAudit(tx, req, { action: 'payment.mark_paid', entity: 'payment', entity_id: p.id, before: { status: p.status }, after: { status: 'paid', ref: p.ref, request: r.reference_no } });
-    return staffPaymentDto(paid, r.handled_by, req);
+    return staffPaymentDto(paid, r, req);
   });
 }
 
@@ -272,11 +300,11 @@ export async function refund(req: FastifyRequest, id: string, body: { reason: st
     const takeBack = full && r.receipt?.reference_number === p.ref && r.status !== 'Released';
     await tx.repo(C.requests).update(r.id, {
       ...(takeBack ? { receipt: null } : {}),
-      status_history: [...r.status_history, { status: r.status, at, remarks: `${full ? 'Refunded' : 'Partly refunded'} ${pesos(amount)} of payment ${p.ref}: ${body.reason}`, actor: actor(ctx), by_user_id: ctx.user.id }],
+      status_history: [...r.status_history, { status: r.status, at, remarks: `${full ? 'Refunded' : 'Partly refunded'} ${pesos(amount)} of payment ${p.ref}: ${body.reason}`, actor: actor(ctx), by_user_id: ctx.user.id, kind: 'note' }],
     }, r.version);
     await appendAudit(tx, req, { action: 'payment.refund', entity: 'payment', entity_id: p.id, before: { status: p.status, refunded_centavos: p.refunded_centavos }, after: { status: updated.status, refunded_centavos: refunded, refund_ref, reason: body.reason } });
     await deps.events.emit(tx, { type: 'payment.refunded', entity: 'payment', entity_id: p.id, payload: { user_id: p.user_id, ref: p.ref, amount: pesos(amount), request_ref: p.request_ref } }, { actor_user_id: ctx.user.id, request_id: req.id });
-    return staffPaymentDto(updated, r.handled_by, req);
+    return staffPaymentDto(updated, r, req);
   });
 }
 

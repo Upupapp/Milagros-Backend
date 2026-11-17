@@ -6,7 +6,7 @@ import type { FastifyInstance } from 'fastify';
 import { C } from '../../src/data/collections.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
 import { bearer, buildDemoApp, signIn, reopenDokyu } from '../helpers.ts';
-import { caller, notesFor, staff, verifiedCitizen, type H } from '../request-helpers.ts';
+import { caller, notesFor, staff, verifiedCitizen, type H, withRequiredFiles } from '../request-helpers.ts';
 
 const GROUNDS = 'The certificate I sent was for the current term. A clearer copy is attached.';
 const DAY = 24 * 3600_000;
@@ -23,7 +23,7 @@ describe('appeals, release and pickup (Sprint 15)', () => {
   const move = (h: H, id: string, body: Record<string, unknown>) => { tick(); return call('POST', `/staff/requests/${id}/transition`, h, body); };
   const fileAid = async () => {
     tick();
-    const r = await call('POST', '/citizen/requests', ben.h, { client_uuid: randomUUID(), service_key: 'tulong_medical' });
+    const r = await call('POST', '/citizen/requests', ben.h, await withRequiredFiles(app, ben.h, { client_uuid: randomUUID(), service_key: 'tulong_medical' }));
     assert.equal(r.statusCode, 201, r.body);
     return r.json().id as string;
   };
@@ -163,7 +163,7 @@ describe('appeals, release and pickup (Sprint 15)', () => {
 
   it('Mark to Release issues a claim code for the resident only; release needs it (or a checked ID)', async () => {
     tick();
-    const r = (await call('POST', '/citizen/requests', ben.h, { client_uuid: randomUUID(), service_key: 'dokyu_indigency', form_fields: { purpose: 'Medical Assistance' } })).json();
+    const r = (await call('POST', '/citizen/requests', ben.h, await withRequiredFiles(app, ben.h, { client_uuid: randomUUID(), service_key: 'dokyu_indigency', form_fields: { purpose: 'Medical Assistance' } }))).json();
     const id = r.id as string;
     for (const req of ['One (1) valid government-issued ID', 'Barangay Certification of Indigency', 'Brief interview / case assessment with the Municipal Social Welfare and Development Office']) {
       await call('POST', `/staff/requests/${id}/requirements`, tawad1, { requirement: req, received: true });

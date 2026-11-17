@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { withRequiredFiles } from '../request-helpers.ts';
 import { randomUUID } from 'node:crypto';
 import { after, before, describe, it } from 'node:test';
 import type { FastifyInstance } from 'fastify';
@@ -32,7 +33,7 @@ describe('request submission (Sprint 13)', () => {
     const mp = multipart({ purpose: 'requirement' }, { data: png, contentType: 'image/png', filename: 'id-front.png' });
     return (await app.inject({ method: 'POST', url: '/api/v1/files', headers: { ...h, ...mp.headers }, payload: mp.payload })).json().id as string;
   }
-  const file = (h: H, body: Record<string, unknown>) => call('POST', '/citizen/requests', h, { client_uuid: randomUUID(), ...body });
+  const file = async (h: H, body: Record<string, unknown>) => call('POST', '/citizen/requests', h, await withRequiredFiles(app, h, { client_uuid: randomUUID(), ...body }));
 
   before(async () => {
     app = await buildDemoApp({}, { clock }); await reopenDokyu(app);
@@ -74,7 +75,7 @@ describe('request submission (Sprint 13)', () => {
     const fileId = await upload(perlita);
     const client_uuid = randomUUID();
     const body = { client_uuid, service_key: 'dokyu_indigency', service_version: 1, purpose: 'For scholarship', form_fields: { purpose: 'Educational Assistance (e.g. Scholarship)' }, attachments: [{ requirement: ID, file_id: fileId }] };
-    const res = await call('POST', '/citizen/requests', perlita, body);
+    const res = await call('POST', '/citizen/requests', perlita, await withRequiredFiles(app, perlita, body));
     assert.equal(res.statusCode, 201, res.body);
     const r = res.json();
     assert.match(r.referenceNumber, /^DR-2026-\d{4}$/);
@@ -84,7 +85,7 @@ describe('request submission (Sprint 13)', () => {
     assert.equal(r.applicantName, 'Perlita Quiambao');
     assert.equal(r.barangay, 'Matanglad');
     assert.equal(r.item, 'Indigency');
-    assert.deepEqual(r.statusHistory, [{ status: 'Submitted', at: '2026-10-04T01:00:00.000Z', remarks: 'Request submitted via mobile app.', actor: 'Citizen' }]);
+    assert.deepEqual(r.statusHistory, [{ status: 'Submitted', at: '2026-10-04T01:00:00.000Z', remarks: 'Request submitted via mobile app.', actor: 'Citizen', kind: 'step' }]);
     assert.equal(r.attachments[0].documentTypeLabel, ID);
     assert.equal(r.attachments[0].category, 'image');
     assert.equal(r.receipt.type, 'free');
@@ -94,7 +95,7 @@ describe('request submission (Sprint 13)', () => {
     for (const [k, t] of Object.entries(FROM_JSON)) assert.equal(Array.isArray(r[k]) ? 'array' : typeof r[k], t, k);
     for (const k of ['citizenRemarks', 'adminRemarks', 'rejectionGuidance', 'paymentMethod', 'receipt', 'appeal']) assert.ok(k in r, k);
 
-    const again = await call('POST', '/citizen/requests', perlita, body);
+    const again = await call('POST', '/citizen/requests', perlita, await withRequiredFiles(app, perlita, body));
     assert.equal(again.statusCode, 200);
     assert.equal(again.json().id, r.id);
     assert.equal(again.json().referenceNumber, r.referenceNumber);

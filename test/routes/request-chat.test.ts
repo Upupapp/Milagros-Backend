@@ -8,7 +8,7 @@ import { ManualClock } from '../../src/ports/clock.ts';
 import { chatState } from '../../src/modules/request-chat/service.ts';
 import { nextOpening, withinHours } from '../../src/modules/request-chat/settings.ts';
 import { PERLITA, bearer, buildDemoApp, signIn, reopenDokyu } from '../helpers.ts';
-import { caller, staff, uploadAs, verifiedCitizen, type H } from '../request-helpers.ts';
+import { caller, staff, uploadAs, verifiedCitizen, type H, withRequiredFiles } from '../request-helpers.ts';
 
 const MSWDO = 'Municipal Social Welfare and Development Office';
 const DAY = 86_400_000;
@@ -33,7 +33,7 @@ describe('request chat (BE-10)', () => {
   const thread = (h: H, id: string, side: 'citizen' | 'staff' = 'citizen') => call('GET', `/${side}/requests/${id}/chat`, h);
   const file = async (h: H, body: Record<string, unknown>) => {
     tick();
-    const r = await call('POST', '/citizen/requests', h, { client_uuid: randomUUID(), ...body });
+    const r = await call('POST', '/citizen/requests', h, await withRequiredFiles(app, h, { client_uuid: randomUUID(), ...body }));
     assert.equal(r.statusCode, 201, r.body);
     return r.json().id as string;
   };
@@ -433,7 +433,7 @@ describe('request chat closing (BE-10)', () => {
   after(() => app.close());
 
   it('stays open 30 days after the request is released, then both sides can only read', async () => {
-    const id = (await call('POST', '/citizen/requests', ben.h, { client_uuid: randomUUID(), service_key: 'tulong_medical' })).json().id as string;
+    const id = (await call('POST', '/citizen/requests', ben.h, await withRequiredFiles(app, ben.h, { client_uuid: randomUUID(), service_key: 'tulong_medical' }))).json().id as string;
     const send = (h: H, side: 'citizen' | 'staff', body = 'A message.') => call('POST', `/${side}/requests/${id}/chat/messages`, h, { client_uuid: randomUUID(), body });
     const first = await send(ben.h, 'citizen');
     assert.equal(first.statusCode, 201, first.body);

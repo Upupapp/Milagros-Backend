@@ -9,10 +9,18 @@ import { ensureIndividual } from '../residents/profile.ts';
 
 const bearer = [{ bearerAuth: [] }];
 
+/** BE-11: a step moves the status (or files the request); a note is written without moving it and keeps the current status. */
+export const HistoryKind = z.enum(['step', 'note']).meta({
+  description: 'BE-11: `step` when the status moved (or the request was filed); `note` for an entry written without moving it (payment received, fee assessed or corrected, claim code reissued, refund due, refund, a move between duplicate accounts), whose `status` is just the status it was in. A timeline maps steps to its status entries and shows notes under them. Entries from before BE-11 are defaulted: same status as the entry before → note, else step.',
+});
+
 export const MobileServiceRequest = z.object({
   id: z.string(), referenceNumber: z.string(), applicantId: z.string(), applicantName: z.string(), typeName: z.string(),
   category: z.enum(['dokyu', 'tulong']), office: z.string(), purpose: z.string(), submittedAt: z.string(), status: z.string(),
-  statusHistory: z.array(z.object({ status: z.string(), at: z.string(), remarks: z.string().nullable(), actor: z.string() })),
+  statusHistory: z.array(z.object({
+    status: z.string(), at: z.string(), remarks: z.string().nullable(), actor: z.string(),
+    kind: HistoryKind,
+  })),
   attachments: z.array(z.object({
     id: z.string(), fileName: z.string(), category: z.enum(['image', 'pdf', 'docx', 'video', 'other']), sizeBytes: z.number().int(),
     localPath: z.null(), remoteUrl: z.string().nullable(), addedAt: z.string(), documentTypeLabel: z.string(),
@@ -27,10 +35,10 @@ export const MobileServiceRequest = z.object({
   appeal_until: z.string().nullable().meta({ description: 'Last day (YYYY-MM-DD, Manila) to appeal a rejection; null when it cannot be appealed' }),
   fee_assessed: z.boolean().meta({ description: 'v1.1.5: true once the office set the fee for this request (POST /staff/requests/{id}/fee); `fee` then holds the assessed amount, not the catalogue fee' }),
   fee_centavos: z.number().int().nullable().meta({ description: 'v1.1.5: the fee as it stands, in centavos; null while a fee "Assessed by the office" is not set yet, and for free requests' }),
-  amount_due_centavos: z.number().int().nullable().meta({ description: 'v1.1.5: still to pay, in centavos: null while the fee is not set, 0 when free or already receipted' }),
+  amount_due_centavos: z.number().int().nullable().meta({ description: 'v1.1.5: still to pay, in centavos: null while the fee is not set, 0 when free or already receipted. BE-11: also 0 once the request is closed unpaid (Cancelled, Rejected…): nothing is to be paid on it' }),
   amount_due: z.string().nullable().meta({ description: 'v1.1.5: `amount_due_centavos` formatted (e.g. "₱250", "₱0"); null while the fee is not set' }),
-  payment_instructions: z.string().nullable().meta({ description: 'v1.1.5: for an unpaid Onsite fee, what to do at the counter (amount, office, reference). Null otherwise.' }),
-  fee_status: z.enum(['free', 'awaiting_assessment', 'due', 'paid']).meta({ description: 'v1.1.5: free; awaiting_assessment (the office has not set the fee yet: do not show the catalogue fee); due; paid (receipt issued)' }),
+  payment_instructions: z.string().nullable().meta({ description: 'v1.1.5: for an unpaid Onsite fee of an open request, what to do at the counter (amount, office, reference). Null otherwise (BE-11: also null once the request is closed).' }),
+  fee_status: z.enum(['free', 'awaiting_assessment', 'due', 'paid', 'closed']).meta({ description: 'v1.1.5: free; awaiting_assessment (the office has not set the fee yet: do not show the catalogue fee); due; paid (receipt issued). BE-11: closed, the request closed (Cancelled, Rejected…) before it was paid: nothing is due and it can no longer be paid (409 REQUEST_CLOSED)' }),
   version: z.number().int(),
 }).meta({ id: 'ServiceRequest', description: 'The mobile ServiceRequest JSON (ServiceRequest.fromJson keys); snake_case keys are server extras. Attachment files open via GET /files/{id}/url.' });
 
@@ -43,7 +51,8 @@ export const requestRoutes: FastifyPluginAsyncZod = async (app) => {
       description: [
         'Verified residents only (403 VERIFICATION_REQUIRED). Idempotent on `client_uuid`: a replay returns the same request with 200.',
         'Answers are validated against the pinned form spec (visibleWhen, required, types; derivedAge is computed). Attach uploads (purpose requirement) or reuse a file already submitted (`reuse: true`).',
-        'Errors: 400 FORM_INVALID / UNKNOWN_REQUIREMENT / PAYMENT_METHOD_REQUIRED, 409 SERVICE_CLOSED / NOT_ELIGIBLE / TULONG_ACTIVE / TULONG_ACTIVE_APPLICATION / TULONG_RECEIVED / FORM_OUTDATED. For Tulong, TULONG_ACTIVE_APPLICATION means the latest application is Approved or Mark to Release (not yet released); TULONG_RECEIVED means it is Released or Completed; TULONG_ACTIVE means it is still open before approval. All three refuse the new application and carry `details.request_id` and `details.reference`.',
+        'BE-11: every mandatory requirement that is a document needs a file in `attachments` (as the app asks): not one the office marked optional, not optional by its wording ("if applicable", "if available", "if any"), and not a staff step or the record details written in Purpose ("Brief interview…", "case study", "case assessment", "Details of the record being requested"). Missing: 400 VALIDATION_FAILED, `details[]` one `{path: "/attachments", field: "attachments", requirement, message}` per missing requirement. A guest (no token) gets 401 before the body is checked.',
+        'Errors: 400 FORM_INVALID / UNKNOWN_REQUIREMENT / PAYMENT_METHOD_REQUIRED / VALIDATION_FAILED, 409 SERVICE_CLOSED / NOT_ELIGIBLE / TULONG_ACTIVE / TULONG_ACTIVE_APPLICATION / TULONG_RECEIVED / FORM_OUTDATED. For Tulong, TULONG_ACTIVE_APPLICATION means the latest application is Approved or Mark to Release (not yet released); TULONG_RECEIVED means it is Released or Completed; TULONG_ACTIVE means it is still open before approval. All three refuse the new application and carry `details.request_id` and `details.reference`.',
       ].join(' '),
       security: bearer,
       body: z.object({

@@ -25,7 +25,9 @@ export function applyOverride(def: ServiceDefinition, row: ProgramWindowRow | nu
 export function windowReason(def: ServiceDefinition, row: ProgramWindowRow | null, today: string, taken: number): string {
   const base = closedReason(def, today, taken);
   if (base) return base;
-  if (row?.closed) return row.closed_reason ? `Applications are closed: ${row.closed_reason}` : 'Applications are closed.';
+  // BE-11: a Dokyu service takes requests; Tulong takes applications.
+  const what = def.kind === 'dokyu' ? 'Requests' : 'Applications';
+  if (row?.closed) return row.closed_reason ? `${what} are closed: ${row.closed_reason}` : `${what} are closed.`;
   return '';
 }
 
