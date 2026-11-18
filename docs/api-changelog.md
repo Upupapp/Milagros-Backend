@@ -31,8 +31,13 @@ operation, status code or field removed.
   no longer makes it read `unverified`. Residents it reached keep it in `/citizen/alert-feed` and
   `GET /citizen/alert-advisories/{id}` (also after being removed from the audience) until it expires or is withdrawn
   or superseded; residents added later do not get it (no notice, no SMS, not in their feed, 404). Sending SMS after
-  publication texts the recorded recipients (accounts since disabled or blocked are left out). Advisories not yet
-  published (Draft, In review, Approved) still need approving again after any audience change, as before.
+  publication texts the recorded recipients (accounts since disabled or blocked are left out) who are still in at least
+  one targeted audience (an active membership; owner, 19 Nov 2026). A recipient removed from every targeted audience
+  since keeps the advisory in the app but is not texted: their delivery row is `cancelled` with `error: LEFT_AUDIENCE`
+  and the reply's `skipped` counts `left_audience` ("no longer in this audience; not texted"). Added back, the next send
+  texts them on that same row; a removal between the send and the provider call cancels the attempt the same way.
+  Advisories not yet published (Draft, In review, Approved) still need approving again after any audience change, as
+  before.
 - **Existing data:** at boot, each advisory published before BE-24 gets its recipients from the inbox notices its
   publication wrote, and `publication.source: migrated` with the fingerprint it was approved with, so none flips to
   unverified (one system audit row `alert.publication_recorded` each; runs once). Postgres migration

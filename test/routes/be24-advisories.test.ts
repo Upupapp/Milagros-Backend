@@ -106,16 +106,44 @@ describe('BE-24 advisories: shared phones and published recipients', () => {
     assert.deepEqual(await seen(JOCELYN), { status: 200, state: 'current', inFeed: true }, 'removed later: keeps what she received');
     assert.deepEqual(await seen(DANILO), { status: 404, state: null, inFeed: false }, 'added later: not in his feed');
     assert.equal((await app.deps.store.repo(C.notifications).find({ where: { user_id: danilo.user_id, kind: 'alert.published' } })).length, 0, 'no notice');
-    // SMS goes to the recipients at publication, not to the member added later.
-    const r = await sms(a.path, b.advisory.version);
+    // SMS goes to the recipients at publication who are still in a targeted audience (owner, 19 Nov 2026): not to the
+    // member added later, and not to Jocelyn, who was removed (she keeps the advisory in the app; her row says why).
+    let r = await sms(a.path, b.advisory.version);
     assert.equal(r.statusCode, 200, r.body);
-    assert.deepEqual(r.json().deliveries.map((d: { user_id: string }) => d.user_id).sort(), [rosario.user_id, jocelyn.user_id].sort());
+    assert.deepEqual(r.json().deliveries.map((d: { user_id: string }) => d.user_id), [rosario.user_id]);
+    assert.deepEqual(r.json().skipped, { left_audience: 1 });
+    await app.deps.background.drain();
+    assert.deepEqual(numbers, ['639179009101']);
+    const leftRow = (await app.deps.store.repo(C.alertDeliveries).find({ where: { advisory_id: a.id, user_id: jocelyn.user_id } }))[0]!;
+    assert.deepEqual([leftRow.state, leftRow.error, leftRow.retry_eligible], ['cancelled', 'LEFT_AUDIENCE', false]);
+    const history = (await ok('GET', a.path + '/history?limit=50', head)).items as { action: string; reason: string }[];
+    assert.match(history.find((h) => h.action === 'send')!.reason, /not sent: no longer in this audience; not texted \(1\)/);
+    // Back in the audience: the next send texts her once, on the same row.
+    await member(c.id, jocelyn.user_id, true);
+    r = await sms(a.path, r.json().advisory_version);
+    assert.equal(r.statusCode, 200, r.body);
+    assert.deepEqual(r.json().deliveries.map((d: { id: string; user_id: string; attempt_number: number }) => [d.id, d.user_id, d.attempt_number]), [[leftRow.id, jocelyn.user_id, 1]]);
+    assert.deepEqual(r.json().skipped, { already_has_attempt: 1 });
     await app.deps.background.drain();
     assert.deepEqual(numbers.sort(), ['639179009101', '639179009103']);
     // Withdrawal still ends it for everyone who received it.
     const w = await ok('POST', a.path + '/withdraw', head, { client_uuid: randomUUID(), expected_version: r.json().advisory_version, reason: 'Sample withdrawal' });
     assert.equal(w.approval_current, false);
     assert.equal((await seen(ROSARIO)).state, 'withdrawn');
+  });
+
+  it('(4) a recipient removed between the send and the provider call is not texted', async () => {
+    const rosario = await account(ROSARIO); const jocelyn = await account(JOCELYN);
+    const c = await community('Tawad market (sample)');
+    await member(c.id, rosario.user_id, true); await member(c.id, jocelyn.user_id, true);
+    const a = await advisory(c.id, true);
+    const r = await sms(a.path, a.bundle.advisory.version);
+    assert.equal(r.statusCode, 200, r.body); assert.equal(r.json().deliveries.length, 2);
+    await member(c.id, jocelyn.user_id, false);
+    await app.deps.background.drain();
+    assert.deepEqual(numbers, ['639179009101']);
+    const hers = (await app.deps.store.repo(C.alertDeliveries).find({ where: { advisory_id: a.id, user_id: jocelyn.user_id } }))[0]!;
+    assert.deepEqual([hers.state, hers.error], ['cancelled', 'LEFT_AUDIENCE']);
   });
 
   it('(4) an advisory not yet published still needs approving again after an audience change', async () => {

@@ -49,15 +49,22 @@ async function channels(tx:RepositoryFactory,eligible:readonly ResidentAccountRo
 }
 /**
  * BE-24 (owner, 19 Nov 2026): the residents a published advisory reached, read from its recipient snapshot. An account
- * that has since been disabled, blocked or is no longer a citizen account is left out (as it is from any audience);
- * audience membership changes after publication are not looked at.
+ * that has since been disabled, blocked or is no longer a citizen account is left out (as it is from any audience).
+ * Audience changes after publication do not take the advisory away from anyone, but `left` lists the recipients who
+ * hold no active membership of any targeted audience now (removed since): a later send does not text them (owner,
+ * 19 Nov 2026). Municipality-wide advisories have no memberships, so nobody leaves them.
  */
 async function publishedRecipients(tx:RepositoryFactory,a:AlertRow){
   const rows=await tx.repo(C.alertRecipients).find({where:{advisory_id:a.id},limit:5001});
   const accounts=rows.length?await tx.repo(C.residentAccounts).find({in:{user_id:rows.map(r=>r.user_id)},limit:5001}):[];
   const users=new Map((accounts.length?await tx.repo(C.users).find({in:{id:accounts.map(x=>x.user_id)}}):[]).map(u=>[u.id,u]));
   const eligible=accounts.filter(x=>{const u=users.get(x.user_id);return!!u&&u.kind==='citizen'&&!u.disabled_at&&!x.blocked;});
-  return{eligible,...await channels(tx,eligible)};
+  const left=new Set<string>();
+  if(a.content.audience==='communities'&&eligible.length){
+    const active=new Set((await tx.repo(C.alertMemberships).find({in:{user_id:eligible.map(x=>x.user_id),community_id:a.content.community_ids},limit:5001*27})).filter(m=>m.active).map(m=>m.user_id));
+    for(const x of eligible)if(!active.has(x.user_id))left.add(x.user_id);
+  }
+  return{eligible,left,...await channels(tx,eligible)};
 }
 /**
  * Whether the advisory may be read as current, and who it reaches.
@@ -75,7 +82,7 @@ export async function applicable(tx:RepositoryFactory,a:AlertRow,now:string){
     const fingerprint=a.publication.audience_fingerprint;
     return{...result,...await publishedRecipients(tx,a),fingerprint,snapshot:true,approved:!!(a.approval&&a.approval.content_revision===a.content_revision&&a.approval.audience_fingerprint===fingerprint&&valid)};
   }
-  return{...result,fingerprint:result.dto.fingerprint,snapshot:false,approved:!!(a.approval&&a.approval.content_revision===a.content_revision&&a.approval.audience_fingerprint===result.dto.fingerprint&&result.dto.current&&valid)};
+  return{...result,left:new Set<string>(),fingerprint:result.dto.fingerprint,snapshot:false,approved:!!(a.approval&&a.approval.content_revision===a.content_revision&&a.approval.audience_fingerprint===result.dto.fingerprint&&result.dto.current&&valid)};
 }
 /**
  * BE-24: at publication, records who the advisory reached (one row per resident, with the targeted audiences they were
