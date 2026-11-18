@@ -51,7 +51,9 @@ describe('support and privacy (Sprint 26)', () => {
     assert.equal(row.about, 'App issue · Digital ID');
     assert.equal(row.barangay, 'Jamorawon');
     assert.equal((await call('POST', `/staff/problem-reports/${id}/reply`, viewer, { text: 'We are checking it now.' })).statusCode, 403);
-    assert.equal((await call('POST', `/staff/problem-reports/${id}/close`, sa)).json().error.code, 'INVALID_TRANSITION');
+    // BE-22: a report nobody replied to closes only with a note (it is the resident's answer).
+    const bare = (await call('POST', `/staff/problem-reports/${id}/close`, sa)).json().error;
+    assert.deepEqual([bare.code, bare.details[0].path], ['VALIDATION_FAILED', '/note']);
     const rep = await call('POST', `/staff/problem-reports/${id}/reply`, sa, { text: 'Salamat! Please update the app and sign in again.' });
     assert.equal(rep.statusCode, 200, rep.body);
     assert.equal(rep.json().status, 'Replied');
@@ -74,7 +76,7 @@ describe('support and privacy (Sprint 26)', () => {
       const r = await call('POST', '/citizen/problem-reports', nicanor, { client_uuid: randomUUID(), category: 'Dokyu', screen: null, text: `The request form will not send from ${who}'s sample report.` });
       assert.equal(r.statusCode, 201, r.body);
       const id = r.json().id;
-      assert.equal((await call('POST', `/staff/problem-reports/${id}/close`, h, { note: 'Closing it.' })).json().error.code, 'INVALID_TRANSITION', 'a reply comes first');
+      assert.equal((await call('POST', `/staff/problem-reports/${id}/close`, h, {})).json().error.code, 'VALIDATION_FAILED', 'no reply yet: a note is required (BE-22)');
       assert.equal((await call('POST', `/staff/problem-reports/${id}/reply`, h, { text: 'Please try again after updating the app.' })).statusCode, 200);
       // Without Close (the view-only auditor, who sees every report): refused.
       assert.equal((await call('POST', `/staff/problem-reports/${id}/close`, viewer, { note: 'Not mine to close.' })).statusCode, 403);

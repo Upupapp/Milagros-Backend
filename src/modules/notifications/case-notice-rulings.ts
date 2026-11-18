@@ -25,6 +25,8 @@ interface CaseNoticeRuling {
 
 /** Every command (incident report) phase notice: one per status change the resident can see. */
 export const COMMAND_NOTICE_KEYS = Object.keys(CASE_NOTICES).filter((k) => k.startsWith('command.'));
+/** Every relief request notice (the manual decision and each physical step), and the Tulong/Dokyu fee notice. */
+export const FEE_AND_RELIEF_NOTICE_KEYS = Object.keys(CASE_NOTICES).filter((k) => k.startsWith('relief.') || k === 'request.fee_assessed');
 
 export const CASE_NOTICE_RULINGS: readonly CaseNoticeRuling[] = [
   {
@@ -35,6 +37,16 @@ export const CASE_NOTICE_RULINGS: readonly CaseNoticeRuling[] = [
       + 'The command (incident report) phase notices are on for residents. Relief, family evacuation and Tulong fee '
       + 'notices are not decided and stay off.',
     enables: COMMAND_NOTICE_KEYS,
+  },
+  {
+    id: 'fee_and_relief_notices',
+    decided: '2026-11-18',
+    decision:
+      'Owner, 18 Nov 2026: turn on the Tulong fee notice and the relief notices too; keep the family evacuation notices off. '
+      + 'The fee notice (request.fee_assessed, a fee an office sets or corrects on a resident\'s request) and every relief '
+      + 'request notice (relief.*) are on for residents. A separate ruling, so an environment where command_phase_notices '
+      + 'already ran gets these once too.',
+    enables: FEE_AND_RELIEF_NOTICE_KEYS,
   },
 ];
 

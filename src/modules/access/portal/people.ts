@@ -30,7 +30,7 @@ function mdrrmoSakuna(head: boolean): TabGrant {
   const drop = head ? [] : ['Publish', 'Close', 'Approve advisory', 'Send advisory', 'Publish coordination contacts', 'Revoke coordination contacts', 'Share centre profiles', 'Approve centre readiness'];
   const keep = (a: string[]) => a.filter((x) => !drop.includes(x));
   return {
-    subs: ['incident-reports', 'hotlines', 'evacuation-centres', 'advisories-and-alerts', 'command-and-response', 'coordination-directory', 'centre-profiles', 'centre-readiness'],
+    subs: ['incident-reports', 'hotlines', 'evacuation-centres', 'advisories-and-alerts', 'command-and-response', 'evacuee-monitoring', 'coordination-directory', 'centre-profiles', 'centre-readiness'],
     items: {
       'Incident reports': keep(['View', 'Respond', 'Publish']), Hotlines: keep(['View', 'Respond', 'Publish']), 'Evacuation centres': keep(['View', 'Respond', 'Publish']),
       'Advisories & alerts': keep(['View', 'Respond', 'Publish', 'Edit advisory', 'Review advisory', 'Approve advisory', 'Send advisory', 'Manage advisory targeting', 'Record outreach', 'Manage advisory followup']),
@@ -38,6 +38,8 @@ function mdrrmoSakuna(head: boolean): TabGrant {
       'Coordination directory': keep(['View', 'Edit coordination contacts', 'Verify coordination contacts', 'Publish coordination contacts', 'Revoke coordination contacts', 'Report contact availability', 'View coordination private', 'View coordination audit']),
       'Centre profiles': keep(['View', 'Edit centre profiles', 'Share centre profiles', 'View centre private', 'View centre history', 'Import centre profiles']),
       'Centre readiness': keep(['View', 'View readiness private', 'Prepare centre readiness', 'Submit centre readiness', 'Approve centre readiness', 'View readiness history']),
+      // Owner, 18 Nov 2026 (FE-29): the MDRRMO prints the evacuee roster; read and export only.
+      'Evacuee monitoring': ['View', 'View evacuee needs', 'Export reports'],
     },
   };
 }

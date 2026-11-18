@@ -70,8 +70,9 @@ export const supportRoutes: FastifyPluginAsyncZod = async (app) => {
   }, async (req) => replyProblem(req, req.params.id, req.body.text));
   app.post('/staff/problem-reports/:id/close', {
     schema: {
-      tags, operationId: 'closeProblemReport', summary: 'Close a replied report with a note the resident sees (Close; BE-18: the MIO and the Super Admin)', security: bearer, params: Params,
-      body: z.object({ note: z.string().trim().min(5, 'A closing note for the resident (at least 5 characters)').max(500).optional().meta({ description: 'BE-18: shown to the resident on the report (My reports) and in the closing notice. Optional in v1 (the portal always sends one); 5 to 500 characters' }) }).nullish(),
+      tags, operationId: 'closeProblemReport', summary: 'Close a new or replied report with a note the resident sees (Close; BE-18: the MIO and the Super Admin)', security: bearer, params: Params,
+      description: 'BE-22 (owner, 18 Nov 2026): a report with no reply yet (New) can be closed too; its closing note is then the only answer the resident reads, so `note` is required for it (400 VALIDATION_FAILED, `details[].path` `/note`). A replied report closes with or without a note, as before. A closed report: 409 INVALID_TRANSITION.',
+      body: z.object({ note: z.string().trim().min(5, 'A closing note for the resident (at least 5 characters)').max(500).optional().meta({ description: 'BE-18: shown to the resident on the report (My reports) and in the closing notice. 5 to 500 characters. BE-22: required when the report has no reply (New); optional on a replied report (the portal always sends one)' }) }).nullish(),
       response: { 200: StaffReport, ...errorResponses(400, 401, 403, 404, 409) },
     },
   }, async (req) => closeProblem(req, req.params.id, req.body?.note));

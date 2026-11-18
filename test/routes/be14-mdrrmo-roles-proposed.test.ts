@@ -86,7 +86,7 @@ describe('BE-14 PROPOSED: MDRRMO roles cover incident response and advisories', 
     const q = await call('GET', '/staff/command-incidents', h);
     assert.equal(q.statusCode, 200, q.body);
     const audit = (await app.deps.store.repo(C.auditLog).all()).find((a) => a.entity_id === id && a.action === 'staff_user.role.apply')!;
-    assert.deepEqual((audit.after as { office_access: Array<{ kind: string }> }).office_access.map((c) => c.kind), ['alert', 'command'], 'in the one audit row of the write');
+    assert.deepEqual((audit.after as { office_access: Array<{ kind: string }> }).office_access.map((c) => c.kind), ['alert', 'command', 'evacuation'], 'in the one audit row of the write (BE-22 adds Evacuee monitoring)');
     // Another role gives no office.
     const other = await call('POST', '/staff/users', sa, { name: 'Health Office Staff 9', email: 'health9@milagros-admin.test' });
     assert.equal((await call('POST', `/staff/users/${other.json().person.id}/apply-role`, sa, { role_key: 'health-staff' })).statusCode, 200);
@@ -132,7 +132,9 @@ describe('BE-14 PROPOSED: MDRRMO roles cover incident response and advisories', 
     for (const id of ['mdrrmo-head', 'mdrrmo1']) {
       const p = (await store.repo(C.staffProfiles).findOne({ person_id: id }))!;
       const g = (await store.repo(C.staffGrants).findOne({ staff_id: p.id, tab: 'sakuna' }))!;
-      assert.deepEqual({ subs: g.subs, items: g.items }, roleByKey(p.role_key!)!.grant['sakuna'], `${id} now holds the role's Sakuna access`);
+      // Sub functions compared as a set: a ruling appends what it adds (BE-22's Evacuee monitoring sits where it was).
+      const role = roleByKey(p.role_key!)!.grant['sakuna']!;
+      assert.deepEqual({ subs: [...g.subs].sort(), items: g.items }, { subs: [...role.subs].sort(), items: role.items }, `${id} now holds the role's Sakuna access`);
       assert.ok((await store.repo(C.commandAccess).findOne({ person_id: id }))!.office_ids.includes(mdrrmo.id));
     }
     assert.deepEqual((await store.repo(C.alertAccess).findOne({ person_id: 'mdrrmo1' }))!.office_ids, [other.id, mdrrmo.id].sort(), 'added, the other office kept');

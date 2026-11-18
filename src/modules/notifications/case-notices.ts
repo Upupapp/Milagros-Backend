@@ -23,14 +23,17 @@ import type { NewNotification } from './notifier.ts';
  * - **The command (incident report) phase notices are ON by owner ruling of 18 Nov 2026** ("Yes, residents should get a
  *   notification when their incident report changes status"). `case-notice-rulings.ts` adds the `command.*` keys to
  *   the setting once per environment at boot (additive; an administrator can turn them off again afterwards).
- * - The relief, family evacuation and Tulong fee notices are not decided and stay **off**.
+ * - **The relief notices and the Tulong/Dokyu fee notice are ON by a second owner ruling of 18 Nov 2026**
+ *   (`fee_and_relief_notices`, the same way).
+ * - The family evacuation notices are not decided and stay **off**.
  * The check runs when the handler delivers the notice, not when the service emits the event: an event emitted while
  * its notice was off but delivered after it was turned on is sent (docs/resident-case-notices.md).
  *
  * Status words come only from the mobile app's `lib/theme/app_status.dart` labels (Q-05): a command phase uses the
- * mobile mapping (`commandPhaseStatus` in `lib/services/command_report_history.dart`, mirrored below) and the stage line
- * the app shows under the chip (`commandPhaseStep`). Relief and evacuation stages have no label in that list, so their
- * notices say only that the record was updated and carry no status word. Their wording is still a draft (Q-06).
+ * mobile mapping (`commandPhaseStatus` in `lib/services/command_report_history.dart`, mirrored below) in the title, and
+ * the stage line the app shows under the chip (`commandPhaseStep`) as the body. Relief and evacuation stages have no
+ * label in that list, so their notices say what changed in plain words and carry no status word. The evacuation wording
+ * is still a draft (Q-06).
  */
 export const CASE_NOTICE_SETTING = 'resident_case_notices';
 
@@ -67,12 +70,24 @@ export const COMMAND_PHASE_LABEL: Record<Exclude<z.infer<typeof Phase>, 'legacy_
 /** The plain line the app shows under the status chip: a copy of mobile `commandPhaseStep`. Never a status itself. */
 export const COMMAND_PHASE_STEP: Record<keyof typeof COMMAND_PHASE_LABEL, string> = {
   received: 'Report received. Staff have not checked it yet.',
-  validated: 'Staff checked the report.',
-  dispatched: 'Responders have been assigned.',
-  responding: 'Responders are working on it.',
-  closure_review: 'The response is being verified before the report is closed.',
-  closed: 'The response is closed.',
+  validated: 'The MDRRMO has checked your report and is reviewing it.',
+  dispatched: 'A response team has been assigned to your report.',
+  responding: 'Responders are working on your report.',
+  closure_review: 'The response is finished and is being verified before your report is closed.',
+  closed: 'Your report is closed. Thank you for reporting.',
 };
+
+/**
+ * The notice body for each phase (owner wording, 18 Nov 2026; BE-22): the same line the app shows under the chip, so the
+ * notice and the report screen say the same thing. The one exception is Submitted: a notice is sent only when a report
+ * goes back to it (a new report is not a phase change), so it says so, while the app's line also fits a new report.
+ */
+export const COMMAND_NOTICE_BODY: Record<keyof typeof COMMAND_PHASE_LABEL, string> = {
+  ...COMMAND_PHASE_STEP,
+  received: 'Your report is back in the MDRRMO queue for another look.',
+};
+/** The staff's own message to the resident, added on its own line to a Processing notice, at most this long (as stored). */
+export const COMMAND_NOTICE_MESSAGE_MAX = 500;
 
 type Payload = Record<string, unknown>;
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
@@ -80,31 +95,54 @@ const str = (v: unknown) => (typeof v === 'string' ? v : '');
 interface CaseNoticeDef {
   /** When it would fire, in words, for the owner's Q-06 answer. */
   when: string;
-  title: string;
+  /** The command notices name the report in it (BE-22); the others are fixed. */
+  title: (p: Payload) => string;
   body: (p: Payload) => string;
   deepLink: (p: Payload, entityId: string) => string;
   data: (p: Payload, entityId: string) => Record<string, string>;
 }
 
-// ---- Keep status words to app_status.dart labels (Q-05). Command wording: the app's chip label and stage line.
+// ---- Keep status words to app_status.dart labels (Q-05). Command wording (owner, 18 Nov 2026; BE-22): the title names the
+// report and the app's chip label ("Incident report IR-… · Under Review"); the body is the app's stage line. A Processing
+// notice adds the message the staff wrote for the resident (`message`, the citizen-facing public update) on a new line.
 const commandNotice = (phase: keyof typeof COMMAND_PHASE_LABEL, when: string): CaseNoticeDef => ({
   when,
-  title: 'Incident report update',
-  body: (p) => `${str(p['ref'])}: your report is now ${COMMAND_PHASE_LABEL[phase]}. ${COMMAND_PHASE_STEP[phase]}`,
+  title: (p) => `Incident report ${str(p['ref'])} · ${COMMAND_PHASE_LABEL[phase]}`,
+  body: (p) => {
+    const message = phase === 'responding' ? str(p['message']).trim().slice(0, COMMAND_NOTICE_MESSAGE_MAX) : '';
+    return message ? `${COMMAND_NOTICE_BODY[phase]}\n${message}` : COMMAND_NOTICE_BODY[phase];
+  },
   deepLink: (_p, id) => `milagros://command-reports/${id}`,
   data: (p, id) => ({ case_id: id, ref: str(p['ref']), phase, status: COMMAND_PHASE_LABEL[phase] }),
 });
-const reliefNotice = (when: string): CaseNoticeDef => ({
+/**
+ * Relief wording (owner turned these on, 18 Nov 2026; BE-22). Relief stages have no app_status label (Q-05), so a notice
+ * says what changed in plain words and carries no status word. The title names the request by its relief program (the
+ * request has no reference number); the body is one sentence on what it means and what to do, in the words the app's
+ * relief tracking uses ("supplies", "held", "leaving the warehouse"). Nothing is said that the record does not hold: no
+ * claim time or place, which a relief request does not record.
+ */
+const RELIEF_WORDING: Record<ReliefChange, [string, string]> = {
+  approve: ['accepted', 'Staff accepted your relief request. Open it to see the item and quantity.'],
+  decline: ['not accepted', 'Your relief request was not accepted. Open it to see why, if staff gave a reason.'],
+  reserve: ['supplies held for you', 'Supplies are being held for your request. Open it to follow it; this is not yet the handover.'],
+  cancel: ['supplies no longer held', 'The supplies held for your request are no longer held for it. Open it to see the latest.'],
+  expire: ['hold on supplies ran out', 'The hold on supplies for your request ran out; your request is still accepted. Open it to see the latest.'],
+  release: ['supplies sent out', 'Staff recorded supplies for your request leaving the warehouse. Open it to see the quantity.'],
+  deliver: ['delivery recorded', 'A delivery for your request was recorded. Open it to check what was delivered.'],
+  receive: ['receipt recorded', 'Staff recorded that your family received the supplies. Open it to check the quantity.'],
+  resolve_variance: ['follow-up finished', 'The follow-up on damaged or missing supplies is finished. Open your request to read the result.'],
+};
+const reliefNotice = (change: ReliefChange, when: string): CaseNoticeDef => ({
   when,
-  title: 'Relief request update',
-  // Relief stages have no app_status label (Q-05): no status word.
-  body: () => 'Your relief request was updated. Open it to see the latest.',
+  title: (p) => `${str(p['program']).trim() ? `Relief request, ${str(p['program']).trim()}` : 'Relief request'}: ${RELIEF_WORDING[change][0]}`,
+  body: () => RELIEF_WORDING[change][1],
   deepLink: (p, id) => `milagros://relief/${str(p['intake_id']) || id}`,
   data: (p, id) => ({ intake_id: str(p['intake_id']) || id }),
 });
 const evacuationNotice = (when: string): CaseNoticeDef => ({
   when,
-  title: 'Family evacuation update',
+  title: () => 'Family evacuation update',
   // Evacuation states have no app_status label (Q-05): no status word.
   body: () => 'Your family’s evacuation record was updated. Open it to see the latest.',
   deepLink: () => 'milagros://family-evacuation',
@@ -154,12 +192,18 @@ const EVACUATION_WHEN: Record<EvacuationChange, string> = {
 /** Every resident case notice the server can send, by key. Each is off unless enabled (see the file comment). */
 export const CASE_NOTICES: Record<string, CaseNoticeDef> = {
   ...Object.fromEntries(Object.entries(COMMAND_WHEN).map(([phase, when]) => [`command.${phase}`, commandNotice(phase as keyof typeof COMMAND_PHASE_LABEL, when)])),
-  ...Object.fromEntries(Object.entries(RELIEF_WHEN).map(([change, when]) => [`relief.${change}`, reliefNotice(when)])),
+  ...Object.fromEntries(Object.entries(RELIEF_WHEN).map(([change, when]) => [`relief.${change}`, reliefNotice(change as ReliefChange, when)])),
   ...Object.fromEntries(Object.entries(EVACUATION_WHEN).map(([change, when]) => [`evacuation.${change}`, evacuationNotice(when)])),
   'request.fee_assessed': {
     when: 'An office sets or corrects the assessed fee on a Dokyu or Tulong request',
-    title: 'Request update',
-    body: (p) => `${str(p['type_name'])} · ${str(p['reference'])}: ${p['corrected'] === true ? 'the fee was changed' : 'a fee was added'}. Open the request to see the amount and pay.`,
+    // Owner turned it on, 18 Nov 2026 (BE-22). The title names the request and what changed; the body the service, the
+    // amount and what to do. No deadline: a request records none.
+    title: (p) => `${p['corrected'] === true ? 'Fee changed' : 'Fee to pay'} · ${str(p['reference'])}`,
+    body: (p) => {
+      const fee = str(p['fee']).trim();
+      const amount = fee ? (p['corrected'] === true ? `the fee is now ${fee}` : `the fee is ${fee}`) : (p['corrected'] === true ? 'the fee was changed' : 'a fee was added');
+      return `${str(p['type_name'])}: ${amount}. Open the request to see how to pay.`;
+    },
     deepLink: (_p, id) => `milagros://requests/${id}`,
     data: (p, id) => ({ request_id: id, reference: str(p['reference']), service: str(p['kind']) }),
   },
@@ -186,7 +230,7 @@ export function caseNotice(e: Pick<OutboxEventRow, 'id' | 'type' | 'entity_id' |
     key,
     notice: {
       user_id: userId, category: 'requests', kind: `case.${key}`, level: 'info', event_id: e.id,
-      title: def.title, body: def.body(e.payload), deep_link: def.deepLink(e.payload, e.entity_id), data: { notice: key, ...def.data(e.payload, e.entity_id) },
+      title: def.title(e.payload), body: def.body(e.payload), deep_link: def.deepLink(e.payload, e.entity_id), data: { notice: key, ...def.data(e.payload, e.entity_id) },
     },
   };
 }

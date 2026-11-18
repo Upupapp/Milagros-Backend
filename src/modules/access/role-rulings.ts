@@ -19,6 +19,7 @@ import { registerSectionPermissions } from './section-permissions.ts';
 import type { Person, TabGrant } from './portal/types.ts';
 
 type Grant = Record<string, TabGrant>;
+type OfficeKind = 'alert' | 'command' | 'evacuation';
 
 interface RoleRuling {
   /** Stable id; the setting `access_ruling_<id>` records that existing holders were brought up to it. */
@@ -37,10 +38,11 @@ interface RoleRuling {
   /**
    * The role's own office (by `offices.key`), assigned once to the holders the ruling brings up, for the office-scoped
    * functions it names: `alert` = advisory offices (PUT /staff/alert-office-access), `command` = Command & response offices
-   * (PUT /staff/command-office-access). Only ever the office the role belongs to; anything else stays the Super Admin's
-   * deliberate step. Giving the role later assigns it too (admin.ts applyRole, assignRoleRulingOffices).
+   * (PUT /staff/command-office-access), `evacuation` = Evacuee monitoring offices (PUT /staff/evacuation-office-access; its
+   * receiving centres are left as they are). Only ever the office the role belongs to; anything else stays the Super
+   * Admin's deliberate step. Giving the role later assigns it too (admin.ts applyRole, assignRoleRulingOffices).
    */
-  offices?: { key: string; kinds: ReadonlyArray<'alert' | 'command'> };
+  offices?: { key: string; kinds: ReadonlyArray<OfficeKind> };
   /**
    * True when the ruling adds actions to items the holder already works and nothing else (no new item or sub function):
    * an item someone does not hold, or was given only part of, is left as it is (BE-18).
@@ -90,6 +92,13 @@ function actionPart(roleKey: string, tab: string, action: string): Grant {
   return Object.keys(items).length ? { [tab]: { subs: [], items } } : {};
 }
 const combine = (...parts: Grant[]): Grant => Object.assign({}, ...parts);
+
+/** The vendored role's grant narrowed to one Sakuna sub function, with its actions (BE-22). */
+function sakunaSubPart(roleKey: string, sub: string): Grant {
+  const g = roleByKey(roleKey)?.grant['sakuna'];
+  if (!g?.items[sub]) return {};
+  return { sakuna: { subs: g.subs.filter((s) => s === subSlug(sub)), items: { [sub]: [...g.items[sub]!] } } };
+}
 
 export const ROLE_RULINGS: readonly RoleRuling[] = [
   {
@@ -142,6 +151,19 @@ export const ROLE_RULINGS: readonly RoleRuling[] = [
     officeToolsStay: false,
     heldItemsOnly: true,
   },
+  {
+    id: 'mdrrmo_evacuee_roster',
+    decided: '2026-11-18',
+    decision:
+      'Owner, 18 Nov 2026: "MDRRMO may print the evacuee roster." Portal roles.ts (FE-29): the MDRRMO head and its staff open '
+      + 'Sakuna > Evacuee monitoring with View, View evacuee needs and Export reports, what the family registry, the roster '
+      + 'download and Print roster need, and no write action on evacuee records. The rest of the MDRRMO roles stays PROPOSED '
+      + '(ruling mdrrmo_incident_response_advisories). Holders get the new sub function in their own scope, and the MDRRMO '
+      + 'office for Evacuee monitoring (the office the evacuation registry records families under). Additive.',
+    adds: Object.fromEntries(['mdrrmo', 'mdrrmo-staff'].map((k) => [k, sakunaSubPart(k, 'Evacuee monitoring')])),
+    officeToolsStay: false,
+    offices: { key: 'mdrrmo', kinds: ['evacuation'] },
+  },
 ];
 
 /**
@@ -189,7 +211,7 @@ async function systemAudit(tx: RepositoryFactory, action: string, entity: string
 interface RulingOutcome { id: string; roles: string[]; holders: string[]; offices: string[] }
 
 /** One office assignment a ruling made: the kind, and the row before (null: none) and after. */
-export interface OfficeChange { kind: 'alert' | 'command'; before: unknown; after: unknown }
+export interface OfficeChange { kind: OfficeKind; before: unknown; after: unknown }
 
 /**
  * Gives the staff member the ruling's office for each kind they lack it in (additive; never a turned-off account or the
@@ -203,12 +225,16 @@ async function assignRulingOffices(tx: RepositoryFactory, spec: NonNullable<Role
   const done: OfficeChange[] = [];
   for (const kind of spec.kinds) {
     const person_id = profile.person_id;
-    const before = kind === 'alert' ? await tx.repo(C.alertAccess).findOne({ person_id }) : await tx.repo(C.commandAccess).findOne({ person_id });
+    const before = kind === 'alert' ? await tx.repo(C.alertAccess).findOne({ person_id })
+      : kind === 'command' ? await tx.repo(C.commandAccess).findOne({ person_id })
+      : await tx.repo(C.evacuationAccess).findOne({ person_id });
     if (before?.office_ids.includes(office.id)) continue;
     const office_ids = [...(before?.office_ids ?? []), office.id].sort();
     const after = kind === 'alert'
       ? (before ? await tx.repo(C.alertAccess).update(before.id, { office_ids }) : await tx.repo(C.alertAccess).insert({ person_id, office_ids }))
-      : (before ? await tx.repo(C.commandAccess).update(before.id, { office_ids }) : await tx.repo(C.commandAccess).insert({ person_id, office_ids, event_ids: null }));
+      : kind === 'command'
+        ? (before ? await tx.repo(C.commandAccess).update(before.id, { office_ids }) : await tx.repo(C.commandAccess).insert({ person_id, office_ids, event_ids: null }))
+        : (before ? await tx.repo(C.evacuationAccess).update(before.id, { office_ids }) : await tx.repo(C.evacuationAccess).insert({ person_id, office_ids, receiving_centre_ids: [] }));
     done.push({ kind, before: before ?? null, after });
   }
   return done;

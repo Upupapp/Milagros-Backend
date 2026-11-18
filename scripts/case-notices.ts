@@ -23,7 +23,7 @@ try {
   if (next) await store.run((tx) => setEnabledCaseNotices(tx, next, 'system (scripts/case-notices.ts)'));
   const on = await store.run((tx) => enabledCaseNotices(tx));
   for (const [key, def] of Object.entries(CASE_NOTICES)) {
-    console.log(`${on.has(key) ? 'ON ' : 'off'}  ${key}\n     when: ${def.when}\n     draft: ${def.title} / ${def.body({ ref: '<ref>', reference: '<reference>', type_name: '<service>' })}\n     opens: ${def.deepLink({ intake_id: '<intake id>' }, '<id>')}`);
+    console.log(`${on.has(key) ? 'ON ' : 'off'}  ${key}\n     when: ${def.when}\n     draft: ${def.title({ ref: '<ref>' })} / ${def.body({ ref: '<ref>', reference: '<reference>', type_name: '<service>' })}\n     opens: ${def.deepLink({ intake_id: '<intake id>' }, '<id>')}`);
   }
   console.log(`\n${on.size} of ${Object.keys(CASE_NOTICES).length} on. Command notices: owner ruling 18 Nov 2026; the rest are drafts pending Q-06.`);
 } finally {

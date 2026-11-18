@@ -83,6 +83,8 @@ export async function mutate(req:FastifyRequest,tx:RepositoryFactory,id:string,a
   if(row.public_updates.length>=1000)throw new AppError(409,'COMMAND_LOCAL_HISTORY_LIMIT','Local incident command limit reached; no history is silently truncated');
   const next=structuredClone(row);const now=req.server.deps.clock.now().toISOString();let source=action as string;let occurred=now;
   let publicMessage='public_message' in body?body.public_message:'';
+  // BE-22: the message staff wrote for the resident themselves (not a default line), for the Processing notice.
+  const typed=('public_message' in body?body.public_message:'').trim();
   if(action==='edit'){
     if(!['received','validated'].includes(row.phase))throw new AppError(409,'INCIDENT_CONTENT_LOCKED','Cancel/reopen the appropriate workflow before changing reviewed content');
     const b=body as z.infer<typeof Edit>;next.assessment=normalizeReport(b.data);validateReport(req,next.assessment);source=b.reason;
@@ -181,7 +183,7 @@ export async function mutate(req:FastifyRequest,tx:RepositoryFactory,id:string,a
   await legacySync(req,tx,saved,publicMessage);await record(req,tx,saved,action==='response'?`response:${(body as z.infer<typeof Response>).action}`:action,source,ctx,occurred);
   await appendAudit(tx,req,{action:`command.${action}`,entity:'command_incident',entity_id:id,before:row,after:saved});
   // Resident case update (P1-MDR-01): only a real phase change on a resident-owned report; the command notices are on by owner ruling of 18 Nov 2026 (case-notice-rulings.ts).
-  if(saved.owner_user_id&&saved.phase!==row.phase)await req.server.deps.events.emit(tx,{type:'command.phase_changed',entity:'incident',entity_id:saved.id,payload:{user_id:saved.owner_user_id,ref:saved.ref,phase:saved.phase,previous_phase:row.phase,action}},{actor_user_id:ctx.user.id,request_id:req.id});
+  if(saved.owner_user_id&&saved.phase!==row.phase)await req.server.deps.events.emit(tx,{type:'command.phase_changed',entity:'incident',entity_id:saved.id,payload:{user_id:saved.owner_user_id,ref:saved.ref,phase:saved.phase,previous_phase:row.phase,action,...(typed?{message:typed}:{})}},{actor_user_id:ctx.user.id,request_id:req.id});
   await tx.repo(C.commandCommands).insert({actor_user_id:ctx.user.id,client_uuid:body.client_uuid,request_hash:digest,result_kind:'case',result:saved});
   return {...await staffBundle(req,tx,saved),dependencies};
 }

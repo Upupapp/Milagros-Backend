@@ -320,8 +320,8 @@ export async function assessFee(req: FastifyRequest, id: string, amount: number)
       fee, fee_assessed: true, status_history: noted(r, actorName(ctx), ctx.user.id, `${r.fee_assessed ? 'Fee corrected to ' : 'Fee assessed at '}${fee}.`, at),
     }, r.version);
     await appendAudit(tx, req, { action: 'request.fee', entity: 'request', entity_id: r.id, before: { fee: r.fee }, after: { fee } });
-    // E2E2-07: tell the resident there is a fee to pay. The notice is a case notice: off unless the deployment lists
-    // `request.fee_assessed` in resident_case_notices (Q-06). Walk-in requests have no resident account to notify.
+    // E2E2-07: tell the resident there is a fee to pay. The notice is a case notice, on by owner ruling of 18 Nov 2026
+    // (case-notice-rulings.ts `fee_and_relief_notices`). Walk-in requests have no resident account to notify.
     if (r.applicant_user_id) {
       await req.server.deps.events.emit(tx, { type: CASE_EVENTS.fee, entity: 'request', entity_id: r.id, payload: { user_id: r.applicant_user_id, reference: r.reference_no, type_name: r.type_name, kind: r.kind, fee, corrected: r.fee_assessed } }, { actor_user_id: ctx.user.id, request_id: req.id });
     }

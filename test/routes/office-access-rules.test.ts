@@ -169,7 +169,10 @@ describe('office assignments: reads and write rules', () => {
     for (const [path, extra] of [['/staff/evacuation-office-access', 'receiving_centre_ids'], ['/staff/relief-access', 'warehouse_ids']] as const) {
       const r = await call('GET', path, sa);
       assert.equal(r.statusCode, 200, r.body);
-      assert.deepEqual(r.json().items.map((i: Record<string, unknown>) => [i.person_id, i.office_ids, i[extra], i.version]), [['viewer', [offices[0]], [], 1]]);
+      // BE-22: the demo MDRRMO Head and MDRRMO Staff 1 hold the MDRRMO office for Evacuee monitoring (from their role).
+      const items = r.json().items as Array<Record<string, unknown>>;
+      if (extra === 'receiving_centre_ids') assert.deepEqual(items.filter((i) => String(i.person_id).startsWith('mdrrmo')).map((i) => i.person_id), ['mdrrmo-head', 'mdrrmo1']);
+      assert.deepEqual(items.filter((i) => !String(i.person_id).startsWith('mdrrmo')).map((i) => [i.person_id, i.office_ids, i[extra], i.version]), [['viewer', [offices[0]], [], 1]]);
       assert.ok(r.json().offices.length >= 2);
       for (const headers of [admin, { ...sa, 'x-view-as': 'editor1' }]) {
         const denied = await call('GET', path, headers);

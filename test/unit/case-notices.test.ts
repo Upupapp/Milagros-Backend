@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import { CASE_EVENTS, CASE_NOTICES, COMMAND_PHASE_LABEL, COMMAND_PHASE_STEP, caseNotice, caseNoticeKey } from '../../src/modules/notifications/case-notices.ts';
+import { CASE_EVENTS, CASE_NOTICES, COMMAND_NOTICE_BODY, COMMAND_PHASE_LABEL, COMMAND_PHASE_STEP, caseNotice, caseNoticeKey } from '../../src/modules/notifications/case-notices.ts';
 import { Phase } from '../../src/modules/command/schemas.ts';
 import { DecisionOriginal } from '../../src/modules/relief-coverage/schemas.ts';
 import { Kind as PhysicalKind } from '../../src/modules/relief-physical/schemas.ts';
@@ -16,7 +16,7 @@ const event = (type: string, payload: Record<string, unknown>, entity_id: string
 const render = (key: string) => {
   const p = { ref: 'IR-2026-000001', reference: 'DR-2026-000001', type_name: 'Sample service', intake_id: 'intake-1' };
   const d = CASE_NOTICES[key]!;
-  return `${d.title} ${d.body(p)}`;
+  return `${d.title(p)} ${d.body(p)}`;
 };
 
 describe('resident case notices registry', () => {
@@ -36,8 +36,8 @@ describe('resident case notices registry', () => {
     assert.deepEqual(n, {
       key: 'command.dispatched',
       notice: {
-        user_id: 'u-1', category: 'requests', kind: 'case.command.dispatched', level: 'info', event_id: 'ev-1', title: 'Incident report update',
-        body: 'IR-1: your report is now Assigned. Responders have been assigned.', deep_link: 'milagros://command-reports/case-1',
+        user_id: 'u-1', category: 'requests', kind: 'case.command.dispatched', level: 'info', event_id: 'ev-1', title: 'Incident report IR-1 · Assigned',
+        body: 'A response team has been assigned to your report.', deep_link: 'milagros://command-reports/case-1',
         data: { notice: 'command.dispatched', case_id: 'case-1', ref: 'IR-1', phase: 'dispatched', status: 'Assigned' },
       },
     });
@@ -53,11 +53,45 @@ describe('resident case notices registry', () => {
     // Owner, 18 Nov 2026: closure review is Under Verification, so Under Review shows only after validation.
     assert.deepEqual(COMMAND_PHASE_LABEL, { received: 'Submitted', validated: 'Under Review', dispatched: 'Assigned', responding: 'Processing', closure_review: 'Under Verification', closed: 'Completed' });
     // The stage line the app shows under the chip adds detail and is never a status label itself.
-    for (const [phase, step] of Object.entries(COMMAND_PHASE_STEP)) {
-      assert.ok(!LABELS.includes(step), phase);
-      assert.ok(CASE_NOTICES[`command.${phase}`]!.body({ ref: 'IR-1' }).endsWith(` ${step}`), phase);
+    for (const [phase, step] of Object.entries(COMMAND_PHASE_STEP)) assert.ok(!LABELS.includes(step), phase);
+    // BE-22 (owner wording, 18 Nov 2026): title "Incident report <ref> · <label>", body one plain line.
+    const said = (phase: string, p: Record<string, unknown> = { ref: 'IR-2026-0001' }): [string, string] => { const d = CASE_NOTICES[`command.${phase}`]!; return [d.title(p), d.body(p)]; };
+    assert.deepEqual(Object.keys(COMMAND_PHASE_LABEL).map((phase) => said(phase)), [
+      ['Incident report IR-2026-0001 · Submitted', 'Your report is back in the MDRRMO queue for another look.'],
+      ['Incident report IR-2026-0001 · Under Review', 'The MDRRMO has checked your report and is reviewing it.'],
+      ['Incident report IR-2026-0001 · Assigned', 'A response team has been assigned to your report.'],
+      ['Incident report IR-2026-0001 · Processing', 'Responders are working on your report.'],
+      ['Incident report IR-2026-0001 · Under Verification', 'The response is finished and is being verified before your report is closed.'],
+      ['Incident report IR-2026-0001 · Completed', 'Your report is closed. Thank you for reporting.'],
+    ]);
+    // The body is the app's own line under the chip (commandPhaseStep), so the notice and the screen agree; Submitted is
+    // the one exception, since its notice is only sent when a report goes back to it.
+    for (const phase of Object.keys(COMMAND_PHASE_LABEL)) if (phase !== 'received') assert.equal(COMMAND_NOTICE_BODY[phase as keyof typeof COMMAND_NOTICE_BODY], COMMAND_PHASE_STEP[phase as keyof typeof COMMAND_PHASE_STEP]);
+    // Processing adds the message the staff wrote for the resident on its own line; other phases do not.
+    assert.equal(said('responding', { ref: 'IR-1', message: '  Team is at the bridge.  ' })[1], 'Responders are working on your report.\nTeam is at the bridge.');
+    assert.equal(said('dispatched', { ref: 'IR-1', message: 'Team is at the bridge.' })[1], 'A response team has been assigned to your report.');
+    assert.equal(said('responding', { ref: 'IR-1', message: 'x'.repeat(900) })[1].length, 'Responders are working on your report.\n'.length + 500);
+    // Within the limits: a title fits a notification template's 120 characters, a full body a push (1,500 bytes).
+    for (const phase of Object.keys(COMMAND_PHASE_LABEL)) {
+      const [title, body] = said(phase, { ref: 'IR-2026-000001', message: 'é'.repeat(500) });
+      assert.ok(title.length <= 120, title);
+      assert.ok(Buffer.byteLength(body, 'utf8') <= 1500, phase);
     }
-    assert.equal(CASE_NOTICES['command.closure_review']!.body({ ref: 'IR-1' }), 'IR-1: your report is now Under Verification. The response is being verified before the report is closed.');
+  });
+
+  it('BE-22: fee and relief notices name the request and what changed, and say what to do next', () => {
+    const fee = CASE_NOTICES['request.fee_assessed']!;
+    const p = { reference: 'DR-2026-000001', type_name: 'Community Tax Certificate (Cedula)', fee: '₱1,250', corrected: false };
+    assert.deepEqual([fee.title(p), fee.body(p)], ['Fee to pay · DR-2026-000001', 'Community Tax Certificate (Cedula): the fee is ₱1,250. Open the request to see how to pay.']);
+    assert.deepEqual([fee.title({ ...p, corrected: true }), fee.body({ ...p, corrected: true })], ['Fee changed · DR-2026-000001', 'Community Tax Certificate (Cedula): the fee is now ₱1,250. Open the request to see how to pay.']);
+    const approve = CASE_NOTICES['relief.approve']!;
+    assert.equal(approve.title({ program: 'Sample food packs' }), 'Relief request, Sample food packs: accepted');
+    assert.equal(approve.title({}), 'Relief request: accepted');
+    // One plain sentence or two per change, each different: the resident can tell what changed without opening it.
+    const relief = Object.keys(CASE_NOTICES).filter((k) => k.startsWith('relief.'));
+    for (const key of relief) assert.ok(/^[A-Z].*\.$/.test(CASE_NOTICES[key]!.body({})) && CASE_NOTICES[key]!.body({}).length <= 200, key);
+    assert.equal(new Set(relief.map((k) => CASE_NOTICES[k]!.title({}))).size, relief.length);
+    assert.equal(new Set(relief.map((k) => CASE_NOTICES[k]!.body({}))).size, relief.length);
   });
 
   it('relief, evacuation and fee notices carry no status word at all (Q-05)', () => {

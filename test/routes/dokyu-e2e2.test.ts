@@ -76,29 +76,32 @@ describe('Dokyu E2E-2 fixes', () => {
     }
     const notes = async () => { await app.deps.background.drain(); return (await app.deps.store.repo(C.notifications).all({ user_id: ben.userId })).filter((n) => n.kind === 'case.request.fee_assessed'); };
 
-    it('is emitted when the office sets the fee, and stays off until the deployment turns it on (Q-06)', async () => {
+    it('is emitted when the office sets the fee, and stays off while the deployment lists it off (Q-06)', async () => {
+      await app.deps.store.run((tx) => setEnabledCaseNotices(tx, []));
       const r = await cedula();
       assert.equal((await call('POST', `/staff/requests/${r.id}/fee`, sa, { amount: 1250 })).statusCode, 200);
       const events = await app.deps.store.repo(C.outboxEvents).find({ where: { type: 'request.fee_assessed', entity_id: r.id } });
       assert.equal(events.length, 1, 'the event is emitted');
       const shown = await mine(r.id);
       assert.deepEqual({ ...events[0]!.payload }, { user_id: ben.userId, reference: shown.referenceNumber, type_name: shown.typeName, kind: (await app.deps.store.repo(C.requests).get(r.id))!.kind, fee: '₱1,250', corrected: false });
-      assert.deepEqual(await notes(), [], 'off by default');
+      assert.deepEqual(await notes(), [], 'off when the setting does not list it');
     });
 
-    it('reaches the resident once turned on, and says when a fee was changed', async () => {
-      await app.deps.store.run((tx) => setEnabledCaseNotices(tx, ['request.fee_assessed']));
+    it('reaches the resident out of the box (owner ruling of 18 Nov 2026), and says when a fee was changed', async () => {
       const r = await cedula();
       assert.equal((await call('POST', `/staff/requests/${r.id}/fee`, sa, { amount: 1250 })).statusCode, 200);
       let n = await notes();
       assert.equal(n.length, 1);
-      assert.match(n[0]!.body, /a fee was added\. Open the request to see the amount and pay\./);
+      // BE-22 wording: the title names the request and what changed; the body the service, the amount, what to do.
+      assert.equal(n[0]!.title, `Fee to pay · ${(await mine(r.id)).referenceNumber}`);
+      assert.match(n[0]!.body, /: the fee is ₱1,250\. Open the request to see how to pay\.$/);
       assert.equal(n[0]!.deep_link, `milagros://requests/${r.id}`);
       assert.equal(n[0]!.data['service'], (await app.deps.store.repo(C.requests).get(r.id))!.kind, 'the app labels it by service (BE-15)');
       assert.equal((await call('POST', `/staff/requests/${r.id}/fee`, sa, { amount: 1300 })).statusCode, 200);
       n = await notes();
       assert.equal(n.length, 2);
-      assert.ok(n.some((x) => /the fee was changed/.test(x.body)));
+      const ref = (await mine(r.id)).referenceNumber;
+      assert.ok(n.some((x) => x.title === `Fee changed · ${ref}` && /the fee is now ₱1,300\./.test(x.body)));
     });
   });
 

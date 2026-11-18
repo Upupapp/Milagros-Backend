@@ -63,6 +63,17 @@ export const SERVER_SAKUNA_SUBS: Readonly<Record<string, readonly string[]>> = {
 };
 /** Advisories & alerts actions the backend registers on the Sakuna tab (the same file). */
 export const SERVER_ADVISORY_ACTIONS: readonly string[] = ['Edit advisory', 'Review advisory', 'Approve advisory', 'Send advisory', 'Manage advisory targeting', 'Record outreach', 'Manage advisory followup'];
+/**
+ * Evacuee monitoring actions the backend registers on the Sakuna tab (the same file), as far as a role here names them:
+ * "View evacuee needs" lets the family registry show a family's needs, and the roster download and Print roster need it.
+ */
+export const SERVER_EVACUEE_ACTIONS: readonly string[] = ['View evacuee needs'];
+/**
+ * Owner, 18 Nov 2026 (FE-29): the MDRRMO may print the evacuee roster. Its roles open Evacuee monitoring's family registry
+ * and print (or download) a centre's roster: View, View evacuee needs and Export reports. No write action on evacuee
+ * records (registering, check-in, transfer, assistance); Export reports is not a deciding action, so the staff keep it.
+ */
+const MDRRMO_EVACUEE_ROSTER = ['View', ...SERVER_EVACUEE_ACTIONS, 'Export reports'];
 
 /**
  * Actions that decide something. The head of an office holds them; its staff do the work up to that point. The Sakuna
@@ -140,12 +151,14 @@ export const OFFICES: OfficeSpec[] = [
     // PROPOSED, 17 Nov 2026 (QA-04), awaiting the owner's approval: the office's own emergency work. The incident reports
     // the app files (Command & response), the hotlines the app shows (Coordination directory), the centres it lists
     // (Centre profiles) and their readiness, which the MDRRMO approves, and composing and publishing advisories.
+    // Owner, 18 Nov 2026 (FE-29): and printing the evacuee roster (Evacuee monitoring, read and export only).
     lines: [['sakuna', ['Incident reports', 'Hotlines', 'Evacuation centres', 'Advisories & alerts'], '*', ['View', 'Respond', 'Publish']],
       ['sakuna', ['Advisories & alerts'], '*', ['View', ...SERVER_ADVISORY_ACTIONS]],
       ['sakuna', ['Command & response'], '*', ['View', 'Edit', 'Verify', 'Dispatch', 'Respond', 'Close']],
       ['sakuna', ['Coordination directory'], '*', ['View', ...SERVER_SAKUNA_SUBS['Coordination directory']!]],
       ['sakuna', ['Centre profiles'], '*', ['View', ...SERVER_SAKUNA_SUBS['Centre profiles']!]],
       ['sakuna', ['Centre readiness'], '*', ['View', ...SERVER_SAKUNA_SUBS['Centre readiness']!]],
+      ['sakuna', ['Evacuee monitoring'], '*', MDRRMO_EVACUEE_ROSTER],
       ['notifications', ['Broadcasts', 'Delivery log'], '*', ['View', 'Send']], ['dashboard', ['My work queue'], '*', ['View']]] },
   { key: 'peso', group: 'Frontline offices', office: 'Public Employment Service Office', head: 'PESO Manager', basis: 'RA 10691', staff: 'PESO staff',
     lines: [['tulong', ['Applications', 'Programs', 'Windows & eligibility'], ['TUPAD', 'TESDA'], ['View', 'Process', 'Approve']], ['dokyu', ['Request queue'], ['First Time Job Seeker'], ['View']], ['dashboard', ['My work queue'], '*', ['View']]] },

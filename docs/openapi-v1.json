@@ -324540,10 +324540,11 @@
     "/api/v1/staff/problem-reports/{id}/close": {
       "post": {
         "operationId": "closeProblemReport",
-        "summary": "Close a replied report with a note the resident sees (Close; BE-18: the MIO and the Super Admin)",
+        "summary": "Close a new or replied report with a note the resident sees (Close; BE-18: the MIO and the Super Admin)",
         "tags": [
           "support"
         ],
+        "description": "BE-22 (owner, 18 Nov 2026): a report with no reply yet (New) can be closed too; its closing note is then the only answer the resident reads, so `note` is required for it (400 VALIDATION_FAILED, `details[].path` `/note`). A replied report closes with or without a note, as before. A closed report: 409 INVALID_TRANSITION.",
         "requestBody": {
           "required": true,
           "content": {
@@ -324554,7 +324555,7 @@
                     "type": "object",
                     "properties": {
                       "note": {
-                        "description": "BE-18: shown to the resident on the report (My reports) and in the closing notice. Optional in v1 (the portal always sends one); 5 to 500 characters",
+                        "description": "BE-18: shown to the resident on the report (My reports) and in the closing notice. 5 to 500 characters. BE-22: required when the report has no reply (New); optional on a replied report (the portal always sends one)",
                         "type": "string",
                         "minLength": 5,
                         "maxLength": 500

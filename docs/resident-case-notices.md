@@ -1,7 +1,7 @@
 # Resident case-update notices (P1-PRE-04)
 
-**Status: the command (incident report) notices are ON by owner ruling of 18 Nov 2026. Relief, family evacuation and
-Tulong fee notices are OFF (not decided, Q-06) and their wording is a draft.**
+**Status: the command (incident report), relief and Tulong/Dokyu fee notices are ON by owner rulings of 18 Nov 2026.
+The family evacuation notices are OFF (not decided, Q-06) and their wording is a draft.**
 
 Trace: Roadmap P1-PRE-04, P1-MDR-01, P1-MSW-03 · Gap IG-39 · Reqs MDR-05, MSW-18, PLT-05, PLT-06 · Open Q-06 (which events,
 channel, wording), Q-05 (status labels).
@@ -30,6 +30,9 @@ channel, wording), Q-05 (status labels).
      later boot changes nothing, and a notice turned off afterwards stays off.
    - Ruling `command_phase_notices` (owner, 18 Nov 2026: "Yes, residents should get a notification when their
      incident report changes status") adds every `command.*` key.
+   - Ruling `fee_and_relief_notices` (owner, 18 Nov 2026: turn on the Tulong fee notice and the relief notices too,
+     keep family evacuation off) adds every `relief.*` key and `request.fee_assessed`. It is a ruling of its own, so an
+     environment where `command_phase_notices` already ran still gets these once, and one turned off afterwards stays off.
    - Every real change leaves one audit row, `settings.resident_case_notices.update`, with the system as actor and
      the before and after lists. The script has no HTTP request, so the row is written directly rather than through
      `appendAudit`, which needs a request.
@@ -59,6 +62,27 @@ list, so name the command keys too, or they go off.
 - `request.fee_assessed` also carries `data.service` (`dokyu` or `tulong`), as every request notice does (BE-15), so the
   app labels it Dokyu or Tulong.
 
+## Wording (BE-22, owner, 18 Nov 2026)
+
+Every title names the record and what changed; every body is one plain sentence on what it means and what to do next.
+Nothing is said that the record does not hold (a request records no payment deadline; a relief request no claim time or
+place), and a status word is used only where the app has that label.
+
+- **Incident reports**: title `Incident report <ref> · <status>`, the app's chip label (`commandPhaseStatus`). The body
+  is the line the app shows under that chip (`commandPhaseStep`, mirrored as `COMMAND_PHASE_STEP`), so the notice and the
+  report screen say the same thing. The one exception is Submitted: its notice is sent only when a report goes back to it
+  (filing a report is not a phase change), so it says "Your report is back in the MDRRMO queue for another look." while
+  the app's line under Submitted also fits a new report. A Processing notice adds, on its own line, the message the staff
+  wrote for the resident with that update (`public_message`, the public update the resident already sees; at most 500
+  characters, never a default line). Titles stay under 120 characters; a body over 1,500 bytes is cut for push only
+  (`pushBody`), the inbox keeps it whole.
+- **Fee**: title `Fee to pay · <reference>` (or `Fee changed · <reference>`); body `<service>: the fee is ₱<amount>. Open
+  the request to see how to pay.` (`the fee is now` on a correction). It opens the request, where the app shows the fee
+  and payment.
+- **Relief**: relief stages have no app_status label, so no status word. Title `Relief request, <program>: <what
+  changed>` (`Relief request: …` when the request names no program; a relief request has no reference number). The words
+  follow the app's relief tracking ("supplies", "held", "leaving the warehouse"). It opens relief tracking on that request.
+
 ## Q-06 ruling for advisories (owner, 12 Nov 2026)
 
 The advisory part of Q-06 is decided (BE-04): an S04 advisory's resident notice carries the advisory's own title and
@@ -69,34 +93,47 @@ body, and danger-level advisories push too, as Emergency, whenever the `advisory
 
 "Yes, residents should get a notification when their incident report changes status." Every `command.*` notice is on
 (ruling `command_phase_notices`). One notice per phase change, in the Requests channel of the resident's inbox, pushed
-where the resident's preferences allow. The body is the reference, the app's status label for the new phase and the
-plain line the app shows under that label (mobile `commandPhaseStatus` and `commandPhaseStep`).
+where the resident's preferences allow. The title is the reference and the app's status label for the new phase; the
+body is the plain line the app shows under that label (mobile `commandPhaseStatus` and `commandPhaseStep`; wording of
+18 Nov 2026, above).
 
 Also decided that day: closure review shows **Under Verification**, not Under Review, so the resident does not see
 Under Review twice (after validation and during the head's closure review). The app, this mirror and the notice use the
 same label.
 
-The relief, family evacuation and Tulong fee notices below are a separate part of Q-06 and stay open (off).
+## Q-06 ruling for fee and relief notices (owner, 18 Nov 2026)
+
+"Turn on the Tulong fee notice and the relief notices too (keep family evacuation notices off)." Every `relief.*`
+notice and `request.fee_assessed` are on (ruling `fee_and_relief_notices`). The family evacuation notices are the one
+part of Q-06 still open (off).
 
 ## The list
 Status words come only from `app_status.dart` labels (Q-05). Command phases use the mobile `commandPhaseStatus`
 mapping and `commandPhaseStep` line. Relief and evacuation stages have no label, so their notices carry no status word.
-On: every `command.*` key (owner, 18 Nov 2026). Off: everything else (Q-06 open).
+On: every `command.*`, `relief.*` key and `request.fee_assessed` (owner, 18 Nov 2026). Off: the `evacuation.*` keys
+(Q-06 open; their wording is a draft).
 
-| Key | When | Draft title / body | Opens |
+| Key | When | Title / body | Opens |
 |---|---|---|---|
-| `command.received` (on) | Report goes back to Submitted (edited, returned or reopened) | Incident report update / `<ref>: your report is now Submitted. Report received. Staff have not checked it yet.` | `milagros://command-reports/<case id>` → the report (RemoteIncidentReportsScreen) |
-| `command.validated` (on) | Staff validate (or cancel a dispatch) | … `is now Under Review. Staff checked the report.` | same |
-| `command.dispatched` (on) | Staff dispatch resources | … `is now Assigned. Responders have been assigned.` | same |
-| `command.responding` (on) | First response update (or a closure proposal returned, or an admission confirmed during closure review) | … `is now Processing. Responders are working on it.` | same |
-| `command.closure_review` (on) | Closure proposed for independent review | … `is now Under Verification. The response is being verified before the report is closed.` | same |
-| `command.closed` (on) | Independent reviewer approves closure | … `is now Completed. The response is closed.` | same |
-| `relief.approve` / `relief.decline` | Manual relief decision | Relief request update / `Your relief request was updated. Open it to see the latest.` | `milagros://relief/<intake id>` → relief tracking |
-| `relief.reserve` / `cancel` / `expire` / `release` / `deliver` / `receive` / `resolve_variance` | Each physical relief step | same | same |
+| `command.received` (on) | Report goes back to Submitted (edited, returned or reopened) | `Incident report <ref> · Submitted` / `Your report is back in the MDRRMO queue for another look.` | `milagros://command-reports/<case id>` → the report (RemoteIncidentReportsScreen) |
+| `command.validated` (on) | Staff validate (or cancel a dispatch) | `… · Under Review` / `The MDRRMO has checked your report and is reviewing it.` | same |
+| `command.dispatched` (on) | Staff dispatch resources | `… · Assigned` / `A response team has been assigned to your report.` | same |
+| `command.responding` (on) | First response update (or a closure proposal returned, or an admission confirmed during closure review) | `… · Processing` / `Responders are working on your report.` and, on a new line, the staff's message to the resident if the update has one | same |
+| `command.closure_review` (on) | Closure proposed for independent review | `… · Under Verification` / `The response is finished and is being verified before your report is closed.` | same |
+| `command.closed` (on) | Independent reviewer approves closure | `… · Completed` / `Your report is closed. Thank you for reporting.` | same |
+| `relief.approve` (on) | Manual relief decision: approve | `Relief request, <program>: accepted` / `Staff accepted your relief request. Open it to see the item and quantity.` | `milagros://relief/<intake id>` → relief tracking (ConnectedReliefTrackingScreen) |
+| `relief.decline` (on) | Manual relief decision: decline | `…: not accepted` / `Your relief request was not accepted. Open it to see why, if staff gave a reason.` | same |
+| `relief.reserve` (on) | Stock held for the request | `…: supplies held for you` / `Supplies are being held for your request. Open it to follow it; this is not yet the handover.` | same |
+| `relief.cancel` (on) | Allocation cancelled before release | `…: supplies no longer held` / `The supplies held for your request are no longer held for it. Open it to see the latest.` | same |
+| `relief.expire` (on) | Stock hold expired (the approval stays) | `…: hold on supplies ran out` / `The hold on supplies for your request ran out; your request is still accepted. Open it to see the latest.` | same |
+| `relief.release` (on) | Goods released | `…: supplies sent out` / `Staff recorded supplies for your request leaving the warehouse. Open it to see the quantity.` | same |
+| `relief.deliver` (on) | Delivery recorded | `…: delivery recorded` / `A delivery for your request was recorded. Open it to check what was delivered.` | same |
+| `relief.receive` (on) | Receipt recorded | `…: receipt recorded` / `Staff recorded that your family received the supplies. Open it to check the quantity.` | same |
+| `relief.resolve_variance` (on) | Receipt variance follow-up resolved | `…: follow-up finished` / `The follow-up on damaged or missing supplies is finished. Open your request to read the result.` | same |
 | `evacuation.registry` / `arrive` | Family registered; members checked in | Family evacuation update / `Your family’s evacuation record was updated. Open it to see the latest.` | `milagros://family-evacuation` → My family evacuation |
 | `evacuation.transfer_reserve` / `transfer_cancel` / `transfer_depart` / `transfer_receive` | Transfer steps | same | same |
 | `evacuation.checkout` | Members checked out | same | same |
-| `request.fee_assessed` | An office sets or corrects the assessed fee on a request | Request update / `<service> · <reference>: a fee was added. Open the request to see the amount and pay.` (on a correction: `the fee was changed`) | `milagros://requests/<request id>` |
+| `request.fee_assessed` (on) | An office sets or corrects the assessed fee on a request | `Fee to pay · <reference>` / `<service>: the fee is ₱<amount>. Open the request to see how to pay.` (on a correction: `Fee changed · <reference>` / `the fee is now ₱<amount>`) | `milagros://requests/<request id>` → the request (RequestDetailScreen) |
 
 Not yet covered: the relief intake moving from Requested to Under review (`relief-intake/service.ts`
 `start_assessment`). That emit belongs to the relief-intake owner. The key would be `relief.start_assessment`, and it

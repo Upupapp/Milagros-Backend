@@ -35,6 +35,31 @@ changed. No operation, status code or field removed.
   file and memory stores apply the new key when they load.
 - The privacy export's `advisory-membership.json` is now a list of the resident's memberships (empty when none).
 
+## Unreleased: BE-22 MDRRMO evacuee roster, closing a report with no reply, notice wording (owner, 18 Nov 2026)
+
+OpenAPI refrozen: descriptions only (`closeProblemReport`). No operation, status code or field added or removed.
+- **MDRRMO may print the evacuee roster.** The vendored roles (portal FE-29) give `mdrrmo` and `mdrrmo-staff` Sakuna ›
+  Evacuee monitoring with View, View evacuee needs and Export reports: `GET /staff/evacuation-families`,
+  `GET /staff/evacuee-profiling/centres`, its summary and export, nothing that writes an evacuee record. The other
+  MDRRMO access stays PROPOSED (BE-14). Existing holders (`role-rulings.ts`, ruling `mdrrmo_evacuee_roster`, setting
+  `access_ruling_mdrrmo_evacuee_roster`) get it once, with the MDRRMO office for Evacuee monitoring
+  (`evacuation-office-access` `office_ids`; receiving centres untouched; audit `evacuation.office_access.ruling`), and
+  so does anyone given an MDRRMO role later (`POST /staff/users/{id}/apply-role`, `office_access` kind `evacuation`).
+  The demo `mdrrmo-head` and `mdrrmo1` get both.
+- **`POST /staff/problem-reports/{id}/close` on a new report.** A report nobody replied to (New) can be closed by anyone
+  holding Close; the `note` is then the only answer the resident reads, so it is required: without it **400
+  `VALIDATION_FAILED`** with `details[0].path` `/note`. A replied report closes with or without a note, as before. A
+  closed one is still 409 `INVALID_TRANSITION` (it no longer says "reply first").
+- **Case notice wording.** Incident report notices: title `Incident report <ref> · <status>`, body the app's line under
+  that status (a Processing notice adds the staff's message to the resident on a new line; `command.phase_changed`
+  payloads carry it as `message` when staff wrote one). Fee notice: `Fee to pay · <reference>` / `<service>: the fee is
+  ₱<amount>. Open the request to see how to pay.` Relief notices: `Relief request, <program>: <what changed>` and one
+  plain sentence (`relief.tracking_changed` payloads add `program`). See docs/resident-case-notices.md. `kind`,
+  `deep_link` and `data` are unchanged.
+- **Fee and relief notices are on** (owner, 18 Nov 2026; `case-notice-rulings.ts` ruling `fee_and_relief_notices`,
+  setting `case_notice_ruling_fee_and_relief_notices`): every `relief.*` key and `request.fee_assessed` are added to
+  `resident_case_notices` once per environment. Family evacuation notices stay off.
+
 ## Unreleased: BE-16 advisory audiences in the portal (owner, 18 Nov 2026)
 
 OpenAPI refrozen (`docs/openapi-v1.json`): two operations and one response field added. No operation, status code or

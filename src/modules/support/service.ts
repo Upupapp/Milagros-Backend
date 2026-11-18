@@ -117,15 +117,23 @@ export async function replyProblem(req: FastifyRequest, id: string, text: string
 }
 /**
  * BE-18 (owner, 18 Nov 2026): whoever holds Close on Problem reports (the MIO, head and staff, and the Super Admin) closes a
- * replied report with a short note. The resident sees the note on the report and gets it as a notice, like a reply.
+ * report with a short note. The resident sees the note on the report and gets it as a notice, like a reply.
+ * BE-22 (owner, 18 Nov 2026): a new report can be closed before anyone replied (a duplicate, already fixed, spam). The note
+ * is then the only answer the resident reads, so it is required (400 VALIDATION_FAILED on `note`); on a replied report it
+ * stays optional, as v1 has it.
  */
 export async function closeProblem(req: FastifyRequest, id: string, note: string | undefined) {
   const ctx = await staff(req, 'Problem reports', 'Close');
   const { store, clock, notifier } = req.server.deps;
   return store.run(async (tx) => {
     const r = await reportFor(tx, ctx, id);
-    if (r.status !== 'Replied') throw new AppError(409, 'INVALID_TRANSITION', r.status === 'New' ? 'Reply to the resident before closing' : 'This report is already closed', { from: r.status, to: 'Closed' });
+    if (r.status === 'Closed') throw new AppError(409, 'INVALID_TRANSITION', 'This report is already closed', { from: r.status, to: 'Closed' });
     const text = note?.trim() || null;
+    if (r.status === 'New' && !text) {
+      throw new AppError(400, 'VALIDATION_FAILED', 'Write a closing note for the resident: nobody has replied, so it is their answer', [
+        { path: '/note', field: 'note', message: 'Write a closing note (5 to 500 characters); nobody has replied, so it is the answer the resident reads' },
+      ]);
+    }
     const saved = await tx.repo(C.problemReports).update(r.id, { status: 'Closed', closed_at: clock.now().toISOString(), closing_note: text, closed_by: ctx.actor.name }, r.version);
     await notifier.notify(tx, {
       user_id: r.user_id, category: 'account', kind: 'support.closed', level: 'info', title: 'Your problem report is closed', body: text ? `${r.ref}: ${text.slice(0, 200)}` : `${r.ref} is closed.`,
