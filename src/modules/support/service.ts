@@ -458,7 +458,7 @@ export async function eraseResident(deps: Deps, id: string) {
     if (anyKept) keep('resident_profiles', 'Needed while the records above are kept');
     else if (!pd.erase) keep('resident_profiles', pd.reason);
     else {
-      await tx.repo(C.residentAccounts).update(a, { first_name: 'Deleted', middle_name: null, last_name: 'Resident', suffix: null, birthdate: null, sex: null, email: null, mobile: null, purok: null, address: null, civil_status: null, occupation: null });
+      await tx.repo(C.residentAccounts).update(a, { first_name: 'Deleted', middle_name: null, last_name: 'Resident', suffix: null, birthdate: null, sex: null, email: null, mobile: null, mobile_source: null, mobile_verified_at: null, purok: null, address: null, civil_status: null, occupation: null });
       await wipe(C.individuals as never, await tx.repo(C.individuals).all({ account_id: a }), 'individuals');
       const user = await tx.repo(C.users).get(u);
       if (user) {

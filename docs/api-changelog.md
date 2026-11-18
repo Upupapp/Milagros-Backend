@@ -60,6 +60,25 @@ OpenAPI refrozen: descriptions only (`closeProblemReport`). No operation, status
   setting `case_notice_ruling_fee_and_relief_notices`): every `relief.*` key and `request.fee_assessed` are added to
   `resident_case_notices` once per environment. Family evacuation notices stay off.
 
+## Unreleased: BE-23 verified mobile numbers (owner, 18 Nov 2026)
+
+OpenAPI refrozen: one operation and three response fields added. No operation, status code or field removed. Owner
+decision: residents' mobile numbers reach the server, verified, so advisory SMS reaches them (docs/verified-mobile.md).
+- **`POST /citizen/profile/mobile/verified`** (`saveVerifiedMobile`) `{phone_token}`: the body never names the number.
+  With `AUTH_PROVIDER=firebase` the token is the ID token of a Firebase **phone** sign-in on the device; the server
+  checks it with the Admin SDK and reads `phone_number`. With mock auth it is the access token of `POST /auth/sign-in`
+  `method: "otp"` (mock OTP tokens now carry a `phone_number` claim). The code must have been entered in the last 10
+  minutes. Stores the number as the profile mobile with source `verified` and answers the citizen profile. 400
+  `PHONE_TOKEN_INVALID`, `MOBILE_NOT_IN_TOKEN`, `MOBILE_NOT_PH`; 409 `MOBILE_IN_USE` (another active account has it
+  verified; no detail about which); 501 `NOT_SUPPORTED` with no auth provider.
+- **`GET`/`PATCH /citizen/profile`** add **`mobile`** `{number, verified, source, verified_at}`; `source` is
+  `verified`, `staff` or null (typed at registration, or none).
+- **`ResidentAccount`** (`/auth/me` and others) adds **`mobile_verified`**.
+- **`ResidentRecord`** (staff resident list, record, save, verification decisions) adds **`mobileSource`**
+  (`verified`, `staff` or null). `PATCH /staff/residents/{id}` with a changed `mobile` stores it with source `staff`
+  (not verified); clearing it clears the source; sending the same number keeps the source.
+- Advisory SMS is unchanged: it texts the profile mobile whatever its source.
+
 ## Unreleased: BE-16 advisory audiences in the portal (owner, 18 Nov 2026)
 
 OpenAPI refrozen (`docs/openapi-v1.json`): two operations and one response field added. No operation, status code or

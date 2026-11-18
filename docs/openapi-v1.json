@@ -925,6 +925,20 @@
         "additionalProperties": {},
         "description": "The portal's service definition (docs/service-builder/service-definition.schema.json); validated server-side with Ajv"
       },
+      "VerifiedMobileRequestInput": {
+        "type": "object",
+        "properties": {
+          "phone_token": {
+            "type": "string",
+            "minLength": 16,
+            "maxLength": 8192,
+            "description": "Firebase ID token from phone sign-in (mock: an OTP sign-in access token)"
+          }
+        },
+        "required": [
+          "phone_token"
+        ]
+      },
       "DevOtpStartRequestInput": {
         "type": "object",
         "properties": {
@@ -1794,6 +1808,10 @@
               "null"
             ]
           },
+          "mobile_verified": {
+            "type": "boolean",
+            "description": "BE-23: the resident proved `mobile` with a one-time code (POST /citizen/profile/mobile/verified)"
+          },
           "barangay": {
             "type": "string",
             "example": "Matanglad"
@@ -1851,6 +1869,7 @@
           "sex",
           "email",
           "mobile",
+          "mobile_verified",
           "barangay",
           "barangay_id",
           "purok",
@@ -2834,6 +2853,52 @@
         ],
         "additionalProperties": false
       },
+      "MobileSource": {
+        "type": "string",
+        "enum": [
+          "verified",
+          "staff"
+        ]
+      },
+      "ProfileMobile": {
+        "type": "object",
+        "properties": {
+          "number": {
+            "example": "09190009002",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "verified": {
+            "type": "boolean"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MobileSource"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null: typed at registration (not verified) or no number"
+          },
+          "verified_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "number",
+          "verified",
+          "source",
+          "verified_at"
+        ],
+        "additionalProperties": false
+      },
       "ResidentRecord": {
         "type": "object",
         "properties": {
@@ -2881,6 +2946,17 @@
           },
           "mobile": {
             "type": "string"
+          },
+          "mobileSource": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MobileSource"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "BE-23: `verified` (the resident proved it with a code), `staff` (entered by staff), or null (typed by the resident at registration, or no number)"
           },
           "email": {
             "type": "string"
@@ -2942,6 +3018,7 @@
           "sex",
           "civilStatus",
           "mobile",
+          "mobileSource",
           "email",
           "occupation",
           "education",
@@ -3361,6 +3438,9 @@
           "completeness": {
             "$ref": "#/components/schemas/ProfileCompleteness"
           },
+          "mobile": {
+            "$ref": "#/components/schemas/ProfileMobile"
+          },
           "locks": {
             "type": "object",
             "properties": {
@@ -3413,6 +3493,7 @@
           "account",
           "profile",
           "completeness",
+          "mobile",
           "locks",
           "photo",
           "version"
@@ -3496,6 +3577,17 @@
           "mobile": {
             "type": "string"
           },
+          "mobileSource": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MobileSource"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "BE-23: `verified` (the resident proved it with a code), `staff` (entered by staff), or null (typed by the resident at registration, or no number)"
+          },
           "email": {
             "type": "string"
           },
@@ -3564,6 +3656,7 @@
           "sex",
           "civilStatus",
           "mobile",
+          "mobileSource",
           "email",
           "occupation",
           "education",
@@ -3628,6 +3721,17 @@
           },
           "mobile": {
             "type": "string"
+          },
+          "mobileSource": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MobileSource"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "BE-23: `verified` (the resident proved it with a code), `staff` (entered by staff), or null (typed by the resident at registration, or no number)"
           },
           "email": {
             "type": "string"
@@ -3857,6 +3961,7 @@
           "sex",
           "civilStatus",
           "mobile",
+          "mobileSource",
           "email",
           "occupation",
           "education",
@@ -12526,6 +12631,17 @@
           "mobile": {
             "type": "string"
           },
+          "mobileSource": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MobileSource"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "BE-23: `verified` (the resident proved it with a code), `staff` (entered by staff), or null (typed by the resident at registration, or no number)"
+          },
           "email": {
             "type": "string"
           },
@@ -12592,6 +12708,7 @@
           "sex",
           "civilStatus",
           "mobile",
+          "mobileSource",
           "email",
           "occupation",
           "education",
@@ -16110,6 +16227,9 @@
                     "completeness": {
                       "$ref": "#/components/schemas/ProfileCompleteness"
                     },
+                    "mobile": {
+                      "$ref": "#/components/schemas/ProfileMobile"
+                    },
                     "locks": {
                       "type": "object",
                       "properties": {
@@ -16168,6 +16288,7 @@
                     "account",
                     "profile",
                     "completeness",
+                    "mobile",
                     "locks",
                     "photo",
                     "version",
@@ -16219,6 +16340,93 @@
             }
           },
           "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/citizen/profile/mobile/verified": {
+      "post": {
+        "operationId": "saveVerifiedMobile",
+        "summary": "Save my mobile number after verifying it with a code (BE-23)",
+        "tags": [
+          "residents"
+        ],
+        "description": "The body never carries the number. `phone_token` proves it: with Firebase auth, the ID token of a Firebase **phone** sign-in on the device (the app signs in with the phone credential, sends the token, then signs out of Firebase); with mock auth, the access token from POST /auth/sign-in with `method: \"otp\"`. The server reads the verified number from the token (`phone_number`), and stores it as the profile mobile with source `verified`. The code must have been entered in the last 10 minutes. 400 codes: `PHONE_TOKEN_INVALID` (bad or old token), `MOBILE_NOT_IN_TOKEN` (no verified number in it), `MOBILE_NOT_PH` (not a PH mobile). 409 `MOBILE_IN_USE`: another account already has this number verified. Advisory SMS goes to the profile mobile.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifiedMobileRequestInput"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CitizenProfile"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "501": {
             "description": "Default Response",
             "content": {
               "application/json": {
@@ -16691,7 +16899,7 @@
         "tags": [
           "residents"
         ],
-        "description": "Portal \"Correct details\": the name is locked (409 NAME_LOCKED); moving barangay is `POST …/transfer`. mobile/email here are contact details on the profile, not the sign-in identity. v1.1.1: the reply also carries `history`, the same list (and shape) as GET /staff/residents/{id}, including the entries this save added.",
+        "description": "Portal \"Correct details\": the name is locked (409 NAME_LOCKED); moving barangay is `POST …/transfer`. mobile/email here are contact details on the profile, not the sign-in identity. BE-23: a mobile number set here (a walk-in resident) is stored with source `staff` (not verified); advisory SMS uses it. v1.1.1: the reply also carries `history`, the same list (and shape) as GET /staff/residents/{id}, including the entries this save added.",
         "requestBody": {
           "required": true,
           "content": {

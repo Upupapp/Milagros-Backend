@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { C } from '../../../data/collections.ts';
-import { AuthError, type AuthProvider, type Identity, type IssuedToken, type OtpChallenge, type TokenVersionLookup, type VerifiedToken } from '../../../ports/auth.ts';
+import { AuthError, PHONE_PROOF_MAX_AGE_S, type AuthProvider, type Identity, type IssuedToken, type OtpChallenge, type PhoneProof, type TokenVersionLookup, type VerifiedToken } from '../../../ports/auth.ts';
 import type { Clock } from '../../../ports/clock.ts';
 import type { IdGen } from '../../../ports/idgen.ts';
 import type { DataStore, RepositoryFactory } from '../../../ports/repository.ts';
@@ -11,6 +11,8 @@ export interface FirebaseGateway {
   signIn(email: string, password: string): Promise<FirebasePrincipal>;
   current(uid: string, authTime: number): Promise<FirebasePrincipal>;
   enrollmentIdentity?(email: string, password: string, create: boolean): Promise<{ uid: string; email: string | null; phone: string | null; authTime: number }>;
+  /** BE-23: verify a Firebase ID token (Admin SDK, revocation checked) and give its `phone_number` and `auth_time` (seconds). */
+  phoneToken?(idToken: string): Promise<{ phone: string | null; authTime: number }>;
 }
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 
@@ -96,6 +98,13 @@ export class FirebaseAuthProvider implements AuthProvider {
       }
       return n;
     });
+  }
+  /** BE-23: the phone number a Firebase phone sign-in proved. The ID token is the app's, from FirebaseAuth phone sign-in. */
+  async verifyPhoneProof(token: string): Promise<PhoneProof> {
+    if (!this.gateway.phoneToken) throw new AuthError('NOT_SUPPORTED', 'Phone verification is unavailable');
+    const proof = await this.gateway.phoneToken(token);
+    if (this.clock.now().getTime() / 1000 - proof.authTime > PHONE_PROOF_MAX_AGE_S) throw new AuthError('TOKEN_EXPIRED', 'The code was entered too long ago');
+    return { phone: proof.phone };
   }
   async findIdentity(): Promise<Identity | null> { return null; }
   async createIdentity(): Promise<Identity> { throw new AuthError('NOT_SUPPORTED', 'Firebase account provisioning is required'); }

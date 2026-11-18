@@ -6,11 +6,13 @@ import {
   AuthError,
   normalizeEmail,
   normalizeMobile,
+  PHONE_PROOF_MAX_AGE_S,
   type AuthProvider,
   type Identity,
   type IssuedToken,
   type NewIdentity,
   type OtpChallenge,
+  type PhoneProof,
   type TokenVersionLookup,
   type VerifiedToken,
 } from '../../../ports/auth.ts';
@@ -71,12 +73,14 @@ export class MockAuthProvider implements AuthProvider {
       }
       await challenges.update(ch.id, { consumed_at: this.clock.now().toISOString(), attempts: ch.attempts + 1 });
       const existing = await tx.repo(C.mockIdentities).findOne({ mobile: ch.mobile });
-      if (existing) return { identity: toIdentity(existing), created: false };
+      if (existing) return { identity: toIdentity(existing), created: false, mobile: ch.mobile };
       const identity = await this.createIdentity({ email: null, phone: ch.mobile, password: null, displayName: ch.mobile });
-      return { identity, created: true };
+      return { identity, created: true, mobile: ch.mobile };
     });
     if ('error' in result) throw result.error;
-    const issued = await this.issueToken(result.identity, tokenVersion ? await tokenVersion(result.identity) : 0);
+    // BE-23: a token from a code sign-in carries the number it proved (`phone_number`), as a Firebase phone ID token does.
+    const tv = tokenVersion ? await tokenVersion(result.identity) : 0;
+    const issued = await this.store.run((tx) => this.mint(tx, result.identity, tv, this.ids.uuid(), result.mobile));
     return { ...issued, created: result.created };
   }
 
@@ -102,6 +106,21 @@ export class MockAuthProvider implements AuthProvider {
       if (err instanceof JwtError && err.reason === 'expired') throw new AuthError('TOKEN_EXPIRED', 'Token expired');
       throw new AuthError('INVALID_TOKEN', 'Invalid token');
     }
+  }
+
+  /** BE-23: the `phone_number` claim of a fresh mock token (one from a code sign-in); null on a password token. */
+  async verifyPhoneProof(token: string): Promise<PhoneProof> {
+    let claims: ReturnType<typeof verifyJwt>;
+    const now = Math.floor(this.clock.now().getTime() / 1000);
+    try {
+      claims = verifyJwt(token, this.secret, now);
+    } catch (err) {
+      if (err instanceof JwtError && err.reason === 'expired') throw new AuthError('TOKEN_EXPIRED', 'Token expired');
+      throw new AuthError('INVALID_TOKEN', 'Invalid token');
+    }
+    if (claims.iss !== MOCK_ISSUER) throw new AuthError('INVALID_TOKEN', 'Invalid token');
+    if (typeof claims.iat !== 'number' || now - claims.iat > PHONE_PROOF_MAX_AGE_S) throw new AuthError('TOKEN_EXPIRED', 'The code was entered too long ago');
+    return { phone: typeof claims.phone_number === 'string' ? claims.phone_number : null };
   }
 
   async createIdentity(input: NewIdentity): Promise<Identity> {
@@ -201,11 +220,12 @@ export class MockAuthProvider implements AuthProvider {
     });
   }
 
-  private async mint(tx: RepositoryFactory, identity: Identity, tokenVersion: number, sessionId: string): Promise<IssuedToken> {
+  private async mint(tx: RepositoryFactory, identity: Identity, tokenVersion: number, sessionId: string, provedPhone?: string): Promise<IssuedToken> {
     const nowMs = this.clock.now().getTime();
     const iat = Math.floor(nowMs / 1000);
     const exp = iat + this.ttlSeconds;
-    const token = signJwt({ iss: MOCK_ISSUER, sub: identity.uid, iat, exp, tv: tokenVersion, sid: sessionId, jti: this.ids.uuid() }, this.secret);
+    const claims = { iss: MOCK_ISSUER, sub: identity.uid, iat, exp, tv: tokenVersion, sid: sessionId, jti: this.ids.uuid(), ...(provedPhone ? { phone_number: provedPhone } : {}) };
+    const token = signJwt(claims, this.secret);
     const refreshToken = `mrt_${randomBytes(32).toString('base64url')}`;
     const refreshExpiresAt = new Date(nowMs + (this.options.refreshTtlSeconds ?? 30 * 86400) * 1000);
     await tx.repo(C.mockRefreshTokens).insert({
@@ -259,6 +279,9 @@ export class NoAuthProvider implements AuthProvider {
     return null;
   }
   async revokeSession(): Promise<void> {}
+  async verifyPhoneProof(): Promise<PhoneProof> {
+    throw new AuthError('NOT_SUPPORTED', 'No auth provider configured');
+  }
 }
 
 const sha256 = (s: string) => createHash('sha256').update(s, 'utf8').digest('hex');

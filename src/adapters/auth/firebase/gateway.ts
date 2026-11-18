@@ -64,6 +64,10 @@ export function firebaseGateway(projectId: string, apiKey: string, mappingCollec
       if (user.disabled || user.email?.toLowerCase() !== email.toLowerCase()) throw new AuthError('INVALID_CREDENTIALS', 'Invalid registration owner');
       return { uid: user.uid, email: user.email ?? null, phone: user.phoneNumber ?? null, authTime: verified.auth_time };
     },
+    async phoneToken(idToken) {
+      const verified = await identityCall(() => auth.verifyIdToken(idToken, true));
+      return { phone: typeof verified.phone_number === 'string' ? verified.phone_number : null, authTime: verified.auth_time };
+    },
     async signIn(email, password) {
       if (!email.includes('@')) throw new AuthError('INVALID_CREDENTIALS', 'Use the provisioned email and password');
       const origin = authEmulator ? `http://${authEmulator}/identitytoolkit.googleapis.com` : 'https://identitytoolkit.googleapis.com';

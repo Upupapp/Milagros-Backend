@@ -2,6 +2,7 @@ import type { FastifyRequest } from 'fastify';
 import { isDeepStrictEqual } from 'node:util';
 import { C, type IndividualRow, type ResidentAccountRow } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
+import { AuthError, normalizeMobile } from '../../ports/auth.ts';
 import type { Patch, RepositoryFactory } from '../../ports/repository.ts';
 import { requireCitizen } from '../../plugins/auth.ts';
 import { appendAudit } from '../audit/audit.ts';
@@ -20,6 +21,8 @@ import {
 } from './profile.ts';
 
 const NAME_FIELDS = ['first_name', 'middle_name', 'last_name', 'suffix'] as const;
+/** BE-23: bookkeeping that moves with `mobile`; the history shows the number change, not these. */
+const UNLOGGED = new Set<string>(['mobile_source', 'mobile_verified_at']);
 
 type IndividualPatch = Partial<Omit<IndividualRow, 'id' | 'version' | 'created_at' | 'updated_at' | 'account_id' | 'user_id' | 'household'>> & {
   household?: Partial<IndividualRow['household']>;
@@ -64,6 +67,7 @@ export async function applyIndividualPatch(
   const get = (row: IndividualRow, f: string) =>
     f.startsWith('household.') ? (row.household as unknown as Record<string, unknown>)[f.slice(10)] ?? null : (row as unknown as Record<string, unknown>)[f] ?? null;
   for (const f of changed) {
+    if (UNLOGGED.has(f)) continue;
     await tx.repo(C.profileChanges).insert({ account_id: account.id, field: f, old_value: get(ind, f), new_value: get(updated, f), source: by.source, by_user_id: by.user_id, by_label: by.label });
   }
   return { ind: updated, changed };
@@ -77,6 +81,12 @@ export async function citizenProfile(req: FastifyRequest) {
   const ind = await store.run((tx) => ensureIndividual(tx, account));
   const fresh = (await store.repo(C.residentAccounts).get(account.id)) ?? account;
   return profileDto(fresh, ind, await store.repo(C.emergencyContacts).findOne({ account_id: account.id }), clock.now());
+}
+
+/** BE-23: the mobile number and how it reached the server (citizen profile). */
+function mobileDto(ind: IndividualRow) {
+  const source = ind.mobile ? ind.mobile_source ?? null : null;
+  return { number: ind.mobile ?? null, verified: source === 'verified', source, verified_at: source === 'verified' ? ind.mobile_verified_at ?? null : null };
 }
 
 function profileDto(account: ResidentAccountRow, ind: IndividualRow, emergency: Parameters<typeof emergencyDto>[0], now: Date) {
@@ -95,6 +105,7 @@ function profileDto(account: ResidentAccountRow, ind: IndividualRow, emergency: 
       lastProfilePhotoChangeAt: ind.last_photo_change_at,
     },
     completeness: completeness(ind),
+    mobile: mobileDto(ind),
     locks: { name: verified, barangay: verified },
     photo: photoState(ind, now),
     version: ind.version,
@@ -161,6 +172,40 @@ export async function patchCitizenProfile(req: FastifyRequest, body: CitizenProf
   });
 }
 
+/**
+ * BE-23: store the number a phone proof carries (POST /citizen/profile/mobile/verified). The body never names the
+ * number: the auth provider verifies the token and gives it. One verified number per account: if another active
+ * resident already holds it verified, 409 MOBILE_IN_USE (no detail about who).
+ */
+export async function saveVerifiedMobile(req: FastifyRequest, phoneToken: string) {
+  const { account, user } = await requireCitizen(req);
+  const { store, clock, auth } = req.server.deps;
+  let phone: string | null;
+  try {
+    phone = (await auth.verifyPhoneProof(phoneToken)).phone;
+  } catch (err) {
+    if (!(err instanceof AuthError)) throw err;
+    if (err.code === 'NOT_SUPPORTED') throw new AppError(501, 'NOT_SUPPORTED', 'Phone verification is not available on this server.');
+    // 400, not 401: the resident's own session is fine; only the proof is not.
+    throw new AppError(400, 'PHONE_TOKEN_INVALID', err.code === 'TOKEN_EXPIRED' ? 'The code was confirmed too long ago. Verify the number again.' : 'The phone verification could not be checked. Verify the number again.');
+  }
+  if (!phone) throw new AppError(400, 'MOBILE_NOT_IN_TOKEN', 'This sign-in did not verify a phone number. Verify the number with a code first.');
+  const mobile = normalizeMobile(phone);
+  if (!mobile) throw new AppError(400, 'MOBILE_NOT_PH', 'Use a Philippine mobile number (09XX XXX XXXX or +63 9XX XXX XXXX).');
+  return store.run(async (tx) => {
+    const holders = await tx.repo(C.residentAccounts).all({ mobile });
+    if (holders.some((h) => h.id !== account.id && !h.blocked && h.mobile_source === 'verified')) {
+      throw new AppError(409, 'MOBILE_IN_USE', 'This number is already verified on another account. Use a different number, or ask your barangay hall for help.');
+    }
+    const ind = await ensureIndividual(tx, account);
+    const { ind: updated } = await applyIndividualPatch(tx, account, ind,
+      { mobile, mobile_source: 'verified', mobile_verified_at: clock.now().toISOString() },
+      { source: 'citizen', user_id: user.id, label: fullName(account) });
+    const fresh = await tx.repo(C.residentAccounts).require(account.id);
+    return profileDto(fresh, updated, await tx.repo(C.emergencyContacts).findOne({ account_id: account.id }), clock.now());
+  });
+}
+
 /** Staff and citizens see a resident's files under the resident's current barangay. */
 async function moveFiles(tx: RepositoryFactory, userId: string | null, barangay: string, barangayId: string) {
   if (!userId) return;
@@ -207,7 +252,7 @@ export function residentRecord(a: ResidentAccountRow, ind: IndividualRow, now: D
   return {
     id: a.id, residentNo: a.resident_no, name: fullName(a), barangay: a.barangay, barangayId: a.barangay_id,
     purok: ind.sitio_purok ?? '', address: ind.complete_address ?? '', birthdate: ind.birthdate ?? '', age: ageOn(ind.birthdate, now),
-    sex: ind.sex ?? '', civilStatus: ind.civil_status ?? '', mobile: ind.mobile ?? '', email: ind.email ?? '', occupation: ind.occupation ?? '',
+    sex: ind.sex ?? '', civilStatus: ind.civil_status ?? '', mobile: ind.mobile ?? '', mobileSource: mobileDto(ind).source, email: ind.email ?? '', occupation: ind.occupation ?? '',
     education: ind.educational_attainment ?? '', classes: classesOf(ind), joined: a.created_at, completeness: completeness(ind).overall,
     status: portalStatus(a.status), queue: a.status, blocked: a.blocked, source: ind.source, version: ind.version,
   };
@@ -248,7 +293,12 @@ export async function staffPatchResident(req: FastifyRequest, id: string, body: 
     if (body.birthdate !== undefined) patch.birthdate = body.birthdate;
     if (body.sex !== undefined) patch.sex = body.sex;
     if (body.civilStatus !== undefined) patch.civil_status = body.civilStatus;
-    if (body.mobile !== undefined) patch.mobile = body.mobile;
+    // BE-23: a number staff enter (a walk-in resident) is marked as entered by staff, not verified.
+    if (body.mobile !== undefined && (body.mobile ?? null) !== (ind.mobile ?? null)) {
+      patch.mobile = body.mobile;
+      patch.mobile_source = body.mobile ? 'staff' : null;
+      patch.mobile_verified_at = null;
+    }
     if (body.email !== undefined) patch.email = body.email;
     if (body.occupation !== undefined) patch.occupation = body.occupation;
     if (body.education !== undefined) patch.educational_attainment = body.education;

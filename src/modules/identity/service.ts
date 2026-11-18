@@ -31,6 +31,7 @@ function toAccountDto(a: ResidentAccountRow): z.output<typeof ResidentAccount> {
     sex: a.sex,
     email: a.email,
     mobile: a.mobile,
+    mobile_verified: !!a.mobile && a.mobile_source === 'verified',
     barangay: a.barangay,
     barangay_id: a.barangay_id,
     purok: a.purok,

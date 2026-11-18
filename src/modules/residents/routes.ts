@@ -10,10 +10,10 @@ import { fullName } from '../identity/service.ts';
 import { visibleBarangays, tabByKey } from '../access/engine.ts';
 import { barangayFilter } from '../reference/barangay-ref.ts';
 import { CLASS_LABELS, OPTIONS } from './options.ts';
-import { InfoRequest, ResidentRecord } from './schemas.ts';
+import { InfoRequest, ProfileMobile, ResidentRecord } from './schemas.ts';
 import { completeness, emergencyDto, ensureIndividual, photoState, toMobileHousehold } from './profile.ts';
 import {
-  citizenProfile, findResident, patchCitizenProfile, portalStatus, residentRecord, setCitizenPhoto, staffPatchResident, transferResident,
+  citizenProfile, findResident, patchCitizenProfile, portalStatus, residentRecord, saveVerifiedMobile, setCitizenPhoto, staffPatchResident, transferResident,
 } from './service.ts';
 
 const bearer = [{ bearerAuth: [] }];
@@ -59,6 +59,7 @@ const CitizenProfile = z.object({
     emergencyContactName: z.string(), emergencyContactRelationship: z.string(), emergencyContactNumber: z.string(), lastProfilePhotoChangeAt: z.string().nullable(),
   }),
   completeness: Completeness,
+  mobile: ProfileMobile,
   locks: z.object({ name: z.boolean(), barangay: z.boolean() }),
   photo: PhotoState,
   version: z.number().int(),
@@ -205,6 +206,20 @@ export const residentRoutes: FastifyPluginAsyncZod = async (app) => {
     }));
   });
 
+  app.post('/citizen/profile/mobile/verified', {
+    schema: {
+      tags: ['residents'], operationId: 'saveVerifiedMobile', summary: 'Save my mobile number after verifying it with a code (BE-23)',
+      description: 'The body never carries the number. `phone_token` proves it: with Firebase auth, the ID token of a Firebase **phone** sign-in on the device ' +
+        '(the app signs in with the phone credential, sends the token, then signs out of Firebase); with mock auth, the access token from POST /auth/sign-in with `method: "otp"`. ' +
+        'The server reads the verified number from the token (`phone_number`), and stores it as the profile mobile with source `verified`. ' +
+        'The code must have been entered in the last 10 minutes. 400 codes: `PHONE_TOKEN_INVALID` (bad or old token), `MOBILE_NOT_IN_TOKEN` (no verified number in it), ' +
+        '`MOBILE_NOT_PH` (not a PH mobile). 409 `MOBILE_IN_USE`: another account already has this number verified. Advisory SMS goes to the profile mobile.',
+      security: bearer,
+      body: z.object({ phone_token: z.string().trim().min(16).max(8192).meta({ description: 'Firebase ID token from phone sign-in (mock: an OTP sign-in access token)' }) }).meta({ id: 'VerifiedMobileRequest' }),
+      response: { 200: CitizenProfile, ...errorResponses(400, 401, 403, 409, 501) },
+    },
+  }, async (req, reply) => withProfileEtag(reply, await saveVerifiedMobile(req, req.body.phone_token)));
+
   app.put('/citizen/profile/photo', {
     schema: {
       tags: ['residents'], operationId: 'setCitizenPhoto', summary: 'Set my profile photo (upload with purpose profile_photo first)',
@@ -304,6 +319,7 @@ export const residentRoutes: FastifyPluginAsyncZod = async (app) => {
     schema: {
       tags: ['residents'], operationId: 'updateResident', summary: 'Correct a resident’s details (needs Edit; name locked)',
       description: 'Portal "Correct details": the name is locked (409 NAME_LOCKED); moving barangay is `POST …/transfer`. mobile/email here are contact details on the profile, not the sign-in identity. ' +
+        'BE-23: a mobile number set here (a walk-in resident) is stored with source `staff` (not verified); advisory SMS uses it. ' +
         'v1.1.1: the reply also carries `history`, the same list (and shape) as GET /staff/residents/{id}, including the entries this save added.',
       security: bearer, params: z.object({ id: z.string().min(1) }),
       body: z.object({

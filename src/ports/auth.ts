@@ -95,7 +95,24 @@ export interface AuthProvider {
    * Returns how many were removed. Firebase later: nothing is stored locally, so 0.
    */
   pruneRefreshTokens(now: Date, spentBefore: Date): Promise<number>;
+  /**
+   * BE-23: a token that proves the holder just verified a phone number with a one-time code, for
+   * POST /citizen/profile/mobile/verified. Firebase: an ID token from phone sign-in, checked with the Admin SDK; its
+   * `phone_number` claim is the number. Mock: a token from POST /auth/sign-in with `method: "otp"`, which carries a
+   * `phone_number` claim. `phone` is null when the token is valid but carries no verified number. A token issued more
+   * than PHONE_PROOF_MAX_AGE_S ago is refused (TOKEN_EXPIRED). Throws AuthError (INVALID_TOKEN, TOKEN_EXPIRED,
+   * NOT_SUPPORTED).
+   */
+  verifyPhoneProof(token: string): Promise<PhoneProof>;
 }
+
+/** BE-23: what a phone proof says. `phone` is as the provider gives it (`+639…` from Firebase, `09…` from the mock). */
+export interface PhoneProof {
+  phone: string | null;
+}
+
+/** BE-23: a phone proof must be fresh: the code was entered at most this long ago. */
+export const PHONE_PROOF_MAX_AGE_S = 600;
 
 export type AuthErrorCode =
   | 'INVALID_TOKEN'

@@ -210,6 +210,9 @@ export interface ResidentAccountRow extends Row {
   sex: Sex | null;
   email: string | null;
   mobile: string | null;
+  /** BE-23: mirrored from the individual (see IndividualRow.mobile_source). */
+  mobile_source?: MobileSource | null;
+  mobile_verified_at?: string | null;
   /** Canonical barangay name (one of the 27); the scope key shared with the Admin Portal. */
   barangay: string;
   /** Stable alias of `barangay` (barangays.id, deterministic across seeds). */
@@ -499,6 +502,9 @@ export interface HouseholdInfo {
   monthly_income: string | null;
 }
 
+/** BE-23: how a resident's mobile number reached the server. */
+export type MobileSource = 'verified' | 'staff';
+
 export interface IndividualRow extends Row {
   account_id: string;
   user_id: string | null;
@@ -510,6 +516,14 @@ export interface IndividualRow extends Row {
   birthdate: string | null;
   civil_status: string | null;
   mobile: string | null;
+  /**
+   * BE-23: where `mobile` came from. `verified`: the resident proved it with a one-time code (Firebase phone
+   * verification); `staff`: staff entered it on the resident record (not verified). Absent or null: typed by the
+   * resident at registration, or no number. Advisory SMS uses `mobile` whatever its source.
+   */
+  mobile_source?: MobileSource | null;
+  /** BE-23: when the resident proved the number (only with source `verified`). */
+  mobile_verified_at?: string | null;
   email: string | null;
   barangay: string;
   barangay_id: string;

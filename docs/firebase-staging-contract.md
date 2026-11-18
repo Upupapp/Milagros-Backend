@@ -1,6 +1,6 @@
 # Firebase support staging candidate — not deployed
 
-This candidate preserves the normal backend session envelope with `AUTH_PROVIDER=firebase`. Only pre-provisioned Email/Password identities are supported. Phone/OTP and application identity creation return NOT_SUPPORTED. Firebase public app configuration and Admin runtime credentials are separate. No passwords, Firebase ID/refresh tokens or raw backend bearer/refresh tokens are persisted by this adapter.
+This candidate preserves the normal backend session envelope with `AUTH_PROVIDER=firebase`. Only pre-provisioned Email/Password identities are supported. Phone/OTP and application identity creation return NOT_SUPPORTED. BE-23: the one exception is `POST /citizen/profile/mobile/verified`, which checks the ID token of a Firebase phone sign-in made on the device to save a resident's verified mobile number (sign-in itself stays Email/Password; docs/verified-mobile.md). Firebase public app configuration and Admin runtime credentials are separate. No passwords, Firebase ID/refresh tokens or raw backend bearer/refresh tokens are persisted by this adapter.
 
 Firestore collection `FIREBASE_USER_MAPPING_COLLECTION` (default `milagros_user_mappings`), document ID = Firebase UID:
 

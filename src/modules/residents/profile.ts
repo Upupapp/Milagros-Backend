@@ -103,7 +103,8 @@ export function accountMirror(ind: IndividualRow) {
     first_name: ind.first_name, middle_name: ind.middle_name, last_name: ind.last_name, suffix: ind.suffix,
     sex: ind.sex as ResidentAccountRow['sex'], birthdate: ind.birthdate, civil_status: ind.civil_status, occupation: ind.occupation,
     barangay: ind.barangay, barangay_id: ind.barangay_id, purok: ind.sitio_purok, address: ind.complete_address,
-    mobile: ind.mobile, email: ind.email, profile_completeness: completeness(ind).overall,
+    mobile: ind.mobile, mobile_source: ind.mobile_source ?? null, mobile_verified_at: ind.mobile_verified_at ?? null,
+    email: ind.email, profile_completeness: completeness(ind).overall,
   };
 }
 

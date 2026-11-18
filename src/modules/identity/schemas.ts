@@ -24,6 +24,7 @@ export const ResidentAccount = z
     sex: z.enum(SEX_VALUES).nullable(),
     email: z.string().nullable(),
     mobile: z.string().nullable().meta({ example: '09190009002' }),
+    mobile_verified: z.boolean().meta({ description: 'BE-23: the resident proved `mobile` with a one-time code (POST /citizen/profile/mobile/verified)' }),
     barangay: z.string().meta({ example: 'Matanglad' }),
     barangay_id: z.string(),
     purok: z.string().nullable(),
