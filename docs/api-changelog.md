@@ -69,6 +69,38 @@ No schema change (OpenAPI not refrozen). Behaviour and data only.
 - **Notice wording.** A command notice's body adds the line the app shows under the status, for example
   `IR-2026-0001: your report is now Assigned. Responders have been assigned.` Titles, kinds, links and data are unchanged.
 
+## Unreleased: BE-18 MIO closes problem reports; MSWDO staff approve for now (owner, 18 Nov 2026)
+
+Additive (OpenAPI refrozen).
+- **`POST /staff/problem-reports/{id}/close`** takes an optional body `{note}` (5 to 500 characters): the closing note the
+  resident sees. Optional in v1 so a bare close still works; the Admin Portal always sends one. Still only a replied
+  report (409 `INVALID_TRANSITION` otherwise), still the Close action on Support › Problem reports. 400 is now documented.
+  The resident gets an inbox notice like a reply's: kind `support.closed` (channel account), title "Your problem report is
+  closed", body `<ref>: <note>`, `deep_link` `milagros://support/reports/<id>`, `data` `{report_id, ref}`. Audit
+  `problem_report.close` records the note. No reopen (none was asked for).
+- **`ProblemReport`** (`GET /citizen/problem-reports`) adds `closing_note` (null while open and on reports closed before
+  this version); **`StaffProblemReport`** also adds `closed_by` (the closing staff member's portal name, which the resident
+  does not get). A closed report's `status_label` is now `Completed`, the app's existing label, instead of `Closed`
+  (`status` stays `Closed`).
+- **Built-in roles** (portal `roles.ts` re-vendored at `25198b3`, FE-26): `information` and `information-staff` hold View,
+  Reply and Close on Problem reports (Help & FAQ stays View and Reply); `mswdo-staff` holds Approve on every Tulong item and
+  on its Dokyu items (Senior Citizen ID and the two certified copies), so it can Approve and Reject. Approve also opens
+  what the server ties to it on those items (Tulong program and relief rules, deciding an appeal, publishing a new version
+  of an active Dokyu service for an LGU-wide holder). The owner wants MSWDO approval to become the head's only later
+  (portal PENDING.md item 16).
+- **Sample people** (portal `access.ts` PEOPLE at `25198b3`): MSWDO Staff 2 holds Approve on the two Dokyu copies.
+- **Existing holders** (`role-rulings.ts`, rulings `mio_close_problem_reports` and `mswdo_staff_approve`, settings
+  `access_ruling_<id>`): once per environment at boot, Close (MIO) or Approve (MSWDO staff) is added to the items the
+  holder already works there, and to edited stored roles the same way. New `heldItemsOnly` mode: no item, sub function or
+  tab is added, and scope is untouched. System audit rows `staff_user.grants.ruling` / `role.ruling` as before.
+- **Demo seed:** the seeded Dokyu stories' staff steps name `Municipal Social Welfare and Development Office Staff` (the
+  office that processes them) instead of the Civil Registrar's staff; the request's office stays the Civil Registrar.
+  New `SAMPLE-DOK-0017` (Certificate of Live Birth copy, Under Verification) filed by a Tawad demo resident: every other
+  demo request is Perlita's (Matanglad), so the sample MSWDO Staff 2 (Tawad, Bacolod) had an empty Dokyu queue in API
+  mode and nothing to process or approve. The paid `SAMPLE-DOK-0014` now has its payment record (`SAMPLE-PAY-0014`,
+  GCash, paid, provider `instant`), so `GET /staff/payments` lists the payment the request shows; an environment seeded
+  before gets it on its next demo boot (once, by reference).
+
 ## Unreleased: BE-14 PROPOSED (owner approval pending): MDRRMO roles cover incident response and advisories
 
 A separate commit, so it can be reverted alone. No schema change (OpenAPI not refrozen). Behaviour and data only.

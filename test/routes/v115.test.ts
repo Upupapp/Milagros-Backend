@@ -143,7 +143,8 @@ describe('v1.1.5 (M3)', () => {
       // P1-PRE-02: the portal added ERPAT to TAB_ITEMS (Tulong › Social welfare) and nav.ts is re-vendored, so the roles
       // that hold every Tulong item now cover it: the MSWDO head decides, its staff do the work up to the decision.
       assert.deepEqual(roleByKey('mswdo')!.grant['tulong']!.items['ERPAT'], ['View', 'Process', 'Approve', 'Release']);
-      assert.deepEqual(roleByKey('mswdo-staff')!.grant['tulong']!.items['ERPAT'], ['View', 'Process', 'Release']);
+      // BE-18 (owner, 18 Nov 2026): MSWDO staff approve too, for now.
+      assert.deepEqual(roleByKey('mswdo-staff')!.grant['tulong']!.items['ERPAT'], ['View', 'Process', 'Approve', 'Release']);
     });
     it('an existing store with the untouched seed draft is upgraded; a staff-edited draft is left alone', async () => {
       const a = await buildTestApp(); await reopenDokyu(a);

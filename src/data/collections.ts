@@ -1312,6 +1312,9 @@ export interface ProblemReportRow extends Row {
   app_version: string | null;
   status: 'New' | 'Replied' | 'Closed';
   closed_at: string | null;
+  /** BE-18: the note the closing staff member left for the resident, and their name (absent on reports closed before). */
+  closing_note?: string | null;
+  closed_by?: string | null;
 }
 export interface ProblemReplyRow extends Row { report_id: string; by: string; by_user_id: string; text: string }
 export interface FaqRow extends Row { section: string; question: string; answer: string; status: 'Published' | 'Draft'; sort: number; edited_by: string | null }

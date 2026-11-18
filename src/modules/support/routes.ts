@@ -15,8 +15,9 @@ const Reply = z.object({ id: z.string(), by: z.string(), text: z.string(), at: z
 const Report = z.object({
   id: z.string(), ref: z.string(), category: z.enum(PROBLEM_CATEGORIES), screen: z.string().nullable(), text: z.string(), status: z.enum(['New', 'Replied', 'Closed']), status_label: z.string(),
   replies: z.array(Reply), created_at: z.string(), closed_at: z.string().nullable(),
+  closing_note: z.string().nullable().meta({ description: 'BE-18: the note the staff member who closed it left for the resident; null while open, and on reports closed before BE-18' }),
 }).meta({ id: 'ProblemReport' });
-const StaffReport = Report.extend({ name: z.string(), barangay: z.string(), about: z.string(), app_version: z.string().nullable() }).meta({ id: 'StaffProblemReport' });
+const StaffReport = Report.extend({ closed_by: z.string().nullable().meta({ description: 'BE-18: who closed it (their portal name)' }), name: z.string(), barangay: z.string(), about: z.string(), app_version: z.string().nullable() }).meta({ id: 'StaffProblemReport' });
 const Faq = z.object({ id: z.string(), section: z.string(), question: z.string(), answer: z.string(), status: z.enum(['Published', 'Draft']), sort: z.number().int(), edited_by: z.string().nullable(), updated_at: z.string(), version: z.number().int() }).meta({ id: 'FaqEntry' });
 const PStatus = z.enum(['Pending Review', 'Under Verification', 'Released', 'Rejected']);
 const Erasure = z.object({ erased: z.record(z.string(), z.number()), kept: z.array(z.object({ record: z.string(), label: z.string(), count: z.number().int(), reason: z.string() })), profile_anonymised: z.boolean() });
@@ -67,7 +68,13 @@ export const supportRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post('/staff/problem-reports/:id/reply', {
     schema: { tags, operationId: 'replyProblemReport', summary: 'Reply to the resident (Reply); it lands in their inbox', security: bearer, params: Params, body: z.object({ text: z.string().trim().min(10).max(2000) }), response: { 200: StaffReport, ...errorResponses(400, 401, 403, 404, 409) } },
   }, async (req) => replyProblem(req, req.params.id, req.body.text));
-  app.post('/staff/problem-reports/:id/close', { schema: { tags, operationId: 'closeProblemReport', summary: 'Close a replied report (Close)', security: bearer, params: Params, response: { 200: StaffReport, ...errorResponses(401, 403, 404, 409) } } }, async (req) => closeProblem(req, req.params.id));
+  app.post('/staff/problem-reports/:id/close', {
+    schema: {
+      tags, operationId: 'closeProblemReport', summary: 'Close a replied report with a note the resident sees (Close; BE-18: the MIO and the Super Admin)', security: bearer, params: Params,
+      body: z.object({ note: z.string().trim().min(5, 'A closing note for the resident (at least 5 characters)').max(500).optional().meta({ description: 'BE-18: shown to the resident on the report (My reports) and in the closing notice. Optional in v1 (the portal always sends one); 5 to 500 characters' }) }).nullish(),
+      response: { 200: StaffReport, ...errorResponses(400, 401, 403, 404, 409) },
+    },
+  }, async (req) => closeProblem(req, req.params.id, req.body?.note));
 
   app.get('/staff/faq', { schema: { tags, operationId: 'staffListFaq', summary: 'All FAQ entries, drafts included', security: bearer, response: { 200: z.object({ counts: z.record(z.string(), z.number()), items: z.array(Faq) }), ...errorResponses(401, 403) } } }, async (req) => staffFaq(req));
   const FaqBody = z.object({ section: z.string().trim().min(2).max(60), question: z.string().trim().min(5).max(200), answer: z.string().trim().min(5).max(4000), status: z.enum(['Published', 'Draft']).optional(), sort: z.number().int().min(0).max(100000).optional() });

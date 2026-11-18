@@ -41,6 +41,11 @@ interface RoleRuling {
    * deliberate step. Giving the role later assigns it too (admin.ts applyRole, assignRoleRulingOffices).
    */
   offices?: { key: string; kinds: ReadonlyArray<'alert' | 'command'> };
+  /**
+   * True when the ruling adds actions to items the holder already works and nothing else (no new item or sub function):
+   * an item someone does not hold, or was given only part of, is left as it is (BE-18).
+   */
+  heldItemsOnly?: boolean;
 }
 
 /** The two Dokyu documents the owner kept (DOKYU-TWO-SERVICES.md), by their portal item; roles.ts calls them MSWDO_CIVIL. */
@@ -74,6 +79,18 @@ function mdrrmoPart(roleKey: string): Grant {
   return { sakuna: { subs: g.subs.filter((s) => slugs.includes(s)), items } };
 }
 
+/**
+ * The vendored role's items on a tab that hold `action`, each with that action only (BE-18). Used with `heldItemsOnly`, so
+ * a holder gains the action on the items they already work and nothing more.
+ */
+function actionPart(roleKey: string, tab: string, action: string): Grant {
+  const g = roleByKey(roleKey)?.grant[tab];
+  if (!g) return {};
+  const items = Object.fromEntries(Object.entries(g.items).filter(([, a]) => a.includes(action)).map(([i]) => [i, [action]]));
+  return Object.keys(items).length ? { [tab]: { subs: [], items } } : {};
+}
+const combine = (...parts: Grant[]): Grant => Object.assign({}, ...parts);
+
 export const ROLE_RULINGS: readonly RoleRuling[] = [
   {
     id: 'mswdo_dokyu_civil_docs',
@@ -101,6 +118,30 @@ export const ROLE_RULINGS: readonly RoleRuling[] = [
     officeToolsStay: false,
     offices: { key: 'mdrrmo', kinds: ['alert', 'command'] },
   },
+  {
+    id: 'mio_close_problem_reports',
+    decided: '2026-11-18',
+    decision:
+      'Owner, 18 Nov 2026 (recommended and adopted): MIO staff and its head can close a problem report they handle, with a short '
+      + 'closing note the resident sees; the Super Admin keeps it. Portal roles.ts (FE-26): the Municipal Information Officer and '
+      + 'the Content editor (MIO staff) hold View, Reply and Close on Support > Problem reports (Help & FAQ stays View and Reply). '
+      + 'Holders who work Problem reports get Close on it; nothing else changes.',
+    adds: Object.fromEntries(['information', 'information-staff'].map((k) => [k, actionPart(k, 'support', 'Close')])),
+    officeToolsStay: false,
+    heldItemsOnly: true,
+  },
+  {
+    id: 'mswdo_staff_approve',
+    decided: '2026-11-18',
+    decision:
+      'Owner, 18 Nov 2026: "anyone [in MSWDO] can approve for now, but it should be head only later". Portal roles.ts (FE-26): '
+      + 'MSWDO staff keep Approve (Approve and Reject) on the Tulong and Dokyu items the MSWDO works; the head already had it. '
+      + 'Holders get Approve on the items they already work there; nothing else changes. Becoming head only later is the '
+      + 'portal\'s PENDING.md item 16; this ruling only adds, so taking it back is a separate step.',
+    adds: { 'mswdo-staff': combine(actionPart('mswdo-staff', 'tulong', 'Approve'), actionPart('mswdo-staff', 'dokyu', 'Approve')) },
+    officeToolsStay: false,
+    heldItemsOnly: true,
+  },
 ];
 
 /**
@@ -108,15 +149,19 @@ export const ROLE_RULINGS: readonly RoleRuling[] = [
  * the ruling's (the vendored role's) order, so a holder brought up reads as the role does. Only the tab's sub functions
  * and actions are kept (BE-14: order-preserving; the portal orders the backend-registered Sakuna sub functions its own way).
  */
-function mergeGrant(base: Grant, add: Grant): Grant {
+function mergeGrant(base: Grant, add: Grant, heldItemsOnly = false): Grant {
   const out: Grant = structuredClone(base);
   for (const [key, g] of Object.entries(add)) {
     const tab = tabByKey(key)!;
+    if (heldItemsOnly && !out[key]) continue;
     const cur = out[key] ?? { subs: [], items: {} };
     const join = (a: readonly string[], b: readonly string[]) => [...a, ...b.filter((x) => !a.includes(x))];
     const slugs = new Set(tab.subs.map((s) => s.slug));
     const items = { ...cur.items };
-    for (const [item, actions] of Object.entries(g.items)) items[item] = join(items[item] ?? [], actions).filter((a) => tab.actions.includes(a));
+    for (const [item, actions] of Object.entries(g.items)) {
+      if (heldItemsOnly && !items[item]?.includes('View')) continue;
+      items[item] = join(items[item] ?? [], actions).filter((a) => tab.actions.includes(a));
+    }
     out[key] = { subs: join(cur.subs, g.subs).filter((s) => slugs.has(s)), items };
   }
   return Object.fromEntries(TABS.filter((t) => out[t.key]).map((t) => [t.key, out[t.key]!]));
@@ -208,7 +253,7 @@ export async function applyRoleRulings(store: DataStore, clock: Clock): Promise<
       for (const [roleKey, add] of Object.entries(ruling.adds)) {
         const role = await tx.repo(C.roles).findOne({ key: roleKey });
         if (role) {
-          const grant = mergeGrant(role.grant, add);
+          const grant = mergeGrant(role.grant, add, ruling.heldItemsOnly);
           if (!isDeepStrictEqual(grant, role.grant)) {
             await tx.repo(C.roles).update(role.id, { grant });
             await systemAudit(tx, 'role.ruling', 'role', roleKey, { grant: role.grant }, { grant, ruling: ruling.id });
@@ -224,11 +269,12 @@ export async function applyRoleRulings(store: DataStore, clock: Clock): Promise<
           }
           const rows = await tx.repo(C.staffGrants).all({ staff_id: profile.id });
           const before: Grant = Object.fromEntries(rows.map((g) => [g.tab, { subs: g.subs, items: g.items }]));
-          const after = mergeGrant(before, add);
+          const after = mergeGrant(before, add, ruling.heldItemsOnly);
           if (isDeepStrictEqual(after, mergeGrant(before, {}))) continue;
           for (const tab of Object.keys(add)) {
             const row = rows.find((g) => g.tab === tab);
-            const next = after[tab]!;
+            const next = after[tab];
+            if (!next) continue; // heldItemsOnly: a tab the person does not work is left out
             if (row) await tx.repo(C.staffGrants).update(row.id, { subs: [...next.subs], items: structuredClone(next.items) });
             else await tx.repo(C.staffGrants).insert({ staff_id: profile.id, tab, subs: [...next.subs], items: structuredClone(next.items) });
           }

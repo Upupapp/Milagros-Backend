@@ -18,6 +18,17 @@ API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); 
 - Tests: `test/routes/case-notices.test.ts` (ruling: on out of the box, additive, runs once; tests that need the
   notices off now empty the list first), `test/unit/case-notices.test.ts`.
 
+## Unreleased: BE-18 MIO closes problem reports; MSWDO staff approve for now (owner, 18 Nov 2026)
+
+- Re-vendored `roles.ts` and `people.ts` from portal `25198b3` (FE-26, `fe-26-mio-close-mswdo-approve`; `OfficeSpec` gains
+  `staffKeeps` / `staffNote`). Client-parity snapshot refreshed (portal `25198b3`, mobile `c768e6b` unchanged).
+- `role-rulings.ts`: rulings `mio_close_problem_reports` and `mswdo_staff_approve`, with a `heldItemsOnly` mode that adds
+  an action only to items a holder already works. Test: `test/routes/be18-mio-close-mswdo-approve.test.ts`.
+- Support: closing a problem report takes a note, notifies the resident (`support.closed`) and reads Completed to them.
+- Demo seed: the Dokyu stories' staff steps name MSWDO staff; `SAMPLE-DOK-0017` in Tawad gives MSWDO Staff 2 a request in its
+  barangays; the paid `SAMPLE-DOK-0014` gets its payment record (`SAMPLE-PAY-0014`), so Transactions and the request agree.
+  `DemoRequest.owner` names a demo resident other than Perlita.
+
 ## Unreleased: BE-14 PROPOSED (owner approval pending): MDRRMO roles cover incident response and advisories
 
 Its own commit on `be-14-mdrrmo-qa-fixes`; revert it to drop the proposal (QA-04 H1/H3/H4/H5).

@@ -1,4 +1,4 @@
-// VENDORED from Upupapp/Milagros-Admin-Portal src/app/core/roles.ts @ a446300 (read-only copy; keep in sync, see test/unit/portal-parity.test.ts and npm run parity:refresh).
+// VENDORED from Upupapp/Milagros-Admin-Portal src/app/core/roles.ts @ 25198b3 (read-only copy; keep in sync, see test/unit/portal-parity.test.ts and npm run parity:refresh).
 // VENDORED edits, each undone by the parity test: OFFICES, OfficeSpec and Line exported for the offices seed; non-null assertions and .ts
 // VENDORED import paths for strict TS; TabGrant from ./types.ts; and the tab list comes from ./defaults.ts instead of ./nav.ts, so the broad
 // VENDORED defaults leave out the withheld disaster-response sub functions (see defaults.ts; P1-PRE-03, Q-01, Q-02, Q-03, Q-15).
@@ -44,7 +44,11 @@ export interface RoleDef {
 
 /** [tab, sub function labels, items ('*' for all the tab's items), actions for the head of the office]. */
 export type Line = [string, string[], string[] | '*', string[]];
-export interface OfficeSpec { key: string; group: RoleGroup; office: string; head: string; level?: 'Head' | 'Elected'; basis: string; listed?: boolean; scope?: 'lgu' | 'barangay'; staff?: string; note?: string; lines: Line[] }
+export interface OfficeSpec {
+  key: string; group: RoleGroup; office: string; head: string; level?: 'Head' | 'Elected'; basis: string; listed?: boolean; scope?: 'lgu' | 'barangay'; staff?: string; note?: string; lines: Line[];
+  /** Deciding actions (`DECIDING`) this office's staff keep, by an owner ruling; `staffNote` then says so. */
+  staffKeeps?: readonly string[]; staffNote?: string;
+}
 
 /**
  * Sakuna sub functions and actions the backend registers on top of `nav.ts` (Milagros-Backend
@@ -73,6 +77,12 @@ const BARANGAY_DOCS = roleDefaultItems('dokyu')![0]!.items;
  * issuing office and keeps them too; the MSWDO head approves, its staff process and release.
  */
 const MSWDO_CIVIL = ['Live Birth copy', 'Death Certificate copy'];
+/**
+ * Owner, 18 Nov 2026 (FE-26): "anyone [in MSWDO] can approve for now, but it should be head only later". MSWDO staff keep
+ * Approve (Approve and Reject) on the Tulong applications and Dokyu requests they work. To make it head only, set this to
+ * [] (and drop the MSWDO line of the backend's role-rulings.ts ruling for holders who already got it): PENDING.md.
+ */
+const MSWDO_STAFF_KEEPS: readonly string[] = ['Approve'];
 const LGC_A = 'RA 7160, Sec. 443(a): mandatory';
 const LGC_B = 'RA 7160, Sec. 443(b): optional';
 const BRGY = 'RA 7160, Sec. 387';
@@ -116,7 +126,8 @@ export const OFFICES: OfficeSpec[] = [
   { key: 'agriculturist', group: 'Frontline offices', office: "Municipal Agriculture's Office", head: 'Municipal Agriculturist', basis: LGC_B,
     lines: [['balita', ['Balita posts', 'Events'], '*', ['View', 'Write']]] },
   { key: 'mswdo', group: 'Frontline offices', office: 'Municipal Social Welfare and Development Office', head: 'Municipal Social Welfare and Development Officer', basis: LGC_B, staff: 'MSWDO staff',
-    lines: [['tulong', ['Applications', 'Programs', 'Windows & eligibility', 'Payouts'], '*', ['View', 'Process', 'Approve', 'Release']], ['dokyu', ['Request queue', 'Release & pickup'], ['Senior Citizen ID', ...MSWDO_CIVIL], ['View', 'Process', 'Approve', 'Release']], ['residents', ['Resident registry', 'Households'], '*', ['View']], ['dashboard', ['My work queue'], '*', ['View']]] },
+    lines: [['tulong', ['Applications', 'Programs', 'Windows & eligibility', 'Payouts'], '*', ['View', 'Process', 'Approve', 'Release']], ['dokyu', ['Request queue', 'Release & pickup'], ['Senior Citizen ID', ...MSWDO_CIVIL], ['View', 'Process', 'Approve', 'Release']], ['residents', ['Resident registry', 'Households'], '*', ['View']], ['dashboard', ['My work queue'], '*', ['View']]],
+    staffKeeps: MSWDO_STAFF_KEEPS, staffNote: 'Does the work and, for now, also approves or rejects (owner, 18 Nov 2026; to become the head\'s only later).' },
   { key: 'health', group: 'Frontline offices', office: 'Municipal Health Office', head: 'Municipal Health Officer', basis: LGC_A, staff: 'Health Office staff',
     lines: [['sakuna', ['Incident reports'], '*', ['View', 'Respond']], ['balita', ['Balita posts'], '*', ['View', 'Write']], ['dashboard', ['My work queue'], '*', ['View']]] },
   { key: 'menro', group: 'Frontline offices', office: 'Municipal Environment and Natural Resources Office', head: 'Municipal Environment and Natural Resources Officer', basis: LGC_B,
@@ -147,7 +158,9 @@ export const OFFICES: OfficeSpec[] = [
   // ---- Communication and records
   { key: 'information', group: 'Communication and records', office: 'Information office', head: 'Municipal Information Officer', basis: LGC_B, listed: false, staff: 'Content editor',
     note: 'The LGU lists no information office; the Code lets the mayor appoint this officer.',
-    lines: [['balita', ['Balita posts', 'Events', 'Categories & tags'], '*', ['View', 'Write', 'Publish']], ['app-content', ['Home banners', 'Tab pop-up posters', 'Welcome screens', 'App text & labels'], '*', ['View', 'Edit', 'Publish']], ['notifications', ['Broadcasts', 'Templates', 'Delivery log'], '*', ['View', 'Send']], ['directory', ['Offices & heads', 'Elected officials', 'Office hours', 'Barangay halls'], '*', ['View', 'Edit']], ['support', ['Problem reports', 'Help & FAQ'], '*', ['View', 'Reply']]] },
+    lines: [['balita', ['Balita posts', 'Events', 'Categories & tags'], '*', ['View', 'Write', 'Publish']], ['app-content', ['Home banners', 'Tab pop-up posters', 'Welcome screens', 'App text & labels'], '*', ['View', 'Edit', 'Publish']], ['notifications', ['Broadcasts', 'Templates', 'Delivery log'], '*', ['View', 'Send']], ['directory', ['Offices & heads', 'Elected officials', 'Office hours', 'Barangay halls'], '*', ['View', 'Edit']], ['support', ['Problem reports'], '*', ['View', 'Reply', 'Close']], ['support', ['Help & FAQ'], '*', ['View', 'Reply']]],
+    // Owner, 18 Nov 2026 (FE-26): the MIO, head and staff, closes a problem report it handles, with a note the resident sees.
+    staffKeeps: ['Close'], staffNote: 'Writes and edits; the head publishes. Replies to and closes problem reports (owner, 18 Nov 2026).' },
   { key: 'tourism', group: 'Communication and records', office: 'Tourism office', head: 'Tourism Officer', basis: 'RA 9593', listed: false,
     note: 'The LGU lists no tourism office; the position exists under the Tourism Act.',
     lines: [['balita', ['Balita posts', 'Events'], '*', ['View', 'Write', 'Publish']]] },
@@ -198,7 +211,8 @@ function grantOf(lines: Line[], drop: string[]): Record<string, TabGrant> {
 export const ROLES: RoleDef[] = OFFICES.flatMap((o): RoleDef[] => {
   const base = { group: o.group, office: o.office, basis: o.basis, listed: o.listed ?? true, scope: o.scope ?? ('lgu' as const), note: o.note };
   const head: RoleDef = { ...base, key: o.key, title: o.head, level: o.level ?? 'Head', grant: grantOf(o.lines, []) };
-  return o.staff ? [head, { ...base, key: o.key + '-staff', title: o.staff, level: 'Staff', grant: grantOf(o.lines, DECIDING), note: 'Does the work up to the decision; the head of the office approves, publishes or refunds.' }] : [head];
+  const drop = DECIDING.filter((a) => !o.staffKeeps?.includes(a));
+  return o.staff ? [head, { ...base, key: o.key + '-staff', title: o.staff, level: 'Staff', grant: grantOf(o.lines, drop), note: o.staffNote ?? 'Does the work up to the decision; the head of the office approves, publishes or refunds.' }] : [head];
 });
 
 export const roleByKey = (key: string) => ROLES.find((r) => r.key === key);

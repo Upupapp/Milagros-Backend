@@ -37,7 +37,8 @@ describe('access model (ported access.spec.ts)', () => {
     // Portal 7799c6d (owner, 17 Nov 2026): the two certified copies, worked up to the decision; no longer Indigency.
     assert.equal(can(p, 'dokyu', 'Live Birth copy', 'Process'), true);
     assert.equal(can(p, 'dokyu', 'Death Certificate copy', 'Release'), true);
-    assert.equal(can(p, 'dokyu', 'Live Birth copy', 'Approve'), false);
+    // Portal 25198b3 (owner, 18 Nov 2026): anyone in the MSWDO approves, for now.
+    assert.equal(can(p, 'dokyu', 'Live Birth copy', 'Approve'), true);
     assert.equal(can(p, 'dokyu', 'Indigency', 'View'), false);
   });
 
@@ -99,11 +100,15 @@ describe('server-side access helpers', () => {
     assert.equal(sidebar(by('sa')).length, 14);
   });
 
-  it('staff roles are the head role minus deciding actions', () => {
-    const head = roleByKey('mswdo')!;
-    const staff = roleByKey('mswdo-staff')!;
-    assert.ok(head.grant['tulong']!.items['Medical AICS']!.includes('Approve'));
-    assert.ok(!staff.grant['tulong']!.items['Medical AICS']!.includes('Approve'));
+  it('staff roles are the head role minus deciding actions, except what an owner ruling lets them keep', () => {
+    const head = roleByKey('pdao')!;
+    const staff = roleByKey('pdao-staff')!;
+    assert.ok(head.grant['tulong']!.items['PWD Registration']!.includes('Approve'));
+    assert.ok(!staff.grant['tulong']!.items['PWD Registration']!.includes('Approve'));
+    // Owner, 18 Nov 2026 (portal 25198b3): MSWDO staff keep Approve for now; MIO staff keep Close on problem reports.
+    assert.ok(roleByKey('mswdo-staff')!.grant['tulong']!.items['Medical AICS']!.includes('Approve'));
+    assert.ok(roleByKey('information-staff')!.grant['support']!.items['Problem reports']!.includes('Close'));
+    assert.ok(!roleByKey('information-staff')!.grant['balita']!.items['Balita posts']!.includes('Publish'));
     assert.ok(ROLES.length > 30);
   });
 });

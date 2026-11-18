@@ -62,9 +62,10 @@ describe('BE-12: MSWDO works the two Civil Registrar documents', () => {
     const staffRole = await role('mswdo-staff');
     for (const item of CIVIL_DOCS_FOR_MSWDO) {
       assert.deepEqual(head.grant['dokyu']!.items[item], ['View', 'Process', 'Approve', 'Release'], item);
-      assert.deepEqual(staffRole.grant['dokyu']!.items[item], ['View', 'Process', 'Release'], `${item}: the head approves`);
+      // BE-18 (owner, 18 Nov 2026): "anyone [in MSWDO] can approve for now, but it should be head only later".
+      assert.deepEqual(staffRole.grant['dokyu']!.items[item], ['View', 'Process', 'Approve', 'Release'], `${item}: staff approve too, for now`);
       assert.deepEqual(head.grant['dokyu']!.items[item], roleByKey('civil-registrar')!.grant['dokyu']!.items[item]);
-      assert.deepEqual(staffRole.grant['dokyu']!.items[item], roleByKey('civil-registrar-staff')!.grant['dokyu']!.items[item]);
+      assert.deepEqual(roleByKey('civil-registrar-staff')!.grant['dokyu']!.items[item], ['View', 'Process', 'Release'], 'the Civil Registrar staff unchanged');
     }
     // Same sub functions as before (queue and pickup), nothing else of the Civil Registrar's (no forms, no catalogue).
     assert.deepEqual(head.grant['dokyu']!.subs, MSWDO_SUBS);
@@ -82,11 +83,12 @@ describe('BE-12: MSWDO works the two Civil Registrar documents', () => {
     // The ruling the existing holders get is read from the vendored list: exactly the two items, at each level.
     assert.deepEqual(RULING.adds, {
       mswdo: { dokyu: { subs: MSWDO_SUBS, items: { 'Live Birth copy': ['View', 'Process', 'Approve', 'Release'], 'Death Certificate copy': ['View', 'Process', 'Approve', 'Release'] } } },
-      'mswdo-staff': { dokyu: { subs: MSWDO_SUBS, items: { 'Live Birth copy': ['View', 'Process', 'Release'], 'Death Certificate copy': ['View', 'Process', 'Release'] } } },
+      // Read from the vendored list, so since BE-18 it carries the staff's Approve too.
+      'mswdo-staff': { dokyu: { subs: MSWDO_SUBS, items: { 'Live Birth copy': ['View', 'Process', 'Approve', 'Release'], 'Death Certificate copy': ['View', 'Process', 'Approve', 'Release'] } } },
     });
   });
 
-  it('MSWDO staff see a live-birth request in the queue and the chat list, and work it up to the decision (no Approve, no payment)', async () => {
+  it('MSWDO staff see a live-birth request in the queue and the chat list, and work it (Approve too since BE-18; no payment)', async () => {
     const r = await file(LIVE_BIRTH, 'School enrollment (synthetic)');
     const queue = (await call('GET', '/staff/requests?kind=dokyu', mswdoStaff)).json();
     const row = queue.items.find((x: { id: string }) => x.id === r.id);
@@ -99,9 +101,8 @@ describe('BE-12: MSWDO works the two Civil Registrar documents', () => {
     for (const q of d.requirements.filter((x) => x.mandatory)) assert.equal((await call('POST', `/staff/requests/${r.id}/requirements`, mswdoStaff, { requirement: q.label, received: true })).statusCode, 200);
     assert.equal((await move(mswdoStaff, r.id, { to: 'Under Verification' })).statusCode, 200);
     d = await detail(mswdoStaff, r.id);
-    assert.deepEqual([allowed(d, 'Approved'), allowed(d, 'Under Review'), allowed(d, 'Rejected')], [false, true, false], 'the head approves or rejects');
-    const approve = await move(mswdoStaff, r.id, { to: 'Approved' });
-    assert.deepEqual([approve.statusCode, approve.json().error.code], [403, 'MISSING_ACTION']);
+    // BE-18 (owner, 18 Nov 2026): MSWDO staff approve or reject too, for now (head only later).
+    assert.deepEqual([allowed(d, 'Approved'), allowed(d, 'Under Review'), allowed(d, 'Rejected')], [true, true, true], 'staff approve or reject, for now');
     // Flag a requirement and take the corrected one back.
     const flagged = await move(mswdoStaff, r.id, { to: 'Under Review', requirement: d.requirements[0]!.label, reason: 'The ID photo is unreadable.' });
     assert.equal(flagged.statusCode, 200, flagged.body);
@@ -182,13 +183,16 @@ describe('BE-12: MSWDO works the two Civil Registrar documents', () => {
   it('the demo seed files only the two documents, keeps its stories, and its chat is the Civil Registrar\'s', async () => {
     const dokyu = DEMO_REQUESTS.filter((d) => d.service.startsWith('dokyu_'));
     assert.deepEqual([...new Set(dokyu.map((d) => d.service))].sort(), [DEATH, LIVE_BIRTH]);
-    assert.deepEqual(dokyu.map((d) => [d.reference, d.status]), [['SAMPLE-DOK-0014', 'Approved'], ['SAMPLE-DOK-0015', 'Under Verification'], ['SAMPLE-DOK-0016', 'Rejected']]);
+    // BE-18: SAMPLE-DOK-0017 is filed by a Tawad resident, so MSWDO Staff 2 (Tawad, Bacolod) has one to work.
+    assert.deepEqual(dokyu.map((d) => [d.reference, d.status]), [['SAMPLE-DOK-0014', 'Approved'], ['SAMPLE-DOK-0015', 'Under Verification'], ['SAMPLE-DOK-0016', 'Rejected'], ['SAMPLE-DOK-0017', 'Under Verification']]);
     const seeded = (await app.deps.store.repo(C.requests).all({ kind: 'dokyu' })).filter((r) => r.reference_no.startsWith('SAMPLE-'));
-    assert.equal(seeded.length, 3);
+    assert.equal(seeded.length, 4);
     for (const r of seeded) {
       assert.ok([LIVE_BIRTH, DEATH].includes(r.service_key), r.reference_no);
       assert.equal(r.office, CIVIL_OFFICE);
-      assert.ok(r.status_history.every((h) => !/Barangay|Business Permits|Social Welfare/.test(h.actor ?? '')), r.reference_no);
+      assert.ok(r.status_history.every((h) => !/Barangay|Business Permits/.test(h.actor ?? '')), r.reference_no);
+      // BE-18 (owner, 18 Nov 2026): the staff step names the office that handles it, the MSWDO; the request's office stays.
+      assert.equal(r.status_history.at(-1)!.actor, 'Municipal Social Welfare and Development Office Staff', r.reference_no);
     }
     const byRef = (ref: string) => seeded.find((r) => r.reference_no === ref)!;
     assert.ok(byRef('SAMPLE-DOK-0014').receipt, 'one paid');
@@ -212,7 +216,8 @@ describe('BE-12: MSWDO works the two Civil Registrar documents', () => {
     const head = await person('mswdo-head');
     for (const item of CIVIL_DOCS_FOR_MSWDO) assert.deepEqual(head.tabs['dokyu']!.items[item], ['View', 'Process', 'Approve', 'Release']);
     const m2 = await person('mswdo2');
-    for (const item of CIVIL_DOCS_FOR_MSWDO) assert.deepEqual(m2.tabs['dokyu']!.items[item], ['View', 'Process', 'Release']);
+    // BE-18 (owner, 18 Nov 2026): MSWDO staff approve too, for now.
+    for (const item of CIVIL_DOCS_FOR_MSWDO) assert.deepEqual(m2.tabs['dokyu']!.items[item], ['View', 'Process', 'Approve', 'Release']);
     for (const id of ['mswdo2', 'mswdo-head']) assert.deepEqual((await person(id)).tabs, PEOPLE.find((p) => p.id === id)!.tabs, `${id} as the portal's sample`);
     assert.deepEqual(DEMO_STAFF.find((p) => p.id === 'mcr1')!.tabs, roleByKey('civil-registrar-staff')!.grant);
   });
@@ -241,7 +246,8 @@ describe('BE-12: MSWDO works the two Civil Registrar documents', () => {
     assert.deepEqual(out!.holders.sort(), ['mswdo-head', 'mswdo2'], 'not the new MSWDO Staff 7, who already has it');
     const m2 = (await store.repo(C.staffGrants).findOne({ staff_id: profile.id, tab: 'dokyu' }))!;
     assert.deepEqual(m2.subs, MSWDO_SUBS);
-    assert.deepEqual(m2.items, { Indigency: ['View'], 'Live Birth copy': ['View', 'Process', 'Release'], 'Death Certificate copy': ['View', 'Process', 'Release'] });
+    // The ruling reads the vendored role, which since BE-18 (owner, 18 Nov 2026) gives MSWDO staff Approve as well.
+    assert.deepEqual(m2.items, { Indigency: ['View'], 'Live Birth copy': ['View', 'Process', 'Approve', 'Release'], 'Death Certificate copy': ['View', 'Process', 'Approve', 'Release'] });
     const head = (await store.repo(C.staffGrants).findOne({ staff_id: headProfile.id, tab: 'dokyu' }))!;
     assert.deepEqual(head.items, { 'Live Birth copy': ['View', 'Process', 'Approve', 'Release'], 'Death Certificate copy': ['View', 'Process', 'Approve', 'Release'] });
     const stored = (await store.repo(C.roles).findOne({ key: 'mswdo' }))!;

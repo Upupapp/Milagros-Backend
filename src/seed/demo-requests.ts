@@ -1,10 +1,12 @@
-import { C, type RequestRow } from '../data/collections.ts';
+import { C, type RequestRow, type ResidentAccountRow, type UserRow } from '../data/collections.ts';
 import type { Clock } from '../ports/clock.ts';
 import type { DataStore, RepositoryFactory } from '../ports/repository.ts';
 import { definitionAt } from '../modules/catalog/service.ts';
 import type { EventBus } from '../modules/events/bus.ts';
 import { fullName } from '../modules/identity/service.ts';
 import { statusPayload } from '../modules/requests/staff.ts';
+import { parseFee } from '../modules/catalog/seed.ts';
+import { insertPayment } from '../modules/payments/rows.ts';
 
 /**
  * The mobile app's six demo requests for Perlita (requests_service.dart `_seedDemoStatusSimulationsIfNeeded`, decision 8):
@@ -20,6 +22,8 @@ import { statusPayload } from '../modules/requests/staff.ts';
 interface DemoRequest {
   id: string; reference: string; service: string; purpose: string; status: string; actor: string; remarks: string;
   method?: 'GCash'; receipt?: string; adminRemarks?: string; guidance?: string;
+  /** The demo resident who filed it (email); Perlita (`DEMO_REQUEST_OWNER`) when absent. */
+  owner?: string;
 }
 /** The app's sample rejection reason for the live-birth copy (mock_catalog.dart `demoRejectionReason`). */
 const BIRTH_REASON = 'The record details you provided did not match the civil registry entry on file. Please verify the exact registered name and date, then resubmit your request.';
@@ -27,15 +31,20 @@ const BIRTH_REASON = 'The record details you provided did not match the civil re
  * BE-12 (owner, 17 Nov 2026): Dokyu offers only the live-birth and death certificate copies, so the seeded Dokyu stories use
  * those two (the app's Barangay Clearance, Business Permit and Indigency samples are switched off). The issuing office stays
  * the Civil Registrar on the resident's screens, also where MSWDO staff process the request.
+ * BE-18 (owner, 18 Nov 2026): the step history names who moved the request, the office that handles it: MSWDO staff, as on
+ * the Tulong stories (the request's `office` stays the Civil Registrar).
  */
-const CIVIL_REGISTRAR_STAFF = 'Office of the Municipal Civil Registrar Staff';
+const MSWDO_STAFF = 'Municipal Social Welfare and Development Office Staff';
 const EDU_REASON = 'Submitted school enrollment document could not be verified for the current academic term. Please submit an updated Certificate of Enrollment or Registration issued by the school.';
 export const DEMO_REQUESTS: DemoRequest[] = [
-  { id: 'demo-dokyu-live-birth', reference: 'SAMPLE-DOK-0014', service: 'dokyu_mcro_live_birth', purpose: 'For submission as a scholarship and school enrollment requirement.', status: 'Approved', actor: CIVIL_REGISTRAR_STAFF, remarks: 'Your Certificate of Live Birth request has been approved.', method: 'GCash', receipt: 'SAMPLE-PAY-0014' },
-  { id: 'demo-dokyu-death-certificate', reference: 'SAMPLE-DOK-0015', service: 'dokyu_mcro_death_certificate', purpose: 'Insurance claim requirement', status: 'Under Verification', actor: CIVIL_REGISTRAR_STAFF, remarks: 'Your Death Certificate request is being verified.', method: 'GCash' },
-  { id: 'demo-dokyu-live-birth-rejected', reference: 'SAMPLE-DOK-0016', service: 'dokyu_mcro_live_birth', purpose: 'Passport application', status: 'Rejected', actor: CIVIL_REGISTRAR_STAFF, remarks: BIRTH_REASON, adminRemarks: BIRTH_REASON },
-  { id: 'demo-tulong-medical', reference: 'SAMPLE-TUL-0004', service: 'tulong_medical', purpose: 'Hospital bill assistance', status: 'Under Verification', actor: 'Municipal Social Welfare and Development Office Staff', remarks: 'Your Medical Assistance request is being verified.' },
-  { id: 'demo-tulong-financial', reference: 'SAMPLE-TUL-0005', service: 'tulong_financial', purpose: 'Social case study assistance', status: 'Approved', actor: 'Municipal Social Welfare and Development Office Staff', remarks: 'Your Financial Assistance request has been approved.' },
+  { id: 'demo-dokyu-live-birth', reference: 'SAMPLE-DOK-0014', service: 'dokyu_mcro_live_birth', purpose: 'For submission as a scholarship and school enrollment requirement.', status: 'Approved', actor: MSWDO_STAFF, remarks: 'Your Certificate of Live Birth request has been approved.', method: 'GCash', receipt: 'SAMPLE-PAY-0014' },
+  { id: 'demo-dokyu-death-certificate', reference: 'SAMPLE-DOK-0015', service: 'dokyu_mcro_death_certificate', purpose: 'Insurance claim requirement', status: 'Under Verification', actor: MSWDO_STAFF, remarks: 'Your Death Certificate request is being verified.', method: 'GCash' },
+  { id: 'demo-dokyu-live-birth-rejected', reference: 'SAMPLE-DOK-0016', service: 'dokyu_mcro_live_birth', purpose: 'Passport application', status: 'Rejected', actor: MSWDO_STAFF, remarks: BIRTH_REASON, adminRemarks: BIRTH_REASON },
+  // BE-18 (owner, 18 Nov 2026): a Dokyu request in MSWDO Staff 2's barangays (Tawad, Bacolod). Every other demo request is
+  // Perlita's (Matanglad), so the sample MSWDO staff member, scoped to Tawad and Bacolod, had nothing to process or approve.
+  { id: 'demo-dokyu-live-birth-tawad', reference: 'SAMPLE-DOK-0017', service: 'dokyu_mcro_live_birth', purpose: 'School enrollment requirement for a child (sample).', status: 'Under Verification', actor: MSWDO_STAFF, remarks: 'Your Certificate of Live Birth request is being verified.', owner: 'rosario.villanueva@example.com' },
+  { id: 'demo-tulong-medical', reference: 'SAMPLE-TUL-0004', service: 'tulong_medical', purpose: 'Hospital bill assistance', status: 'Under Verification', actor: MSWDO_STAFF, remarks: 'Your Medical Assistance request is being verified.' },
+  { id: 'demo-tulong-financial', reference: 'SAMPLE-TUL-0005', service: 'tulong_financial', purpose: 'Social case study assistance', status: 'Approved', actor: MSWDO_STAFF, remarks: 'Your Financial Assistance request has been approved.' },
   { id: 'demo-tulong-educational', reference: 'SAMPLE-TUL-0006', service: 'tulong_educational', purpose: 'Tuition and allowance support', status: 'Rejected', actor: 'Office of the Municipal Mayor Staff', remarks: EDU_REASON, adminRemarks: EDU_REASON, guidance: 'Upload an updated school document and submit a new Educational Assistance application.' },
 ];
 const DEMO_REQUEST_OWNER = 'perlita.quiambao@example.com';
@@ -59,20 +68,44 @@ async function needsNotices(tx: RepositoryFactory, row: RequestRow, d: DemoReque
 }
 
 /** `events` (the app's bus) also writes the resident's notices; without it only the requests are seeded. */
+/**
+ * BE-18: a seeded request paid at filing has its payment row, as a request paid in the app does (requests/service.ts), so
+ * Payments › Transactions lists the same payment the request shows (`receipt.reference_number`). Added once, also to a
+ * request seeded before this (idempotent by reference).
+ */
+async function ensureDemoPayment(tx: RepositoryFactory, row: RequestRow) {
+  const ref = row.receipt?.reference_number;
+  if (!ref || !row.requires_payment || row.receipt?.type === 'free' || parseFee(row.fee).amount === null) return;
+  if (await tx.repo(C.payments).findOne({ ref })) return;
+  await insertPayment(tx, row, { ref, method: (row.payment_method ?? 'GCash') as 'GCash', provider: 'instant', status: 'paid', paid_at: row.receipt!.date_time }, row.receipt!.date_time);
+}
+
 export async function seedDemoRequests(store: DataStore, clock: Clock, events?: Emit): Promise<number> {
-  const user = await store.repo(C.users).findOne({ email: DEMO_REQUEST_OWNER });
-  const account = user ? await store.repo(C.residentAccounts).findOne({ user_id: user.id }) : null;
-  if (!user || !account) return 0;
+  const owners = new Map<string, { user: UserRow; account: ResidentAccountRow } | null>();
+  const ownerOf = async (email: string) => {
+    if (!owners.has(email)) {
+      const user = await store.repo(C.users).findOne({ email });
+      const account = user ? await store.repo(C.residentAccounts).findOne({ user_id: user.id }) : null;
+      owners.set(email, user && account ? { user, account } : null);
+    }
+    return owners.get(email)!;
+  };
+  if (!(await ownerOf(DEMO_REQUEST_OWNER))) return 0;
   const now = clock.now().getTime();
   const daysAgo = (d: number) => new Date(now - d * 24 * 3600_000).toISOString();
   let n = 0;
   for (const d of DEMO_REQUESTS) {
+    const owner = await ownerOf(d.owner ?? DEMO_REQUEST_OWNER);
+    if (!owner) continue;
+    const { user, account } = owner;
     const existing = await store.repo(C.requests).findOne({ reference_no: d.reference });
     if (existing) {
-      if (events && existing.applicant_user_id === user.id) {
+      if (existing.applicant_user_id === user.id) {
         await store.run(async (tx) => {
           const row = await tx.repo(C.requests).get(existing.id);
-          if (row && await needsNotices(tx, row, d)) await emitAsFiled(tx, events, row, d.remarks);
+          if (!row) return;
+          await ensureDemoPayment(tx, row);
+          if (events && await needsNotices(tx, row, d)) await emitAsFiled(tx, events, row, d.remarks);
         });
       }
       continue;
@@ -103,6 +136,7 @@ export async function seedDemoRequests(store: DataStore, clock: Clock, events?: 
     };
     await store.run(async (tx) => {
       const saved = await tx.repo(C.requests).insert(row);
+      await ensureDemoPayment(tx, saved);
       if (events) await emitAsFiled(tx, events, saved, d.remarks);
     });
     n++;

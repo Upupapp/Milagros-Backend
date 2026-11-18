@@ -527,7 +527,7 @@ const CASES: Record<string, Case> = {
   'DELETE /staff/chat-quick-replies/{id}': async ({ app }) => ({ method: 'DELETE', url: `/staff/chat-quick-replies/${await chatQuickReply(app)}?expected_version=1` }),
   'PUT /staff/chat-settings': async () => ({ method: 'PUT', url: '/staff/chat-settings', payload: { office: CHAT_OFFICE, auto_reply: CHAT_AUTO_REPLY, expected_version: 0 } }),
   'POST /staff/problem-reports/{id}/reply': async (c) => ({ method: 'POST', url: `/staff/problem-reports/${await problem(c, 'New')}/reply`, payload: { text: 'Audit coverage reply text' } }),
-  'POST /staff/problem-reports/{id}/close': async (c) => ({ method: 'POST', url: `/staff/problem-reports/${await problem(c, 'Replied')}/close` }),
+  'POST /staff/problem-reports/{id}/close': async (c) => ({ method: 'POST', url: `/staff/problem-reports/${await problem(c, 'Replied')}/close`, payload: { note: 'Audit coverage closing note' } }),
   'POST /staff/faq': async () => ({ method: 'POST', url: '/staff/faq', payload: { section: 'Audit', question: 'Audit question?', answer: 'Audit answer' } }),
   'PATCH /staff/faq/{id}': async (c) => ({ method: 'PATCH', url: `/staff/faq/${await faqEntry(c)}`, payload: { status: 'Published' } }),
   'DELETE /staff/faq/{id}': async (c) => ({ method: 'DELETE', url: `/staff/faq/${await faqEntry(c)}` }),

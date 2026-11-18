@@ -104,7 +104,7 @@ describe('BE-09 demo seed: requests seeded without the event bus get their notic
 
   it('back-fills once, and skips a request staff have moved since', async () => {
     const { store, events, background } = app.deps;
-    assert.equal(await seedDemoRequests(store, clock), 6, 'as `npm run seed` does: requests only');
+    assert.equal(await seedDemoRequests(store, clock), 7, 'as `npm run seed` does: requests only (BE-18: one more, filed in Tawad)');
     await background.drain();
     const perlita = (await store.repo(C.users).findOne({ email: PERLITA }))!;
     const notices = () => store.repo(C.notifications).all({ user_id: perlita.id, category: 'requests' });

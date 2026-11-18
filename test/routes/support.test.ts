@@ -61,8 +61,39 @@ describe('support and privacy (Sprint 26)', () => {
     const mine = (await call('GET', '/citizen/problem-reports', nicanor)).json().items[0];
     assert.equal(mine.replies.length, 1);
     assert.equal(mine.replies[0].by, 'Super Admin');
-    assert.equal((await call('POST', `/staff/problem-reports/${id}/close`, sa)).json().status, 'Closed');
+    // v1 keeps the note optional (the portal always sends one): a bare close still works.
+    const closed = (await call('POST', `/staff/problem-reports/${id}/close`, sa)).json();
+    assert.deepEqual([closed.status, closed.closing_note, closed.closed_by], ['Closed', null, 'Super Admin']);
     assert.equal((await call('POST', `/staff/problem-reports/${id}/reply`, sa, { text: 'One more thing to add here.' })).json().error.code, 'REPORT_CLOSED');
+  });
+
+  it('BE-18 (owner, 18 Nov 2026): the MIO, head and staff, closes a report it replied to, with a note the resident sees', async () => {
+    const mio = bearer(await signIn(app, staff('mio1')));
+    const mioStaff = bearer(await signIn(app, staff('miostaff1')));
+    for (const [who, h] of [['mio1', mio], ['miostaff1', mioStaff]] as const) {
+      const r = await call('POST', '/citizen/problem-reports', nicanor, { client_uuid: randomUUID(), category: 'Dokyu', screen: null, text: `The request form will not send from ${who}'s sample report.` });
+      assert.equal(r.statusCode, 201, r.body);
+      const id = r.json().id;
+      assert.equal((await call('POST', `/staff/problem-reports/${id}/close`, h, { note: 'Closing it.' })).json().error.code, 'INVALID_TRANSITION', 'a reply comes first');
+      assert.equal((await call('POST', `/staff/problem-reports/${id}/reply`, h, { text: 'Please try again after updating the app.' })).statusCode, 200);
+      // Without Close (the view-only auditor, who sees every report): refused.
+      assert.equal((await call('POST', `/staff/problem-reports/${id}/close`, viewer, { note: 'Not mine to close.' })).statusCode, 403);
+      assert.equal((await call('POST', `/staff/problem-reports/${id}/close`, h, { note: 'x' })).json().error.code, 'VALIDATION_FAILED');
+      const c = await call('POST', `/staff/problem-reports/${id}/close`, h, { note: 'Fixed in the latest app update. Thank you!' });
+      assert.equal(c.statusCode, 200, c.body);
+      assert.equal(c.json().status, 'Closed');
+      assert.equal(c.json().closing_note, 'Fixed in the latest app update. Thank you!');
+      assert.equal(c.json().closed_by, who === 'mio1' ? 'Municipal Information Officer 1' : 'Content Editor 2');
+      assert.equal((await call('POST', `/staff/problem-reports/${id}/close`, h, { note: 'Closing it again.' })).json().error.code, 'INVALID_TRANSITION');
+      await drain();
+      const mine = (await call('GET', '/citizen/problem-reports', nicanor)).json().items.find((x: { id: string }) => x.id === id);
+      assert.deepEqual([mine.status, mine.status_label, mine.closing_note], ['Closed', 'Completed', 'Fixed in the latest app update. Thank you!']);
+      assert.equal(mine.closed_by, undefined, 'the resident sees the note, not who wrote it');
+      const notice = (await call('GET', '/citizen/notifications?channel=account', nicanor)).json().items.find((n: { kind: string; data: { report_id?: string } }) => n.kind === 'support.closed' && n.data.report_id === id);
+      assert.ok(notice, 'the resident is told, as for a reply');
+      assert.equal(notice.deep_link, `milagros://support/reports/${id}`);
+      assert.match(notice.body, /Fixed in the latest app update/);
+    }
   });
 
   it('serves the FAQ seeded from the app and lets support staff edit it', async () => {

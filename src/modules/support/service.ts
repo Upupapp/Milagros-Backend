@@ -34,13 +34,14 @@ async function staff(req: FastifyRequest, sub: string, action: 'View' | 'Reply' 
 }
 
 // ================================================================ problem reports
-const REPORT_LABEL: Record<ProblemReportRow['status'], string> = { New: 'Sent', Replied: 'Replied', Closed: 'Closed' };
+/** BE-18: a closed report reads Completed to the resident, the app's existing label ("closed with nothing left to do"). */
+const REPORT_LABEL: Record<ProblemReportRow['status'], string> = { New: 'Sent', Replied: 'Replied', Closed: 'Completed' };
 const replyDto = (r: ProblemReplyRow) => ({ id: r.id, by: r.by, text: r.text, at: r.created_at });
 const reportDto = (r: ProblemReportRow, replies: ProblemReplyRow[]) => ({
   id: r.id, ref: r.ref, category: r.category, screen: r.screen, text: r.text, status: r.status, status_label: REPORT_LABEL[r.status],
-  replies: replies.sort((a, b) => a.created_at.localeCompare(b.created_at)).map(replyDto), created_at: r.created_at, closed_at: r.closed_at,
+  replies: replies.sort((a, b) => a.created_at.localeCompare(b.created_at)).map(replyDto), created_at: r.created_at, closed_at: r.closed_at, closing_note: r.closing_note ?? null,
 });
-const staffReportDto = (r: ProblemReportRow, replies: ProblemReplyRow[]) => ({ ...reportDto(r, replies), name: r.name, barangay: r.barangay, about: r.screen ? `${r.category} · ${r.screen}` : r.category, app_version: r.app_version });
+const staffReportDto = (r: ProblemReportRow, replies: ProblemReplyRow[]) => ({ ...reportDto(r, replies), closed_by: r.closed_by ?? null, name: r.name, barangay: r.barangay, about: r.screen ? `${r.category} · ${r.screen}` : r.category, app_version: r.app_version });
 const repliesFor = async (tx: RepositoryFactory, id: string) => tx.repo(C.problemReplies).all({ report_id: id });
 
 export async function submitProblem(req: FastifyRequest, body: { client_uuid: string; category: ProblemReportRow['category']; screen?: string | null | undefined; text: string; app_version?: string | undefined }) {
@@ -114,14 +115,23 @@ export async function replyProblem(req: FastifyRequest, id: string, text: string
     return staffReportDto(saved, await repliesFor(tx, r.id));
   });
 }
-export async function closeProblem(req: FastifyRequest, id: string) {
+/**
+ * BE-18 (owner, 18 Nov 2026): whoever holds Close on Problem reports (the MIO, head and staff, and the Super Admin) closes a
+ * replied report with a short note. The resident sees the note on the report and gets it as a notice, like a reply.
+ */
+export async function closeProblem(req: FastifyRequest, id: string, note: string | undefined) {
   const ctx = await staff(req, 'Problem reports', 'Close');
-  const { store, clock } = req.server.deps;
+  const { store, clock, notifier } = req.server.deps;
   return store.run(async (tx) => {
     const r = await reportFor(tx, ctx, id);
     if (r.status !== 'Replied') throw new AppError(409, 'INVALID_TRANSITION', r.status === 'New' ? 'Reply to the resident before closing' : 'This report is already closed', { from: r.status, to: 'Closed' });
-    const saved = await tx.repo(C.problemReports).update(r.id, { status: 'Closed', closed_at: clock.now().toISOString() }, r.version);
-    await appendAudit(tx, req, { action: 'problem_report.close', entity: 'problem_report', entity_id: r.id, before: { status: r.status }, after: { status: 'Closed' } });
+    const text = note?.trim() || null;
+    const saved = await tx.repo(C.problemReports).update(r.id, { status: 'Closed', closed_at: clock.now().toISOString(), closing_note: text, closed_by: ctx.actor.name }, r.version);
+    await notifier.notify(tx, {
+      user_id: r.user_id, category: 'account', kind: 'support.closed', level: 'info', title: 'Your problem report is closed', body: text ? `${r.ref}: ${text.slice(0, 200)}` : `${r.ref} is closed.`,
+      deep_link: `milagros://support/reports/${r.id}`, data: { report_id: r.id, ref: r.ref }, dedupe_key: `support-closed:${r.id}`,
+    });
+    await appendAudit(tx, req, { action: 'problem_report.close', entity: 'problem_report', entity_id: r.id, before: { status: r.status }, after: { status: 'Closed', note: text } });
     return staffReportDto(saved, await repliesFor(tx, r.id));
   });
 }

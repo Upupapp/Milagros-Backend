@@ -8592,6 +8592,13 @@
               "string",
               "null"
             ]
+          },
+          "closing_note": {
+            "description": "BE-18: the note the staff member who closed it left for the resident; null while open, and on reports closed before BE-18",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -8604,7 +8611,8 @@
           "status_label",
           "replies",
           "created_at",
-          "closed_at"
+          "closed_at",
+          "closing_note"
         ],
         "additionalProperties": false
       },
@@ -8684,6 +8692,20 @@
               "null"
             ]
           },
+          "closing_note": {
+            "description": "BE-18: the note the staff member who closed it left for the resident; null while open, and on reports closed before BE-18",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "closed_by": {
+            "description": "BE-18: who closed it (their portal name)",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "name": {
             "type": "string"
           },
@@ -8711,6 +8733,8 @@
           "replies",
           "created_at",
           "closed_at",
+          "closing_note",
+          "closed_by",
           "name",
           "barangay",
           "about",
@@ -324060,10 +324084,35 @@
     "/api/v1/staff/problem-reports/{id}/close": {
       "post": {
         "operationId": "closeProblemReport",
-        "summary": "Close a replied report (Close)",
+        "summary": "Close a replied report with a note the resident sees (Close; BE-18: the MIO and the Super Admin)",
         "tags": [
           "support"
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "note": {
+                        "description": "BE-18: shown to the resident on the report (My reports) and in the closing notice. Optional in v1 (the portal always sends one); 5 to 500 characters",
+                        "type": "string",
+                        "minLength": 5,
+                        "maxLength": 500
+                      }
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
         "parameters": [
           {
             "schema": {
@@ -324087,6 +324136,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/StaffProblemReport"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             }
