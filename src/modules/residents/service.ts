@@ -295,6 +295,11 @@ export async function staffPatchResident(req: FastifyRequest, id: string, body: 
     if (body.civilStatus !== undefined) patch.civil_status = body.civilStatus;
     // BE-23: a number staff enter (a walk-in resident) is marked as entered by staff, not verified.
     if (body.mobile !== undefined && (body.mobile ?? null) !== (ind.mobile ?? null)) {
+      // BE-24 (owner, 19 Nov 2026): staff never overwrite or clear a number the resident verified; they remove it with
+      // POST /staff/residents/{id}/mobile/remove and a reason, and the resident verifies a new one in the app.
+      if (ind.mobile && ind.mobile_source === 'verified') {
+        throw new AppError(409, 'MOBILE_VERIFIED_BY_RESIDENT', 'The resident verified this mobile number, so it cannot be changed here. Remove it with a reason; the resident then verifies a new number in the app.');
+      }
       patch.mobile = body.mobile;
       patch.mobile_source = body.mobile ? 'staff' : null;
       patch.mobile_verified_at = null;
@@ -312,6 +317,30 @@ export async function staffPatchResident(req: FastifyRequest, id: string, body: 
     // v1.1.2: nothing changed → no-op (applyIndividualPatch kept the version; no audit row).
     if (changed.length) await appendAudit(tx, req, { action: 'resident.update', entity: 'resident', entity_id: account.id, before, after: { ...after, changed } });
     else markNoChange(req);
+    return after;
+  });
+}
+
+/**
+ * BE-24 (owner, 19 Nov 2026): remove a resident's mobile number with a reason (for example a lost or given-away SIM, or
+ * the resident asked). The only way staff take away a number the resident verified; the resident then verifies a new
+ * one in the app. The profile history records the change and the audit row (`resident.mobile_remove`) the reason.
+ */
+export async function removeResidentMobile(req: FastifyRequest, id: string, body: { reason: string; expected_version?: number }) {
+  const ctx = await requireStaff(req);
+  const { store, clock } = req.server.deps;
+  return store.run(async (tx) => {
+    const account = await findResident(tx, id);
+    assertInScope(ctx.person, 'residents', account.barangay);
+    assertCan(ctx.person, 'residents', 'Resident registry', 'Edit');
+    const ind = await ensureIndividual(tx, account);
+    if (!ind.mobile) throw new AppError(409, 'NO_MOBILE', 'This resident has no mobile number to remove.');
+    const before = residentRecord(account, ind, clock.now());
+    const { ind: updated } = await applyIndividualPatch(tx, account, ind, { mobile: null, mobile_source: null, mobile_verified_at: null },
+      { source: 'staff', user_id: ctx.user.id, label: ctx.actor.name }, body.expected_version);
+    const fresh = await tx.repo(C.residentAccounts).require(account.id);
+    const after = residentRecord(fresh, updated, clock.now());
+    await appendAudit(tx, req, { action: 'resident.mobile_remove', entity: 'resident', entity_id: account.id, before, after: { ...after, reason: body.reason, removed_source: before.mobileSource } });
     return after;
   });
 }

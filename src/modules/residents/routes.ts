@@ -13,7 +13,7 @@ import { CLASS_LABELS, OPTIONS } from './options.ts';
 import { InfoRequest, ProfileMobile, ResidentRecord } from './schemas.ts';
 import { completeness, emergencyDto, ensureIndividual, photoState, toMobileHousehold } from './profile.ts';
 import {
-  citizenProfile, findResident, patchCitizenProfile, portalStatus, residentRecord, saveVerifiedMobile, setCitizenPhoto, staffPatchResident, transferResident,
+  citizenProfile, findResident, patchCitizenProfile, portalStatus, removeResidentMobile, residentRecord, saveVerifiedMobile, setCitizenPhoto, staffPatchResident, transferResident,
 } from './service.ts';
 
 const bearer = [{ bearerAuth: [] }];
@@ -96,6 +96,7 @@ const ProfilePatchBody = z.object({
 
 
 const HistoryEntry = z.object({ what: z.string(), by: z.string(), at: z.string(), field: z.string(), old: z.unknown(), new: z.unknown() }).meta({ id: 'ResidentHistoryEntry', description: 'One profile change, newest first' });
+const ResidentSaveResult = ResidentRecord.extend({ history: z.array(HistoryEntry) }).meta({ id: 'ResidentSaveResult' });
 
 /** v1.1.2: compact flags on registry rows (and on the detail). */
 const RowFlags = {
@@ -320,6 +321,7 @@ export const residentRoutes: FastifyPluginAsyncZod = async (app) => {
       tags: ['residents'], operationId: 'updateResident', summary: 'Correct a resident’s details (needs Edit; name locked)',
       description: 'Portal "Correct details": the name is locked (409 NAME_LOCKED); moving barangay is `POST …/transfer`. mobile/email here are contact details on the profile, not the sign-in identity. ' +
         'BE-23: a mobile number set here (a walk-in resident) is stored with source `staff` (not verified); advisory SMS uses it. ' +
+        'BE-24: a number the resident verified (`mobileSource: verified`) cannot be changed or cleared here (409 `MOBILE_VERIFIED_BY_RESIDENT`); remove it with POST …/mobile/remove and a reason. ' +
         'v1.1.1: the reply also carries `history`, the same list (and shape) as GET /staff/residents/{id}, including the entries this save added.',
       security: bearer, params: z.object({ id: z.string().min(1) }),
       body: z.object({
@@ -329,13 +331,32 @@ export const residentRoutes: FastifyPluginAsyncZod = async (app) => {
         name: z.unknown().optional(), firstName: z.unknown().optional(), lastName: z.unknown().optional(), barangay: z.unknown().optional(),
         expected_version: z.number().int().min(1).optional(),
       }),
-      response: { 200: ResidentRecord.extend({ history: z.array(HistoryEntry) }).meta({ id: 'ResidentSaveResult' }), ...errorResponses(400, 401, 403, 404, 409) },
+      response: { 200: ResidentSaveResult, ...errorResponses(400, 401, 403, 404, 409) },
     },
   }, async (req) => {
     const b = req.body;
     if (b.name !== undefined || b.firstName !== undefined || b.lastName !== undefined) throw new AppError(409, 'NAME_LOCKED', 'The name is locked. A change of name needs the resident to register again with their ID.');
     if (b.barangay !== undefined) throw new AppError(400, 'USE_TRANSFER', 'Move a resident with POST /staff/residents/{id}/transfer');
     const saved = await staffPatchResident(req, req.params.id, b as Parameters<typeof staffPatchResident>[2]);
+    return { ...saved, history: await historyOf(saved.id) };
+  });
+
+  app.post('/staff/residents/:id/mobile/remove', {
+    preHandler: staffGuard({ tab: 'residents', sub: 'Resident registry' }),
+    schema: {
+      tags: ['residents'], operationId: 'removeResidentMobile', summary: 'Remove a resident’s mobile number, with a reason (BE-24)',
+      description: 'Owner, 19 Nov 2026: staff may not overwrite a number the resident verified, but may remove it here with a reason (for example a lost or given-away SIM, or the resident asked). ' +
+        'Works for any source. The number, its source and verification time are cleared; the profile history shows the change, and the audit row `resident.mobile_remove` keeps the reason. ' +
+        'The resident then verifies a new number in the app (POST /citizen/profile/mobile/verified). 409 `NO_MOBILE` when there is no number; 409 `VERSION_CONFLICT` with a stale `expected_version`.',
+      security: bearer, params: z.object({ id: z.string().min(1) }),
+      body: z.object({
+        reason: z.string({ error: 'Give the reason for removing the number' }).trim().min(3, { error: 'Give the reason for removing the number' }).max(300, { error: 'The reason must be at most 300 characters' }),
+        expected_version: z.number().int().min(1).optional(),
+      }).meta({ id: 'RemoveResidentMobileRequest' }),
+      response: { 200: ResidentSaveResult, ...errorResponses(400, 401, 403, 404, 409) },
+    },
+  }, async (req) => {
+    const saved = await removeResidentMobile(req, req.params.id, req.body);
     return { ...saved, history: await historyOf(saved.id) };
   });
 

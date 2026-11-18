@@ -344,6 +344,8 @@ const CASES: Record<string, Case> = {
   'POST /staff/view-as/{id}': async () => ({ method: 'POST', url: '/staff/view-as/tawad1' }),
   'PATCH /staff/residents/{id}': async () => ({ method: 'PATCH', url: '/staff/residents/MM-RES-2024-9001', payload: { occupation: 'Farmer' } }),
   'POST /staff/residents/{id}/transfer': async () => ({ method: 'POST', url: '/staff/residents/MM-RES-2024-9001/transfer', payload: { barangay: 'Tawad', reason: 'Moved house' } }),
+  // BE-24: removing a resident's mobile number (with a reason) is audited (resident.mobile_remove).
+  'POST /staff/residents/{id}/mobile/remove': async () => ({ method: 'POST', url: '/staff/residents/MM-RES-2024-9001/mobile/remove', payload: { reason: 'SIM lost (sample)' } }),
   'POST /staff/verification/{id}/decision': async ({ app }) => {
     const acct = await app.deps.store.repo(C.residentAccounts).findOne({ resident_no: 'MM-RES-2024-9002-DUP' });
     const sub = await app.deps.store.repo(C.verificationSubmissions).findOne({ account_id: acct!.id });

@@ -939,6 +939,24 @@
           "phone_token"
         ]
       },
+      "RemoveResidentMobileRequestInput": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 300
+          },
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
       "DevOtpStartRequestInput": {
         "type": "object",
         "properties": {
@@ -3528,6 +3546,147 @@
         ],
         "additionalProperties": false,
         "description": "One profile change, newest first"
+      },
+      "ResidentSaveResult": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "residentNo": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "barangay": {
+            "type": "string"
+          },
+          "barangayId": {
+            "type": "string"
+          },
+          "purok": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string"
+          },
+          "birthdate": {
+            "type": "string"
+          },
+          "age": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sex": {
+            "type": "string"
+          },
+          "civilStatus": {
+            "type": "string"
+          },
+          "mobile": {
+            "type": "string"
+          },
+          "mobileSource": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MobileSource"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "BE-23: `verified` (the resident proved it with a code), `staff` (entered by staff), or null (typed by the resident at registration, or no number)"
+          },
+          "email": {
+            "type": "string"
+          },
+          "occupation": {
+            "type": "string"
+          },
+          "education": {
+            "type": "string"
+          },
+          "classes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "joined": {
+            "type": "string"
+          },
+          "completeness": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "Verified",
+              "Unverified",
+              "Rejected"
+            ]
+          },
+          "queue": {
+            "type": "string",
+            "description": "Stored canonical status label"
+          },
+          "blocked": {
+            "type": "boolean"
+          },
+          "source": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResidentHistoryEntry"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "residentNo",
+          "name",
+          "barangay",
+          "barangayId",
+          "purok",
+          "address",
+          "birthdate",
+          "age",
+          "sex",
+          "civilStatus",
+          "mobile",
+          "mobileSource",
+          "email",
+          "occupation",
+          "education",
+          "classes",
+          "joined",
+          "completeness",
+          "status",
+          "queue",
+          "blocked",
+          "source",
+          "version",
+          "history"
+        ],
+        "additionalProperties": false
       },
       "ResidentListItem": {
         "type": "object",
@@ -12583,147 +12742,6 @@
         ],
         "additionalProperties": false
       },
-      "ResidentSaveResult": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "residentNo": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "barangay": {
-            "type": "string"
-          },
-          "barangayId": {
-            "type": "string"
-          },
-          "purok": {
-            "type": "string"
-          },
-          "address": {
-            "type": "string"
-          },
-          "birthdate": {
-            "type": "string"
-          },
-          "age": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "sex": {
-            "type": "string"
-          },
-          "civilStatus": {
-            "type": "string"
-          },
-          "mobile": {
-            "type": "string"
-          },
-          "mobileSource": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/MobileSource"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "BE-23: `verified` (the resident proved it with a code), `staff` (entered by staff), or null (typed by the resident at registration, or no number)"
-          },
-          "email": {
-            "type": "string"
-          },
-          "occupation": {
-            "type": "string"
-          },
-          "education": {
-            "type": "string"
-          },
-          "classes": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "joined": {
-            "type": "string"
-          },
-          "completeness": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "Verified",
-              "Unverified",
-              "Rejected"
-            ]
-          },
-          "queue": {
-            "type": "string",
-            "description": "Stored canonical status label"
-          },
-          "blocked": {
-            "type": "boolean"
-          },
-          "source": {
-            "type": "string"
-          },
-          "version": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "history": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ResidentHistoryEntry"
-            }
-          }
-        },
-        "required": [
-          "id",
-          "residentNo",
-          "name",
-          "barangay",
-          "barangayId",
-          "purok",
-          "address",
-          "birthdate",
-          "age",
-          "sex",
-          "civilStatus",
-          "mobile",
-          "mobileSource",
-          "email",
-          "occupation",
-          "education",
-          "classes",
-          "joined",
-          "completeness",
-          "status",
-          "queue",
-          "blocked",
-          "source",
-          "version",
-          "history"
-        ],
-        "additionalProperties": false
-      },
       "MyResidentId": {
         "type": "object",
         "properties": {
@@ -16899,7 +16917,7 @@
         "tags": [
           "residents"
         ],
-        "description": "Portal \"Correct details\": the name is locked (409 NAME_LOCKED); moving barangay is `POST …/transfer`. mobile/email here are contact details on the profile, not the sign-in identity. BE-23: a mobile number set here (a walk-in resident) is stored with source `staff` (not verified); advisory SMS uses it. v1.1.1: the reply also carries `history`, the same list (and shape) as GET /staff/residents/{id}, including the entries this save added.",
+        "description": "Portal \"Correct details\": the name is locked (409 NAME_LOCKED); moving barangay is `POST …/transfer`. mobile/email here are contact details on the profile, not the sign-in identity. BE-23: a mobile number set here (a walk-in resident) is stored with source `staff` (not verified); advisory SMS uses it. BE-24: a number the resident verified (`mobileSource: verified`) cannot be changed or cleared here (409 `MOBILE_VERIFIED_BY_RESIDENT`); remove it with POST …/mobile/remove and a reason. v1.1.1: the reply also carries `history`, the same list (and shape) as GET /staff/residents/{id}, including the entries this save added.",
         "requestBody": {
           "required": true,
           "content": {
@@ -17044,6 +17062,104 @@
                     "maximum": 9007199254740991
                   }
                 }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResidentSaveResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff/residents/{id}/mobile/remove": {
+      "post": {
+        "operationId": "removeResidentMobile",
+        "summary": "Remove a resident’s mobile number, with a reason (BE-24)",
+        "tags": [
+          "residents"
+        ],
+        "description": "Owner, 19 Nov 2026: staff may not overwrite a number the resident verified, but may remove it here with a reason (for example a lost or given-away SIM, or the resident asked). Works for any source. The number, its source and verification time are cleared; the profile history shows the change, and the audit row `resident.mobile_remove` keeps the reason. The resident then verifies a new number in the app (POST /citizen/profile/mobile/verified). 409 `NO_MOBILE` when there is no number; 409 `VERSION_CONFLICT` with a stale `expected_version`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemoveResidentMobileRequestInput"
               }
             }
           }

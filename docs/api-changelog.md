@@ -2,6 +2,21 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: BE-24 shared phones, verified numbers, published advisories (owner, 19 Nov 2026)
+
+Owner decisions of 19 Nov 2026. OpenAPI refrozen: one operation added, descriptions changed. No
+operation, status code or field removed.
+- **Staff cannot overwrite a number the resident verified.** `PATCH /staff/residents/{id}` with a changed or cleared
+  `mobile` when the stored one has `mobileSource: verified` answers 409 `MOBILE_VERIFIED_BY_RESIDENT` and saves
+  nothing. Saving the same number (with other fields) is still fine. Staff-entered and unverified numbers keep
+  Add/Change as in BE-23.
+- **`POST /staff/residents/{id}/mobile/remove`** (`removeResidentMobile`, Residents › Resident registry › Edit, the
+  resident's barangay in scope): body `reason` (3 to 300 characters, required) and optional `expected_version`.
+  Clears the number, its source and verification time; the profile history shows the change and the audit row
+  `resident.mobile_remove` keeps the reason and the removed number's source. Reply: the resident record with
+  `history`, as PATCH. 409 `NO_MOBILE` when there is none. The resident's profile then shows no number (`mobile.number`
+  null) and they verify a new one in the app.
+
 ## Unreleased: BE-21 overlapping advisory audiences (owner, 18 Nov 2026)
 
 Owner decision: "Allow overlapping groups." A resident can now be an active member of several advisory communities at
