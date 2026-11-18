@@ -130,10 +130,10 @@ export async function publicDto(req:FastifyRequest,tx:RepositoryFactory,a:AlertR
   let audienceLabel='Municipality-wide public advisory';
   if(a.content.audience!=='municipality_public'){
     if(guest)throw new AppError(404,'NOT_FOUND','Advisory unavailable');const who=await requireCitizen(req);
-    // BE-21: the resident may be in several of the targeted communities; any current one opens it, and the label names each, in the advisory's order.
+    // BE-21: the resident may be in several of the targeted communities; any current one opens it, and the label names each, alphabetically (the advisory stores its community ids in no stable order).
     const held=await tx.repo(C.alertMemberships).find({where:{user_id:who.user.id},in:{community_id:a.content.community_ids}});const names:string[]=[];
     for(const id of a.content.community_ids){const m=held.find(x=>x.community_id===id);if(!m)continue;const c=await tx.repo(C.alertCommunities).require(id);if((await currentMembership(tx,m,c,at)).current)names.push(c.name);}
-    if(!names.length)throw new AppError(404,'NOT_FOUND','Advisory unavailable');audienceLabel=names.join(', ');
+    if(!names.length)throw new AppError(404,'NOT_FOUND','Advisory unavailable');audienceLabel=names.sort((x,y)=>x.localeCompare(y,'en')).join(', ');
   }else if(!guest&&req.auth)await requireCitizen(req);
   const current=await applicable(tx,a,at);const state=a.state==='Withdrawn'?'withdrawn':a.state==='Superseded'?'superseded':a.content.issued_at>at?'scheduled':a.content.expires_at<=at?'expired':!current.approved?'unverified':'current';
   const hidden=['withdrawn','superseded'].includes(state);const c=a.content;let replacement:string|null=null;
