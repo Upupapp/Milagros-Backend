@@ -2,6 +2,28 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: BE-16 advisory audiences in the portal (owner, 18 Nov 2026)
+
+OpenAPI refrozen (`docs/openapi-v1.json`): two operations and one response field added. No operation, status code or
+field removed. For the portal's Advisories › Audiences page (FE-24), where staff who manage advisory targeting keep a
+community's members. Communities and memberships are still written only by `POST`/`PATCH /staff/alert-communities` and
+`PUT /staff/alert-memberships/{userId}` (removing a member is `active: false`); nothing is deleted.
+- **`GET /staff/alert-communities`** items add **`member_count`**: the community's active memberships.
+- **`GET /staff/alert-communities/{id}/members`** (`listAlertCommunityMembers`): one page (`limit`, `cursor`) of the
+  community's active members, with `total`. Each: `user_id`, `membership_id`, `version` (the `expected_version` for a
+  change), `display_name`, `purok`, `resident_no`, `current` (false when the membership no longer counts for an
+  advisory: its check expired, or the account was blocked, moved barangay or changed since), `checked_at`, `expires_at`.
+  No phone, email or address.
+- **`GET /staff/alert-communities/{id}/candidates?q=`** (`searchAlertCommunityCandidates`): up to 20 registered,
+  unblocked resident accounts of the community's barangay whose name or resident number contains `q` (at least 2
+  letters, else 400 `VALIDATION_FAILED` on `/q`), by last then first name. Each: `user_id`, `display_name`, `purok`,
+  `resident_no`, `account_status`, and `membership` (the one membership the resident holds, `community_name` null when
+  that community is outside your scope; or null). A resident belongs to one community at a time, so adding one who is
+  in another community moves them.
+- Both new reads need View and **Manage advisory targeting** on Advisories & alerts, the community's office among your
+  advisory offices (`ALERT_OFFICE_UNASSIGNED` / `ALERT_OFFICE_OUT_OF_SCOPE`) and its barangay in your scope
+  (`OUT_OF_SCOPE`), as the community writes do.
+
 ## Unreleased: BE-14 PROPOSED (owner approval pending): MDRRMO roles cover incident response and advisories
 
 A separate commit, so it can be reverted alone. No schema change (OpenAPI not refrozen). Behaviour and data only.

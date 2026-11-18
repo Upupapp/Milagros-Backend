@@ -17,6 +17,10 @@ export type CommunityDataType=z.infer<typeof CommunityData>;
 export const MembershipData=z.object({user_id:z.uuid(),community_id:z.uuid(),provenance:Provenance,active:z.boolean(),account_fingerprint:z.string()});
 export const Membership=MembershipData.extend(row);
 export type MembershipDataType=z.infer<typeof MembershipData>;
+/** BE-16: one resident in an advisory audience (community), as the portal's Audiences page lists them. Minimal identity, no contacts. */
+export const Member=z.object({user_id:z.uuid(),membership_id:z.uuid(),version:z.number().int(),display_name:z.string(),purok:z.string().nullable(),resident_no:z.string(),current:z.boolean().meta({description:'False when the membership no longer counts for an advisory: its source check expired, the account changed barangay, was blocked or changed since the check. Re-add the resident to count them again.'}),checked_at:z.string(),expires_at:z.string()});
+/** BE-16: a registered resident in the community's barangay who can be added, with any membership they already hold. */
+export const Candidate=z.object({user_id:z.uuid(),display_name:z.string(),purok:z.string().nullable(),resident_no:z.string(),account_status:z.string(),membership:z.object({community_id:z.uuid(),community_name:z.string().nullable().meta({description:'null when that community is outside your advisory offices or barangays'}),version:z.number().int(),active:z.boolean()}).nullable().meta({description:'The one membership this resident holds (a resident belongs to one community at a time); null when none. Its version is the expected_version for PUT /staff/alert-memberships/{userId}.'})});
 export const Content=z.object({
   office_id:z.uuid({error:'Choose the advisory office'}),title:told('Title',140),authority:told('Authority',200),authority_source:told('Authority verification source',1000),
   level:z.enum(['info','warning','danger'],{error:'Choose the severity level: info, warning or danger'}),audience:z.enum(['communities','municipality_public'],{error:'Choose the audience: communities or municipality_public'}),
