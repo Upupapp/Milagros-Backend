@@ -11,7 +11,7 @@ import {appendAudit} from '../audit/audit.ts';
 import {assertVersion,markNoChange} from '../audit/no-change.ts';
 import {hash} from '../damage/service.ts';
 import {access,actor,communityScope,officeAllowed,scoped,snapshotScope} from './access.ts';
-import {applicable,audience,currentMembership,normalizedContent,validateProvenance} from './audience.ts';
+import {applicable,audience,currentMembership,normalizedContent,recordPublication,validateProvenance} from './audience.ts';
 import {noticePublished,queueRetireNotices} from './push.ts';
 import type {ContentType,Create,Edit,Review,Decision,Supersede,OutreachInput,FollowupInput} from './schemas.ts';
 
@@ -98,6 +98,8 @@ export async function mutate(req:FastifyRequest,tx:RepositoryFactory,id:string,a
     next.state='Published';next.published_at=at;next.published_by_user_id=ctx.user.id;
     // Same inbox row as before P1-MDR-03; push only when the advisory_push switch is on (Q-06). See ./push.ts.
     await noticePublished(tx,req.server.deps,a,scope);
+    // BE-24: who it reached, so later audience changes neither unverify it nor add residents to it.
+    next.publication=await recordPublication(tx,a,scope,at);
   }else if(action==='withdraw'||action==='supersede'){
     if(['Withdrawn','Superseded'].includes(a.state))throw new AppError(409,'ADVISORY_TERMINAL','Terminal advisory cannot be revived or silently replaced');
     if(action==='supersede'){const b=body as z.infer<typeof Supersede>;if(b.replacement_id===id)throw new AppError(400,'INVALID_SUPERSESSION','Replacement must be another advisory');const replacement=(await scoped(req,tx,b.replacement_id)).advisory;const ready=await applicable(tx,replacement,at);if(replacement.state!=='Published'||!ready.approved||replacement.content.expires_at<=at||replacement.content.issued_at>at||replacement.office_id!==a.office_id)throw new AppError(409,'REPLACEMENT_NOT_CURRENT','Publish a currently approved replacement in the same issuing office');next.superseded_by=replacement.id;}
@@ -131,8 +133,16 @@ export async function publicDto(req:FastifyRequest,tx:RepositoryFactory,a:AlertR
   if(a.content.audience!=='municipality_public'){
     if(guest)throw new AppError(404,'NOT_FOUND','Advisory unavailable');const who=await requireCitizen(req);
     // BE-21: the resident may be in several of the targeted communities; any current one opens it, and the label names each, alphabetically (the advisory stores its community ids in no stable order).
-    const held=await tx.repo(C.alertMemberships).find({where:{user_id:who.user.id},in:{community_id:a.content.community_ids}});const names:string[]=[];
-    for(const id of a.content.community_ids){const m=held.find(x=>x.community_id===id);if(!m)continue;const c=await tx.repo(C.alertCommunities).require(id);if((await currentMembership(tx,m,c,at)).current)names.push(c.name);}
+    const names:string[]=[];
+    if(a.publication){
+      // BE-24: a published advisory opens for the residents it reached at publication, whatever their audiences are now.
+      const received=await tx.repo(C.alertRecipients).findOne({advisory_id:a.id,user_id:who.user.id});if(!received)throw new AppError(404,'NOT_FOUND','Advisory unavailable');
+      for(const id of received.community_ids)names.push((await tx.repo(C.alertCommunities).require(id)).name);
+      if(!names.length)names.push('Your advisory audience');
+    }else{
+      const held=await tx.repo(C.alertMemberships).find({where:{user_id:who.user.id},in:{community_id:a.content.community_ids}});
+      for(const id of a.content.community_ids){const m=held.find(x=>x.community_id===id);if(!m)continue;const c=await tx.repo(C.alertCommunities).require(id);if((await currentMembership(tx,m,c,at)).current)names.push(c.name);}
+    }
     if(!names.length)throw new AppError(404,'NOT_FOUND','Advisory unavailable');audienceLabel=names.sort((x,y)=>x.localeCompare(y,'en')).join(', ');
   }else if(!guest&&req.auth)await requireCitizen(req);
   const current=await applicable(tx,a,at);const state=a.state==='Withdrawn'?'withdrawn':a.state==='Superseded'?'superseded':a.content.issued_at>at?'scheduled':a.content.expires_at<=at?'expired':!current.approved?'unverified':'current';

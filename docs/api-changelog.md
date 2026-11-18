@@ -4,8 +4,15 @@ The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod rout
 
 ## Unreleased: BE-24 shared phones, verified numbers, published advisories (owner, 19 Nov 2026)
 
-Owner decisions of 19 Nov 2026. OpenAPI refrozen: one operation added, descriptions changed. No
+Owner decisions of 19 Nov 2026. OpenAPI refrozen: one operation and one response field added, descriptions changed. No
 operation, status code or field removed.
+- **Shared phone numbers stay allowed** (family phones are common); only a verified number is unique per account, as
+  before. **An advisory never texts a number twice.** `POST /staff/alert-advisories/{id}/send` gives each normalised
+  number one SMS attempt per content revision, recorded against the first resident in the audience (or the one an
+  earlier send texted). Each other resident with that number gets a delivery row with `state: cancelled`, `error:
+  SHARED_PHONE` and no provider call, and the reply's `skipped` counts them as `shared_phone` ("same number as another
+  resident; texted once" in the history line). The daily SMS cap counts the one text. A retry never texts a number
+  another resident's attempt already used.
 - **Staff cannot overwrite a number the resident verified.** `PATCH /staff/residents/{id}` with a changed or cleared
   `mobile` when the stored one has `mobileSource: verified` answers 409 `MOBILE_VERIFIED_BY_RESIDENT` and saves
   nothing. Saving the same number (with other fields) is still fine. Staff-entered and unverified numbers keep
@@ -16,6 +23,20 @@ operation, status code or field removed.
   `resident.mobile_remove` keeps the reason and the removed number's source. Reply: the resident record with
   `history`, as PATCH. 409 `NO_MOBILE` when there is none. The resident's profile then shows no number (`mobile.number`
   null) and they verify a new one in the app.
+- **A published advisory keeps its approval after audience changes.** Publication now records who it reached: the new
+  `alert_recipients` collection (one row per resident, with the targeted audiences they were in) and the advisory's
+  new **`publication`** field `{audience_fingerprint, recipient_count, captured_at, source}` (`null`/absent before
+  publication). While `Published`, `approval_current` compares the approval with that recorded fingerprint, not the
+  audience as it is now, so renaming or archiving an audience, a source check expiring, or adding or removing members
+  no longer makes it read `unverified`. Residents it reached keep it in `/citizen/alert-feed` and
+  `GET /citizen/alert-advisories/{id}` (also after being removed from the audience) until it expires or is withdrawn
+  or superseded; residents added later do not get it (no notice, no SMS, not in their feed, 404). Sending SMS after
+  publication texts the recorded recipients (accounts since disabled or blocked are left out). Advisories not yet
+  published (Draft, In review, Approved) still need approving again after any audience change, as before.
+- **Existing data:** at boot, each advisory published before BE-24 gets its recipients from the inbox notices its
+  publication wrote, and `publication.source: migrated` with the fingerprint it was approved with, so none flips to
+  unverified (one system audit row `alert.publication_recorded` each; runs once). Postgres migration
+  `0007_alert_recipients` adds the table; the file and memory stores create it when they load.
 
 ## Unreleased: BE-21 overlapping advisory audiences (owner, 18 Nov 2026)
 

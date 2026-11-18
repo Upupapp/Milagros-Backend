@@ -87,6 +87,7 @@ import { registerAuth } from './plugins/auth.ts';
 import { seedDemoUsers } from './seed/demo.ts';
 import { applyRoleRulings } from './modules/access/role-rulings.ts';
 import { applyCaseNoticeRulings } from './modules/notifications/case-notice-rulings.ts';
+import { recordEarlierPublications } from './modules/alerts/publication-backfill.ts';
 import { seedDemoRequests } from './seed/demo-requests.ts';
 import { seedDemoChats } from './seed/demo-chats.ts';
 import { seedDemoHouseholds } from './seed/demo-households.ts';
@@ -161,6 +162,8 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
   await applyDokyuTwoServices(deps.store, deps.clock);
   await markTemplateSamples(deps.store, deps.clock);
   await seedSakuna(deps.store);
+  // BE-24: advisories published before the recipient snapshot get one, so none reads "unverified" after an audience change.
+  await recordEarlierPublications(deps.store, deps.clock);
   await seedContent(deps.store, { samples: false });
   await seedAppContent(deps.store);
   await seedDirectory(deps.store);

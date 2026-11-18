@@ -101,7 +101,7 @@ describe('BE-21: overlapping advisory audiences', () => {
     assert.equal(sent.deliveries.filter((d: { user_id: string; channel: string }) => d.user_id === rosario.user_id && d.channel === 'sms').length, 1);
   });
 
-  it('removing her from one community keeps the other; an approved advisory for a changed community needs approving again', async () => {
+  it('removing her from one community keeps the other; a published advisory keeps its approval (BE-24)', async () => {
     const advisory = (await app.deps.store.repo(C.alertAdvisories).find({ where: { state: 'Published' } })).find((a) => a.content.community_ids.includes(school.id))!;
     assert.equal((await ok('GET', '/staff/alert-advisories/' + advisory.id, mdrrmo)).approval_current, true);
     assert.equal((await put(school.id, jocelyn.user_id, false)).statusCode, 200);
@@ -109,10 +109,11 @@ describe('BE-21: overlapping advisory audiences', () => {
     assert.deepEqual(await names(creek.id), ['Jocelyn Ramos', 'Rosario Villanueva']);
     const held = await app.deps.store.repo(C.alertMemberships).find({ where: { user_id: jocelyn.user_id } });
     assert.deepEqual(held.map((m) => [m.community_id, m.active]).sort(), [[creek.id, true], [school.id, false]].sort());
-    assert.equal((await ok('GET', '/staff/alert-advisories/' + advisory.id, mdrrmo)).approval_current, false);
-    // Still in the creek community: the advisory still opens for her, labelled with that community only.
+    // BE-24 (owner, 19 Nov 2026): already published, so it keeps its approval and still opens for her, labelled with the
+    // communities she was in when it was published (an unpublished one needs approving again: be24-owner-decisions).
+    assert.equal((await ok('GET', '/staff/alert-advisories/' + advisory.id, mdrrmo)).approval_current, true);
     const own = await ok('GET', '/citizen/alert-advisories/' + advisory.id, bearer(await signIn(app, 'jocelyn.ramos@example.com')));
-    assert.equal(own.audience_label, 'Tawad creekside households (sample)');
+    assert.equal(own.audience_label, 'Tawad creekside households (sample), Tawad school zone (sample)');
   });
 
   it('the deprecated PUT /staff/alert-memberships/{userId} sets only the community in its body', async () => {

@@ -4849,6 +4849,37 @@
         "additionalProperties": false,
         "description": "Household page (portal Residents → Households); staff with Edit on Households can change it (v1.1.1)"
       },
+      "AlertPublication": {
+        "type": "object",
+        "properties": {
+          "audience_fingerprint": {
+            "type": "string"
+          },
+          "recipient_count": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "captured_at": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "publish",
+              "migrated"
+            ],
+            "description": "migrated: recorded at boot for an advisory published before BE-24, from the inbox notices it wrote"
+          }
+        },
+        "required": [
+          "audience_fingerprint",
+          "recipient_count",
+          "captured_at",
+          "source"
+        ],
+        "additionalProperties": false
+      },
       "CitizenDuplicate": {
         "type": "object",
         "properties": {
@@ -67456,6 +67487,17 @@
                             }
                           ]
                         },
+                        "publication": {
+                          "description": "BE-24: the audience as it was when the advisory was published; null or absent before publication",
+                          "anyOf": [
+                            {
+                              "$ref": "#/components/schemas/AlertPublication"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "id": {
                           "type": "string",
                           "format": "uuid",
@@ -68262,6 +68304,17 @@
                               }
                             ]
                           },
+                          "publication": {
+                            "description": "BE-24: the audience as it was when the advisory was published; null or absent before publication",
+                            "anyOf": [
+                              {
+                                "$ref": "#/components/schemas/AlertPublication"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "id": {
                             "type": "string",
                             "format": "uuid",
@@ -68759,6 +68812,17 @@
                                 "Published",
                                 "Archived"
                               ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "publication": {
+                          "description": "BE-24: the audience as it was when the advisory was published; null or absent before publication",
+                          "anyOf": [
+                            {
+                              "$ref": "#/components/schemas/AlertPublication"
                             },
                             {
                               "type": "null"
@@ -69668,6 +69732,17 @@
                                 "Published",
                                 "Archived"
                               ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "publication": {
+                          "description": "BE-24: the audience as it was when the advisory was published; null or absent before publication",
+                          "anyOf": [
+                            {
+                              "$ref": "#/components/schemas/AlertPublication"
                             },
                             {
                               "type": "null"
@@ -70733,6 +70808,17 @@
                             }
                           ]
                         },
+                        "publication": {
+                          "description": "BE-24: the audience as it was when the advisory was published; null or absent before publication",
+                          "anyOf": [
+                            {
+                              "$ref": "#/components/schemas/AlertPublication"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "id": {
                           "type": "string",
                           "format": "uuid",
@@ -71554,6 +71640,17 @@
                             }
                           ]
                         },
+                        "publication": {
+                          "description": "BE-24: the audience as it was when the advisory was published; null or absent before publication",
+                          "anyOf": [
+                            {
+                              "$ref": "#/components/schemas/AlertPublication"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "id": {
                           "type": "string",
                           "format": "uuid",
@@ -72345,6 +72442,17 @@
                             }
                           ]
                         },
+                        "publication": {
+                          "description": "BE-24: the audience as it was when the advisory was published; null or absent before publication",
+                          "anyOf": [
+                            {
+                              "$ref": "#/components/schemas/AlertPublication"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "id": {
                           "type": "string",
                           "format": "uuid",
@@ -73130,6 +73238,17 @@
                                 "Published",
                                 "Archived"
                               ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "publication": {
+                          "description": "BE-24: the audience as it was when the advisory was published; null or absent before publication",
+                          "anyOf": [
+                            {
+                              "$ref": "#/components/schemas/AlertPublication"
                             },
                             {
                               "type": "null"
@@ -73933,6 +74052,17 @@
                             }
                           ]
                         },
+                        "publication": {
+                          "description": "BE-24: the audience as it was when the advisory was published; null or absent before publication",
+                          "anyOf": [
+                            {
+                              "$ref": "#/components/schemas/AlertPublication"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "id": {
                           "type": "string",
                           "format": "uuid",
@@ -74730,6 +74860,17 @@
                                 "Published",
                                 "Archived"
                               ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "publication": {
+                          "description": "BE-24: the audience as it was when the advisory was published; null or absent before publication",
+                          "anyOf": [
+                            {
+                              "$ref": "#/components/schemas/AlertPublication"
                             },
                             {
                               "type": "null"
@@ -75551,6 +75692,17 @@
                             }
                           ]
                         },
+                        "publication": {
+                          "description": "BE-24: the audience as it was when the advisory was published; null or absent before publication",
+                          "anyOf": [
+                            {
+                              "$ref": "#/components/schemas/AlertPublication"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "id": {
                           "type": "string",
                           "format": "uuid",
@@ -76363,6 +76515,17 @@
                                       "Published",
                                       "Archived"
                                     ]
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "publication": {
+                                "description": "BE-24: the audience as it was when the advisory was published; null or absent before publication",
+                                "anyOf": [
+                                  {
+                                    "$ref": "#/components/schemas/AlertPublication"
                                   },
                                   {
                                     "type": "null"
@@ -79278,6 +79441,17 @@
                                 "Published",
                                 "Archived"
                               ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "publication": {
+                          "description": "BE-24: the audience as it was when the advisory was published; null or absent before publication",
+                          "anyOf": [
+                            {
+                              "$ref": "#/components/schemas/AlertPublication"
                             },
                             {
                               "type": "null"

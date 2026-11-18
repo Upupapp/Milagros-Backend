@@ -100,6 +100,8 @@ interface AlertHistoryRow extends Row {advisory_id:string;action:string;reason:s
 interface AlertAreaRow extends Row {advisory_id:string;office_id:string;barangay_id:string}
 interface AlertReceiptRow extends Row {provider:'sandbox';event_id:string;payload_hash:string;delivery_id:string;attempt_id:string;provider_ref:string;state:'provider_accepted'|'provider_delivered'|'failed';occurred_at:string;recorded_at:string;error:string|null;retry_safe:boolean;applied:boolean;reason:string}
 interface AlertDeliveryHistoryRow extends Row {delivery_id:string;attempt_id:string;recorded_at:string;action:string;snapshot:AlertDeliveryRow}
+/** BE-24 (owner, 19 Nov 2026): one resident an advisory reached when it was published (the publication's recipient snapshot). */
+interface AlertRecipientRow extends Row {advisory_id:string;content_revision:number;user_id:string;community_ids:string[];published_at:string}
 interface AlertLegacySourceRow extends Row {advisory_id:string;source:AdvisoryRow;recorded_at:string;actor_user_id:string}
 interface AlertFollowupHistoryRow extends Row {followup_id:string;advisory_id:string;recorded_at:string;actor_user_id:string;acting_person_id:string;snapshot:AlertFollowupRow}
 export interface CommandCaseRow extends Row, CaseDataType {}
@@ -1468,6 +1470,9 @@ export const C = {
   alertDeliveries:defineCollection<AlertDeliveryRow>('alert_deliveries',[],{indexes:[['advisory_id'],['user_id'],['state']]}),
   alertReceipts:defineCollection<AlertReceiptRow>('alert_receipts',[['provider','event_id']],{indexes:[['delivery_id']]}),
   alertDeliveryHistory:defineCollection<AlertDeliveryHistoryRow>('alert_delivery_history',[],{indexes:[['delivery_id'],['attempt_id']]}),
+  // BE-24 (owner, 19 Nov 2026): the residents a published advisory reached. A published advisory reads normally to them
+  // whatever happens to its audiences afterwards; residents added later are not in it.
+  alertRecipients:defineCollection<AlertRecipientRow>('alert_recipients',[['advisory_id','user_id']],{indexes:[['advisory_id'],['user_id']]}),
   alertLegacySources:defineCollection<AlertLegacySourceRow>('alert_legacy_sources',[['advisory_id']]),
   commandAdmissions:defineCollection<CommandAdmissionRow>('command_admissions',[['incident_id','revision']],{indexes:[['incident_id']]}),
   commandAdmissionClaims:defineCollection<CommandAdmissionClaim>('command_admission_claims',[['source_key','member_id']],{indexes:[['incident_id']]}),

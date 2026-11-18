@@ -433,7 +433,7 @@ export async function eraseResident(deps: Deps, id: string) {
       ['incident_reports', C.incidents as never, await tx.repo(C.incidents).all({ user_id: u }), ['photo_file_id']],
     ];
     let anyKept = false;
-    const advisoryRecords=await tx.repo(C.alertMemberships).count({user_id:u})+await tx.repo(C.alertDeliveries).count({user_id:u});
+    const advisoryRecords=await tx.repo(C.alertMemberships).count({user_id:u})+await tx.repo(C.alertDeliveries).count({user_id:u})+await tx.repo(C.alertRecipients).count({user_id:u});
     if(advisoryRecords){keep('advisory_accountability','Canonical membership/delivery history requires a coordinated retention policy; no complete erasure is claimed',advisoryRecords);anyKept=true;}
     const evacuationRecords=await tx.repo(C.evacuationFamilies).count({owner_user_id:u})+await tx.repo(C.evacuationRequests).count({owner_user_id:u})+await tx.repo(C.evacuationMembers).count({identity_key:`account:${a}`});
       if(evacuationRecords){keep('evacuation_accountability','Member placement, assistance, reservations and history require a coordinated retention policy; no complete erasure is claimed',evacuationRecords);anyKept=true;}

@@ -36,7 +36,14 @@ export type ContentType=z.infer<typeof Content>;
 export const Checks=z.object({audience:z.literal(true),action:z.literal(true),equivalence:z.literal(true)}).strict();
 const actor={actor_user_id:z.string(),acting_person_id:z.string(),recorded_at:z.string()};
 export const Approval=z.object({content_revision:z.number().int(),audience_fingerprint:z.string(),checks:Checks,source:required(1000),...actor});
-export const AlertData=z.object({advisory_id:z.uuid(),office_id:z.uuid(),content:Content,content_revision:z.number().int(),state:z.enum(['Draft','In_review','Approved','Published','Withdrawn','Superseded']),review:Approval.nullable(),approval:Approval.nullable(),published_at:z.string().nullable(),published_by_user_id:z.string().nullable(),withdrawal_reason:z.string().nullable(),superseded_by:z.uuid().nullable(),legacy_origin:z.enum(['Draft','Published','Archived']).nullable()});
+/**
+ * BE-24 (owner, 19 Nov 2026): a published advisory keeps the approval it was published with. Its recipients are the
+ * residents it reached at publication (`recipient_count`); later audience changes (rename, archive, members added or
+ * removed) neither unverify it nor add anyone to it.
+ */
+export const Publication=z.object({audience_fingerprint:z.string(),recipient_count:z.number().int(),captured_at:z.string(),source:z.enum(['publish','migrated']).meta({description:'migrated: recorded at boot for an advisory published before BE-24, from the inbox notices it wrote'})}).meta({id:'AlertPublication'});
+export const AlertData=z.object({advisory_id:z.uuid(),office_id:z.uuid(),content:Content,content_revision:z.number().int(),state:z.enum(['Draft','In_review','Approved','Published','Withdrawn','Superseded']),review:Approval.nullable(),approval:Approval.nullable(),published_at:z.string().nullable(),published_by_user_id:z.string().nullable(),withdrawal_reason:z.string().nullable(),superseded_by:z.uuid().nullable(),legacy_origin:z.enum(['Draft','Published','Archived']).nullable(),
+  publication:Publication.nullable().optional().meta({description:'BE-24: the audience as it was when the advisory was published; null or absent before publication'})});
 export const Alert=AlertData.extend(row);
 export type AlertDataType=z.infer<typeof AlertData>;
 export const Create=z.object({client_uuid:z.uuid(),content:Content}).strict();
