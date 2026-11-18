@@ -9,7 +9,7 @@
    adapters are the defaults (and what the tests run). Real adapters exist behind config but none is approved for
    production: Firebase Auth (`AUTH_PROVIDER=firebase`, staging only; the config refuses it with `NODE_ENV=production`)
    and FCM push (`NOTIFY=fcm`) are on `main`; Postgres (`DATA_ADAPTER=postgres`) and S3-compatible storage
-   (`STORAGE=s3`) are on `feature/postgres-adapter`, not yet on `main`. There is no payment provider and no SMS provider,
+   (`STORAGE=s3`) are on `feature/postgres-adapter`, not yet on `main`. There is no payment provider; advisory SMS (`SMS_PROVIDER=semaphore` or `firebase-twilio`, docs/sms.md) is opt-in and off by default,
    and the hosting provider is undecided (the LGU's choice). Do not stand up cloud servers or deploy (rule 7).
    Production settings, keys and every env var are in `docs/production.md`; a new setting needs a line in `.env.example`
    and a row there (`test/unit/settings-docs.test.ts`).

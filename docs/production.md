@@ -324,7 +324,7 @@ named). "Secret" = keep it in the host's secret store; never commit, log or bake
 | `SEED_DEMO_ON_BOOT` | | on in development | | Mock auth only |
 | `SEED_DEMO_REQUESTS` | | `true` | | With the demo users |
 | `SEED_DEMO_CENTRES` | | `true` | | With the demo users: sample centre profiles, shared publicly |
-| `FIREBASE_PROJECT_ID` | with `NOTIFY=fcm` | | | |
+| `FIREBASE_PROJECT_ID` | with `NOTIFY=fcm` or `SMS_PROVIDER=firebase-twilio` | | | |
 | `FIREBASE_WEB_API_KEY` | (firebase refused) | | | Public identifier |
 | `FIREBASE_USER_MAPPING_COLLECTION` | | `milagros_user_mappings` | | |
 | `FIREBASE_CITIZEN_ONBOARDING` | (refused) | `false` | | Staging only |
@@ -348,6 +348,11 @@ named). "Secret" = keep it in the host's secret store; never commit, log or bake
 | `S3_SSE` | | none | | `AES256` or `aws:kms` |
 | `BACKGROUND_WORKER` | | `on` | | Section 3 |
 | `NOTIFY` | | `mock` | | `fcm` needs Google credentials |
+| `SMS_PROVIDER` | | `none` | | `semaphore` or `firebase-twilio` sends advisory SMS ([sms.md](sms.md)) |
+| `SMS_FIRESTORE_COLLECTION` | | `messages` | | `firebase-twilio`: the Twilio extension's collection |
+| `SEMAPHORE_API_KEY` | with `SMS_PROVIDER=semaphore` | | yes | Never logged |
+| `SEMAPHORE_SENDER_NAME` | | account default (`SEMAPHORE`) | | A registered sender name, 1-11 letters, digits or spaces |
+| `SMS_DAILY_CAP` | | `500` | | SMS parts (credits) per Manila day; past it nothing is sent |
 | `RATE_LIMIT` | | on (off under `NODE_ENV=test`) | | |
 | `RATE_LIMIT_AUTH_PER_MIN` | | `10` | | |
 | `RATE_LIMIT_AUTH_IP_PER_MIN` | | `120` | | |

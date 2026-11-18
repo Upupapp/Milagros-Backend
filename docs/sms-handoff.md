@@ -1,5 +1,11 @@
 # SMS-ready handoff
 
+> **BE-17 (18 Nov 2026): two SMS providers are connected, both off by default.** `SMS_PROVIDER=semaphore`
+> (`src/adapters/alerts/semaphore.ts`) or `SMS_PROVIDER=firebase-twilio` (`src/adapters/alerts/firebase-twilio.ts`, the
+> Firebase Send Messages with Twilio extension) selects the SMS channel's transport; the owner's guide is
+> [sms.md](sms.md). Neither has a signed delivery callback, so `verifyReceipt` is unsupported and the delivery log stops
+> at `provider_accepted`. The steps below are kept for another provider.
+
 Deliverable 4 asks for an "SMS-ready handoff". The system is built to send advisories by SMS, but no SMS provider is
 connected. Choosing one is a cost and vendor decision for the project owner. Without it, sending stays switched off and
 says so (`503 ADVISORY_PROVIDER_UNAVAILABLE`); it never pretends a message went out. This note is what whoever connects

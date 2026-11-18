@@ -3,6 +3,8 @@ import type {AlertTransport} from '../../ports/alerts.ts';
 /** Explicit local exercise adapter, never configured by the default runtime or represented as a real provider. */
 export class LocalSandboxAlertTransport implements AlertTransport {
   readonly kind='sandbox' as const;
+  readonly channels=['push','sms'] as const;
+  readonly smsPolicy=null;
   readonly maxPushUtf8Bytes=4096;
   /** Synthetic UTF8 budget only; not GSM/UCS2 segmentation or operational SMS readiness. */
   readonly maxSmsUtf8Bytes=320;

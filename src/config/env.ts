@@ -351,6 +351,21 @@ export const ConfigSchema = z.object({
   /** `mock` records each push; `fcm` sends it through Firebase Cloud Messaging (needs FIREBASE_PROJECT_ID and Google credentials). */
   NOTIFY: z.enum(['mock', 'fcm']).default('mock'),
   PAYMENTS: z.enum(['mock']).default('mock'),
+  /**
+   * BE-17: SMS for advisories (docs/sms.md). `none` (default): advisory SMS is not sent. `semaphore`: the SMS channel of
+   * an advisory send goes through Semaphore and needs SEMAPHORE_API_KEY. `firebase-twilio`: one Firestore document per
+   * SMS for the Send Messages with Twilio extension; needs FIREBASE_PROJECT_ID and Google credentials. Push is
+   * unaffected (NOTIFY, advisory_push).
+   */
+  SMS_PROVIDER: z.enum(['none', 'semaphore', 'firebase-twilio']).default('none'),
+  /** `firebase-twilio`: the Firestore collection chosen when the extension was installed (its MESSAGE_COLLECTION). */
+  SMS_FIRESTORE_COLLECTION: z.string().trim().regex(/^[A-Za-z0-9_-]{1,100}(\/[A-Za-z0-9_-]{1,100}\/[A-Za-z0-9_-]{1,100})*$/, 'SMS_FIRESTORE_COLLECTION must be a Firestore collection path, e.g. messages').default('messages'),
+  /** Semaphore API key. A secret: set it on the host, never in the repo; it is never logged. */
+  SEMAPHORE_API_KEY: z.preprocess((v) => (v === '' ? undefined : v), z.string().trim().min(8, 'SEMAPHORE_API_KEY looks too short').optional()),
+  /** The registered Semaphore sender name (up to 11 letters, digits or spaces). Unset: the account's default ("SEMAPHORE"). */
+  SEMAPHORE_SENDER_NAME: z.preprocess((v) => (v === '' ? undefined : v), z.string().trim().regex(/^[A-Za-z0-9 ]{1,11}$/, 'SEMAPHORE_SENDER_NAME must be 1-11 letters, digits or spaces').optional()),
+  /** Credit protection: SMS parts (one credit each) sent per Manila day across all advisories; past it nothing is sent that day. */
+  SMS_DAILY_CAP: z.coerce.number().int().min(1).max(100000).default(500),
   /** Reference number formats (Aryhan, 4 Oct 2026: config-driven; PAY-YYYY-#### for now). */
   REF_FORMAT_DR: refFormat(DEFAULT_REFERENCE_FORMATS.DR),
   REF_FORMAT_AR: refFormat(DEFAULT_REFERENCE_FORMATS.AR),
@@ -429,6 +444,8 @@ export const ConfigSchema = z.object({
     if (!c.S3_BUCKET) ctx.addIssue({ code: 'custom', path: ['S3_BUCKET'], message: 'STORAGE=s3 needs S3_BUCKET' });
     if (!c.S3_ACCESS_KEY_ID !== !c.S3_SECRET_ACCESS_KEY) ctx.addIssue({ code: 'custom', path: ['S3_ACCESS_KEY_ID'], message: 'Set both S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY, or neither' });
   }
+  if (c.SMS_PROVIDER === 'firebase-twilio' && !c.FIREBASE_PROJECT_ID) ctx.addIssue({ code: 'custom', path: ['FIREBASE_PROJECT_ID'], message: 'SMS_PROVIDER=firebase-twilio needs FIREBASE_PROJECT_ID (the project where the Twilio extension is installed)' });
+  if (c.SMS_PROVIDER === 'semaphore' && !c.SEMAPHORE_API_KEY) ctx.addIssue({ code: 'custom', path: ['SEMAPHORE_API_KEY'], message: 'SMS_PROVIDER=semaphore needs SEMAPHORE_API_KEY (set it as a secret on the host)' });
   if (c.NOTIFY === 'fcm' && !c.FIREBASE_PROJECT_ID) ctx.addIssue({ code: 'custom', path: ['FIREBASE_PROJECT_ID'], message: 'NOTIFY=fcm needs the Firebase project id' });
   if (c.ID_SIGNING_KEY && !isEd25519PrivateKeyBase64(c.ID_SIGNING_KEY)) {
     ctx.addIssue({ code: 'custom', path: ['ID_SIGNING_KEY'], message: 'ID_SIGNING_KEY must be base64 of an Ed25519 private key in PKCS#8 PEM (docs/production.md shows how to generate one)' });

@@ -63423,8 +63423,11 @@
                       "type": "string",
                       "enum": [
                         "unavailable",
-                        "sandbox"
-                      ]
+                        "sandbox",
+                        "semaphore",
+                        "firebase-twilio"
+                      ],
+                      "description": "BE-17: `semaphore` (Semaphore) and `firebase-twilio` (the Firebase Send Messages with Twilio extension) send the SMS channel only (push is not sent from the send form; it follows publication). `sandbox` is the test exercise transport; `unavailable` refuses sending."
                     },
                     "server_time": {
                       "type": "string"
@@ -66937,7 +66940,9 @@
                           "type": "string",
                           "enum": [
                             "unavailable",
-                            "sandbox"
+                            "sandbox",
+                            "semaphore",
+                            "firebase-twilio"
                           ]
                         },
                         "delivery_proven": {
@@ -68244,7 +68249,9 @@
                           "type": "string",
                           "enum": [
                             "unavailable",
-                            "sandbox"
+                            "sandbox",
+                            "semaphore",
+                            "firebase-twilio"
                           ]
                         },
                         "delivery_proven": {
@@ -69151,7 +69158,9 @@
                           "type": "string",
                           "enum": [
                             "unavailable",
-                            "sandbox"
+                            "sandbox",
+                            "semaphore",
+                            "firebase-twilio"
                           ]
                         },
                         "delivery_proven": {
@@ -70208,7 +70217,9 @@
                           "type": "string",
                           "enum": [
                             "unavailable",
-                            "sandbox"
+                            "sandbox",
+                            "semaphore",
+                            "firebase-twilio"
                           ]
                         },
                         "delivery_proven": {
@@ -71027,7 +71038,9 @@
                           "type": "string",
                           "enum": [
                             "unavailable",
-                            "sandbox"
+                            "sandbox",
+                            "semaphore",
+                            "firebase-twilio"
                           ]
                         },
                         "delivery_proven": {
@@ -71816,7 +71829,9 @@
                           "type": "string",
                           "enum": [
                             "unavailable",
-                            "sandbox"
+                            "sandbox",
+                            "semaphore",
+                            "firebase-twilio"
                           ]
                         },
                         "delivery_proven": {
@@ -72605,7 +72620,9 @@
                           "type": "string",
                           "enum": [
                             "unavailable",
-                            "sandbox"
+                            "sandbox",
+                            "semaphore",
+                            "firebase-twilio"
                           ]
                         },
                         "delivery_proven": {
@@ -73400,7 +73417,9 @@
                           "type": "string",
                           "enum": [
                             "unavailable",
-                            "sandbox"
+                            "sandbox",
+                            "semaphore",
+                            "firebase-twilio"
                           ]
                         },
                         "delivery_proven": {
@@ -74201,7 +74220,9 @@
                           "type": "string",
                           "enum": [
                             "unavailable",
-                            "sandbox"
+                            "sandbox",
+                            "semaphore",
+                            "firebase-twilio"
                           ]
                         },
                         "delivery_proven": {
@@ -75014,7 +75035,9 @@
                           "type": "string",
                           "enum": [
                             "unavailable",
-                            "sandbox"
+                            "sandbox",
+                            "semaphore",
+                            "firebase-twilio"
                           ]
                         },
                         "delivery_proven": {
@@ -76562,7 +76585,9 @@
                           "provider": {
                             "type": "string",
                             "enum": [
-                              "sandbox"
+                              "sandbox",
+                              "semaphore",
+                              "firebase-twilio"
                             ]
                           },
                           "attempt_id": {
@@ -76889,7 +76914,9 @@
                           "provider": {
                             "type": "string",
                             "enum": [
-                              "sandbox"
+                              "sandbox",
+                              "semaphore",
+                              "firebase-twilio"
                             ]
                           },
                           "attempt_id": {
@@ -77179,7 +77206,9 @@
                           "provider": {
                             "type": "string",
                             "enum": [
-                              "sandbox"
+                              "sandbox",
+                              "semaphore",
+                              "firebase-twilio"
                             ]
                           },
                           "attempt_id": {
@@ -77498,7 +77527,9 @@
                               "provider": {
                                 "type": "string",
                                 "enum": [
-                                  "sandbox"
+                                  "sandbox",
+                                  "semaphore",
+                                  "firebase-twilio"
                                 ]
                               },
                               "attempt_id": {
@@ -78737,7 +78768,9 @@
                           "type": "string",
                           "enum": [
                             "unavailable",
-                            "sandbox"
+                            "sandbox",
+                            "semaphore",
+                            "firebase-twilio"
                           ]
                         },
                         "delivery_proven": {

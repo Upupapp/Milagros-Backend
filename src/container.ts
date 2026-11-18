@@ -32,6 +32,8 @@ import { LocalFfmpegInspector } from './adapters/media/local-ffmpeg.ts';
 import type { MediaInspector } from './ports/media.ts';
 import type {AlertTransport} from './ports/alerts.ts';
 import {UnavailableAlertTransport} from './adapters/alerts/unavailable.ts';
+import {SemaphoreSmsTransport} from './adapters/alerts/semaphore.ts';
+import {createFirebaseTwilioTransport} from './adapters/alerts/firebase-twilio.ts';
 import { type EvacuationAuthority } from './ports/evacuation-authority.ts';
 import {NormalRecordedScope} from './modules/normal-arrival/authority.ts';
 import {UnavailableReliefAuthority,type ReliefAuthority} from './ports/relief.ts';
@@ -106,9 +108,16 @@ export function createDeps(config: Config, overrides: DepOverrides = {}, hooks: 
   const background = new Background(events, jobs, clock, hooks.log, config.RECOVERY_EXISTING_STORE);
   const payments = overrides.payments ?? new MockPaymentProvider(localSecret(config, config.PAYMENTS_WEBHOOK_SECRET, '.payments-secret'), '/api/v1');
   return {
-    deps: {...(onboarding ? { onboarding } : {}),reliefAuthority:overrides.reliefAuthority??new UnavailableReliefAuthority(), evacuationAuthority: overrides.evacuationAuthority ?? new NormalRecordedScope(),alertTransport:overrides.alertTransport??new UnavailableAlertTransport(),media:overrides.media??new LocalFfmpegInspector(),clock, ids, store, refs: new ReferenceSequences(store, clock, referenceFormats(config)), auth, storage, secrets, jobs, events, channel, notifier, background, outputs: overrides.outputs ?? pdfLibRenderer, payments, idSigner: overrides.idSigner ?? createIdSigner(config), cipher: new AesGcmCipher(localSecret(config, config.WALLET_ENC_KEY, '.wallet-key')) },
+    deps: {...(onboarding ? { onboarding } : {}),reliefAuthority:overrides.reliefAuthority??new UnavailableReliefAuthority(), evacuationAuthority: overrides.evacuationAuthority ?? new NormalRecordedScope(),alertTransport:overrides.alertTransport??createAlertTransport(config),media:overrides.media??new LocalFfmpegInspector(),clock, ids, store, refs: new ReferenceSequences(store, clock, referenceFormats(config)), auth, storage, secrets, jobs, events, channel, notifier, background, outputs: overrides.outputs ?? pdfLibRenderer, payments, idSigner: overrides.idSigner ?? createIdSigner(config), cipher: new AesGcmCipher(localSecret(config, config.WALLET_ENC_KEY, '.wallet-key')) },
     owned: { store: !overrides.store, storage: !overrides.storage },
   };
+}
+
+/** BE-17: the advisory SMS provider SMS_PROVIDER picks (the config already requires its settings), else unavailable. */
+function createAlertTransport(config: Config): AlertTransport {
+  if (config.SMS_PROVIDER === 'semaphore') return new SemaphoreSmsTransport({ apiKey: config.SEMAPHORE_API_KEY!, senderName: config.SEMAPHORE_SENDER_NAME ?? null, dailyPartCap: config.SMS_DAILY_CAP });
+  if (config.SMS_PROVIDER === 'firebase-twilio') return createFirebaseTwilioTransport(config.FIREBASE_PROJECT_ID!, config.SMS_FIRESTORE_COLLECTION, config.SMS_DAILY_CAP);
+  return new UnavailableAlertTransport();
 }
 
 function referenceFormats(config: Config) {

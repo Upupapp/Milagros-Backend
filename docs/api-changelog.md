@@ -24,6 +24,29 @@ community's members. Communities and memberships are still written only by `POST
   advisory offices (`ALERT_OFFICE_UNASSIGNED` / `ALERT_OFFICE_OUT_OF_SCOPE`) and its barangay in your scope
   (`OUT_OF_SCOPE`), as the community writes do.
 
+## Unreleased: BE-17 advisory SMS: Semaphore or Firebase + Twilio (18 Nov 2026)
+
+Off by default; nothing changes for a server without `SMS_PROVIDER` (docs/sms.md). OpenAPI refrozen: two enum values
+added in three places, descriptions changed. No operation, status code or field removed.
+- **Providers `semaphore` and `firebase-twilio`.** `GET /staff/alert-context` `provider`, the advisory bundle's
+  `provider.state` (`GET /staff/alert-advisories/{id}` and every advisory action) and a delivery's `provider`
+  (`POST …/send`, `POST …/retry`, `GET /staff/alert-advisories/{id}/deliveries`) may now be either. Both send the SMS
+  channel only: `channels` containing `push` is **400 `ADVISORY_CHANNEL_NOT_CONNECTED`** (`details.channels`);
+  residents get the push at publication as before. The sandbox transport still takes both.
+- **SMS length.** With either, an SMS text over 3 parts (160 GSM-7 characters in one part, else 153 per part; 70/67 for
+  UCS-2) is **400 `ADVISORY_PROVIDER_TEXT_LIMIT`** with `details.sms_parts` and `details.max_parts`.
+- **Skips.** A resident whose profile mobile is not a PH mobile is skipped as `invalid_phone` (new key in `skipped`, and
+  in the 409 `ADVISORY_NO_NEW_ELIGIBLE_ATTEMPTS` details). That 409's message now names the reasons ("Nothing new to
+  send: no mobile number (1)…"), and a send's history `reason` says how many were queued and why the rest were not.
+- **Delivery `error` codes** (the delivery log), all on `failed`, retry-eligible attempts where nothing was sent:
+  `SMS_DAILY_CAP_REACHED` (the day's `SMS_DAILY_CAP` parts were used), `SMS_ONLY`; Semaphore: `SEMAPHORE_REJECTED` or
+  `SEMAPHORE_REJECTED:<fields>` (for example `:sendername`), `SEMAPHORE_AUTH_REJECTED`, `SEMAPHORE_RATE_LIMITED`,
+  `SEMAPHORE_MESSAGE_FAILED` (Failed or Refunded), `SEMAPHORE_TEST_PREFIX`; Firebase: `FIREBASE_SMS_WRITE_REFUSED`.
+  `SMS_NO_VALID_NUMBER` cancels an attempt whose number became invalid before sending. A server error, timeout or
+  unclear reply is `unknown`, never retried blindly. `provider_ref` is `semaphore:<message_id>` or
+  `firebase:<collection>/<idempotency_key>` (the extension's document).
+- `POST /webhooks/alerts/sandbox` stays sandbox only (neither provider has signed delivery reports).
+
 ## Unreleased: BE-14 PROPOSED (owner approval pending): MDRRMO roles cover incident response and advisories
 
 A separate commit, so it can be reverted alone. No schema change (OpenAPI not refrozen). Behaviour and data only.

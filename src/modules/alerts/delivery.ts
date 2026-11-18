@@ -12,6 +12,15 @@ import {applicable} from './audience.ts';
 import {record,remember,replay} from './service.ts';
 import {ReceiptInput,type Send} from './schemas.ts';
 import {hash} from '../damage/service.ts';
+import {smsParts} from '../../ports/alerts.ts';
+import {normalizeMobile} from '../../ports/auth.ts';
+import {manilaDate} from '../../lib/time.ts';
+/** BE-17: SMS parts sent per Manila day, against the provider's `smsPolicy.dailyPartCap` (system setting, one row). */
+export const SMS_DAILY_USAGE_SETTING='sms_daily_usage';
+const SKIP_WORDS:Record<string,string>={missing_phone:'no mobile number',invalid_phone:'mobile number is not a PH mobile',missing_device:'no phone registered for push',preference_suppressed:'advisories muted',template_paused:'push template paused',already_has_attempt:'already sent for this revision',current_target_unavailable:'no longer in the audience'};
+/** The history line for a send or retry: what was queued and why the rest were not (BE-17: the delivery log names skips). */
+const skipNote=(skipped:Record<string,number>)=>Object.entries(skipped).map(([k,n])=>`${SKIP_WORDS[k]??k} (${n})`).join(', ');
+function sendNote(provider:string,queued:number,skipped:Record<string,number>){const rest=skipNote(skipped);return `${queued} attempt${queued===1?'':'s'} queued through ${provider}${rest?'; not sent: '+rest:''}. Provider delivery remains unproven.`;}
 export async function deliveryHistory(tx:RepositoryFactory,row:AlertDeliveryRow,at:string,action:string){await tx.repo(C.alertDeliveryHistory).insert({delivery_id:row.id,attempt_id:row.attempt_id,recorded_at:at,action,snapshot:row});}
 async function change(tx:RepositoryFactory,row:AlertDeliveryRow,patch:Patch<AlertDeliveryRow>,at:string,action:string){const saved=await tx.repo(C.alertDeliveries).update(row.id,patch,row.version);await deliveryHistory(tx,saved,at,action);return saved;}
 
@@ -20,8 +29,10 @@ export async function send(req:FastifyRequest,tx:RepositoryFactory,id:string,bod
   if(ctx.viewingAs)throw new AppError(403,'ACTUAL_ADVISORY_SENDER_REQUIRED','Sending this advisory needs the signed-in sender, not someone viewed as. Sign in as yourself and send it again.');
   assertVersion('alert_advisory',a,body.expected_version);const at=req.server.deps.clock.now().toISOString();const scope=await applicable(tx,a,at);
   if(a.state!=='Published'||!scope.approved||a.content.issued_at>at||a.content.expires_at<=at)throw new AppError(409,'ADVISORY_SEND_NOT_CURRENT','Current approved publication/targeting required for send or retry');
-  const transport=req.server.deps.alertTransport;if(transport.kind!=='sandbox')throw new AppError(503,'ADVISORY_PROVIDER_UNAVAILABLE','No configured verified sandbox transport; publication/inbox/outreach are not provider delivery');
+  const transport=req.server.deps.alertTransport;if(transport.kind==='unavailable')throw new AppError(503,'ADVISORY_PROVIDER_UNAVAILABLE','No advisory sending provider is configured; publication/inbox/outreach are not provider delivery');const provider=transport.kind;
   if(new Set(body.channels).size!==body.channels.length)throw new AppError(400,'DUPLICATE_CHANNEL','Select each channel once');
+  const unsupported=body.channels.filter(c=>!transport.channels.includes(c));if(unsupported.length)throw new AppError(400,'ADVISORY_CHANNEL_NOT_CONNECTED',unsupported.includes('push')?'Push is not sent from this form: residents get the push when the advisory is published (if advisory push is on). Choose SMS only.':'SMS is not connected. Choose push only.',{channels:unsupported});
+  if(body.channels.includes('sms')&&transport.smsPolicy){const parts=smsParts(a.content.sms_text),max=transport.smsPolicy.maxParts;if(parts>max)throw new AppError(400,'ADVISORY_PROVIDER_TEXT_LIMIT',`The SMS text needs ${parts} parts; at most ${max} are allowed, and each part costs one credit. Shorten the SMS text.`,{sms_parts:parts,max_parts:max});}
   if(body.channels.some(c=>Buffer.byteLength(c==='push'?a.content.push_text:a.content.sms_text,'utf8')>(c==='push'?transport.maxPushUtf8Bytes:transport.maxSmsUtf8Bytes)))throw new AppError(400,'ADVISORY_PROVIDER_TEXT_LIMIT','Text exceeds configured provider UTF8 policy; character count is not transport readiness');
   const priorDeliveries=await tx.repo(C.alertDeliveries).find({where:{advisory_id:id},limit:1001});if(priorDeliveries.length>1000)throw new AppError(409,'ADVISORY_DELIVERY_LOCAL_LIMIT','Local1000-delivery history limit reached');
   const eligible=new Map(scope.eligible.map(account=>[account.user_id,account]));const selected=retryIds?priorDeliveries.filter(d=>retryIds.includes(d.id)):[];
@@ -29,13 +40,13 @@ export async function send(req:FastifyRequest,tx:RepositoryFactory,id:string,bod
   const deliveries:AlertDeliveryRow[]=[];const skipped:Record<string,number>={};const skip=(key:string)=>{skipped[key]=(skipped[key]??0)+1;};
   const targets=retryIds?selected.map(d=>({userId:d.user_id,channel:d.channel,old:d})):scope.eligible.flatMap(account=>body.channels.map(channel=>({userId:account.user_id,channel,old:undefined as AlertDeliveryRow|undefined})));
   if(targets.length>500)throw new AppError(409,'ADVISORY_SEND_LOCAL_LIMIT','At most500 registered recipient/channel attempts per local command');
-  for(const t of targets){const account=eligible.get(t.userId);if(!account){skip('current_target_unavailable');continue;}if(t.channel==='sms'&&!account.mobile){skip('missing_phone');continue;}if(t.channel==='push'&&scope.templatePaused){skip('template_paused');continue;}if(t.channel==='push'&&!scope.deviceUsers.has(t.userId)){skip('missing_device');continue;}if(t.channel==='push'&&a.content.level!=='danger'&&scope.muted.has(t.userId)){skip('preference_suppressed');continue;}
+  for(const t of targets){const account=eligible.get(t.userId);if(!account){skip('current_target_unavailable');continue;}if(t.channel==='sms'&&!account.mobile){skip('missing_phone');continue;}if(t.channel==='sms'&&!normalizeMobile(account.mobile??'')){skip('invalid_phone');continue;}if(t.channel==='push'&&scope.templatePaused){skip('template_paused');continue;}if(t.channel==='push'&&!scope.deviceUsers.has(t.userId)){skip('missing_device');continue;}if(t.channel==='push'&&a.content.level!=='danger'&&scope.muted.has(t.userId)){skip('preference_suppressed');continue;}
     if(!retryIds&&priorDeliveries.some(d=>d.user_id===t.userId&&d.channel===t.channel&&d.content_revision===a.content_revision)){skip('already_has_attempt');continue;}
-    const attempt=randomUUID();const data={advisory_id:id,office_id:a.office_id,content_revision:a.content_revision,audience_fingerprint:scope.dto.fingerprint,user_id:t.userId,channel:t.channel,state:'queued' as const,provider:'sandbox' as const,attempt_id:attempt,attempt_started_at:at,attempt_number:(t.old?.attempt_number??0)+1,idempotency_key:`alert:${id}:${a.content_revision}:${attempt}`,requested_by_user_id:ctx.user.id,acting_person_id:ctx.person.id,provider_ref:null,accepted_at:null,delivered_at:null,error:null,retry_eligible:false,last_receipt_at:null};
+    const attempt=randomUUID();const data={advisory_id:id,office_id:a.office_id,content_revision:a.content_revision,audience_fingerprint:scope.dto.fingerprint,user_id:t.userId,channel:t.channel,state:'queued' as const,provider,attempt_id:attempt,attempt_started_at:at,attempt_number:(t.old?.attempt_number??0)+1,idempotency_key:`alert:${id}:${a.content_revision}:${attempt}`,requested_by_user_id:ctx.user.id,acting_person_id:ctx.person.id,provider_ref:null,accepted_at:null,delivered_at:null,error:null,retry_eligible:false,last_receipt_at:null};
     const row=t.old?await tx.repo(C.alertDeliveries).update(t.old.id,data,t.old.version):await tx.repo(C.alertDeliveries).insert(data);await deliveryHistory(tx,row,at,retryIds?'retry_queued':'queued');deliveries.push(row);await req.server.deps.jobs.enqueue('alert.dispatch',{delivery_id:row.id,attempt_id:attempt},{key:'alert:'+attempt,tx,maxAttempts:1});
   }
-  if(!deliveries.length)throw new AppError(409,'ADVISORY_NO_NEW_ELIGIBLE_ATTEMPTS','No new safe attempts; inspect current audience/channel/attempt state',skipped);
-  const updated=await tx.repo(C.alertAdvisories).update(id,{},a.version);await record(req,tx,updated,retryIds?'retry':'send','Explicit sandbox attempt request; provider delivery remains unproven',ctx);const result={advisory_version:updated.version,deliveries,skipped};await remember(req,tx,ctx,body.client_uuid,prior.digest,'deliveries',result);return result;
+  if(!deliveries.length)throw new AppError(409,'ADVISORY_NO_NEW_ELIGIBLE_ATTEMPTS',`Nothing new to send${Object.keys(skipped).length?': '+skipNote(skipped):''}. Check the audience, the channel and earlier attempts.`,skipped);
+  const updated=await tx.repo(C.alertAdvisories).update(id,{},a.version);await record(req,tx,updated,retryIds?'retry':'send',sendNote(provider,deliveries.length,skipped),ctx);const result={advisory_version:updated.version,deliveries,skipped};await remember(req,tx,ctx,body.client_uuid,prior.digest,'deliveries',result);return result;
 }
 async function currentAuthorization(deps:Deps,tx:RepositoryFactory,d:AlertDeliveryRow){
   const user=await tx.repo(C.users).get(d.requested_by_user_id);const profile=await tx.repo(C.staffProfiles).findOne({user_id:d.requested_by_user_id});
@@ -43,23 +54,36 @@ async function currentAuthorization(deps:Deps,tx:RepositoryFactory,d:AlertDelive
   const advisory=await tx.repo(C.alertAdvisories).require(d.advisory_id);const at=deps.clock.now().toISOString();const scope=await applicable(tx,advisory,at);
   if(advisory.state!=='Published'||!scope.approved||advisory.content_revision!==d.content_revision||scope.dto.fingerprint!==d.audience_fingerprint||advisory.content.issued_at>at||advisory.content.expires_at<=at||!scope.eligible.some(a=>a.user_id===d.user_id))throw new AppError(409,'ADVISORY_SEND_DEPENDENCY_CHANGED','Current publication/targeting changed before provider call');
   const areas=await tx.repo(C.alertAreas).find({where:{advisory_id:advisory.id}});const bs=await tx.repo(C.barangays).find({in:{id:areas.map(a=>a.barangay_id)}});if(person.scope!=='lgu'&&bs.some(b=>!person.scope.includes(b.name)))throw new AppError(403,'OUT_OF_SCOPE','Sender no longer covers full advisory scope');
-  const account=scope.eligible.find(a=>a.user_id===d.user_id)!;if((d.channel==='sms'&&!account.mobile)||(d.channel==='push'&&(scope.templatePaused||!scope.deviceUsers.has(d.user_id)||(advisory.content.level!=='danger'&&scope.muted.has(d.user_id)))))throw new AppError(409,'ADVISORY_CHANNEL_SUPPRESSED','Current channel/contact/preference/template does not permit send');
-  return advisory;
+  const account=scope.eligible.find(a=>a.user_id===d.user_id)!;const to=d.channel==='sms'?normalizeMobile(account.mobile??''):null;if(d.channel==='sms'&&!to)throw new AppError(409,'SMS_NO_VALID_NUMBER','The resident has no valid PH mobile number on their profile now');if((d.channel==='push'&&(scope.templatePaused||!scope.deviceUsers.has(d.user_id)||(advisory.content.level!=='danger'&&scope.muted.has(d.user_id)))))throw new AppError(409,'ADVISORY_CHANNEL_SUPPRESSED','Current channel/contact/preference/template does not permit send');
+  return{advisory,to};
+}
+/**
+ * Credit protection (BE-17): counts this text's SMS parts against today's (Manila) total and records them, inside the
+ * claim's unit of work, so a part is counted once per claimed attempt. False, and nothing recorded, past the cap. A
+ * transport without an SMS policy (the sandbox) has no cap.
+ */
+async function withinDailyCap(tx:RepositoryFactory,transport:Deps['alertTransport'],text:string,now:Date){
+  if(!transport.smsPolicy)return true;const day=manilaDate(now),parts=smsParts(text);const repo=tx.repo(C.systemSettings);const row=await repo.findOne({key:SMS_DAILY_USAGE_SETTING});
+  const value=row?.value as {day?:unknown;parts?:unknown}|undefined;const used=value?.day===day&&typeof value.parts==='number'?value.parts:0;
+  if(used+parts>transport.smsPolicy.dailyPartCap)return false;
+  if(row)await repo.update(row.id,{value:{day,parts:used+parts}},row.version);else await repo.insert({key:SMS_DAILY_USAGE_SETTING,value:{day,parts}});return true;
 }
 const inFlight=new WeakMap<Deps,Set<string>>();
 export async function processDelivery(deps:Deps,id:string,attempt:string){const key=id+':'+attempt;let active=inFlight.get(deps);if(!active){active=new Set();inFlight.set(deps,active);}if(active.has(key))return;active.add(key);try{await issueDelivery(deps,id,attempt);}finally{active.delete(key);}}
 async function issueDelivery(deps:Deps,id:string,attempt:string){
   const claim=await deps.store.run(async tx=>{const d=await tx.repo(C.alertDeliveries).get(id);if(!d||d.attempt_id!==attempt||!['queued','sending'].includes(d.state))return null;
     if(d.state==='sending'){await change(tx,d,{state:'unknown',retry_eligible:false,error:'Interrupted attempt; reconcile provider receipt, never blindly resend'},deps.clock.now().toISOString(),'interrupted');return null;}
-    try{const a=await currentAuthorization(deps,tx,d);if(deps.alertTransport.kind!=='sandbox')throw new AppError(503,'ADVISORY_PROVIDER_UNAVAILABLE','Transport unavailable before claim');await change(tx,d,{state:'sending'},deps.clock.now().toISOString(),'claim');return{delivery:d,text:d.channel==='push'?a.content.push_text:a.content.sms_text};}
+    try{const {advisory:a,to}=await currentAuthorization(deps,tx,d);if(deps.alertTransport.kind==='unavailable'||deps.alertTransport.kind!==d.provider)throw new AppError(503,'ADVISORY_PROVIDER_UNAVAILABLE','Transport unavailable before claim');const text=d.channel==='push'?a.content.push_text:a.content.sms_text;
+      if(d.channel==='sms'&&!await withinDailyCap(tx,deps.alertTransport,text,deps.clock.now())){await change(tx,d,{state:'failed',retry_eligible:true,error:'SMS_DAILY_CAP_REACHED'},deps.clock.now().toISOString(),'daily_cap');return null;}
+      await change(tx,d,{state:'sending'},deps.clock.now().toISOString(),'claim');return{delivery:d,text,to};}
     catch(error){if(!(error instanceof AppError))throw error;await change(tx,d,{state:'cancelled',retry_eligible:false,error:error.code},deps.clock.now().toISOString(),'cancel_before_send');return null;}
   });if(!claim)return;
   let result:{state:'provider_accepted'|'failed'|'unknown';provider_ref:string|null;error:string|null;retry_safe:boolean};
-  try{result=await boundedSend(deps,claim.delivery,claim.text);if(result.state==='provider_accepted'&&!result.provider_ref)result={state:'unknown',provider_ref:null,error:'Provider acceptance reference missing',retry_safe:false};}
+  try{result=await boundedSend(deps,claim.delivery,claim.text,claim.to);if(result.state==='provider_accepted'&&!result.provider_ref)result={state:'unknown',provider_ref:null,error:'Provider acceptance reference missing',retry_safe:false};}
   catch{result={state:'unknown',provider_ref:null,error:'Provider outcome uncertain; await authenticated receipt/reconciliation',retry_safe:false};}
   await deps.store.run(async tx=>{const d=await tx.repo(C.alertDeliveries).require(id);if(d.attempt_id!==attempt||d.state!=='sending')return;await change(tx,d,{state:result.state,provider_ref:result.provider_ref,error:result.error,retry_eligible:result.state==='failed'&&result.retry_safe,accepted_at:result.state==='provider_accepted'?deps.clock.now().toISOString():null},deps.clock.now().toISOString(),'provider_result');});
 }
-async function boundedSend(deps:Deps,d:AlertDeliveryRow,text:string){let timer:ReturnType<typeof setTimeout>|undefined;try{return await Promise.race([deps.alertTransport.send({channel:d.channel,user_id:d.user_id,idempotency_key:d.idempotency_key,text,advisory_id:d.advisory_id,content_revision:d.content_revision}),new Promise<never>((_resolve,reject)=>{timer=setTimeout(()=>reject(new Error('Sandbox transport timeout')),15000);})]);}finally{if(timer)clearTimeout(timer);}}
+async function boundedSend(deps:Deps,d:AlertDeliveryRow,text:string,to:string|null){let timer:ReturnType<typeof setTimeout>|undefined;try{return await Promise.race([deps.alertTransport.send({channel:d.channel,user_id:d.user_id,idempotency_key:d.idempotency_key,text,advisory_id:d.advisory_id,content_revision:d.content_revision,to}),new Promise<never>((_resolve,reject)=>{timer=setTimeout(()=>reject(new Error('Provider transport timeout')),15000);})]);}finally{if(timer)clearTimeout(timer);}}
 export async function recoverSending(deps:Deps){const cutoff=deps.clock.now().getTime()-5*60000;await deps.store.run(async tx=>{const rows=await tx.repo(C.alertDeliveries).find({where:{state:'sending'},limit:1001});for(const d of rows)if(Date.parse(d.updated_at)<=cutoff)await change(tx,d,{state:'unknown',retry_eligible:false,error:'Interrupted attempt requires provider reconciliation'},deps.clock.now().toISOString(),'recovery');});}
 export async function receipt(deps:Deps,raw:string,headers:Record<string,unknown>){
   if(deps.alertTransport.kind!=='sandbox')throw new AppError(503,'ADVISORY_PROVIDER_UNAVAILABLE','No configured authenticated sandbox receipt source');
