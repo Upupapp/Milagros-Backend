@@ -47,6 +47,23 @@ added in three places, descriptions changed. No operation, status code or field 
   `firebase:<collection>/<idempotency_key>` (the extension's document).
 - `POST /webhooks/alerts/sandbox` stays sandbox only (neither provider has signed delivery reports).
 
+## Unreleased: BE-15 Incident report notices on; closure review is Under Verification (owner, 18 Nov 2026)
+
+No schema change (OpenAPI not refrozen). Behaviour and data only.
+- **Residents are told when their incident report changes status.** Owner ruling: "Yes, residents should get a
+  notification when their incident report changes status." Every `command.*` case notice is on: once per environment,
+  at boot (and in `npm run seed`), `notifications/case-notice-rulings.ts` ruling `command_phase_notices` adds the six
+  command keys to the `resident_case_notices` setting. Additive: keys already listed stay; recorded in the setting
+  `case_notice_ruling_command_phase_notices` (audit `settings.case_notice_ruling_command_phase_notices.apply`, plus
+  the usual `settings.resident_case_notices.update` row), so it runs once and a notice turned off later stays off.
+  Each phase change on a resident's own report writes one inbox row (`GET /citizen/notifications`, channel `requests`,
+  kind `case.command.<phase>`, `deep_link` `milagros://command-reports/<id>`) and pushes it where the resident's
+  preferences and a registered device allow. Relief, family evacuation and Tulong fee notices stay off (Q-06 open).
+- **Closure review reads Under Verification.** `case.command.closure_review` now carries `data.status`
+  `Under Verification` (was Under Review), matching the app's `commandPhaseStatus`; Under Review stays for validated.
+- **Notice wording.** A command notice's body adds the line the app shows under the status, for example
+  `IR-2026-0001: your report is now Assigned. Responders have been assigned.` Titles, kinds, links and data are unchanged.
+
 ## Unreleased: BE-14 PROPOSED (owner approval pending): MDRRMO roles cover incident response and advisories
 
 A separate commit, so it can be reverted alone. No schema change (OpenAPI not refrozen). Behaviour and data only.

@@ -6,6 +6,7 @@ import { C } from '../../src/data/collections.ts';
 import type { MockChannel } from '../../src/adapters/notify/mock.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
 import { CASE_NOTICES, CASE_NOTICE_SETTING, setEnabledCaseNotices } from '../../src/modules/notifications/case-notices.ts';
+import { CASE_NOTICE_RULINGS, applyCaseNoticeRulings, caseNoticeRulingSetting } from '../../src/modules/notifications/case-notice-rulings.ts';
 import { bearer, buildDemoApp, PERLITA, signIn } from '../helpers.ts';
 import { staff, verifiedCitizen } from '../request-helpers.ts';
 import { commandData, commandFixture } from '../command-fixtures.ts';
@@ -15,8 +16,9 @@ import { normalTransferFixture } from '../normal-transfer-fixtures.ts';
 import { Options as CheckoutOptions } from '../../src/modules/normal-checkout/schemas.ts';
 
 /**
- * P1-PRE-04 / P1-MDR-01 / P1-MSW-03 (IG-39): resident case-update notices. Every notice is off until the
- * `resident_case_notices` setting enables it (Q-06 is open); the services emit regardless.
+ * P1-PRE-04 / P1-MDR-01 / P1-MSW-03 (IG-39): resident case-update notices. A notice is sent only while the
+ * `resident_case_notices` setting enables it; the services emit regardless. The command notices are on by owner ruling
+ * of 18 Nov 2026 (case-notice-rulings.ts, applied at boot); relief, evacuation and fee notices stay off (Q-06).
  */
 /** The registry order (stage order); the manual clock gives every row the same timestamp. */
 const ORDER = Object.keys(CASE_NOTICES);
@@ -38,19 +40,18 @@ describe('resident case-update notices: command reports', () => {
   });
   afterEach(() => app.close());
 
-  it('emits on every phase change but sends nothing with the default (empty) setting', async () => {
+  it('emits on every phase change but sends nothing when the setting is emptied', async () => {
+    await enable(app, []);
     const f = await commandFixture(app, sa, 'closed');
     const perlita = await userIdOf(app, PERLITA);
     const emitted = (await events(app, 'command.phase_changed')).filter((e) => e.entity_id === f.own.id);
     assert.deepEqual(emitted.map((e) => e.payload['phase']).sort(), ['closed', 'closure_review', 'dispatched', 'responding', 'validated']);
     assert.ok(emitted.every((e) => e.payload['user_id'] === perlita && e.payload['ref'] === f.own.ref));
     assert.deepEqual(await caseNotes(app, perlita), []);
-    assert.equal(await app.deps.store.repo(C.systemSettings).findOne({ key: CASE_NOTICE_SETTING }), null, 'no setting is seeded');
     assert.equal(((app.deps.channel as MockChannel).sent).filter((m) => m.transport === 'push' && JSON.stringify(m).includes('case.')).length, 0);
   });
 
-  it('when enabled, writes one inbox row per phase with the deep link and status label, and pushes it', async () => {
-    await enable(app, COMMAND_KEYS);
+  it('owner ruling (18 Nov 2026): out of the box, one inbox row per phase change with the deep link and status label, pushed', async () => {
     const perlita = await userIdOf(app, PERLITA);
     const citizen = bearer(await signIn(app, PERLITA));
     assert.equal((await app.inject({ method: 'POST', url: '/api/v1/devices', headers: citizen, payload: { push_token: 'tok-synthetic-case-0001', platform: 'android' } })).statusCode, 201);
@@ -58,14 +59,14 @@ describe('resident case-update notices: command reports', () => {
     const notes = await caseNotes(app, perlita);
     assert.deepEqual(notes.map((n) => [n.kind, n.data['status']]), [
       ['case.command.validated', 'Under Review'], ['case.command.dispatched', 'Assigned'], ['case.command.responding', 'Processing'],
-      ['case.command.closure_review', 'Under Review'], ['case.command.closed', 'Completed'],
+      ['case.command.closure_review', 'Under Verification'], ['case.command.closed', 'Completed'],
     ]);
     for (const n of notes) {
       assert.equal(n.category, 'requests');
       assert.equal(n.deep_link, `milagros://command-reports/${f.own.id}`);
       assert.equal(n.data['case_id'], f.own.id);
       assert.equal(n.data['ref'], f.own.ref);
-      assert.equal(n.body, `${f.own.ref}: your report is now ${n.data['status']}.`);
+      assert.ok(n.body.startsWith(`${f.own.ref}: your report is now ${n.data['status']}. `), n.body);
     }
     // The resident reads them through the inbox the app uses.
     const inbox = await app.inject({ method: 'GET', url: '/api/v1/citizen/notifications?channel=requests', headers: citizen });
@@ -144,7 +145,7 @@ describe('resident case-update notices: command reports', () => {
   });
 
   it('ignores unknown keys in the setting and refuses them when written', async () => {
-    await app.deps.store.run(async (tx) => { await tx.repo(C.systemSettings).insert({ key: CASE_NOTICE_SETTING, value: { enabled: ['command.nope', 42, 'command.validated'] } }); });
+    await app.deps.store.run(async (tx) => { const row = (await tx.repo(C.systemSettings).findOne({ key: CASE_NOTICE_SETTING }))!; await tx.repo(C.systemSettings).update(row.id, { value: { enabled: ['command.nope', 42, 'command.validated'] } }); });
     await commandFixture(app, sa, 'dispatched');
     assert.deepEqual((await caseNotes(app, await userIdOf(app, PERLITA))).map((n) => n.kind), ['case.command.validated']);
     await assert.rejects(enable(app, ['command.nope']), /Unknown case notice/);
@@ -273,6 +274,7 @@ describe('resident case-update notices: QA follow-up paths', () => {
   it('an admission confirmation that moves closure review back to responding notifies; one that keeps the phase does not', async () => {
     const clock = new ManualClock('2026-10-18T00:00:00Z');
     app = await buildDemoApp({}, { clock });
+    await enable(app, []); // the owner ruling turned the command notices on at boot; start with them off
     const okay = async (method: 'GET' | 'POST' | 'PUT', path: string, h: Record<string, string>, body?: unknown) => { const r = await app.inject({ method, url: '/api/v1' + path, headers: h, ...(body ? { payload: body as object } : {}) }); assert.ok(r.statusCode < 300, r.body); return r.json(); };
     const f = await normalArrivalFixture(app);
     const c = await commandFixture(app, f.sa, 'responding');
@@ -309,10 +311,50 @@ describe('resident case-update notices: QA follow-up paths', () => {
     await app.deps.store.run((tx) => setEnabledCaseNotices(tx, ['command.closed', 'command.validated'], 'system (test)'));
     await app.deps.store.run((tx) => setEnabledCaseNotices(tx, ['command.validated', 'command.closed'], 'system (test)'));
     await app.deps.store.run((tx) => setEnabledCaseNotices(tx, [], 'system (test)'));
+    // Three rows: the boot ruling's (from nothing to the command keys), then the two real changes.
     const audit = await rows();
-    assert.equal(audit.length, 2);
-    const first = audit.find((r) => r.before === null)!, second = audit.find((r) => r.before !== null)!;
-    assert.deepEqual([first.action, first.actor_name, first.actor_user_id, first.after], ['settings.resident_case_notices.update', 'system (test)', null, { enabled: ['command.closed', 'command.validated'] }]);
+    assert.equal(audit.length, 3);
+    const ruling = audit.find((r) => r.before === null)!;
+    assert.deepEqual([ruling.actor_name, ruling.after], ['system (owner ruling 2026-11-18)', { enabled: [...COMMAND_KEYS].sort() }]);
+    const first = audit.find((r) => r.actor_name === 'system (test)' && JSON.stringify(r.after) === JSON.stringify({ enabled: ['command.closed', 'command.validated'] }))!;
+    const second = audit.find((r) => JSON.stringify(r.after) === JSON.stringify({ enabled: [] }))!;
+    assert.deepEqual([first.action, first.actor_user_id, first.before], ['settings.resident_case_notices.update', null, { enabled: [...COMMAND_KEYS].sort() }]);
     assert.deepEqual([second.before, second.after], [{ enabled: ['command.closed', 'command.validated'] }, { enabled: [] }]);
+  });
+});
+
+describe('resident case notices: owner ruling of 18 Nov 2026 (command notices on)', () => {
+  let app: FastifyInstance;
+  beforeEach(async () => { app = await buildDemoApp({}, { clock: new ManualClock('2026-11-18T01:00:00.000Z') }); });
+  afterEach(() => app.close());
+  const enabledNow = async () => ((await app.deps.store.repo(C.systemSettings).findOne({ key: CASE_NOTICE_SETTING }))!.value as { enabled: string[] }).enabled;
+
+  it('a fresh backend turns on every command notice at boot and nothing else, and records the ruling once', async () => {
+    assert.deepEqual(await enabledNow(), [...COMMAND_KEYS].sort());
+    assert.ok(COMMAND_KEYS.length === 6 && COMMAND_KEYS.includes('command.closure_review'));
+    const setting = caseNoticeRulingSetting(CASE_NOTICE_RULINGS[0]!);
+    const row = (await app.deps.store.repo(C.systemSettings).findOne({ key: setting }))!;
+    assert.equal((row.value as { decided: string }).decided, '2026-11-18');
+    assert.deepEqual((row.value as { added: string[] }).added, COMMAND_KEYS);
+    assert.equal((await app.deps.store.repo(C.auditLog).all({ entity_id: setting })).map((r) => r.action).join(), `settings.${setting}.apply`);
+    // A second boot changes nothing.
+    assert.deepEqual(await applyCaseNoticeRulings(app.deps.store, app.deps.clock), [null]);
+  });
+
+  it('is additive and runs once: an administrator\'s keys stay, and a notice turned off afterwards stays off', async () => {
+    const setting = caseNoticeRulingSetting(CASE_NOTICE_RULINGS[0]!);
+    // As on an environment that had a notice on before the ruling: forget the ruling, list one other key.
+    await app.deps.store.run(async (tx) => { const r = (await tx.repo(C.systemSettings).findOne({ key: setting }))!; await tx.repo(C.systemSettings).delete(r.id); });
+    await enable(app, ['relief.approve', 'command.closed']);
+    assert.deepEqual(await applyCaseNoticeRulings(app.deps.store, app.deps.clock), [COMMAND_KEYS.filter((k) => k !== 'command.closed')]);
+    assert.deepEqual(await enabledNow(), [...COMMAND_KEYS, 'relief.approve'].sort());
+    await enable(app, []);
+    assert.deepEqual(await applyCaseNoticeRulings(app.deps.store, app.deps.clock), [null]);
+    assert.deepEqual(await enabledNow(), []);
+  });
+
+  it('relief, family evacuation and fee notices stay off', async () => {
+    const on = await enabledNow();
+    assert.deepEqual(on.filter((k) => !k.startsWith('command.')), []);
   });
 });

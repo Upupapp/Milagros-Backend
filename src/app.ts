@@ -86,6 +86,7 @@ import { MAX_UPLOAD_BYTES } from './modules/files/purposes.ts';
 import { registerAuth } from './plugins/auth.ts';
 import { seedDemoUsers } from './seed/demo.ts';
 import { applyRoleRulings } from './modules/access/role-rulings.ts';
+import { applyCaseNoticeRulings } from './modules/notifications/case-notice-rulings.ts';
 import { seedDemoRequests } from './seed/demo-requests.ts';
 import { seedDemoChats } from './seed/demo-chats.ts';
 import { seedDemoHouseholds } from './seed/demo-households.ts';
@@ -153,6 +154,8 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
   await seedReference(deps.store);
   // BE-12: once per environment, existing holders of a role an owner ruling extends get its access (system audit).
   await applyRoleRulings(deps.store, deps.clock);
+  // BE-15: once per environment, the resident case notices an owner ruling turns on (additive; system audit).
+  await applyCaseNoticeRulings(deps.store, deps.clock);
   await seedCatalog(deps.store);
   // DOKYU-TWO-SERVICES.md: once per environment, switch off the Dokyu services other than the two offered (system audit).
   await applyDokyuTwoServices(deps.store, deps.clock);

@@ -16,17 +16,21 @@ import type { NewNotification } from './notifier.ts';
  * carrying the resident's `user_id`, and `wiring/domain-handlers.ts` turns it into an inbox row through the existing
  * Notifier, so push, preferences, quiet hours, templates and per-event dedupe all apply as for every other notice.
  *
- * POLICY IS OPEN (Q-06). Which events notify, on which channel and with what wording is the owner's and the LGU's
- * call, so **every notice here is off** until its key is listed in the `resident_case_notices` system setting
+ * A notice is sent only while its key is listed in the `resident_case_notices` system setting
  * (`{ "enabled": ["command.validated", ...] }`). A missing setting, or a key that is not in the registry, enables
- * nothing. Turning one on is a deployment decision recorded in `system_settings`, never a code default.
+ * nothing. Which notices are on is the owner's and the LGU's call (Q-06), recorded in `system_settings`, never a code
+ * default:
+ * - **The command (incident report) phase notices are ON by owner ruling of 18 Nov 2026** ("Yes, residents should get a
+ *   notification when their incident report changes status"). `case-notice-rulings.ts` adds the `command.*` keys to
+ *   the setting once per environment at boot (additive; an administrator can turn them off again afterwards).
+ * - The relief, family evacuation and Tulong fee notices are not decided and stay **off**.
  * The check runs when the handler delivers the notice, not when the service emits the event: an event emitted while
  * its notice was off but delivered after it was turned on is sent (docs/resident-case-notices.md).
  *
- * WORDING IS A DRAFT pending Q-06 (titles, bodies and the `requests` channel alike). Status words come only from the
- * mobile app's `lib/theme/app_status.dart` labels (Q-05): a command phase uses the shipped mobile mapping
- * (`commandPhaseStatus` in `lib/services/command_report_history.dart`, mirrored below). Relief and evacuation stages
- * have no label in that list, so their notices say only that the record was updated and carry no status word.
+ * Status words come only from the mobile app's `lib/theme/app_status.dart` labels (Q-05): a command phase uses the
+ * mobile mapping (`commandPhaseStatus` in `lib/services/command_report_history.dart`, mirrored below) and the stage line
+ * the app shows under the chip (`commandPhaseStep`). Relief and evacuation stages have no label in that list, so their
+ * notices say only that the record was updated and carry no status word. Their wording is still a draft (Q-06).
  */
 export const CASE_NOTICE_SETTING = 'resident_case_notices';
 
@@ -49,14 +53,25 @@ export const CASE_EVENTS = {
 /**
  * Command phase → status label. A copy of mobile `commandPhaseStatus` (labels from `app_status.dart`), so the notice
  * and the app's chip say the same word. `legacy_closed` is never reached by a command change, so it has no notice.
+ * Closure review is Under Verification (owner, 18 Nov 2026), so the resident does not see Under Review twice.
  */
 export const COMMAND_PHASE_LABEL: Record<Exclude<z.infer<typeof Phase>, 'legacy_closed'>, string> = {
   received: 'Submitted',
   validated: 'Under Review',
   dispatched: 'Assigned',
   responding: 'Processing',
-  closure_review: 'Under Review',
+  closure_review: 'Under Verification',
   closed: 'Completed',
+};
+
+/** The plain line the app shows under the status chip: a copy of mobile `commandPhaseStep`. Never a status itself. */
+export const COMMAND_PHASE_STEP: Record<keyof typeof COMMAND_PHASE_LABEL, string> = {
+  received: 'Report received. Staff have not checked it yet.',
+  validated: 'Staff checked the report.',
+  dispatched: 'Responders have been assigned.',
+  responding: 'Responders are working on it.',
+  closure_review: 'The response is being verified before the report is closed.',
+  closed: 'The response is closed.',
 };
 
 type Payload = Record<string, unknown>;
@@ -71,11 +86,11 @@ interface CaseNoticeDef {
   data: (p: Payload, entityId: string) => Record<string, string>;
 }
 
-// ---- DRAFT wording (Q-06). Keep status words to app_status.dart labels (Q-05).
+// ---- Keep status words to app_status.dart labels (Q-05). Command wording: the app's chip label and stage line.
 const commandNotice = (phase: keyof typeof COMMAND_PHASE_LABEL, when: string): CaseNoticeDef => ({
   when,
   title: 'Incident report update',
-  body: (p) => `${str(p['ref'])}: your report is now ${COMMAND_PHASE_LABEL[phase]}.`,
+  body: (p) => `${str(p['ref'])}: your report is now ${COMMAND_PHASE_LABEL[phase]}. ${COMMAND_PHASE_STEP[phase]}`,
   deepLink: (_p, id) => `milagros://command-reports/${id}`,
   data: (p, id) => ({ case_id: id, ref: str(p['ref']), phase, status: COMMAND_PHASE_LABEL[phase] }),
 });
@@ -98,7 +113,7 @@ const evacuationNotice = (when: string): CaseNoticeDef => ({
 
 /*
  * The `change` values the services emit, typed against their own schemas, so the registry cannot drift from them:
- * adding a kind to a schema fails the typecheck here until it has a "when" line (and so a notice, off by default).
+ * adding a kind to a schema fails the typecheck here until it has a "when" line (and so a notice, off until enabled).
  * Staff-only steps (drafts and confirmations) are excluded because the services do not emit them.
  */
 type ReliefChange = z.infer<typeof DecisionOriginal>['kind'] | z.infer<typeof PhysicalKind>;
@@ -136,7 +151,7 @@ const EVACUATION_WHEN: Record<EvacuationChange, string> = {
   checkout: 'Family members are checked out of a centre',
 };
 
-/** Every resident case notice the server can send, by key. All are off unless enabled (see the file comment). */
+/** Every resident case notice the server can send, by key. Each is off unless enabled (see the file comment). */
 export const CASE_NOTICES: Record<string, CaseNoticeDef> = {
   ...Object.fromEntries(Object.entries(COMMAND_WHEN).map(([phase, when]) => [`command.${phase}`, commandNotice(phase as keyof typeof COMMAND_PHASE_LABEL, when)])),
   ...Object.fromEntries(Object.entries(RELIEF_WHEN).map(([change, when]) => [`relief.${change}`, reliefNotice(when)])),
@@ -176,7 +191,7 @@ export function caseNotice(e: Pick<OutboxEventRow, 'id' | 'type' | 'entity_id' |
   };
 }
 
-/** The case notices this deployment has turned on. Empty unless the setting lists them (off by default, Q-06). */
+/** The case notices this deployment has turned on: the keys the setting lists (case-notice-rulings.ts, Q-06). */
 export async function enabledCaseNotices(tx: RepositoryFactory): Promise<Set<string>> {
   const value = (await tx.repo(C.systemSettings).findOne({ key: CASE_NOTICE_SETTING }))?.value as { enabled?: unknown } | null | undefined;
   const list = Array.isArray(value?.enabled) ? value.enabled : [];

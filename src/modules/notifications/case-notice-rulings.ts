@@ -1,0 +1,67 @@
+/**
+ * Owner rulings that turn resident case notices on (Q-06, part by part). The on/off list stays the
+ * `resident_case_notices` system setting (case-notices.ts); a ruling adds its keys to that list once per environment, at
+ * boot after the reference seed, so a staging or fresh backend follows the owner without a manual step.
+ *
+ * Additive only: the keys an administrator already listed stay, and nothing is removed. The setting row
+ * `case_notice_ruling_<id>` records that the ruling ran, so a later boot changes nothing and a notice turned off
+ * afterwards (`scripts/case-notices.ts --off`) stays off. Same pattern as access/role-rulings.ts.
+ */
+import { C } from '../../data/collections.ts';
+import type { Clock } from '../../ports/clock.ts';
+import type { DataStore } from '../../ports/repository.ts';
+import { CASE_NOTICES, enabledCaseNotices, setEnabledCaseNotices } from './case-notices.ts';
+
+interface CaseNoticeRuling {
+  /** Stable id; the setting `case_notice_ruling_<id>` records that it ran. */
+  id: string;
+  /** The day the owner decided (YYYY-MM-DD). */
+  decided: string;
+  /** The decision, as recorded. */
+  decision: string;
+  /** The registry keys it turns on. */
+  enables: readonly string[];
+}
+
+/** Every command (incident report) phase notice: one per status change the resident can see. */
+export const COMMAND_NOTICE_KEYS = Object.keys(CASE_NOTICES).filter((k) => k.startsWith('command.'));
+
+export const CASE_NOTICE_RULINGS: readonly CaseNoticeRuling[] = [
+  {
+    id: 'command_phase_notices',
+    decided: '2026-11-18',
+    decision:
+      'Owner, 18 Nov 2026: "Yes, residents should get a notification when their incident report changes status." '
+      + 'The command (incident report) phase notices are on for residents. Relief, family evacuation and Tulong fee '
+      + 'notices are not decided and stay off.',
+    enables: COMMAND_NOTICE_KEYS,
+  },
+];
+
+export const caseNoticeRulingSetting = (r: Pick<CaseNoticeRuling, 'id'>) => `case_notice_ruling_${r.id}`;
+
+/**
+ * Applies each ruling not yet recorded: the enabled list becomes what it was plus the ruling's keys (one
+ * `settings.resident_case_notices.update` audit row when that changes anything), then the ruling's own setting row and a
+ * `settings.case_notice_ruling_<id>.apply` audit row. Returns the keys each ruling added now (null: already applied).
+ */
+export async function applyCaseNoticeRulings(store: DataStore, clock: Clock): Promise<Array<string[] | null>> {
+  const out: Array<string[] | null> = [];
+  for (const ruling of CASE_NOTICE_RULINGS) {
+    out.push(await store.run(async (tx) => {
+      const setting = caseNoticeRulingSetting(ruling);
+      if (await tx.repo(C.systemSettings).findOne({ key: setting })) return null;
+      const before = await enabledCaseNotices(tx);
+      const added = ruling.enables.filter((k) => !before.has(k));
+      await setEnabledCaseNotices(tx, [...before, ...ruling.enables], `system (owner ruling ${ruling.decided})`);
+      const value = { applied_at: clock.now().toISOString(), decided: ruling.decided, decision: ruling.decision, added };
+      await tx.repo(C.systemSettings).insert({ key: setting, value });
+      await tx.repo(C.auditLog).insert({
+        actor_user_id: null, actor_person_id: null, actor_name: 'system', viewing_as_person_id: null, viewing_as_name: null,
+        action: `settings.${setting}.apply`, entity: 'system_setting', entity_id: setting, before: null, after: value, request_id: null, ip: null,
+      });
+      return added;
+    }));
+  }
+  return out;
+}

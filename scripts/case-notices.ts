@@ -1,5 +1,6 @@
-// Resident case-update notices (P1-PRE-04): which ones this deployment sends. Every notice is OFF until it is listed
-// here, because the owner and the LGU have not yet decided which events notify residents or the wording (Q-06).
+// Resident case-update notices (P1-PRE-04): which ones this deployment sends. A notice is sent only while it is listed.
+// The command (incident report) notices are listed at boot by owner ruling of 18 Nov 2026 (case-notice-rulings.ts);
+// relief, family evacuation and Tulong fee notices are not decided and stay off until the owner rules (Q-06).
 // Reads the same settings as the server (environment or .env.local). Runs no listener and no background work.
 //
 //   npx tsx scripts/case-notices.ts                                  list every notice, its draft wording and on/off
@@ -24,7 +25,7 @@ try {
   for (const [key, def] of Object.entries(CASE_NOTICES)) {
     console.log(`${on.has(key) ? 'ON ' : 'off'}  ${key}\n     when: ${def.when}\n     draft: ${def.title} / ${def.body({ ref: '<ref>', reference: '<reference>', type_name: '<service>' })}\n     opens: ${def.deepLink({ intake_id: '<intake id>' }, '<id>')}`);
   }
-  console.log(`\n${on.size} of ${Object.keys(CASE_NOTICES).length} on. Wording is a draft pending Q-06.`);
+  console.log(`\n${on.size} of ${Object.keys(CASE_NOTICES).length} on. Command notices: owner ruling 18 Nov 2026; the rest are drafts pending Q-06.`);
 } finally {
   await app.close();
 }

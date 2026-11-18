@@ -3,6 +3,17 @@
 API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); app-facing gaps in
 [`docs/mobile-contract-gaps.md`](docs/mobile-contract-gaps.md). This file records repository-level changes.
 
+## Unreleased: BE-15 Incident report notices on; closure review is Under Verification (owner, 18 Nov 2026)
+
+- `notifications/case-notice-rulings.ts`: owner rulings that turn case notices on, once per environment at boot (after
+  the role rulings) and in `npm run seed`. Ruling `command_phase_notices` adds every `command.*` key to
+  `resident_case_notices` (additive, recorded, audited). Relief, evacuation and fee notices stay off.
+- `case-notices.ts`: `closure_review` → Under Verification (mirror of mobile `commandPhaseStatus`); command notice
+  bodies end with the app's stage line (`COMMAND_PHASE_STEP`, mirror of mobile `commandPhaseStep`). Comments, the
+  script and `docs/resident-case-notices.md` say the command notices are on by owner ruling.
+- Tests: `test/routes/case-notices.test.ts` (ruling: on out of the box, additive, runs once; tests that need the
+  notices off now empty the list first), `test/unit/case-notices.test.ts`.
+
 ## Unreleased: BE-14 PROPOSED (owner approval pending): MDRRMO roles cover incident response and advisories
 
 Its own commit on `be-14-mdrrmo-qa-fixes`; revert it to drop the proposal (QA-04 H1/H3/H4/H5).

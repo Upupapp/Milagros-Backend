@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import { CASE_EVENTS, CASE_NOTICES, COMMAND_PHASE_LABEL, caseNotice, caseNoticeKey } from '../../src/modules/notifications/case-notices.ts';
+import { CASE_EVENTS, CASE_NOTICES, COMMAND_PHASE_LABEL, COMMAND_PHASE_STEP, caseNotice, caseNoticeKey } from '../../src/modules/notifications/case-notices.ts';
 import { Phase } from '../../src/modules/command/schemas.ts';
 import { DecisionOriginal } from '../../src/modules/relief-coverage/schemas.ts';
 import { Kind as PhysicalKind } from '../../src/modules/relief-physical/schemas.ts';
@@ -37,7 +37,7 @@ describe('resident case notices registry', () => {
       key: 'command.dispatched',
       notice: {
         user_id: 'u-1', category: 'requests', kind: 'case.command.dispatched', level: 'info', event_id: 'ev-1', title: 'Incident report update',
-        body: 'IR-1: your report is now Assigned.', deep_link: 'milagros://command-reports/case-1',
+        body: 'IR-1: your report is now Assigned. Responders have been assigned.', deep_link: 'milagros://command-reports/case-1',
         data: { notice: 'command.dispatched', case_id: 'case-1', ref: 'IR-1', phase: 'dispatched', status: 'Assigned' },
       },
     });
@@ -50,7 +50,14 @@ describe('resident case notices registry', () => {
 
   it('command notices use only app_status.dart labels (the shipped commandPhaseStatus mapping)', () => {
     for (const label of Object.values(COMMAND_PHASE_LABEL)) assert.ok(LABELS.includes(label), label);
-    assert.deepEqual(COMMAND_PHASE_LABEL, { received: 'Submitted', validated: 'Under Review', dispatched: 'Assigned', responding: 'Processing', closure_review: 'Under Review', closed: 'Completed' });
+    // Owner, 18 Nov 2026: closure review is Under Verification, so Under Review shows only after validation.
+    assert.deepEqual(COMMAND_PHASE_LABEL, { received: 'Submitted', validated: 'Under Review', dispatched: 'Assigned', responding: 'Processing', closure_review: 'Under Verification', closed: 'Completed' });
+    // The stage line the app shows under the chip adds detail and is never a status label itself.
+    for (const [phase, step] of Object.entries(COMMAND_PHASE_STEP)) {
+      assert.ok(!LABELS.includes(step), phase);
+      assert.ok(CASE_NOTICES[`command.${phase}`]!.body({ ref: 'IR-1' }).endsWith(` ${step}`), phase);
+    }
+    assert.equal(CASE_NOTICES['command.closure_review']!.body({ ref: 'IR-1' }), 'IR-1: your report is now Under Verification. The response is being verified before the report is closed.');
   });
 
   it('relief, evacuation and fee notices carry no status word at all (Q-05)', () => {
