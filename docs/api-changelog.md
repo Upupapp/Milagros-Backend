@@ -2,6 +2,39 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: BE-21 overlapping advisory audiences (owner, 18 Nov 2026)
+
+Owner decision: "Allow overlapping groups." A resident can now be an active member of several advisory communities at
+once. OpenAPI refrozen: two operations and one response field added, two operations marked deprecated, descriptions
+changed. No operation, status code or field removed.
+- **Membership is per (community, resident).** One row per pair, versioned on its own. Adding a resident to a community
+  no longer moves them out of another one, and removing them (`active: false`) leaves their other communities alone.
+- **`PUT /staff/alert-communities/{id}/members/{userId}`** (`setAlertCommunityMember`): add, renew or remove one
+  resident's membership of this community. Body `client_uuid`, `expected_version` (this pair's version; 0 when the
+  resident was never in this community), `provenance`, `active`. Same checks, errors, history and audit
+  (`alert.membership`) as before.
+- **`GET /staff/alert-communities/{id}/members/{userId}`** (`getAlertCommunityMember`): that one membership, or 404.
+- **Deprecated:** `PUT /staff/alert-memberships/{userId}` still works and now sets only the membership of the
+  `community_id` in its body (its `expected_version` is that pair's version). `GET /staff/alert-memberships/{userId}`
+  returns the resident's most recently changed membership among the communities in your scope. Use the two routes
+  above instead.
+- **Candidates** (`GET /staff/alert-communities/{id}/candidates`): `membership` is now the resident's membership of
+  this community (active or removed; null when they were never in it, so `expected_version` 0), and the new
+  **`memberships`** lists every community they are in or were removed from (`community_name` null outside your scope).
+- **Targeting is the union, each resident once.** An advisory to several communities reaches the current members of
+  any of them; `known_registered_eligible` and `unresolved_registered` count each account once, the publication writes
+  one inbox notice per resident (one push per phone when advisory push is on) and a send queues one attempt per
+  resident per channel. Each community's coverage row counts its own current members, so the rows can add up to more
+  than the total. The resident's feed and `GET /citizen/alert-advisories/{id}` open the advisory when any targeted
+  membership is current; `audience_label` names each such community, in the advisory's order.
+- **Approvals.** Adding or removing a resident in a targeted community changes the audience, so an approved advisory
+  needs approving again, as before. A resident with one targeted membership gives the same audience fingerprint as
+  before BE-21, so advisories approved before the upgrade stay approved.
+- **Existing data** keeps its rows: each was already one (community, resident) pair. Postgres migration
+  `0006_alert_memberships_overlap` moves the unique key from the resident to the pair and adds a resident index; the
+  file and memory stores apply the new key when they load.
+- The privacy export's `advisory-membership.json` is now a list of the resident's memberships (empty when none).
+
 ## Unreleased: BE-16 advisory audiences in the portal (owner, 18 Nov 2026)
 
 OpenAPI refrozen (`docs/openapi-v1.json`): two operations and one response field added. No operation, status code or

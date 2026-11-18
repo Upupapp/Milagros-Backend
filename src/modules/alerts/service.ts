@@ -129,7 +129,11 @@ export async function publicDto(req:FastifyRequest,tx:RepositoryFactory,a:AlertR
   const at=now(req);if(!['Published','Withdrawn','Superseded'].includes(a.state))throw new AppError(404,'NOT_FOUND','Advisory unavailable');
   let audienceLabel='Municipality-wide public advisory';
   if(a.content.audience!=='municipality_public'){
-    if(guest)throw new AppError(404,'NOT_FOUND','Advisory unavailable');const who=await requireCitizen(req);const m=await tx.repo(C.alertMemberships).findOne({user_id:who.user.id});if(!m||!a.content.community_ids.includes(m.community_id))throw new AppError(404,'NOT_FOUND','Advisory unavailable');const c=await tx.repo(C.alertCommunities).require(m.community_id);if(!(await currentMembership(tx,m,c,at)).current)throw new AppError(404,'NOT_FOUND','Advisory unavailable');audienceLabel=c.name;
+    if(guest)throw new AppError(404,'NOT_FOUND','Advisory unavailable');const who=await requireCitizen(req);
+    // BE-21: the resident may be in several of the targeted communities; any current one opens it, and the label names each, in the advisory's order.
+    const held=await tx.repo(C.alertMemberships).find({where:{user_id:who.user.id},in:{community_id:a.content.community_ids}});const names:string[]=[];
+    for(const id of a.content.community_ids){const m=held.find(x=>x.community_id===id);if(!m)continue;const c=await tx.repo(C.alertCommunities).require(id);if((await currentMembership(tx,m,c,at)).current)names.push(c.name);}
+    if(!names.length)throw new AppError(404,'NOT_FOUND','Advisory unavailable');audienceLabel=names.join(', ');
   }else if(!guest&&req.auth)await requireCitizen(req);
   const current=await applicable(tx,a,at);const state=a.state==='Withdrawn'?'withdrawn':a.state==='Superseded'?'superseded':a.content.issued_at>at?'scheduled':a.content.expires_at<=at?'expired':!current.approved?'unverified':'current';
   const hidden=['withdrawn','superseded'].includes(state);const c=a.content;let replacement:string|null=null;

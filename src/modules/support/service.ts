@@ -304,8 +304,9 @@ async function collectResidentData(tx: RepositoryFactory, userId: string, accoun
   const reports = await tx.repo(C.problemReports).all({ user_id: userId });
   const replies = (await tx.repo(C.problemReplies).all()).filter((r) => reports.some((p) => p.id === r.report_id));
   const files = (await tx.repo(C.files).all()).filter((f) => !f.deleted_at && (f.owner_user_id === userId || f.subject_user_id === userId) && f.purpose !== 'privacy_export');
-  const membership=await tx.repo(C.alertMemberships).findOne({user_id:userId});const community=membership?await tx.repo(C.alertCommunities).get(membership.community_id):null;
-  const safeMembership=membership&&community?{community_id:community.id,community_name:community.name,barangay_id:community.barangay_id,active:membership.active,checked_at:membership.provenance.checked_at,expires_at:membership.provenance.expires_at,source_current:(await currentMembership(tx,membership,community,at.toISOString())).current}:null;
+  // BE-21: a resident may be in several advisory communities; the file lists each membership (an empty list for none).
+  const safeMemberships=[];
+  for(const membership of await tx.repo(C.alertMemberships).find({where:{user_id:userId}})){const community=await tx.repo(C.alertCommunities).get(membership.community_id);if(community)safeMemberships.push({community_id:community.id,community_name:community.name,barangay_id:community.barangay_id,active:membership.active,checked_at:membership.provenance.checked_at,expires_at:membership.provenance.expires_at,source_current:(await currentMembership(tx,membership,community,at.toISOString())).current});}
   return {
     'account.json': { user: user ? clean(user) : null, resident_account: account ? clean(account) : null },
     'profile.json': { individual: await byAccount('individuals'), emergency_contacts: await byAccount('emergencyContacts'), households: await byAccount('households', 'owner_account_id'), families: await byAccount('families', 'owner_account_id'), profile_changes: await byAccount('profileChanges') },
@@ -314,7 +315,7 @@ async function collectResidentData(tx: RepositoryFactory, userId: string, accoun
     'payments.json': await byAccount('payments'),
     'incident-reports.json': await byUser('incidents'),
     'command-reports.json': (await tx.repo(C.commandCases).find({where:{owner_user_id:userId}})).map(citizenCommandDto),
-    'advisory-membership.json': safeMembership,
+    'advisory-membership.json': safeMemberships,
     'evacuation.json': await safeEvacuationExport(tx,userId),
     'relief.json': await safeReliefExport(tx,userId),
     'ids.json': { resident_id: await byAccount('residentIds'), resident_id_opened: await byAccount('residentIdClaims'), wallet: await byAccount('walletIds'), signature: await byAccount('signatures') },

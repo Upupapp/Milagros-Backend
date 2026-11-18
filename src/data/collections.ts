@@ -1440,7 +1440,9 @@ export const C = {
   evacuationAccess: defineCollection<EvacuationAccessRow>('evacuation_office_access', [['person_id']]),
   alertAdvisories:defineCollection<AlertRow>('alert_advisories',[['advisory_id']],{indexes:[['office_id'],['state']]}),
   alertCommunities:defineCollection<AlertCommunityRow>('alert_communities',[],{indexes:[['office_id'],['barangay_id']]}),
-  alertMemberships:defineCollection<AlertMembershipRow>('alert_memberships',[['user_id']],{indexes:[['community_id']]}),
+  // BE-21 (owner, 18 Nov 2026, "Allow overlapping groups"): one membership per (community, resident), so a resident can
+  // be in several communities. Existing rows already carry both fields, so no row changes; only the key does.
+  alertMemberships:defineCollection<AlertMembershipRow>('alert_memberships',[['community_id','user_id']],{indexes:[['community_id'],['user_id']]}),
   alertAccess:defineCollection<AlertAccessRow>('alert_office_access',[['person_id']]),
   alertTargetHistory:defineCollection<AlertTargetHistoryRow>('alert_target_history',[],{indexes:[['target_id'],['kind'],['office_id'],['barangay_id']]}),
   alertCommands:defineCollection<AlertCommandRow>('alert_commands',[['actor_user_id','client_uuid']]),

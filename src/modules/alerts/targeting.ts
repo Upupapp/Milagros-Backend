@@ -23,8 +23,15 @@ export async function writeCommunity(req:FastifyRequest,tx:RepositoryFactory,id:
   }else saved=await tx.repo(C.alertCommunities).insert(data);
   await tx.repo(C.alertTargetHistory).insert({target_id:saved.id,kind:'community',office_id:saved.office_id,barangay_id:saved.barangay_id,...actor(ctx,req.server.deps.clock.now().toISOString()),snapshot:saved});await appendAudit(tx,req,{action:'alert.community',entity:'alert_community',entity_id:saved.id,after:saved});await remember(req,tx,ctx,body.client_uuid,prior.digest,'community',saved);return saved;
 }
+/**
+ * BE-21 (owner, 18 Nov 2026, "Allow overlapping groups"): a resident may be in several communities, one membership per
+ * (community, resident) pair. This adds, renews or removes (`active: false`) the resident's membership of this one
+ * community only; their other memberships are not touched. `expected_version` is this pair's version, 0 for a new one.
+ * Both `PUT /staff/alert-communities/{id}/members/{userId}` and the deprecated `PUT /staff/alert-memberships/{userId}`
+ * (community in the body) come here, with the same replay payload, so the two never differ.
+ */
 export async function writeMembership(req:FastifyRequest,tx:RepositoryFactory,userId:string,body:{client_uuid:string;expected_version:number;community_id:string;provenance:z.infer<typeof Provenance>;active:boolean}){
-  const {ctx,community}=await communityScope(req,tx,body.community_id,'Manage advisory targeting');const existing=await tx.repo(C.alertMemberships).findOne({user_id:userId});if(existing)await communityScope(req,tx,existing.community_id,'Manage advisory targeting');
+  const {ctx,community}=await communityScope(req,tx,body.community_id,'Manage advisory targeting');const existing=await tx.repo(C.alertMemberships).findOne({community_id:community.id,user_id:userId});
   const prior=await replay<AlertMembershipRow>(req,tx,ctx,body.client_uuid,{action:'membership',userId,body},'membership');if('result'in prior)return prior.result;
   if(existing)assertVersion('alert_membership',existing,body.expected_version);else if(body.expected_version!==0)throw new AppError(409,'VERSION_CONFLICT','Initial membership version must be0');
   const provenance=normalize(body.provenance);validateProvenance(provenance,req.server.deps.clock.now().toISOString());const user=await tx.repo(C.users).require(userId);const account=await tx.repo(C.residentAccounts).findOne({user_id:userId});

@@ -27,8 +27,8 @@ describe('BE-16: advisory audiences (communities) for the portal', () => {
   };
   const setMember = async (h: H, email: string, active: boolean) => {
     const a = await account(email);
-    const old = await app.deps.store.repo(C.alertMemberships).findOne({ user_id: a.user_id });
-    return call('PUT', '/staff/alert-memberships/' + a.user_id, h, { client_uuid: randomUUID(), expected_version: old?.version ?? 0, community_id: community.id, provenance: { source: 'Sample: Barangay Tawad household list', checked_at: at(), expires_at: until() }, active });
+    const old = await app.deps.store.repo(C.alertMemberships).findOne({ community_id: community.id, user_id: a.user_id });
+    return call('PUT', `/staff/alert-communities/${community.id}/members/${a.user_id}`, h, { client_uuid: randomUUID(), expected_version: old?.version ?? 0, provenance: { source: 'Sample: Barangay Tawad household list', checked_at: at(), expires_at: until() }, active });
   };
 
   before(async () => {
@@ -75,6 +75,7 @@ describe('BE-16: advisory audiences (communities) for the portal', () => {
     assert.equal(rosario.membership.community_name, 'Tawad creekside households (sample)');
     assert.equal(rosario.membership.active, true);
     assert.equal(r.items.find((c: { display_name: string }) => c.display_name === 'Danilo Villanueva').membership, null);
+    assert.deepEqual(rosario.memberships.map((m: { community_id: string }) => m.community_id), [community.id]);
     // Armando Cruz lives in Bacolod: not a candidate for a Tawad community.
     assert.equal((await ok('GET', `/staff/alert-communities/${community.id}/candidates?q=armando`, mdrrmo)).items.length, 0);
     const byNumber = await account('jocelyn.ramos@example.com');

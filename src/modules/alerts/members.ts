@@ -33,7 +33,8 @@ export async function listMembers(req:FastifyRequest,tx:RepositoryFactory,id:str
 
 /**
  * Registered resident accounts in the community's barangay whose name contains `q` (at least 2 letters), at most 20,
- * by last then first name. Turned-off and blocked accounts are left out: they cannot be added.
+ * by last then first name. Turned-off and blocked accounts are left out: they cannot be added. Each carries its
+ * membership of this community (the `expected_version` to change it) and all its memberships (BE-21).
  */
 export async function searchCandidates(req:FastifyRequest,tx:RepositoryFactory,id:string,q:string){
   const {ctx,community,barangay}=await communityScope(req,tx,id,MANAGE);
@@ -47,10 +48,10 @@ export async function searchCandidates(req:FastifyRequest,tx:RepositoryFactory,i
   const out=[];
   for(const a of matches){
     const u=users.get(a.user_id);if(!u||u.kind!=='citizen'||u.disabled_at)continue;
-    const m=await tx.repo(C.alertMemberships).findOne({user_id:a.user_id});
-    let membership=null;
-    if(m){const c=await tx.repo(C.alertCommunities).get(m.community_id);const b=c?await tx.repo(C.barangays).get(c.barangay_id):null;membership={community_id:m.community_id,community_name:c&&b&&communityVisible(ctx.person.scope,ctx.offices,c,b.name)?c.name:null,version:m.version,active:m.active};}
-    out.push({user_id:a.user_id,display_name:displayName(a),purok:a.purok??null,resident_no:a.resident_no,account_status:a.status,membership});
+    // BE-21: every community the resident is in (or was: inactive), oldest first; `membership` is the one of this community.
+    const memberships=[];
+    for(const m of await tx.repo(C.alertMemberships).find({where:{user_id:a.user_id}})){const c=await tx.repo(C.alertCommunities).get(m.community_id);const b=c?await tx.repo(C.barangays).get(c.barangay_id):null;memberships.push({community_id:m.community_id,community_name:c&&b&&communityVisible(ctx.person.scope,ctx.offices,c,b.name)?c.name:null,version:m.version,active:m.active});}
+    out.push({user_id:a.user_id,display_name:displayName(a),purok:a.purok??null,resident_no:a.resident_no,account_status:a.status,membership:memberships.find(m=>m.community_id===community.id)??null,memberships});
     if(out.length===20)break;
   }
   return{items:out};
