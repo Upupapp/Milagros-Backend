@@ -252,8 +252,8 @@ describe('request chat (BE-10)', () => {
     assert.equal(n.title, `Message from ${MSWDO}`);
     assert.equal(n.body, 'Please bring a valid ID too.');
     assert.equal(n.deep_link, `milagros://requests/${aid}/chat`);
-    const reference = (await app.deps.store.repo(C.requests).get(aid))!.reference_no;
-    assert.deepEqual(n.data, { request_id: aid, reference });
+    const row = (await app.deps.store.repo(C.requests).get(aid))!;
+    assert.deepEqual(n.data, { request_id: aid, reference: row.reference_no, service: row.kind });
     // A photo alone reads "Sent a photo"; messages after the window get their own notice.
     tick(3 * 60_000);
     await say(mswdo2, aid, { file_id: await uploadAs(app, mswdo2, 'chat_photo') }, 'staff');

@@ -46,7 +46,7 @@ export const CASE_EVENTS = {
    * `checkout`).
    */
   evacuation: 'evacuation.family_changed',
-  /** An office sets (or corrects) an assessed fee: requests/staff.ts `assessFee` (E2E2-07). Payload: user_id, reference, type_name, fee, corrected. */
+  /** An office sets (or corrects) an assessed fee: requests/staff.ts `assessFee` (E2E2-07). Payload: user_id, reference, type_name, kind, fee, corrected. */
   fee: 'request.fee_assessed',
 } as const;
 
@@ -161,7 +161,7 @@ export const CASE_NOTICES: Record<string, CaseNoticeDef> = {
     title: 'Request update',
     body: (p) => `${str(p['type_name'])} · ${str(p['reference'])}: ${p['corrected'] === true ? 'the fee was changed' : 'a fee was added'}. Open the request to see the amount and pay.`,
     deepLink: (_p, id) => `milagros://requests/${id}`,
-    data: (p, id) => ({ request_id: id, reference: str(p['reference']) }),
+    data: (p, id) => ({ request_id: id, reference: str(p['reference']), service: str(p['kind']) }),
   },
 };
 

@@ -82,7 +82,7 @@ describe('Dokyu E2E-2 fixes', () => {
       const events = await app.deps.store.repo(C.outboxEvents).find({ where: { type: 'request.fee_assessed', entity_id: r.id } });
       assert.equal(events.length, 1, 'the event is emitted');
       const shown = await mine(r.id);
-      assert.deepEqual({ ...events[0]!.payload }, { user_id: ben.userId, reference: shown.referenceNumber, type_name: shown.typeName, fee: '₱1,250', corrected: false });
+      assert.deepEqual({ ...events[0]!.payload }, { user_id: ben.userId, reference: shown.referenceNumber, type_name: shown.typeName, kind: (await app.deps.store.repo(C.requests).get(r.id))!.kind, fee: '₱1,250', corrected: false });
       assert.deepEqual(await notes(), [], 'off by default');
     });
 
@@ -94,6 +94,7 @@ describe('Dokyu E2E-2 fixes', () => {
       assert.equal(n.length, 1);
       assert.match(n[0]!.body, /a fee was added\. Open the request to see the amount and pay\./);
       assert.equal(n[0]!.deep_link, `milagros://requests/${r.id}`);
+      assert.equal(n[0]!.data['service'], (await app.deps.store.repo(C.requests).get(r.id))!.kind, 'the app labels it by service (BE-15)');
       assert.equal((await call('POST', `/staff/requests/${r.id}/fee`, sa, { amount: 1300 })).statusCode, 200);
       n = await notes();
       assert.equal(n.length, 2);

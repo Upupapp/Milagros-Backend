@@ -9,6 +9,7 @@ import { expireStale } from '../modules/payments/service.ts';
 import { autoCloseWindows } from '../modules/tulong/service.ts';
 import { fanOut, remindEvents, runFanOutChunk, sendBroadcast, sendBroadcastChunk, recordFailedBroadcastChunk } from '../modules/notifications/service.ts';
 import type { NewNotification } from '../modules/notifications/notifier.ts';
+import type { RepositoryFactory } from '../ports/repository.ts';
 import { balitaNotice, publishDuePosts } from '../modules/content/service.ts';
 import { CASE_EVENTS, caseNotice, enabledCaseNotices } from '../modules/notifications/case-notices.ts';
 import { buildExport, eraseResident } from '../modules/support/service.ts';
@@ -88,15 +89,24 @@ export function registerDomainHandlers(deps: Deps, config: Config): void {
   }));
 
   // ---- Requests (Sprints 13–15)
+  /**
+   * BE-15: which service a request notice is about (`data.service`, `dokyu` or `tulong`), read from the request itself, so
+   * the app labels the notice Tulong or Dokyu without needing the request cached or a DR-/AR- reference. Empty when the
+   * request is gone.
+   */
+  const serviceOf = async (tx: RepositoryFactory, by: { id?: string | null; reference?: string }) => {
+    const row = by.id ? await tx.repo(C.requests).get(by.id) : by.reference ? await tx.repo(C.requests).findOne({ reference_no: by.reference }) : null;
+    return row?.kind ?? '';
+  };
   const requestNote = (type: string, handler: string, build: (p: Record<string, unknown>) => { kind: string; level: 'info' | 'success' | 'actionRequired' | 'warning'; title: string; body: string } | null) =>
     events.on(type, handler, async (e) => {
       const userId = e.payload['user_id'];
       if (typeof userId !== 'string') return;
       const n = build(e.payload);
       if (!n) return;
-      await store.run((tx) => notifier.notify(tx, {
+      await store.run(async (tx) => notifier.notify(tx, {
         user_id: userId, category: 'requests', event_id: e.id, deep_link: `milagros://requests/${e.entity_id}`,
-        data: { request_id: e.entity_id ?? '', reference: String(e.payload['reference'] ?? '') }, ...n,
+        data: { request_id: e.entity_id ?? '', reference: String(e.payload['reference'] ?? ''), service: await serviceOf(tx, { id: e.entity_id }) }, ...n,
       }));
     });
   requestNote('request.submitted', 'notify-request-submitted', (p) => ({
@@ -136,11 +146,11 @@ export function registerDomainHandlers(deps: Deps, config: Config): void {
     if (typeof userId !== 'string' || !requestId) return;
     const auto = p['from'] === 'auto';
     const office = String(p['office_name']);
-    await store.run((tx) => notifier.notify(tx, {
+    await store.run(async (tx) => notifier.notify(tx, {
       user_id: userId, category: 'requests', kind: CHAT_EVENT, level: 'info', event_id: e.id,
       title: auto ? `Automatic reply from ${office}` : `Message from ${office}`,
       body: String(p['preview'] ?? '') || (p['has_photo'] ? 'Sent a photo' : ''),
-      deep_link: `milagros://requests/${requestId}/chat`, data: { request_id: requestId, reference: String(p['reference'] ?? '') },
+      deep_link: `milagros://requests/${requestId}/chat`, data: { request_id: requestId, reference: String(p['reference'] ?? ''), service: await serviceOf(tx, { id: requestId }) },
     }));
   });
 
@@ -200,19 +210,19 @@ export function registerDomainHandlers(deps: Deps, config: Config): void {
   events.on('payment.paid', 'notify-payment-paid', async (e) => {
     const userId = e.payload['user_id'];
     if (typeof userId !== 'string') return;
-    await store.run((tx) => notifier.notify(tx, {
+    await store.run(async (tx) => notifier.notify(tx, {
       user_id: userId, category: 'requests', kind: 'payment.paid', level: 'success', event_id: e.id, title: 'Payment received',
       body: `We received ${String(e.payload['amount'])} (${String(e.payload['method'])}) for ${String(e.payload['request_ref'])}. Receipt ${String(e.payload['ref'])}.`,
-      deep_link: `milagros://requests/${String(e.payload['request_ref'])}`, data: { payment_ref: String(e.payload['ref']) },
+      deep_link: `milagros://requests/${String(e.payload['request_ref'])}`, data: { payment_ref: String(e.payload['ref']), service: await serviceOf(tx, { reference: String(e.payload['request_ref']) }) },
     }));
   });
   events.on('payment.refunded', 'notify-payment-refunded', async (e) => {
     const userId = e.payload['user_id'];
     if (typeof userId !== 'string') return;
-    await store.run((tx) => notifier.notify(tx, {
+    await store.run(async (tx) => notifier.notify(tx, {
       user_id: userId, category: 'requests', kind: 'payment.refunded', level: 'info', event_id: e.id, title: 'Payment refunded',
       body: `${String(e.payload['amount'])} of payment ${String(e.payload['ref'])} for ${String(e.payload['request_ref'])} was refunded.`,
-      deep_link: `milagros://requests/${String(e.payload['request_ref'])}`, data: { payment_ref: String(e.payload['ref']) },
+      deep_link: `milagros://requests/${String(e.payload['request_ref'])}`, data: { payment_ref: String(e.payload['ref']), service: await serviceOf(tx, { reference: String(e.payload['request_ref']) }) },
     }));
   });
   jobs.register('payments.expire', async () => {

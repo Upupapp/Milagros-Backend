@@ -56,6 +56,8 @@ list, so name the command keys too, or they go off.
 - `kind` is `case.<key>`, for example `case.command.validated`.
 - `data.notice` is `<key>`.
 - The mobile app routes on `deep_link`, then falls back to the `case.<area>.` kind.
+- `request.fee_assessed` also carries `data.service` (`dokyu` or `tulong`), as every request notice does (BE-15), so the
+  app labels it Dokyu or Tulong.
 
 ## Q-06 ruling for advisories (owner, 12 Nov 2026)
 
@@ -91,7 +93,7 @@ On: every `command.*` key (owner, 18 Nov 2026). Off: everything else (Q-06 open)
 | `command.closed` (on) | Independent reviewer approves closure | … `is now Completed. The response is closed.` | same |
 | `relief.approve` / `relief.decline` | Manual relief decision | Relief request update / `Your relief request was updated. Open it to see the latest.` | `milagros://relief/<intake id>` → relief tracking |
 | `relief.reserve` / `cancel` / `expire` / `release` / `deliver` / `receive` / `resolve_variance` | Each physical relief step | same | same |
-| `evacuation.registry` / `arrive` | Family registered; members checked in | Family evacuation update / `Your family’s evacuation record was updated. Open it to see the latest.` | `milagros://family-evacuation` → My family evacuation (behind its adult-PIN boundary) |
+| `evacuation.registry` / `arrive` | Family registered; members checked in | Family evacuation update / `Your family’s evacuation record was updated. Open it to see the latest.` | `milagros://family-evacuation` → My family evacuation |
 | `evacuation.transfer_reserve` / `transfer_cancel` / `transfer_depart` / `transfer_receive` | Transfer steps | same | same |
 | `evacuation.checkout` | Members checked out | same | same |
 | `request.fee_assessed` | An office sets or corrects the assessed fee on a request | Request update / `<service> · <reference>: a fee was added. Open the request to see the amount and pay.` (on a correction: `the fee was changed`) | `milagros://requests/<request id>` |

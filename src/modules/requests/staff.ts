@@ -323,7 +323,7 @@ export async function assessFee(req: FastifyRequest, id: string, amount: number)
     // E2E2-07: tell the resident there is a fee to pay. The notice is a case notice: off unless the deployment lists
     // `request.fee_assessed` in resident_case_notices (Q-06). Walk-in requests have no resident account to notify.
     if (r.applicant_user_id) {
-      await req.server.deps.events.emit(tx, { type: CASE_EVENTS.fee, entity: 'request', entity_id: r.id, payload: { user_id: r.applicant_user_id, reference: r.reference_no, type_name: r.type_name, fee, corrected: r.fee_assessed } }, { actor_user_id: ctx.user.id, request_id: req.id });
+      await req.server.deps.events.emit(tx, { type: CASE_EVENTS.fee, entity: 'request', entity_id: r.id, payload: { user_id: r.applicant_user_id, reference: r.reference_no, type_name: r.type_name, kind: r.kind, fee, corrected: r.fee_assessed } }, { actor_user_id: ctx.user.id, request_id: req.id });
     }
     return staffDetailDto(tx, ctx, updated, clock.now());
   });

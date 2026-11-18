@@ -11,6 +11,10 @@ API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); 
 - `case-notices.ts`: `closure_review` → Under Verification (mirror of mobile `commandPhaseStatus`); command notice
   bodies end with the app's stage line (`COMMAND_PHASE_STEP`, mirror of mobile `commandPhaseStep`). Comments, the
   script and `docs/resident-case-notices.md` say the command notices are on by owner ruling.
+- `wiring/domain-handlers.ts`: request, chat and payment notices carry `data.service` (`dokyu`/`tulong`, from the
+  request), and so does the fee case notice (its event payload adds `kind`), so the app's Alerts inbox labels Tulong
+  notices Tulong. `docs/resident-case-notices.md` no longer mentions the removed adult-PIN boundary. Test:
+  `test/routes/be15-request-notice-service.test.ts`.
 - Tests: `test/routes/case-notices.test.ts` (ruling: on out of the box, additive, runs once; tests that need the
   notices off now empty the list first), `test/unit/case-notices.test.ts`.
 

@@ -61,6 +61,11 @@ No schema change (OpenAPI not refrozen). Behaviour and data only.
   preferences and a registered device allow. Relief, family evacuation and Tulong fee notices stay off (Q-06 open).
 - **Closure review reads Under Verification.** `case.command.closure_review` now carries `data.status`
   `Under Verification` (was Under Review), matching the app's `commandPhaseStatus`; Under Review stays for validated.
+- **Request notices name their service.** Every notice about a resident's request (`request.*`, `request.chat_message`,
+  `payment.paid`, `payment.refunded`, and `case.request.fee_assessed`) now carries `data.service`: `dokyu` or
+  `tulong`, read from the request (empty if the request is gone). The app labels the notice Tulong or Dokyu from it.
+  Before, it guessed from a cached request or a DR-/AR- reference and fell back to "Dokyu", so a Tulong notice such as
+  SAMPLE-TUL-0006 read Dokyu. The `request.fee_assessed` event payload adds `kind`.
 - **Notice wording.** A command notice's body adds the line the app shows under the status, for example
   `IR-2026-0001: your report is now Assigned. Responders have been assigned.` Titles, kinds, links and data are unchanged.
 
