@@ -77,7 +77,7 @@ OpenAPI refrozen: descriptions only (`closeProblemReport`). No operation, status
 - **MDRRMO may print the evacuee roster.** The vendored roles (portal FE-29) give `mdrrmo` and `mdrrmo-staff` Sakuna ›
   Evacuee monitoring with View, View evacuee needs and Export reports: `GET /staff/evacuation-families`,
   `GET /staff/evacuee-profiling/centres`, its summary and export, nothing that writes an evacuee record. The other
-  MDRRMO access stays PROPOSED (BE-14). Existing holders (`role-rulings.ts`, ruling `mdrrmo_evacuee_roster`, setting
+  MDRRMO access (BE-14) is approved by the owner, 19 Nov 2026, with this. Existing holders (`role-rulings.ts`, ruling `mdrrmo_evacuee_roster`, setting
   `access_ruling_mdrrmo_evacuee_roster`) get it once, with the MDRRMO office for Evacuee monitoring
   (`evacuation-office-access` `office_ids`; receiving centres untouched; audit `evacuation.office_access.ruling`), and
   so does anyone given an MDRRMO role later (`POST /staff/users/{id}/apply-role`, `office_access` kind `evacuation`).
@@ -214,7 +214,7 @@ Additive (OpenAPI refrozen).
   GCash, paid, provider `instant`), so `GET /staff/payments` lists the payment the request shows; an environment seeded
   before gets it on its next demo boot (once, by reference).
 
-## Unreleased: BE-14 PROPOSED (owner approval pending): MDRRMO roles cover incident response and advisories
+## Unreleased: BE-14 MDRRMO roles cover incident response and advisories (proposed 17 Nov 2026, approved by the owner, 19 Nov 2026)
 
 A separate commit, so it can be reverted alone. No schema change (OpenAPI not refrozen). Behaviour and data only.
 - **Built-in roles** (portal `roles.ts` re-vendored at `a446300`, FE-22; `GET /staff/roles`, `GET /staff/roles/{key}`,

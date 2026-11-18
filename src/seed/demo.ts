@@ -172,7 +172,7 @@ export async function seedDemoUsers(store: DataStore, auth: AuthProvider) {
       for (const [tab, g] of Object.entries(p.tabs)) {
         await tx.repo(C.staffGrants).insert({ staff_id: profile.id, tab, subs: [...g.subs], items: structuredClone(g.items) });
       }
-      // PROPOSED (owner approval pending; BE-14): the demo MDRRMO people get their own office for advisories and Command &
+      // BE-14 (approved by the owner, 19 Nov 2026): the demo MDRRMO people get their own office for advisories and Command &
       // response, as the ruling gives existing holders (role-rulings.ts). They are created after the boot ran it.
       await assignRoleRulingOffices(tx, profile);
     });

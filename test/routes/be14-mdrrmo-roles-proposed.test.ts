@@ -1,6 +1,6 @@
-// PROPOSED (owner approval pending), BE-14 / QA-04 H1/H3/H4/H5: the MDRRMO roles (portal a446300, FE-22) work the
+// BE-14 / QA-04 H1/H3/H4/H5, proposed 17 Nov 2026 and approved by the owner, 19 Nov 2026: the MDRRMO roles (portal a446300, FE-22) work the
 // incident reports the app files and compose advisories; existing holders get the access and the MDRRMO's own office once.
-// Reverted together with the proposed commit. Synthetic reports, sample staff and demo residents only.
+// Synthetic reports, sample staff and demo residents only.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { after, before, describe, it } from 'node:test';
@@ -19,7 +19,7 @@ const RULING = ROLE_RULINGS.find((r) => r.id === 'mdrrmo_incident_response_advis
 const NEW_SUBS = ['command-and-response', 'coordination-directory', 'centre-profiles', 'centre-readiness'];
 const STAFF_LACKS = ['Close', 'Publish', 'Approve advisory', 'Send advisory', 'Publish coordination contacts', 'Revoke coordination contacts', 'Share centre profiles', 'Approve centre readiness'];
 
-describe('BE-14 PROPOSED: MDRRMO roles cover incident response and advisories', () => {
+describe('BE-14 (approved 19 Nov 2026): MDRRMO roles cover incident response and advisories', () => {
   let app: FastifyInstance;
   let call: ReturnType<typeof caller>;
   const clock = new ManualClock('2026-11-17T01:00:00.000Z');

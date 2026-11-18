@@ -18,10 +18,10 @@ function fresh() {
 }
 
 describe('demo seed', () => {
-  it('loads 11 synthetic citizens and the 8 portal sample staff (MSWDO Head since portal 7799c6d; MDRRMO Head and Staff 1 since a446300, proposed) plus 2 Treasurers (v1.1.6), a Civil Registrar staff (BE-12) and the Information office head and staff (BE-13), idempotently', async () => {
+  it('loads 11 synthetic citizens and the 8 portal sample staff (MSWDO Head since portal 7799c6d; MDRRMO Head and Staff 1 since a446300, approved by the owner, 19 Nov 2026) plus 2 Treasurers (v1.1.6), a Civil Registrar staff (BE-12) and the Information office head and staff (BE-13), idempotently', async () => {
     const { store, auth } = fresh();
     const first = await seedAll(store, auth);
-    assert.deepEqual(first.demo_users, { citizens: 11, staff: 13, staff_synced: 0 }); // BE-13: + mio1, miostaff1; BE-14 (proposed): + mdrrmo-head, mdrrmo1
+    assert.deepEqual(first.demo_users, { citizens: 11, staff: 13, staff_synced: 0 }); // BE-13: + mio1, miostaff1; BE-14 (approved by the owner, 19 Nov 2026): + mdrrmo-head, mdrrmo1
     const second = await seedAll(store, auth);
     assert.deepEqual(second.demo_users, { citizens: 0, staff: 0, staff_synced: 0 });
     assert.equal(await store.repo(C.users).count({ kind: 'staff' }), 13);

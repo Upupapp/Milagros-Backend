@@ -64,7 +64,7 @@ function dokyuPart(roleKey: string, items: readonly string[], subs: string[]): G
 }
 
 /**
- * PROPOSED (owner approval pending), 17 Nov 2026 (QA-04 H1/H3/H4/H5; portal FE-22 a446300): the Sakuna sub functions the
+ * Proposed 17 Nov 2026 (QA-04 H1/H3/H4/H5; portal FE-22 a446300), approved by the owner, 19 Nov 2026: the Sakuna sub functions the
  * MDRRMO roles gain, Command & response and those the backend registers (Coordination directory, Centre profiles, Centre
  * readiness), and the advisory actions (Edit/Review/Approve/Send advisory, targeting, outreach, follow-up).
  */
@@ -117,12 +117,12 @@ export const ROLE_RULINGS: readonly RoleRuling[] = [
     id: 'mdrrmo_incident_response_advisories',
     decided: '2026-11-17',
     decision:
-      'PROPOSED (owner approval pending), 17 Nov 2026, QA-04 H1/H3/H4/H5: the MDRRMO works the incident reports the app files, '
+      'Proposed 17 Nov 2026, QA-04 H1/H3/H4/H5, approved by the owner, 19 Nov 2026: the MDRRMO works the incident reports the app files, '
       + 'composes and publishes advisories, keeps the hotlines the app shows and the centres it lists. Portal roles.ts (FE-22, '
       + 'a446300): the MDRRMO head gets Command & response (View, Edit, Verify, Dispatch, Respond, Close), the advisory actions, '
       + 'the Coordination directory, Centre profiles and Centre readiness; its staff the same without the deciding actions. '
       + 'Holders are assigned the MDRRMO office for advisories and Command & response (the office the app files reports under). '
-      + 'Revert the proposed commit to drop it; a run already applied stays (additive).',
+      + 'A run already applied stays (additive).',
     adds: Object.fromEntries(['mdrrmo', 'mdrrmo-staff'].map((k) => [k, mdrrmoPart(k)])),
     officeToolsStay: false,
     offices: { key: 'mdrrmo', kinds: ['alert', 'command'] },
@@ -157,8 +157,8 @@ export const ROLE_RULINGS: readonly RoleRuling[] = [
     decision:
       'Owner, 18 Nov 2026: "MDRRMO may print the evacuee roster." Portal roles.ts (FE-29): the MDRRMO head and its staff open '
       + 'Sakuna > Evacuee monitoring with View, View evacuee needs and Export reports, what the family registry, the roster '
-      + 'download and Print roster need, and no write action on evacuee records. The rest of the MDRRMO roles stays PROPOSED '
-      + '(ruling mdrrmo_incident_response_advisories). Holders get the new sub function in their own scope, and the MDRRMO '
+      + 'download and Print roster need, and no write action on evacuee records. With the rest of the MDRRMO roles (ruling '
+      + 'mdrrmo_incident_response_advisories), approved by the owner, 19 Nov 2026. Holders get the new sub function in their own scope, and the MDRRMO '
       + 'office for Evacuee monitoring (the office the evacuation registry records families under). Additive.',
     adds: Object.fromEntries(['mdrrmo', 'mdrrmo-staff'].map((k) => [k, sakunaSubPart(k, 'Evacuee monitoring')])),
     officeToolsStay: false,
@@ -241,7 +241,7 @@ async function assignRulingOffices(tx: RepositoryFactory, spec: NonNullable<Role
 }
 
 /**
- * PROPOSED (BE-14): the offices a ruling gives holders of the person's role (only the role's own office), for someone
+ * BE-14 (approved by the owner, 19 Nov 2026): the offices a ruling gives holders of the person's role (only the role's own office), for someone
  * who is given the role now (POST /staff/users/{id}/apply-role, which records the changes in its `staff_user.role.apply`
  * audit row) and the demo MDRRMO people the seed creates after the boot. Additive.
  */

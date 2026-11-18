@@ -121,7 +121,7 @@ export async function applyRole(req: FastifyRequest, id: string, roleKey: string
     const next = applyRoleTo(t.person, role);
     next.tabs = normaliseGrantTree(next.tabs);
     const profile = await writePerson(tx, t, next, expectedVersion);
-    // PROPOSED (owner approval pending; BE-14): a role a ruling gives its own office (the MDRRMO's) assigns that office
+    // BE-14 (approved by the owner, 19 Nov 2026): a role a ruling gives its own office (the MDRRMO's) assigns that office
     // for advisories and Command & response too, so the queue and the advisory list are not empty. Additive; recorded in
     // the one audit row of this write (`office_access`: kind, row before and after).
     const offices = await assignRoleRulingOffices(tx, profile);

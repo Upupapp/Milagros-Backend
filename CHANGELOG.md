@@ -3,6 +3,14 @@
 API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); app-facing gaps in
 [`docs/mobile-contract-gaps.md`](docs/mobile-contract-gaps.md). This file records repository-level changes.
 
+## Unreleased: BE-24 MDRRMO roles approved by the owner (19 Nov 2026)
+
+- The MDRRMO roles (BE-14, portal `a446300`) and the Evacuee monitoring view and print (BE-22, portal FE-29) are
+  approved by the owner, 19 Nov 2026. Grants unchanged; the "PROPOSED / owner approval pending" notes in
+  `role-rulings.ts` (ruling texts), `admin.ts`, the demo seed, tests, README and the changelogs now say so. Re-vendored
+  `roles.ts` and `people.ts` from portal `57a0f48` (comments only); client-parity snapshot refreshed. The MDRRMO office
+  those rulings assign stays removable by a Super Admin (Office assignments).
+
 ## Unreleased: BE-15 Incident report notices on; closure review is Under Verification (owner, 18 Nov 2026)
 
 - `notifications/case-notice-rulings.ts`: owner rulings that turn case notices on, once per environment at boot (after
@@ -29,9 +37,9 @@ API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); 
   barangays; the paid `SAMPLE-DOK-0014` gets its payment record (`SAMPLE-PAY-0014`), so Transactions and the request agree.
   `DemoRequest.owner` names a demo resident other than Perlita.
 
-## Unreleased: BE-14 PROPOSED (owner approval pending): MDRRMO roles cover incident response and advisories
+## Unreleased: BE-14 MDRRMO roles cover incident response and advisories (proposed 17 Nov 2026, approved by the owner, 19 Nov 2026)
 
-Its own commit on `be-14-mdrrmo-qa-fixes`; revert it to drop the proposal (QA-04 H1/H3/H4/H5).
+Its own commit on `be-14-mdrrmo-qa-fixes` (QA-04 H1/H3/H4/H5).
 - Re-vendored `roles.ts` and `people.ts` from portal `a446300` (FE-22, `fe-22-mdrrmo-qa-fixes`): the MDRRMO roles gain
   Command & response, the advisory actions, Coordination directory, Centre profiles and Centre readiness (staff without
   the deciding actions); samples `mdrrmo-head` and `mdrrmo1`. `defaults.ts` re-exports `subSlug` for the vendored
@@ -42,7 +50,7 @@ Its own commit on `be-14-mdrrmo-qa-fixes`; revert it to drop the proposal (QA-04
   registers the backend Sakuna sub functions first (so `npm run seed` keeps them) and its merge keeps the stored order.
 - `POST /staff/users/{id}/apply-role` with an MDRRMO role assigns the same office (`assignRoleRulingOffices`, recorded
   in the `staff_user.role.apply` audit row); the demo seed gives it to the two MDRRMO samples.
-- Tests: `test/routes/be14-mdrrmo-roles-proposed.test.ts`; `access-defaults` lets the proposed roles hold Command &
+- Tests: `test/routes/be14-mdrrmo-roles-proposed.test.ts`; `access-defaults` lets the MDRRMO roles hold Command &
   response; demo staff counts.
 
 ## Unreleased: BE-14 Home banner order (branch `be-14-mdrrmo-qa-fixes`)

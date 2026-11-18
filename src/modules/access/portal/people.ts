@@ -1,4 +1,4 @@
-// VENDORED from Upupapp/Milagros-Admin-Portal src/app/core/access.ts @ 25198b3: itemsOf + the PEOPLE sample admins (role-named, no real people).
+// VENDORED from Upupapp/Milagros-Admin-Portal src/app/core/access.ts @ 57a0f48: itemsOf + the PEOPLE sample admins (role-named, no real people).
 // VENDORED edits, each undone by the parity test: non-null assertions and .ts import paths for strict TS; the tab list comes from ./defaults.ts
 // VENDORED instead of ./nav.ts, so the sample viewer leaves out the withheld disaster-response sub functions (see defaults.ts). The portal's
 // VENDORED /staff/me client helpers between itemsOf and the samples are not vendored. The access engine (can, visibleBarangays, …) is ported in engine.ts.
@@ -22,7 +22,7 @@ const grant = (key: string, subs: string[], items: Record<string, string[]>): Ta
 const each = (names: string[], actions: string[]) => Object.fromEntries(names.map((n) => [n, actions]));
 
 /**
- * PROPOSED (17 Nov 2026, QA-04), awaiting the owner's approval (docs/ROLES.md): the MDRRMO's Sakuna access, as roles.ts
+ * Proposed 17 Nov 2026 (QA-04), approved by the owner, 19 Nov 2026 (docs/ROLES.md): the MDRRMO's Sakuna access, as roles.ts
  * gives it. Command & response, the Coordination directory, Centre profiles and Centre readiness are the backend's sub
  * functions; in the sample-data build only the first is a page of its own.
  */
@@ -51,7 +51,8 @@ const mdrrmoTabs = (head: boolean): Record<string, TabGrant> => ({
 
 /**
  * Sample admin users, for local mode only (no backend). Names are roles, not real people. The backend seeds the first five;
- * the MSWDO Head (FE-19) and the two MDRRMO people (FE-22, with the proposed MDRRMO role) are local only until it does.
+ * the MSWDO Head (FE-19) and the two MDRRMO people (FE-22, with the MDRRMO role approved by the owner, 19 Nov 2026) are
+ * local only until it does.
  */
 export const PEOPLE: Person[] = [
   { id: 'sa', name: 'Super Admin', role: 'Super Admin', superAdmin: true, scope: 'lgu', tabs: {} },
