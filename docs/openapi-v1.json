@@ -692,6 +692,34 @@
           },
           "is_four_ps_beneficiary": {
             "type": "boolean"
+          },
+          "is_farmer": {
+            "type": "boolean"
+          },
+          "is_fisherfolk": {
+            "type": "boolean"
+          },
+          "rsbsa_no": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 40
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fishr_no": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 40
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "description": "Editable Individual fields, snake_case (camelCase such as `firstName`, `isPWD` is accepted; snake_case wins if both are sent). mobile/email are account identifiers and are not edited here."
@@ -2991,6 +3019,20 @@
               "type": "string"
             }
           },
+          "rsbsaNo": {
+            "description": "Sakuna step 5: RSBSA number (DA), for a farmer",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fishrNo": {
+            "description": "Sakuna step 5: FishR number (BFAR), for fisherfolk",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "joined": {
             "type": "string"
           },
@@ -3041,6 +3083,8 @@
           "occupation",
           "education",
           "classes",
+          "rsbsaNo",
+          "fishrNo",
           "joined",
           "completeness",
           "status",
@@ -3169,6 +3213,24 @@
           "isFourPsBeneficiary": {
             "type": "boolean"
           },
+          "isFarmer": {
+            "type": "boolean"
+          },
+          "isFisherfolk": {
+            "type": "boolean"
+          },
+          "rsbsaNo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fishrNo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "photoPath": {
             "type": "null"
           },
@@ -3248,6 +3310,10 @@
           "isSoloParent",
           "isVoter",
           "isFourPsBeneficiary",
+          "isFarmer",
+          "isFisherfolk",
+          "rsbsaNo",
+          "fishrNo",
           "photoPath",
           "photoBytesBase64",
           "photoFileId",
@@ -3621,6 +3687,20 @@
               "type": "string"
             }
           },
+          "rsbsaNo": {
+            "description": "Sakuna step 5: RSBSA number (DA), for a farmer",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fishrNo": {
+            "description": "Sakuna step 5: FishR number (BFAR), for fisherfolk",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "joined": {
             "type": "string"
           },
@@ -3677,6 +3757,8 @@
           "occupation",
           "education",
           "classes",
+          "rsbsaNo",
+          "fishrNo",
           "joined",
           "completeness",
           "status",
@@ -3762,6 +3844,20 @@
               "type": "string"
             }
           },
+          "rsbsaNo": {
+            "description": "Sakuna step 5: RSBSA number (DA), for a farmer",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fishrNo": {
+            "description": "Sakuna step 5: FishR number (BFAR), for fisherfolk",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "joined": {
             "type": "string"
           },
@@ -3820,6 +3916,8 @@
           "occupation",
           "education",
           "classes",
+          "rsbsaNo",
+          "fishrNo",
           "joined",
           "completeness",
           "status",
@@ -3906,6 +4004,20 @@
             "items": {
               "type": "string"
             }
+          },
+          "rsbsaNo": {
+            "description": "Sakuna step 5: RSBSA number (DA), for a farmer",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fishrNo": {
+            "description": "Sakuna step 5: FishR number (BFAR), for fisherfolk",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "joined": {
             "type": "string"
@@ -4125,6 +4237,8 @@
           "occupation",
           "education",
           "classes",
+          "rsbsaNo",
+          "fishrNo",
           "joined",
           "completeness",
           "status",
@@ -4213,6 +4327,24 @@
           "isFourPsBeneficiary": {
             "type": "boolean"
           },
+          "isFarmer": {
+            "type": "boolean"
+          },
+          "isFisherfolk": {
+            "type": "boolean"
+          },
+          "rsbsaNo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fishrNo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "relationshipToHead": {
             "type": "string"
           },
@@ -4261,6 +4393,10 @@
           "isSoloParent",
           "isVoter",
           "isFourPsBeneficiary",
+          "isFarmer",
+          "isFisherfolk",
+          "rsbsaNo",
+          "fishrNo",
           "relationshipToHead",
           "hasMilagrosMasbateAccount",
           "linkedCitizenAccountId",
@@ -4704,6 +4840,18 @@
                           "type": "string"
                         }
                       },
+                      "rsbsa_no": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "fishr_no": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
                       "linked_account_id": {
                         "type": [
                           "string",
@@ -4742,6 +4890,8 @@
                       "occupation",
                       "educational_attainment",
                       "classes",
+                      "rsbsa_no",
+                      "fishr_no",
                       "linked_account_id",
                       "registration_channel",
                       "version"
@@ -17079,9 +17229,33 @@
                         "Person with Disability (PWD)",
                         "Solo Parent",
                         "Registered Voter",
-                        "4Ps Beneficiary"
+                        "4Ps Beneficiary",
+                        "Farmer",
+                        "Fisherfolk"
                       ]
                     }
+                  },
+                  "rsbsa_no": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 40
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "fishr_no": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 40
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "name": {},
                   "firstName": {},
@@ -17834,6 +18008,34 @@
                   },
                   "is_four_ps_beneficiary": {
                     "type": "boolean"
+                  },
+                  "is_farmer": {
+                    "type": "boolean"
+                  },
+                  "is_fisherfolk": {
+                    "type": "boolean"
+                  },
+                  "rsbsa_no": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 40
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "fishr_no": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 40
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [
@@ -18025,6 +18227,34 @@
                   },
                   "is_four_ps_beneficiary": {
                     "type": "boolean"
+                  },
+                  "is_farmer": {
+                    "type": "boolean"
+                  },
+                  "is_fisherfolk": {
+                    "type": "boolean"
+                  },
+                  "rsbsa_no": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 40
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "fishr_no": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 40
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "expected_version": {
                     "type": "integer",
@@ -19087,6 +19317,34 @@
                   "is_four_ps_beneficiary": {
                     "type": "boolean"
                   },
+                  "is_farmer": {
+                    "type": "boolean"
+                  },
+                  "is_fisherfolk": {
+                    "type": "boolean"
+                  },
+                  "rsbsa_no": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 40
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "fishr_no": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 40
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "linked_account_id": {
                     "type": "string",
                     "minLength": 1,
@@ -19317,6 +19575,34 @@
                   },
                   "is_four_ps_beneficiary": {
                     "type": "boolean"
+                  },
+                  "is_farmer": {
+                    "type": "boolean"
+                  },
+                  "is_fisherfolk": {
+                    "type": "boolean"
+                  },
+                  "rsbsa_no": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 40
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "fishr_no": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 40
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "expected_version": {
                     "description": "The member `version` you last read (StaffHousehold.families[].members[].version)",
@@ -33355,12 +33641,21 @@
                                         },
                                         "created_at": {
                                           "type": "string"
+                                        },
+                                        "kind": {
+                                          "type": "string",
+                                          "enum": [
+                                            "sitrep",
+                                            "report"
+                                          ],
+                                          "description": "sitrep: the disaster's own (GET /staff/disaster-sitreps/{id}); report: a situation report in the report library"
                                         }
                                       },
                                       "required": [
                                         "id",
                                         "number",
-                                        "created_at"
+                                        "created_at",
+                                        "kind"
                                       ],
                                       "additionalProperties": false
                                     },
@@ -34083,12 +34378,21 @@
                                   },
                                   "created_at": {
                                     "type": "string"
+                                  },
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "sitrep",
+                                      "report"
+                                    ],
+                                    "description": "sitrep: the disaster's own (GET /staff/disaster-sitreps/{id}); report: a situation report in the report library"
                                   }
                                 },
                                 "required": [
                                   "id",
                                   "number",
-                                  "created_at"
+                                  "created_at",
+                                  "kind"
                                 ],
                                 "additionalProperties": false
                               },
@@ -35366,6 +35670,1380 @@
       "get": {
         "operationId": "exportCentreTeams",
         "summary": "Personnel report: every centre in the person’s barangays with its leader and members for this disaster (CSV)",
+        "tags": [
+          "Sakuna"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff/disasters/{id}/affected": {
+      "get": {
+        "operationId": "getDisasterAffected",
+        "summary": "Who the disaster affected, by barangay and sector (people in its validated damage assessments); 1 to 4 shown as \"<5\"",
+        "tags": [
+          "Sakuna"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "coverage": {
+                      "type": "object",
+                      "properties": {
+                        "assessments_validated": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "families_named": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "people_named": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "families_reported": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "Families the validated assessments reported, named or not"
+                        },
+                        "people_reported": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "assessments_validated",
+                        "families_named",
+                        "people_named",
+                        "families_reported",
+                        "people_reported"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "by_barangay": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "seniors": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "<5"
+                                ]
+                              }
+                            ]
+                          },
+                          "pwd": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "<5"
+                                ]
+                              }
+                            ]
+                          },
+                          "solo_parents": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "<5"
+                                ]
+                              }
+                            ]
+                          },
+                          "four_ps": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "<5"
+                                ]
+                              }
+                            ]
+                          },
+                          "farmers": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "<5"
+                                ]
+                              }
+                            ]
+                          },
+                          "fisherfolk": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "<5"
+                                ]
+                              }
+                            ]
+                          },
+                          "barangay": {
+                            "type": "string"
+                          },
+                          "families": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "people": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "seniors",
+                          "pwd",
+                          "solo_parents",
+                          "four_ps",
+                          "farmers",
+                          "fisherfolk",
+                          "barangay",
+                          "families",
+                          "people"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "totals": {
+                      "type": "object",
+                      "properties": {
+                        "seniors": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "string",
+                              "enum": [
+                                "<5"
+                              ]
+                            }
+                          ]
+                        },
+                        "pwd": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "string",
+                              "enum": [
+                                "<5"
+                              ]
+                            }
+                          ]
+                        },
+                        "solo_parents": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "string",
+                              "enum": [
+                                "<5"
+                              ]
+                            }
+                          ]
+                        },
+                        "four_ps": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "string",
+                              "enum": [
+                                "<5"
+                              ]
+                            }
+                          ]
+                        },
+                        "farmers": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "string",
+                              "enum": [
+                                "<5"
+                              ]
+                            }
+                          ]
+                        },
+                        "fisherfolk": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "string",
+                              "enum": [
+                                "<5"
+                              ]
+                            }
+                          ]
+                        },
+                        "families": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "people": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "seniors",
+                        "pwd",
+                        "solo_parents",
+                        "four_ps",
+                        "farmers",
+                        "fisherfolk",
+                        "families",
+                        "people"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "farmers_fisherfolk": {
+                      "anyOf": [
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "name": {
+                                "type": "string"
+                              },
+                              "barangay": {
+                                "type": "string"
+                              },
+                              "farmer": {
+                                "type": "boolean"
+                              },
+                              "fisherfolk": {
+                                "type": "boolean"
+                              },
+                              "rsbsa_no": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "fishr_no": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "name",
+                              "barangay",
+                              "farmer",
+                              "fisherfolk",
+                              "rsbsa_no",
+                              "fishr_no"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "Named farmers and fisherfolk; null for staff who may not see names"
+                    }
+                  },
+                  "required": [
+                    "coverage",
+                    "by_barangay",
+                    "totals",
+                    "farmers_fisherfolk"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff/disasters/{id}/affected/export": {
+      "get": {
+        "operationId": "exportDisasterAffected",
+        "summary": "The sector report (part=sectors) or the named farmers and fisherfolk (part=farmers), as CSV. A names export is logged with its count.",
+        "tags": [
+          "Sakuna"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "default": "sectors",
+              "type": "string",
+              "enum": [
+                "sectors",
+                "farmers"
+              ]
+            },
+            "in": "query",
+            "name": "part",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff/disasters/{id}/sitreps": {
+      "post": {
+        "operationId": "createDisasterSitrep",
+        "summary": "Freeze the disaster’s own figures now as its next SitRep",
+        "tags": [
+          "Sakuna"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "client_uuid": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  }
+                },
+                "required": [
+                  "client_uuid"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "event_id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "number": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "by_name": {
+                      "type": "string"
+                    },
+                    "from_at": {
+                      "type": "string"
+                    },
+                    "cutoff_at": {
+                      "type": "string"
+                    },
+                    "content": {
+                      "type": "object",
+                      "properties": {
+                        "disaster": {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string"
+                            },
+                            "hazard": {
+                              "type": "string"
+                            },
+                            "level": {
+                              "type": "string"
+                            },
+                            "state": {
+                              "type": "string"
+                            },
+                            "started_on": {
+                              "type": "string"
+                            },
+                            "ended_on": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "hazard",
+                            "level",
+                            "state",
+                            "started_on",
+                            "ended_on"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "every_hours": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "incidents": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "total": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "open": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": [
+                                "total",
+                                "open"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "damage": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "assessments": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "validated": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "families": {
+                                  "type": [
+                                    "number",
+                                    "null"
+                                  ]
+                                },
+                                "people": {
+                                  "type": [
+                                    "number",
+                                    "null"
+                                  ]
+                                },
+                                "houses_total": {
+                                  "type": [
+                                    "number",
+                                    "null"
+                                  ]
+                                },
+                                "houses_partial": {
+                                  "type": [
+                                    "number",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "assessments",
+                                "validated",
+                                "families",
+                                "people",
+                                "houses_total",
+                                "houses_partial"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "affected": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "families": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "people": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "sectors": {
+                                  "type": "object",
+                                  "propertyNames": {
+                                    "type": "string"
+                                  },
+                                  "additionalProperties": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "<5"
+                                        ]
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                }
+                              },
+                              "required": [
+                                "families",
+                                "people",
+                                "sectors"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "teams": {
+                          "type": "object",
+                          "properties": {
+                            "centres": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "with_team": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "without_leader": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "officers": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "centres",
+                            "with_team",
+                            "without_leader",
+                            "officers"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "relief": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "cycles": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": [
+                                "cycles"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "disaster",
+                        "every_hours",
+                        "incidents",
+                        "damage",
+                        "affected",
+                        "teams",
+                        "relief"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "event_id",
+                    "number",
+                    "by_name",
+                    "from_at",
+                    "cutoff_at",
+                    "content"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff/disaster-sitreps/{id}": {
+      "get": {
+        "operationId": "getDisasterSitrep",
+        "summary": "One saved SitRep of a disaster",
+        "tags": [
+          "Sakuna"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "event_id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "number": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "by_name": {
+                      "type": "string"
+                    },
+                    "from_at": {
+                      "type": "string"
+                    },
+                    "cutoff_at": {
+                      "type": "string"
+                    },
+                    "content": {
+                      "type": "object",
+                      "properties": {
+                        "disaster": {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string"
+                            },
+                            "hazard": {
+                              "type": "string"
+                            },
+                            "level": {
+                              "type": "string"
+                            },
+                            "state": {
+                              "type": "string"
+                            },
+                            "started_on": {
+                              "type": "string"
+                            },
+                            "ended_on": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "hazard",
+                            "level",
+                            "state",
+                            "started_on",
+                            "ended_on"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "every_hours": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "incidents": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "total": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "open": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": [
+                                "total",
+                                "open"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "damage": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "assessments": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "validated": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "families": {
+                                  "type": [
+                                    "number",
+                                    "null"
+                                  ]
+                                },
+                                "people": {
+                                  "type": [
+                                    "number",
+                                    "null"
+                                  ]
+                                },
+                                "houses_total": {
+                                  "type": [
+                                    "number",
+                                    "null"
+                                  ]
+                                },
+                                "houses_partial": {
+                                  "type": [
+                                    "number",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "assessments",
+                                "validated",
+                                "families",
+                                "people",
+                                "houses_total",
+                                "houses_partial"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "affected": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "families": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "people": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "sectors": {
+                                  "type": "object",
+                                  "propertyNames": {
+                                    "type": "string"
+                                  },
+                                  "additionalProperties": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "<5"
+                                        ]
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                }
+                              },
+                              "required": [
+                                "families",
+                                "people",
+                                "sectors"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "teams": {
+                          "type": "object",
+                          "properties": {
+                            "centres": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "with_team": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "without_leader": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "officers": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "centres",
+                            "with_team",
+                            "without_leader",
+                            "officers"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "relief": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "cycles": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": [
+                                "cycles"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "disaster",
+                        "every_hours",
+                        "incidents",
+                        "damage",
+                        "affected",
+                        "teams",
+                        "relief"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "event_id",
+                    "number",
+                    "by_name",
+                    "from_at",
+                    "cutoff_at",
+                    "content"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff/disaster-sitreps/{id}/export": {
+      "get": {
+        "operationId": "exportDisasterSitrep",
+        "summary": "One saved SitRep as CSV (section, figure, value)",
         "tags": [
           "Sakuna"
         ],

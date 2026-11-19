@@ -74,7 +74,7 @@ export function toMobileMember(m: FamilyMemberRow, h: HouseholdRow) {
     individualId: m.id, firstName: m.full_name, middleName: '', lastName: '', suffix: '', sex: s(m.sex), birthdate: m.birthdate,
     civilStatus: s(m.civil_status), mobile: '', email: '', barangay: h.barangay, sitioPurok: s(h.info.sitio_purok), completeAddress: s(h.info.complete_address),
     occupation: s(m.occupation), educationalAttainment: s(m.educational_attainment),
-    isSeniorCitizen: m.is_senior_citizen, isPWD: m.is_pwd, isSoloParent: m.is_solo_parent, isVoter: m.is_voter, isFourPsBeneficiary: m.is_four_ps_beneficiary,
+    isSeniorCitizen: m.is_senior_citizen, isPWD: m.is_pwd, isSoloParent: m.is_solo_parent, isVoter: m.is_voter, isFourPsBeneficiary: m.is_four_ps_beneficiary, isFarmer: m.is_farmer ?? false, isFisherfolk: m.is_fisherfolk ?? false, rsbsaNo: m.rsbsa_no ?? null, fishrNo: m.fishr_no ?? null,
     relationshipToHead: m.relationship_to_head, hasMilagrosMasbateAccount: m.linked_account_id !== null, linkedCitizenAccountId: m.linked_account_id,
     familyId: m.family_id, householdId: m.household_id, source: m.source, version: m.version,
   };

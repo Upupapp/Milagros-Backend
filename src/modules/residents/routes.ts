@@ -34,7 +34,7 @@ const MobileIndividual = z.object({
   sitioPurok: z.string(), completeAddress: z.string(), occupation: z.string(), educationalAttainment: z.string(), maidenName: z.string(),
   placeOfBirth: z.string(), schoolName: z.string(), yearOrGradeLevel: z.string(), degreeProgramOrCourse: z.string(), lastSchoolAverageGrade: z.string(),
   communityInvolvement: z.string(), postGraduationPlans: z.string(), isSeniorCitizen: z.boolean(), isPWD: z.boolean(), isSoloParent: z.boolean(),
-  isVoter: z.boolean(), isFourPsBeneficiary: z.boolean(), photoPath: z.null(), photoBytesBase64: z.null(), photoFileId: z.string().nullable(),
+  isVoter: z.boolean(), isFourPsBeneficiary: z.boolean(), isFarmer: z.boolean(), isFisherfolk: z.boolean(), rsbsaNo: z.string().nullable(), fishrNo: z.string().nullable(), photoPath: z.null(), photoBytesBase64: z.null(), photoFileId: z.string().nullable(),
   photoRemoved: z.boolean(), documentPaths: z.array(z.string()), relationshipToHead: z.string(), hasMilagrosMasbateAccount: z.boolean(),
   linkedCitizenAccountId: z.string().nullable(), familyId: z.string().nullable(), householdId: z.string().nullable(), source: z.string(),
 }).meta({ id: 'MobileIndividual', description: 'The mobile Individual JSON (Individual.fromJson keys)' });
@@ -78,6 +78,7 @@ const PersonalPatch = z.object({
   maiden_name: text(80), place_of_birth: text(120), school_name: text(160), year_or_grade_level: text(60), degree_program_or_course: text(120),
   last_school_average_grade: text(20), community_involvement: text(500), post_graduation_plans: text(500),
   is_senior_citizen: z.boolean().optional(), is_pwd: z.boolean().optional(), is_solo_parent: z.boolean().optional(), is_voter: z.boolean().optional(), is_four_ps_beneficiary: z.boolean().optional(),
+  is_farmer: z.boolean().optional(), is_fisherfolk: z.boolean().optional(), rsbsa_no: text(40), fishr_no: text(40),
 }).meta({ id: 'ProfilePersonalPatch', description: 'Editable Individual fields, snake_case (camelCase such as `firstName`, `isPWD` is accepted; snake_case wins if both are sent). mobile/email are account identifiers and are not edited here.' });
 
 const HouseholdPatch = z.object({
@@ -124,6 +125,9 @@ const LABELS: Record<string, string> = {
   civil_status: 'Civil status', mobile: 'Mobile', email: 'Email', barangay: 'Barangay', barangay_id: 'Barangay', sitio_purok: 'Sitio / Purok',
   complete_address: 'Address', occupation: 'Occupation', educational_attainment: 'Education', family_name: 'Family name', photo_file_id: 'Profile photo',
   emergency_contact: 'Emergency contact', last_photo_change_at: 'Photo change date',
+  // Sakuna step 5 (Kim, 19 Nov 2026): the sector flags and the DA/BFAR numbers read as words in the history.
+  is_senior_citizen: 'Senior citizen sector', is_pwd: 'PWD sector', is_solo_parent: 'Solo parent sector', is_voter: 'Registered voter',
+  is_four_ps_beneficiary: '4Ps sector', is_farmer: 'Farmer sector', is_fisherfolk: 'Fisherfolk sector', rsbsa_no: 'RSBSA number', fishr_no: 'FishR number',
 };
 
 /** v1.1.1: the profile version is mirrored in an ETag so HTTP caches and clients agree with `expected_version`. */
@@ -328,6 +332,8 @@ export const residentRoutes: FastifyPluginAsyncZod = async (app) => {
         birthdate: isoDate, sex: opt(OPTIONS.sex), civilStatus: opt(OPTIONS.civilStatus), mobile: phone.nullable().optional(), email: z.email().nullable().optional(),
         occupation: text(100), education: opt(OPTIONS.educationalAttainment), purok: text(100), address: text(300),
         classes: z.array(z.enum(CLASS_LABELS as [string, ...string[]])).optional(),
+        // Sakuna step 5 (Kim, 19 Nov 2026): the RSBSA (DA) and FishR (BFAR) numbers of a farmer or fisherfolk.
+        rsbsa_no: text(40), fishr_no: text(40),
         name: z.unknown().optional(), firstName: z.unknown().optional(), lastName: z.unknown().optional(), barangay: z.unknown().optional(),
         expected_version: z.number().int().min(1).optional(),
       }),

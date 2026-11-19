@@ -17,7 +17,9 @@ export const ResidentRecord = z.object({
   birthdate: z.string(), age: z.number().int().nullable(), sex: z.string(), civilStatus: z.string(), mobile: z.string(),
   mobileSource: MobileSource.nullable().meta({ description: 'BE-23: `verified` (the resident proved it with a code), `staff` (entered by staff), or null (typed by the resident at registration, or no number)' }),
   email: z.string(),
-  occupation: z.string(), education: z.string(), classes: z.array(z.string()), joined: z.string(), completeness: z.number().int(),
+  occupation: z.string(), education: z.string(), classes: z.array(z.string()),
+  rsbsaNo: z.string().nullable().meta({ description: 'Sakuna step 5: RSBSA number (DA), for a farmer' }), fishrNo: z.string().nullable().meta({ description: 'Sakuna step 5: FishR number (BFAR), for fisherfolk' }),
+  joined: z.string(), completeness: z.number().int(),
   status: z.enum(['Verified', 'Unverified', 'Rejected']), queue: z.string().meta({ description: 'Stored canonical status label' }),
   blocked: z.boolean(), source: z.string(), version: z.number().int(),
 }).meta({ id: 'ResidentRecord', description: "The portal's ResidentRecord (core/resident-store.ts), from live data" });

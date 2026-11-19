@@ -2,6 +2,27 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: Sakuna step 5, sectors and the disaster SitRep (Kim, 19 Nov 2026)
+
+OpenAPI refrozen: five operations and some fields added; nothing removed. Postgres migration `0009_disaster_sitreps.sql`.
+- **Farmer and Fisherfolk sectors.** Individuals and household members gain optional `is_farmer`, `is_fisherfolk`,
+  `rsbsa_no` and `fishr_no` (registry numbers, up to 40 characters). The mobile Individual and household member JSON gain
+  `isFarmer`, `isFisherfolk`, `rsbsaNo`, `fishrNo` (false/null on older records); the profile PATCH and household member
+  writes accept them; the sector classes gain `Farmer` and `Fisherfolk`. Staff: `PATCH /staff/residents/{id}` accepts
+  `rsbsa_no` and `fishr_no` (empty clears), `ResidentRecord` gains `rsbsaNo` and `fishrNo`, and the staff household member
+  JSON gains `rsbsa_no` and `fishr_no`. Resident history lines read sector changes in words ("Farmer sector changed",
+  "RSBSA number changed", and the older sector flags too), and a sector that does not change adds no line.
+- **`GET /staff/disasters/{id}/affected`** (`getDisasterAffected`): who the disaster affected (Kim: the families named in its
+  validated damage assessments and everyone in them, each person once), by barangay and sector (seniors, PWD, solo
+  parents, 4Ps, farmers, fisherfolk); a sector count of 1 to 4 is "<5". `farmers_fisherfolk` lists names and registry
+  numbers only for municipal staff who consolidate damage assessments or manage disasters (else null). Needs Damage & needs.
+- **`GET /staff/disasters/{id}/affected/export?part=sectors|farmers`** (`exportDisasterAffected`): CSV; a names export is
+  audited (`disaster.affected_export`, row count only).
+- **`POST /staff/disasters/{id}/sitreps`** (`createDisasterSitrep`, `client_uuid`): freezes the disaster's own figures as its
+  next SitRep (incidents, damage, affected totals by sector, centre teams, relief), numbered with its situation reports;
+  municipal Generate reports or Manage disasters; audit `disaster.sitrep`. **`GET /staff/disaster-sitreps/{id}`** and
+  **`/export`** (CSV). The disaster `sitrep` block counts both kinds; its `reports` items gain `kind` (sitrep or report).
+
 ## Unreleased: Sakuna step 4, evacuation centre teams (Kim, 19 Nov 2026)
 
 OpenAPI refrozen: four operations added; nothing removed. Postgres migration `0008_centre_teams.sql` adds two empty tables.

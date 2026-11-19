@@ -253,7 +253,7 @@ export function residentRecord(a: ResidentAccountRow, ind: IndividualRow, now: D
     id: a.id, residentNo: a.resident_no, name: fullName(a), barangay: a.barangay, barangayId: a.barangay_id,
     purok: ind.sitio_purok ?? '', address: ind.complete_address ?? '', birthdate: ind.birthdate ?? '', age: ageOn(ind.birthdate, now),
     sex: ind.sex ?? '', civilStatus: ind.civil_status ?? '', mobile: ind.mobile ?? '', mobileSource: mobileDto(ind).source, email: ind.email ?? '', occupation: ind.occupation ?? '',
-    education: ind.educational_attainment ?? '', classes: classesOf(ind), joined: a.created_at, completeness: completeness(ind).overall,
+    education: ind.educational_attainment ?? '', classes: classesOf(ind), rsbsaNo: ind.rsbsa_no ?? null, fishrNo: ind.fishr_no ?? null, joined: a.created_at, completeness: completeness(ind).overall,
     status: portalStatus(a.status), queue: a.status, blocked: a.blocked, source: ind.source, version: ind.version,
   };
 }
@@ -266,6 +266,8 @@ export async function findResident(tx: RepositoryFactory, id: string): Promise<R
 }
 
 interface StaffResidentPatch {
+  rsbsa_no?: string | null;
+  fishr_no?: string | null;
   birthdate?: string | null;
   sex?: string | null;
   civilStatus?: string | null;
@@ -309,7 +311,14 @@ export async function staffPatchResident(req: FastifyRequest, id: string, body: 
     if (body.education !== undefined) patch.educational_attainment = body.education;
     if (body.purok !== undefined) patch.sitio_purok = body.purok;
     if (body.address !== undefined) patch.complete_address = body.address;
-    if (body.classes !== undefined) for (const [label, flag] of Object.entries(CLASSES)) patch[flag] = body.classes.includes(label as ClassLabel);
+    // Sakuna step 5: only a flag or number that really changes is written, so an unset flag going to "no" (or an empty
+    // number staying empty) adds no history line.
+    if (body.classes !== undefined) for (const [label, flag] of Object.entries(CLASSES)) {
+      const want = body.classes.includes(label as ClassLabel);
+      if ((ind[flag] ?? false) !== want) patch[flag] = want;
+    }
+    if (body.rsbsa_no !== undefined && (ind.rsbsa_no ?? null) !== (body.rsbsa_no || null)) patch.rsbsa_no = body.rsbsa_no || null;
+    if (body.fishr_no !== undefined && (ind.fishr_no ?? null) !== (body.fishr_no || null)) patch.fishr_no = body.fishr_no || null;
     const before = residentRecord(account, ind, clock.now());
     const { ind: updated, changed } = await applyIndividualPatch(tx, account, ind, patch, { source: 'staff', user_id: ctx.user.id, label: ctx.actor.name }, body.expected_version);
     const fresh = await tx.repo(C.residentAccounts).require(account.id);

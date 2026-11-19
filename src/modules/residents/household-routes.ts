@@ -46,6 +46,7 @@ const memberFields = {
   full_name: z.string().trim().min(1).max(160), relationship_to_head: z.enum(RELATIONSHIPS), sex: opt(OPTIONS.sex), birthdate: z.iso.date().nullable().optional(),
   civil_status: opt(OPTIONS.civilStatus), occupation: text(100), educational_attainment: opt(OPTIONS.educationalAttainment),
   is_senior_citizen: z.boolean().optional(), is_pwd: z.boolean().optional(), is_solo_parent: z.boolean().optional(), is_voter: z.boolean().optional(), is_four_ps_beneficiary: z.boolean().optional(),
+  is_farmer: z.boolean().optional(), is_fisherfolk: z.boolean().optional(), rsbsa_no: text(40), fishr_no: text(40),
 };
 const MemberCreate = z.object(memberFields);
 const MemberPatch = z.object({ ...Object.fromEntries(Object.entries(memberFields).map(([k, v]) => [k, (v as z.ZodType).optional()])), expected_version: z.number().int().min(1).optional() }) as unknown as z.ZodObject<{
@@ -55,7 +56,7 @@ const MemberPatch = z.object({ ...Object.fromEntries(Object.entries(memberFields
 const MobileMember = z.object({
   individualId: z.string(), firstName: z.string(), middleName: z.string(), lastName: z.string(), suffix: z.string(), sex: z.string(), birthdate: z.string().nullable(),
   civilStatus: z.string(), mobile: z.string(), email: z.string(), barangay: z.string(), sitioPurok: z.string(), completeAddress: z.string(), occupation: z.string(),
-  educationalAttainment: z.string(), isSeniorCitizen: z.boolean(), isPWD: z.boolean(), isSoloParent: z.boolean(), isVoter: z.boolean(), isFourPsBeneficiary: z.boolean(),
+  educationalAttainment: z.string(), isSeniorCitizen: z.boolean(), isPWD: z.boolean(), isSoloParent: z.boolean(), isVoter: z.boolean(), isFourPsBeneficiary: z.boolean(), isFarmer: z.boolean(), isFisherfolk: z.boolean(), rsbsaNo: z.string().nullable(), fishrNo: z.string().nullable(),
   relationshipToHead: z.string(), hasMilagrosMasbateAccount: z.boolean(), linkedCitizenAccountId: z.string().nullable(), familyId: z.string(), householdId: z.string(),
   source: z.string(), version: z.number().int(),
 }).meta({ id: 'MobileFamilyMember', description: 'A family member in the mobile Individual JSON (full name in firstName, as the app)' });
@@ -77,7 +78,7 @@ const HouseholdBundle = z.object({
 
 const STAFF_MEMBER = z.object({
   id: z.string(), full_name: z.string(), relationship_to_head: z.string(), sex: z.string().nullable(), birthdate: z.string().nullable(), age: z.number().int().nullable(),
-  civil_status: z.string().nullable(), occupation: z.string().nullable(), educational_attainment: z.string().nullable(), classes: z.array(z.string()), linked_account_id: z.string().nullable(),
+  civil_status: z.string().nullable(), occupation: z.string().nullable(), educational_attainment: z.string().nullable(), classes: z.array(z.string()), rsbsa_no: z.string().nullable(), fishr_no: z.string().nullable(), linked_account_id: z.string().nullable(),
   registration_channel: z.enum(['walk_in', 'outreach']).nullable().meta({ description: 'Dashboards (Q-53): how staff met a person they entered; null when not recorded or not staff-entered' }),
   version: z.number().int(),
 });
@@ -119,7 +120,7 @@ const StaffMemberPatch = MemberPatch.extend({
 });
 const HouseholdMemberParams = z.object({ id: z.string().min(1), memberId: z.string().min(1) });
 
-const CLASS_OF: [keyof FamilyMemberRow, string][] = [['is_senior_citizen', 'Senior Citizen'], ['is_pwd', 'Person with Disability (PWD)'], ['is_solo_parent', 'Solo Parent'], ['is_voter', 'Registered Voter'], ['is_four_ps_beneficiary', '4Ps Beneficiary']];
+const CLASS_OF: [keyof FamilyMemberRow, string][] = [['is_senior_citizen', 'Senior Citizen'], ['is_pwd', 'Person with Disability (PWD)'], ['is_solo_parent', 'Solo Parent'], ['is_voter', 'Registered Voter'], ['is_four_ps_beneficiary', '4Ps Beneficiary'], ['is_farmer', 'Farmer'], ['is_fisherfolk', 'Fisherfolk']];
 const OPTION_LISTS = {
   relationshipToHead: [...RELATIONSHIPS], housingOwnership: [...OPTIONS.housingOwnership], housingType: [...OPTIONS.housingType], waterSource: [...OPTIONS.waterSource],
   toiletFacility: [...OPTIONS.toiletFacility], electricitySource: [...OPTIONS.electricitySource],
@@ -205,7 +206,7 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
         owner_account_id: account.id, family_id: family.id, household_id: household.id, position: nextPosition(members), full_name: b.full_name, relationship_to_head: b.relationship_to_head,
         sex: b.sex ?? null, birthdate: b.birthdate ?? null, civil_status: b.civil_status ?? null, occupation: b.occupation ?? null, educational_attainment: b.educational_attainment ?? null,
         is_senior_citizen: b.is_senior_citizen ?? false, is_pwd: b.is_pwd ?? false, is_solo_parent: b.is_solo_parent ?? false, is_voter: b.is_voter ?? false,
-        is_four_ps_beneficiary: b.is_four_ps_beneficiary ?? false, linked_account_id: null, source: 'Mobile App',
+        is_four_ps_beneficiary: b.is_four_ps_beneficiary ?? false, is_farmer: b.is_farmer ?? false, is_fisherfolk: b.is_fisherfolk ?? false, rsbsa_no: b.rsbsa_no ?? null, fishr_no: b.fishr_no ?? null, linked_account_id: null, source: 'Mobile App',
       });
       await logChange(tx, account.id, 'family_member.added', null, { id: m.id, full_name: m.full_name, relationship_to_head: m.relationship_to_head }, { id: user.id, label: fullName(account) });
       return { m, household };
@@ -273,7 +274,7 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
           members: members.map((m) => ({
             id: m.id, full_name: m.full_name, relationship_to_head: m.relationship_to_head, sex: m.sex, birthdate: m.birthdate, age: ageOn(m.birthdate, now),
             civil_status: m.civil_status, occupation: m.occupation, educational_attainment: m.educational_attainment,
-            classes: CLASS_OF.filter(([k]) => m[k] === true).map(([, l]) => l), linked_account_id: m.linked_account_id, registration_channel: m.registration_channel ?? null, version: m.version,
+            classes: CLASS_OF.filter(([k]) => m[k] === true).map(([, l]) => l), rsbsa_no: m.rsbsa_no ?? null, fishr_no: m.fishr_no ?? null, linked_account_id: m.linked_account_id, registration_channel: m.registration_channel ?? null, version: m.version,
           })),
         });
       }
@@ -469,7 +470,7 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
         owner_account_id: h.owner_account_id, family_id: family.id, household_id: h.id, position: nextPosition(members), full_name, relationship_to_head: b.relationship_to_head,
         sex: b.sex !== undefined ? b.sex : (linked?.sex ?? null), birthdate: birthdate ?? null, civil_status: b.civil_status ?? null, occupation: b.occupation ?? null,
         educational_attainment: b.educational_attainment ?? null, is_senior_citizen: b.is_senior_citizen ?? false, is_pwd: b.is_pwd ?? false, is_solo_parent: b.is_solo_parent ?? false,
-        is_voter: b.is_voter ?? false, is_four_ps_beneficiary: b.is_four_ps_beneficiary ?? false, linked_account_id: linked?.id ?? null, source: 'Admin Portal', registration_channel: registration_channel ?? null,
+        is_voter: b.is_voter ?? false, is_four_ps_beneficiary: b.is_four_ps_beneficiary ?? false, is_farmer: b.is_farmer ?? false, is_fisherfolk: b.is_fisherfolk ?? false, rsbsa_no: b.rsbsa_no ?? null, fishr_no: b.fishr_no ?? null, linked_account_id: linked?.id ?? null, source: 'Admin Portal', registration_channel: registration_channel ?? null,
       });
       await tx.repo(C.households).update(h.id, {});
       const summary = { id: m.id, full_name: m.full_name, relationship_to_head: m.relationship_to_head, linked_account_id: m.linked_account_id, registration_channel: m.registration_channel ?? null };

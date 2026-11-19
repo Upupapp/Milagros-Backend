@@ -18,6 +18,9 @@ export const CLASSES = {
   'Solo Parent': 'is_solo_parent',
   'Registered Voter': 'is_voter',
   '4Ps Beneficiary': 'is_four_ps_beneficiary',
+  // Sakuna step 5 (Kim, 19 Nov 2026).
+  Farmer: 'is_farmer',
+  Fisherfolk: 'is_fisherfolk',
 } as const;
 export type ClassLabel = keyof typeof CLASSES;
 export const CLASS_LABELS = Object.keys(CLASSES) as ClassLabel[];

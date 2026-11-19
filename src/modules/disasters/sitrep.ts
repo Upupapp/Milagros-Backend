@@ -5,8 +5,10 @@
  *   level, every 6 hours; a disaster with no signal yet, or marked Monitoring, every 12 hours; a completed one has none.
  *   The hours are the owner's defaults; the MDRRMO head and the Super Admin change them (Manage disasters on Reports &
  *   executive), stored in system_settings `sitrep_schedule`.
- * - A SitRep is a saved situation report (`POST /staff/disaster-reports`, kind `situation`) filed under the disaster. The
- *   next one is due one interval after the latest (or after the disaster was recorded, before the first).
+ * - A SitRep is the disaster's own (`POST /staff/disasters/:id/sitreps`, step 5b: its figures frozen at a cut-off), or a
+ *   situation report saved in the report builder (`POST /staff/disaster-reports`, kind `situation`) filed under it. Both
+ *   count, numbered together in time order. The next one is due one interval after the latest (or after the disaster
+ *   was recorded, before the first).
  * - Who sees the SitRep list: those who can open Reports & executive, and only the reports whose offices and barangays
  *   they can see (the library's own rule). The due time is shown to them too; it says nothing about anyone.
  */
@@ -51,7 +53,7 @@ export const Sitrep = z.object({
   last_at: z.string().nullable(),
   next_due_at: z.string().nullable(),
   overdue: z.boolean(),
-  reports: z.array(z.object({ id: z.uuid(), number: z.number().int(), created_at: z.string() }))
+  reports: z.array(z.object({ id: z.uuid(), number: z.number().int(), created_at: z.string(), kind: z.enum(['sitrep', 'report']).meta({ description: 'sitrep: the disaster\'s own (GET /staff/disaster-sitreps/{id}); report: a situation report in the report library' }) }))
     .meta({ description: 'The latest 12 the person can open, newest first; number counts all of them from the first' }),
 }).nullable().meta({ description: 'SitRep schedule; null without access to Reports & executive' });
 
@@ -60,25 +62,28 @@ const opensReports = (p: Person) => p.superAdmin || (canOpenSub(p, 'sakuna', sub
 /** The SitRep block for one disaster, as one person may see it. */
 export async function sitrep(person: Person, tx: RepositoryFactory, d: { id: string; state: string; level: string; created_at: string }, schedule: ScheduleType, now: Date): Promise<z.infer<typeof Sitrep>> {
   if (!opensReports(person)) return null;
-  const all = (await tx.repo(C.disasterReports).find({ where: { event_id: d.id } }))
-    .filter((r) => r.manifest.kind === 'situation')
+  const reportsOf = (await tx.repo(C.disasterReports).find({ where: { event_id: d.id } })).filter((r) => r.manifest.kind === 'situation');
+  const own = await tx.repo(C.disasterSitreps).find({ where: { event_id: d.id } });
+  const all = [...reportsOf.map((r) => ({ kind: 'report' as const, id: r.id, created_at: r.created_at, row: r })), ...own.map((r) => ({ kind: 'sitrep' as const, id: r.id, created_at: r.cutoff_at, row: null }))]
     .sort((a, b) => a.created_at.localeCompare(b.created_at));
   const tier = tierOf(d);
   const every = tier ? schedule[`${tier}_hours`] : null;
   const last = all.at(-1)?.created_at ?? null;
   const due = every ? new Date(Date.parse(last ?? d.created_at) + every * 3600_000).toISOString() : null;
-  let seen: DisasterReportRow[] = all;
+  let seen = all;
   if (!person.superAdmin) {
+    // A builder report shows only to those who could open it in the library; the disaster's own SitReps to everyone here.
     const acl = await tx.repo(C.reportAccess).findOne({ person_id: person.id });
     const offices = acl?.office_ids ?? [];
     const brgys = visibleBarangays(person, tabByKey('sakuna'));
     const byId = new Map((await tx.repo(C.barangays).find({ limit: 100 })).map((b) => [b.id, b.name]));
-    seen = all.filter((r) => r.office_ids.every((o) => offices.includes(o)) && (brgys === null || r.barangay_ids.every((b) => brgys.includes(byId.get(b) ?? ''))));
+    const opens = (r: DisasterReportRow) => r.office_ids.every((o) => offices.includes(o)) && (brgys === null || r.barangay_ids.every((b) => brgys.includes(byId.get(b) ?? '')));
+    seen = all.filter((r) => r.kind === 'sitrep' || opens(r.row!));
   }
   const number = new Map(all.map((r, i) => [r.id, i + 1]));
   return {
     tier, every_hours: every, count: all.length, last_at: last, next_due_at: due, overdue: !!due && now.getTime() > Date.parse(due),
-    reports: seen.slice(-12).reverse().map((r) => ({ id: r.id, number: number.get(r.id)!, created_at: r.created_at })),
+    reports: seen.slice(-12).reverse().map((r) => ({ id: r.id, number: number.get(r.id)!, created_at: r.created_at, kind: r.kind })),
   };
 }
 

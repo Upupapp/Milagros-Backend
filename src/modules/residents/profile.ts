@@ -63,6 +63,7 @@ export function toMobileIndividual(ind: IndividualRow) {
     communityInvolvement: s(ind.community_involvement), postGraduationPlans: s(ind.post_graduation_plans),
     isSeniorCitizen: ind.is_senior_citizen, isPWD: ind.is_pwd, isSoloParent: ind.is_solo_parent, isVoter: ind.is_voter,
     isFourPsBeneficiary: ind.is_four_ps_beneficiary,
+    isFarmer: ind.is_farmer ?? false, isFisherfolk: ind.is_fisherfolk ?? false, rsbsaNo: ind.rsbsa_no ?? null, fishrNo: ind.fishr_no ?? null,
     photoPath: null, photoBytesBase64: null, photoFileId: ind.photo_file_id, photoRemoved: false, documentPaths: [] as string[],
     relationshipToHead: '', hasMilagrosMasbateAccount: ind.user_id !== null, linkedCitizenAccountId: ind.account_id,
     familyId: null, householdId: null, source: ind.source,
@@ -86,7 +87,7 @@ export function individualFromAccount(a: ResidentAccountRow, source = 'Mobile Ap
     barangay_id: a.barangay_id, sitio_purok: a.purok, complete_address: a.address, occupation: a.occupation, educational_attainment: null,
     maiden_name: null, place_of_birth: null, school_name: null, year_or_grade_level: null, degree_program_or_course: null,
     last_school_average_grade: null, community_involvement: null, post_graduation_plans: null, is_senior_citizen: false, is_pwd: false,
-    is_solo_parent: false, is_voter: false, is_four_ps_beneficiary: false, photo_file_id: null, last_photo_change_at: null,
+    is_solo_parent: false, is_voter: false, is_four_ps_beneficiary: false, is_farmer: false, is_fisherfolk: false, rsbsa_no: null, fishr_no: null, photo_file_id: null, last_photo_change_at: null,
     family_name: a.last_name, household: { ...EMPTY_HOUSEHOLD }, source,
   };
 }

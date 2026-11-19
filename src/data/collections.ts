@@ -128,6 +128,8 @@ interface DamageAccessRow extends Row {person_id:string;office_ids:string[]}
 /** Sakuna step 4 (Kim, 19 Nov 2026): a centre's team for one disaster. Staff accounts for now (kind 'staff'); one leader, up to 4 members. */
 export interface CentreTeamMember {kind:'staff';person_id:string;role:'leader'|'member'}
 export interface CentreTeamRow extends Row {event_id:string;centre_id:string;members:CentreTeamMember[]}
+/** Sakuna step 5b (Kim, 19 Nov 2026): a SitRep of one disaster, its own figures frozen at a cut-off and numbered from 1. */
+export interface DisasterSitrepRow extends Row {event_id:string;number:number;client_uuid:string;actor_user_id:string;acting_person_id:string;by_name:string;from_at:string;cutoff_at:string;content:Record<string,unknown>}
 export interface CentreTeamHistoryRow extends Row {team_id:string;event_id:string;centre_id:string;actor_user_id:string;acting_person_id:string;before:CentreTeamMember[];after:CentreTeamMember[];recorded_at:string;/** 1 for the team's first change, then 2, 3… (several changes can share a time). */seq:number}
 interface DamageCommandRow extends Row {actor_user_id:string;client_uuid:string;request_hash:string;result:DamageRow}
 interface DamageHistoryRow extends Row {assessment_id:string;action:string;actor_user_id:string;acting_person_id:string;occurred_at:string;recorded_at:string;source:string;snapshot:DamageRow}
@@ -550,6 +552,11 @@ export interface IndividualRow extends Row {
   is_solo_parent: boolean;
   is_voter: boolean;
   is_four_ps_beneficiary: boolean;
+  /** Sakuna step 5 (Kim, 19 Nov 2026): the farmer and fisherfolk sectors, with the person's optional RSBSA (DA) and FishR (BFAR) numbers. Absent on older rows. */
+  is_farmer?: boolean;
+  is_fisherfolk?: boolean;
+  rsbsa_no?: string | null;
+  fishr_no?: string | null;
   photo_file_id: string | null;
   /** Last photo change through the citizen flow; starts the 6-month cooldown (mobile isProfilePhotoOnCooldown). */
   last_photo_change_at: string | null;
@@ -617,6 +624,11 @@ export interface FamilyMemberRow extends Row {
   is_solo_parent: boolean;
   is_voter: boolean;
   is_four_ps_beneficiary: boolean;
+  /** Sakuna step 5 (Kim, 19 Nov 2026): the farmer and fisherfolk sectors, with the person's optional RSBSA (DA) and FishR (BFAR) numbers. Absent on older rows. */
+  is_farmer?: boolean;
+  is_fisherfolk?: boolean;
+  rsbsa_no?: string | null;
+  fishr_no?: string | null;
   /** Set when the member has a resident account of their own (linked by staff or a later match). */
   linked_account_id: string | null;
   source: string;
@@ -1501,6 +1513,7 @@ export const C = {
   damageAccess:defineCollection<DamageAccessRow>('damage_office_access',[['person_id']]),
   centreTeams:defineCollection<CentreTeamRow>('centre_teams',[['event_id','centre_id']],{indexes:[['event_id']]}),
   centreTeamHistory:defineCollection<CentreTeamHistoryRow>('centre_team_history',[],{indexes:[['team_id'],['event_id']]}),
+  disasterSitreps:defineCollection<DisasterSitrepRow>('disaster_sitreps',[['event_id','number'],['actor_user_id','client_uuid']],{indexes:[['event_id']]}),
   damageCommands:defineCollection<DamageCommandRow>('damage_commands',[['actor_user_id','client_uuid']]),
   damageHistory:defineCollection<DamageHistoryRow>('damage_history',[],{indexes:[['assessment_id']],sorted:['recorded_at']}),
   preparednessAssessments: defineCollection<AssessmentRow>('preparedness_assessments', [['barangay_id']], { indexes: [['barangay']] }),
