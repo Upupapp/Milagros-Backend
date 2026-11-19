@@ -56,7 +56,8 @@ export function registerSectionPermissions(): void {
     if (!sakuna.actions.includes(action)) sakuna.actions.push(action);
   }
   if (!sakuna.subs.some(s=>s.slug==='reports-and-executive')) sakuna.subs.push({label:'Reports & executive',slug:'reports-and-executive'});
-  for(const action of ['Generate reports','Export reports','Edit improvements','Close improvements']) if(!sakuna.actions.includes(action))sakuna.actions.push(action);
+  // Sakuna step 2 (Kim, 19 Nov 2026): start, change or close a disaster. Given to no role by default; the Super Admin grants it.
+  for(const action of ['Generate reports','Export reports','Edit improvements','Close improvements','Manage disasters']) if(!sakuna.actions.includes(action))sakuna.actions.push(action);
   if(!sakuna.subs.some(s=>s.slug==='command-and-response'))sakuna.subs.push({label:'Command & response',slug:'command-and-response'});
   for(const action of ['Edit','Verify','Dispatch','Respond','Close'])if(!sakuna.actions.includes(action))sakuna.actions.push(action);
   for(const action of ['Edit advisory','Review advisory','Approve advisory','Send advisory','Manage advisory targeting','Record outreach','Manage advisory followup'])if(!sakuna.actions.includes(action))sakuna.actions.push(action);

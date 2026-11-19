@@ -13,7 +13,12 @@ export const Content = z.object({
 }).strict();
 export type ContentType=z.infer<typeof Content>;
 export const emptyContent=():ContentType=>({observed_at:null,source:'',method:'',families:null,people:null,family_ids:[],person_ids:[],complete_coverage:false,houses_total:null,houses_partial:null,categories:Category.options.map(kind=>({kind,estimate_php:null,description:'',source:''})),needs:[],evidence_ids:[]});
-export const EventData=z.object({client_uuid:z.uuid(),request_hash:z.string(),name:text(200).min(1),key:z.string(),started_on:z.iso.date(),source:text().min(1)});
+/** Sakuna step 2 (Kim, 19 Nov 2026): a disaster's kind, PAGASA signal level and state. Older events have none of these. */
+export const Hazard=z.enum(['typhoon','flood','storm_surge','earthquake','landslide','fire','drought','other']);
+export const Level=z.enum(['none','signal_1','signal_2','signal_3','signal_4','signal_5']);
+export const DisasterState=z.enum(['active','monitoring','completed']);
+export const EventData=z.object({client_uuid:z.uuid(),request_hash:z.string(),name:text(200).min(1),key:z.string(),started_on:z.iso.date(),source:text().min(1),
+  hazard:Hazard.optional(),level:Level.optional(),state:DisasterState.optional(),ended_on:z.iso.date().nullable().optional()});
 export type EventDataType=z.infer<typeof EventData>;
 export const State=z.enum(['draft','submitted','correction','validated']);
 export const AssessmentData=z.object({event_id:z.uuid(),barangay_id:z.uuid(),barangay:z.string(),office_id:z.uuid(),client_uuid:z.uuid(),request_hash:z.string(),content_revision:z.number().int(),status:State,data:Content,submitted_revision:z.number().int().nullable(),validated_revision:z.number().int().nullable(),identity_fingerprint:z.string().nullable(),canonical_person_keys:z.array(z.string()),review_source:z.string(),correction_reason:z.string()});

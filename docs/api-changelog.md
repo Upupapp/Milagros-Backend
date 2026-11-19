@@ -2,6 +2,27 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: Sakuna step 2, disasters (Kim, 19 Nov 2026)
+
+Sakuna restructure Option A, step 2. OpenAPI refrozen: four operations added; no operation, status code or field removed.
+- A disaster is the existing `damage_events` row, which now also stores optional `hazard` (typhoon, flood, storm_surge,
+  earthquake, landslide, fire, drought, other), `level` (none, signal_1 to signal_5), `state` (active, monitoring,
+  completed) and `ended_on`. Events from before have none; they read as an active "other" with no signal.
+- **`GET /staff/disasters`** (`listDisasters`) and **`GET /staff/disasters/{id}`** (`getDisaster`): each disaster with
+  `figures`: `incidents` (linked command cases, total and open, by barangay), `damage` (assessments, validated, and
+  families, people and houses from validated ones, by barangay) and `relief` (cycles filed under it). Each block is
+  `null` when the person cannot open its page, and counts only their barangays (and, for damage, their offices).
+  Readable by anyone who can open Reports & executive, Damage & needs, Command & response or Incident reports.
+- **`POST /staff/disasters`** (`createDisaster`): name, hazard, level, state (active or monitoring), started_on, source,
+  client_uuid. One per normalised name and start date (409 `EVENT_ALREADY_EXISTS`); no future start. Audit
+  `disaster.create`.
+- **`PATCH /staff/disasters/{id}`** (`updateDisaster`): `expected_version` with `level`, `state` and/or `ended_on`.
+  Completing records the end date (today in Manila if none is given); reopening clears it. 400 `INVALID_END_DATE` before
+  the start or in the future. Audit `disaster.update` with before and after; an unchanged body is a no-op.
+- Writes need the new action **`Manage disasters`** on Reports & executive (registered by the server, given to no role by
+  default) or `Consolidate assessments` on Damage & needs, and whole-municipality scope (403
+  `MUNICIPAL_REVIEW_REQUIRED`).
+
 ## Unreleased: BE-24 shared phones, verified numbers, published advisories (owner, 19 Nov 2026)
 
 Owner decisions of 19 Nov 2026. OpenAPI refrozen: one operation and one response field added, descriptions changed. No
