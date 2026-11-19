@@ -125,6 +125,10 @@ interface ImprovementCommandRow extends Row {actor_user_id:string;client_uuid:st
 export interface DamageRow extends Row, DamageData {}
 interface DamageEventRow extends Row, DamageEventData {}
 interface DamageAccessRow extends Row {person_id:string;office_ids:string[]}
+/** Sakuna step 4 (Kim, 19 Nov 2026): a centre's team for one disaster. Staff accounts for now (kind 'staff'); one leader, up to 4 members. */
+export interface CentreTeamMember {kind:'staff';person_id:string;role:'leader'|'member'}
+export interface CentreTeamRow extends Row {event_id:string;centre_id:string;members:CentreTeamMember[]}
+export interface CentreTeamHistoryRow extends Row {team_id:string;event_id:string;centre_id:string;actor_user_id:string;acting_person_id:string;before:CentreTeamMember[];after:CentreTeamMember[];recorded_at:string;/** 1 for the team's first change, then 2, 3… (several changes can share a time). */seq:number}
 interface DamageCommandRow extends Row {actor_user_id:string;client_uuid:string;request_hash:string;result:DamageRow}
 interface DamageHistoryRow extends Row {assessment_id:string;action:string;actor_user_id:string;acting_person_id:string;occurred_at:string;recorded_at:string;source:string;snapshot:DamageRow}
 
@@ -1495,6 +1499,8 @@ export const C = {
   damageEvents:defineCollection<DamageEventRow>('damage_events',[['client_uuid'],['key']]),
   damageAssessments:defineCollection<DamageRow>('damage_assessments',[['event_id','barangay_id'],['client_uuid']],{indexes:[['event_id'],['barangay'],['barangay_id'],['office_id']]}),
   damageAccess:defineCollection<DamageAccessRow>('damage_office_access',[['person_id']]),
+  centreTeams:defineCollection<CentreTeamRow>('centre_teams',[['event_id','centre_id']],{indexes:[['event_id']]}),
+  centreTeamHistory:defineCollection<CentreTeamHistoryRow>('centre_team_history',[],{indexes:[['team_id'],['event_id']]}),
   damageCommands:defineCollection<DamageCommandRow>('damage_commands',[['actor_user_id','client_uuid']]),
   damageHistory:defineCollection<DamageHistoryRow>('damage_history',[],{indexes:[['assessment_id']],sorted:['recorded_at']}),
   preparednessAssessments: defineCollection<AssessmentRow>('preparedness_assessments', [['barangay_id']], { indexes: [['barangay']] }),

@@ -2,6 +2,26 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: Sakuna step 4, evacuation centre teams (Kim, 19 Nov 2026)
+
+OpenAPI refrozen: four operations added; nothing removed. Postgres migration `0008_centre_teams.sql` adds two empty tables.
+- A team belongs to one centre for one disaster (`centre_teams`, unique per disaster and centre): one team leader and up to
+  four members, five at most, staff accounts only for now (each member has `kind: staff`, so barangay volunteers can be
+  added later). An officer is on one centre per disaster. Every change is kept in `centre_team_history` (who, before,
+  after) and the audit log (`centre_team.set`).
+- **`GET /staff/disasters/{id}/teams`** (`listCentreTeams`): each centre in the person's barangays with its team (members
+  with name and position), `can_assign`, and the staff who can be assigned (only for those who may assign). Readable by
+  anyone who may see disasters or who opens Centre profiles or Evacuation centres.
+- **`PUT /staff/disasters/{id}/teams/{centreId}`** (`putCentreTeam`): `expected_version` (0 for a centre with no team) and
+  `members` [{person_id, role: leader|member}]. 400 `TEAM_LEADER` (exactly one leader), `TEAM_DUPLICATE`, `TEAM_UNKNOWN_STAFF`,
+  `TEAM_EMPTY` (a first team needs its leader); 409 `OFFICER_ALREADY_ASSIGNED` (names the other centre),
+  `TEAM_STAFF_DISABLED`, `DISASTER_COMPLETED`. Assigning needs whoever manages disasters (Manage disasters or Damage &
+  needs Consolidate assessments; the MDRRMO head, the Super Admin), whole-municipality scope, signed in as themselves.
+  The same team again is a no-op; an empty list on an existing team removes it.
+- **`GET /staff/disasters/{id}/teams/{centreId}/history`** (`listCentreTeamHistory`): the changes, newest first.
+- **`GET /staff/disasters/{id}/teams/export`** (`exportCentreTeams`): the personnel report as CSV (Centre, Barangay,
+  Role, Name, Position), one row per officer and "No team yet" for a centre without one.
+
 ## Unreleased: Sakuna step 3, SitRep schedule (Kim, 19 Nov 2026)
 
 OpenAPI refrozen: two operations and one response field added; nothing removed.

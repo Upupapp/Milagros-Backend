@@ -33,6 +33,7 @@ import { preparednessRoutes } from './modules/preparedness/routes.ts';
 import { damageRoutes } from './modules/damage/routes.ts';
 import { disasterRoutes } from './modules/disasters/routes.ts';
 import { sitrepRoutes } from './modules/disasters/sitrep.ts';
+import { teamRoutes } from './modules/disasters/teams.ts';
 import { executiveRoutes } from './modules/executive/routes.ts';
 import { commandRoutes } from './modules/command/routes.ts';
 import {alertRoutes,alertWebhookRoutes} from './modules/alerts/routes.ts';
@@ -227,6 +228,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
       await api.register(damageRoutes);
       await api.register(disasterRoutes);
       await api.register(sitrepRoutes);
+      await api.register(teamRoutes);
       await api.register(executiveRoutes);
       await api.register(commandRoutes);
       await api.register(alertRoutes);

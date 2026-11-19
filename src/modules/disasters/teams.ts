@@ -1,0 +1,158 @@
+/**
+ * Sakuna step 4 (Kim, 19 Nov 2026): evacuation centre teams.
+ *
+ * - A team belongs to one centre for one disaster ("set up fresh every disaster"): one team leader and up to four
+ *   members, five officers at most. Staff accounts only for now ("leave an option for barangay volunteers": members
+ *   carry a `kind`, today always 'staff').
+ * - An officer is on at most one centre's team per disaster, so nobody is counted at two centres.
+ * - Every change is kept: the team's own history (who changed it, before and after) and the audit log.
+ * - Reading teams and the personnel report: anyone who may see disasters, or who opens Centre profiles; centres only in
+ *   their barangays. Assigning: whoever manages disasters (the MDRRMO head, the Super Admin), whole-municipality staff,
+ *   signed in as themselves, while the disaster is not completed.
+ */
+import type { FastifyRequest } from 'fastify';
+import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
+import { z } from 'zod';
+import { C, type CentreTeamMember, type CentreTeamRow, type EvacuationCentreRow, type StaffProfileRow } from '../../data/collections.ts';
+import { AppError, errorResponses } from '../../lib/errors.ts';
+import type { RepositoryFactory } from '../../ports/repository.ts';
+import { canOpenSub } from '../access/engine.ts';
+import type { Person } from '../access/portal/types.ts';
+import { requireStaff, scopeList, staffGuard } from '../access/service.ts';
+import { appendAudit } from '../audit/audit.ts';
+import { assertVersion, markNoChange } from '../audit/no-change.ts';
+import { toCsv } from '../reports/service.ts';
+import { asDisaster, canManageDisasters, canReadDisasters } from './routes.ts';
+
+export const MAX_TEAM = 5;
+const params = z.object({ id: z.uuid() });
+const bearer = [{ bearerAuth: [] }];
+const errors = errorResponses(400, 401, 403, 404, 409);
+const base = { tags: ['Sakuna'], security: bearer };
+
+const Member = z.object({ kind: z.literal('staff'), person_id: z.string(), role: z.enum(['leader', 'member']), name: z.string(), title: z.string() });
+const Team = z.object({ id: z.uuid(), version: z.number().int(), members: z.array(Member), updated_at: z.string() });
+const CentreTeams = z.object({
+  disaster: z.object({ id: z.uuid(), name: z.string(), state: z.string() }),
+  can_assign: z.boolean(),
+  centres: z.array(z.object({ centre: z.object({ id: z.string(), name: z.string(), barangay: z.string(), status: z.string() }), team: Team.nullable() })),
+  staff: z.array(z.object({ person_id: z.string(), name: z.string(), title: z.string() })).meta({ description: 'Staff who can be assigned; only for those who may assign' }),
+});
+const Put = z.object({
+  expected_version: z.number().int().min(0).meta({ description: '0 for a centre with no team yet' }),
+  members: z.array(z.object({ person_id: z.string().min(1), role: z.enum(['leader', 'member']) }).strict()).max(MAX_TEAM),
+}).strict();
+const History = z.object({ items: z.array(z.object({ id: z.uuid(), recorded_at: z.string(), by: z.string(), before: z.array(Member), after: z.array(Member) })) });
+
+const opens = (p: Person) => canReadDisasters(p) || canOpenSub(p, 'sakuna', 'centre-profiles') || canOpenSub(p, 'sakuna', 'evacuation-centres');
+
+async function reader(req: FastifyRequest, tx: RepositoryFactory, id: string) {
+  const ctx = await requireStaff(req);
+  if (!opens(ctx.person)) throw new AppError(403, 'NO_ACCESS', 'You need access to disasters or evacuation centres to see centre teams');
+  const disaster = asDisaster(await tx.repo(C.damageEvents).require(id));
+  const centres = scopeList(ctx.person, 'sakuna', await tx.repo(C.evacuationCentres).find({ limit: 500 }), (c: EvacuationCentreRow) => c.barangay)
+    .sort((a, b) => a.barangay.localeCompare(b.barangay) || a.name.localeCompare(b.name));
+  return { ctx, disaster, centres };
+}
+const canAssign = (p: Person) => canManageDisasters(p) && (p.superAdmin || p.scope === 'lgu');
+
+async function people(tx: RepositoryFactory) {
+  const profiles = await tx.repo(C.staffProfiles).find({ limit: 1000 });
+  const users = new Map((await tx.repo(C.users).find({ where: { kind: 'staff' }, limit: 1000 })).map((u) => [u.id, u]));
+  return new Map(profiles.map((p) => [p.person_id, { profile: p, active: !users.get(p.user_id)?.disabled_at }]));
+}
+const named = (m: CentreTeamMember, who: Map<string, { profile: StaffProfileRow }>) => ({ ...m, name: who.get(m.person_id)?.profile.display_name ?? 'Unknown staff', title: who.get(m.person_id)?.profile.role_title ?? '' });
+const ordered = (ms: CentreTeamMember[]) => [...ms.filter((m) => m.role === 'leader'), ...ms.filter((m) => m.role === 'member')];
+
+export const teamRoutes: FastifyPluginAsyncZod = async (app) => {
+  const { store, clock } = app.deps;
+
+  app.get('/staff/disasters/:id/teams', {
+    preHandler: staffGuard({ tab: 'sakuna' }),
+    schema: { ...base, operationId: 'listCentreTeams', summary: 'Each centre in the person’s barangays with its team for this disaster', params, response: { 200: CentreTeams, ...errors } },
+  }, async (req) => {
+    const { ctx, disaster, centres } = await reader(req, store, req.params.id);
+    const teams = new Map((await store.repo(C.centreTeams).find({ where: { event_id: disaster.id } })).map((t) => [t.centre_id, t]));
+    const who = await people(store);
+    const assign = canAssign(ctx.person) && disaster.state !== 'completed';
+    return {
+      disaster: { id: disaster.id, name: disaster.name, state: disaster.state }, can_assign: assign,
+      centres: centres.map((c) => {
+        const t = teams.get(c.id);
+        return { centre: { id: c.id, name: c.name, barangay: c.barangay, status: c.status }, team: t ? { id: t.id, version: t.version, updated_at: t.updated_at, members: ordered(t.members).map((m) => named(m, who)) } : null };
+      }),
+      staff: assign ? [...who.values()].filter((w) => w.active).map((w) => ({ person_id: w.profile.person_id, name: w.profile.display_name, title: w.profile.role_title })).sort((a, b) => a.name.localeCompare(b.name)) : [],
+    };
+  });
+
+  app.put('/staff/disasters/:id/teams/:centreId', {
+    preHandler: staffGuard({ tab: 'sakuna' }),
+    schema: { ...base, operationId: 'putCentreTeam', summary: 'Set a centre’s team for this disaster: one leader and up to 4 members, each on one centre only', params: z.object({ id: z.uuid(), centreId: z.string().min(1) }), body: Put, response: { 200: Team, ...errors } },
+  }, (req) => store.run(async (tx) => {
+    const { ctx, disaster, centres } = await reader(req, tx, req.params.id);
+    if (!canAssign(ctx.person)) throw new AppError(403, 'NO_ACCESS', 'Only staff who manage disasters, for the whole municipality, can assign centre teams');
+    if (ctx.viewingAs) throw new AppError(403, 'ACTUAL_ACTOR_REQUIRED', 'Return to your own account to assign centre teams');
+    if (disaster.state === 'completed') throw new AppError(409, 'DISASTER_COMPLETED', 'This disaster is completed. Reopen it to change its teams.');
+    const centre = centres.find((c) => c.id === req.params.centreId);
+    if (!centre) throw new AppError(404, 'NOT_FOUND', 'This centre is not in your barangays');
+    const members = req.body.members.map((m): CentreTeamMember => ({ kind: 'staff', person_id: m.person_id, role: m.role }));
+    if (new Set(members.map((m) => m.person_id)).size !== members.length) throw new AppError(400, 'TEAM_DUPLICATE', 'The same officer is listed twice');
+    const leaders = members.filter((m) => m.role === 'leader').length;
+    if (members.length && leaders !== 1) throw new AppError(400, 'TEAM_LEADER', 'A team needs exactly one team leader');
+    const who = await people(tx);
+    for (const m of members) {
+      const w = who.get(m.person_id);
+      if (!w) throw new AppError(400, 'TEAM_UNKNOWN_STAFF', 'Choose officers from the staff accounts');
+      if (!w.active) throw new AppError(409, 'TEAM_STAFF_DISABLED', `${w.profile.display_name}’s account is turned off`);
+    }
+    const all = await tx.repo(C.centreTeams).find({ where: { event_id: disaster.id } });
+    const old = all.find((t) => t.centre_id === centre.id) ?? null;
+    assertVersion('centre_team', old ?? { id: centre.id, version: 0 }, req.body.expected_version);
+    for (const t of all) {
+      if (t.centre_id === centre.id) continue;
+      const clash = t.members.find((m) => members.some((n) => n.person_id === m.person_id));
+      if (clash) {
+        const other = await tx.repo(C.evacuationCentres).get(t.centre_id);
+        throw new AppError(409, 'OFFICER_ALREADY_ASSIGNED', `${who.get(clash.person_id)?.profile.display_name ?? 'An officer'} is already on the team at ${other?.name ?? 'another centre'} for this disaster`);
+      }
+    }
+    const same = (a: CentreTeamMember[], b: CentreTeamMember[]) => JSON.stringify(ordered(a)) === JSON.stringify(ordered(b));
+    if (old && same(old.members, members)) { markNoChange(req); return { id: old.id, version: old.version, updated_at: old.updated_at, members: ordered(old.members).map((m) => named(m, who)) }; }
+    if (!old && !members.length) throw new AppError(400, 'TEAM_EMPTY', 'Add at least the team leader');
+    const saved: CentreTeamRow = old ? await tx.repo(C.centreTeams).update(old.id, { members }, old.version) : await tx.repo(C.centreTeams).insert({ event_id: disaster.id, centre_id: centre.id, members });
+    const seq = (await tx.repo(C.centreTeamHistory).find({ where: { team_id: saved.id } })).length + 1;
+    await tx.repo(C.centreTeamHistory).insert({ seq, team_id: saved.id, event_id: disaster.id, centre_id: centre.id, actor_user_id: ctx.user.id, acting_person_id: ctx.person.id, before: old?.members ?? [], after: members, recorded_at: clock.now().toISOString() });
+    await appendAudit(tx, req, { action: 'centre_team.set', entity: 'centre_team', entity_id: saved.id, before: old, after: saved });
+    return { id: saved.id, version: saved.version, updated_at: saved.updated_at, members: ordered(saved.members).map((m) => named(m, who)) };
+  }));
+
+  app.get('/staff/disasters/:id/teams/:centreId/history', {
+    preHandler: staffGuard({ tab: 'sakuna' }),
+    schema: { ...base, operationId: 'listCentreTeamHistory', summary: 'Every change to a centre’s team for this disaster, newest first', params: z.object({ id: z.uuid(), centreId: z.string().min(1) }), response: { 200: History, ...errors } },
+  }, async (req) => {
+    const { disaster, centres } = await reader(req, store, req.params.id);
+    if (!centres.some((c) => c.id === req.params.centreId)) throw new AppError(404, 'NOT_FOUND', 'This centre is not in your barangays');
+    const rows = (await store.repo(C.centreTeamHistory).find({ where: { event_id: disaster.id } })).filter((h) => h.centre_id === req.params.centreId)
+      .sort((a, b) => b.recorded_at.localeCompare(a.recorded_at) || b.seq - a.seq);
+    const who = await people(store);
+    return { items: rows.map((h) => ({ id: h.id, recorded_at: h.recorded_at, by: who.get(h.acting_person_id)?.profile.display_name ?? 'Unknown staff', before: ordered(h.before).map((m) => named(m, who)), after: ordered(h.after).map((m) => named(m, who)) })) };
+  });
+
+  app.get('/staff/disasters/:id/teams/export', {
+    preHandler: staffGuard({ tab: 'sakuna' }),
+    schema: { ...base, operationId: 'exportCentreTeams', summary: 'Personnel report: every centre in the person’s barangays with its leader and members for this disaster (CSV)', params, response: { 200: z.string(), ...errors } },
+  }, async (req, reply) => {
+    const { disaster, centres } = await reader(req, store, req.params.id);
+    const teams = new Map((await store.repo(C.centreTeams).find({ where: { event_id: disaster.id } })).map((t) => [t.centre_id, t]));
+    const who = await people(store);
+    const rows: unknown[][] = [];
+    for (const c of centres) {
+      const t = teams.get(c.id);
+      if (!t || !t.members.length) { rows.push([c.name, c.barangay, 'No team yet', '', '']); continue; }
+      for (const m of ordered(t.members)) { const n = named(m, who); rows.push([c.name, c.barangay, m.role === 'leader' ? 'Team leader' : 'Member', n.name, n.title]); }
+    }
+    const file = `centre-teams-${disaster.name.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase() || 'disaster'}.csv`;
+    return reply.header('content-type', 'text/csv; charset=utf-8').header('content-disposition', `attachment; filename="${file}"`).header('cache-control', 'private, no-store')
+      .send(toCsv(['Centre', 'Barangay', 'Role', 'Name', 'Position'], rows));
+  });
+};
