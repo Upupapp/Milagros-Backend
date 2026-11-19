@@ -2,6 +2,20 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: Sakuna step 3, SitRep schedule (Kim, 19 Nov 2026)
+
+OpenAPI refrozen: two operations and one response field added; nothing removed.
+- **`GET /staff/sitrep-schedule`** (`getSitrepSchedule`) and **`PUT /staff/sitrep-schedule`** (`putSitrepSchedule`): hours between
+  SitReps at each level, `highest_hours` (default 1), `middle_hours` (6) and `monitoring_hours` (12), with `version` and the
+  signal levels each covers: highest Signal no. 3 to 5, middle Signal no. 1 and 2, monitoring no signal (a disaster marked
+  Monitoring is monitoring too; a completed one has none). Readable with Reports & executive; changed by the Super Admin
+  and holders of Manage disasters on Reports & executive (the MDRRMO head), with `expected_version` (0 before the first
+  save; 409 `VERSION_CONFLICT`), 1 to 48 hours each. Stored in system_settings `sitrep_schedule`; audit `sitrep.schedule`.
+- `GET /staff/disasters` and `GET /staff/disasters/{id}` items gain **`sitrep`**: `tier`, `every_hours`, `count` (situation
+  reports filed under the disaster), `last_at`, `next_due_at` (one interval after the latest, or after the disaster was
+  recorded), `overdue`, and `reports` (the latest 12 the person can open, numbered from the first). `null` for staff who
+  cannot open Reports & executive.
+
 ## Unreleased: Sakuna step 2, disasters (Kim, 19 Nov 2026)
 
 Sakuna restructure Option A, step 2. OpenAPI refrozen: four operations added; no operation, status code or field removed.

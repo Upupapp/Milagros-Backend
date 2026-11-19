@@ -24,6 +24,7 @@ import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, markNoChange } from '../audit/no-change.ts';
 import { DisasterState, Event, Hazard, Level } from '../damage/schemas.ts';
 import { hash } from '../damage/service.ts';
+import { Sitrep, readSchedule, sitrep } from './sitrep.ts';
 import type { Person } from '../access/portal/types.ts';
 
 export const MANAGE_DISASTERS = 'Manage disasters';
@@ -51,7 +52,7 @@ export const Figures = z.object({
   }).nullable().meta({ description: 'Damage assessments for this disaster; affected families and people come from validated assessments only' }),
   relief: z.object({ cycles: Count }).nullable().meta({ description: 'Relief cycles filed under this disaster' }),
 });
-export const Item = z.object({ disaster: Disaster, figures: Figures });
+export const Item = z.object({ disaster: Disaster, figures: Figures, sitrep: Sitrep });
 const Create = z.object({
   client_uuid: z.uuid(), name: z.string().trim().min(1).max(200), hazard: Hazard, level: Level,
   state: z.enum(['active', 'monitoring']), started_on: z.iso.date(), source: z.string().trim().min(1).max(1000),
@@ -125,7 +126,8 @@ export const disasterRoutes: FastifyPluginAsyncZod = async (app) => {
     const ctx = await reader(req);
     const rows = (await store.repo(C.damageEvents).find({ limit: 500 })).map(asDisaster)
       .sort((a, b) => order[a.state] - order[b.state] || b.started_on.localeCompare(a.started_on) || b.created_at.localeCompare(a.created_at));
-    return { items: await Promise.all(rows.map(async (d) => ({ disaster: d, figures: await figures(ctx.person, store, d.id) }))) };
+    const schedule = await readSchedule(store), now = clock.now();
+    return { items: await Promise.all(rows.map(async (d) => ({ disaster: d, figures: await figures(ctx.person, store, d.id), sitrep: await sitrep(ctx.person, store, d, schedule, now) }))) };
   });
 
   app.get('/staff/disasters/:id', {
@@ -133,7 +135,7 @@ export const disasterRoutes: FastifyPluginAsyncZod = async (app) => {
   }, async (req) => {
     const ctx = await reader(req);
     const d = asDisaster(await store.repo(C.damageEvents).require(req.params.id));
-    return { disaster: d, figures: await figures(ctx.person, store, d.id) };
+    return { disaster: d, figures: await figures(ctx.person, store, d.id), sitrep: await sitrep(ctx.person, store, d, await readSchedule(store), clock.now()) };
   });
 
   app.post('/staff/disasters', {
