@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { after, before, describe, it } from 'node:test';
 import type { FastifyInstance } from 'fastify';
 import { C } from '../../src/data/collections.ts';
+import { manilaDate } from '../../src/lib/time.ts'; // the server checks due dates against the Manila day
 import { bearer, buildDemoApp, signIn } from '../helpers.ts';
 import { caller, staff, type H } from '../request-helpers.ts';
 
@@ -92,7 +93,7 @@ describe('BE-16: advisory audiences (communities) for the portal', () => {
     b = await ok('POST', path + '/review', mdrrmo, { client_uuid: randomUUID(), expected_version: b.advisory.version, checks, source: 'Sample review' });
     b = await ok('POST', path + '/approve', head, { client_uuid: randomUUID(), expected_version: b.advisory.version, checks, source: 'Sample approval' });
     // Unresolved Tawad accounts (not in the community) need an accountable follow-up before publishing, as for any advisory.
-    b = await ok('POST', path + '/followup', mdrrmo, { client_uuid: randomUUID(), expected_version: b.advisory.version, community_id: community.id, owner_person_id: 'mdrrmo1', finding: 'Sample: some households have no app account.', action: 'Sample: barangay tanod tells them in person.', due_on: at().slice(0, 10) });
+    b = await ok('POST', path + '/followup', mdrrmo, { client_uuid: randomUUID(), expected_version: b.advisory.version, community_id: community.id, owner_person_id: 'mdrrmo1', finding: 'Sample: some households have no app account.', action: 'Sample: barangay tanod tells them in person.', due_on: manilaDate(app.deps.clock.now()) });
     await ok('POST', path + '/publish', head, { client_uuid: randomUUID(), expected_version: b.advisory.version, reason: 'Sample publication' });
     await app.deps.background.drain();
     const feed = async (email: string) => (await ok('GET', '/citizen/alert-feed', bearer(await signIn(app, email)))).items.map((a: { id: string }) => a.id);

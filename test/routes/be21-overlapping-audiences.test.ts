@@ -7,6 +7,7 @@ import { after, before, describe, it } from 'node:test';
 import type { FastifyInstance } from 'fastify';
 import { LocalSandboxAlertTransport } from '../../src/adapters/alerts/local-sandbox.ts';
 import { C } from '../../src/data/collections.ts';
+import { manilaDate } from '../../src/lib/time.ts'; // the server checks due dates against the Manila day
 import { setAdvisoryPush } from '../../src/modules/alerts/push.ts';
 import { bearer, buildDemoApp, signIn } from '../helpers.ts';
 import { caller, staff, type H } from '../request-helpers.ts';
@@ -87,7 +88,7 @@ describe('BE-21: overlapping advisory audiences', () => {
     const checks = { audience: true, action: true, equivalence: true };
     b = await ok('POST', path + '/review', mdrrmo, { client_uuid: randomUUID(), expected_version: b.advisory.version, checks, source: 'Sample review' });
     b = await ok('POST', path + '/approve', head, { client_uuid: randomUUID(), expected_version: b.advisory.version, checks, source: 'Sample approval' });
-    for (const id of [creek.id, school.id]) b = await ok('POST', path + '/followup', mdrrmo, { client_uuid: randomUUID(), expected_version: b.advisory.version, community_id: id, owner_person_id: 'mdrrmo1', finding: 'Sample: some households have no app account.', action: 'Sample: the barangay tells them in person.', due_on: at().slice(0, 10) });
+    for (const id of [creek.id, school.id]) b = await ok('POST', path + '/followup', mdrrmo, { client_uuid: randomUUID(), expected_version: b.advisory.version, community_id: id, owner_person_id: 'mdrrmo1', finding: 'Sample: some households have no app account.', action: 'Sample: the barangay tells them in person.', due_on: manilaDate(app.deps.clock.now()) });
     b = await ok('POST', path + '/publish', head, { client_uuid: randomUUID(), expected_version: b.advisory.version, reason: 'Sample publication' });
     await app.deps.background.drain();
     const inbox = (await app.deps.store.repo(C.notifications).find({ where: { user_id: jocelyn.user_id, kind: 'alert.published' } })).filter((n) => n.data['advisory_id'] === b.advisory.id);
