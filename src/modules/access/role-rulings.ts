@@ -164,6 +164,17 @@ export const ROLE_RULINGS: readonly RoleRuling[] = [
     officeToolsStay: false,
     offices: { key: 'mdrrmo', kinds: ['evacuation'] },
   },
+  {
+    id: 'mdrrmo_head_manage_disasters',
+    decided: '2026-11-19',
+    decision:
+      'Owner, 19 Nov 2026 (Sakuna restructure step 2): the MDRRMO head starts, changes and closes disasters. Manage disasters '
+      + 'is the action this backend registers on Reports & executive (section-permissions.ts), so the head also reads Reports & '
+      + 'executive. Portal roles.ts (headLines): the MDRRMO head gets View and Manage disasters there; MDRRMO staff get neither. '
+      + 'Holders of the head role get that sub function in their own scope. Additive.',
+    adds: { mdrrmo: sakunaSubPart('mdrrmo', 'Reports & executive') },
+    officeToolsStay: false,
+  },
 ];
 
 /**

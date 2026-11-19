@@ -1,4 +1,4 @@
-// VENDORED from Upupapp/Milagros-Admin-Portal src/app/core/roles.ts @ 57a0f48 (read-only copy; keep in sync, see test/unit/portal-parity.test.ts and npm run parity:refresh).
+// VENDORED from Upupapp/Milagros-Admin-Portal src/app/core/roles.ts @ 6e4d91c (read-only copy; keep in sync, see test/unit/portal-parity.test.ts and npm run parity:refresh).
 // VENDORED edits, each undone by the parity test: OFFICES, OfficeSpec and Line exported for the offices seed; non-null assertions and .ts
 // VENDORED import paths for strict TS; TabGrant from ./types.ts; and the tab list comes from ./defaults.ts instead of ./nav.ts, so the broad
 // VENDORED defaults leave out the withheld disaster-response sub functions (see defaults.ts; P1-PRE-03, Q-01, Q-02, Q-03, Q-15).
@@ -48,6 +48,8 @@ export interface OfficeSpec {
   key: string; group: RoleGroup; office: string; head: string; level?: 'Head' | 'Elected'; basis: string; listed?: boolean; scope?: 'lgu' | 'barangay'; staff?: string; note?: string; lines: Line[];
   /** Deciding actions (`DECIDING`) this office's staff keep, by an owner ruling; `staffNote` then says so. */
   staffKeeps?: readonly string[]; staffNote?: string;
+  /** Lines only the head of the office gets; its staff role leaves them out entirely (sub function and all). */
+  headLines?: Line[];
 }
 
 /**
@@ -68,6 +70,8 @@ export const SERVER_ADVISORY_ACTIONS: readonly string[] = ['Edit advisory', 'Rev
  * "View evacuee needs" lets the family registry show a family's needs, and the roster download and Print roster need it.
  */
 export const SERVER_EVACUEE_ACTIONS: readonly string[] = ['View evacuee needs'];
+/** Reports & executive action the backend registers (the same file): start, change or close a disaster (Sakuna step 2). */
+export const SERVER_DISASTER_ACTIONS: readonly string[] = ['Manage disasters'];
 /**
  * Owner, 18 Nov 2026 (FE-29): the MDRRMO may print the evacuee roster. Its roles open Evacuee monitoring's family registry
  * and print (or download) a centre's roster: View, View evacuee needs and Export reports. No write action on evacuee
@@ -159,7 +163,10 @@ export const OFFICES: OfficeSpec[] = [
       ['sakuna', ['Centre profiles'], '*', ['View', ...SERVER_SAKUNA_SUBS['Centre profiles']!]],
       ['sakuna', ['Centre readiness'], '*', ['View', ...SERVER_SAKUNA_SUBS['Centre readiness']!]],
       ['sakuna', ['Evacuee monitoring'], '*', MDRRMO_EVACUEE_ROSTER],
-      ['notifications', ['Broadcasts', 'Delivery log'], '*', ['View', 'Send']], ['dashboard', ['My work queue'], '*', ['View']]] },
+      ['notifications', ['Broadcasts', 'Delivery log'], '*', ['View', 'Send']], ['dashboard', ['My work queue'], '*', ['View']]],
+    // Owner, 19 Nov 2026 (Sakuna restructure step 2): the MDRRMO head starts, changes and closes disasters ("Manage
+    // disasters"), which sits on Reports & executive, so the head also reads Reports & executive. The staff get neither.
+    headLines: [['sakuna', ['Reports & executive'], '*', ['View', ...SERVER_DISASTER_ACTIONS]]] },
   { key: 'peso', group: 'Frontline offices', office: 'Public Employment Service Office', head: 'PESO Manager', basis: 'RA 10691', staff: 'PESO staff',
     lines: [['tulong', ['Applications', 'Programs', 'Windows & eligibility'], ['TUPAD', 'TESDA'], ['View', 'Process', 'Approve']], ['dokyu', ['Request queue'], ['First Time Job Seeker'], ['View']], ['dashboard', ['My work queue'], '*', ['View']]] },
   { key: 'pdao', group: 'Frontline offices', office: 'Persons with Disability Affairs Office', head: 'Disability Affairs Officer', basis: 'RA 10070', staff: 'PDAO staff',
@@ -223,7 +230,7 @@ function grantOf(lines: Line[], drop: string[]): Record<string, TabGrant> {
 /** Every role: the head of each office, and its staff where the office has frontline work. */
 export const ROLES: RoleDef[] = OFFICES.flatMap((o): RoleDef[] => {
   const base = { group: o.group, office: o.office, basis: o.basis, listed: o.listed ?? true, scope: o.scope ?? ('lgu' as const), note: o.note };
-  const head: RoleDef = { ...base, key: o.key, title: o.head, level: o.level ?? 'Head', grant: grantOf(o.lines, []) };
+  const head: RoleDef = { ...base, key: o.key, title: o.head, level: o.level ?? 'Head', grant: grantOf([...o.lines, ...(o.headLines ?? [])], []) };
   const drop = DECIDING.filter((a) => !o.staffKeeps?.includes(a));
   return o.staff ? [head, { ...base, key: o.key + '-staff', title: o.staff, level: 'Staff', grant: grantOf(o.lines, drop), note: o.staffNote ?? 'Does the work up to the decision; the head of the office approves, publishes or refunds.' }] : [head];
 });

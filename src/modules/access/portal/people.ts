@@ -1,4 +1,4 @@
-// VENDORED from Upupapp/Milagros-Admin-Portal src/app/core/access.ts @ 57a0f48: itemsOf + the PEOPLE sample admins (role-named, no real people).
+// VENDORED from Upupapp/Milagros-Admin-Portal src/app/core/access.ts @ 6e4d91c: itemsOf + the PEOPLE sample admins (role-named, no real people).
 // VENDORED edits, each undone by the parity test: non-null assertions and .ts import paths for strict TS; the tab list comes from ./defaults.ts
 // VENDORED instead of ./nav.ts, so the sample viewer leaves out the withheld disaster-response sub functions (see defaults.ts). The portal's
 // VENDORED /staff/me client helpers between itemsOf and the samples are not vendored. The access engine (can, visibleBarangays, …) is ported in engine.ts.
@@ -30,7 +30,7 @@ function mdrrmoSakuna(head: boolean): TabGrant {
   const drop = head ? [] : ['Publish', 'Close', 'Approve advisory', 'Send advisory', 'Publish coordination contacts', 'Revoke coordination contacts', 'Share centre profiles', 'Approve centre readiness'];
   const keep = (a: string[]) => a.filter((x) => !drop.includes(x));
   return {
-    subs: ['incident-reports', 'hotlines', 'evacuation-centres', 'advisories-and-alerts', 'command-and-response', 'evacuee-monitoring', 'coordination-directory', 'centre-profiles', 'centre-readiness'],
+    subs: ['incident-reports', 'hotlines', 'evacuation-centres', 'advisories-and-alerts', 'command-and-response', 'evacuee-monitoring', ...(head ? ['reports-and-executive'] : []), 'coordination-directory', 'centre-profiles', 'centre-readiness'],
     items: {
       'Incident reports': keep(['View', 'Respond', 'Publish']), Hotlines: keep(['View', 'Respond', 'Publish']), 'Evacuation centres': keep(['View', 'Respond', 'Publish']),
       'Advisories & alerts': keep(['View', 'Respond', 'Publish', 'Edit advisory', 'Review advisory', 'Approve advisory', 'Send advisory', 'Manage advisory targeting', 'Record outreach', 'Manage advisory followup']),
@@ -40,6 +40,8 @@ function mdrrmoSakuna(head: boolean): TabGrant {
       'Centre readiness': keep(['View', 'View readiness private', 'Prepare centre readiness', 'Submit centre readiness', 'Approve centre readiness', 'View readiness history']),
       // Owner, 18 Nov 2026 (FE-29): the MDRRMO prints the evacuee roster; read and export only.
       'Evacuee monitoring': ['View', 'View evacuee needs', 'Export reports'],
+      // Owner, 19 Nov 2026 (Sakuna step 2): the head alone manages disasters, which sits on Reports & executive.
+      ...(head ? { 'Reports & executive': ['View', 'Manage disasters'] } : {}),
     },
   };
 }
