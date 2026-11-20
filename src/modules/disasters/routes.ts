@@ -49,7 +49,7 @@ export const Figures = z.object({
     .meta({ description: 'Incident reports linked to this disaster in the barangays the person sees; null without access to incidents' }),
   damage: z.object({
     assessments: Count, validated: Count, families: Known, people: Known, houses_total: Known, houses_partial: Known,
-    by_barangay: z.array(z.object({ barangay: z.string(), families: Known, people: Known })),
+    by_barangay: z.array(z.object({ barangay: z.string(), families: Known, people: Known, houses_total: Known, houses_partial: Known })),
   }).nullable().meta({ description: 'Damage assessments for this disaster; affected families and people come from validated assessments only' }),
   relief: z.object({ cycles: Count }).nullable().meta({ description: 'Relief cycles filed under this disaster' }),
   evacuees_recorded: z.object({ families: Count, people: Count }).nullable()
@@ -98,7 +98,7 @@ export async function figures(person: Person, tx: RepositoryFactory, eventId: st
       assessments: rows.length, validated: valid.length,
       families: sumOf(valid.map((r) => r.data.families)), people: sumOf(valid.map((r) => r.data.people)),
       houses_total: sumOf(valid.map((r) => r.data.houses_total)), houses_partial: sumOf(valid.map((r) => r.data.houses_partial)),
-      by_barangay: [...by].map(([barangay, rs]) => ({ barangay, families: sumOf(rs.map((r) => r.data.families)), people: sumOf(rs.map((r) => r.data.people)) }))
+      by_barangay: [...by].map(([barangay, rs]) => ({ barangay, families: sumOf(rs.map((r) => r.data.families)), people: sumOf(rs.map((r) => r.data.people)), houses_total: sumOf(rs.map((r) => r.data.houses_total)), houses_partial: sumOf(rs.map((r) => r.data.houses_partial)) }))
         .sort((a, b) => (b.families ?? -1) - (a.families ?? -1) || a.barangay.localeCompare(b.barangay)),
     };
   }

@@ -77,7 +77,7 @@ describe('Sakuna step 5b: affected people by sector and the disaster SitRep', ()
     assert.equal(d.sitrep.count, 1); assert.deepEqual(d.sitrep.reports.map((x: { kind: string; number: number }) => [x.kind, x.number]), [['sitrep', 1]]);
     assert.equal(d.sitrep.last_at, s.cutoff_at);
     const csv = await app.inject({ method: 'GET', url: `/api/v1/staff/disaster-sitreps/${s.id}/export`, headers: sa });
-    assert.equal(csv.statusCode, 200, csv.body); assert.ok(csv.body.includes('Affected people (named),Farmers,<5'));
+    assert.equal(csv.statusCode, 200, csv.body); assert.ok(csv.body.includes('Affected people (named),All,Farmers,<5'));
     const worker = bearer(await signIn(app, staff('mdrrmo1')));
     assert.equal((await call('POST', `/staff/disasters/${eventId}/sitreps`, worker, { client_uuid: randomUUID() })).statusCode, 403);
     const head = bearer(await signIn(app, staff('mdrrmo-head')));

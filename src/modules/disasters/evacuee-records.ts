@@ -47,6 +47,20 @@ const ageOn = (birthdate: string, day: string) => {
   const [y, m, d] = day.split('-').map(Number) as [number, number, number];
   return y - by - (m < bm || (m === bm && d < bd) ? 1 : 0);
 };
+/** The totals of a disaster's imported lists: families, people, by centre (most people first) and by sector. */
+export function evacueeTotals(all: EvacueeRecordRow[], startedOn: string): z.infer<typeof Totals> {
+  const centres = new Map<string, { families: Set<string>; people: number }>();
+  for (const r of all) { const c = centres.get(r.centre) ?? { families: new Set(), people: 0 }; c.families.add(r.family_key); c.people++; centres.set(r.centre, c); }
+  const count = (f: (r: EvacueeRecordRow) => boolean) => all.filter(f).length;
+  return {
+    families: new Set(all.map((r) => r.family_key)).size, people: all.length,
+    by_centre: [...centres].map(([centre, c]) => ({ centre, families: c.families.size, people: c.people })).sort((a, b) => b.people - a.people || a.centre.localeCompare(b.centre)),
+    sectors: {
+      pwd: count((r) => r.pwd), solo_parents: count((r) => r.solo_parent), four_ps: count((r) => r.four_ps), pregnant: count((r) => r.pregnant), lactating: count((r) => r.lactating),
+      seniors: count((r) => !!r.birthdate && ageOn(r.birthdate, startedOn) >= 60),
+    },
+  };
+}
 const nameOf = (r: EvacueeRecordRow) => [r.first_name, r.middle_name, r.last_name, r.suffix].filter(Boolean).join(' ');
 
 export const evacueeRecordRoutes: FastifyPluginAsyncZod = async (app) => {
@@ -69,17 +83,7 @@ export const evacueeRecordRoutes: FastifyPluginAsyncZod = async (app) => {
     if (!ev) throw new AppError(404, 'NOT_FOUND', 'This disaster can’t be found');
     const all = (await store.repo(C.evacueeRecords).find({ where: { event_id: ev.id } }))
       .sort((a, b) => a.centre.localeCompare(b.centre) || a.family_key.localeCompare(b.family_key) || Number(b.is_head) - Number(a.is_head) || a.file_row - b.file_row || a.id.localeCompare(b.id));
-    const centres = new Map<string, { families: Set<string>; people: number }>();
-    for (const r of all) { const c = centres.get(r.centre) ?? { families: new Set(), people: 0 }; c.families.add(r.family_key); c.people++; centres.set(r.centre, c); }
-    const count = (f: (r: EvacueeRecordRow) => boolean) => all.filter(f).length;
-    const totals = {
-      families: new Set(all.map((r) => r.family_key)).size, people: all.length,
-      by_centre: [...centres].map(([centre, c]) => ({ centre, families: c.families.size, people: c.people })).sort((a, b) => b.people - a.people || a.centre.localeCompare(b.centre)),
-      sectors: {
-        pwd: count((r) => r.pwd), solo_parents: count((r) => r.solo_parent), four_ps: count((r) => r.four_ps), pregnant: count((r) => r.pregnant), lactating: count((r) => r.lactating),
-        seniors: count((r) => !!r.birthdate && ageOn(r.birthdate, ev.started_on) >= 60),
-      },
-    };
+    const totals = evacueeTotals(all, ev.started_on);
     const q = req.query.q?.toLowerCase();
     const rows = all.filter((r) => (req.query.centre === undefined || r.centre === req.query.centre) && (!q || nameOf(r).toLowerCase().includes(q)));
     const page = pageAfterId(rows, req.query.cursor, req.query.limit);

@@ -59,6 +59,9 @@ const MobileMember = z.object({
   educationalAttainment: z.string(), isSeniorCitizen: z.boolean(), isPWD: z.boolean(), isSoloParent: z.boolean(), isVoter: z.boolean(), isFourPsBeneficiary: z.boolean(), isFarmer: z.boolean(), isFisherfolk: z.boolean(), rsbsaNo: z.string().nullable(), fishrNo: z.string().nullable(),
   relationshipToHead: z.string(), hasMilagrosMasbateAccount: z.boolean(), linkedCitizenAccountId: z.string().nullable(), familyId: z.string(), householdId: z.string(),
   source: z.string(), version: z.number().int(),
+  deceasedOn: z.string().nullable().meta({ description: 'Set by an approved barangay update (died): the date of death; null otherwise' }),
+  movedOutOn: z.string().nullable().meta({ description: 'Set by an approved barangay update (moved out): the date; null otherwise' }),
+  movedTo: z.string().nullable().meta({ description: 'Where the person moved to (with movedOutOn); null otherwise' }),
 }).meta({ id: 'MobileFamilyMember', description: 'A family member in the mobile Individual JSON (full name in firstName, as the app)' });
 
 const HouseholdBundle = z.object({
@@ -81,6 +84,9 @@ const STAFF_MEMBER = z.object({
   civil_status: z.string().nullable(), occupation: z.string().nullable(), educational_attainment: z.string().nullable(), classes: z.array(z.string()), rsbsa_no: z.string().nullable(), fishr_no: z.string().nullable(), linked_account_id: z.string().nullable(),
   registration_channel: z.enum(['walk_in', 'outreach']).nullable().meta({ description: 'Dashboards (Q-53): how staff met a person they entered; null when not recorded or not staff-entered' }),
   version: z.number().int(),
+  deceased_on: z.string().nullable().meta({ description: 'Set by an approved barangay update (died): the date of death; null otherwise' }),
+  moved_out_on: z.string().nullable().meta({ description: 'Set by an approved barangay update (moved out): the date; null otherwise' }),
+  moved_to: z.string().nullable().meta({ description: 'Where the person moved to (with moved_out_on); null otherwise' }),
 });
 const StaffHousehold = z.object({
   id: z.string(), barangay: z.string(), barangay_id: z.string(), address: z.string(), purok: z.string(),
@@ -275,6 +281,7 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
             id: m.id, full_name: m.full_name, relationship_to_head: m.relationship_to_head, sex: m.sex, birthdate: m.birthdate, age: ageOn(m.birthdate, now),
             civil_status: m.civil_status, occupation: m.occupation, educational_attainment: m.educational_attainment,
             classes: CLASS_OF.filter(([k]) => m[k] === true).map(([, l]) => l), rsbsa_no: m.rsbsa_no ?? null, fishr_no: m.fishr_no ?? null, linked_account_id: m.linked_account_id, registration_channel: m.registration_channel ?? null, version: m.version,
+            deceased_on: m.deceased_on ?? null, moved_out_on: m.moved_out_on ?? null, moved_to: m.moved_to ?? null,
           })),
         });
       }

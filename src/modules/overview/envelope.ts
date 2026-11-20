@@ -28,13 +28,13 @@ const MAX_RANGE_DAYS = 366;
 
 export interface Range { from: string; to: string; basis: string }
 
-/** The requested inclusive Manila range, or the last `defaultDays` days ending today; at most 366 days. */
-export function rangeOf(req: FastifyRequest, q: { from?: string | undefined; to?: string | undefined }, basis: string, defaultDays: number): Range {
+/** The requested inclusive Manila range, or the last `defaultDays` days ending today; at most `maxDays` (default 366) days. */
+export function rangeOf(req: FastifyRequest, q: { from?: string | undefined; to?: string | undefined }, basis: string, defaultDays: number, maxDays = MAX_RANGE_DAYS): Range {
   const today = manilaDate(req.server.deps.clock.now());
   const to = q.to ?? (q.from && q.from > today ? q.from : today);
   const from = q.from ?? shiftDay(to, -(defaultDays - 1));
   if (from > to) throw new AppError(400, 'VALIDATION_FAILED', '`from` is after `to`', { field: 'from' });
-  if (daysIn({ from, to }) > MAX_RANGE_DAYS) throw new AppError(400, 'VALIDATION_FAILED', `Choose a range of at most ${MAX_RANGE_DAYS} days`, { field: 'to' });
+  if (daysIn({ from, to }) > maxDays) throw new AppError(400, 'VALIDATION_FAILED', `Choose a range of at most ${maxDays} days`, { field: 'to' });
   return { from, to, basis };
 }
 const shiftDay = (day: string, days: number) => new Date(Date.parse(`${day}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);

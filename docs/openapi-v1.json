@@ -4517,6 +4517,27 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
+          },
+          "deceasedOn": {
+            "description": "Set by an approved barangay update (died): the date of death; null otherwise",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "movedOutOn": {
+            "description": "Set by an approved barangay update (moved out): the date; null otherwise",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "movedTo": {
+            "description": "Where the person moved to (with movedOutOn); null otherwise",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -4550,7 +4571,10 @@
           "familyId",
           "householdId",
           "source",
-          "version"
+          "version",
+          "deceasedOn",
+          "movedOutOn",
+          "movedTo"
         ],
         "additionalProperties": false,
         "description": "A family member in the mobile Individual JSON (full name in firstName, as the app)"
@@ -5024,6 +5048,27 @@
                         "type": "integer",
                         "minimum": -9007199254740991,
                         "maximum": 9007199254740991
+                      },
+                      "deceased_on": {
+                        "description": "Set by an approved barangay update (died): the date of death; null otherwise",
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "moved_out_on": {
+                        "description": "Set by an approved barangay update (moved out): the date; null otherwise",
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "moved_to": {
+                        "description": "Where the person moved to (with moved_out_on); null otherwise",
+                        "type": [
+                          "string",
+                          "null"
+                        ]
                       }
                     },
                     "required": [
@@ -5041,7 +5086,10 @@
                       "fishr_no",
                       "linked_account_id",
                       "registration_channel",
-                      "version"
+                      "version",
+                      "deceased_on",
+                      "moved_out_on",
+                      "moved_to"
                     ],
                     "additionalProperties": false
                   }
@@ -6010,6 +6058,16 @@
             "description": "enum: the allowed values",
             "type": "array",
             "items": {
+              "type": "string"
+            }
+          },
+          "option_labels": {
+            "description": "enum: how to show an option that is a stored key (e.g. storm_surge → Storm surge)",
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
               "type": "string"
             }
           },
@@ -37417,12 +37475,28 @@
                                                 "number",
                                                 "null"
                                               ]
+                                            },
+                                            "houses_total": {
+                                              "description": "Sum of the records that state it; null when none do",
+                                              "type": [
+                                                "number",
+                                                "null"
+                                              ]
+                                            },
+                                            "houses_partial": {
+                                              "description": "Sum of the records that state it; null when none do",
+                                              "type": [
+                                                "number",
+                                                "null"
+                                              ]
                                             }
                                           },
                                           "required": [
                                             "barangay",
                                             "families",
-                                            "people"
+                                            "people",
+                                            "houses_total",
+                                            "houses_partial"
                                           ],
                                           "additionalProperties": false
                                         }
@@ -38183,12 +38257,28 @@
                                           "number",
                                           "null"
                                         ]
+                                      },
+                                      "houses_total": {
+                                        "description": "Sum of the records that state it; null when none do",
+                                        "type": [
+                                          "number",
+                                          "null"
+                                        ]
+                                      },
+                                      "houses_partial": {
+                                        "description": "Sum of the records that state it; null when none do",
+                                        "type": [
+                                          "number",
+                                          "null"
+                                        ]
                                       }
                                     },
                                     "required": [
                                       "barangay",
                                       "families",
-                                      "people"
+                                      "people",
+                                      "houses_total",
+                                      "houses_partial"
                                     ],
                                     "additionalProperties": false
                                   }
@@ -40577,6 +40667,480 @@
                             }
                           ],
                           "description": "Evacuees on record (imported lists), kept apart from live centre counts; null without access or on SitReps saved before 20 Nov 2026"
+                        },
+                        "detail": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "affected": {
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "by_barangay": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "object",
+                                            "properties": {
+                                              "barangay": {
+                                                "type": "string"
+                                              },
+                                              "families": {
+                                                "type": "integer",
+                                                "minimum": -9007199254740991,
+                                                "maximum": 9007199254740991
+                                              },
+                                              "people": {
+                                                "type": "integer",
+                                                "minimum": -9007199254740991,
+                                                "maximum": 9007199254740991
+                                              },
+                                              "seniors": {
+                                                "anyOf": [
+                                                  {
+                                                    "type": "integer",
+                                                    "minimum": -9007199254740991,
+                                                    "maximum": 9007199254740991
+                                                  },
+                                                  {
+                                                    "type": "string",
+                                                    "enum": [
+                                                      "<5"
+                                                    ]
+                                                  }
+                                                ]
+                                              },
+                                              "pwd": {
+                                                "anyOf": [
+                                                  {
+                                                    "type": "integer",
+                                                    "minimum": -9007199254740991,
+                                                    "maximum": 9007199254740991
+                                                  },
+                                                  {
+                                                    "type": "string",
+                                                    "enum": [
+                                                      "<5"
+                                                    ]
+                                                  }
+                                                ]
+                                              },
+                                              "solo_parents": {
+                                                "anyOf": [
+                                                  {
+                                                    "type": "integer",
+                                                    "minimum": -9007199254740991,
+                                                    "maximum": 9007199254740991
+                                                  },
+                                                  {
+                                                    "type": "string",
+                                                    "enum": [
+                                                      "<5"
+                                                    ]
+                                                  }
+                                                ]
+                                              },
+                                              "four_ps": {
+                                                "anyOf": [
+                                                  {
+                                                    "type": "integer",
+                                                    "minimum": -9007199254740991,
+                                                    "maximum": 9007199254740991
+                                                  },
+                                                  {
+                                                    "type": "string",
+                                                    "enum": [
+                                                      "<5"
+                                                    ]
+                                                  }
+                                                ]
+                                              },
+                                              "farmers": {
+                                                "anyOf": [
+                                                  {
+                                                    "type": "integer",
+                                                    "minimum": -9007199254740991,
+                                                    "maximum": 9007199254740991
+                                                  },
+                                                  {
+                                                    "type": "string",
+                                                    "enum": [
+                                                      "<5"
+                                                    ]
+                                                  }
+                                                ]
+                                              },
+                                              "fisherfolk": {
+                                                "anyOf": [
+                                                  {
+                                                    "type": "integer",
+                                                    "minimum": -9007199254740991,
+                                                    "maximum": 9007199254740991
+                                                  },
+                                                  {
+                                                    "type": "string",
+                                                    "enum": [
+                                                      "<5"
+                                                    ]
+                                                  }
+                                                ]
+                                              }
+                                            },
+                                            "required": [
+                                              "barangay",
+                                              "families",
+                                              "people",
+                                              "seniors",
+                                              "pwd",
+                                              "solo_parents",
+                                              "four_ps",
+                                              "farmers",
+                                              "fisherfolk"
+                                            ],
+                                            "additionalProperties": false
+                                          }
+                                        }
+                                      },
+                                      "required": [
+                                        "by_barangay"
+                                      ],
+                                      "additionalProperties": false
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "incidents": {
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "by_barangay": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "object",
+                                            "properties": {
+                                              "barangay": {
+                                                "type": "string"
+                                              },
+                                              "total": {
+                                                "type": "integer",
+                                                "minimum": -9007199254740991,
+                                                "maximum": 9007199254740991
+                                              },
+                                              "open": {
+                                                "type": "integer",
+                                                "minimum": -9007199254740991,
+                                                "maximum": 9007199254740991
+                                              }
+                                            },
+                                            "required": [
+                                              "barangay",
+                                              "total",
+                                              "open"
+                                            ],
+                                            "additionalProperties": false
+                                          }
+                                        },
+                                        "by_type": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "object",
+                                            "properties": {
+                                              "type": {
+                                                "type": "string"
+                                              },
+                                              "label": {
+                                                "type": "string"
+                                              },
+                                              "total": {
+                                                "type": "integer",
+                                                "minimum": -9007199254740991,
+                                                "maximum": 9007199254740991
+                                              }
+                                            },
+                                            "required": [
+                                              "type",
+                                              "label",
+                                              "total"
+                                            ],
+                                            "additionalProperties": false
+                                          }
+                                        }
+                                      },
+                                      "required": [
+                                        "by_barangay",
+                                        "by_type"
+                                      ],
+                                      "additionalProperties": false
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "damage": {
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "by_barangay": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "object",
+                                            "properties": {
+                                              "barangay": {
+                                                "type": "string"
+                                              },
+                                              "families": {
+                                                "type": [
+                                                  "number",
+                                                  "null"
+                                                ]
+                                              },
+                                              "people": {
+                                                "type": [
+                                                  "number",
+                                                  "null"
+                                                ]
+                                              },
+                                              "houses_total": {
+                                                "type": [
+                                                  "number",
+                                                  "null"
+                                                ]
+                                              },
+                                              "houses_partial": {
+                                                "type": [
+                                                  "number",
+                                                  "null"
+                                                ]
+                                              }
+                                            },
+                                            "required": [
+                                              "barangay",
+                                              "families",
+                                              "people",
+                                              "houses_total",
+                                              "houses_partial"
+                                            ],
+                                            "additionalProperties": false
+                                          }
+                                        }
+                                      },
+                                      "required": [
+                                        "by_barangay"
+                                      ],
+                                      "additionalProperties": false
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "teams": {
+                                  "type": "object",
+                                  "properties": {
+                                    "by_centre": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "centre": {
+                                            "type": "string"
+                                          },
+                                          "barangay": {
+                                            "type": "string"
+                                          },
+                                          "team_size": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "has_leader": {
+                                            "type": "boolean"
+                                          }
+                                        },
+                                        "required": [
+                                          "centre",
+                                          "barangay",
+                                          "team_size",
+                                          "has_leader"
+                                        ],
+                                        "additionalProperties": false
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "by_centre"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "evacuees_recorded": {
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "by_centre": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "object",
+                                            "properties": {
+                                              "centre": {
+                                                "type": "string"
+                                              },
+                                              "families": {
+                                                "type": "integer",
+                                                "minimum": -9007199254740991,
+                                                "maximum": 9007199254740991
+                                              },
+                                              "people": {
+                                                "type": "integer",
+                                                "minimum": -9007199254740991,
+                                                "maximum": 9007199254740991
+                                              }
+                                            },
+                                            "required": [
+                                              "centre",
+                                              "families",
+                                              "people"
+                                            ],
+                                            "additionalProperties": false
+                                          }
+                                        },
+                                        "sectors": {
+                                          "type": "object",
+                                          "properties": {
+                                            "pwd": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "integer",
+                                                  "minimum": -9007199254740991,
+                                                  "maximum": 9007199254740991
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "<5"
+                                                  ]
+                                                }
+                                              ]
+                                            },
+                                            "solo_parents": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "integer",
+                                                  "minimum": -9007199254740991,
+                                                  "maximum": 9007199254740991
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "<5"
+                                                  ]
+                                                }
+                                              ]
+                                            },
+                                            "four_ps": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "integer",
+                                                  "minimum": -9007199254740991,
+                                                  "maximum": 9007199254740991
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "<5"
+                                                  ]
+                                                }
+                                              ]
+                                            },
+                                            "pregnant": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "integer",
+                                                  "minimum": -9007199254740991,
+                                                  "maximum": 9007199254740991
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "<5"
+                                                  ]
+                                                }
+                                              ]
+                                            },
+                                            "lactating": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "integer",
+                                                  "minimum": -9007199254740991,
+                                                  "maximum": 9007199254740991
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "<5"
+                                                  ]
+                                                }
+                                              ]
+                                            },
+                                            "seniors": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "integer",
+                                                  "minimum": -9007199254740991,
+                                                  "maximum": 9007199254740991
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "<5"
+                                                  ]
+                                                }
+                                              ]
+                                            }
+                                          },
+                                          "required": [
+                                            "pwd",
+                                            "solo_parents",
+                                            "four_ps",
+                                            "pregnant",
+                                            "lactating",
+                                            "seniors"
+                                          ],
+                                          "additionalProperties": false
+                                        }
+                                      },
+                                      "required": [
+                                        "by_centre",
+                                        "sectors"
+                                      ],
+                                      "additionalProperties": false
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "affected",
+                                "incidents",
+                                "damage",
+                                "teams",
+                                "evacuees_recorded"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "Breakdowns by barangay, type and centre (sector counts of 1 to 4 as \"<5\"); a part is null when the person who generated it could not see it; the whole is null on SitReps saved before 20 Nov 2026 (SitRep exports)"
                         }
                       },
                       "required": [
@@ -40587,7 +41151,8 @@
                         "affected",
                         "teams",
                         "relief",
-                        "evacuees_recorded"
+                        "evacuees_recorded",
+                        "detail"
                       ],
                       "additionalProperties": false
                     }
@@ -40979,6 +41544,480 @@
                             }
                           ],
                           "description": "Evacuees on record (imported lists), kept apart from live centre counts; null without access or on SitReps saved before 20 Nov 2026"
+                        },
+                        "detail": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "affected": {
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "by_barangay": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "object",
+                                            "properties": {
+                                              "barangay": {
+                                                "type": "string"
+                                              },
+                                              "families": {
+                                                "type": "integer",
+                                                "minimum": -9007199254740991,
+                                                "maximum": 9007199254740991
+                                              },
+                                              "people": {
+                                                "type": "integer",
+                                                "minimum": -9007199254740991,
+                                                "maximum": 9007199254740991
+                                              },
+                                              "seniors": {
+                                                "anyOf": [
+                                                  {
+                                                    "type": "integer",
+                                                    "minimum": -9007199254740991,
+                                                    "maximum": 9007199254740991
+                                                  },
+                                                  {
+                                                    "type": "string",
+                                                    "enum": [
+                                                      "<5"
+                                                    ]
+                                                  }
+                                                ]
+                                              },
+                                              "pwd": {
+                                                "anyOf": [
+                                                  {
+                                                    "type": "integer",
+                                                    "minimum": -9007199254740991,
+                                                    "maximum": 9007199254740991
+                                                  },
+                                                  {
+                                                    "type": "string",
+                                                    "enum": [
+                                                      "<5"
+                                                    ]
+                                                  }
+                                                ]
+                                              },
+                                              "solo_parents": {
+                                                "anyOf": [
+                                                  {
+                                                    "type": "integer",
+                                                    "minimum": -9007199254740991,
+                                                    "maximum": 9007199254740991
+                                                  },
+                                                  {
+                                                    "type": "string",
+                                                    "enum": [
+                                                      "<5"
+                                                    ]
+                                                  }
+                                                ]
+                                              },
+                                              "four_ps": {
+                                                "anyOf": [
+                                                  {
+                                                    "type": "integer",
+                                                    "minimum": -9007199254740991,
+                                                    "maximum": 9007199254740991
+                                                  },
+                                                  {
+                                                    "type": "string",
+                                                    "enum": [
+                                                      "<5"
+                                                    ]
+                                                  }
+                                                ]
+                                              },
+                                              "farmers": {
+                                                "anyOf": [
+                                                  {
+                                                    "type": "integer",
+                                                    "minimum": -9007199254740991,
+                                                    "maximum": 9007199254740991
+                                                  },
+                                                  {
+                                                    "type": "string",
+                                                    "enum": [
+                                                      "<5"
+                                                    ]
+                                                  }
+                                                ]
+                                              },
+                                              "fisherfolk": {
+                                                "anyOf": [
+                                                  {
+                                                    "type": "integer",
+                                                    "minimum": -9007199254740991,
+                                                    "maximum": 9007199254740991
+                                                  },
+                                                  {
+                                                    "type": "string",
+                                                    "enum": [
+                                                      "<5"
+                                                    ]
+                                                  }
+                                                ]
+                                              }
+                                            },
+                                            "required": [
+                                              "barangay",
+                                              "families",
+                                              "people",
+                                              "seniors",
+                                              "pwd",
+                                              "solo_parents",
+                                              "four_ps",
+                                              "farmers",
+                                              "fisherfolk"
+                                            ],
+                                            "additionalProperties": false
+                                          }
+                                        }
+                                      },
+                                      "required": [
+                                        "by_barangay"
+                                      ],
+                                      "additionalProperties": false
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "incidents": {
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "by_barangay": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "object",
+                                            "properties": {
+                                              "barangay": {
+                                                "type": "string"
+                                              },
+                                              "total": {
+                                                "type": "integer",
+                                                "minimum": -9007199254740991,
+                                                "maximum": 9007199254740991
+                                              },
+                                              "open": {
+                                                "type": "integer",
+                                                "minimum": -9007199254740991,
+                                                "maximum": 9007199254740991
+                                              }
+                                            },
+                                            "required": [
+                                              "barangay",
+                                              "total",
+                                              "open"
+                                            ],
+                                            "additionalProperties": false
+                                          }
+                                        },
+                                        "by_type": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "object",
+                                            "properties": {
+                                              "type": {
+                                                "type": "string"
+                                              },
+                                              "label": {
+                                                "type": "string"
+                                              },
+                                              "total": {
+                                                "type": "integer",
+                                                "minimum": -9007199254740991,
+                                                "maximum": 9007199254740991
+                                              }
+                                            },
+                                            "required": [
+                                              "type",
+                                              "label",
+                                              "total"
+                                            ],
+                                            "additionalProperties": false
+                                          }
+                                        }
+                                      },
+                                      "required": [
+                                        "by_barangay",
+                                        "by_type"
+                                      ],
+                                      "additionalProperties": false
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "damage": {
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "by_barangay": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "object",
+                                            "properties": {
+                                              "barangay": {
+                                                "type": "string"
+                                              },
+                                              "families": {
+                                                "type": [
+                                                  "number",
+                                                  "null"
+                                                ]
+                                              },
+                                              "people": {
+                                                "type": [
+                                                  "number",
+                                                  "null"
+                                                ]
+                                              },
+                                              "houses_total": {
+                                                "type": [
+                                                  "number",
+                                                  "null"
+                                                ]
+                                              },
+                                              "houses_partial": {
+                                                "type": [
+                                                  "number",
+                                                  "null"
+                                                ]
+                                              }
+                                            },
+                                            "required": [
+                                              "barangay",
+                                              "families",
+                                              "people",
+                                              "houses_total",
+                                              "houses_partial"
+                                            ],
+                                            "additionalProperties": false
+                                          }
+                                        }
+                                      },
+                                      "required": [
+                                        "by_barangay"
+                                      ],
+                                      "additionalProperties": false
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "teams": {
+                                  "type": "object",
+                                  "properties": {
+                                    "by_centre": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "centre": {
+                                            "type": "string"
+                                          },
+                                          "barangay": {
+                                            "type": "string"
+                                          },
+                                          "team_size": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "has_leader": {
+                                            "type": "boolean"
+                                          }
+                                        },
+                                        "required": [
+                                          "centre",
+                                          "barangay",
+                                          "team_size",
+                                          "has_leader"
+                                        ],
+                                        "additionalProperties": false
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "by_centre"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "evacuees_recorded": {
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "by_centre": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "object",
+                                            "properties": {
+                                              "centre": {
+                                                "type": "string"
+                                              },
+                                              "families": {
+                                                "type": "integer",
+                                                "minimum": -9007199254740991,
+                                                "maximum": 9007199254740991
+                                              },
+                                              "people": {
+                                                "type": "integer",
+                                                "minimum": -9007199254740991,
+                                                "maximum": 9007199254740991
+                                              }
+                                            },
+                                            "required": [
+                                              "centre",
+                                              "families",
+                                              "people"
+                                            ],
+                                            "additionalProperties": false
+                                          }
+                                        },
+                                        "sectors": {
+                                          "type": "object",
+                                          "properties": {
+                                            "pwd": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "integer",
+                                                  "minimum": -9007199254740991,
+                                                  "maximum": 9007199254740991
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "<5"
+                                                  ]
+                                                }
+                                              ]
+                                            },
+                                            "solo_parents": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "integer",
+                                                  "minimum": -9007199254740991,
+                                                  "maximum": 9007199254740991
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "<5"
+                                                  ]
+                                                }
+                                              ]
+                                            },
+                                            "four_ps": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "integer",
+                                                  "minimum": -9007199254740991,
+                                                  "maximum": 9007199254740991
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "<5"
+                                                  ]
+                                                }
+                                              ]
+                                            },
+                                            "pregnant": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "integer",
+                                                  "minimum": -9007199254740991,
+                                                  "maximum": 9007199254740991
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "<5"
+                                                  ]
+                                                }
+                                              ]
+                                            },
+                                            "lactating": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "integer",
+                                                  "minimum": -9007199254740991,
+                                                  "maximum": 9007199254740991
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "<5"
+                                                  ]
+                                                }
+                                              ]
+                                            },
+                                            "seniors": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "integer",
+                                                  "minimum": -9007199254740991,
+                                                  "maximum": 9007199254740991
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "<5"
+                                                  ]
+                                                }
+                                              ]
+                                            }
+                                          },
+                                          "required": [
+                                            "pwd",
+                                            "solo_parents",
+                                            "four_ps",
+                                            "pregnant",
+                                            "lactating",
+                                            "seniors"
+                                          ],
+                                          "additionalProperties": false
+                                        }
+                                      },
+                                      "required": [
+                                        "by_centre",
+                                        "sectors"
+                                      ],
+                                      "additionalProperties": false
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "affected",
+                                "incidents",
+                                "damage",
+                                "teams",
+                                "evacuees_recorded"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "Breakdowns by barangay, type and centre (sector counts of 1 to 4 as \"<5\"); a part is null when the person who generated it could not see it; the whole is null on SitReps saved before 20 Nov 2026 (SitRep exports)"
                         }
                       },
                       "required": [
@@ -40989,7 +42028,8 @@
                         "affected",
                         "teams",
                         "relief",
-                        "evacuees_recorded"
+                        "evacuees_recorded",
+                        "detail"
                       ],
                       "additionalProperties": false
                     }
@@ -41064,11 +42104,26 @@
     "/api/v1/staff/disaster-sitreps/{id}/export": {
       "get": {
         "operationId": "exportDisasterSitrep",
-        "summary": "One saved SitRep as CSV (section, figure, value)",
+        "summary": "One saved SitRep as CSV, Excel (.xlsx) or PDF",
         "tags": [
           "Sakuna"
         ],
+        "description": "format=csv (default): long format, one figure per row (Section, Item, Figure, Value). format=xlsx: a workbook with a Summary sheet and one sheet per breakdown. format=pdf: the written report (A4) with an executive summary, charts and tables. All three hold the same frozen figures; sector counts of 1 to 4 stay \"<5\". SitReps saved before 20 Nov 2026 have no breakdowns, and the files say so.",
         "parameters": [
+          {
+            "schema": {
+              "default": "csv",
+              "type": "string",
+              "enum": [
+                "csv",
+                "xlsx",
+                "pdf"
+              ]
+            },
+            "in": "query",
+            "name": "format",
+            "required": false
+          },
           {
             "schema": {
               "type": "string",
@@ -41087,11 +42142,11 @@
         ],
         "responses": {
           "200": {
-            "description": "Default Response",
+            "description": "The file bytes",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "string"
+                  "description": "The file bytes"
                 }
               }
             }
@@ -318749,7 +319804,7 @@
         "tags": [
           "sakuna"
         ],
-        "description": "Blocks `command` (Command & response scope) and `legacy` (Incident reports scope) are each available, denied or unavailable (local bound: ANALYTICS_LOCAL_LIMIT). Range: inclusive Manila dates, default the last 90 days (as the register), at most 366. Timings: medians and p90 in minutes from server receipt to the first server-recorded validation, dispatch and approved closure; adopted legacy cases are excluded from timings; \"arrived\" uses staff-entered times and says so.",
+        "description": "Blocks `command` (Command & response scope) and `legacy` (Incident reports scope) are each available, denied or unavailable (local bound: ANALYTICS_LOCAL_LIMIT). Range: inclusive Manila dates, default the last 90 days (as the register), at most 3660 (10 years, for historical imports). Timings: medians and p90 in minutes from server receipt to the first server-recorded validation, dispatch and approved closure; adopted legacy cases are excluded from timings; \"arrived\" uses staff-entered times and says so.",
         "parameters": [
           {
             "schema": {

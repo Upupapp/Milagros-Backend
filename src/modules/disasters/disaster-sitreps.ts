@@ -13,23 +13,40 @@
 import type { FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
-import { C, type DisasterSitrepRow } from '../../data/collections.ts';
+import { C, type CommandCaseRow, type DisasterSitrepRow } from '../../data/collections.ts';
 import { AppError, errorResponses } from '../../lib/errors.ts';
 import { can, canOpenSub } from '../access/engine.ts';
 import { subSlug } from '../access/portal/nav.ts';
 import type { Person } from '../access/portal/types.ts';
-import { requireStaff, staffGuard } from '../access/service.ts';
+import { requireStaff, scopeList, staffGuard } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { markNoChange } from '../audit/no-change.ts';
-import { toCsv } from '../reports/service.ts';
-import { SECTORS, SECTOR_LABEL, affected } from './affected.ts';
+import { Cell as SectorCell, SECTORS, affected, hide } from './affected.ts';
+import { evacueeTotals } from './evacuee-records.ts';
 import { asDisaster, figures } from './routes.ts';
 import { readSchedule, tierOf } from './sitrep.ts';
+import { sitrepCsv, sitrepFileName, sitrepPdf, sitrepXlsx } from './sitrep-export.ts';
 
 export const canGenerateSitrep = (p: Person) => p.superAdmin || (p.scope === 'lgu' && (can(p, 'sakuna', 'Reports & executive', 'Generate reports') || can(p, 'sakuna', 'Reports & executive', 'Manage disasters')));
 const canReadSitreps = (p: Person) => p.superAdmin || can(p, 'sakuna', 'Reports & executive', 'Manage disasters') || (canOpenSub(p, 'sakuna', subSlug('Reports & executive')) && can(p, 'sakuna', 'Reports & executive', 'View'));
 
 const Cell = z.union([z.number().int(), z.literal('<5'), z.null()]);
+const n = z.number().int();
+const Known = z.number().nullable();
+/** SitRep exports (Kim, 20 Nov 2026): the breakdowns behind the totals, frozen with them. */
+export const SitrepDetail = z.object({
+  affected: z.object({ by_barangay: z.array(z.object({ barangay: z.string(), families: n, people: n, ...Object.fromEntries(SECTORS.map((s) => [s, SectorCell])) as Record<(typeof SECTORS)[number], typeof SectorCell> })) }).nullable(),
+  incidents: z.object({
+    by_barangay: z.array(z.object({ barangay: z.string(), total: n, open: n })),
+    by_type: z.array(z.object({ type: z.string(), label: z.string(), total: n })),
+  }).nullable(),
+  damage: z.object({ by_barangay: z.array(z.object({ barangay: z.string(), families: Known, people: Known, houses_total: Known, houses_partial: Known })) }).nullable(),
+  teams: z.object({ by_centre: z.array(z.object({ centre: z.string(), barangay: z.string(), team_size: n, has_leader: z.boolean() })) }),
+  evacuees_recorded: z.object({
+    by_centre: z.array(z.object({ centre: z.string(), families: n, people: n })),
+    sectors: z.object({ pwd: SectorCell, solo_parents: SectorCell, four_ps: SectorCell, pregnant: SectorCell, lactating: SectorCell, seniors: SectorCell }),
+  }).nullable(),
+});
 export const SitrepContent = z.object({
   disaster: z.object({ name: z.string(), hazard: z.string(), level: z.string(), state: z.string(), started_on: z.string(), ended_on: z.string().nullable() }),
   every_hours: z.number().int().nullable(),
@@ -40,10 +57,13 @@ export const SitrepContent = z.object({
   relief: z.object({ cycles: z.number().int() }).nullable(),
   evacuees_recorded: z.object({ families: z.number().int(), people: z.number().int() }).nullable()
     .meta({ description: 'Evacuees on record (imported lists), kept apart from live centre counts; null without access or on SitReps saved before 20 Nov 2026' }),
+  detail: SitrepDetail.nullable()
+    .meta({ description: 'Breakdowns by barangay, type and centre (sector counts of 1 to 4 as "<5"); a part is null when the person who generated it could not see it; the whole is null on SitReps saved before 20 Nov 2026 (SitRep exports)' }),
 });
 type Content = z.infer<typeof SitrepContent>;
-const SitrepOut = z.object({ id: z.uuid(), event_id: z.uuid(), number: z.number().int(), by_name: z.string(), from_at: z.string(), cutoff_at: z.string(), content: SitrepContent });
-const out = (r: DisasterSitrepRow) => ({ id: r.id, event_id: r.event_id, number: r.number, by_name: r.by_name, from_at: r.from_at, cutoff_at: r.cutoff_at, content: { ...(r.content as Content), evacuees_recorded: (r.content as Partial<Content>).evacuees_recorded ?? null } });
+const TYPE_LABEL: Record<string, string> = { sos: 'SOS', rescue: 'Rescue', flood: 'Flooding', fire: 'Fire', landslide: 'Landslide', medical: 'Medical emergency', road: 'Road accident', other: 'Other concern' };
+export const SitrepOut = z.object({ id: z.uuid(), event_id: z.uuid(), number: z.number().int(), by_name: z.string(), from_at: z.string(), cutoff_at: z.string(), content: SitrepContent });
+const out = (r: DisasterSitrepRow) => ({ id: r.id, event_id: r.event_id, number: r.number, by_name: r.by_name, from_at: r.from_at, cutoff_at: r.cutoff_at, content: { ...(r.content as Content), evacuees_recorded: (r.content as Partial<Content>).evacuees_recorded ?? null, detail: (r.content as Partial<Content>).detail ?? null } });
 
 const base = { tags: ['Sakuna'], security: [{ bearerAuth: [] }] };
 const errors = errorResponses(400, 401, 403, 404, 409);
@@ -77,7 +97,21 @@ export const disasterSitrepRoutes: FastifyPluginAsyncZod = async (app) => {
       const f = await figures(p, tx, d.id);
       const aff = await affected(p, tx, d.id);
       const teams = await tx.repo(C.centreTeams).find({ where: { event_id: d.id } });
-      const centres = (await tx.repo(C.evacuationCentres).find({ limit: 500 })).length;
+      const centreRows = (await tx.repo(C.evacuationCentres).find({ limit: 500 })).sort((a, b) => a.barangay.localeCompare(b.barangay) || a.name.localeCompare(b.name));
+      const centres = centreRows.length;
+      let byType: { type: string; label: string; total: number }[] = [];
+      if (f.incidents) {
+        const cases = scopeList(p, 'sakuna', await tx.repo(C.commandCases).find({ where: { event_id: d.id } }), (r: CommandCaseRow) => r.barangay);
+        const by = new Map<string, number>();
+        for (const c of cases) by.set(c.assessment.type, (by.get(c.assessment.type) ?? 0) + 1);
+        byType = [...by].map(([type, total]) => ({ type, label: TYPE_LABEL[type] ?? type, total })).sort((a, b) => b.total - a.total || a.label.localeCompare(b.label));
+      }
+      let evacuees: z.infer<typeof SitrepDetail>['evacuees_recorded'] = null;
+      if (f.evacuees_recorded) {
+        const t = evacueeTotals(await tx.repo(C.evacueeRecords).find({ where: { event_id: d.id } }), d.started_on);
+        const sc = t.sectors;
+        evacuees = { by_centre: t.by_centre, sectors: { pwd: hide(sc.pwd), solo_parents: hide(sc.solo_parents), four_ps: hide(sc.four_ps), pregnant: hide(sc.pregnant), lactating: hide(sc.lactating), seniors: hide(sc.seniors) } };
+      }
       const schedule = await readSchedule(tx);
       const tier = tierOf(d);
       const content: Content = {
@@ -93,6 +127,18 @@ export const disasterSitrepRoutes: FastifyPluginAsyncZod = async (app) => {
         },
         relief: f.relief,
         evacuees_recorded: f.evacuees_recorded,
+        detail: {
+          affected: aff ? { by_barangay: aff.by_barangay } : null,
+          incidents: f.incidents ? { by_barangay: f.incidents.by_barangay, by_type: byType } : null,
+          damage: f.damage ? { by_barangay: f.damage.by_barangay } : null,
+          teams: {
+            by_centre: centreRows.map((c) => {
+              const t = teams.find((x) => x.centre_id === c.id);
+              return { centre: c.name, barangay: c.barangay, team_size: t?.members.length ?? 0, has_leader: !!t?.members.some((m) => m.role === 'leader') };
+            }),
+          },
+          evacuees_recorded: evacuees,
+        },
       };
       const reports = (await tx.repo(C.disasterReports).find({ where: { event_id: d.id } })).filter((r) => r.manifest.kind === 'situation');
       const own = await tx.repo(C.disasterSitreps).find({ where: { event_id: d.id } });
@@ -116,24 +162,20 @@ export const disasterSitrepRoutes: FastifyPluginAsyncZod = async (app) => {
 
   app.get('/staff/disaster-sitreps/:id/export', {
     preHandler: staffGuard({ tab: 'sakuna' }),
-    schema: { ...base, operationId: 'exportDisasterSitrep', summary: 'One saved SitRep as CSV (section, figure, value)', params: z.object({ id: z.uuid() }), response: { 200: z.string(), ...errors } },
+    schema: {
+      ...base, operationId: 'exportDisasterSitrep', summary: 'One saved SitRep as CSV, Excel (.xlsx) or PDF',
+      description: 'format=csv (default): long format, one figure per row (Section, Item, Figure, Value). format=xlsx: a workbook with a Summary sheet and one sheet per breakdown. '
+        + 'format=pdf: the written report (A4) with an executive summary, charts and tables. All three hold the same frozen figures; sector counts of 1 to 4 stay "<5". '
+        + 'SitReps saved before 20 Nov 2026 have no breakdowns, and the files say so.',
+      params: z.object({ id: z.uuid() }), querystring: z.object({ format: z.enum(['csv', 'xlsx', 'pdf']).default('csv') }),
+      response: { 200: z.any().meta({ description: 'The file bytes' }), ...errors },
+    },
   }, async (req, reply) => {
-    const r = out(await reader(req, req.params.id)), c = r.content;
-    const v = (x: unknown) => (x === null || x === undefined ? 'Not available' : x);
-    const rows: unknown[][] = [
-      ['SitRep', 'Number', r.number], ['SitRep', 'Disaster', c.disaster.name], ['SitRep', 'Covers', `${r.from_at} to ${r.cutoff_at}`], ['SitRep', 'Generated by', r.by_name],
-      ['Disaster', 'Kind', c.disaster.hazard], ['Disaster', 'Signal level', c.disaster.level], ['Disaster', 'State', c.disaster.state], ['Disaster', 'SitRep every (hours)', v(c.every_hours)],
-      ['Incidents', 'Linked', v(c.incidents?.total)], ['Incidents', 'Open', v(c.incidents?.open)],
-      ['Damage', 'Assessments validated', c.damage ? `${c.damage.validated} of ${c.damage.assessments}` : 'Not available'], ['Damage', 'Families affected', v(c.damage?.families)], ['Damage', 'People affected', v(c.damage?.people)],
-      ['Damage', 'Houses totally damaged', v(c.damage?.houses_total)], ['Damage', 'Houses partly damaged', v(c.damage?.houses_partial)],
-      ['Affected people (named)', 'Families', v(c.affected?.families)], ['Affected people (named)', 'People', v(c.affected?.people)],
-      ...SECTORS.map((s) => ['Affected people (named)', SECTOR_LABEL[s], v(c.affected?.sectors[s])]),
-      ['Centre teams', 'Centres', c.teams.centres], ['Centre teams', 'Centres with a team', c.teams.with_team], ['Centre teams', 'Centres without a team leader', c.teams.without_leader], ['Centre teams', 'Officers assigned', c.teams.officers],
-      ['Relief', 'Relief cycles', v(c.relief?.cycles)],
-      ['Evacuees on record (imported lists)', 'Families', v(c.evacuees_recorded?.families)], ['Evacuees on record (imported lists)', 'People', v(c.evacuees_recorded?.people)],
-    ];
-    const slug = c.disaster.name.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase() || 'disaster';
-    return reply.header('content-type', 'text/csv; charset=utf-8').header('content-disposition', `attachment; filename="sitrep-${r.number}-${slug}.csv"`).header('cache-control', 'private, no-store')
-      .send(toCsv(['Section', 'Figure', 'Value'], rows));
+    const r = out(await reader(req, req.params.id));
+    const format = req.query.format;
+    const body = format === 'pdf' ? Buffer.from(await sitrepPdf(r)) : format === 'xlsx' ? sitrepXlsx(r) : sitrepCsv(r);
+    const type = format === 'pdf' ? 'application/pdf' : format === 'xlsx' ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'text/csv; charset=utf-8';
+    return reply.header('content-type', type).header('content-disposition', `attachment; filename="${sitrepFileName(r, format)}"`).header('cache-control', 'private, no-store')
+      .header('x-content-type-options', 'nosniff').send(body);
   });
 };

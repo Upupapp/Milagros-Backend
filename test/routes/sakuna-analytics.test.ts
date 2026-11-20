@@ -81,7 +81,13 @@ describe('Sakuna analytics (Sakuna v2 §3)', () => {
     assert.equal(body.command.status, 'denied');
     assert.equal(body.command.data, null);
     assert.equal(body.legacy.status, 'available');
-    assert.equal((await call('GET', '/staff/sakuna-analytics/incidents?from=2025-01-01&to=2026-06-01', sa)).statusCode, 400, 'over 366 days');
+    // Kim 20 Nov 2026: historical ranges of up to 10 years are accepted; longer gets the plain 400.
+    assert.equal((await call('GET', '/staff/sakuna-analytics/incidents?from=2024-01-01&to=2026-01-01', sa)).statusCode, 200, '2 years');
+    for (const path of ['incidents', 'summary']) {
+      const long = await call('GET', `/staff/sakuna-analytics/${path}?from=2015-01-01&to=2026-06-01`, sa);
+      assert.equal(long.statusCode, 400, `${path}: over 3660 days`);
+      assert.equal(long.json().error.message, 'Choose a range of at most 3660 days');
+    }
     assert.equal((await call('GET', '/staff/sakuna-analytics/incidents?from=2026-02-01&to=2026-01-01', sa)).statusCode, 400);
     assert.equal((await call('GET', '/staff/sakuna-analytics/incidents?type=volcano', sa)).statusCode, 400);
     for (const path of ['incidents', 'evacuation-centres', 'advisories']) assert.equal((await call('GET', `/staff/sakuna-analytics/${path}?from=2026-02-31`, sa)).statusCode, 400, `${path}: not a real date`);

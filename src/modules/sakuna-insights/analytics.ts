@@ -29,9 +29,11 @@ const WEEKLY_AFTER_DAYS = 92;
 
 /** Days analytics cover when no range is given: the same as the register (and so the Incident reports page). */
 const ANALYTICS_DEFAULT_DAYS = 90;
-/** The requested range, or the last 90 Manila days ending today. */
+/** Kim 20 Nov 2026: historical imports go back years, so Sakuna figures take ranges of up to 10 years (still row-bounded by ANALYTICS_LIMIT). */
+export const ANALYTICS_MAX_DAYS = 3660;
+/** The requested range, or the last 90 Manila days ending today; at most 3660 days. */
 export function rangeOf(req: FastifyRequest, q: { from?: string | undefined; to?: string | undefined }, basis: string): Range {
-  return envelopeRange(req, q, basis, ANALYTICS_DEFAULT_DAYS);
+  return envelopeRange(req, q, basis, ANALYTICS_DEFAULT_DAYS, ANALYTICS_MAX_DAYS);
 }
 
 /** Day buckets (or Monday-start weeks over long ranges) covering the range, each starting at zero. */

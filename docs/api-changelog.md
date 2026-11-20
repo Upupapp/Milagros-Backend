@@ -2,6 +2,40 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: SitRep exports (Kim, 20 Nov 2026)
+
+OpenAPI refrozen: a query parameter and fields added; nothing removed.
+- **GET `/staff/disaster-sitreps/{id}/export?format=csv|xlsx|pdf`** (default `csv`, so the old URL still works). File name
+  `SitRep-<number>-<disaster-slug>-<cut-off date, Manila>.<ext>`. Same access as before; reads, not audited (as before).
+  - `csv`: long format `Section, Item, Figure, Value` (the CSV gained the `Item` column: `All` for totals, the barangay,
+    centre or type for breakdown rows).
+  - `xlsx`: sheets Summary, Affected by barangay, Sectors, Incidents by barangay, Incidents by type, Damage by barangay,
+    Centre teams, Evacuee lists, Evacuee sectors (real dates and numbers; "<5" stays text).
+  - `pdf`: an A4 written report: cover block (title, disaster, kind, signal, state, reporting period in Manila time,
+    prepared by), an executive summary composed from the figures, then sections for affected population, sectors, damage
+    to houses, incidents, centres and teams, evacuees on record and relief, with stat boxes, bar charts and tables;
+    "page X of Y" on every page. A part the generator could not see, or that was empty, says so in one sentence.
+- **SitReps freeze their breakdowns.** `content.detail` on POST `/staff/disasters/{id}/sitreps` and GET
+  `/staff/disaster-sitreps/{id}`: `affected.by_barangay` (families, people, sector cells), `incidents.by_barangay` and
+  `incidents.by_type`, `damage.by_barangay` (families, people, houses), `teams.by_centre` (centre, barangay, team size,
+  has leader), `evacuees_recorded.by_centre` and `.sectors` (sector counts of 1 to 4 as "<5"). A part is null when the
+  generator could not see it; `detail` is null on SitReps saved earlier, and all three files then say breakdowns were not
+  saved.
+- `Figures.damage.by_barangay[]` (GET `/staff/disasters`, `/staff/disasters/{id}`) also carries `houses_total` and
+  `houses_partial`.
+
+## Unreleased: small fixes (Kim, 20 Nov 2026)
+
+OpenAPI refrozen: fields added and a limit widened; nothing removed.
+- **Sakuna figures take long ranges.** GET `/staff/sakuna-analytics/incidents`, `/evacuation-centres`, `/advisories` and
+  `/summary` (and the advisory export that shares their range) accept ranges of up to 3660 days (10 years, for historical
+  imports) instead of 366; longer is still 400 VALIDATION_FAILED "Choose a range of at most 3660 days". Each source stays
+  bounded by ANALYTICS_LIMIT rows. The section overviews keep 366.
+- **Household members show a death or a move out.** Staff household members (`StaffHousehold.families[].members[]`) carry
+  `deceased_on`, `moved_out_on` and `moved_to`, and mobile family members (`MobileFamilyMember`, GET
+  `/citizen/household` and the member writes) carry `deceasedOn`, `movedOutOn` and `movedTo`: set by an approved
+  barangay update, null otherwise.
+
 ## Unreleased: Sakuna history imports (Kim, 20 Nov 2026)
 
 OpenAPI refrozen: one operation added (`listDisasterEvacueeRecords`), fields and enums widened; nothing removed. Postgres

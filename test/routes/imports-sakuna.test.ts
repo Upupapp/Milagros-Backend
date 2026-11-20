@@ -231,7 +231,7 @@ describe('Sakuna history imports: past disasters, incident reports and evacuee l
     assert.equal(s.statusCode, 201, s.body);
     assert.deepEqual(s.json().content.evacuees_recorded, { families: 2, people: 5 });
     const csv = await app.inject({ method: 'GET', url: `/api/v1/staff/disaster-sitreps/${s.json().id}/export`, headers: sa });
-    assert.match(csv.body, /Evacuees on record \(imported lists\),People,5/);
+    assert.match(csv.body, /Evacuees on record \(imported lists\),All,People,5/);
 
     const again = await run('evacuees', await parse('evacuees', 'Pre-DisasterProfile-sample.xlsx', form), ctx);
     assert.ok(Object.values(again.out).every((o) => o.outcome === 'duplicate'));

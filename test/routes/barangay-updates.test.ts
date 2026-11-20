@@ -27,7 +27,7 @@ describe('Sakuna step 7: barangay updates', () => {
     const m = await call('POST', `/staff/households/${h.json().id}/members`, sa, { full_name: `Member${i} Sample`, relationship_to_head: 'Son', sex: 'Male', birthdate: '2010-05-01', registration_channel: 'walk_in' });
     assert.equal(m.statusCode, 201, m.body);
     const family = m.json().families[0];
-    return { accountId: who.accountId, name: `Upd${i} Sample`, householdId: h.json().id as string, familyId: family.id as string, memberId: family.members[0].id as string, familyName: `Sample${i}` };
+    return { h: who.h, accountId: who.accountId, name: `Upd${i} Sample`, householdId: h.json().id as string, familyId: family.id as string, memberId: family.members[0].id as string, familyName: `Sample${i}` };
   }
   const proof = (h: H = tawad1) => uploadAs(app, h, 'barangay_update_proof');
   const send = (h: H, body: Record<string, unknown>) => call('POST', '/staff/barangay-updates', h, { client_uuid: randomUUID(), barangay_id: tawadId, event_on: '2026-11-18', ...body });
@@ -151,6 +151,11 @@ describe('Sakuna step 7: barangay updates', () => {
     assert.equal(ok.json().status, 'Approved'); assert.equal(ok.json().effect, 'Marked as deceased on 18 Nov 2026.'); assert.equal(ok.json().reviewed_by_name, 'Civil Registrar Staff 1');
     const m = (await app.deps.store.repo(C.familyMembers).get(f.memberId))!;
     assert.equal(m.deceased_on, '2026-11-18');
+    // Kim 20 Nov 2026: the household pages show it (staff household JSON and the app's family members).
+    const staffMember = (await call('GET', `/staff/households/${f.householdId}`, sa)).json().families[0].members.find((x: { id: string }) => x.id === f.memberId);
+    assert.deepEqual([staffMember.deceased_on, staffMember.moved_out_on, staffMember.moved_to], ['2026-11-18', null, null]);
+    const appMember = (await call('GET', '/citizen/household', f.h)).json().members.find((x: { individualId: string }) => x.individualId === f.memberId);
+    assert.deepEqual([appMember.deceasedOn, appMember.movedOutOn, appMember.movedTo], ['2026-11-18', null, null]);
     const logged = await app.deps.store.repo(C.profileChanges).all({ account_id: f.accountId, field: 'family_member.updated' });
     assert.ok(logged.some((c) => (c.new_value as { deceased_on?: string }).deceased_on === '2026-11-18'));
     const audit = await app.deps.store.repo(C.auditLog).find({ where: { action: 'barangay_update.decide', entity_id: u.id } });

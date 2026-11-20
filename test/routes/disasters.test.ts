@@ -86,7 +86,7 @@ describe('Sakuna step 2: disasters', () => {
     void c;
     const all = (await call('GET', `/staff/disasters/${f.event.id}`, sa)).json();
     assert.equal(all.figures.damage.validated, 1); assert.equal(all.figures.damage.families, 12); assert.equal(all.figures.damage.people, 40);
-    assert.deepEqual(all.figures.damage.by_barangay, [{ barangay: 'Tawad', families: 12, people: 40 }]);
+    assert.deepEqual(all.figures.damage.by_barangay, [{ barangay: 'Tawad', families: 12, people: 40, houses_total: 3, houses_partial: 5 }]);
     assert.equal(all.figures.incidents.total, 1); assert.equal(all.figures.incidents.open, 1);
     await grant({ 'Incident reports': ['View'] }, ['Bacolod']);
     const narrow = (await call('GET', `/staff/disasters/${f.event.id}`, viewer)).json();
