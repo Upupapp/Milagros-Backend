@@ -142,7 +142,8 @@ describe('v1.1.5 (M3)', () => {
       assert.ok(q.items.some((x: { id: string }) => x.id === r.id));
       // P1-PRE-02: the portal added ERPAT to TAB_ITEMS (Tulong › Social welfare) and nav.ts is re-vendored, so the roles
       // that hold every Tulong item now cover it: the MSWDO head decides, its staff do the work up to the decision.
-      assert.deepEqual(roleByKey('mswdo')!.grant['tulong']!.items['ERPAT'], ['View', 'Process', 'Approve', 'Release']);
+      // Historical imports (20 Nov 2026): the head also imports past Tulong records, on every programme.
+      assert.deepEqual(roleByKey('mswdo')!.grant['tulong']!.items['ERPAT'], ['View', 'Process', 'Approve', 'Release', 'Import past records']);
       // BE-18 (owner, 18 Nov 2026): MSWDO staff approve too, for now.
       assert.deepEqual(roleByKey('mswdo-staff')!.grant['tulong']!.items['ERPAT'], ['View', 'Process', 'Approve', 'Release']);
     });

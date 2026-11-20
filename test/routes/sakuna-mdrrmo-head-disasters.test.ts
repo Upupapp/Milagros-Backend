@@ -14,7 +14,8 @@ import { bearer, buildDemoApp, signIn } from '../helpers.ts';
 import { caller, staff } from '../request-helpers.ts';
 
 const RULING = ROLE_RULINGS.find((r) => r.id === 'mdrrmo_head_manage_disasters')!;
-const HEAD_RE = ['View', 'Manage disasters'];
+// Historical imports (20 Nov 2026): the head also imports past disasters, incident reports and evacuee lists.
+const HEAD_RE = ['View', 'Manage disasters', 'Import records'];
 
 describe('Sakuna step 2: the MDRRMO head manages disasters (owner, 19 Nov 2026)', () => {
   let app: FastifyInstance;
