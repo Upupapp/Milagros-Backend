@@ -13,7 +13,8 @@ export const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'YYYY-MM-DD').refine(
 export const RegisterFilters = {
   from: Day.optional(), to: Day.optional(), source: z.enum(SOURCES).optional(), phase: z.enum(COMMAND_PHASES).optional(),
   legacy_status: z.enum(LEGACY_STATUSES).optional(), type: z.string().max(40).optional(), barangay_id: z.string().min(1).max(64).optional(),
-  event_id: z.uuid().optional(), q: z.string().trim().max(100).optional(),
+  // Sakuna step 6 (Kim, 20 Nov 2026): "none" lists reports not linked to a disaster (older-app reports never are).
+  event_id: z.union([z.uuid(), z.literal('none')]).optional(), q: z.string().trim().max(100).optional(),
 };
 const block = <T extends z.ZodType>(data: T) => z.object({
   status: z.enum(['available', 'partial', 'denied', 'unavailable']), reasons: z.array(z.string()), complete: z.boolean(), checked_at: z.string(), data: data.nullable(),
@@ -22,7 +23,10 @@ const RegisterItem = z.object({
   kind: z.enum(['command', 'legacy']), id: z.string(), ref: z.string(), title: z.string(), type: z.string(), barangay_id: z.string().nullable(), barangay: z.string(),
   location: z.object({ description: z.string().nullable(), lat: z.number().nullable(), lng: z.number().nullable(), mode: z.string().nullable() }),
   reported_urgency: z.string().nullable(), reviewed_severity: z.string().nullable(), phase: z.string().nullable(), legacy_status: z.enum(LEGACY_STATUSES).nullable(),
-  resolution: z.string().nullable(), source: z.object({ channel: z.enum(['resident_app', 'staff_intake', 'legacy_resident', 'legacy_adopted']), staff_channel: z.string().nullable() }),
+  resolution: z.string().nullable(), source: z.object({
+    channel: z.enum(['resident_app', 'staff_intake', 'legacy_resident', 'legacy_adopted', 'imported']).meta({ description: '`imported`: a past report imported from a file (label "Imported"), closed (phase legacy_closed), dated the day in the file' }),
+    staff_channel: z.string().nullable(),
+  }),
   reporter_name: z.string().nullable(), evidence_count: z.number().int(), event_id: z.string().nullable(), received_at: z.string(), adopted_at: z.string().nullable(),
   updated_at: z.string(), version: z.number().int(), open: z.object({ route: z.string() }),
 }).meta({ id: 'IncidentRegisterItem' });
@@ -33,7 +37,7 @@ export const sakunaInsightRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get('/staff/incident-register', {
     schema: {
       ...base, operationId: 'listIncidentRegister', summary: 'Incident reports from both stores, each under its own permission and scope, newest first (Sakuna v2)',
-      description: 'Command & response cases (resident app, staff intake, adopted legacy) and unadopted legacy reports. A store the caller cannot read is `denied` in `sources`, never silently empty. `received_at` is the server receipt time (for adopted legacy cases, the original report). `from`/`to` are inclusive Asia/Manila dates; with neither, the last 90 days (`range.defaulted`). Command & response View without an office assignment is `denied` with reason COMMAND_OFFICE_UNASSIGNED. Never returns the reporter mobile or description held on the legacy mirror rows. Read-only: open and act on records through their existing endpoints.',
+      description: 'Command & response cases (resident app, staff intake, adopted legacy, imported past reports) and unadopted legacy reports. A store the caller cannot read is `denied` in `sources`, never silently empty. `received_at` is the server receipt time (for adopted legacy cases, the original report). `from`/`to` are inclusive Asia/Manila dates; with neither, the last 90 days (`range.defaulted`). Command & response View without an office assignment is `denied` with reason COMMAND_OFFICE_UNASSIGNED. Never returns the reporter mobile or description held on the legacy mirror rows. Read-only: open and act on records through their existing endpoints.',
       querystring: z.object({ ...RegisterFilters, limit: z.coerce.number().int().min(1).max(100).default(25), cursor: z.string().max(400).optional() }),
       response: { 200: z.object({ items: z.array(RegisterItem), next_cursor: z.string().nullable(), range: RangeOut, sources: z.object({ command: block(Matched), legacy: block(Matched) }) }), ...errorResponses(400, 401, 403, 409) },
     },

@@ -171,7 +171,7 @@ describe('v1.1.4', () => {
       assert.ok(tawad.length >= 2);
       const [muted, withDevice] = [tawad[0]!, tawad[1]!];
       await app.deps.store.run(async (tx) => {
-        const existing = await tx.repo(C.notificationPreferences).findOne({ user_id: muted.user_id });
+        const existing = await tx.repo(C.notificationPreferences).findOne({ user_id: muted.user_id! });
         const channels = { requests: true, balita: false, events: false, general_advisories: false, emergency_advisories: true, account: true };
         if (existing) await tx.repo(C.notificationPreferences).update(existing.id, { channels });
         else await tx.repo(C.notificationPreferences).insert({ user_id: muted.user_id, channels, quiet_hours: { enabled: false, start: '22:00', end: '06:00' } } as never);

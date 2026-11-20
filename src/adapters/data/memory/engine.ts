@@ -9,6 +9,7 @@ import {
   type CollectionSpec,
   type DataStore,
   type FindQuery,
+  type InsertOptions,
   type ListQuery,
   type NewRow,
   type Page,
@@ -516,12 +517,12 @@ class EngineRepository<T extends Row> implements Repository<T> {
     return { items: items.map((r) => clone(r) as T), next_cursor: rows.length > limit && last ? encodeCursor(last) : null };
   }
 
-  insert(data: NewRow<T>): Promise<T> {
+  insert(data: NewRow<T>, opts?: InsertOptions): Promise<T> {
     return this.write((d) => {
       const now = this.engine.clock.now().toISOString();
       const id = data.id ?? this.engine.ids.uuid();
       if (this.rowOf(id, d)) throw new UniqueViolationError(this.spec.name, ['id']);
-      const row = { ...clone(data), id, version: 1, created_at: now, updated_at: now } as T;
+      const row = { ...clone(data), id, version: 1, created_at: opts?.created_at ?? now, updated_at: now } as T;
       this.checkUnique(d, row);
       this.put(d, row);
       return clone(row);

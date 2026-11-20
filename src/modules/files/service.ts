@@ -15,6 +15,7 @@ import { checkAspect, EXT, MIME, PURPOSES, sniffMime } from './purposes.ts';
 import { isPubliclyVisible } from './visibility.ts';
 import { assertEvidenceAccess } from '../damage/access.ts';
 import { assertEvidenceAccess as assertCommandEvidenceAccess, isCommandPurpose, protectedFile } from '../command/access.ts';
+import { assertProofAccess } from '../barangay-updates/access.ts';
 
 /**
  * v1.1.3: app content pictures are public only once live; until then (a draft or hidden item) only app-content staff
@@ -129,6 +130,7 @@ export async function assertCanRead(req: FastifyRequest, file: FileRow): Promise
   if (!user) throw new AppError(401, 'UNAUTHORIZED', 'Sign in required');
   if(await protectedFile(req,file))return assertCommandEvidenceAccess(req,file);
   if (file.purpose === 'damage_evidence') return assertEvidenceAccess(req, file);
+  if (file.purpose === 'barangay_update_proof') return assertProofAccess(req, file);
   if (file.owner_user_id === user.id || file.subject_user_id === user.id) return;
   const rule = PURPOSES[file.purpose];
   if (rule.public && (!LIVE_ONLY_PUBLIC.includes(file.purpose) || (await isPubliclyVisible(req.server.deps.store, file)))) return;

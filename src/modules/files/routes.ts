@@ -9,6 +9,8 @@ import { assertCanRead, fileDto, removeStoredObjects, signedFileUrl, storeUpload
 import { checkFileSignature } from './signing.ts';
 import { permissions } from '../damage/access.ts';
 import { isCommandPurpose, uploadAccess, protectedFile } from '../command/access.ts';
+import { canSubmit } from '../barangay-updates/access.ts';
+import { requireStaff } from '../access/service.ts';
 
 const bearer = [{ bearerAuth: [] }];
 const tags = ['files'];
@@ -82,6 +84,8 @@ export const fileRoutes: FastifyPluginAsyncZod = async (app) => {
       if (ctx.offices && !ctx.offices.length) throw new AppError(403, 'OFFICE_OUT_OF_SCOPE', 'An assigned office is required');
     }
     if(isCommandPurpose(parsed.data))await uploadAccess(req);
+    // Sakuna step 7: proof for a barangay update, from staff who may send one.
+    if (parsed.data === 'barangay_update_proof' && !canSubmit((await requireStaff(req)).person)) throw new AppError(403, 'PURPOSE_NOT_ALLOWED', 'Proof for a barangay update needs the Submit barangay updates action');
     const row = await storeUpload(app.deps, { user, account }, parsed.data, buf, part.filename || null, { aspectTolerance: app.config.IMAGE_ASPECT_TOLERANCE });
     return reply.code(201).send(fileDto(row));
   });
@@ -107,6 +111,7 @@ export const fileRoutes: FastifyPluginAsyncZod = async (app) => {
     if (!file) throw new AppError(404, 'NOT_FOUND', 'File not found');
     await assertCanRead(req, file);
     if (file.purpose === 'centre_configuration_evidence'||file.purpose === 'damage_evidence'||await protectedFile(req,file)) throw new AppError(403, 'SCOPED_EVIDENCE_ROUTE_REQUIRED', 'Use the authenticated assessment/incident evidence route');
+    if (file.purpose === 'barangay_update_proof') throw new AppError(403, 'SCOPED_EVIDENCE_ROUTE_REQUIRED', 'Open this file from its barangay update');
     return signedFileUrl(req, file.id);
   });
 
@@ -124,6 +129,7 @@ export const fileRoutes: FastifyPluginAsyncZod = async (app) => {
     const file = await store.repo(C.files).get(req.params.id);
     if (!file || file.deleted_at) throw new AppError(404, 'NOT_FOUND', 'File not found');
     if (file.purpose === 'centre_configuration_evidence'||file.purpose === 'damage_evidence'||await protectedFile(req,file)) throw new AppError(403, 'SCOPED_EVIDENCE_ROUTE_REQUIRED', 'Use the authenticated assessment/incident evidence route');
+    if (file.purpose === 'barangay_update_proof') throw new AppError(403, 'SCOPED_EVIDENCE_ROUTE_REQUIRED', 'Open this file from its barangay update');
     const data = await storage.get(file.key);
     if (!data) throw new AppError(404, 'NOT_FOUND', 'File content missing');
     return reply
@@ -142,7 +148,7 @@ export const fileRoutes: FastifyPluginAsyncZod = async (app) => {
     const file = await store.repo(C.files).get(req.params.id);
     if (!file || file.deleted_at) throw new AppError(404, 'NOT_FOUND', 'File not found');
     if (file.owner_user_id !== user.id) throw new AppError(403, 'FILE_FORBIDDEN', 'Only the uploader can delete this file');
-    if (file.purpose === 'centre_configuration_evidence'||file.purpose === 'damage_evidence'||await protectedFile(req,file)) await assertCanRead(req, file);
+    if (file.purpose === 'centre_configuration_evidence'||file.purpose === 'damage_evidence'||file.purpose === 'barangay_update_proof'||await protectedFile(req,file)) await assertCanRead(req, file);
     if (file.attached_to) throw new AppError(409, 'FILE_IN_USE', 'The file is part of a record and cannot be deleted');
     await store.repo(C.files).update(file.id, { deleted_at: clock.now().toISOString() });
     await removeStoredObjects(req, [file.key]);

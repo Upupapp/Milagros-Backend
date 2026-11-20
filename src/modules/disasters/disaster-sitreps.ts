@@ -38,10 +38,12 @@ export const SitrepContent = z.object({
   affected: z.object({ families: z.number().int(), people: z.number().int(), sectors: z.record(z.string(), Cell) }).nullable(),
   teams: z.object({ centres: z.number().int(), with_team: z.number().int(), without_leader: z.number().int(), officers: z.number().int() }),
   relief: z.object({ cycles: z.number().int() }).nullable(),
+  evacuees_recorded: z.object({ families: z.number().int(), people: z.number().int() }).nullable()
+    .meta({ description: 'Evacuees on record (imported lists), kept apart from live centre counts; null without access or on SitReps saved before 20 Nov 2026' }),
 });
 type Content = z.infer<typeof SitrepContent>;
 const SitrepOut = z.object({ id: z.uuid(), event_id: z.uuid(), number: z.number().int(), by_name: z.string(), from_at: z.string(), cutoff_at: z.string(), content: SitrepContent });
-const out = (r: DisasterSitrepRow) => ({ id: r.id, event_id: r.event_id, number: r.number, by_name: r.by_name, from_at: r.from_at, cutoff_at: r.cutoff_at, content: r.content as Content });
+const out = (r: DisasterSitrepRow) => ({ id: r.id, event_id: r.event_id, number: r.number, by_name: r.by_name, from_at: r.from_at, cutoff_at: r.cutoff_at, content: { ...(r.content as Content), evacuees_recorded: (r.content as Partial<Content>).evacuees_recorded ?? null } });
 
 const base = { tags: ['Sakuna'], security: [{ bearerAuth: [] }] };
 const errors = errorResponses(400, 401, 403, 404, 409);
@@ -90,6 +92,7 @@ export const disasterSitrepRoutes: FastifyPluginAsyncZod = async (app) => {
           officers: teams.reduce((n, t) => n + t.members.length, 0),
         },
         relief: f.relief,
+        evacuees_recorded: f.evacuees_recorded,
       };
       const reports = (await tx.repo(C.disasterReports).find({ where: { event_id: d.id } })).filter((r) => r.manifest.kind === 'situation');
       const own = await tx.repo(C.disasterSitreps).find({ where: { event_id: d.id } });
@@ -127,6 +130,7 @@ export const disasterSitrepRoutes: FastifyPluginAsyncZod = async (app) => {
       ...SECTORS.map((s) => ['Affected people (named)', SECTOR_LABEL[s], v(c.affected?.sectors[s])]),
       ['Centre teams', 'Centres', c.teams.centres], ['Centre teams', 'Centres with a team', c.teams.with_team], ['Centre teams', 'Centres without a team leader', c.teams.without_leader], ['Centre teams', 'Officers assigned', c.teams.officers],
       ['Relief', 'Relief cycles', v(c.relief?.cycles)],
+      ['Evacuees on record (imported lists)', 'Families', v(c.evacuees_recorded?.families)], ['Evacuees on record (imported lists)', 'People', v(c.evacuees_recorded?.people)],
     ];
     const slug = c.disaster.name.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase() || 'disaster';
     return reply.header('content-type', 'text/csv; charset=utf-8').header('content-disposition', `attachment; filename="sitrep-${r.number}-${slug}.csv"`).header('cache-control', 'private, no-store')

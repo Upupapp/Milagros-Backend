@@ -397,7 +397,7 @@ export async function advisoryAudienceCount(req: FastifyRequest, q: { level?: Ad
   const audience = await audienceFor(store, ctx, names);
   const level = q.level ?? 'info';
   const emergency = level === 'danger';
-  const accounts = (await store.repo(C.residentAccounts).project(audience.length ? { in: { barangay: audience } } : {}, ['user_id', 'blocked'])).filter((a) => !a.blocked);
+  const accounts = (await store.repo(C.residentAccounts).project(audience.length ? { in: { barangay: audience } } : {}, ['user_id', 'blocked'])).filter((a): a is { user_id: string; blocked: boolean } => !a.blocked && !!a.user_id);
   const userIds = accounts.map((a) => a.user_id);
   const prefs = userIds.length ? await store.repo(C.notificationPreferences).project({ in: { user_id: userIds } }, ['user_id', 'channels']) : [];
   const muted = new Set(prefs.filter((p) => p.channels?.['general_advisories'] === false).map((p) => p.user_id));

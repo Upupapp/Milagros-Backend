@@ -43,7 +43,7 @@ async function incidentRegister(req: FastifyRequest, q: RegisterFilters): Promis
   if (!included.length) throw new AppError(403, 'EXPORT_NOT_GRANTED', 'Exporting incident reports needs Export reports on Incident reports or Command & response (Q-17)');
   const kept = rows.filter((r) => included.includes(r.kind));
   if (kept.length > EXPORT_MAX_ROWS) throw new AppError(409, 'EXPORT_TOO_LARGE', `More than ${EXPORT_MAX_ROWS} rows; narrow the range`, { rows: kept.length, max: EXPORT_MAX_ROWS });
-  const source = (r: RegisterItem) => ({ resident_app: 'Resident (app)', staff_intake: 'Staff intake', legacy_resident: 'Older app report', legacy_adopted: 'Older app report (adopted)' })[r.source.channel];
+  const source = (r: RegisterItem) => ({ resident_app: 'Resident (app)', staff_intake: 'Staff intake', legacy_resident: 'Older app report', legacy_adopted: 'Older app report (adopted)', imported: 'Imported' })[r.source.channel];
   const columns: Column[] = [
     { header: 'Ref', width: 15 }, { header: 'Received (Manila)', width: 17 }, { header: 'Store', width: 9 }, { header: 'Type', width: 10 }, { header: 'Title', width: 30 },
     { header: 'Barangay', width: 16 }, { header: 'Location description', width: 30 }, { header: 'Reported urgency', width: 11 }, { header: 'Reviewed severity', width: 11 },
@@ -97,9 +97,9 @@ const VALUE_NAMES: Record<string, string> = {
 const SILENT_LABELS = new Set(['reported_manual_not_admissions', 'reported_not_approved']);
 /** Category keys that are this module's own (not stored status words) and read as words. Stored words stay as stored. */
 const OWN_CATEGORIES: Record<string, string> = {
-  resident_app: 'Resident app', staff_intake: 'Staff intake', legacy_adopted: 'Adopted older-app report', not_triaged: 'Not triaged yet',
+  resident_app: 'Resident app', staff_intake: 'Staff intake', legacy_adopted: 'Adopted older-app report', imported: 'Imported', not_triaged: 'Not triaged yet',
   // QA9-03: every key printed as a category reads as words.
-  closure_review: 'Closure review', legacy_closed: 'Closed in the older app', municipality_public: 'Whole municipality', walk_in: 'Walk-in', not_recorded: 'Not recorded', in_review: 'In review',
+  closure_review: 'Closure review', legacy_closed: 'Closed before this system (older app or imported)', municipality_public: 'Whole municipality', walk_in: 'Walk-in', not_recorded: 'Not recorded', in_review: 'In review',
 };
 
 function flatten(prefix: string, key: string | null, v: unknown, out: Array<[string, Cell]>, categories = false) {

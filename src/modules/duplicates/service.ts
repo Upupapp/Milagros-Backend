@@ -28,14 +28,16 @@ async function markSame(tx: RepositoryFactory, b: ResidentAccountRow, at: string
   return tx.repo(C.residentAccounts).update(b.id, { blocked: true, ...(verified ? {} : { status: STATUS.rejected! }) });
 }
 
-/** Moves the second account's requests onto the kept account (one unit of work with the decision). */
+/**
+ * Moves the second account's requests onto the kept account (one unit of work with the decision). By account, so an
+ * imported registry record (no sign-in) hands its imported past records to the resident's own account too.
+ */
 async function mergeRequests(tx: RepositoryFactory, a: ResidentAccountRow, b: ResidentAccountRow, at: string): Promise<string[]> {
-  if (!b.user_id || !a.user_id) return [];
   const moved: string[] = [];
-  for (const r of await tx.repo(C.requests).all({ applicant_user_id: b.user_id })) {
-    const clash = await tx.repo(C.requests).findOne({ applicant_user_id: a.user_id, client_uuid: r.client_uuid });
+  for (const r of await tx.repo(C.requests).all({ applicant_account_id: b.id })) {
+    const clash = a.user_id && r.client_uuid ? await tx.repo(C.requests).findOne({ applicant_user_id: a.user_id, client_uuid: r.client_uuid }) : null;
     await tx.repo(C.requests).update(r.id, {
-      applicant_user_id: a.user_id, applicant_account_id: a.id, applicant_name: fullName(a), barangay: a.barangay, barangay_id: a.barangay_id,
+      applicant_user_id: a.user_id, applicant_account_id: a.id, applicant_name: fullName(a), barangay: a.barangay, barangay_id: a.barangay_id, link_key: null,
       ...(clash ? { client_uuid: `${r.client_uuid}-merged` } : {}),
       status_history: [...r.status_history, { status: r.status, at, remarks: `Moved from duplicate account ${b.resident_no} to ${a.resident_no}.`, actor: 'System', by_user_id: null, kind: 'note' }],
     });
@@ -110,7 +112,9 @@ async function staffDto(tx: RepositoryFactory, d: DuplicateCandidateRow) {
       fields: [['Birthday', r.birthdate ?? ''], ['Address', [ind.sitio_purok, r.barangay].filter(Boolean).join(', ')], ['Mobile', maskMobile(r.mobile)], ['ID shown', v?.id_type ?? 'None yet']] as [string, string][],
     };
   };
-  const sides = [await side(a, accessLevelOf(a.status) === 'Verified' ? `Verified since ${a.created_at.slice(0, 10)}` : `Signed up ${a.created_at.slice(0, 10)}`), await side(b, `Second sign-up, ${b.created_at.slice(0, 10)}`)];
+  // Historical imports: a registry record staff imported has no sign-in of its own.
+  const imported = (r: ResidentAccountRow, label: string) => (r.user_id ? label : `Imported registry record, ${r.created_at.slice(0, 10)}`);
+  const sides = [await side(a, imported(a, accessLevelOf(a.status) === 'Verified' ? `Verified since ${a.created_at.slice(0, 10)}` : `Signed up ${a.created_at.slice(0, 10)}`)), await side(b, imported(b, `Second sign-up, ${b.created_at.slice(0, 10)}`))];
   const outcome = d.resolution === 'same' ? 'Same person: verified account kept' : d.resolution === 'different' ? 'Different people' : '';
   return {
     id: d.id, ref: d.ref, barangay: d.barangay, status: d.status, resolution: d.resolution, outcome, match: d.match, detected_by: d.detected_by, detected_at: d.created_at,

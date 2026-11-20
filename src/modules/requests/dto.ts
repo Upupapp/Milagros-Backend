@@ -81,7 +81,8 @@ export function toMobileRequest(r: RequestRow) {
   return {
     id: r.id,
     referenceNumber: r.reference_no,
-    applicantId: r.applicant_account_id,
+    // The app reads a string; an imported past record with no resident linked has none.
+    applicantId: r.applicant_account_id ?? '',
     applicantName: r.applicant_name,
     typeName: r.type_name,
     category: r.kind,

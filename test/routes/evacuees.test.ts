@@ -121,7 +121,7 @@ describe('BE-S06 HTTP, atomic commands and own-family projection',()=>{
     const profile=(await app.deps.store.repo(C.staffProfiles).findOne({person_id:'viewer'}))!;await f.call('PUT','/staff/evacuation-office-access/'+profile.id,f.sa,{expected_version:0,office_ids:[f.office.id],receiving_centre_ids:[]});
     const history=await f.call('GET',`/staff/evacuation-assistance/${r.json().id}/history`,viewer);assert.equal(history.statusCode,200,history.body);assert.equal(history.body.includes(privateText),false);
     const exported=await safeEvacuationExport(app.deps.store,f.identity.owner_user_id);assert.equal(JSON.stringify(exported).includes(privateText),false);assert.equal(exported.assistance.length,1);
-    const other=(await app.deps.store.repo(C.residentAccounts).findOne({email:'nicanor.sarmiento@example.com'}))!;assert.equal((await safeEvacuationExport(app.deps.store,other.user_id)).current,null);
+    const other=(await app.deps.store.repo(C.residentAccounts).findOne({email:'nicanor.sarmiento@example.com'}))!;assert.equal((await safeEvacuationExport(app.deps.store,other.user_id!)).current,null);
     for(let i=0;i<3;i++)assert.equal((await f.call('POST','/citizen/own-evacuation/assistance-requests',f.citizen,{client_uuid:randomUUID(),request:'Synthetic request '+i})).statusCode,200);
     assert.equal((await f.call('POST','/citizen/own-evacuation/assistance-requests',f.citizen,{client_uuid:randomUUID(),request:'Synthetic rate-bound request'})).statusCode,429);
     const attempts=await f.call('POST',f.path+'/checkout',f.citizen,{client_uuid:randomUUID(),expected_version:2,draft_id:randomUUID(),centre_versions:{}});assert.equal(attempts.statusCode,403,attempts.body);

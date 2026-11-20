@@ -52,6 +52,16 @@ export function repositoryContract(adapter: string, open: OpenStore) {
       assert.deepEqual(await store.repo(Widgets).require(row.id), row);
     });
 
+    it('insert with created_at keeps that time (a historical row) and orders by it; updated_at is now', async () => {
+      await store.repo(Widgets).insert(w('N'));
+      const old = await store.repo(Widgets).insert(w('O'), { created_at: '2024-10-21T00:00:00.000Z' });
+      assert.equal(old.created_at, '2024-10-21T00:00:00.000Z');
+      assert.equal(old.updated_at, '2026-10-04T01:00:00.000Z');
+      assert.deepEqual(await store.repo(Widgets).get(old.id), old);
+      assert.deepEqual((await store.repo(Widgets).find({})).map((r) => r.sku), ['O', 'N']);
+      assert.deepEqual((await store.repo(Widgets).find({ range: { field: 'created_at', lt: '2025-01-01' } })).map((r) => r.id), [old.id]);
+    });
+
     it('insert honours a caller-supplied id and rejects a duplicate id', async () => {
       await store.repo(Widgets).insert({ ...w('A'), id: 'fixed-id' });
       assert.ok(await store.repo(Widgets).get('fixed-id'));

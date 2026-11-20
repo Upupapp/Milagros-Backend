@@ -24,6 +24,9 @@ export const SERVER_DEMO_STAFF: Person[] = [
   // hand-made sample, not either role.
   fromRole('mio1', 'Municipal Information Officer 1', 'information', 'lgu'),
   fromRole('miostaff1', 'Content Editor 2', 'information-staff', 'lgu'),
+  // Sakuna step 7 (Kim, 20 Nov 2026): moves into and out of a barangay are approved by the MPDC head. PEOPLE has no MPDC,
+  // so the demo gets one Municipal Planning and Development Coordinator.
+  fromRole('mpdc1', 'Planning Officer 1', 'mpdc', 'lgu'),
 ];
 
 /** Every demo staff member: the portal's sample people, then the server-side additions. */

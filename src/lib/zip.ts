@@ -96,8 +96,9 @@ export function unzip(b: Buffer): Map<string, Buffer> {
 /**
  * Reads any ordinary ZIP (an .xlsx from Excel, for example) through its central directory: entries in their stored
  * order, deflated or stored, with or without data descriptors. No zip64, no encryption (refused, never guessed).
+ * `maxEntryBytes` caps what one entry may inflate to (an uploaded file: a small zip can hold a huge entry).
  */
-export function readZip(b: Buffer): Map<string, Buffer> {
+export function readZip(b: Buffer, maxEntryBytes?: number): Map<string, Buffer> {
   let eocd = -1;
   for (let i = b.length - 22; i >= Math.max(0, b.length - 22 - 0xffff); i--) if (b.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
   if (eocd < 0) throw new Error('Not a zip file');
@@ -113,7 +114,7 @@ export function readZip(b: Buffer): Map<string, Buffer> {
     const start = local + 30 + b.readUInt16LE(local + 26) + b.readUInt16LE(local + 28);
     const data = b.subarray(start, start + packed);
     if (method === 0) out.set(name, Buffer.from(data));
-    else if (method === 8) out.set(name, inflateRawSync(data));
+    else if (method === 8) out.set(name, inflateRawSync(data, maxEntryBytes ? { maxOutputLength: maxEntryBytes } : {}));
     else throw new Error(`Unsupported zip method ${method}`);
     p += 46 + nameLen + extraLen + commentLen;
   }

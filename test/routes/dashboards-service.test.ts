@@ -119,7 +119,7 @@ describe('Dashboards: service analytics (DB-20, DB-21)', () => {
       for (const p of await repo.find({})) await repo.delete(p.id);
       const tpl = rows[0]!;
       const pay = (i: number, amount: number, refunded: number, at: string) => repo.insert({
-        ref: `SYN-PAY-${i}-${randomUUID().slice(0, 6)}`, request_id: rows[i]!.id, request_ref: rows[i]!.reference_no, user_id: null, account_id: tpl.applicant_account_id, barangay: tpl.barangay, barangay_id: tpl.barangay_id,
+        ref: `SYN-PAY-${i}-${randomUUID().slice(0, 6)}`, request_id: rows[i]!.id, request_ref: rows[i]!.reference_no, user_id: null, account_id: tpl.applicant_account_id!, barangay: tpl.barangay, barangay_id: tpl.barangay_id,
         item: tpl.item, amount_centavos: amount, currency: 'PHP', method: 'GCash', provider: 'mock', provider_ref: randomUUID(), checkout_url: null, expires_at: null,
         status: refunded ? 'refunded' : 'paid', paid_at: at, recorded_by_user_id: null, refunded_centavos: refunded, refunds: [], reconciliation_id: null, events: [],
       });
@@ -163,7 +163,7 @@ describe('Dashboards: service analytics (DB-20, DB-21)', () => {
       await pay('Cash', 250_000, Z('2026-10-15'));
       await pay('Goods', null, Z('2026-10-15'));
       await pay('Cash', 100_000, Z('2026-09-01'));
-      const ind = await app.deps.store.repo(C.individuals).findOne({ account_id: tpl.applicant_account_id });
+      const ind = await app.deps.store.repo(C.individuals).findOne({ account_id: tpl.applicant_account_id! });
       assert.ok(ind, 'the applicant has a profile');
       await app.deps.store.repo(C.individuals).update(ind!.id, { is_senior_citizen: true, is_pwd: true, is_solo_parent: false, is_four_ps_beneficiary: false });
       const q = '/staff/service-analytics?kind=tulong&from=2026-10-12&to=2026-10-16';

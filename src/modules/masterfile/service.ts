@@ -34,7 +34,7 @@ async function saveOrUpdate(
 
 /** After a request is filed: the resident's own uploads become their current copy of each document type. */
 export async function rememberRequestFiles(tx: RepositoryFactory, r: RequestRow): Promise<number> {
-  if (!r.applicant_user_id) return 0;
+  if (!r.applicant_user_id || !r.applicant_account_id) return 0;
   let n = 0;
   for (const a of r.attachments) {
     if (a.reused || isNotResidentUploaded(a.requirement_label)) continue;

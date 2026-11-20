@@ -25,6 +25,7 @@ import { assertVersion, markNoChange } from '../audit/no-change.ts';
 import { DisasterState, Event, Hazard, Level } from '../damage/schemas.ts';
 import { hash } from '../damage/service.ts';
 import { Sitrep, readSchedule, sitrep } from './sitrep.ts';
+import { canReadEvacueeRecords, evacueesRecorded } from './evacuee-records.ts';
 import type { Person } from '../access/portal/types.ts';
 
 export const MANAGE_DISASTERS = 'Manage disasters';
@@ -51,6 +52,8 @@ export const Figures = z.object({
     by_barangay: z.array(z.object({ barangay: z.string(), families: Known, people: Known })),
   }).nullable().meta({ description: 'Damage assessments for this disaster; affected families and people come from validated assessments only' }),
   relief: z.object({ cycles: Count }).nullable().meta({ description: 'Relief cycles filed under this disaster' }),
+  evacuees_recorded: z.object({ families: Count, people: Count }).nullable()
+    .meta({ description: 'Evacuees on record (imported lists): families and people on the past evacuee lists imported for this disaster, never the live centre counts; null without access (municipal staff who can open Evacuee monitoring, Damage & needs or Reports & executive)' }),
 });
 export const Item = z.object({ disaster: Disaster, figures: Figures, sitrep: Sitrep });
 const Create = z.object({
@@ -101,7 +104,8 @@ export async function figures(person: Person, tx: RepositoryFactory, eventId: st
   }
   let relief: z.infer<typeof Figures>['relief'] = null;
   if (opens(person, 'Relief & logistics')) relief = { cycles: (await tx.repo(C.reliefCycles).find({ where: { event_id: eventId } })).length };
-  return { incidents, damage, relief };
+  const evacuees = canReadEvacueeRecords(person) ? await evacueesRecorded(tx, eventId) : null;
+  return { incidents, damage, relief, evacuees_recorded: evacuees };
 }
 
 async function reader(req: FastifyRequest) {
@@ -116,6 +120,8 @@ async function manager(req: FastifyRequest) {
   return ctx;
 }
 const order = { active: 0, monitoring: 1, completed: 2 } as const;
+/** One disaster per name and start date (the damage_events `key`). */
+export const disasterKey = (name: string, startedOn: string) => `${name.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ')}:${startedOn}`;
 
 export const disasterRoutes: FastifyPluginAsyncZod = async (app) => {
   const { store, clock } = app.deps;
@@ -150,7 +156,7 @@ export const disasterRoutes: FastifyPluginAsyncZod = async (app) => {
         markNoChange(req); return asDisaster(old);
       }
       if (b.started_on > manilaDate(clock.now())) throw new AppError(400, 'INVALID_EVENT_DATE', 'A disaster can’t start in the future');
-      const key = `${b.name.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ')}:${b.started_on}`;
+      const key = disasterKey(b.name, b.started_on);
       if (await tx.repo(C.damageEvents).findOne({ key })) throw new AppError(409, 'EVENT_ALREADY_EXISTS', 'A disaster with this name and start date already exists. Open that one.');
       const saved = await tx.repo(C.damageEvents).insert({ ...b, key, request_hash: digest, ended_on: null });
       await appendAudit(tx, req, { action: 'disaster.create', entity: 'damage_event', entity_id: saved.id, after: saved });

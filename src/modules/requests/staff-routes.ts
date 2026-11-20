@@ -7,19 +7,28 @@ import { barangayFilter } from '../reference/barangay-ref.ts';
 import { fileMyAppeal, pickupList, reissueClaimCode } from './appeals.ts';
 import { HistoryKind, MobileServiceRequest } from './routes.ts';
 import { replaceFlagged, resubmitMine } from './service.ts';
+import { linkResidentByStaff } from '../imports/link.ts';
 import { assessFee, claimRequest, fileWalkIn, recordPayment, staffQueue, staffRequestDetail, tickRequirement, transitionRequest } from './staff.ts';
 
 const bearer = [{ bearerAuth: [] }];
 const IdParams = z.object({ id: z.string().min(1).meta({ description: 'Request id or reference number' }) });
 
+/** Historical imports: an imported past record's file details. */
+const ImportedInfo = z.object({
+  import_id: z.string(), import_ref: z.string(), filename: z.string(), file_row: z.number().int(), name_in_file: z.string(), birthdate: z.string().nullable(), barangay: z.string(),
+  reference: z.string().nullable().meta({ description: 'The reference number in the file (voucher or control number)' }), remarks: z.string().nullable(), amount_centavos: z.number().int().nullable(),
+  linked: z.boolean().meta({ description: 'A resident account is linked (applicant_account_id)' }),
+}).meta({ id: 'ImportedRecordInfo' });
+
 const StaffQueueRow = z.object({
   id: z.string(), reference_no: z.string(), kind: z.enum(['dokyu', 'tulong']), service_key: z.string(), item: z.string(), type_name: z.string(),
-  applicant_name: z.string(), applicant_account_id: z.string(), barangay: z.string(), barangay_id: z.string(), status: z.string(),
+  applicant_name: z.string(), applicant_account_id: z.string().nullable().meta({ description: 'Null for an imported past record no resident is linked to yet' }), barangay: z.string(), barangay_id: z.string(), status: z.string(),
   stage: z.number().int().meta({ description: 'Timeline position (portal stageOf): 0 Submitted … 4 Released, -1 off the timeline' }),
-  submitted_at: z.string(), source: z.enum(['Mobile App', 'Barangay Encoder']), handled_by: z.enum(['barangay', 'lgu']),
+  submitted_at: z.string(), source: z.enum(['Mobile App', 'Barangay Encoder', 'Imported']), handled_by: z.enum(['barangay', 'lgu']),
   claimed_by_user_id: z.string().nullable(), claimed_by_name: z.string().nullable(), open_flags: z.number().int(),
   requires_payment: z.boolean(), paid: z.boolean(), appeal_state: z.enum(['open', 'granted', 'denied']).nullable(),
   can_work: z.boolean().meta({ description: 'False for a municipal (lgu) service seen by barangay staff: they can follow it, not work it' }),
+  imported: ImportedInfo.nullable().meta({ description: 'Historical imports: what the file said, for a past record staff imported (source Imported); null otherwise' }),
   service_switched_off: z.boolean().meta({ description: 'DOKYU-TWO-SERVICES.md: the Dokyu service was taken out of the app (Archived) after this request was filed. The request is still worked as usual; no new ones can be filed' }),
   version: z.number().int(),
 }).meta({ id: 'StaffRequestRow' });
@@ -66,7 +75,7 @@ export const staffRequestRoutes: FastifyPluginAsyncZod = async (app) => {
       security: bearer,
       querystring: z.object({
         kind: z.enum(['dokyu', 'tulong']), status: z.string().optional(), barangay: z.string().optional(), barangay_id: z.uuid().optional(),
-        item: z.string().optional(), source: z.enum(['Mobile App', 'Barangay Encoder']).optional(), mine: z.stringbool().optional(),
+        item: z.string().optional(), source: z.enum(['Mobile App', 'Barangay Encoder', 'Imported']).optional(), mine: z.stringbool().optional(),
         appeal: z.enum(['open', 'decided', 'any', 'none']).optional().meta({ description: 'v1.1.2: `open` (an appeal waiting for a decision), `decided` (granted or denied), `any` (ever appealed), `none` (never appealed). Without `status`, all statuses are searched' }),
         q: z.string().trim().max(100).optional(), cursor: z.string().optional(), limit: z.coerce.number().int().min(1).max(200).default(50),
       }),
@@ -85,6 +94,17 @@ export const staffRequestRoutes: FastifyPluginAsyncZod = async (app) => {
       security: bearer, params: IdParams, response: { 200: StaffRequestDetail, ...errorResponses(401, 403, 404) },
     },
   }, async (req) => staffRequestDetail(req, req.params.id));
+
+  app.post('/staff/requests/:id/link-resident', {
+    preHandler: staffOnly,
+    schema: {
+      tags: ['requests'], operationId: 'linkImportedRequestResident', summary: 'Link an imported past Tulong record to a resident (historical imports)',
+      description: 'For a record imported from a file (source Imported) that no resident was linked to, or the wrong one. Needs Import past records on its programme. '
+        + 'The same resident again changes nothing. 409 NOT_IMPORTED for any other request; 409 VERSION_CONFLICT on a stale `expected_version`. Audited (request.link_resident).',
+      security: bearer, params: IdParams, body: z.object({ expected_version: z.number().int().min(1), account_id: z.string().min(1).max(64) }).strict(),
+      response: { 200: StaffRequestDetail, ...errorResponses(400, 401, 403, 404, 409) },
+    },
+  }, async (req) => linkResidentByStaff(req, req.params.id, req.body));
 
   app.post('/staff/requests/:id/transition', {
     preHandler: staffOnly,

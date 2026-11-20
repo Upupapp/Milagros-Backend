@@ -24,7 +24,9 @@ export { TAB_ITEMS, roleDefaultItems, subSlug, tabByKey, type Tab };
 
 /** Tab key → sub function labels the broad defaults leave out (see above). */
 export const WITHHELD_FROM_DEFAULTS: Readonly<Record<string, readonly string[]>> = {
-  residents: ['Household vulnerability'],
+  // Sakuna step 7 (Kim, 20 Nov 2026): Barangay updates (births, deaths, moves; death certificates among the proof) go to
+  // the roles the decision names (the barangay hall, the Civil Registrar, the MPDC) by explicit role lines, not to the broad defaults.
+  residents: ['Household vulnerability', 'Barangay updates'],
   sakuna: ['Barangay preparedness', 'Command & response', 'Evacuee monitoring', 'Relief & logistics', 'Damage & needs', 'Reports & executive'],
 };
 

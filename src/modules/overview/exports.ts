@@ -98,7 +98,7 @@ export const ENUM_LABELS: Record<string, string> = {
   received: 'Received', validated: 'Validated', dispatched: 'Dispatched', responding: 'Responding', closure_review: 'Closure review', closed: 'Closed', legacy_closed: 'Legacy closed',
   critical: 'Critical', high: 'High', moderate: 'Moderate', low: 'Low', unknown: 'Unknown', not_triaged: 'Not triaged yet',
   info: 'Info', warning: 'Warning', danger: 'Danger', communities: 'Communities', municipality_public: 'Whole municipality',
-  resident_app: 'Resident (app)', staff_intake: 'Staff intake', legacy_adopted: 'Older app report, adopted', legacy_resident: 'Resident (older app)',
+  resident_app: 'Resident (app)', staff_intake: 'Staff intake', legacy_adopted: 'Older app report, adopted', legacy_resident: 'Resident (older app)', imported: 'Imported',
   hotline: 'Hotline', walk_in: 'Walk-in', responder: 'Responder', barangay: 'Barangay', outreach: 'Outreach', app: 'App', not_recorded: 'Not recorded',
   resident: 'Residents', staff: 'Staff', legacy: 'Older app',
   pending: 'Pending', paid: 'Paid', failed: 'Failed', expired: 'Expired', refunded: 'Refunded',

@@ -45,6 +45,34 @@ async function evacSubject(app: FastifyInstance) {
 }
 async function evacAudit(app: FastifyInstance) { const { subject } = await evacSubject(app); app.deps.evacuationAuthority = new SyntheticEvacuationAuthority(app.deps.clock); return evacuationFixture(app,subject.email); }
 
+// Historical imports: a one-row registry import (a CSV), started by the Super Admin; `send` saves its row.
+const IMPORT_CSV = 'Last name,First name,Birthdate,Barangay\r\nAuditson,Imp,1970-01-01,Tawad\r\n';
+let importSubjectNumber = 0;
+async function historicalImport(app: FastifyInstance, sa: Record<string, string>, send = false) {
+  const n = ++importSubjectNumber, call = caller(app);
+  const csv = IMPORT_CSV.replace('Imp,', `Imp${'abcdefghij'[n % 10]}${n},`);
+  const parsed = (await call('POST', '/staff/imports/residents/parse', sa, { filename: 'audit.csv', content_base64: Buffer.from(csv).toString('base64') })).json();
+  const imp = await call('POST', '/staff/imports', sa, { client_uuid: randomUUID(), kind: 'residents', filename: 'audit.csv', columns: parsed.columns, mapping: parsed.suggested_mapping });
+  assert.equal(imp.statusCode, 201, imp.body);
+  const rows = parsed.rows.map((values: string[], i: number) => ({ row_no: parsed.row_numbers[i], values }));
+  if (send) assert.equal((await call('POST', `/staff/imports/${imp.json().id}/rows`, sa, { rows })).statusCode, 200);
+  return { id: imp.json().id as string, version: imp.json().version as number, csv, mapping: parsed.suggested_mapping, rows };
+}
+/** An imported past Tulong record with no resident linked, and a resident to link it to. */
+async function importedTulong(app: FastifyInstance) {
+  const n = ++importSubjectNumber;
+  const who = await verifiedCitizen(app, { first: `Linkaudit${'abcdefghij'[n % 10]}`, last: 'Audit', mobile: `0917333${String(n).padStart(4, '0')}`, barangay: 'Tawad' });
+  const r = await app.deps.store.repo(C.requests).insert({
+    client_uuid: null, reference_no: `IMP-AUDIT-${n}`, kind: 'tulong', service_key: 'tulong_medical', service_version: 1, item: 'Medical AICS', type_name: 'Medical Assistance', office: 'MSWDO', handled_by: 'lgu',
+    barangay: 'Tawad', barangay_id: (await app.deps.store.repo(C.barangays).findOne({ name: 'Tawad' }))!.id, applicant_user_id: null, applicant_account_id: null, applicant_name: 'Someone Audit',
+    purpose: '', form_fields: {}, status: 'Released', status_history: [{ status: 'Submitted', at: '2024-01-01T00:00:00.000Z', remarks: null, actor: 'Imported', by_user_id: null, kind: 'step' }, { status: 'Released', at: '2024-01-02T00:00:00.000Z', remarks: null, actor: 'Imported', by_user_id: null, kind: 'step' }],
+    attachments: [], flagged_requirements: [], received_requirements: [], citizen_remarks: null, admin_remarks: null, rejection_guidance: null, expected_days: '', requires_payment: false, fee: 'Free', payment_method: null,
+    receipt: null, appeal: null, release: null, submitted_at: '2024-01-01T00:00:00.000Z', closed_at: '2024-01-02T00:00:00.000Z', rejected_at: null, claimed_by_user_id: null, claimed_by_name: null, source: 'Imported',
+    encoded_by_user_id: null, fee_assessed: false, import_id: 'audit', source_ref: null, imported: { import_ref: 'IMP-AUDIT', filename: 'audit.csv', file_row: 2, name_in_file: 'Someone Audit', name_key: 'someone|audit', birthdate: null, barangay: 'Tawad', reference: null, remarks: null, amount_centavos: null }, link_key: 'someone|audit',
+  });
+  return { id: r.id, version: r.version, accountId: who.accountId };
+}
+
 type Ctx = { app: FastifyInstance; sa: Record<string, string> };
 // BE-10 request chat: a Tulong application with a resident message, and an MSWDO quick reply.
 const CHAT_OFFICE = 'Municipal Social Welfare and Development Office';
@@ -152,12 +180,12 @@ const scheduledBroadcast = async ({ app, sa }: Ctx) => {
 const anyAccount = async (app: FastifyInstance) => (await app.deps.store.repo(C.residentAccounts).all())[0]!;
 const problem = async ({ app }: Ctx, status: 'New' | 'Replied') => {
   const a = await anyAccount(app);
-  return (await app.deps.store.repo(C.problemReports).insert({ ref: `PR-AUDIT-${randomUUID()}`, client_uuid: randomUUID(), user_id: a.user_id, account_id: a.id, name: 'Audit', barangay: a.barangay, category: 'Other', screen: null, text: 'Audit report text', app_version: null, status, closed_at: null })).id;
+  return (await app.deps.store.repo(C.problemReports).insert({ ref: `PR-AUDIT-${randomUUID()}`, client_uuid: randomUUID(), user_id: a.user_id!, account_id: a.id, name: 'Audit', barangay: a.barangay, category: 'Other', screen: null, text: 'Audit report text', app_version: null, status, closed_at: null })).id;
 };
 const faqEntry = async ({ app }: Ctx) => (await app.deps.store.repo(C.faq).insert({ section: 'Audit', question: 'Audit question?', answer: 'Audit answer', status: 'Draft', sort: 9999, edited_by: null })).id;
 const privacy = async ({ app }: Ctx, status: 'Pending Review' | 'Under Verification') => {
   const a = await anyAccount(app);
-  return (await app.deps.store.repo(C.privacyRequests).insert({ ref: `DP-AUDIT-${randomUUID()}`, user_id: a.user_id, account_id: a.id, name: 'Audit', barangay: a.barangay, type: 'correct', details: 'Audit correction details', status, handled_by: null, handled_by_user_id: null, due_at: '2030-01-01T00:00:00.000Z', history: [], export_file_id: null, erasure: null, completed_at: null })).id;
+  return (await app.deps.store.repo(C.privacyRequests).insert({ ref: `DP-AUDIT-${randomUUID()}`, user_id: a.user_id!, account_id: a.id, name: 'Audit', barangay: a.barangay, type: 'correct', details: 'Audit correction details', status, handled_by: null, handled_by_user_id: null, due_at: '2030-01-01T00:00:00.000Z', history: [], export_file_id: null, erasure: null, completed_at: null })).id;
 };
 
 /** v1.1.1 staff household fixtures: the seeded Villanueva household (Tawad) and a fresh member per case. */
@@ -251,8 +279,8 @@ const CASES: Record<string, Case> = {
   'PUT /staff/alert-office-access/{personId}':async({app})=>({method:'PUT',url:'/staff/alert-office-access/viewer',payload:{expected_version:(await app.deps.store.repo(C.alertAccess).findOne({person_id:'viewer'}))?.version??0,office_ids:[(await app.deps.store.repo(C.offices).findOne({key:'mdrrmo'}))!.id]}}),
   'POST /staff/alert-communities':async({app,sa})=>{const f=await alertFixture(app,sa);return{method:'POST',url:'/staff/alert-communities',payload:{client_uuid:randomUUID(),data:{office_id:f.community.office_id,barangay_id:f.community.barangay_id,name:'Audit canonical community '+randomUUID(),provenance:f.community.provenance,active:true}}};},
   'PATCH /staff/alert-communities/{id}':async({app,sa})=>{const f=await alertFixture(app,sa);return{method:'PATCH',url:'/staff/alert-communities/'+f.community.id,payload:{client_uuid:randomUUID(),expected_version:f.community.version,data:{office_id:f.community.office_id,barangay_id:f.community.barangay_id,name:'Corrected synthetic source '+randomUUID(),provenance:{...f.community.provenance,checked_at:app.deps.clock.now().toISOString()},active:true}}};},
-  'PUT /staff/alert-memberships/{userId}':async({app,sa})=>{const f=await alertFixture(app,sa);const m=(await app.deps.store.repo(C.alertMemberships).findOne({community_id:f.community.id,user_id:f.account.user_id}))!;return{method:'PUT',url:'/staff/alert-memberships/'+f.account.user_id,payload:{client_uuid:randomUUID(),expected_version:m.version,community_id:f.community.id,provenance:{...m.provenance,source:'Renewed synthetic membership check',checked_at:app.deps.clock.now().toISOString()},active:true}};},
-  'PUT /staff/alert-communities/{id}/members/{userId}':async({app,sa})=>{const f=await alertFixture(app,sa);const m=(await app.deps.store.repo(C.alertMemberships).findOne({community_id:f.community.id,user_id:f.account.user_id}))!;return{method:'PUT',url:`/staff/alert-communities/${f.community.id}/members/${f.account.user_id}`,payload:{client_uuid:randomUUID(),expected_version:m.version,provenance:{...m.provenance,source:'Renewed synthetic membership check',checked_at:app.deps.clock.now().toISOString()},active:true}};},
+  'PUT /staff/alert-memberships/{userId}':async({app,sa})=>{const f=await alertFixture(app,sa);const m=(await app.deps.store.repo(C.alertMemberships).findOne({community_id:f.community.id,user_id:f.account.user_id!}))!;return{method:'PUT',url:'/staff/alert-memberships/'+f.account.user_id,payload:{client_uuid:randomUUID(),expected_version:m.version,community_id:f.community.id,provenance:{...m.provenance,source:'Renewed synthetic membership check',checked_at:app.deps.clock.now().toISOString()},active:true}};},
+  'PUT /staff/alert-communities/{id}/members/{userId}':async({app,sa})=>{const f=await alertFixture(app,sa);const m=(await app.deps.store.repo(C.alertMemberships).findOne({community_id:f.community.id,user_id:f.account.user_id!}))!;return{method:'PUT',url:`/staff/alert-communities/${f.community.id}/members/${f.account.user_id}`,payload:{client_uuid:randomUUID(),expected_version:m.version,provenance:{...m.provenance,source:'Renewed synthetic membership check',checked_at:app.deps.clock.now().toISOString()},active:true}};},
   'POST /staff/alert-advisories':async({app,sa})=>{const f=await alertFixture(app,sa);return{method:'POST',url:'/staff/alert-advisories',payload:{client_uuid:randomUUID(),content:{...f.content,title:'Fresh audit advisory '+randomUUID()}}};},
   'PATCH /staff/alert-advisories/{id}':async({app,sa})=>{const f=await alertFixture(app,sa);return{method:'PATCH',url:f.path,payload:{client_uuid:randomUUID(),expected_version:f.bundle.advisory.version,content:{...f.content,title:'Changed audit title '+randomUUID()},reason:'Explicit source correction'}};},
   'POST /staff/alert-advisories/{id}/review':async({app,sa})=>{const f=await alertFixture(app,sa);return{method:'POST',url:f.path+'/review',payload:{client_uuid:randomUUID(),expected_version:f.bundle.advisory.version,checks:{audience:true,action:true,equivalence:true},source:'Actual scoped audit review'}};},
@@ -269,6 +297,8 @@ const CASES: Record<string, Case> = {
   'PUT /staff/command-office-access/{personId}':async({app})=>{const old=await app.deps.store.repo(C.commandAccess).findOne({person_id:'viewer'}),office=(await app.deps.store.repo(C.offices).findOne({key:'mdrrmo'}))!.id;return{method:'PUT',url:'/staff/command-office-access/viewer',payload:{expected_version:old?.version??0,office_ids:old?.office_ids.includes(office)?[]:[office]}};},
   'POST /staff/command-incidents':async({app,sa})=>{const f=await commandFixture(app,sa);return {method:'POST',url:'/staff/command-incidents',payload:{client_uuid:randomUUID(),event_id:null,office_id:f.office.id,barangay_id:f.bundle.incident.barangay_id,source:'hotline',reporter:'Synthetic caller',data:commandData()}};},
   'PATCH /staff/command-incidents/{id}':async({app,sa})=>{const f=await commandFixture(app,sa);return {method:'PATCH',url:f.path,payload:{client_uuid:randomUUID(),expected_version:f.bundle.incident.version,data:{...f.bundle.incident.assessment,description:'Material synthetic correction '+randomUUID()},reason:'Correct intake evidence'}};},
+  // Sakuna step 6: link a report to a disaster without resetting its phase.
+  'POST /staff/command-incidents/{id}/disaster':async({app,sa})=>{const f=await commandFixture(app,sa,'validated');const d=await app.inject({method:'POST',url:'/api/v1/staff/disasters',headers:sa,payload:{client_uuid:randomUUID(),name:'Sample typhoon',hazard:'typhoon',level:'signal_3',state:'active',started_on:'2026-11-19',source:'Sample bulletin'}});return {method:'POST',url:`${f.path}/disaster`,payload:{client_uuid:randomUUID(),expected_version:f.bundle.incident.version,event_id:d.json().id}};},
   'POST /staff/command-incidents/{id}/verify':async({app,sa})=>{const f=await commandFixture(app,sa);return {method:'POST',url:`${f.path}/verify`,payload:{client_uuid:randomUUID(),expected_version:f.bundle.incident.version,triage:f.triage}};},
   'POST /staff/command-incidents/{id}/dispatch':async({app,sa})=>{
     const f=await commandFixture(app,sa,'dispatched');const allocated=await app.deps.store.repo(C.commandResources).require(f.resource.id);
@@ -293,8 +323,19 @@ const CASES: Record<string, Case> = {
   'POST /staff/report-improvements/{id}/close':async({app,sa})=>{const f=await improvementFixture(app,sa);return {method:'POST',url:`/staff/report-improvements/${f.improvement.id}/close`,payload:{client_uuid:randomUUID(),expected_version:f.improvement.version,evidence:'Measured synthetic completion',attested:true}};},
   'PUT /staff/sitrep-schedule': async ({app}) => ({method:'PUT',url:'/staff/sitrep-schedule',payload:{expected_version:(await app.deps.store.repo(C.systemSettings).findOne({key:'sitrep_schedule'}))?.version??0,highest_hours:2,middle_hours:6,monitoring_hours:12}}),
   'PUT /staff/disasters/{id}/teams/{centreId}': async ({app,sa}) => {const f=await damageFixture(app,sa);if(!(await app.deps.store.repo(C.evacuationCentres).find({limit:1})).length)await seedDemoCentres(app);const centre=(await app.deps.store.repo(C.evacuationCentres).find({limit:1}))[0]!;return {method:'PUT',url:`/staff/disasters/${f.event.id}/teams/${centre.id}`,payload:{expected_version:0,members:[{person_id:'mdrrmo1',role:'leader'}]}};},
+  // Sakuna step 7: barangay updates (an arrival, so no registry fixture is needed; the decided one is stored as sent by another staff member).
+  'POST /staff/barangay-updates': async ({app}) => {const tawad=(await app.deps.store.repo(C.barangays).findOne({name:'Tawad'}))!;return {method:'POST',url:'/staff/barangay-updates',payload:{client_uuid:randomUUID(),kind:'moved_in',barangay_id:tawad.id,event_on:manilaDate(app.deps.clock.now()),arrival:{head_name:'Audit Sample',people:2,came_from:'Mandaon'}}};},
+  'POST /staff/barangay-updates/{id}/decision': async ({app}) => {const tawad=(await app.deps.store.repo(C.barangays).findOne({name:'Tawad'}))!;const u=await app.deps.store.repo(C.barangayUpdates).insert({kind:'moved_in',status:'Pending Review',barangay_id:tawad.id,barangay:tawad.name,event_on:manilaDate(app.deps.clock.now()),person:null,family_id:null,child:null,moved_to:null,arrival:{head_name:'Audit Sample',people:2,came_from:'Mandaon',purok:''},proof_kind:null,supporting_kind:null,proof_file_ids:[],note:'',client_uuid:randomUUID(),actor_user_id:'synthetic-sender',acting_person_id:'tawad1',submitted_by_name:'Brgy. Tawad Staff 1',reviewed_by_user_id:null,reviewed_by_name:null,reviewed_at:null,decision_reason:null,effect:null});return {method:'POST',url:'/staff/barangay-updates/'+u.id+'/decision',payload:{expected_version:u.version,decision:'approve'}};},
   'POST /staff/disasters/{id}/sitreps': async ({app,sa}) => {const f=await damageFixture(app,sa);return {method:'POST',url:`/staff/disasters/${f.event.id}/sitreps`,payload:{client_uuid:randomUUID()}};},
   'POST /staff/disasters': async ({app}) => ({method:'POST',url:'/staff/disasters',payload:{client_uuid:randomUUID(),name:`Synthetic disaster ${randomUUID()}`,hazard:'typhoon',level:'signal_2',state:'active',started_on:manilaDate(app.deps.clock.now()),source:'Synthetic fixture'}}),
+  // Historical imports: reading and checking a file write nothing; each other write leaves one row.
+  'POST /staff/imports/{kind}/parse': async () => ({ method: 'POST', url: '/staff/imports/residents/parse', payload: { filename: 'audit.csv', content_base64: Buffer.from(IMPORT_CSV).toString('base64') }, expectedNoAudit: true }),
+  'POST /staff/imports/{kind}/check': async ({ app, sa }) => { const f = await historicalImport(app, sa); return { method: 'POST', url: '/staff/imports/residents/check', payload: { mapping: f.mapping, rows: f.rows }, expectedNoAudit: true }; },
+  'POST /staff/imports': async ({ app, sa }) => { const f = await historicalImport(app, sa); return { method: 'POST', url: '/staff/imports', payload: { client_uuid: randomUUID(), kind: 'residents', filename: 'audit.csv', mapping: f.mapping } }; },
+  'POST /staff/imports/{id}/rows': async ({ app, sa }) => { const f = await historicalImport(app, sa); return { method: 'POST', url: `/staff/imports/${f.id}/rows`, payload: { rows: f.rows } }; },
+  'POST /staff/imports/{id}/finish': async ({ app, sa }) => { const f = await historicalImport(app, sa, true); return { method: 'POST', url: `/staff/imports/${f.id}/finish`, payload: {} }; },
+  'POST /staff/imports/{id}/undo': async ({ app, sa }) => { const f = await historicalImport(app, sa, true); return { method: 'POST', url: `/staff/imports/${f.id}/undo`, payload: { reason: 'Audit coverage undo' } }; },
+  'POST /staff/requests/{id}/link-resident': async ({ app }) => { const r = await importedTulong(app); return { method: 'POST', url: `/staff/requests/${r.id}/link-resident`, payload: { expected_version: r.version, account_id: r.accountId } }; },
   'PATCH /staff/disasters/{id}': async ({app,sa}) => {const f=await damageFixture(app,sa);return {method:'PATCH',url:`/staff/disasters/${f.event.id}`,payload:{expected_version:f.event.version,level:'signal_3'}};},
   'POST /staff/damage-events': async ({app}) => ({method:'POST',url:'/staff/damage-events',payload:{client_uuid:randomUUID(),name:`Synthetic audit ${randomUUID()}`,started_on:manilaDate(app.deps.clock.now()),source:'Synthetic fixture'}}),
   'PUT /staff/damage-office-access/{personId}': async ({app}) => ({method:'PUT',url:'/staff/damage-office-access/viewer',payload:{expected_version:(await app.deps.store.repo(C.damageAccess).findOne({person_id:'viewer'}))?.version??0,office_ids:[(await app.deps.store.repo(C.offices).find({limit:1}))[0]!.id]}}),

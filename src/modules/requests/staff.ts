@@ -64,6 +64,8 @@ const stepSources: StepSource[] = [];
 export function addStepSource(s: StepSource) { stepSources.push(s); }
 
 function stepsFor(p: Person, r: RequestRow, def: ServiceDefinition, ctx: StepCtx, optional: string[] = []): StepView[] {
+  // Historical imports: a past record is kept as it was imported; it takes no further steps.
+  if (r.source === 'Imported') return [];
   for (const src of stepSources) {
     const out = src(p, r, ctx);
     if (out) return out;
@@ -103,6 +105,7 @@ function queueRow(p: Person, r: RequestRow, off = false) {
     status: r.status, stage: stageOf(r.status), submitted_at: r.submitted_at, source: r.source, handled_by: r.handled_by,
     claimed_by_user_id: r.claimed_by_user_id, claimed_by_name: r.claimed_by_name, open_flags: openFlags(r).length,
     requires_payment: r.requires_payment, paid: isPaid(r), appeal_state: r.appeal?.state ?? null, can_work: !wrongLevel(p, r),
+    imported: r.source === 'Imported' && r.imported && r.import_id ? { import_id: r.import_id, import_ref: r.imported.import_ref, filename: r.imported.filename, file_row: r.imported.file_row, name_in_file: r.imported.name_in_file, birthdate: r.imported.birthdate, barangay: r.imported.barangay, reference: r.imported.reference, remarks: r.imported.remarks, amount_centavos: r.imported.amount_centavos, linked: r.applicant_account_id !== null } : null,
     service_switched_off: off, version: r.version,
   };
 }

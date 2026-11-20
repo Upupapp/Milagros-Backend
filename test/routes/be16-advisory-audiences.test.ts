@@ -28,7 +28,7 @@ describe('BE-16: advisory audiences (communities) for the portal', () => {
   };
   const setMember = async (h: H, email: string, active: boolean) => {
     const a = await account(email);
-    const old = await app.deps.store.repo(C.alertMemberships).findOne({ community_id: community.id, user_id: a.user_id });
+    const old = await app.deps.store.repo(C.alertMemberships).findOne({ community_id: community.id, user_id: a.user_id! });
     return call('PUT', `/staff/alert-communities/${community.id}/members/${a.user_id}`, h, { client_uuid: randomUUID(), expected_version: old?.version ?? 0, provenance: { source: 'Sample: Barangay Tawad household list', checked_at: at(), expires_at: until() }, active });
   };
 

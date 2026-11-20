@@ -23,7 +23,7 @@ import { ANALYTICS_LIMIT, available, compareHead, comparedBlock, denied, figures
  */
 type Kind = 'dokyu' | 'tulong';
 const DEFAULT_DAYS = 30;
-const REQUEST_FIELDS = ['id', 'reference_no', 'kind', 'service_key', 'item', 'type_name', 'barangay', 'barangay_id', 'status', 'status_history', 'submitted_at', 'applicant_name', 'applicant_account_id', 'flagged_requirements', 'release'] as const;
+const REQUEST_FIELDS = ['id', 'reference_no', 'kind', 'service_key', 'item', 'type_name', 'barangay', 'barangay_id', 'status', 'status_history', 'submitted_at', 'applicant_name', 'applicant_account_id', 'flagged_requirements', 'release', 'source'] as const;
 type Req = Pick<RequestRow, (typeof REQUEST_FIELDS)[number]>;
 /** What a resolution counts as per kind: Tulong may also end Completed. */
 const RELEASED: Record<Kind, string[]> = { dokyu: ['Released'], tulong: ['Released', 'Completed'] };
@@ -117,16 +117,18 @@ async function queueFigures(req: FastifyRequest, tx: RepositoryFactory, s: Scope
     return (items === null || items.includes(x.item)) && (!s.serviceKey || x.key === s.serviceKey) && (!switchedOff(x) || withHistory.has(x.key) || x.key === s.serviceKey);
   });
   const targets = await targetsFor(tx, services.map((x) => x.key));
-  // Flow in range, each from the request's own history (server times).
+  // Flow in range, each from the request's own history (server times). Historical imports: imported past records count,
+  // but they are left out of every time measure (their dates are what the file said, not the office's processing).
+  const timed = touched.filter((r) => r.source !== 'Imported');
   const decided = touched.map((r) => ({ r, h: firstAt(r, DECIDED) })).filter((x) => x.h && inRange(x.h.at, range));
   const released = touched.map((r) => ({ r, h: firstAt(r, RELEASED[s.kind]) })).filter((x) => x.h && inRange(x.h.at, range));
-  const turnaround = released.map(({ r, h }) => ({ r, days: daysBetween(r.submitted_at, h!.at), working: workingDaysBetween(day(r.submitted_at), day(h!.at)) }));
+  const turnaround = released.filter(({ r }) => r.source !== 'Imported').map(({ r, h }) => ({ r, days: daysBetween(r.submitted_at, h!.at), working: workingDaysBetween(day(r.submitted_at), day(h!.at)) }));
   // The published processing time is measured to Mark to Release (or to the release, when it was released directly).
-  const ready = touched.map((r) => ({ r, h: firstAt(r, [READY, ...RELEASED[s.kind]]) })).filter((x) => x.h && inRange(x.h.at, range))
+  const ready = timed.map((r) => ({ r, h: firstAt(r, [READY, ...RELEASED[s.kind]]) })).filter((x) => x.h && inRange(x.h.at, range))
     .map(({ r, h }) => ({ r, working: workingDaysBetween(day(r.submitted_at), day(h!.at)) }));
   // Stays in each status that ended in range.
   const stayDays = new Map<string, number[]>();
-  for (const r of touched) for (const st of stays(r)) if (inRange(st.end, range)) { const a = stayDays.get(st.status) ?? []; a.push(daysBetween(st.start, st.end)); stayDays.set(st.status, a); }
+  for (const r of timed) for (const st of stays(r)) if (inRange(st.end, range)) { const a = stayDays.get(st.status) ?? []; a.push(daysBetween(st.start, st.end)); stayDays.set(st.status, a); }
   const openBy = new Map<string, Req[]>();
   for (const r of open) { const a = openBy.get(r.status) ?? []; a.push(r); openBy.set(r.status, a); }
   const oldest = (rows: Req[]) => {
@@ -164,7 +166,7 @@ async function queueFigures(req: FastifyRequest, tx: RepositoryFactory, s: Scope
     .map((r) => { const since = firstAt(r, ['Approved'])?.at ?? sinceOf(r); return { id: r.id, reference_no: r.reference_no, type_name: r.type_name, barangay: r.barangay, status: r.status, since, days_waiting: round1(daysBetween(since, nowIso)) }; })
     .sort((a, b) => a.since.localeCompare(b.since) || a.reference_no.localeCompare(b.reference_no));
   const decidedOut = { total: decided.length, approved: decided.filter((d) => d.h!.status === 'Approved').length, rejected: decided.filter((d) => d.h!.status === 'Rejected').length };
-  const decide = spread(decided.map(({ r, h }) => daysBetween(r.submitted_at, h!.at)));
+  const decide = spread(decided.filter(({ r }) => r.source !== 'Imported').map(({ r, h }) => daysBetween(r.submitted_at, h!.at)));
   const cal = spread(turnaround.map((t) => t.days));
   const work = spread(turnaround.map((t) => t.working), (n) => n);
   // GF-22: each released request against its own service's published time, measured to Mark to Release as the target is
@@ -232,7 +234,7 @@ async function cashFigures(tx: RepositoryFactory, s: Scope, range: Range) {
 /** Approved applicants in range by sector class. One person can be in several classes, so these are not shares of a whole. */
 async function classFigures(tx: RepositoryFactory, s: Scope, range: Range) {
   const touched = await touchedSince(tx, s, range);
-  const accounts = [...new Set(touched.filter((r) => { const h = firstAt(r, ['Approved']); return h && inRange(h.at, range); }).map((r) => r.applicant_account_id))];
+  const accounts = [...new Set(touched.filter((r) => { const h = firstAt(r, ['Approved']); return h && inRange(h.at, range); }).map((r) => r.applicant_account_id).filter((id): id is string => !!id))];
   const people = accounts.length ? await tx.repo(C.individuals).find({ in: { account_id: accounts } }) : [];
   const by: Record<string, number> = Object.fromEntries(SECTOR_CLASSES.map((c) => [c, 0]));
   let none = 0;
@@ -321,7 +323,7 @@ async function serviceSeries(req: FastifyRequest, tx: RepositoryFactory, s: Scop
     cards['cash'] = gatedBy(blocks.cash, () => perDay('T-k3', 'centavos', 'paid_at', range, w, []));
     if (cards['cash'].data) cards['cash'] = { ...cards['cash'], data: perDay('T-k3', 'centavos', 'paid_at', range, w, (await cashPayouts(tx, s, range)).map((p) => ({ at: p.paid_at, weight: p.amount_centavos ?? 0 }))) };
     cards['budget_used'] = await budgetUsedSeries(tx, s, range, w, blocks.budgets);
-    cards['median_to_decide'] = gatedBy(queue, () => medianPerDay('T-k5', 'days', 'submitted_to_first_decision', range, w, decided.map((x) => ({ at: x.at, value: daysBetween(x.r.submitted_at, x.at) }))));
+    cards['median_to_decide'] = gatedBy(queue, () => medianPerDay('T-k5', 'days', 'submitted_to_first_decision', range, w, decided.filter((x) => x.r.source !== 'Imported').map((x) => ({ at: x.at, value: daysBetween(x.r.submitted_at, x.at) }))));
     // QA5-02: the card's own definition, Approved + Mark to Release (queue.data.awaiting_release.total); T-k6 and T-s3.
     cards['waiting'] = gatedBy(queue, () => endOfDay('T-k6', 'applications', 'status_history_approved_or_mark_to_release', range, w, countAt(['Approved', READY])));
   }

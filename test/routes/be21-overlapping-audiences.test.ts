@@ -44,8 +44,8 @@ describe('BE-21: overlapping advisory audiences', () => {
     tawad = (await app.deps.store.repo(C.barangays).findOne({ name: 'Tawad' }))!.id;
     creek = await community('Tawad creekside households (sample)');
     school = await community('Tawad school zone (sample)');
-    jocelyn = (await app.deps.store.repo(C.residentAccounts).findOne({ email: 'jocelyn.ramos@example.com' }))!;
-    rosario = (await app.deps.store.repo(C.residentAccounts).findOne({ email: 'rosario.villanueva@example.com' }))!;
+    jocelyn = (await app.deps.store.repo(C.residentAccounts).findOne({ email: 'jocelyn.ramos@example.com' }))! as { user_id: string };
+    rosario = (await app.deps.store.repo(C.residentAccounts).findOne({ email: 'rosario.villanueva@example.com' }))! as { user_id: string };
   });
   after(() => app.close());
 
@@ -127,11 +127,11 @@ describe('BE-21: overlapping advisory audiences', () => {
   it('a membership row saved before BE-21 (one per resident) is read as it is, and the resident can join another', async () => {
     // Rows written before BE-21 have the same fields; only the unique key changed (Postgres: migration 0006).
     const danilo = (await app.deps.store.repo(C.residentAccounts).findOne({ email: 'danilo.villanueva@example.com' }))!;
-    const user = (await app.deps.store.repo(C.users).require(danilo.user_id));
+    const user = (await app.deps.store.repo(C.users).require(danilo.user_id!));
     const { accountFingerprint } = await import('../../src/modules/alerts/audience.ts');
-    await app.deps.store.repo(C.alertMemberships).insert({ user_id: danilo.user_id, community_id: creek.id, provenance: { source: 'Sample: saved before BE-21', checked_at: at(), expires_at: until() }, active: true, account_fingerprint: accountFingerprint(user, danilo) });
+    await app.deps.store.repo(C.alertMemberships).insert({ user_id: danilo.user_id!, community_id: creek.id, provenance: { source: 'Sample: saved before BE-21', checked_at: at(), expires_at: until() }, active: true, account_fingerprint: accountFingerprint(user, danilo) });
     assert.deepEqual(await names(creek.id), ['Danilo Villanueva', 'Jocelyn Ramos', 'Rosario Villanueva']);
-    assert.equal((await put(school.id, danilo.user_id, true)).statusCode, 200);
+    assert.equal((await put(school.id, danilo.user_id!, true)).statusCode, 200);
     assert.deepEqual(await names(creek.id), ['Danilo Villanueva', 'Jocelyn Ramos', 'Rosario Villanueva']);
     assert.deepEqual(await names(school.id), ['Danilo Villanueva', 'Rosario Villanueva']);
   });

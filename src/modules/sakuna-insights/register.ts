@@ -12,7 +12,7 @@ import type { RepositoryFactory } from '../../ports/repository.ts';
 
 /**
  * Sakuna v2 §2: one read-only register over both incident stores, each under its own permission and scope.
- * - command: every Command & response case (resident app, staff intake, adopted legacy), with the same office, event and
+ * - command: every Command & response case (resident app, staff intake, adopted legacy, imported past reports), with the same office, event and
  *   barangay filters as GET /staff/command-incidents (viewableFilters). Its received time is the mirrored `incidents`
  *   row's created_at, which for an adopted legacy case is the original report, not the adoption.
  * - legacy: unadopted rows of `incidents` (command_managed not true), under Incident reports, as GET /staff/incidents.
@@ -24,9 +24,10 @@ export const REGISTER_LIMIT = 5000;
 export const COMMAND_TYPES = ['sos', 'rescue', 'flood', 'fire', 'landslide', 'medical', 'road', 'other'] as const;
 export const COMMAND_PHASES = ['received', 'validated', 'dispatched', 'responding', 'closure_review', 'closed', 'legacy_closed'] as const;
 export const LEGACY_STATUSES = ['New', 'Acknowledged', 'Closed'] as const;
-export const SOURCES = ['resident', 'staff', 'legacy'] as const;
+export const SOURCES = ['resident', 'staff', 'legacy', 'imported'] as const;
 export type RegisterSource = (typeof SOURCES)[number];
-export type Channel = 'resident_app' | 'staff_intake' | 'legacy_resident' | 'legacy_adopted';
+/** `imported`: a past report brought in from a file (Sakuna history imports, Kim, 20 Nov 2026); the portal labels it "Imported". */
+export type Channel = 'resident_app' | 'staff_intake' | 'legacy_resident' | 'legacy_adopted' | 'imported';
 
 export interface RegisterFilters {
   from?: string | undefined; to?: string | undefined; source?: RegisterSource | undefined;
@@ -63,7 +64,11 @@ export function checkDates(from?: string, to?: string, maxDays?: number) {
 export const channelOf = (r: Pick<CommandCaseRow, 'intake_source'>): { channel: Channel; staff_channel: string | null } =>
   r.intake_source === 'citizen' ? { channel: 'resident_app', staff_channel: null }
     : r.intake_source.startsWith('legacy:') ? { channel: 'legacy_adopted', staff_channel: null }
-      : { channel: 'staff_intake', staff_channel: r.intake_source };
+      : r.intake_source.startsWith('import:') ? { channel: 'imported', staff_channel: null }
+        : { channel: 'staff_intake', staff_channel: r.intake_source };
+/** The register's `source` filter on a command case's channel. */
+export const sourceMatches = (source: RegisterSource | undefined, ch: Channel) =>
+  !source || ch === ({ resident: 'resident_app', staff: 'staff_intake', legacy: 'legacy_adopted', imported: 'imported' } as const)[source];
 
 function commandItem(r: CommandCaseRow, receivedAt: string): RegisterItem {
   const a = r.assessment;
@@ -117,19 +122,15 @@ export async function loadCommand(tx: RepositoryFactory, person: Person, f: Regi
   const received = new Map(mirrors.map((m) => [m.id, m.created_at]));
   const where: Partial<CommandCaseRow> = {};
   if (f.phase) where.phase = f.phase;
-  if (f.event_id) where.event_id = f.event_id;
-  const cases = (mirrors.length ? await tx.repo(C.commandCases).find({ in: { ...filters, id: [...received.keys()] }, where }) : []).filter((c) => {
-    if (f.type && c.assessment.type !== f.type) return false;
-    if (!f.source) return true;
-    const ch = channelOf(c).channel;
-    return f.source === 'resident' ? ch === 'resident_app' : f.source === 'staff' ? ch === 'staff_intake' : ch === 'legacy_adopted';
-  });
+  if (f.event_id) where.event_id = f.event_id === 'none' ? null : f.event_id;
+  const cases = (mirrors.length ? await tx.repo(C.commandCases).find({ in: { ...filters, id: [...received.keys()] }, where }) : [])
+    .filter((c) => (!f.type || c.assessment.type === f.type) && sourceMatches(f.source, channelOf(c).channel));
   return { cases, received };
 }
 
 /** Unadopted legacy reports for the filters, or null when a filter rules the store out. */
 export async function loadLegacy(tx: RepositoryFactory, person: Person, f: RegisterFilters, barangay: string | undefined, limit = REGISTER_LIMIT) {
-  if (f.phase || f.event_id || f.source === 'resident' || f.source === 'staff') return null;
+  if (f.phase || (f.event_id && f.event_id !== 'none') || f.source === 'resident' || f.source === 'staff' || f.source === 'imported') return null;
   const rows = await tx.repo(C.incidents).find({
     in: { command_managed: [false, undefined], ...scopeIn<IncidentRow>(person, 'sakuna'), ...(barangay ? { barangay: [barangay] } : {}) },
     where: { ...(f.legacy_status ? { status: f.legacy_status } : {}), ...(f.type ? { type_key: f.type } : {}) },
@@ -170,6 +171,8 @@ export const REGISTER_DEFAULT_DAYS = 90;
 /** The requested range; with no `from` and no `to`, the last 90 Manila days ending today. One open end stays open. */
 export function registerRange(req: FastifyRequest, f: RegisterFilters): { from: string | null; to: string | null; defaulted: boolean } {
   if (f.from || f.to) return { from: f.from ?? null, to: f.to ?? null, defaulted: false };
+  // Sakuna step 6: a chosen disaster lists all its reports, whenever they came in (a past disaster is older than 90 days).
+  if (f.event_id && f.event_id !== 'none') return { from: null, to: null, defaulted: false };
   const to = manilaDate(req.server.deps.clock.now());
   return { from: new Date(Date.parse(`${to}T00:00:00Z`) - (REGISTER_DEFAULT_DAYS - 1) * 86_400_000).toISOString().slice(0, 10), to, defaulted: true };
 }

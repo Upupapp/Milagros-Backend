@@ -32,6 +32,16 @@ export function registerSectionPermissions(): void {
   if (!residents.subs.some((s) => s.slug === 'household-vulnerability')) {
     residents.subs.push({ label: 'Household vulnerability', slug: 'household-vulnerability' });
   }
+  // Sakuna step 7 (Kim, 20 Nov 2026): barangay updates (births, deaths, moves). The portal's nav.ts lists them since this
+  // step, so these are no-ops there; the defaults withhold the page from the broad roles (defaults.ts), and the role
+  // lines in roles.ts give it to the barangay hall, the Civil Registrar and the MPDC (role-rulings.ts).
+  if (!residents.subs.some((s) => s.slug === 'barangay-updates')) residents.subs.push({ label: 'Barangay updates', slug: 'barangay-updates' });
+  for (const a of ['Submit barangay updates', 'Approve births and deaths', 'Approve moves']) if (!residents.actions.includes(a)) residents.actions.push(a);
+  // Historical imports (Kim, 20 Nov 2026): importing existing records from a file. Given to no role here (the Super Admin
+  // has every action); who else gets them is set under Access control, or by the portal's role lines.
+  if (!residents.actions.includes('Import residents')) residents.actions.push('Import residents');
+  const tulong = tabByKey('tulong')!;
+  if (!tulong.actions.includes('Import past records')) tulong.actions.push('Import past records');
   const sakuna = tabByKey('sakuna')!;
  if(!sakuna.subs.some(s=>s.slug==='evacuation-planning'))sakuna.subs.push({label:'Evacuation planning',slug:'evacuation-planning'});
  for(const a of ['View planning private','Compare evacuation plans'])if(!sakuna.actions.includes(a))sakuna.actions.push(a);
@@ -58,6 +68,9 @@ export function registerSectionPermissions(): void {
   if (!sakuna.subs.some(s=>s.slug==='reports-and-executive')) sakuna.subs.push({label:'Reports & executive',slug:'reports-and-executive'});
   // Sakuna step 2 (Kim, 19 Nov 2026): start, change or close a disaster. Given to no role by default; the Super Admin grants it.
   for(const action of ['Generate reports','Export reports','Edit improvements','Close improvements','Manage disasters']) if(!sakuna.actions.includes(action))sakuna.actions.push(action);
+  // Sakuna history imports (Kim, 20 Nov 2026; restructure step 8): past disasters, incident reports and evacuee lists from a
+  // file, on Reports & executive. Given to no role here (the Super Admin has every action); Access control grants it.
+  if(!sakuna.actions.includes('Import records'))sakuna.actions.push('Import records');
   if(!sakuna.subs.some(s=>s.slug==='command-and-response'))sakuna.subs.push({label:'Command & response',slug:'command-and-response'});
   for(const action of ['Edit','Verify','Dispatch','Respond','Close'])if(!sakuna.actions.includes(action))sakuna.actions.push(action);
   for(const action of ['Edit advisory','Review advisory','Approve advisory','Send advisory','Manage advisory targeting','Record outreach','Manage advisory followup'])if(!sakuna.actions.includes(action))sakuna.actions.push(action);

@@ -98,6 +98,13 @@ const MSWDO_CIVIL = ['Live Birth copy', 'Death Certificate copy'];
  * [] (and drop the MSWDO line of the backend's role-rulings.ts ruling for holders who already got it): PENDING.md.
  */
 const MSWDO_STAFF_KEEPS: readonly string[] = ['Approve'];
+/**
+ * Sakuna step 7 (Kim, 20 Nov 2026; decided on the owner's behalf): barangay updates. The barangay hall sends births,
+ * deaths and moves for its own barangay; the Municipal Civil Registrar's office (head and staff) approves births and
+ * deaths, the MPDC head approves moves, and MPDC staff read them. Neither approving action is in DECIDING, so the Civil
+ * Registrar's staff keep theirs; the MPDC's sits in its headLines.
+ */
+const BARANGAY_UPDATES_SEND: Line = ['residents', ['Barangay updates'], '*', ['View', 'Submit barangay updates']];
 const LGC_A = 'RA 7160, Sec. 443(a): mandatory';
 const LGC_B = 'RA 7160, Sec. 443(b): optional';
 const BRGY = 'RA 7160, Sec. 387';
@@ -117,7 +124,9 @@ export const OFFICES: OfficeSpec[] = [
   { key: 'sb-secretary', group: 'Executive and legislative', office: 'Office of the Sangguniang Bayan Staff', head: 'Secretary to the Sangguniang Bayan', basis: LGC_A, staff: 'Sangguniang Bayan staff',
     lines: [['directory', ['Elected officials'], '*', ['View', 'Edit']], ['balita', ['Balita posts'], '*', ['View', 'Write']]] },
   { key: 'mpdc', group: 'Executive and legislative', office: "Municipal Planning & Development Coordinator's Office", head: 'Municipal Planning and Development Coordinator', basis: LGC_A, staff: 'Planning office staff',
-    lines: [['dashboard', ['Overview', 'Reports & exports'], '*', ['View', 'Export']], ['residents', ['Resident registry', 'Households'], '*', ['View', 'Export']], ['settings', ['Barangays'], '*', ['View']]] },
+    lines: [['dashboard', ['Overview', 'Reports & exports'], '*', ['View', 'Export']], ['residents', ['Resident registry', 'Households'], '*', ['View', 'Export']], ['settings', ['Barangays'], '*', ['View']],
+      ['residents', ['Barangay updates'], '*', ['View']]],
+    headLines: [['residents', ['Barangay updates'], '*', ['View', 'Approve moves']]] },
 
   // ---- Finance
   { key: 'treasurer', group: 'Finance', office: "Municipal Treasurer's Office", head: 'Municipal Treasurer', basis: LGC_A, staff: "Treasurer's Office staff",
@@ -133,7 +142,8 @@ export const OFFICES: OfficeSpec[] = [
 
   // ---- Frontline offices
   { key: 'civil-registrar', group: 'Frontline offices', office: "Municipal Civil Registrar's Office", head: 'Municipal Civil Registrar', basis: LGC_A, staff: 'Civil Registrar staff',
-    lines: [['dokyu', ['Request queue', 'Requirements & forms', 'Release & pickup'], CIVIL, ['View', 'Process', 'Approve', 'Release']], ['residents', ['Resident registry'], '*', ['View']], ['dashboard', ['My work queue'], '*', ['View']]] },
+    lines: [['dokyu', ['Request queue', 'Requirements & forms', 'Release & pickup'], CIVIL, ['View', 'Process', 'Approve', 'Release']], ['residents', ['Resident registry'], '*', ['View']], ['dashboard', ['My work queue'], '*', ['View']],
+      ['residents', ['Barangay updates'], '*', ['View', 'Approve births and deaths']]] },
   { key: 'engineer', group: 'Frontline offices', office: "Municipal Engineer's Office", head: 'Municipal Engineer / Building Official', basis: LGC_A, staff: "Engineer's Office staff",
     lines: [['dokyu', ['Request queue'], ['Locational Clearance'], ['View', 'Process', 'Approve']], ['sakuna', ['Evacuation centres'], '*', ['View']], ['dashboard', ['My work queue'], '*', ['View']]] },
   { key: 'gso', group: 'Frontline offices', office: 'Municipal General Services Office', head: 'Head, Municipal General Services Office', basis: 'Listed by the LGU',
@@ -142,6 +152,8 @@ export const OFFICES: OfficeSpec[] = [
     lines: [['balita', ['Balita posts', 'Events'], '*', ['View', 'Write']]] },
   { key: 'mswdo', group: 'Frontline offices', office: 'Municipal Social Welfare and Development Office', head: 'Municipal Social Welfare and Development Officer', basis: LGC_B, staff: 'MSWDO staff',
     lines: [['tulong', ['Applications', 'Programs', 'Windows & eligibility', 'Payouts'], '*', ['View', 'Process', 'Approve', 'Release']], ['dokyu', ['Request queue', 'Release & pickup'], ['Senior Citizen ID', ...MSWDO_CIVIL], ['View', 'Process', 'Approve', 'Release']], ['residents', ['Resident registry', 'Households'], '*', ['View']], ['dashboard', ['My work queue'], '*', ['View']]],
+    // Historical imports (Kim, 20 Nov 2026): the head brings in past Tulong records from a file; the staff do not.
+    headLines: [['tulong', ['Applications'], '*', ['View', 'Import past records']]],
     staffKeeps: MSWDO_STAFF_KEEPS, staffNote: 'Does the work and, for now, also approves or rejects (owner, 18 Nov 2026; to become the head\'s only later).' },
   { key: 'health', group: 'Frontline offices', office: 'Municipal Health Office', head: 'Municipal Health Officer', basis: LGC_A, staff: 'Health Office staff',
     lines: [['sakuna', ['Incident reports'], '*', ['View', 'Respond']], ['balita', ['Balita posts'], '*', ['View', 'Write']], ['dashboard', ['My work queue'], '*', ['View']]] },
@@ -166,7 +178,8 @@ export const OFFICES: OfficeSpec[] = [
       ['notifications', ['Broadcasts', 'Delivery log'], '*', ['View', 'Send']], ['dashboard', ['My work queue'], '*', ['View']]],
     // Owner, 19 Nov 2026 (Sakuna restructure step 2): the MDRRMO head starts, changes and closes disasters ("Manage
     // disasters"), which sits on Reports & executive, so the head also reads Reports & executive. The staff get neither.
-    headLines: [['sakuna', ['Reports & executive'], '*', ['View', ...SERVER_DISASTER_ACTIONS]]] },
+    // Historical imports (Kim, 20 Nov 2026): the head also imports past disasters, incident reports and evacuee lists.
+    headLines: [['sakuna', ['Reports & executive'], '*', ['View', ...SERVER_DISASTER_ACTIONS, 'Import records']]] },
   { key: 'peso', group: 'Frontline offices', office: 'Public Employment Service Office', head: 'PESO Manager', basis: 'RA 10691', staff: 'PESO staff',
     lines: [['tulong', ['Applications', 'Programs', 'Windows & eligibility'], ['TUPAD', 'TESDA'], ['View', 'Process', 'Approve']], ['dokyu', ['Request queue'], ['First Time Job Seeker'], ['View']], ['dashboard', ['My work queue'], '*', ['View']]] },
   { key: 'pdao', group: 'Frontline offices', office: 'Persons with Disability Affairs Office', head: 'Disability Affairs Officer', basis: 'RA 10070', staff: 'PDAO staff',
@@ -190,9 +203,9 @@ export const OFFICES: OfficeSpec[] = [
 
   // ---- Barangay
   { key: 'punong-barangay', group: 'Barangay', office: 'Barangay hall', head: 'Punong Barangay', level: 'Elected', basis: BRGY + '; elected', scope: 'barangay',
-    lines: [['residents', ['Resident registry', 'Verification queue', 'Households', 'Rejected & appeals'], '*', ['View', 'Verify']], ['dokyu', ['Request queue', 'Release & pickup'], BARANGAY_DOCS, ['View', 'Process', 'Approve', 'Release']], ['sakuna', ['Incident reports'], '*', ['View', 'Respond']], ['dashboard', ['My work queue'], '*', ['View']]] },
+    lines: [['residents', ['Resident registry', 'Verification queue', 'Households', 'Rejected & appeals'], '*', ['View', 'Verify']], ['dokyu', ['Request queue', 'Release & pickup'], BARANGAY_DOCS, ['View', 'Process', 'Approve', 'Release']], ['sakuna', ['Incident reports'], '*', ['View', 'Respond']], ['dashboard', ['My work queue'], '*', ['View']], BARANGAY_UPDATES_SEND] },
   { key: 'barangay-secretary', group: 'Barangay', office: 'Barangay hall', head: 'Barangay Secretary', basis: BRGY, scope: 'barangay',
-    lines: [['residents', ['Resident registry', 'Verification queue', 'Households'], '*', ['View', 'Verify']], ['dokyu', ['Request queue', 'Release & pickup'], BARANGAY_DOCS, ['View', 'Process', 'Release']], ['dashboard', ['My work queue'], '*', ['View']]] },
+    lines: [['residents', ['Resident registry', 'Verification queue', 'Households'], '*', ['View', 'Verify']], ['dokyu', ['Request queue', 'Release & pickup'], BARANGAY_DOCS, ['View', 'Process', 'Release']], ['dashboard', ['My work queue'], '*', ['View']], BARANGAY_UPDATES_SEND] },
   { key: 'barangay-treasurer', group: 'Barangay', office: 'Barangay hall', head: 'Barangay Treasurer', basis: BRGY, scope: 'barangay',
     lines: [['payments', ['Transactions'], '*', ['View']], ['dokyu', ['Request queue'], BARANGAY_DOCS, ['View']]] },
   { key: 'kagawad', group: 'Barangay', office: 'Barangay hall', head: 'Sangguniang Barangay Member', level: 'Elected', basis: BRGY + '; elected', scope: 'barangay',

@@ -130,7 +130,7 @@ describe('Balita BL-23, BL-25, BL-33, BL-34, BL-30', () => {
     assert.equal((await call('POST', `/staff/posts/${p.id}/publish`, editor)).statusCode, 200);
     await app.deps.background.drain();
     const userId = (await app.deps.store.repo(C.residentAccounts).all()).find((a) => a.email === PERLITA)!.user_id;
-    const notes = (await app.deps.store.repo(C.notifications).all({ user_id: userId })).filter((x) => x.kind === 'post.published');
+    const notes = (await app.deps.store.repo(C.notifications).all({ user_id: userId! })).filter((x) => x.kind === 'post.published');
     const mine = notes.find((x) => x.title === 'Abiso: Synthetic water interruption');
     assert.ok(mine, JSON.stringify(notes.map((x) => x.title)));
     assert.equal(mine!.body, 'Synthetic text for the Balita tests, long enough to cut at ninety characters for the notif');

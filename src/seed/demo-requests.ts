@@ -60,7 +60,7 @@ async function emitAsFiled(tx: RepositoryFactory, events: Emit, row: RequestRow,
 /** Still exactly as seeded (nobody moved it) and nothing told the resident about it yet, sent or waiting to be sent. */
 async function needsNotices(tx: RepositoryFactory, row: RequestRow, d: DemoRequest) {
   const asSeeded = row.status === d.status && row.status_history.length === 2 && row.status_history[0]?.status === 'Submitted' && row.status_history[1]?.status === d.status;
-  if (!asSeeded) return false;
+  if (!asSeeded || !row.applicant_user_id) return false;
   const notices = await tx.repo(C.notifications).all({ user_id: row.applicant_user_id });
   if (notices.some((n) => n.data['request_id'] === row.id)) return false;
   const pending = await tx.repo(C.outboxEvents).all({ dispatched_at: null });

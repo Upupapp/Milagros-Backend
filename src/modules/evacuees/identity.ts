@@ -24,8 +24,8 @@ export async function canonicalFamily(tx: RepositoryFactory, familyId: string) {
     throw new AppError(409, 'EVAC_IDENTITY_INCONSISTENT', 'The household and its members need to be corrected first. Fix the household record, then try again.');
   }
   if (account.blocked) throw new AppError(403, 'EVAC_ACCOUNT_BLOCKED', 'Current account is blocked');
-  const user = await tx.repo(C.users).require(account.user_id);
-  if (user.kind !== 'citizen' || user.disabled_at) throw new AppError(403, 'EVAC_ACCOUNT_BLOCKED', 'Current resident identity is unavailable');
+  const user = account.user_id ? await tx.repo(C.users).require(account.user_id) : null;
+  if (!user || user.kind !== 'citizen' || user.disabled_at) throw new AppError(403, 'EVAC_ACCOUNT_BLOCKED', 'Current resident identity is unavailable');
   const ids = [head.id, ...members.sort((a, b) => a.id.localeCompare(b.id)).map(m => m.id)];
   if (new Set(ids).size !== ids.length) throw new AppError(409, 'EVAC_IDENTITY_INCONSISTENT', 'This person is listed twice. Correct the household record first.');
   const memberKeys: Record<string,string> = { [head.id]: `account:${account.id}` };
@@ -36,7 +36,7 @@ export async function canonicalFamily(tx: RepositoryFactory, familyId: string) {
   if (new Set(Object.values(memberKeys)).size !== ids.length) throw new AppError(409,'EVAC_IDENTITY_INCONSISTENT','The same linked person is listed more than once');
   // Fingerprint changes on edits and reversions because repository versions are monotonic.
   const fingerprint = createHash('sha256').update(JSON.stringify({ family, household, head, account, members })).digest('hex');
-  return { family_id: family.id, household_id: household.id, owner_account_id: account.id, owner_user_id: account.user_id,
+  return { family_id: family.id, household_id: household.id, owner_account_id: account.id, owner_user_id: user.id,
     barangay_id: account.barangay_id, member_ids: ids, member_keys: memberKeys, fingerprint,
     display: { family_name: family.family_name, members: [{ member_id: head.id, name: [head.first_name, head.middle_name, head.last_name, head.suffix].filter(Boolean).join(' '), is_head: true }, ...members.map(m => ({ member_id: m.id, name: m.full_name, is_head: false }))] },
     identity: accessLevelOf(account.status) === 'Verified' ? 'verified_account' as const : 'manual_confirmation_required' as const };

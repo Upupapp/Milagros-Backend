@@ -17,7 +17,7 @@ type NewPayment = Pick<PaymentRow, 'ref' | 'method' | 'provider' | 'status'> & P
 /** Inserts a payment row for a request (joins the caller's unit of work). */
 export function insertPayment(tx: RepositoryFactory, r: RequestRow, p: NewPayment, at: string): Promise<PaymentRow> {
   return tx.repo(C.payments).insert({
-    ref: p.ref, request_id: r.id, request_ref: r.reference_no, user_id: r.applicant_user_id, account_id: r.applicant_account_id,
+    ref: p.ref, request_id: r.id, request_ref: r.reference_no, user_id: r.applicant_user_id, account_id: r.applicant_account_id!, // payments are only for filed requests, which have an account
     barangay: r.barangay, barangay_id: r.barangay_id, item: r.item, amount_centavos: feeCentavos(r.fee), currency: 'PHP',
     method: p.method, provider: p.provider, provider_ref: p.provider_ref ?? null, checkout_url: p.checkout_url ?? null, expires_at: p.expires_at ?? null,
     status: p.status, paid_at: p.paid_at ?? null, recorded_by_user_id: p.recorded_by_user_id ?? null, refunded_centavos: 0, refunds: [],

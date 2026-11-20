@@ -18,6 +18,8 @@ export const ResidentRecord = z.object({
   mobileSource: MobileSource.nullable().meta({ description: 'BE-23: `verified` (the resident proved it with a code), `staff` (entered by staff), or null (typed by the resident at registration, or no number)' }),
   email: z.string(),
   occupation: z.string(), education: z.string(), classes: z.array(z.string()),
+  // Sakuna step 7: set by an approved barangay update (died / moved out).
+  deceasedOn: z.string().nullable().meta({ description: 'Sakuna step 7: date of death from an approved barangay update' }), movedOutOn: z.string().nullable(), movedTo: z.string().nullable(),
   rsbsaNo: z.string().nullable().meta({ description: 'Sakuna step 5: RSBSA number (DA), for a farmer' }), fishrNo: z.string().nullable().meta({ description: 'Sakuna step 5: FishR number (BFAR), for fisherfolk' }),
   joined: z.string(), completeness: z.number().int(),
   status: z.enum(['Verified', 'Unverified', 'Rejected']), queue: z.string().meta({ description: 'Stored canonical status label' }),

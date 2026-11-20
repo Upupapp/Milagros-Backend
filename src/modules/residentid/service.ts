@@ -52,6 +52,7 @@ export async function issueOnVerification(tx: RepositoryFactory, account: Reside
     }
     return existing;
   }
+  if (!account.user_id) throw new AppError(409, 'NO_RESIDENT_ACCOUNT', 'This registry record was imported and has no resident account yet.');
   const today = manilaDate(new Date(at));
   return repo.insert({
     account_id: account.id, user_id: account.user_id, number: account.resident_no, barangay: account.barangay, barangay_id: account.barangay_id,

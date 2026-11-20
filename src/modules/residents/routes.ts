@@ -247,10 +247,12 @@ export const residentRoutes: FastifyPluginAsyncZod = async (app) => {
     preHandler: staffGuard({ tab: 'residents', sub: 'Resident registry' }),
     schema: {
       tags: ['residents'], operationId: 'listResidents', summary: 'Resident registry (limited to your barangays)',
-      description: '`status` matches the portal status (Verified, Unverified, Rejected) or a stored label (e.g. Pending Review). `q` matches name, resident number or mobile.',
+      description: '`status` matches the portal status (Verified, Unverified, Rejected) or a stored label (e.g. Pending Review). `q` matches name, resident number or mobile. ' +
+        'Historical imports: `imported=true` lists only registry records staff imported from a file (source Imported, no sign-in), `imported=false` only residents who signed up; `import_id` one import.',
       security: bearer,
       querystring: z.object({
         barangay: z.string().optional(), barangay_id: z.uuid().optional(), status: z.string().optional(), q: z.string().trim().max(100).optional(),
+        imported: z.stringbool().optional(), import_id: z.uuid().optional(),
         cursor: z.string().optional(), limit: z.coerce.number().int().min(1).max(200).default(50),
       }),
       response: { 200: z.object({ items: z.array(ResidentListItem), total: z.number().int(), next_cursor: z.string().nullable() }), ...errorResponses(400, 401, 403, 409, 503) },
@@ -263,6 +265,8 @@ export const residentRoutes: FastifyPluginAsyncZod = async (app) => {
     let accounts: ResidentAccountRow[] = await store.repo(C.residentAccounts).all(brgy ? { barangay: brgy } : {});
     accounts = scopeList(ctx.person, 'residents', accounts, (a) => a.barangay);
     if (q.status) accounts = accounts.filter((a) => a.status === q.status || portalStatus(a.status) === q.status);
+    if (q.imported !== undefined) accounts = accounts.filter((a) => !!a.import_id === q.imported);
+    if (q.import_id) accounts = accounts.filter((a) => a.import_id === q.import_id);
     if (q.q) {
       const needle = q.q.toLowerCase();
       const digits = needle.replace(/\D/g, '');

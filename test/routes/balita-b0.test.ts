@@ -151,7 +151,7 @@ describe('Balita B0: filters, counts, summary, comments, audience', () => {
     const mine = await get(`/staff/posts/audience?barangay=${encodeURIComponent(perlitaAccount.barangay)}`);
     const prefs = await app.deps.store.repo(C.notificationPreferences).all();
     const on = new Set(prefs.filter((p) => p.channels?.balita === true).map((p) => p.user_id));
-    assert.equal(mine.notify_on, accounts.filter((x) => x.barangay === perlitaAccount.barangay && on.has(x.user_id)).length);
+    assert.equal(mine.notify_on, accounts.filter((x) => x.barangay === perlitaAccount.barangay && on.has(x.user_id!)).length);
     if (perlitaAccount.barangay === 'Tawad') assert.equal(mine.notify_on, before + 1);
     assert.equal((await call('GET', '/staff/posts/audience', viewer)).statusCode, 403, 'View only: no audience');
     assert.ok(randomUUID());

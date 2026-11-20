@@ -77,7 +77,7 @@ async function main() {
     if (noteTpl) {
       for (let i = 0; i < N * 4; i++) {
         const a = accounts[i % N]!;
-        await tx.repo(C.notifications).insert({ ...structuredClone(noteTpl), id: `b-note-${i}`, user_id: a.user_id, event_id: `b-evt-${i}`, dedupe_key: null, data: i % 2 ? { broadcast_id: `b-bc-${i % 10}` } : {} });
+        await tx.repo(C.notifications).insert({ ...structuredClone(noteTpl), id: `b-note-${i}`, user_id: a.user_id!, event_id: `b-evt-${i}`, dedupe_key: null, data: i % 2 ? { broadcast_id: `b-bc-${i % 10}` } : {} });
         await tx.repo(C.deliveryLog).insert({ notification_id: `b-note-${i}`, user_id: a.user_id, device_id: null, transport: 'push', to: null, status: 'no_device', error: null, payload: null, provider: 'mock' });
       }
     }

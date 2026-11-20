@@ -253,7 +253,7 @@ export function residentRecord(a: ResidentAccountRow, ind: IndividualRow, now: D
     id: a.id, residentNo: a.resident_no, name: fullName(a), barangay: a.barangay, barangayId: a.barangay_id,
     purok: ind.sitio_purok ?? '', address: ind.complete_address ?? '', birthdate: ind.birthdate ?? '', age: ageOn(ind.birthdate, now),
     sex: ind.sex ?? '', civilStatus: ind.civil_status ?? '', mobile: ind.mobile ?? '', mobileSource: mobileDto(ind).source, email: ind.email ?? '', occupation: ind.occupation ?? '',
-    education: ind.educational_attainment ?? '', classes: classesOf(ind), rsbsaNo: ind.rsbsa_no ?? null, fishrNo: ind.fishr_no ?? null, joined: a.created_at, completeness: completeness(ind).overall,
+    education: ind.educational_attainment ?? '', classes: classesOf(ind), rsbsaNo: ind.rsbsa_no ?? null, fishrNo: ind.fishr_no ?? null, deceasedOn: ind.deceased_on ?? null, movedOutOn: ind.moved_out_on ?? null, movedTo: ind.moved_to ?? null, joined: a.created_at, completeness: completeness(ind).overall,
     status: portalStatus(a.status), queue: a.status, blocked: a.blocked, source: ind.source, version: ind.version,
   };
 }

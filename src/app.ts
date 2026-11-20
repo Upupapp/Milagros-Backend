@@ -32,10 +32,13 @@ import { registerSectionPermissions } from './modules/access/section-permissions
 import { preparednessRoutes } from './modules/preparedness/routes.ts';
 import { damageRoutes } from './modules/damage/routes.ts';
 import { disasterRoutes } from './modules/disasters/routes.ts';
+import { evacueeRecordRoutes } from './modules/disasters/evacuee-records.ts';
 import { sitrepRoutes } from './modules/disasters/sitrep.ts';
 import { teamRoutes } from './modules/disasters/teams.ts';
 import { affectedRoutes } from './modules/disasters/affected.ts';
 import { disasterSitrepRoutes } from './modules/disasters/disaster-sitreps.ts';
+import { barangayUpdateRoutes } from './modules/barangay-updates/routes.ts';
+import { importRoutes } from './modules/imports/routes.ts';
 import { executiveRoutes } from './modules/executive/routes.ts';
 import { commandRoutes } from './modules/command/routes.ts';
 import {alertRoutes,alertWebhookRoutes} from './modules/alerts/routes.ts';
@@ -226,6 +229,8 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
       await api.register(residentRoutes);
       await api.register(householdRoutes);
       await api.register(vulnerabilityRoutes);
+      await api.register(barangayUpdateRoutes);
+      await api.register(importRoutes);
       await api.register(preparednessRoutes);
       await api.register(damageRoutes);
       await api.register(disasterRoutes);
@@ -233,6 +238,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
       await api.register(teamRoutes);
       await api.register(affectedRoutes);
       await api.register(disasterSitrepRoutes);
+      await api.register(evacueeRecordRoutes);
       await api.register(executiveRoutes);
       await api.register(commandRoutes);
       await api.register(alertRoutes);

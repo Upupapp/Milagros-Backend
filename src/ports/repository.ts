@@ -14,6 +14,7 @@ export interface Row {
 export type RowData<T extends Row> = Omit<T, keyof Row>;
 export type NewRow<T extends Row> = RowData<T> & { id?: string };
 export type Patch<T extends Row> = Partial<RowData<T>>;
+export interface InsertOptions { created_at?: string | undefined }
 
 type Fields<T> = ReadonlyArray<ReadonlyArray<keyof T & string>>;
 
@@ -83,7 +84,11 @@ export interface Repository<T extends Row> {
   project<K extends keyof T & string>(query: FindQuery<T>, fields: readonly K[]): Promise<Array<Pick<T, K>>>;
   /** `SELECT field, count(*) … GROUP BY field` over the rows the query matches. Keys are String(value); null → "null". */
   countBy(field: keyof T & string, query?: FindQuery<T>): Promise<Record<string, number>>;
-  insert(data: NewRow<T>): Promise<T>;
+  /**
+   * `opts.created_at`: a historical row's own time (historical imports, Kim, 20 Nov 2026: a past incident report keeps
+   * the day it was received). Without it, now. `updated_at` is always now.
+   */
+  insert(data: NewRow<T>, opts?: InsertOptions): Promise<T>;
   /** Throws VersionConflictError when `expectedVersion` is given and does not match. */
   update(id: string, patch: Patch<T>, expectedVersion?: number): Promise<T>;
   delete(id: string, expectedVersion?: number): Promise<void>;

@@ -59,10 +59,10 @@ function withoutWithheld(tabs: Record<string, TabGrant>): Record<string, TabGran
 }
 
 describe('default grants after the P1-PRE-02 re-vendor', () => {
-  it('the withheld list is exactly the six new Sakuna sub functions and Household vulnerability (pinned)', () => {
+  it('the withheld list is exactly the six new Sakuna sub functions, Household vulnerability and Barangay updates (pinned)', () => {
     // Changing this is an owner decision (P1-PRE-03; Q-01, Q-02, Q-03, Q-15), never a side effect.
     assert.deepEqual(WITHHELD_FROM_DEFAULTS, {
-      residents: ['Household vulnerability'],
+      residents: ['Household vulnerability', 'Barangay updates'],
       sakuna: ['Barangay preparedness', 'Command & response', 'Evacuee monitoring', 'Relief & logistics', 'Damage & needs', 'Reports & executive'],
     });
   });
@@ -92,8 +92,13 @@ describe('default grants after the P1-PRE-02 re-vendor', () => {
     // response by an explicit role line. The withheld list itself (the broad defaults) is unchanged.
     const proposed = ['role mdrrmo', 'role mdrrmo-staff', 'sample mdrrmo-head', 'sample mdrrmo1'];
     for (const who of proposed) assert.ok(vendored[who]!['sakuna']!.subs.includes('command-and-response'), who);
+    // Sakuna step 7 (Kim, 20 Nov 2026): Barangay updates by explicit role lines: the barangay hall sends, the Civil
+    // Registrar (head and staff) and the MPDC (head approves moves, staff read) review.
+    const updates = ['role punong-barangay', 'role barangay-secretary', 'role civil-registrar', 'role civil-registrar-staff', 'role mpdc', 'role mpdc-staff', 'sample tawad1'];
+    assert.deepEqual(Object.entries(vendored).filter(([, tabs]) => tabs['residents']?.subs.includes('barangay-updates')).map(([w]) => w).sort(), [...updates].sort());
     for (const [who, tabs] of Object.entries(vendored).filter(([w]) => !proposed.includes(w))) {
       for (const w of withheld) {
+        if (w.label === 'Barangay updates' && updates.includes(who)) continue;
         const t = tabs[w.tab];
         if (!t) continue;
         assert.ok(!t.subs.includes(w.slug!), `${who} opens ${w.tab} › ${w.label}`);

@@ -1,5 +1,5 @@
 import type { FastifyRequest } from 'fastify';
-import { C, type EventRow, type PostCommentRow, type PostRow } from '../../data/collections.ts';
+import { C, isClaimed, type EventRow, type PostCommentRow, type PostRow } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
 import { DAY_MS, manilaDate } from '../../lib/time.ts';
 import { canOpenSub } from '../access/engine.ts';
@@ -147,7 +147,7 @@ export async function postAudience(req: FastifyRequest, barangay: string | undef
   const { store } = req.server.deps;
   const f = await resolveFilters(store, { barangay });
   const accounts = (await store.repo(C.residentAccounts).find(f.barangay ? { in: { barangay: [f.barangay] } } : {})).filter((a) => !a.blocked);
-  const ids = accounts.map((a) => a.user_id);
+  const ids = accounts.filter(isClaimed).map((a) => a.user_id);
   const prefs = ids.length ? await store.repo(C.notificationPreferences).find({ in: { user_id: ids } }) : [];
   return {
     barangay: f.barangay ?? null, scope: f.barangay ? 'barangay' as const : 'whole_lgu' as const,

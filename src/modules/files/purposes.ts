@@ -34,6 +34,8 @@ export const PURPOSES: Record<FilePurpose, PurposeRule> = {
   command_citizen_evidence: {mimes:[...IMAGES,MIME.mp4],maxBytes:10*MB,uploaders:['citizen'],staffTabs:[],public:false},
   command_staff_evidence: {mimes:[...IMAGES,MIME.mp4,MIME.pdf],maxBytes:10*MB,uploaders:['staff'],staffTabs:[],public:false},
   damage_evidence: { mimes: [...IMAGES, MIME.pdf], maxBytes: 10 * MB, uploaders: ['staff'], staffTabs: [], public: false },
+  /** Sakuna step 7: proof sent with a barangay update. Opened only through the update (GET /staff/barangay-updates/{id}/proof/{fileId}), never by a signed link. */
+  barangay_update_proof: { mimes: [...IMAGES, MIME.pdf], maxBytes: 10 * MB, uploaders: ['staff'], staffTabs: ['residents'], public: false },
   id_scan: { mimes: IMAGES, maxBytes: 8 * MB, uploaders: ['citizen'], staffTabs: ['residents'], public: false },
   selfie: { mimes: IMAGES, maxBytes: 8 * MB, uploaders: ['citizen'], staffTabs: ['residents'], public: false },
   profile_photo: { mimes: IMAGES, maxBytes: 5 * MB, uploaders: ['citizen', 'staff'], staffTabs: ['residents'], public: false },

@@ -115,6 +115,7 @@ export async function registerOpenApi(app: FastifyInstance): Promise<void> {
         { name: 'request-chat', description: 'Request chat (BE-10): one chat per request between the resident and the office staff who can open it; quick replies and the after-hours automatic reply' },
         { name: 'digital-id', description: 'Resident ID (S19): auto-issue, reissue, suspend, signed QR (JWS), scan log, card template' },
         { name: 'tulong', description: 'Tulong windows, slots, eligibility (S18) and payouts' },
+        { name: 'imports', description: 'Historical imports: existing records brought in from a spreadsheet (citizen registry, MSWDO Tulong history): template, read, check, save in batches, failed rows, undo' },
         { name: 'payments', description: 'Payments (S17): online checkout via the mock gateway, signed webhooks, receipts, counter payments, refunds, reconciliation' },
         { name: 'sakuna', description: 'Sakuna (S21): incident reports (IR refs), hotlines, evacuation centres, advisories' },
         { name: 'balita', description: 'Balita and Events (S22): posts, categories, events, likes, comments (moderation), saves, views, interests' },

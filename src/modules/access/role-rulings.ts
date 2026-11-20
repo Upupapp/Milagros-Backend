@@ -100,6 +100,13 @@ function sakunaSubPart(roleKey: string, sub: string): Grant {
   return { sakuna: { subs: g.subs.filter((s) => s === subSlug(sub)), items: { [sub]: [...g.items[sub]!] } } };
 }
 
+/** The vendored role's grant narrowed to one sub function of a tab without items (Residents), with its actions (Sakuna step 7). */
+function subPart(roleKey: string, tab: string, sub: string): Grant {
+  const g = roleByKey(roleKey)?.grant[tab];
+  if (!g?.items[sub]) return {};
+  return { [tab]: { subs: g.subs.filter((s) => s === subSlug(sub)), items: { [sub]: [...g.items[sub]!] } } };
+}
+
 export const ROLE_RULINGS: readonly RoleRuling[] = [
   {
     id: 'mswdo_dokyu_civil_docs',
@@ -173,6 +180,30 @@ export const ROLE_RULINGS: readonly RoleRuling[] = [
       + 'executive. Portal roles.ts (headLines): the MDRRMO head gets View and Manage disasters there; MDRRMO staff get neither. '
       + 'Holders of the head role get that sub function in their own scope. Additive.',
     adds: { mdrrmo: sakunaSubPart('mdrrmo', 'Reports & executive') },
+    officeToolsStay: false,
+  },
+  {
+    id: 'barangay_updates',
+    decided: '2026-11-20',
+    decision:
+      'Owner, 20 Nov 2026 (Sakuna restructure step 7, "decide it yourself"; decided on the owner’s behalf): barangay updates. The barangay '
+      + 'hall sends births, deaths and moves for its own barangay; the municipality reviews them before the registry changes. Portal '
+      + 'roles.ts: the Barangay Secretary and the Punong Barangay get Residents > Barangay updates with View and Submit barangay updates '
+      + '(their own barangay, by their existing barangay scope); the Municipal Civil Registrar and the Civil Registrar staff View and '
+      + 'Approve births and deaths; the MPDC head View and Approve moves; the Planning office staff View. The broad defaults (Mayor, '
+      + 'Administrator, auditor) do not get it (defaults.ts). Holders get the new sub function in their own scope. Additive.',
+    adds: Object.fromEntries(['punong-barangay', 'barangay-secretary', 'civil-registrar', 'civil-registrar-staff', 'mpdc', 'mpdc-staff'].map((k) => [k, subPart(k, 'residents', 'Barangay updates')])),
+    officeToolsStay: false,
+  },
+  {
+    id: 'historical_imports',
+    decided: '2026-11-20',
+    decision:
+      'Owner, 20 Nov 2026 (historical data import; "decide it yourself", decided on the owner’s behalf): bringing past records in from a file. '
+      + 'Portal roles.ts: the MSWDO head gets Import past records on Tulong > Applications; the MDRRMO head gets Import records on Sakuna > '
+      + 'Reports & executive (next to Manage disasters). Import residents is given to no role (the Super Admin has every action and can '
+      + 'grant it). Staff of those offices do not get it. Additive.',
+    adds: { mswdo: subPart('mswdo', 'tulong', 'Applications'), mdrrmo: subPart('mdrrmo', 'sakuna', 'Reports & executive') },
     officeToolsStay: false,
   },
 ];

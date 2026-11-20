@@ -1,7 +1,7 @@
 import { definedOnly } from '../../lib/objects.ts';
 import { byKeyDesc, keysetPageDesc } from '../../lib/pagination.ts';
 import type { FastifyRequest } from 'fastify';
-import { C, type BroadcastRow, type DeliveryLogRow, type NotificationCategory, type NotificationRow, type NotificationTemplateRow, type PrefChannel } from '../../data/collections.ts';
+import { C, isClaimed, type BroadcastRow, type DeliveryLogRow, type NotificationCategory, type NotificationRow, type NotificationTemplateRow, type PrefChannel } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
 import type { Deps } from '../../container.ts';
 import type { FindQuery, NewRow, Repository, RepositoryFactory } from '../../ports/repository.ts';
@@ -190,7 +190,7 @@ export async function cancelBroadcast(req: FastifyRequest, id: string) {
 /** Residents a notice goes to: not blocked, and in one of `barangays` (empty or null = the whole LGU). */
 async function audienceUserIds(tx: RepositoryFactory, barangays: readonly string[] | null): Promise<string[]> {
   const rows = await tx.repo(C.residentAccounts).find(barangays?.length ? { in: { barangay: barangays } } : {});
-  return rows.filter((a) => !a.blocked).map((a) => a.user_id);
+  return rows.filter((a) => !a.blocked).filter(isClaimed).map((a) => a.user_id);
 }
 
 /** Recipients per fan-out job: each chunk is its own unit of work, so one broadcast never becomes one huge transaction. */

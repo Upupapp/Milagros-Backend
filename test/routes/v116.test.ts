@@ -57,7 +57,7 @@ describe('v1.1.6', () => {
   describe('1. counter payments are a cashier function', () => {
     it('the cashier roles are the vendored Treasurer roles; the demo has a municipal and a barangay Treasurer', async () => {
       assert.deepEqual([...CASHIER_ROLE_KEYS].sort(), ROLES.filter((r) => /Treasurer/.test(r.title) || /Treasurer/.test(r.office)).map((r) => r.key).sort());
-      assert.deepEqual(SERVER_DEMO_STAFF.map((p) => [p.id, p.roleKey]), [['treasurer1', 'treasurer'], ['tawadtreas', 'barangay-treasurer'], ['mcr1', 'civil-registrar-staff'], ['mio1', 'information'], ['miostaff1', 'information-staff']]); // BE-12: + Civil Registrar staff; BE-13: + Information office
+      assert.deepEqual(SERVER_DEMO_STAFF.map((p) => [p.id, p.roleKey]), [['treasurer1', 'treasurer'], ['tawadtreas', 'barangay-treasurer'], ['mcr1', 'civil-registrar-staff'], ['mio1', 'information'], ['miostaff1', 'information-staff'], ['mpdc1', 'mpdc']]); // BE-12: + Civil Registrar staff; BE-13: + Information office; Sakuna step 7: + MPDC head
       const dev = (await app.inject({ method: 'GET', url: '/api/v1/dev/users' })).json();
       assert.ok(['treasurer1', 'tawadtreas'].every((id) => dev.staff.some((s: { person_id: string }) => s.person_id === id)));
       const methods = (await app.inject({ method: 'GET', url: '/api/v1/auth/methods' })).json();

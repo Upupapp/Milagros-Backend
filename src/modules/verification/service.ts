@@ -293,6 +293,7 @@ export async function revokeVerification(req: FastifyRequest, residentId: string
     assertInScope(ctx.person, 'residents', account.barangay);
     assertCan(ctx.person, 'residents', QUEUE_ITEM, 'Verify');
     if (accessLevelOf(account.status) !== 'Verified') throw new AppError(409, 'NOT_VERIFIED', 'Only a verified resident can have the verification revoked');
+    if (!account.user_id) throw new AppError(409, 'NO_RESIDENT_ACCOUNT', 'This registry record was imported and has no resident account yet.');
     const now = clock.now().toISOString();
     const rejection = { reason: `Verification revoked: ${reason.trim()}`, fixes: REVOKE_FIXES };
     const subs = await submissionsOf(tx, account.id);

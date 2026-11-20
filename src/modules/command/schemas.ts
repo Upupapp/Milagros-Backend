@@ -50,6 +50,8 @@ export const Bundle=z.object({incident:Case,evidence:z.array(FileInfo),evidence_
 export const Citizen=z.object({admission:OwnAdmission.optional(),...row,ref:z.string(),phase:Phase,reported:ReportFields,barangay_id:z.uuid(),tracking:z.array(z.object({phase:Phase,message:z.string(),occurred_at:z.string(),recorded_at:z.string()})),receiving_status:z.enum(['not_requested','pending','acknowledged','review_needed','admission_unavailable']),resolution:z.enum(['resolved','referred','unable_to_complete']).nullable(),delivery:z.literal('server_received'),staff_validation:z.enum(['pending','reviewed','closed_reviewed','legacy_unreviewed'])});
 export const Key=z.object({client_uuid:z.uuid(),expected_version:z.number().int().min(1)}).strict();
 export const Edit=Key.extend({data:ReportFields,reason:required(1000),event_id:z.uuid().nullable().optional()}).strict();
+/** Sakuna step 6 (Kim, 20 Nov 2026): link a report to a disaster, or unlink it (null), at any phase; the phase stays. */
+export const LinkDisaster=Key.extend({event_id:z.uuid().nullable(),reason:text(1000).default('')}).strict();
 export const Verify=Key.extend({triage:Triage}).strict();
 export const PublicUpdate=z.object({public_message:text(500).default('')});
 export const Response=Key.extend({action:z.enum(['en_route','arrived','assistance_started','evacuees_transported','escalation','update']),occurred_at:z.iso.datetime({offset:true}),notes:required(),people:count,evidence_ids:z.array(z.uuid()).max(5),public_message:text(500).default('')}).strict();

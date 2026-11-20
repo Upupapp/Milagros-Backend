@@ -12,6 +12,7 @@ import {
   type DataStore,
   type FindQuery,
   type ListQuery,
+  type InsertOptions,
   type NewRow,
   type Page,
   type Patch,
@@ -417,7 +418,7 @@ class PgRepository<T extends Row> implements Repository<T> {
     });
   }
 
-  async insert(data: NewRow<T>): Promise<T> {
+  async insert(data: NewRow<T>, opts?: InsertOptions): Promise<T> {
     return this.store.write(async (db, tx) => {
       await this.store.ensure(db, tx, this.spec as unknown as CollectionSpec<Row>);
       const now = this.store.clock.now().toISOString();
@@ -426,9 +427,9 @@ class PgRepository<T extends Row> implements Repository<T> {
       const body = stripSystem(rest as Record<string, unknown>);
       try {
         const r = await db.query(
-          `INSERT INTO ${this.t} (id, version, created_at, updated_at, data) VALUES ($1, 1, $2, $2, $3::jsonb) ` +
+          `INSERT INTO ${this.t} (id, version, created_at, updated_at, data) VALUES ($1, 1, $2, $4, $3::jsonb) ` +
             'RETURNING id, version, created_at, updated_at, data',
-          [id, now, JSON.stringify(body)],
+          [id, opts?.created_at ?? now, JSON.stringify(body), now],
         );
         return toRow<T>(r.rows[0]);
       } catch (err) {

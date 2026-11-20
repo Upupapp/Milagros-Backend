@@ -4,6 +4,7 @@ import { cleanupOrphans } from '../modules/files/service.ts';
 import { C } from '../data/collections.ts';
 import { accessLevelOf } from '../modules/identity/access-level.ts';
 import { matchAccount, scanAll } from '../modules/duplicates/matcher.ts';
+import { linkImportedRequests } from '../modules/imports/link.ts';
 import { rememberRequestFiles } from '../modules/masterfile/service.ts';
 import { expireStale } from '../modules/payments/service.ts';
 import { autoCloseWindows } from '../modules/tulong/service.ts';
@@ -162,6 +163,13 @@ export function registerDomainHandlers(deps: Deps, config: Config): void {
       for (const d of await matchAccount(tx, deps.clock, account, 'register')) {
         await events.emit(tx, { type: 'duplicate.flagged', entity: 'duplicate_candidate', entity_id: d.id, payload: { a_account_id: d.a_account_id, ref: d.ref } }, { actor_user_id: null });
       }
+    });
+  });
+  // Historical imports (Kim, 20 Nov 2026): imported past Tulong records waiting for this resident are linked to the new account.
+  events.on('account.registered', 'imports-link-past-records', async (e) => {
+    await store.run(async (tx) => {
+      const account = e.entity_id ? await tx.repo(C.residentAccounts).get(e.entity_id) : null;
+      if (account) await linkImportedRequests(tx, account, deps.clock.now().toISOString());
     });
   });
   events.on('duplicate.flagged', 'notify-duplicate-owner', async (e) => {

@@ -121,6 +121,8 @@ export async function appendMessage(
   m: { from: ChatSender; label: string; userId: string | null; body: string | null; photoFileId: string | null; clientUuid: string | null; at: string },
   ctx: { actor_user_id: string | null; request_id?: string | null },
 ): Promise<RequestChatMessageRow> {
+  // Historical imports: a past record no resident account is linked to has nobody to chat with.
+  if (!r.applicant_user_id) throw new AppError(409, 'NO_RESIDENT_ACCOUNT', 'This past record is not linked to a resident account, so there is no one to message.');
   const chats = tx.repo(C.requestChats);
   const chat = (await chats.findOne({ request_id: r.id })) ?? await chats.insert({
     id: r.id, request_id: r.id, applicant_user_id: r.applicant_user_id, kind: r.kind, item: r.item, barangay: r.barangay, office: r.office,
@@ -215,6 +217,7 @@ async function post(req: FastifyRequest, r: RequestRow, sender: Sender, input: P
  * message after `target` (the notice is written just after its message).
  */
 async function readChatNotices(tx: RepositoryFactory, r: RequestRow, all: RequestChatMessageRow[], target: RequestChatMessageRow, at: string) {
+  if (!r.applicant_user_id) return;
   const notices = (await tx.repo(C.notifications).find({ where: { user_id: r.applicant_user_id, kind: CHAT_EVENT, read_at: null } }))
     .filter((n) => n.data['request_id'] === r.id);
   if (!notices.length) return;

@@ -9,7 +9,9 @@ import { accessLevelOf } from '../identity/access-level.ts';
  * A pair is flagged once; a settled pair is not flagged again (reopen it instead).
  */
 const norm = (s: string | null | undefined) => (s ?? '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]/g, '');
-const nameKey = (a: ResidentAccountRow) => `${norm(a.first_name)}|${norm(a.last_name)}`;
+/** The name the rules compare: first and last name, letters only (historical imports match file rows with it too). */
+export const personNameKey = (first: string | null | undefined, last: string | null | undefined) => `${norm(first)}|${norm(last)}`;
+const nameKey = (a: ResidentAccountRow) => personNameKey(a.first_name, a.last_name);
 const digits = (s: string | null | undefined) => (s ?? '').replace(/\D/g, '').slice(-10);
 
 export function matchOf(x: ResidentAccountRow, y: ResidentAccountRow): { rule: DuplicateRule; fields: string[]; score: number } | null {
@@ -26,11 +28,15 @@ export function matchOf(x: ResidentAccountRow, y: ResidentAccountRow): { rule: D
   return null;
 }
 
-/** Which account is kept (a): the verified one, else the older sign-up. */
+/**
+ * Which account is kept (a): the verified one, else one the resident signs in with over an imported registry record
+ * (historical imports: the resident's own sign-up takes over from the imported copy), else the older sign-up.
+ */
 export function orderPair(x: ResidentAccountRow, y: ResidentAccountRow): [ResidentAccountRow, ResidentAccountRow] {
   const xv = accessLevelOf(x.status) === 'Verified';
   const yv = accessLevelOf(y.status) === 'Verified';
   if (xv !== yv) return xv ? [x, y] : [y, x];
+  if (!!x.user_id !== !!y.user_id) return x.user_id ? [x, y] : [y, x];
   return x.created_at < y.created_at || (x.created_at === y.created_at && x.resident_no < y.resident_no) ? [x, y] : [y, x];
 }
 

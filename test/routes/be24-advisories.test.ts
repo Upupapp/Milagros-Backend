@@ -58,7 +58,7 @@ describe('BE-24 advisories: shared phones and published recipients', () => {
     // A family phone: Danilo's profile carries Rosario's number (written as 0917…, stored as typed).
     await app.deps.store.repo(C.residentAccounts).update(danilo.id, { mobile: '+63 917 900 9101' }, danilo.version);
     const c = await community('Tawad creekside households (sample)');
-    await member(c.id, rosario.user_id, true); await member(c.id, danilo.user_id, true);
+    await member(c.id, rosario.user_id!, true); await member(c.id, danilo.user_id!, true);
     const a = await advisory(c.id, true);
     const r = await sms(a.path, a.bundle.advisory.version);
     assert.equal(r.statusCode, 200, r.body);
@@ -86,7 +86,7 @@ describe('BE-24 advisories: shared phones and published recipients', () => {
   it('(4) a published advisory stays current for its recipients after audience changes; new members do not get it', async () => {
     const rosario = await account(ROSARIO); const jocelyn = await account(JOCELYN); const danilo = await account(DANILO);
     const c = await community('Tawad school zone (sample)');
-    await member(c.id, rosario.user_id, true); await member(c.id, jocelyn.user_id, true);
+    await member(c.id, rosario.user_id!, true); await member(c.id, jocelyn.user_id!, true);
     const a = await advisory(c.id, true);
     assert.equal(a.bundle.advisory.publication.recipient_count, 2);
     assert.equal(a.bundle.advisory.publication.source, 'publish');
@@ -97,7 +97,7 @@ describe('BE-24 advisories: shared phones and published recipients', () => {
       return { status: one.statusCode, state: one.statusCode === 200 ? one.json().state : null, inFeed: feed.length === 1 };
     };
     // Add Danilo, remove Jocelyn, rename the community.
-    await member(c.id, danilo.user_id, true); await member(c.id, jocelyn.user_id, false);
+    await member(c.id, danilo.user_id!, true); await member(c.id, jocelyn.user_id!, false);
     const cur = await ok('GET', '/staff/alert-communities/' + c.id, mdrrmo);
     await ok('PATCH', '/staff/alert-communities/' + c.id, mdrrmo, { client_uuid: randomUUID(), expected_version: cur.version, data: { office_id: office, barangay_id: tawad, name: 'Tawad school zone, renamed (sample)', provenance: cur.provenance, active: true } });
     const b = await ok('GET', a.path, head);
@@ -105,7 +105,7 @@ describe('BE-24 advisories: shared phones and published recipients', () => {
     assert.deepEqual(await seen(ROSARIO), { status: 200, state: 'current', inFeed: true });
     assert.deepEqual(await seen(JOCELYN), { status: 200, state: 'current', inFeed: true }, 'removed later: keeps what she received');
     assert.deepEqual(await seen(DANILO), { status: 404, state: null, inFeed: false }, 'added later: not in his feed');
-    assert.equal((await app.deps.store.repo(C.notifications).find({ where: { user_id: danilo.user_id, kind: 'alert.published' } })).length, 0, 'no notice');
+    assert.equal((await app.deps.store.repo(C.notifications).find({ where: { user_id: danilo.user_id!, kind: 'alert.published' } })).length, 0, 'no notice');
     // SMS goes to the recipients at publication who are still in a targeted audience (owner, 19 Nov 2026): not to the
     // member added later, and not to Jocelyn, who was removed (she keeps the advisory in the app; her row says why).
     let r = await sms(a.path, b.advisory.version);
@@ -114,12 +114,12 @@ describe('BE-24 advisories: shared phones and published recipients', () => {
     assert.deepEqual(r.json().skipped, { left_audience: 1 });
     await app.deps.background.drain();
     assert.deepEqual(numbers, ['639179009101']);
-    const leftRow = (await app.deps.store.repo(C.alertDeliveries).find({ where: { advisory_id: a.id, user_id: jocelyn.user_id } }))[0]!;
+    const leftRow = (await app.deps.store.repo(C.alertDeliveries).find({ where: { advisory_id: a.id, user_id: jocelyn.user_id! } }))[0]!;
     assert.deepEqual([leftRow.state, leftRow.error, leftRow.retry_eligible], ['cancelled', 'LEFT_AUDIENCE', false]);
     const history = (await ok('GET', a.path + '/history?limit=50', head)).items as { action: string; reason: string }[];
     assert.match(history.find((h) => h.action === 'send')!.reason, /not sent: no longer in this audience; not texted \(1\)/);
     // Back in the audience: the next send texts her once, on the same row.
-    await member(c.id, jocelyn.user_id, true);
+    await member(c.id, jocelyn.user_id!, true);
     r = await sms(a.path, r.json().advisory_version);
     assert.equal(r.statusCode, 200, r.body);
     assert.deepEqual(r.json().deliveries.map((d: { id: string; user_id: string; attempt_number: number }) => [d.id, d.user_id, d.attempt_number]), [[leftRow.id, jocelyn.user_id, 1]]);
@@ -135,24 +135,24 @@ describe('BE-24 advisories: shared phones and published recipients', () => {
   it('(4) a recipient removed between the send and the provider call is not texted', async () => {
     const rosario = await account(ROSARIO); const jocelyn = await account(JOCELYN);
     const c = await community('Tawad market (sample)');
-    await member(c.id, rosario.user_id, true); await member(c.id, jocelyn.user_id, true);
+    await member(c.id, rosario.user_id!, true); await member(c.id, jocelyn.user_id!, true);
     const a = await advisory(c.id, true);
     const r = await sms(a.path, a.bundle.advisory.version);
     assert.equal(r.statusCode, 200, r.body); assert.equal(r.json().deliveries.length, 2);
-    await member(c.id, jocelyn.user_id, false);
+    await member(c.id, jocelyn.user_id!, false);
     await app.deps.background.drain();
     assert.deepEqual(numbers, ['639179009101']);
-    const hers = (await app.deps.store.repo(C.alertDeliveries).find({ where: { advisory_id: a.id, user_id: jocelyn.user_id } }))[0]!;
+    const hers = (await app.deps.store.repo(C.alertDeliveries).find({ where: { advisory_id: a.id, user_id: jocelyn.user_id! } }))[0]!;
     assert.deepEqual([hers.state, hers.error], ['cancelled', 'LEFT_AUDIENCE']);
   });
 
   it('(4) an advisory not yet published still needs approving again after an audience change', async () => {
     const rosario = await account(ROSARIO); const danilo = await account(DANILO);
     const c = await community('Tawad riverbank (sample)');
-    await member(c.id, rosario.user_id, true);
+    await member(c.id, rosario.user_id!, true);
     const a = await advisory(c.id, false);
     assert.equal(a.bundle.approval_current, true);
-    await member(c.id, danilo.user_id, true);
+    await member(c.id, danilo.user_id!, true);
     assert.equal((await ok('GET', a.path, head)).approval_current, false);
     const r = await call('POST', a.path + '/publish', head, { client_uuid: randomUUID(), expected_version: a.bundle.advisory.version, reason: 'Sample' });
     assert.equal(r.statusCode, 409, r.body); assert.equal(r.json().error.code, 'ADVISORY_APPROVAL_STALE');
@@ -161,13 +161,13 @@ describe('BE-24 advisories: shared phones and published recipients', () => {
   it('(4) an advisory published before BE-24 gets its recipients from its inbox notices at boot and stays current', async () => {
     const rosario = await account(ROSARIO); const danilo = await account(DANILO);
     const c = await community('Tawad hillside (sample)');
-    await member(c.id, rosario.user_id, true);
+    await member(c.id, rosario.user_id!, true);
     const a = await advisory(c.id, true);
     // Make it look like a row saved before BE-24: no publication, no recipient rows.
     const row = await app.deps.store.repo(C.alertAdvisories).require(a.id);
     await app.deps.store.repo(C.alertAdvisories).update(a.id, { publication: null });
     for (const x of await app.deps.store.repo(C.alertRecipients).find({ where: { advisory_id: a.id } })) await app.deps.store.repo(C.alertRecipients).delete(x.id);
-    await member(c.id, danilo.user_id, true);
+    await member(c.id, danilo.user_id!, true);
     assert.equal((await ok('GET', a.path, head)).approval_current, false, 'the old rule, before the boot step');
     assert.equal(await recordEarlierPublications(app.deps.store, app.deps.clock), 1);
     assert.equal(await recordEarlierPublications(app.deps.store, app.deps.clock), 0, 'once');

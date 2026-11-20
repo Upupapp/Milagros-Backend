@@ -43,7 +43,7 @@ describe('P1-MDR-03 S04 advisory push through the Notifier',()=>{
     const h=bearer(await signIn(app,email));const account=(await app.deps.store.repo(C.residentAccounts).findOne({email}))!;
     if(setup.token){const r=await app.inject({method:'POST',url:'/api/v1/devices',headers:h,payload:{push_token:setup.token,platform:'web'}});assert.equal(r.statusCode,201,r.body);}
     if(setup.prefs){const r=await app.inject({method:'PUT',url:'/api/v1/citizen/notification-preferences',headers:h,payload:setup.prefs as object});assert.equal(r.statusCode,200,r.body);}
-    return{h,userId:account.user_id};
+    return{h,userId:account.user_id!};
   }
   async function publish(f:Awaited<ReturnType<typeof alertFixture>>,uuid=randomUUID()){
     const body={client_uuid:uuid,expected_version:f.bundle.advisory.version,reason:'Synthetic explicitly published exercise'};
@@ -131,9 +131,9 @@ describe('P1-MDR-03 S04 advisory push through the Notifier',()=>{
     await app.deps.jobs.runDue();assert.equal(channel.sent.length,2);
     // A second publish of the same revision is refused; withdrawal notifies nobody.
     const again=await app.inject({method:'POST',url:'/api/v1'+f.path+'/publish',headers:sa,payload:{client_uuid:randomUUID(),expected_version:bundle.advisory.version,reason:'Synthetic second publish'}});assert.equal(again.statusCode,409,again.body);
-    const notesBefore=(await app.deps.store.repo(C.notifications).all({user_id:perlita.userId})).length;
+    const notesBefore=(await app.deps.store.repo(C.notifications).all({user_id:perlita.userId!})).length;
     const w=await app.inject({method:'POST',url:'/api/v1'+f.path+'/withdraw',headers:sa,payload:{client_uuid:randomUUID(),expected_version:bundle.advisory.version,reason:'Synthetic withdrawal'}});assert.equal(w.statusCode,200,w.body);assert.equal(w.json().advisory.state,'Withdrawn');
-    clock.advance(60_000);await app.deps.jobs.runDue();assert.equal(channel.sent.length,2);assert.equal((await app.deps.store.repo(C.notifications).all({user_id:perlita.userId})).length,notesBefore);assert.equal((await pushJobs()).length,jobs);
+    clock.advance(60_000);await app.deps.jobs.runDue();assert.equal(channel.sent.length,2);assert.equal((await app.deps.store.repo(C.notifications).all({user_id:perlita.userId!})).length,notesBefore);assert.equal((await pushJobs()).length,jobs);
     const log=(await logFor(rows.map(n=>n.id))).filter(d=>d.user_id===perlita.userId);assert.deepEqual(log.filter(d=>d.status==='sent').map(d=>d.to).sort(),[first,second].sort());assert.equal(log.filter(d=>d.status==='failed').length,1);
   });
 

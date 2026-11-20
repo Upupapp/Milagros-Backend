@@ -41,7 +41,8 @@ function mdrrmoSakuna(head: boolean): TabGrant {
       // Owner, 18 Nov 2026 (FE-29): the MDRRMO prints the evacuee roster; read and export only.
       'Evacuee monitoring': ['View', 'View evacuee needs', 'Export reports'],
       // Owner, 19 Nov 2026 (Sakuna step 2): the head alone manages disasters, which sits on Reports & executive.
-      ...(head ? { 'Reports & executive': ['View', 'Manage disasters'] } : {}),
+      // Historical imports (20 Nov 2026): and imports past disasters, incident reports and evacuee lists.
+      ...(head ? { 'Reports & executive': ['View', 'Manage disasters', 'Import records'] } : {}),
     },
   };
 }
@@ -72,7 +73,8 @@ export const PEOPLE: Person[] = [
   {
     id: 'mswdo-head', name: 'MSWDO Head', role: 'Municipal Social Welfare and Development Officer', roleKey: 'mswdo', superAdmin: false, scope: 'lgu',
     tabs: {
-      tulong: all(t('tulong'), ['View', 'Process', 'Approve', 'Release']),
+      // Historical imports (20 Nov 2026): the head also brings in past Tulong records from a file (roles.ts).
+      tulong: all(t('tulong'), ['View', 'Process', 'Approve', 'Release', 'Import past records']),
       dokyu: grant('dokyu', ['Request queue', 'Release & pickup'], each(['Senior Citizen ID', 'Live Birth copy', 'Death Certificate copy'], ['View', 'Process', 'Approve', 'Release'])),
       residents: grant('residents', ['Resident registry', 'Households'], each(['Resident registry', 'Households'], ['View'])),
       dashboard: grant('dashboard', ['My work queue'], each(['My work queue'], ['View'])),
@@ -81,7 +83,8 @@ export const PEOPLE: Person[] = [
   {
     id: 'tawad1', name: 'Brgy. Tawad Staff 1', role: 'Barangay Secretary', roleKey: 'barangay-secretary', superAdmin: false, scope: ['Tawad'],
     tabs: {
-      residents: grant('residents', ['Resident registry', 'Verification queue', 'Households'], each(['Resident registry', 'Verification queue', 'Households'], ['View', 'Verify'])),
+      // Sakuna step 7 (20 Nov 2026): the barangay secretary sends births, deaths and moves for the barangay (roles.ts).
+      residents: grant('residents', ['Resident registry', 'Verification queue', 'Households', 'Barangay updates'], { ...each(['Resident registry', 'Verification queue', 'Households'], ['View', 'Verify']), 'Barangay updates': ['View', 'Submit barangay updates'] }),
       dokyu: grant('dokyu', ['Request queue', 'Release & pickup'], each(TAB_ITEMS['dokyu']![0]!.items, ['View', 'Process', 'Release'])),
       sakuna: grant('sakuna', ['Incident reports'], each(['Incident reports'], ['View', 'Respond'])),
       dashboard: grant('dashboard', ['My work queue'], each(['My work queue'], ['View'])),

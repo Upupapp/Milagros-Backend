@@ -2,6 +2,125 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: Sakuna history imports (Kim, 20 Nov 2026)
+
+OpenAPI refrozen: one operation added (`listDisasterEvacueeRecords`), fields and enums widened; nothing removed. Postgres
+migration `0012_evacuee_records.sql` (table `evacuee_records`). Completes Sakuna restructure step 8 (imports and offline
+templates). Three kinds on the shared import engine, on Sakuna › Reports & executive (View) with the new action
+**Import records** (given to no role; the Super Admin has every action).
+- **`disasters`** (past disasters): name\*, kind\* (`Hazard`; bagyo, baha, lindol, guho, sunog … understood), signal level
+  (`Level`), start date\*, end date (blank: the start), source (blank: "Imported past report"), notes. Each row is a
+  completed disaster (`damage_events`, state `completed`, `ended_on`). Duplicate: the same name and start date. Undo keeps
+  a disaster anything points at (incidents, assessments, SitReps, reports, teams, relief, handoffs, evacuee lists).
+  Municipal staff only.
+- **`incidents`** (past incident reports): reference no., date reported\*, barangay\*, type\* (command types; synonyms),
+  what happened\*, location, reported urgency, people affected, outcome, status (Closed only), disaster (a recorded
+  disaster: its name, or "name (YYYY-MM-DD)"; per-value remap). Each row is a Command & response case in phase
+  `legacy_closed` with its `incidents` mirror (same id), both dated the file's day; `intake_source` `import:<IMP ref>`;
+  the reference no. (else a new IR number) is its `ref`. Duplicate: the same reference no.; else the same day, barangay,
+  type and title. Undo removes reports unchanged since.
+- **`evacuees`** (past evacuee lists, the LGU Pre-DisasterProfile form): tied to one disaster with the new optional
+  **`context: {event_id}`** on `POST /staff/imports` and `POST /staff/imports/{kind}/check` (required for this kind:
+  400 `CONTEXT_REQUIRED`, 404 unknown disaster; other kinds refuse a context). `Import` gains `context`. Families: a
+  Head row starts one, until the next Head or a change of Family #. Rows go to `evacuee_records` (not live admissions),
+  linked to the registry (`person_link {kind: individual|member, id}`) on one name-and-birthdate match. Duplicate: the
+  same person (name and birthdate) for the disaster.
+- **Parse** (all kinds): a column the header names twice (or not at all) takes the heading above it ("PERSON WITH
+  DISABILITY · Male"); rows end above a TOTAL row; rows of only form fillers ("-", "Please choose") are blank.
+- **Template**: `GET /staff/imports/evacuees/template` is the LGU form itself, empty (`Pre-DisasterProfile-template.xlsx`).
+- **`GET /staff/disasters/{id}/evacuee-records`** (`listDisasterEvacueeRecords`, `?centre&q&cursor&limit`) →
+  `{items: [EvacueeRecord], next_cursor, totals: {families, people, by_centre: [{centre, families, people}], sectors:
+  {pwd, solo_parents, four_ps, pregnant, lactating, seniors}}}`. Municipal staff who can open Evacuee monitoring, Damage &
+  needs or Reports & executive (View), and the Super Admin.
+- **Widened.** Disaster `figures.evacuees_recorded {families, people} | null` (GET /staff/disasters, /{id}) and SitRep
+  `content.evacuees_recorded` (CSV: "Evacuees on record (imported lists)"), never mixed into live centre counts. Register
+  `source.channel` gains `imported`; `source` filter (register, analytics, overview export) gains `imported`; analytics
+  `by_source` gains `imported`, and imported reports are left out of timings. `GET /staff/sakuna-analytics/incidents`
+  `event_id=none` now also applies to `active_now`.
+- **Data port.** `Repository.insert(data, {created_at?})`: a historical row's own time (used by imported reports only).
+
+## Unreleased: historical imports (Kim, 20 Nov 2026)
+
+OpenAPI refrozen: eleven operations (tag `imports`) and one request route added, some fields widened; nothing removed.
+Postgres migration `0011_imports.sql` (tables `imports`, `import_rows`; index `requests.link_key`). Existing records are
+brought in from a spreadsheet (.xlsx or CSV, read on the server; 5 MB and 5,000 rows at most), one engine for every kind.
+- **Permissions.** Actions registered, given to no role (the Super Admin has every action): **Import residents** on
+  Residents › Resident registry, **Import past records** on Tulong (per programme item, under Applications).
+- **Kinds.** `residents` (the citizen registry: households by household number; the head becomes an unclaimed registry
+  record: a resident account and profile with no sign-in, `user_id` null, status Unverified, source `Imported`; the others
+  household members) and `tulong_history` (MSWDO past assistance: each row a closed Tulong application with the file's
+  dates and status, Released, Rejected or Cancelled, source `Imported`; a release also gets its payout).
+- **`GET /staff/imports/{kind}/template`** (`downloadImportTemplate`): the .xlsx template (columns, two example rows,
+  Instructions sheet).
+- **`POST /staff/imports/{kind}/parse`** (`parseImportFile`): `{filename, content_base64, sheet?}` → `{columns, rows,
+  row_numbers, header_row, suggested_mapping: {fields: {field: column|null}, values: {}}, fields: [{key, label, required,
+  kind: text|date|number|enum, options?, hint}]}`. Writes nothing. 400 `FILE_UNREADABLE`, `FILE_TOO_LARGE`, `TOO_MANY_ROWS`.
+- **`POST /staff/imports/{kind}/check`** (`checkImportRows`): `{mapping: {fields, values?}, rows: [{row_no, values,
+  choice?: {link_to?, skip?}}]}` → `{items: [{row_no, outcome: ok|error|duplicate|linked|possible, messages, candidates?
+  (≤5 {id, name, detail}), normalized}], summary}`. Writes nothing. 400 `MAPPING_INCOMPLETE`.
+- **`POST /staff/imports`** (`startImport`): `{client_uuid, kind, filename, columns?, mapping}` → 201 `Import` (ref
+  `IMP-YYYY-NNNN`, status `open`). Replay-safe by `client_uuid` (409 `IDEMPOTENCY_CONFLICT`). Audited `import.start`.
+- **`POST /staff/imports/{id}/rows`** (`saveImportRows`): `{rows: [...] ≤500}` → `{import, items: [{row_no, outcome:
+  created|linked|duplicate|failed|skipped, record_id, record_ref, message, replayed}]}`. A saved row answers with its stored
+  result; a failed or skipped row is tried again. 409 `IMPORT_CLOSED`. One audit row per batch (`import.rows`).
+- **`POST /staff/imports/{id}/finish`** (`finishImport`; registry: past Tulong records waiting for these residents are
+  linked, `finish_note`), **`POST /staff/imports/{id}/undo`** (`undoImport`, `{reason, expected_version?}`: removes what is
+  unchanged since; `undo_kept` lists the rest; 409 `ALREADY_UNDONE`). Audited `import.finish`, `import.undo`.
+- **`GET /staff/imports`** (`?kind&cursor&limit`), **`GET /staff/imports/{id}`**, **`GET /staff/imports/{id}/rows`**
+  (`?outcome&cursor&limit`), **`GET /staff/imports/{id}/rows.csv`** (`?outcome=failed`: the file's columns, then `Row in
+  file` and `Problem`, to fix and import again).
+- **`POST /staff/requests/{id}/link-resident`** (`linkImportedRequestResident`): `{expected_version, account_id}` →
+  `StaffRequestDetail`; imported Tulong records only (409 `NOT_IMPORTED`). Audited `request.link_resident`. Imported
+  records also link by themselves when a resident with the same name and birthdate (or the only one of that name in the
+  barangay) signs up, or a registry import is finished.
+- **Widened.** Request `source` gains `Imported` (filter `GET /staff/requests?source=Imported`); `StaffRequestRow
+  .applicant_account_id` may be null (an imported record no resident is linked to) and gains `imported` (file details, or
+  null); the app's `applicantId` is `''` then. `GET /staff/residents` gains `imported` (true/false) and `import_id`
+  filters. Imported records take no Tulong window slot, count as past help for eligibility, and are left out of
+  processing-time figures. A duplicate pair of a sign-up and an imported record keeps the sign-up (merging requests moves
+  the imported record's past records to it). Imported registry records receive no advisories or notices (no sign-in).
+
+## Unreleased: Sakuna step 7, barangay updates (Kim, 20 Nov 2026)
+
+OpenAPI refrozen: seven operations, one file purpose and some optional fields added; nothing removed. Postgres migration
+`0010_barangay_updates.sql`. Decided on the owner's behalf ("decide it yourself"): barangay staff send births, deaths and
+moves for their own barangay, and the municipality reviews them before the registry changes.
+- **Permissions.** Residents gains the sub function **Barangay updates** (`barangay-updates`) and the actions
+  `Submit barangay updates`, `Approve births and deaths` and `Approve moves` (portal nav.ts and roles.ts, re-vendored).
+  Barangay Secretary and Punong Barangay: View and Submit (their barangay scope); Municipal Civil Registrar and its staff:
+  View and Approve births and deaths; MPDC head: View and Approve moves; Planning office staff: View. The broad defaults
+  (Mayor, Administrator, auditor) do not get it. Ruling `barangay_updates` brings existing holders up once. Demo staff
+  `mpdc1` (Planning Officer 1, the MPDC head role) added.
+- **`POST /staff/barangay-updates`** (`submitBarangayUpdate`): `{client_uuid, kind: born|died|moved_in|moved_out, barangay_id,
+  event_on, person?: {kind: individual|member, id}, family_id?, child?: {full_name, sex, relationship_to_head?}, moved_to?,
+  arrival?: {head_name, people, came_from, purok?}, proof_kind?, supporting_kind?, proof_file_ids?, note?}` → 201
+  `BarangayUpdate` (`Pending Review`). A death needs `death_certificate` with 1 file, or `barangay_certification` with
+  `supporting_kind` (`medical_certificate` | `burial_permit`) and 2 files (400 `PROOF_REQUIRED`). 409 `ALREADY_RECORDED`,
+  `DUPLICATE_PENDING`; the same `client_uuid` returns the saved update. Audited `barangay_update.submit`.
+- **`POST /staff/barangay-updates/{id}/decision`** (`decideBarangayUpdate`): `{expected_version, decision: approve|reject,
+  reason?}`. 403 `MISSING_ACTION` (wrong office), `SELF_REVIEW`; 409 `ALREADY_DECIDED`, `VERSION_CONFLICT`; reject needs
+  `reason` (400 `REASON_REQUIRED`). Approving a death sets `deceased_on`, a move out `moved_out_on` and `moved_to` (on the
+  account holder and any household member row of the same person; profile history kept), a birth adds a household member
+  (source `Barangay update`), an arrival is recorded only; `effect` says what changed. Audited `barangay_update.decide`.
+- **`GET /staff/barangay-updates`** (`listBarangayUpdates`, `?status&kind&barangay_id&cursor&limit` → `{items, next_cursor,
+  counts}`), **`GET /staff/barangay-updates/{id}`** (`getBarangayUpdate`, with `subject` and `proof`), **`GET
+  /staff/barangay-updates/{id}/proof/{fileId}`** (`readBarangayUpdateProof`), and the pickers **`GET
+  /staff/barangay-updates/people`** and **`GET /staff/barangay-updates/families`** (`?barangay_id&q`, 20 at most).
+- File purpose `barangay_update_proof` (images or PDF, 10 MB, staff with Submit barangay updates): opened only through its
+  update; `GET /files/{id}/url` and `/raw` answer 403 `SCOPED_EVIDENCE_ROUTE_REQUIRED`.
+- Individuals and household members gain optional `deceased_on`, `moved_out_on` and `moved_to` (absent on older rows).
+
+## Unreleased: Sakuna step 6, linking incident reports to a disaster (Kim, 20 Nov 2026)
+
+OpenAPI refrozen: one operation added and one filter widened; nothing removed.
+- **`POST /staff/command-incidents/{id}/disaster`** (`linkCommandIncidentDisaster`): `{client_uuid, expected_version, event_id, reason?}`
+  links a report to a disaster, or unlinks it with `event_id: null`, at any phase. Phase, triage, response and closure stay;
+  the resident gets no new status line. Kept in the report history (`link`) and the audit log (`command.link`).
+- `GET /staff/command-incidents?event_id=none` and `GET /staff/incident-register?event_id=none` (also its summary and exports) list the
+  reports not linked to any disaster; in the register, older-app reports count as not linked.
+- `PATCH /staff/command-incidents/{id}`: changing only `event_id` no longer sends a reviewed report back to `received`;
+  a change to the report itself still does.
+
 ## Unreleased: Sakuna step 5, sectors and the disaster SitRep (Kim, 19 Nov 2026)
 
 OpenAPI refrozen: five operations and some fields added; nothing removed. Postgres migration `0009_disaster_sitreps.sql`.

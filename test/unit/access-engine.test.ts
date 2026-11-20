@@ -10,10 +10,10 @@ const by = (id: string) => PEOPLE.find((p) => p.id === id)!;
 
 describe('access model (ported access.spec.ts)', () => {
   // P1-PRE-02 (portal 1ac6e0f): Residents + Household vulnerability, Sakuna 4 -> 10 sub functions (54 -> 61).
-  it('has 14 tabs in 5 clusters and 61 sub functions', () => {
+  it('has 14 tabs in 5 clusters and 62 sub functions (Sakuna step 7: Residents › Barangay updates)', () => {
     assert.equal(TABS.length, 14);
     assert.equal(new Set(TABS.map((t) => t.cluster)).size, 5);
-    assert.equal(TABS.reduce((n, t) => n + t.subs.length, 0), 61);
+    assert.equal(TABS.reduce((n, t) => n + t.subs.length, 0), 62);
   });
 
   it('lets the Super Admin open and do everything', () => {

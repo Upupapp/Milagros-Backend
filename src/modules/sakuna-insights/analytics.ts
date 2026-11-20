@@ -14,7 +14,7 @@ import { centres as readinessCentres, view as readinessView } from '../centre-re
 import { access as evacuationAccess } from '../evacuees/service.ts';
 import { access as profileAccess } from '../centres/service.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
-import { canCommand, canLegacy, channelOf, checkType, filterBarangay, loadCommand, loadLegacy, type RegisterFilters, type SourceBlock } from './register.ts';
+import { canCommand, canLegacy, channelOf, checkType, filterBarangay, loadCommand, loadLegacy, sourceMatches, type RegisterFilters, type SourceBlock } from './register.ts';
 import { advisorySummary, centreSummary, incidentSummary } from '../overview/summary.ts';
 import { canExportOverview } from '../overview/policy.ts';
 import { SERIES_MIN_N, endOfDay, firstDayOf, medianPerDay, perDay, shiftDay, type Spark } from '../overview/series.ts';
@@ -103,15 +103,11 @@ async function activeNow(tx: RepositoryFactory, person: Person, f: RegisterFilte
   const filters = await viewableFilters(person, tx);
   if (!filters) return null;
   const rows = await tx.repo(C.commandCases).project({
-    in: { ...filters, phase: ACTIVE, ...(barangay ? { barangay: [barangay] } : {}) } as never, ...(f.event_id ? { where: { event_id: f.event_id } } : {}), limit: ANALYTICS_LIMIT + 1,
+    // Sakuna step 8 (Kim, 20 Nov 2026): event_id "none" is the reports not linked to a disaster, as on the register.
+    in: { ...filters, phase: ACTIVE, ...(barangay ? { barangay: [barangay] } : {}) } as never, ...(f.event_id ? { where: { event_id: f.event_id === 'none' ? null : f.event_id } } : {}), limit: ANALYTICS_LIMIT + 1,
   }, ['id', 'event_id', 'assessment', 'intake_source']);
   if (rows.length > ANALYTICS_LIMIT) return null;
-  return rows.filter((c) => {
-    if (f.type && c.assessment.type !== f.type) return false;
-    if (!f.source) return true;
-    const ch = channelOf(c).channel;
-    return f.source === 'resident' ? ch === 'resident_app' : f.source === 'staff' ? ch === 'staff_intake' : ch === 'legacy_adopted';
-  });
+  return rows.filter((c) => (!f.type || c.assessment.type === f.type) && sourceMatches(f.source, channelOf(c).channel));
 }
 /** Older-app reports still open now (New or Acknowledged), in scope, with the non-date filters; counted in the query. */
 async function legacyOpenNow(tx: RepositoryFactory, person: Person, f: RegisterFilters, barangay: string | undefined) {
@@ -127,7 +123,8 @@ export async function commandIncidentStats(tx: RepositoryFactory, person: Person
   if (!got) return null;
   const { cases, received } = got;
   // Adopted legacy cases went through another workflow first, so their timings would mix two processes: excluded.
-  const timed = cases.filter((c) => !c.legacy_origin);
+  // Imported past reports (Sakuna step 8) have no steps here at all: excluded too.
+  const timed = cases.filter((c) => !c.legacy_origin && channelOf(c).channel !== 'imported');
   const since = (c: CommandCaseRow, t: string | null) => (t ? [minutesBetween(received.get(c.id)!, t)] : []);
   const ids = timed.map((c) => c.id);
   const arrivals = ids.length ? await tx.repo(C.commandHistory).project({ in: { incident_id: ids, action: ['response:arrived'] } }, ['incident_id', 'occurred_at']) : [];
@@ -148,7 +145,7 @@ export async function commandIncidentStats(tx: RepositoryFactory, person: Person
     by_phase: tally(cases, (c) => c.phase, ['received', 'validated', 'dispatched', 'responding', 'closure_review', 'closed', 'legacy_closed']),
     by_type: tally(cases, (c) => c.assessment.type),
     by_barangay: [...barangays.values()].sort((a, b) => b.count - a.count || a.barangay.localeCompare(b.barangay)),
-    by_source: tally(cases, (c) => channelOf(c).channel, ['resident_app', 'staff_intake', 'legacy_adopted']),
+    by_source: tally(cases, (c) => channelOf(c).channel, ['resident_app', 'staff_intake', 'legacy_adopted', 'imported']),
     by_staff_channel: tally(cases.filter((c) => channelOf(c).channel === 'staff_intake'), (c) => c.intake_source),
     by_reported_urgency: tally(cases, (c) => c.assessment.reported_urgency, ['critical', 'high', 'moderate', 'low', 'unknown']),
     by_reviewed_severity: tally(cases, (c) => c.triage?.severity ?? 'not_triaged', ['critical', 'high', 'moderate', 'low', 'unknown', 'not_triaged']),
@@ -167,7 +164,7 @@ export async function commandIncidentStats(tx: RepositoryFactory, person: Person
       to_first_responding: timing(timed.flatMap((c) => since(c, firstPhase(c, 'responding'))), 'server_recorded_at'),
       to_closure_approved: timing(timed.flatMap((c) => since(c, firstPhase(c, 'closed'))), 'server_recorded_at'),
       to_reported_arrival: timing(timed.flatMap((c) => since(c, firstArrival.get(c.id) ?? null)), 'staff_reported_occurred_at'),
-      excluded_adopted_legacy: cases.length - timed.length,
+      excluded_adopted_legacy: cases.filter((c) => c.legacy_origin).length,
     },
     step_timings: stepTimings(timed.map((c) => ({ received_at: received.get(c.id)!, public_updates: c.public_updates }))),
     step_timings_min_n: STEP_MIN_N,
@@ -486,7 +483,7 @@ async function incidentSeries(req: FastifyRequest, tx: RepositoryFactory, person
       const phaseAt = (c: CommandCaseRow, end: number) => { let p: string | null = Date.parse(received.get(c.id)!) < end ? 'received' : null; for (const u of c.public_updates) if (Date.parse(u.recorded_at) < end) p = u.phase; return p; };
       cards['active'] = { ...g, data: endOfDay('S-k1', 'cases', 'phase_timeline_server_recorded', range, w, (end) => cases.filter((c) => { const p = phaseAt(c, end); return p !== null && ACTIVE.includes(p); }).length) };
       cards['sos'] = { ...g, data: perDay('S-k2', 'cases', 'server_received_at', range, w, cases.filter((c) => c.assessment.type === 'sos').map((c) => ({ at: received.get(c.id)! }))) };
-      const timed = cases.filter((c) => !c.legacy_origin).flatMap((c) => { const d = firstPhase(c, 'dispatched'); return d ? [{ at: d, value: Math.round(minutesBetween(received.get(c.id)!, d)) }] : []; });
+      const timed = cases.filter((c) => !c.legacy_origin && channelOf(c).channel !== 'imported').flatMap((c) => { const d = firstPhase(c, 'dispatched'); return d ? [{ at: d, value: Math.round(minutesBetween(received.get(c.id)!, d)) }] : []; });
       cards['median_to_dispatch'] = { ...g, data: medianPerDay('S-k6', 'minutes', 'server_received_to_first_dispatched', range, w, timed, (v) => v) };
     } catch (e) { if (!isLimit(e)) throw e; for (const k of ['active', 'sos', 'median_to_dispatch']) cards[k] = tooManyGate(); }
   }

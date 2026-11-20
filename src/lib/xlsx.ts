@@ -7,7 +7,8 @@ import { zip } from './zip.ts';
  */
 export type Cell = string | number | boolean | null | undefined | { datetime: string } | { date: string };
 export interface Column { header: string; width: number }
-export interface Table { sheet: string; title: string; meta: string[]; columns: Column[]; rows: Cell[][]; footer?: string }
+/** `plain`: the header row is row 1 (no title block), as a template people fill in and upload again. */
+export interface Table { sheet: string; title: string; meta: string[]; columns: Column[]; rows: Cell[][]; footer?: string; plain?: boolean }
 
 /** Characters XML 1.0 forbids (C0 controls other than tab, LF and CR; lone surrogates; U+FFFE/FFFF) are dropped. */
 const xmlAllowed = (ch: string) => { const c = ch.codePointAt(0)!; return c === 0x09 || c === 0x0a || c === 0x0d || (c >= 0x20 && c <= 0xd7ff) || (c >= 0xe000 && c <= 0xfffd) || c >= 0x10000; };
@@ -38,9 +39,11 @@ function sheetPart(t: Table, index: number) {
   const last = colName(Math.max(0, t.columns.length - 1));
   const rows: string[] = [];
   let r = 1;
-  rows.push(`<row r="${r}" ht="20" customHeight="1">${cell(`A${r}`, t.title, 1)}</row>`); r++;
-  for (const m of t.meta) { rows.push(`<row r="${r}">${cell(`A${r}`, m, 2)}</row>`); r++; }
-  r++; // one blank row
+  if (!t.plain) {
+    rows.push(`<row r="${r}" ht="20" customHeight="1">${cell(`A${r}`, t.title, 1)}</row>`); r++;
+    for (const m of t.meta) { rows.push(`<row r="${r}">${cell(`A${r}`, m, 2)}</row>`); r++; }
+    r++; // one blank row
+  }
   const headerRow = r;
   rows.push(`<row r="${r}" ht="28" customHeight="1">${t.columns.map((c, i) => cell(`${colName(i)}${r}`, c.header, 3)).join('')}</row>`); r++;
   for (const row of t.rows) { rows.push(`<row r="${r}">${t.columns.map((_, i) => cell(`${colName(i)}${r}`, row[i])).join('')}</row>`); r++; }

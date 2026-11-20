@@ -123,13 +123,134 @@ interface ReportAccessRow extends Row {person_id:string;office_ids:string[]}
 interface ImprovementHistoryRow extends Row {improvement_id:string;event_id:string;report_id:string;office_id:string;barangay_id:string;actor_user_id:string;acting_person_id:string;action:string;recorded_at:string;snapshot:ImprovementRow}
 interface ImprovementCommandRow extends Row {actor_user_id:string;client_uuid:string;request_hash:string;result:ImprovementRow}
 export interface DamageRow extends Row, DamageData {}
-interface DamageEventRow extends Row, DamageEventData {}
+export interface DamageEventRow extends Row, DamageEventData {}
 interface DamageAccessRow extends Row {person_id:string;office_ids:string[]}
 /** Sakuna step 4 (Kim, 19 Nov 2026): a centre's team for one disaster. Staff accounts for now (kind 'staff'); one leader, up to 4 members. */
 export interface CentreTeamMember {kind:'staff';person_id:string;role:'leader'|'member'}
 export interface CentreTeamRow extends Row {event_id:string;centre_id:string;members:CentreTeamMember[]}
 /** Sakuna step 5b (Kim, 19 Nov 2026): a SitRep of one disaster, its own figures frozen at a cut-off and numbered from 1. */
 export interface DisasterSitrepRow extends Row {event_id:string;number:number;client_uuid:string;actor_user_id:string;acting_person_id:string;by_name:string;from_at:string;cutoff_at:string;content:Record<string,unknown>}
+/** Sakuna step 7 (Kim, 20 Nov 2026): a birth, death or move a barangay sends; the municipality reviews it before the registry changes. */
+export type BarangayUpdateKind = 'born' | 'died' | 'moved_in' | 'moved_out';
+export interface BarangayUpdatePerson { kind: 'individual' | 'member'; id: string; name: string }
+export interface BarangayUpdateRow extends Row {
+  kind: BarangayUpdateKind;
+  status: 'Pending Review' | 'Approved' | 'Rejected';
+  barangay_id: string;
+  barangay: string;
+  /** The day it happened (YYYY-MM-DD, Manila): the birth, the death, the move. */
+  event_on: string;
+  /** died, moved_out: the person (an account holder, by resident account id, or a household member, by member id). */
+  person: BarangayUpdatePerson | null;
+  /** born: the family the child is added to. */
+  family_id: string | null;
+  child: { full_name: string; sex: string; relationship_to_head: string } | null;
+  moved_to: string | null;
+  /** moved_in: the arrival, recorded only (the barangay registers them through the usual registration). */
+  arrival: { head_name: string; people: number; came_from: string; purok: string } | null;
+  proof_kind: 'death_certificate' | 'barangay_certification' | 'birth_certificate' | 'other' | null;
+  supporting_kind: 'medical_certificate' | 'burial_permit' | null;
+  proof_file_ids: string[];
+  note: string;
+  client_uuid: string;
+  actor_user_id: string;
+  acting_person_id: string;
+  submitted_by_name: string;
+  reviewed_by_user_id: string | null;
+  reviewed_by_name: string | null;
+  reviewed_at: string | null;
+  decision_reason: string | null;
+  /** What approval changed, in a plain sentence. */
+  effect: string | null;
+}
+/**
+ * Historical imports (Kim, 20 Nov 2026): one file staff import (citizen registry, MSWDO Tulong history, …), numbered
+ * IMP-YYYY-NNNN. Its rows are sent in batches; `counts` adds up the rows' outcomes.
+ */
+export interface ImportCounts { created: number; linked: number; duplicate: number; failed: number; skipped: number }
+export interface ImportMapping { fields: Record<string, number | null>; values: Record<string, Record<string, string>> }
+/** Sakuna history imports (Kim, 20 Nov 2026): what a whole import is tied to (a past evacuee list: its disaster). */
+export interface ImportJobContext { event_id?: string | undefined }
+export interface ImportJobRow extends Row {
+  ref: string;
+  kind: string;
+  filename: string;
+  /** The file's header row, as read (for the failed-rows CSV). */
+  columns: string[];
+  status: 'open' | 'finished' | 'undone';
+  mapping: ImportMapping;
+  counts: ImportCounts;
+  client_uuid: string;
+  actor_user_id: string;
+  request_hash: string;
+  created_by: string;
+  finished_at: string | null;
+  finished_by: string | null;
+  /** A plain sentence the kind adds when the import is finished (e.g. past Tulong records linked). */
+  finish_note: string | null;
+  undone_at: string | null;
+  undone_by: string | null;
+  undone_reason: string | null;
+  /** Rows whose records were changed after the import, so undo kept them. */
+  undo_kept: Array<{ row_no: number; reason: string }>;
+  /** Chosen at start for the kinds that need it (absent on older imports). */
+  context?: ImportJobContext | null;
+}
+/**
+ * Sakuna history imports (Kim, 20 Nov 2026): one person on a past evacuee list (the LGU's Pre-DisasterProfile form) of a
+ * disaster, as imported. A record of who was listed, not a live admission (live admissions are evacuation_families, which
+ * need resident accounts). `person_link`: the registry person it is, when exactly one matched on name and birthdate.
+ */
+export interface EvacueeRecordRow extends Row {
+  event_id: string;
+  import_id: string;
+  file_row: number;
+  centre: string;
+  /** The family: the import and the row of its head (or of its first row, when the list names no head). */
+  family_key: string;
+  is_head: boolean;
+  last_name: string;
+  first_name: string;
+  middle_name: string | null;
+  suffix: string | null;
+  relationship: string | null;
+  birthdate: string | null;
+  sex: 'Male' | 'Female' | null;
+  place_of_birth: string | null;
+  civil_status: string | null;
+  education: string | null;
+  occupation: string | null;
+  contact: string | null;
+  address: string | null;
+  pregnant: boolean;
+  lactating: boolean;
+  pwd: boolean;
+  solo_parent: boolean;
+  four_ps: boolean;
+  /** First and last name and birthdate, normalised: one person per disaster. */
+  person_key: string;
+  person_link: { kind: 'individual' | 'member'; id: string } | null;
+}
+/** A record an import row created, and its version right after (undo removes it only if it is still that version). */
+export interface ImportRecordRef { collection: string; id: string; version: number }
+export type ImportOutcome = 'created' | 'linked' | 'duplicate' | 'failed' | 'skipped';
+export interface ImportRowRow extends Row {
+  import_id: string;
+  /** The row's number in the file (as the client sent it). */
+  row_no: number;
+  outcome: ImportOutcome;
+  /** The record made (or, for a duplicate, the record already there). */
+  record_id: string | null;
+  record_ref: string | null;
+  message: string;
+  /** The row's cells as sent. */
+  values: string[];
+  /** Rows that belong together (the household number of a registry row). */
+  group_key: string | null;
+  role: string | null;
+  created: ImportRecordRef[];
+  undone_at: string | null;
+}
 export interface CentreTeamHistoryRow extends Row {team_id:string;event_id:string;centre_id:string;actor_user_id:string;acting_person_id:string;before:CentreTeamMember[];after:CentreTeamMember[];recorded_at:string;/** 1 for the team's first change, then 2, 3… (several changes can share a time). */seq:number}
 interface DamageCommandRow extends Row {actor_user_id:string;client_uuid:string;request_hash:string;result:DamageRow}
 interface DamageHistoryRow extends Row {assessment_id:string;action:string;actor_user_id:string;acting_person_id:string;occurred_at:string;recorded_at:string;source:string;snapshot:DamageRow}
@@ -207,7 +328,7 @@ export interface UserRow extends Row {
 export const SEX_VALUES = ['Male', 'Female', 'Prefer not'] as const;
 export type Sex = (typeof SEX_VALUES)[number];
 export interface ResidentAccountRow extends Row {
-  user_id: string;
+  user_id: string | null;
   /** MM-RES-YYYY-#### — the account number, also the future Resident ID number. */
   resident_no: string;
   first_name: string;
@@ -235,7 +356,16 @@ export interface ResidentAccountRow extends Row {
   blocked: boolean;
   terms_accepted_at: string | null;
   demo_scenario: string | null;
+  /**
+   * Historical imports (Kim, 20 Nov 2026): set on a registry record staff imported from a file. Such a record has no
+   * sign-in (`user_id` null); the resident signs up with an account of their own, which the duplicate check pairs with it.
+   * Never set on an account that signed up, so `in: { import_id: [undefined] }` reads only accounts that can sign in.
+   */
+  import_id?: string | null;
 }
+/** A resident account someone signs in with (every account but an imported registry record). */
+export type ClaimedAccount = ResidentAccountRow & { user_id: string };
+export const isClaimed = (a: ResidentAccountRow): a is ClaimedAccount => typeof a.user_id === 'string' && a.user_id !== '';
 
 type DevicePlatform = 'android' | 'ios' | 'web';
 interface DeviceRow extends Row {
@@ -389,7 +519,9 @@ export type FilePurpose =
   | 'id_scan' | 'selfie' | 'profile_photo' | 'requirement' | 'wallet_front' | 'wallet_back' | 'signature' | 'incident_photo'
   | 'post_media' | 'banner' | 'poster' | 'welcome_screen' | 'portrait' | 'service_source' | 'output_document' | 'privacy_export' | 'staff_export' | 'damage_evidence' | 'command_citizen_evidence' | 'command_staff_evidence'
   /** BE-10: a photo sent in a request chat (not a submitted requirement). */
-  | 'chat_photo';
+  | 'chat_photo'
+  /** Sakuna step 7: proof sent with a barangay update (death certificate, barangay certification, …); read only through the update. */
+  | 'barangay_update_proof';
 
 export interface FileRow extends Row {
   owner_user_id: string;
@@ -564,6 +696,11 @@ export interface IndividualRow extends Row {
   household: HouseholdInfo;
   /** 'Mobile App' or 'Barangay Encoder' (mobile RecordSource). */
   source: string;
+  /** Sakuna step 7 (Kim, 20 Nov 2026): set when an approved barangay update records a death (the date of death); the record is kept. */
+  deceased_on?: string | null;
+  /** Sakuna step 7: set when an approved barangay update records a move out of the barangay (the date, and where to). */
+  moved_out_on?: string | null;
+  moved_to?: string | null;
 }
 
 export interface EmergencyContactRow extends Row {
@@ -634,6 +771,11 @@ export interface FamilyMemberRow extends Row {
   source: string;
   /** Dashboards (Q-53): how staff met the person they entered, recorded from the dashboards release on; absent on older rows ("not recorded"). */
   registration_channel?: 'walk_in' | 'outreach' | null;
+  /** Sakuna step 7 (Kim, 20 Nov 2026): set when an approved barangay update records a death (the date of death); the record is kept. */
+  deceased_on?: string | null;
+  /** Sakuna step 7: set when an approved barangay update records a move out of the barangay (the date, and where to). */
+  moved_out_on?: string | null;
+  moved_to?: string | null;
 }
 
 // ---- Duplicate accounts (Sprint 11). Portal pages/duplicates.ts + resident-store settleDuplicate/reopenDuplicate; mobile duplicate screens.
@@ -742,8 +884,9 @@ export interface TulongPayoutRow extends Row {
   item: string;
   barangay: string;
   barangay_id: string;
-  account_id: string;
-  user_id: string;
+  /** Null for an imported past release no resident is linked to yet. */
+  account_id: string | null;
+  user_id: string | null;
   form: 'Cash' | 'Goods' | 'Service';
   /** Cash in integer centavos; null for goods/services or when the program sets no amount. */
   amount_centavos: number | null;
@@ -1238,8 +1381,8 @@ export interface RequestRow extends Row {
   handled_by: 'barangay' | 'lgu';
   barangay: string;
   barangay_id: string;
-  applicant_user_id: string;
-  applicant_account_id: string;
+  applicant_user_id: string | null;
+  applicant_account_id: string | null;
   applicant_name: string;
   purpose: string;
   form_fields: Record<string, unknown>;
@@ -1266,12 +1409,22 @@ export interface RequestRow extends Row {
   /** Staff member who claimed the request (Sprint 14). */
   claimed_by_user_id: string | null;
   claimed_by_name: string | null;
-  /** 'Mobile App' or 'Barangay Encoder' (walk-in, Sprint 14). */
-  source: 'Mobile App' | 'Barangay Encoder';
+  /** 'Mobile App' or 'Barangay Encoder' (walk-in, Sprint 14); 'Imported' for a past record staff imported from a file. */
+  source: 'Mobile App' | 'Barangay Encoder' | 'Imported';
   encoded_by_user_id: string | null;
   /** Set when an office fee was assessed for this request (fee "Assessed by the office"). */
   fee_assessed: boolean;
+  /**
+   * Historical imports (Kim, 20 Nov 2026), only on source 'Imported': the import, the reference number in the file
+   * (voucher or control number), what the file said, and, while no resident is linked, the name key that links it later.
+   */
+  import_id?: string | null;
+  source_ref?: string | null;
+  imported?: ImportedRequestInfo | null;
+  link_key?: string | null;
 }
+/** What an imported past record's file row said (kept as it was). */
+export interface ImportedRequestInfo { import_ref: string; filename: string; file_row: number; name_in_file: string; name_key: string; birthdate: string | null; barangay: string; reference: string | null; remarks: string | null; amount_centavos: number | null }
 
 // ---- Request chat (BE-10): one thread per request, between the resident and the office staff who can open it.
 export type ChatSender = 'resident' | 'staff' | 'auto';
@@ -1322,7 +1475,7 @@ export interface ChatSettingsRow extends Row {
 }
 
 const RequestCollections = {
-  requests: defineCollection<RequestRow>('requests', [['reference_no'], ['applicant_user_id', 'client_uuid']], { indexes: [['applicant_user_id'], ['applicant_account_id'], ['kind', 'status'], ['status'], ['service_key'], ['reference_no']], sorted: ['submitted_at', 'updated_at'] }),
+  requests: defineCollection<RequestRow>('requests', [['reference_no'], ['applicant_user_id', 'client_uuid']], { indexes: [['applicant_user_id'], ['applicant_account_id'], ['kind', 'status'], ['status'], ['service_key'], ['reference_no'], ['link_key']], sorted: ['submitted_at', 'updated_at'] }),
   requestChats: defineCollection<RequestChatRow>('request_chats', [['request_id']], { indexes: [['applicant_user_id'], ['kind'], ['barangay'], ['item'], ['office']] }),
   requestChatMessages: defineCollection<RequestChatMessageRow>('request_chat_messages', [['request_id', 'seq'], ['author_user_id', 'client_uuid']], { indexes: [['request_id']] }),
   chatQuickReplies: defineCollection<ChatQuickReplyRow>('chat_quick_replies', [], { indexes: [['office']] }),
@@ -1514,6 +1667,10 @@ export const C = {
   centreTeams:defineCollection<CentreTeamRow>('centre_teams',[['event_id','centre_id']],{indexes:[['event_id']]}),
   centreTeamHistory:defineCollection<CentreTeamHistoryRow>('centre_team_history',[],{indexes:[['team_id'],['event_id']]}),
   disasterSitreps:defineCollection<DisasterSitrepRow>('disaster_sitreps',[['event_id','number'],['actor_user_id','client_uuid']],{indexes:[['event_id']]}),
+  barangayUpdates:defineCollection<BarangayUpdateRow>('barangay_updates',[['actor_user_id','client_uuid']],{indexes:[['barangay_id'],['status'],['kind']]}),
+  imports: defineCollection<ImportJobRow>('imports', [['ref'], ['actor_user_id', 'client_uuid']], { indexes: [['kind']] }),
+  importRows: defineCollection<ImportRowRow>('import_rows', [['import_id', 'row_no']], { indexes: [['import_id'], ['import_id', 'group_key']] }),
+  evacueeRecords: defineCollection<EvacueeRecordRow>('evacuee_records', [], { indexes: [['event_id'], ['import_id'], ['event_id', 'person_key']] }),
   damageCommands:defineCollection<DamageCommandRow>('damage_commands',[['actor_user_id','client_uuid']]),
   damageHistory:defineCollection<DamageHistoryRow>('damage_history',[],{indexes:[['assessment_id']],sorted:['recorded_at']}),
   preparednessAssessments: defineCollection<AssessmentRow>('preparedness_assessments', [['barangay_id']], { indexes: [['barangay']] }),

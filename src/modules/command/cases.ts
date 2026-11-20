@@ -13,7 +13,7 @@ import { hash } from '../damage/service.ts';
 import { access, officeAllowed, eventAllowed, scoped } from './access.ts';
 import { attachStage, evidence, staffBundle, citizenDto } from './media.ts';
 import { allocate, canonicalPerson, release } from './resources.ts';
-import type { Create, StaffCreate, ReportFieldsType, Verify, Edit, Dispatch, Response, ProposeClosure, Review } from './schemas.ts';
+import type { Create, StaffCreate, ReportFieldsType, Verify, Edit, Dispatch, Response, ProposeClosure, Review, LinkDisaster } from './schemas.ts';
 
 export const normalizeReport=(data:ReportFieldsType):ReportFieldsType=>({...data,location:{...data.location,observed_at:data.location.observed_at?new Date(data.location.observed_at).toISOString():null}});
 export function validateReport(req:FastifyRequest,data:ReportFieldsType){
@@ -72,9 +72,9 @@ export async function createCase(req:FastifyRequest,tx:RepositoryFactory,body:z.
   if(!staff)await req.server.deps.events.emit(tx,{type:'incident.reported',entity:'incident',entity_id:saved.id,payload:{user_id:user.id,ref,barangay:barangay.name,type:data.type}},{actor_user_id:user.id,request_id:req.id});
   return staff?staffBundle(req,tx,saved):citizenDto(saved);
 }
-type Mutation=z.infer<typeof Edit>|z.infer<typeof Verify>|z.infer<typeof Dispatch>|z.infer<typeof Response>|z.infer<typeof ProposeClosure>|z.infer<typeof Review>|{client_uuid:string;expected_version:number;reason:string;resource_versions:Record<string,number>};
-export async function mutate(req:FastifyRequest,tx:RepositoryFactory,id:string,action:'edit'|'verify'|'dispatch'|'cancel'|'response'|'closure'|'review',body:Mutation){
-  const required={edit:'Edit',verify:'Verify',dispatch:'Dispatch',cancel:'Dispatch',response:'Respond',closure:'Respond',review:'Close'}[action];
+type Mutation=z.infer<typeof Edit>|z.infer<typeof LinkDisaster>|z.infer<typeof Verify>|z.infer<typeof Dispatch>|z.infer<typeof Response>|z.infer<typeof ProposeClosure>|z.infer<typeof Review>|{client_uuid:string;expected_version:number;reason:string;resource_versions:Record<string,number>};
+export async function mutate(req:FastifyRequest,tx:RepositoryFactory,id:string,action:'edit'|'link'|'verify'|'dispatch'|'cancel'|'response'|'closure'|'review',body:Mutation){
+  const required={edit:'Edit',link:'Edit',verify:'Verify',dispatch:'Dispatch',cancel:'Dispatch',response:'Respond',closure:'Respond',review:'Close'}[action];
   const {ctx,incident:row}=await scoped(req,tx,id,required);
   const digest=hash({action,id,body,acting_person_id:ctx.person.id});
   const prior=await tx.repo(C.commandCommands).findOne({actor_user_id:ctx.user.id,client_uuid:body.client_uuid});
@@ -89,8 +89,14 @@ export async function mutate(req:FastifyRequest,tx:RepositoryFactory,id:string,a
     if(!['received','validated'].includes(row.phase))throw new AppError(409,'INCIDENT_CONTENT_LOCKED','Cancel/reopen the appropriate workflow before changing reviewed content');
     const b=body as z.infer<typeof Edit>;next.assessment=normalizeReport(b.data);validateReport(req,next.assessment);source=b.reason;
     if(b.event_id!==undefined){eventAllowed(ctx.events,b.event_id);if(b.event_id)await tx.repo(C.damageEvents).require(b.event_id);next.event_id=b.event_id;}
-    if(!isDeepStrictEqual(next.assessment,row.assessment)||next.event_id!==row.event_id){next.content_revision++;next.verified_revision=null;next.triage=null;next.phase='received';}
+    // Sakuna step 6 (Kim, 20 Nov 2026): only a change to the report itself re-opens review; a disaster link does not.
+    if(!isDeepStrictEqual(next.assessment,row.assessment)){next.content_revision++;next.verified_revision=null;next.triage=null;next.phase='received';}
     next.retained_evidence_ids=await attachStage(req,tx,next,next.assessment.evidence_ids,ctx.user.id);
+  }else if(action==='link'){
+    // Sakuna step 6: the disaster a report belongs to, set or cleared at any phase; triage, response and closure stay.
+    const b=body as z.infer<typeof LinkDisaster>;
+    if(b.event_id){eventAllowed(ctx.events,b.event_id);await tx.repo(C.damageEvents).require(b.event_id);}
+    next.event_id=b.event_id;source=b.reason.trim()||(b.event_id?'Linked to a disaster':'Unlinked from its disaster');
   }else if(action==='verify'){
     if(!['received','validated'].includes(row.phase))throw new AppError(409,'INVALID_COMMAND_PHASE','Only received/validated content can be triaged');
     const b=(body as z.infer<typeof Verify>).triage;
@@ -174,13 +180,15 @@ export async function mutate(req:FastifyRequest,tx:RepositoryFactory,id:string,a
     }
   }
   if(isDeepStrictEqual(next,row)){markNoChange(req);await tx.repo(C.commandCommands).insert({actor_user_id:ctx.user.id,client_uuid:body.client_uuid,request_hash:digest,result_kind:'case',result:row});return staffBundle(req,tx,row);}
+  if(action!=='link'){
   if(!publicMessage)publicMessage={received:'Staff review pending',validated:'Staff reviewed the report',dispatched:'Response resources assigned',responding:'Response update recorded',closure_review:'Closure proposed; independent review pending',closed:'Closure reviewed',legacy_closed:'Legacy closure requires command review'}[next.phase];
   if(action==='cancel')publicMessage='Dispatch cancelled; response assignment pending';
   if(next.phase==='closed'&&next.closure?.outcome==='unable_to_complete'&&!('public_message' in body&&body.public_message))publicMessage='Closure reviewed; unresolved need and accountable follow-up recorded';
   next.public_updates.push({phase:next.phase,message:publicMessage,occurred_at:occurred,recorded_at:now});
+  }
   const {id:_id,version:_v,created_at:_c,updated_at:_u,...patch}=next;
   const saved=await tx.repo(C.commandCases).update(id,patch,row.version);
-  await legacySync(req,tx,saved,publicMessage);await record(req,tx,saved,action==='response'?`response:${(body as z.infer<typeof Response>).action}`:action,source,ctx,occurred);
+  if(action!=='link')await legacySync(req,tx,saved,publicMessage);await record(req,tx,saved,action==='response'?`response:${(body as z.infer<typeof Response>).action}`:action,source,ctx,occurred);
   await appendAudit(tx,req,{action:`command.${action}`,entity:'command_incident',entity_id:id,before:row,after:saved});
   // Resident case update (P1-MDR-01): only a real phase change on a resident-owned report; the command notices are on by owner ruling of 18 Nov 2026 (case-notice-rulings.ts).
   if(saved.owner_user_id&&saved.phase!==row.phase)await req.server.deps.events.emit(tx,{type:'command.phase_changed',entity:'incident',entity_id:saved.id,payload:{user_id:saved.owner_user_id,ref:saved.ref,phase:saved.phase,previous_phase:row.phase,action,...(typed?{message:typed}:{})}},{actor_user_id:ctx.user.id,request_id:req.id});

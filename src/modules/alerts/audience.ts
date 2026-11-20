@@ -1,4 +1,4 @@
-import {C,type AlertRow,type AlertCommunityRow,type AlertMembershipRow,type UserRow,type ResidentAccountRow} from '../../data/collections.ts';
+import {C,type AlertRow,type AlertCommunityRow,type AlertMembershipRow,type UserRow,type ResidentAccountRow,type ClaimedAccount,isClaimed} from '../../data/collections.ts';
 import type {RepositoryFactory} from '../../ports/repository.ts';
 import {AppError} from '../../lib/errors.ts';
 import {hash} from '../damage/service.ts';
@@ -16,7 +16,7 @@ export async function currentMembership(tx:RepositoryFactory,m:AlertMembershipRo
 export async function audience(tx:RepositoryFactory,c:ContentType,now:string){
   const communities:AlertCommunityRow[]=[];for(const id of c.community_ids)communities.push(await tx.repo(C.alertCommunities).require(id));
   const bs=await tx.repo(C.barangays).find({});const barangays=c.audience==='municipality_public'?bs:bs.filter(b=>communities.some(x=>x.barangay_id===b.id));
-  const accounts=await tx.repo(C.residentAccounts).find({in:{barangay_id:barangays.map(b=>b.id)},limit:5001});
+  const accounts=(await tx.repo(C.residentAccounts).find({in:{barangay_id:barangays.map(b=>b.id),import_id:[undefined]},limit:5001})).filter(isClaimed);
   if(accounts.length>5000)throw new AppError(409,'ALERT_AUDIENCE_LOCAL_LIMIT','Local bounded audience supports5000 registered accounts; unavailable is not zero reach');
   const users=await tx.repo(C.users).find({in:{id:accounts.map(a=>a.user_id)}});const userMap=new Map(users.map(u=>[u.id,u]));
   const memberships=await tx.repo(C.alertMemberships).find({in:{community_id:c.community_ids},limit:5001});
@@ -26,7 +26,7 @@ export async function audience(tx:RepositoryFactory,c:ContentType,now:string){
   // current members. A resident with one targeted membership keeps the fingerprint entry it had before BE-21, so
   // advisories approved earlier stay approved; a second targeted membership adds to it (and needs approving again).
   const membershipsByUser=new Map<string,AlertMembershipRow[]>();for(const m of [...memberships].sort((a,b)=>a.id.localeCompare(b.id)))membershipsByUser.set(m.user_id,[...(membershipsByUser.get(m.user_id)??[]),m]);const communityMap=new Map(communities.map(x=>[x.id,x]));
-  const eligible:ResidentAccountRow[]=[];const fingerprints:unknown[]=[];const currentMemberships=new Set<string>();const heldBy=new Map<string,string[]>();let unresolved=0;
+  const eligible:ClaimedAccount[]=[];const fingerprints:unknown[]=[];const currentMemberships=new Set<string>();const heldBy=new Map<string,string[]>();let unresolved=0;
   for(const a of accounts){const u=userMap.get(a.user_id);if(!u||u.kind!=='citizen'||u.disabled_at||a.blocked)continue;
     if(c.audience==='municipality_public'){eligible.push(a);continue;}
     const held=membershipsByUser.get(a.user_id)??[];const states:boolean[]=[];
@@ -42,7 +42,7 @@ export async function audience(tx:RepositoryFactory,c:ContentType,now:string){
   return{dto:{captured_at:now,fingerprint,current:coverage.every(x=>x.current),complete_population:'unknown' as const,known_registered_eligible:eligible.length,unresolved_registered:unresolved,communities:coverage,template_paused:templatePaused,source:'Current registered resident accounts plus the community memberships recorded for this advisory. This is not the whole population, and it does not say how many people a provider reached.',provider:'unavailable' as const},eligible,muted,deviceUsers,templatePaused,heldBy};
 }
 /** Who of these residents muted general advisories, and who has a phone registered for push. */
-async function channels(tx:RepositoryFactory,eligible:readonly ResidentAccountRow[]){
+async function channels(tx:RepositoryFactory,eligible:readonly ClaimedAccount[]){
   const prefs=await tx.repo(C.notificationPreferences).find({in:{user_id:eligible.map(a=>a.user_id)}});const muted=new Set(prefs.filter(p=>p.channels.general_advisories===false).map(p=>p.user_id));
   const devices=phoneDevices(await tx.repo(C.devices).find({in:{user_id:eligible.map(a=>a.user_id)}}));const deviceUsers=new Set(devices.map(d=>d.user_id));
   return{muted,deviceUsers};
@@ -56,7 +56,7 @@ async function channels(tx:RepositoryFactory,eligible:readonly ResidentAccountRo
  */
 async function publishedRecipients(tx:RepositoryFactory,a:AlertRow){
   const rows=await tx.repo(C.alertRecipients).find({where:{advisory_id:a.id},limit:5001});
-  const accounts=rows.length?await tx.repo(C.residentAccounts).find({in:{user_id:rows.map(r=>r.user_id)},limit:5001}):[];
+  const accounts=(rows.length?await tx.repo(C.residentAccounts).find({in:{user_id:rows.map(r=>r.user_id)},limit:5001}):[]).filter(isClaimed);
   const users=new Map((accounts.length?await tx.repo(C.users).find({in:{id:accounts.map(x=>x.user_id)}}):[]).map(u=>[u.id,u]));
   const eligible=accounts.filter(x=>{const u=users.get(x.user_id);return!!u&&u.kind==='citizen'&&!u.disabled_at&&!x.blocked;});
   const left=new Set<string>();
@@ -89,7 +89,7 @@ export async function applicable(tx:RepositoryFactory,a:AlertRow,now:string){
  * in) and the audience fingerprint it was approved with. A re-publication after a new review adds the residents it now
  * reaches; nobody already recorded is removed.
  */
-export async function recordPublication(tx:RepositoryFactory,a:AlertRow,scope:{eligible:readonly ResidentAccountRow[];heldBy:ReadonlyMap<string,string[]>;dto:{fingerprint:string}},at:string){
+export async function recordPublication(tx:RepositoryFactory,a:AlertRow,scope:{eligible:readonly ClaimedAccount[];heldBy:ReadonlyMap<string,string[]>;dto:{fingerprint:string}},at:string){
   const repo=tx.repo(C.alertRecipients);const known=new Set((await repo.find({where:{advisory_id:a.id},limit:5001})).map(r=>r.user_id));
   for(const x of scope.eligible)if(!known.has(x.user_id)){await repo.insert({advisory_id:a.id,content_revision:a.content_revision,user_id:x.user_id,community_ids:[...(scope.heldBy.get(x.user_id)??[])].sort(),published_at:at});known.add(x.user_id);}
   return{audience_fingerprint:scope.dto.fingerprint,recipient_count:known.size,captured_at:at,source:'publish' as const};
