@@ -26,6 +26,8 @@ import { ANALYTICS_LIMIT, available, compareHead, comparedBlock, denied, figures
  * Times are server-recorded unless a field says otherwise.
  */
 const WEEKLY_AFTER_DAYS = 92;
+/** Calendar months above two years (Kim, 20 Nov 2026: ranges up to ten years), so a chart has at most ~120 points. */
+const MONTHLY_AFTER_DAYS = 731;
 
 /** Days analytics cover when no range is given: the same as the register (and so the Incident reports page). */
 const ANALYTICS_DEFAULT_DAYS = 90;
@@ -36,16 +38,21 @@ export function rangeOf(req: FastifyRequest, q: { from?: string | undefined; to?
   return envelopeRange(req, q, basis, ANALYTICS_DEFAULT_DAYS, ANALYTICS_MAX_DAYS);
 }
 
-/** Day buckets (or Monday-start weeks over long ranges) covering the range, each starting at zero. */
+/** Day buckets (Monday-start weeks above 92 days, calendar months above 731) covering the range, each starting at zero. */
 export function buckets(range: Range) {
   const days = Math.round((Date.parse(range.to) - Date.parse(range.from)) / DAY_MS) + 1;
-  const bucket: 'day' | 'week' = days > WEEKLY_AFTER_DAYS ? 'week' : 'day';
+  const bucket: 'day' | 'week' | 'month' = days > MONTHLY_AFTER_DAYS ? 'month' : days > WEEKLY_AFTER_DAYS ? 'week' : 'day';
   const startOf = (day: string) => {
     if (bucket === 'day') return day;
+    if (bucket === 'month') return day.slice(0, 7) + '-01';
     const d = new Date(`${day}T00:00:00Z`);
     return new Date(d.getTime() - ((d.getUTCDay() + 6) % 7) * DAY_MS).toISOString().slice(0, 10);
   };
   const starts: string[] = [];
+  if (bucket === 'month') {
+    for (let d = new Date(`${startOf(range.from)}T00:00:00Z`); d.toISOString().slice(0, 10) <= range.to; d.setUTCMonth(d.getUTCMonth() + 1)) starts.push(d.toISOString().slice(0, 10));
+    return { bucket, starts, startOf };
+  }
   for (let t = Date.parse(`${startOf(range.from)}T00:00:00Z`); t <= Date.parse(`${range.to}T00:00:00Z`); t += (bucket === 'day' ? 1 : 7) * DAY_MS) starts.push(new Date(t).toISOString().slice(0, 10));
   return { bucket, starts, startOf };
 }

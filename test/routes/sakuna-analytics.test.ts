@@ -26,6 +26,11 @@ describe('Sakuna analytics (Sakuna v2 §3)', () => {
     const w = buckets({ from: '2026-01-01', to: '2026-06-30', basis: '' });
     assert.equal(w.bucket, 'week');
     assert.equal(w.starts[0], '2025-12-29', 'weeks start on Monday');
+    assert.equal(buckets({ from: '2024-11-21', to: '2026-11-20', basis: '' }).bucket, 'week', '731 days is still weekly');
+    const m = buckets({ from: '2016-11-25', to: '2026-11-20', basis: '' });
+    assert.equal(m.bucket, 'month', 'ten years are monthly');
+    assert.deepEqual([m.starts[0], m.starts[1], m.starts.at(-1), m.starts.length], ['2016-11-01', '2016-12-01', '2026-11-01', 121]);
+    assert.equal(m.startOf('2020-02-29'), '2020-02-01');
   });
 
   it('counts command cases and legacy reports per store, with server-recorded timings', async () => {
@@ -83,6 +88,10 @@ describe('Sakuna analytics (Sakuna v2 §3)', () => {
     assert.equal(body.legacy.status, 'available');
     // Kim 20 Nov 2026: historical ranges of up to 10 years are accepted; longer gets the plain 400.
     assert.equal((await call('GET', '/staff/sakuna-analytics/incidents?from=2024-01-01&to=2026-01-01', sa)).statusCode, 200, '2 years');
+    const decade = await call('GET', '/staff/sakuna-analytics/incidents?from=2016-11-25&to=2026-11-20', sa);
+    assert.equal(decade.statusCode, 200, decade.body);
+    assert.equal(decade.json().legacy.data.trend.bucket, 'month');
+    assert.equal(decade.json().legacy.data.trend.points.reduce((n: number, p: { count: number }) => n + p.count, 0), body.legacy.data.trend.points.reduce((n: number, p: { count: number }) => n + p.count, 0), 'the same reports, grouped by month');
     for (const path of ['incidents', 'summary']) {
       const long = await call('GET', `/staff/sakuna-analytics/${path}?from=2015-01-01&to=2026-06-01`, sa);
       assert.equal(long.statusCode, 400, `${path}: over 3660 days`);

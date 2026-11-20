@@ -15,7 +15,8 @@ const block = <T extends z.ZodType>(data: T) => z.object({
   status: z.enum(['available', 'partial', 'denied', 'unavailable']), reasons: z.array(z.string()), complete: z.boolean(), checked_at: z.string(), data: data.nullable(),
 });
 const Excluded = z.object({ excluded_by_filter: z.literal(true) });
-const Bucket = z.enum(['day', 'week']);
+/** `month` above 731 days (ranges go up to 3660 days). */
+const Bucket = z.enum(['day', 'week', 'month']);
 const Trend = z.object({ bucket: Bucket, points: z.array(z.object({ start: z.string(), count: z.number().int() })) });
 const Timing = z.object({ n, median_minutes: n.nullable(), p90_minutes: n.nullable(), basis: z.string() });
 const Range = z.object({ from: z.string(), to: z.string(), basis: z.string() });

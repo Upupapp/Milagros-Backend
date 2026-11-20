@@ -2,6 +2,12 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: Sakuna trends by month over two years (Kim, 20 Nov 2026)
+
+OpenAPI refrozen: a value added to an enum; nothing removed. Sakuna analytics trends (`/staff/sakuna-analytics/*`, and
+centre flows) use `bucket: "month"` (points start on the 1st) for ranges over 731 days; ranges still go up to 3660 days.
+Day (up to 92 days) and Monday-week buckets are unchanged.
+
 ## Unreleased: test data labels on a demo staging server (Kim, 20 Nov 2026)
 
 No contract change. New setting `TEST_DATA_LABELS` (`shown` default, `hidden`). With `hidden` every overview reply

@@ -320237,7 +320237,8 @@
                                           "type": "string",
                                           "enum": [
                                             "day",
-                                            "week"
+                                            "week",
+                                            "month"
                                           ]
                                         },
                                         "points": {
@@ -320774,7 +320775,8 @@
                                           "type": "string",
                                           "enum": [
                                             "day",
-                                            "week"
+                                            "week",
+                                            "month"
                                           ]
                                         },
                                         "points": {
@@ -322124,7 +322126,8 @@
                                   "type": "string",
                                   "enum": [
                                     "day",
-                                    "week"
+                                    "week",
+                                    "month"
                                   ]
                                 },
                                 "basis": {
@@ -322757,7 +322760,8 @@
                                       "type": "string",
                                       "enum": [
                                         "day",
-                                        "week"
+                                        "week",
+                                        "month"
                                       ]
                                     },
                                     "points": {
@@ -322907,7 +322911,8 @@
                                       "type": "string",
                                       "enum": [
                                         "day",
-                                        "week"
+                                        "week",
+                                        "month"
                                       ]
                                     },
                                     "points": {
