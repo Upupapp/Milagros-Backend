@@ -288,6 +288,12 @@ export const ConfigSchema = z.object({
   DATABASE_MIGRATIONS: z.enum(['check', 'apply', 'off']).optional(),
   /** `mock` = local demo identities + HS256 tokens. `none` = every token is rejected (no dev routes). Firebase comes later (L2). */
   AUTH_PROVIDER: z.enum(['mock', 'none', 'firebase']).default('mock'),
+  /**
+   * `shown` (default): overview replies carry `test_data: true` outside production, so the portal shows a "Test data"
+   * badge. `hidden`: a demo staging server sends `test_data: false` and no reasons (owner, 20 Nov 2026: no "test data"
+   * labels on the deployed demo). Refused with NODE_ENV=production. `test_payments_only` is not affected.
+   */
+  TEST_DATA_LABELS: z.enum(['shown', 'hidden']).default('shown'),
   FIREBASE_CITIZEN_ONBOARDING: z.enum(['true', 'false']).default('false').transform(v => v === 'true'),
   FIREBASE_ONBOARDING_EMAIL_ALLOWLIST: z.string().default(''),
   FIREBASE_PROJECT_ID: z.string().regex(/^[a-z][a-z0-9-]+$/).optional(),
@@ -421,6 +427,9 @@ export const ConfigSchema = z.object({
   // provider signs anyone in under NODE_ENV=production until the owner approves one.
   if (c.NODE_ENV === 'production' && c.AUTH_PROVIDER === 'mock') {
     ctx.addIssue({ code: 'custom', path: ['AUTH_PROVIDER'], message: 'mock auth is not allowed with NODE_ENV=production' });
+  }
+  if (c.NODE_ENV === 'production' && c.TEST_DATA_LABELS === 'hidden') {
+    ctx.addIssue({ code: 'custom', path: ['TEST_DATA_LABELS'], message: 'test data labels cannot be hidden with NODE_ENV=production' });
   }
   if (c.FIREBASE_CITIZEN_ONBOARDING) {
     const emails = c.FIREBASE_ONBOARDING_EMAIL_ALLOWLIST.split(',').map(v => v.trim().toLowerCase()).filter(Boolean);

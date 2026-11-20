@@ -317,6 +317,7 @@ named). "Secret" = keep it in the host's secret store; never commit, log or bake
 | `DATABASE_POOL_MAX` | | `10` | | Per instance |
 | `DATABASE_MIGRATIONS` | not `off` | `check` in production, else `off` | | See postgres.md |
 | `AUTH_PROVIDER` | `none` only today | `mock` | | Production refuses `mock` and `firebase` |
+| `TEST_DATA_LABELS` | `shown` | `shown` | | `hidden` sends `test_data: false` on a demo staging server (no "Test data" badge); production refuses `hidden` |
 | `AUTH_TOKEN_TTL_S` | | `43200` | | |
 | `AUTH_REFRESH_TTL_S` | | `2592000` | | |
 | `AUTH_MOCK_SECRET` | (mock refused) | generated | yes | Dev only |

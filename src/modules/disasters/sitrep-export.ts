@@ -302,7 +302,9 @@ export async function sitrepPdf(r: Sitrep): Promise<Uint8Array> {
   // Executive summary.
   const dmg = c.damage, aff = c.affected, inc = c.incidents, ev = c.evacuees_recorded;
   const summary: string[] = [];
-  summary.push(`This report covers ${dis.name}, a ${hazard.toLowerCase()} ${levelPhrase(dis.level)}, from ${when(r.from_at)} to ${when(r.cutoff_at)} (Manila time). `
+  // "a typhoon", "an earthquake"; the catch-all kind reads as "a disaster", never "a other".
+  const kindPhrase = hazard === 'Other' ? 'a disaster' : `${/^[aeiou]/i.test(hazard) ? 'an' : 'a'} ${hazard.toLowerCase()}`;
+  summary.push(`This report covers ${dis.name}, ${kindPhrase} ${levelPhrase(dis.level)}, from ${when(r.from_at)} to ${when(r.cutoff_at)} (Manila time). `
     + (dis.state === 'completed' ? `The disaster was marked completed${dis.ended_on ? ` on ${day(dis.ended_on)}` : ''}.` : dis.state === 'monitoring' ? 'The disaster is under monitoring.' : 'The disaster is active.'));
   const brgys = d?.damage?.by_barangay.length;
   if (!dmg) summary.push(notAvailable('Damage assessment figures'));

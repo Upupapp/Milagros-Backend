@@ -48,6 +48,7 @@ export function previousRange(r: Range): Range {
 /** Why a reply holds test data (§0.4). Server configuration and the data's own authority marks only. */
 export function testDataReasons(req: FastifyRequest, extra: string[] = []): string[] {
   const c = req.server.config;
+  if (c.TEST_DATA_LABELS === 'hidden') return []; // demo staging only; refused in production (config/env.ts)
   const out: string[] = [];
   if (c.NODE_ENV !== 'production') out.push('NON_PRODUCTION');
   if (c.AUTH_PROVIDER === 'mock') out.push('MOCK_SIGN_IN');

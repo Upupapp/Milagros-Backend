@@ -2,6 +2,13 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: test data labels on a demo staging server (Kim, 20 Nov 2026)
+
+No contract change. New setting `TEST_DATA_LABELS` (`shown` default, `hidden`). With `hidden` every overview reply
+sends `test_data: false` and `test_data_reasons: []`, so the portal shows no "Test data" badge or "Test stock" chip.
+`test_payments_only` is unchanged. Production refuses `hidden`. The SitRep PDF now says "a disaster" for the kind Other
+(it said "a other") and "an" before a vowel.
+
 ## Unreleased: SitRep exports (Kim, 20 Nov 2026)
 
 OpenAPI refrozen: a query parameter and fields added; nothing removed.

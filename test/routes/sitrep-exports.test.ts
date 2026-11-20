@@ -154,7 +154,7 @@ describe('SitRep exports: CSV, Excel and PDF', () => {
     pages.forEach((p, i) => assert.ok(p.includes(`page ${i + 1} of ${pages.length}`), `footer on page ${i + 1}`));
     const text = pages.join(' ');
     assert.ok(text.includes(`Situation Report No. ${s.number}`));
-    assert.ok(text.includes('Sample Typhoon Uno'));
+    assert.ok(text.includes('Sample Typhoon Uno, a typhoon at Signal No. 3'), 'the kind reads with its article');
     assert.ok(text.includes('Signal No. 3'));
     assert.ok(text.includes(`${c.damage.families} families (${c.damage.people} people) in 3 barangays are recorded as affected`), 'the executive summary family count');
     assert.ok(text.includes(`${c.incidents.total} incident reports are linked to this disaster; ${c.incidents.open} are still open`));
@@ -169,6 +169,7 @@ describe('SitRep exports: CSV, Excel and PDF', () => {
     const old = (await app.deps.store.repo(C.disasterSitreps).get(made.id))!;
     const { detail: _d, evacuees_recorded: _e, ...content } = old.content as Record<string, unknown>;
     void _d; void _e;
+    content.disaster = { ...(content.disaster as Record<string, unknown>), hazard: 'other' }; // the catch-all kind
     await app.deps.store.repo(C.disasterSitreps).update(old.id, { content }, old.version);
     const read = (await call('GET', `/staff/disaster-sitreps/${old.id}`, sa)).json();
     assert.equal(read.content.detail, null); assert.equal(read.content.evacuees_recorded, null);
@@ -188,6 +189,7 @@ describe('SitRep exports: CSV, Excel and PDF', () => {
     const pages = await pdfPages(pdf.rawPayload);
     const text = pages.join(' ');
     assert.ok(text.includes('were not saved for SitReps made before 20 Nov 2026'));
+    assert.ok(text.includes('Sample Typhoon Uno, a disaster at Signal No. 3') && !text.includes('a other'), '"a disaster", never "a other"');
     assert.ok(text.includes(`${read.content.damage.families} families (${read.content.damage.people} people) are recorded as affected`));
     pages.forEach((p, i) => assert.ok(p.includes(`page ${i + 1} of ${pages.length}`)));
     assert.equal((await get(`/staff/disaster-sitreps/${old.id}/export?format=docx`)).statusCode, 400);

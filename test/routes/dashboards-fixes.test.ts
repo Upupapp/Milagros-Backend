@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import type { FastifyInstance } from 'fastify';
 import { C, type RequestRow } from '../../src/data/collections.ts';
 import { trendOf } from '../../src/modules/overview/service-analytics.ts';
+import { parseConfig } from '../../src/config/env.ts';
 import { PERLITA, bearer, buildDemoApp, signIn } from '../helpers.ts';
 import { caller, staff, type H } from '../request-helpers.ts';
 import { commandFixture } from '../command-fixtures.ts';
@@ -14,6 +15,19 @@ type Clock = { set(iso: string): void };
 const Z = (d: string, h = 1) => `${d}T${String(h).padStart(2, '0')}:00:00.000Z`;
 
 describe('Dashboards fix round', () => {
+  it('TEST_DATA_LABELS=hidden drops the test data flag on a demo staging server, and production refuses it', async () => {
+    const app = await buildDemoApp({ TEST_DATA_LABELS: 'hidden' });
+    try {
+      const sa = bearer(await signIn(app, staff('sa')));
+      const d = (await caller(app)('GET', '/staff/dashboard', sa)).json();
+      assert.equal(d.test_data, false);
+      assert.deepEqual(d.test_data_reasons, []);
+      const p = (await caller(app)('GET', '/staff/payment-analytics', sa));
+      if (p.statusCode === 200) assert.equal(p.json().test_payments_only, true, 'the payments notice stays');
+    } finally { await app.close(); }
+    assert.throws(() => parseConfig({ NODE_ENV: 'production', TEST_DATA_LABELS: 'hidden' }), /TEST_DATA_LABELS/);
+  });
+
   it('QA1-17: trends are weekly above 92 days', () => {
     assert.equal(trendOf({ from: '2026-01-01', to: '2026-03-31', basis: '' }, []).bucket, 'day');
     const w = trendOf({ from: '2025-11-11', to: '2026-11-11', basis: '' }, [Z('2026-11-10')]);
