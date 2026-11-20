@@ -113,6 +113,13 @@ describe('historical imports: citizen registry', () => {
   it('saves rows in batches; re-sending is safe; failed rows come back as a CSV to fix', async () => {
     first = await start();
     assert.match(first.ref, /^IMP-2026-\d{4}$/);
+    // On Firebase staging, sign-ups reserve resident numbers through their own counter, so the next numbers of this
+    // sequence can already be taken (found on staging, 20 Nov 2026): take the next two and check the import skips them.
+    const seq = await app.deps.store.repo(C.referenceSequences).findOne({ prefix: 'MM-RES', year: 2026 });
+    const next = seq?.next_val ?? 1;
+    const taken = [next, next + 1].map((n) => `MM-RES-2026-${String(n).padStart(4, '0')}`);
+    const others = (await app.deps.store.repo(C.residentAccounts).find({ limit: 50 })).filter((x) => x.email !== 'perlita.quiambao@example.com').slice(0, 2);
+    for (const [i, acc] of others.entries()) await app.deps.store.repo(C.residentAccounts).update(acc.id, { resident_no: taken[i]! }, acc.version);
     const rows = rowsOf();
     // The census's first household in one batch, the rest in another.
     const a = await send(first.id, rows.slice(0, 3));
@@ -120,6 +127,7 @@ describe('historical imports: citizen registry', () => {
     assert.deepEqual(a.json().items.map((i: { outcome: string }) => i.outcome), ['created', 'created', 'failed']);
     const holder = a.json().items[0];
     assert.match(holder.record_ref, /^MM-RES-2026-\d{4}$/);
+    assert.ok(!taken.includes(holder.record_ref), 'a number already held is skipped');
     const b = await send(first.id, rows.slice(3));
     assert.deepEqual(b.json().items.map((i: { outcome: string }) => i.outcome), ['failed', 'failed', 'failed', 'duplicate', 'duplicate']);
     assert.deepEqual(b.json().import.counts, { created: 2, linked: 0, duplicate: 2, failed: 4, skipped: 0 });

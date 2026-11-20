@@ -9,6 +9,7 @@
  * added to that person's household. When the resident later signs up in the app, the duplicate check pairs the two.
  * Keep a household's rows in one batch (the head is found in the batch or in the import's earlier batches).
  */
+import { AppError } from '../../lib/errors.ts';
 import { C, type BarangayRow, type FamilyMemberRow, type ImportJobRow, type ImportRowRow, type ResidentAccountRow } from '../../data/collections.ts';
 import { normalizeMobile } from '../../ports/auth.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
@@ -32,6 +33,19 @@ async function barangays(tx: RepositoryFactory): Promise<BarangayRow[]> {
   return (await tx.repo(C.barangays).all()).sort((a, b) => a.name.localeCompare(b.name));
 }
 /** "Brgy. Tawad", "Barangay Tawad", the other name a barangay goes by → its name. */
+/**
+ * The next resident number nobody holds. On Firebase staging, sign-ups reserve their numbers through the onboarding
+ * counter (citizen-onboarding.ts, which starts above this sequence), so this sequence can trail numbers already taken:
+ * skip those (found end to end on staging, 20 Nov 2026).
+ */
+async function freeResidentNo(c: { deps: { refs: { next(prefix: 'MM-RES'): Promise<string> } }; tx: { repo: (col: typeof C.residentAccounts) => { findOne(where: { resident_no: string }): Promise<unknown> } } }): Promise<string> {
+  for (let i = 0; i < 500; i++) {
+    const no = await c.deps.refs.next('MM-RES');
+    if (!(await c.tx.repo(C.residentAccounts).findOne({ resident_no: no }))) return no;
+  }
+  throw new AppError(503, 'RESIDENT_NO_UNAVAILABLE', 'No free resident number was found. Try again in a moment.');
+}
+
 export function barangayAliases(rows: readonly BarangayRow[]): Record<string, string> {
   const out: Record<string, string> = {};
   for (const b of rows) for (const n of [b.name, b.alt_name].filter((x): x is string => !!x)) for (const p of ['', 'brgy ', 'brgy. ', 'barangay ', 'bgy ', 'bgy. ']) out[`${p}${n}`] = b.name;
@@ -206,7 +220,7 @@ async function writeHolder(c: ImportContext, imp: ImportJobRow, r: PreparedRow):
   const brgy = (await c.memo('barangays', () => barangays(c.tx))).find((b) => b.name === v['barangay'])!;
   const mobile = str(v, 'mobile');
   const account = await c.tx.repo(C.residentAccounts).insert({
-    user_id: null, resident_no: await c.deps.refs.next('MM-RES'), first_name: str(v, 'first_name')!, middle_name: str(v, 'middle_name'), last_name: str(v, 'last_name')!,
+    user_id: null, resident_no: await freeResidentNo(c), first_name: str(v, 'first_name')!, middle_name: str(v, 'middle_name'), last_name: str(v, 'last_name')!,
     suffix: str(v, 'suffix'), birthdate: str(v, 'birthdate'), sex: (str(v, 'sex') as ResidentAccountRow['sex']) ?? null, email: null, mobile, mobile_source: mobile ? 'staff' : null, mobile_verified_at: null,
     barangay: brgy.name, barangay_id: brgy.id, purok: str(v, 'purok'), address: str(v, 'address'), civil_status: str(v, 'civil_status'), occupation: str(v, 'occupation'),
     status: STATUS.unverified!, profile_completeness: 0, blocked: false, terms_accepted_at: null, demo_scenario: null, import_id: imp.id,
