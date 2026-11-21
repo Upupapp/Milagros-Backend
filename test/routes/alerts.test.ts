@@ -148,6 +148,18 @@ describe('BE-S04 canonical advisories and targeting',()=>{
     // BE-24 (owner, 19 Nov 2026): once published, the community source expiring no longer unverifies it for the residents it reached; the audience itself reads as not current.
     clock.advance(60001);const own=await call('GET','/citizen/alert-advisories/'+b.advisory.id,f.citizen);assert.equal(own.statusCode,200,own.body);assert.equal(own.json().state,'current');const later=await f.request('GET',f.path);assert.equal(later.audience.current,false);assert.equal(later.approval_current,true);
   });
+  it('BE-27: an advisory withdrawn before it was ever published is not in the resident feed or detail; a published one still reads as withdrawn',async()=>{
+    const never=await alertFixture(app,sa,'Approved');
+    await never.request('POST',never.path+'/withdraw',{client_uuid:randomUUID(),expected_version:never.bundle.advisory.version,reason:'Withdrawn before publication'});
+    const shown=await alertFixture(app,sa,'Published');
+    await shown.request('POST',shown.path+'/withdraw',{client_uuid:randomUUID(),expected_version:shown.bundle.advisory.version,reason:'All clear'});
+    const feed=await call('GET','/citizen/alert-feed?limit=50',never.citizen);assert.equal(feed.statusCode,200,feed.body);
+    const ids=feed.json().items.map((a:{id:string})=>a.id);
+    assert.ok(!ids.includes(never.bundle.advisory.id),'never published: not listed');
+    assert.ok(ids.includes(shown.bundle.advisory.id),'published then withdrawn: listed');
+    assert.equal(feed.json().items.find((a:{id:string})=>a.id===shown.bundle.advisory.id).state,'withdrawn');
+    assert.equal((await call('GET','/citizen/alert-advisories/'+never.bundle.advisory.id,never.citizen)).statusCode,404);
+  });
   it('paginates authorized staff and public libraries without missing or repeated IDs',async()=>{
     const f=await alertFixture(app,sa,'Draft',true);const ids=[];
     for(let n=0;n<3;n++){let b=await f.request('POST','/staff/alert-advisories',{client_uuid:randomUUID(),content:{...f.content,title:'Paged synthetic public '+n}},sa,201);const path='/staff/alert-advisories/'+b.advisory.id;ids.push(b.advisory.id);for(const action of ['review','approve'])b=await f.request('POST',path+'/'+action,{client_uuid:randomUUID(),expected_version:b.advisory.version,checks:{audience:true,action:true,equivalence:true},source:'Page fixture review'});await f.request('POST',path+'/publish',{client_uuid:randomUUID(),expected_version:b.advisory.version,reason:'Synthetic explicit publication'});}

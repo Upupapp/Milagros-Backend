@@ -141,7 +141,11 @@ const SUBS = { damage: 'Damage & needs', relief: 'Relief & logistics' } as const
 export async function sakunaSummary(req: FastifyRequest, q: { from?: string | undefined; to?: string | undefined; barangay_id?: string | undefined; compare?: 'previous' | undefined }) {
   const { person } = await requireStaff(req);
   const may = { damage: canOpenSub(person, 'sakuna', subSlug(SUBS.damage)), relief: canOpenSub(person, 'sakuna', subSlug(SUBS.relief)) };
-  if (!may.damage && !may.relief) throw new AppError(403, 'NO_ACCESS', 'No access to Damage & needs or Relief & logistics');
+  // BE-27: the summary also carries Barangay preparedness and the saved situation reports, each under its own page, so
+  // a holder of either is answered too (the MDRRMO head opens Reports & executive without Damage or Relief); blocks
+  // outside their pages read as denied, never 0.
+  const other = canOpenSub(person, 'sakuna', subSlug('Barangay preparedness')) || canOpenSub(person, 'sakuna', subSlug(REPORTS_ITEM));
+  if (!may.damage && !may.relief && !other) throw new AppError(403, 'NO_ACCESS', 'No access to Damage & needs, Relief & logistics, Barangay preparedness or Reports & executive');
   const range = rangeOf(req, q, 'server_recorded_at');
   const { store, clock } = req.server.deps;
   const at = clock.now().toISOString();

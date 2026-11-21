@@ -28,6 +28,15 @@ describe('Sakuna step 4: centre teams', () => {
   const put = (who: Record<string, string>, centre: string, version: number, members: { person_id: string; role: string }[]) =>
     call('PUT', `/staff/disasters/${disaster.id}/teams/${centre}`, who, { expected_version: version, members });
 
+  it('BE-27: each centre shows the reported status of its profile, as Evacuation centres and the app do', async () => {
+    const repo = app.deps.store.repo(C.evacuationCentres);
+    const row = await repo.require(centres[0]!.id);
+    // A profile reported Open while the older row still says Standby (as the Sakuna demo seed leaves it).
+    await repo.update(row.id, { status: 'Standby', profile_state: { ...(row.profile_state ?? {}), profile: { ...(row.profile_state?.profile ?? {}), reported_status: 'Open' } } } as never, row.version);
+    const list = (await call('GET', `/staff/disasters/${disaster.id}/teams`, head)).json();
+    assert.equal(list.centres.find((c: { centre: { id: string } }) => c.centre.id === row.id).centre.status, 'Open');
+  });
+
   it('the MDRRMO head sets a team of one leader and members; it is listed, kept in its history and the audit log', async () => {
     const r = await put(head, centres[0]!.id, 0, [{ person_id: 'mdrrmo1', role: 'member' }, { person_id: 'mdrrmo-head', role: 'leader' }, { person_id: 'mswdo2', role: 'member' }]);
     assert.equal(r.statusCode, 200, r.body);

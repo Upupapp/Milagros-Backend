@@ -3,6 +3,21 @@
 API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); app-facing gaps in
 [`docs/mobile-contract-gaps.md`](docs/mobile-contract-gaps.md). This file records repository-level changes.
 
+## Unreleased: BE-27 MDRRMO QA pass (20 Nov 2026)
+
+- The Sakuna summary (`/staff/sakuna-analytics/summary`) also answers Barangay preparedness and Reports & executive
+  holders, as the portal already expected (QA-04 L1). Found walking the portal as the sample MDRRMO Head: Sakuna ›
+  Reports & executive showed "You do not have access to this" on a page the head opens. Test in
+  `test/routes/dashboards-sakuna-summary.test.ts`.
+- Residents no longer see an advisory that was withdrawn before it was published: the app listed it as "Withdrawn · do
+  not act on this message" although nobody had received it. Found while capturing the MDRRMO walkthrough (an approved
+  draft withdrawn by the head). Test in `test/routes/alerts.test.ts`.
+- A disaster's Centre teams list shows each centre's reported status from its profile (as Evacuation centres and the
+  app do); it showed the older row's "Standby" for a centre reported Open. Test in `test/routes/centre-teams.test.ts`.
+- The gate failed on `f0f3741` on 21 Nov: `sakuna-analytics.test.ts` asked for a range ending 20 Nov 2026, so a report
+  filed "now" fell outside it the next day (now up to today, Manila); and `imports/disasters.ts` imported
+  `disasterKey` from `disasters/routes.ts`, which the module-boundary test refuses (moved to `disasters/key.ts`).
+
 ## Unreleased: BE-24 MDRRMO roles approved by the owner (19 Nov 2026)
 
 - The MDRRMO roles (BE-14, portal `a446300`) and the Evacuee monitoring view and print (BE-22, portal FE-29) are

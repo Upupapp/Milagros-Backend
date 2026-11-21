@@ -72,4 +72,17 @@ describe('Dashboards: Sakuna summary counts (DB-12)', () => {
     assert.deepEqual(v.stock.reasons, ['RELIEF_OFFICE_UNASSIGNED']);
     assert.equal((await call('GET', '/staff/sakuna-analytics/summary?from=2026-02-31', sa)).statusCode, 400);
   });
+
+  it('BE-27: the MDRRMO head (Reports & executive, no Damage or Relief) is answered; damage, relief and stock read as denied', async () => {
+    const head = bearer(await signIn(app, staff('mdrrmo-head')));
+    const body = await get('/staff/sakuna-analytics/summary', head);
+    assert.equal(body.damage.status, 'denied');
+    assert.equal(body.damage.data, null);
+    assert.equal(body.relief.status, 'denied');
+    assert.equal(body.stock.status, 'denied');
+    assert.equal(body.preparedness.status, 'denied');
+    assert.equal(body.situation_reports.status, 'available', JSON.stringify(body.situation_reports));
+    // MDRRMO staff open none of the four pages: still refused.
+    assert.equal((await call('GET', '/staff/sakuna-analytics/summary', bearer(await signIn(app, staff('mdrrmo1'))))).statusCode, 403);
+  });
 });

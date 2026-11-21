@@ -129,6 +129,8 @@ export async function mutate(req:FastifyRequest,tx:RepositoryFactory,id:string,a
 }
 export async function publicDto(req:FastifyRequest,tx:RepositoryFactory,a:AlertRow,guest=false){
   const at=now(req);if(!['Published','Withdrawn','Superseded'].includes(a.state))throw new AppError(404,'NOT_FOUND','Advisory unavailable');
+  // BE-27: an advisory withdrawn or replaced before it was ever published never reached a resident; it is not listed as "Withdrawn".
+  if(a.state!=='Published'&&a.published_at===null&&!a.legacy_origin)throw new AppError(404,'NOT_FOUND','Advisory unavailable');
   let audienceLabel='Municipality-wide public advisory';
   if(a.content.audience!=='municipality_public'){
     if(guest)throw new AppError(404,'NOT_FOUND','Advisory unavailable');const who=await requireCitizen(req);

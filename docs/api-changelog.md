@@ -2,6 +2,19 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: BE-27 Sakuna summary answers Reports and preparedness holders (20 Nov 2026)
+
+No contract change (no field, status code or operation changed). `GET /staff/sakuna-analytics/summary` now answers anyone
+who opens Damage & needs, Relief & logistics, Barangay preparedness or Reports & executive; before, only the first two.
+Blocks outside the person's pages read as `denied`, never 0. The MDRRMO head (Reports & executive to manage disasters,
+no Damage or Relief) had a 403, so the portal's Reports & executive board showed "You do not have access to this" and
+the Sakuna overview read Reports as not in access. Someone with none of the four still gets 403 `NO_ACCESS`.
+
+Also: `GET /citizen/alert-feed`, `/public/alert-feed`, `/citizen/alert-advisories/{id}` and the notification target no
+longer return an advisory that was withdrawn or replaced before it was ever published (`published_at` null and not an
+older-app advisory). It never reached a resident, so the app listed a "Withdrawn · do not act on this message" row out
+of nowhere. Published-then-withdrawn advisories are unchanged.
+
 ## Unreleased: Sakuna trends by month over two years (Kim, 20 Nov 2026)
 
 OpenAPI refrozen: a value added to an enum; nothing removed. Sakuna analytics trends (`/staff/sakuna-analytics/*`, and

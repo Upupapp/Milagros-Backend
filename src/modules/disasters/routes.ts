@@ -27,6 +27,7 @@ import { hash } from '../damage/service.ts';
 import { Sitrep, readSchedule, sitrep } from './sitrep.ts';
 import { canReadEvacueeRecords, evacueesRecorded } from './evacuee-records.ts';
 import type { Person } from '../access/portal/types.ts';
+import { disasterKey } from './key.ts';
 
 export const MANAGE_DISASTERS = 'Manage disasters';
 const READ_SUBS = ['Reports & executive', 'Damage & needs', 'Command & response', 'Incident reports'];
@@ -121,7 +122,6 @@ async function manager(req: FastifyRequest) {
 }
 const order = { active: 0, monitoring: 1, completed: 2 } as const;
 /** One disaster per name and start date (the damage_events `key`). */
-export const disasterKey = (name: string, startedOn: string) => `${name.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ')}:${startedOn}`;
 
 export const disasterRoutes: FastifyPluginAsyncZod = async (app) => {
   const { store, clock } = app.deps;

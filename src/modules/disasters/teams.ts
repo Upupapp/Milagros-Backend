@@ -61,6 +61,8 @@ async function people(tx: RepositoryFactory) {
   const users = new Map((await tx.repo(C.users).find({ where: { kind: 'staff' }, limit: 1000 })).map((u) => [u.id, u]));
   return new Map(profiles.map((p) => [p.person_id, { profile: p, active: !users.get(p.user_id)?.disabled_at }]));
 }
+/** BE-27: the centre's reported status as its profile says (as Evacuation centres and the app show it); the older row's status only when it has no profile. */
+const reportedStatus = (c: EvacuationCentreRow) => c.profile_state?.profile.reported_status ?? c.status;
 const named = (m: CentreTeamMember, who: Map<string, { profile: StaffProfileRow }>) => ({ ...m, name: who.get(m.person_id)?.profile.display_name ?? 'Unknown staff', title: who.get(m.person_id)?.profile.role_title ?? '' });
 const ordered = (ms: CentreTeamMember[]) => [...ms.filter((m) => m.role === 'leader'), ...ms.filter((m) => m.role === 'member')];
 
@@ -79,7 +81,7 @@ export const teamRoutes: FastifyPluginAsyncZod = async (app) => {
       disaster: { id: disaster.id, name: disaster.name, state: disaster.state }, can_assign: assign,
       centres: centres.map((c) => {
         const t = teams.get(c.id);
-        return { centre: { id: c.id, name: c.name, barangay: c.barangay, status: c.status }, team: t ? { id: t.id, version: t.version, updated_at: t.updated_at, members: ordered(t.members).map((m) => named(m, who)) } : null };
+        return { centre: { id: c.id, name: c.name, barangay: c.barangay, status: reportedStatus(c) }, team: t ? { id: t.id, version: t.version, updated_at: t.updated_at, members: ordered(t.members).map((m) => named(m, who)) } : null };
       }),
       staff: assign ? [...who.values()].filter((w) => w.active).map((w) => ({ person_id: w.profile.person_id, name: w.profile.display_name, title: w.profile.role_title })).sort((a, b) => a.name.localeCompare(b.name)) : [],
     };

@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import type { FastifyInstance } from 'fastify';
 import { C } from '../../src/data/collections.ts';
+import { manilaDate } from '../../src/lib/time.ts';
 import { bearer, buildDemoApp, signIn } from '../helpers.ts';
 import { caller, staff, type H } from '../request-helpers.ts';
 import { commandFixture } from '../command-fixtures.ts';
@@ -88,7 +89,9 @@ describe('Sakuna analytics (Sakuna v2 §3)', () => {
     assert.equal(body.legacy.status, 'available');
     // Kim 20 Nov 2026: historical ranges of up to 10 years are accepted; longer gets the plain 400.
     assert.equal((await call('GET', '/staff/sakuna-analytics/incidents?from=2024-01-01&to=2026-01-01', sa)).statusCode, 200, '2 years');
-    const decade = await call('GET', '/staff/sakuna-analytics/incidents?from=2016-11-25&to=2026-11-20', sa);
+    // BE-27: up to today (Manila), so the report filed just now is in range on any day the suite runs.
+    const today = manilaDate(app.deps.clock.now()), tenYearsBack = `${Number(today.slice(0, 4)) - 10}${today.slice(4)}`;
+    const decade = await call('GET', `/staff/sakuna-analytics/incidents?from=${tenYearsBack}&to=${today}`, sa);
     assert.equal(decade.statusCode, 200, decade.body);
     assert.equal(decade.json().legacy.data.trend.bucket, 'month');
     assert.equal(decade.json().legacy.data.trend.points.reduce((n: number, p: { count: number }) => n + p.count, 0), body.legacy.data.trend.points.reduce((n: number, p: { count: number }) => n + p.count, 0), 'the same reports, grouped by month');
