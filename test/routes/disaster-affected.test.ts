@@ -83,7 +83,9 @@ describe('Sakuna step 5b: affected people by sector and the disaster SitRep', ()
     const head = bearer(await signIn(app, staff('mdrrmo-head')));
     const second = await call('POST', `/staff/disasters/${eventId}/sitreps`, head, { client_uuid: randomUUID() });
     assert.equal(second.statusCode, 201, second.body); assert.equal(second.json().number, 2);
-    assert.equal(second.json().content.damage, null, 'the head does not open Damage & needs, so the SitRep says so');
+    // Owner, 21 Nov 2026: the head opens Damage & needs (with every office for damage assessments), so the SitRep carries them.
+    assert.equal(second.json().content.damage.families, 3, 'the head\'s SitRep carries the damage figures');
+    assert.equal(second.json().content.affected.sectors.farmers, '<5');
     assert.equal((await call('GET', `/staff/disaster-sitreps/${s.id}`, head)).statusCode, 200);
   });
 });

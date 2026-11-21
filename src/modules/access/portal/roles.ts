@@ -78,6 +78,11 @@ export const SERVER_DISASTER_ACTIONS: readonly string[] = ['Manage disasters'];
  * records (registering, check-in, transfer, assistance); Export reports is not a deciding action, so the staff keep it.
  */
 const MDRRMO_EVACUEE_ROSTER = ['View', ...SERVER_EVACUEE_ACTIONS, 'Export reports'];
+/**
+ * Owner, 21 Nov 2026: the MDRRMO head gets Sakuna › Damage & needs to read the damage assessments, validate them, consolidate
+ * them across barangays and export their reports. No Edit or Submit assessment (field work). Head only (`headLines`).
+ */
+const MDRRMO_HEAD_DAMAGE = ['View', 'Validate assessment', 'Consolidate assessments', 'Export reports'];
 
 /**
  * Actions that decide something. The head of an office holds them; its staff do the work up to that point. The Sakuna
@@ -179,7 +184,11 @@ export const OFFICES: OfficeSpec[] = [
     // Owner, 19 Nov 2026 (Sakuna restructure step 2): the MDRRMO head starts, changes and closes disasters ("Manage
     // disasters"), which sits on Reports & executive, so the head also reads Reports & executive. The staff get neither.
     // Historical imports (Kim, 20 Nov 2026): the head also imports past disasters, incident reports and evacuee lists.
-    headLines: [['sakuna', ['Reports & executive'], '*', ['View', ...SERVER_DISASTER_ACTIONS, 'Import records']]] },
+    // Owner, 21 Nov 2026: the head also reads, validates and consolidates the damage assessments and exports their reports
+    // (Damage & needs), so the head's SitReps, disaster cards and Affected people carry the damage figures. Editing and
+    // submitting an assessment is field work and stays out; the staff get none of it.
+    headLines: [['sakuna', ['Reports & executive'], '*', ['View', ...SERVER_DISASTER_ACTIONS, 'Import records']],
+      ['sakuna', ['Damage & needs'], '*', MDRRMO_HEAD_DAMAGE]] },
   { key: 'peso', group: 'Frontline offices', office: 'Public Employment Service Office', head: 'PESO Manager', basis: 'RA 10691', staff: 'PESO staff',
     lines: [['tulong', ['Applications', 'Programs', 'Windows & eligibility'], ['TUPAD', 'TESDA'], ['View', 'Process', 'Approve']], ['dokyu', ['Request queue'], ['First Time Job Seeker'], ['View']], ['dashboard', ['My work queue'], '*', ['View']]] },
   { key: 'pdao', group: 'Frontline offices', office: 'Persons with Disability Affairs Office', head: 'Disability Affairs Officer', basis: 'RA 10070', staff: 'PDAO staff',

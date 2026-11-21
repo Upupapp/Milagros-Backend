@@ -3,6 +3,30 @@
 API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); app-facing gaps in
 [`docs/mobile-contract-gaps.md`](docs/mobile-contract-gaps.md). This file records repository-level changes.
 
+## Unreleased: MDRRMO damage figures and hotlines (owner, 21 Nov 2026)
+
+- **The MDRRMO head gets Sakuna › Damage & needs** (View, Validate assessment, Consolidate assessments, Export reports;
+  no Edit or Submit assessment, which is field work; MDRRMO staff get none of it). Re-vendored `roles.ts` (`headLines`,
+  `MDRRMO_HEAD_DAMAGE`) and `people.ts` (the demo MDRRMO Head) from the portal's `access-21nov` branch; client-parity
+  snapshot refreshed. Damage reads are limited to the person's damage offices (`damage_office_access`) and an
+  assessment is filed under whichever office its author was assigned (the Super Admin picks any), so the new ruling
+  `mdrrmo_head_damage_needs` gives holders of the head role the sub function and **every office** for damage
+  assessments (new ruling office kind `damage`), once for existing holders, on apply-role and for the demo head. The
+  head's disaster figures, Affected people and SitReps (CSV, Excel, PDF) now carry the damage instead of "Not
+  available". Consolidate assessments also lets the head see named farmers and fisherfolk, as for every municipal holder.
+  Nobody else's access changes; a Super Admin can narrow the offices under Office assignments.
+- **Every MDRRMO person can edit the hotlines** ("all of the mdrrmo should be able to edit the hotlines"). The MDRRMO
+  roles held the Coordination directory actions but no directory scope, which only a Super Admin assigned, so every
+  write was refused (`DIRECTORY_OBJECT_SCOPE`). The new ruling `mdrrmo_directory_scope` (office kind `directory`) gives
+  holders of `mdrrmo` and `mdrrmo-staff` a whole-LGU scope (`lgu: true`, no narrower boundary) when they have no scope
+  row at all; a scope a Super Admin set, even an empty one, is kept. Also on apply-role and for the demo MDRRMO people.
+  No grant changes: Publish and Revoke coordination contacts stay the head's. Audit: `coordination.scope_assign.ruling`
+  (`coordination_access`), and `damage.office_access.ruling` for the damage offices.
+- Tests: `test/routes/mdrrmo-21nov-access.test.ts` (rulings apply once, the head reads damage figures and Affected
+  people, MDRRMO staff create and edit a contact without a Super Admin step and cannot publish, an explicit scope is not
+  overwritten); `disaster-affected.test.ts`, `be14-mdrrmo-roles-proposed.test.ts`, `dashboards-sakuna-summary.test.ts`
+  (the head's Sakuna summary now has damage) and `office-access-rules.test.ts` (starts from no damage rows) updated.
+
 ## Unreleased: BE-27 MDRRMO QA pass (20 Nov 2026)
 
 - The Sakuna summary (`/staff/sakuna-analytics/summary`) also answers Barangay preparedness and Reports & executive

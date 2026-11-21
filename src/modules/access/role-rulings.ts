@@ -19,7 +19,7 @@ import { registerSectionPermissions } from './section-permissions.ts';
 import type { Person, TabGrant } from './portal/types.ts';
 
 type Grant = Record<string, TabGrant>;
-type OfficeKind = 'alert' | 'command' | 'evacuation';
+type OfficeKind = 'alert' | 'command' | 'evacuation' | 'damage' | 'directory';
 
 interface RoleRuling {
   /** Stable id; the setting `access_ruling_<id>` records that existing holders were brought up to it. */
@@ -41,6 +41,12 @@ interface RoleRuling {
    * (PUT /staff/command-office-access), `evacuation` = Evacuee monitoring offices (PUT /staff/evacuation-office-access; its
    * receiving centres are left as they are). Only ever the office the role belongs to; anything else stays the Super
    * Admin's deliberate step. Giving the role later assigns it too (admin.ts applyRole, assignRoleRulingOffices).
+   * `damage` (owner, 21 Nov 2026) = damage assessment offices (PUT /staff/damage-office-access), and the one exception:
+   * every office, because an assessment is filed under whichever office its author was assigned (or, for the Super
+   * Admin, picked), and the MDRRMO head consolidates the municipality's assessments. Offices already assigned stay.
+   * `directory` (owner, 21 Nov 2026) is not an office: it is the Coordination directory's object scope (PUT
+   * /staff/coordination-access), given as the whole LGU (`wholeLguDirectory`), and only to someone with no directory
+   * scope row at all, so a scope a Super Admin set (even an empty one) is never replaced.
    */
   offices?: { key: string; kinds: ReadonlyArray<OfficeKind> };
   /**
@@ -106,6 +112,9 @@ function subPart(roleKey: string, tab: string, sub: string): Grant {
   if (!g?.items[sub]) return {};
   return { [tab]: { subs: g.subs.filter((s) => s === subSlug(sub)), items: { [sub]: [...g.items[sub]!] } } };
 }
+
+/** Owner, 21 Nov 2026: the Coordination directory scope an MDRRMO role holder gets, the whole LGU with no narrower boundary. */
+const wholeLguDirectory = () => ({ lgu: true, office_ids: [] as string[], barangay_ids: [] as string[], event_ids: [] as string[], centre_ids: [] as string[] });
 
 export const ROLE_RULINGS: readonly RoleRuling[] = [
   {
@@ -206,6 +215,33 @@ export const ROLE_RULINGS: readonly RoleRuling[] = [
     adds: { mswdo: subPart('mswdo', 'tulong', 'Applications'), mdrrmo: subPart('mdrrmo', 'sakuna', 'Reports & executive') },
     officeToolsStay: false,
   },
+  {
+    id: 'mdrrmo_head_damage_needs',
+    decided: '2026-11-21',
+    decision:
+      'Owner, 21 Nov 2026: the MDRRMO head gets Sakuna > Damage & needs, so the head\'s SitReps, the disaster figures and Affected '
+      + 'people carry the damage assessments instead of "Not available". Portal roles.ts (headLines, MDRRMO_HEAD_DAMAGE): View, '
+      + 'Validate assessment, Consolidate assessments and Export reports; no Edit or Submit assessment (field work); MDRRMO staff get '
+      + 'none of it. Damage reads are limited to the person\'s damage offices, and an assessment is filed under whichever office its '
+      + 'author was assigned, so holders of the head role are assigned every office for damage assessments (the head consolidates '
+      + 'the municipality\'s assessments; a Super Admin can narrow it under Office assignments). Nobody else\'s access changes. Additive.',
+    adds: { mdrrmo: sakunaSubPart('mdrrmo', 'Damage & needs') },
+    officeToolsStay: false,
+    offices: { key: 'mdrrmo', kinds: ['damage'] },
+  },
+  {
+    id: 'mdrrmo_directory_scope',
+    decided: '2026-11-21',
+    decision:
+      'Owner, 21 Nov 2026: "all of the mdrrmo should be able to edit the hotlines." The MDRRMO roles already hold the Coordination '
+      + 'directory actions (ruling mdrrmo_incident_response_advisories), but contacts are listed and changed only inside a directory '
+      + 'scope, which only a Super Admin assigned (403 DIRECTORY_OBJECT_SCOPE). Holders of the MDRRMO head and staff roles get a '
+      + 'whole-LGU directory scope, unless they already have a scope row (a Super Admin\'s assignment is kept as it is). No grant '
+      + 'changes: Publish and Revoke coordination contacts stay the head\'s.',
+    adds: { mdrrmo: {}, 'mdrrmo-staff': {} },
+    officeToolsStay: false,
+    offices: { key: 'mdrrmo', kinds: ['directory'] },
+  },
 ];
 
 /**
@@ -252,6 +288,10 @@ async function systemAudit(tx: RepositoryFactory, action: string, entity: string
 
 interface RulingOutcome { id: string; roles: string[]; holders: string[]; offices: string[] }
 
+/** A ruling's system audit action and entity for one kind: `<kind>.office_access.ruling`, or the directory scope's own names. */
+const rulingAuditOf = (kind: OfficeKind): [string, string] =>
+  kind === 'directory' ? ['coordination.scope_assign.ruling', 'coordination_access'] : [`${kind}.office_access.ruling`, `${kind}_office_access`];
+
 /** One office assignment a ruling made: the kind, and the row before (null: none) and after. */
 export interface OfficeChange { kind: OfficeKind; before: unknown; after: unknown }
 
@@ -267,16 +307,28 @@ async function assignRulingOffices(tx: RepositoryFactory, spec: NonNullable<Role
   const done: OfficeChange[] = [];
   for (const kind of spec.kinds) {
     const person_id = profile.person_id;
+    if (kind === 'directory') {
+      // Owner, 21 Nov 2026: any stored scope row is an explicit assignment, kept as it is.
+      if (await tx.repo(C.directoryAccess).findOne({ person_id })) continue;
+      const after = await tx.repo(C.directoryAccess).insert({ person_id, ...wholeLguDirectory() });
+      done.push({ kind, before: null, after });
+      continue;
+    }
     const before = kind === 'alert' ? await tx.repo(C.alertAccess).findOne({ person_id })
       : kind === 'command' ? await tx.repo(C.commandAccess).findOne({ person_id })
+      : kind === 'damage' ? await tx.repo(C.damageAccess).findOne({ person_id })
       : await tx.repo(C.evacuationAccess).findOne({ person_id });
-    if (before?.office_ids.includes(office.id)) continue;
-    const office_ids = [...(before?.office_ids ?? []), office.id].sort();
+    const give = kind === 'damage' ? (await tx.repo(C.offices).find({})).map((o) => o.id) : [office.id];
+    const missing = give.filter((id) => !before?.office_ids.includes(id));
+    if (!missing.length) continue;
+    const office_ids = [...(before?.office_ids ?? []), ...missing].sort();
     const after = kind === 'alert'
       ? (before ? await tx.repo(C.alertAccess).update(before.id, { office_ids }) : await tx.repo(C.alertAccess).insert({ person_id, office_ids }))
       : kind === 'command'
         ? (before ? await tx.repo(C.commandAccess).update(before.id, { office_ids }) : await tx.repo(C.commandAccess).insert({ person_id, office_ids, event_ids: null }))
-        : (before ? await tx.repo(C.evacuationAccess).update(before.id, { office_ids }) : await tx.repo(C.evacuationAccess).insert({ person_id, office_ids, receiving_centre_ids: [] }));
+        : kind === 'damage'
+          ? (before ? await tx.repo(C.damageAccess).update(before.id, { office_ids }) : await tx.repo(C.damageAccess).insert({ person_id, office_ids }))
+          : (before ? await tx.repo(C.evacuationAccess).update(before.id, { office_ids }) : await tx.repo(C.evacuationAccess).insert({ person_id, office_ids, receiving_centre_ids: [] }));
     done.push({ kind, before: before ?? null, after });
   }
   return done;
@@ -300,7 +352,9 @@ export async function assignRoleRulingOffices(tx: RepositoryFactory, profile: Pi
  *   brings unedited built-in roles up to the vendored list) gets the ruling's access added;
  * - every staff member whose role_key is one of those roles (not the Super Admin) gets it added to their own grants.
  * - where the ruling names `offices`, every such staff member (not a turned-off account) is assigned the role's own office
- *   for those office-scoped functions, if they lack it (`alert.office_access.ruling` / `command.office_access.ruling`).
+ *   for those office-scoped functions, if they lack it (`alert.office_access.ruling` / `command.office_access.ruling` /
+ *   `evacuation.…` / `damage.…`), or the whole-LGU Coordination directory scope if they have no scope row
+ *   (`coordination.scope_assign.ruling`).
  * Additive only: nothing anyone holds is taken away, scope is untouched, and someone who already has it is left as is.
  * One system audit row per role and per person changed (`role.ruling` / `staff_user.grants.ruling`) and one for the run.
  * The setting row records that it ran, so a later boot changes nothing and access removed afterwards stays removed.
@@ -332,7 +386,7 @@ export async function applyRoleRulings(store: DataStore, clock: Clock): Promise<
           if (profile.super_admin) continue;
           if (ruling.offices) {
             const changes = await assignRulingOffices(tx, ruling.offices, profile);
-            for (const c of changes) await systemAudit(tx, `${c.kind}.office_access.ruling`, `${c.kind}_office_access`, profile.person_id, c.before, c.after);
+            for (const c of changes) await systemAudit(tx, ...rulingAuditOf(c.kind), profile.person_id, c.before, c.after);
             if (changes.length) offices.push(profile.person_id);
           }
           const rows = await tx.repo(C.staffGrants).all({ staff_id: profile.id });

@@ -203,4 +203,5 @@ names such an owner ruling, read from the vendored list, and adds it to existing
 environment at boot (BE-12, 17 Nov 2026: the MSWDO roles work the live-birth and death certificate copies; BE-14, approved by the owner, 19 Nov 2026:
 the MDRRMO roles' incident response and advisories, with the MDRRMO office for advisories and
 Command & response; BE-18, 18 Nov 2026: Close on problem reports for the MIO and Approve for MSWDO staff, added only to
-the items a holder already works).
+the items a holder already works; owner, 21 Nov 2026: Damage & needs for the MDRRMO head, with every office for damage
+assessments, and a whole-LGU Coordination directory scope for every MDRRMO role holder who has none).

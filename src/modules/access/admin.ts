@@ -122,8 +122,9 @@ export async function applyRole(req: FastifyRequest, id: string, roleKey: string
     next.tabs = normaliseGrantTree(next.tabs);
     const profile = await writePerson(tx, t, next, expectedVersion);
     // BE-14 (approved by the owner, 19 Nov 2026): a role a ruling gives its own office (the MDRRMO's) assigns that office
-    // for advisories and Command & response too, so the queue and the advisory list are not empty. Additive; recorded in
-    // the one audit row of this write (`office_access`: kind, row before and after).
+    // for advisories and Command & response too, so the queue and the advisory list are not empty (and, owner 21 Nov 2026,
+    // damage assessments for the head and a whole-LGU Coordination directory scope unless one is set). Additive; recorded
+    // in the one audit row of this write (`office_access`: kind, row before and after).
     const offices = await assignRoleRulingOffices(tx, profile);
     await appendAudit(tx, req, { action: 'staff_user.role.apply', entity: 'staff_user', entity_id: t.profile.person_id, before: t.person, after: offices.length ? { ...next, office_access: offices } : next });
     return { profile, person: next };

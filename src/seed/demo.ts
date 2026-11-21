@@ -173,7 +173,8 @@ export async function seedDemoUsers(store: DataStore, auth: AuthProvider) {
         await tx.repo(C.staffGrants).insert({ staff_id: profile.id, tab, subs: [...g.subs], items: structuredClone(g.items) });
       }
       // BE-14 (approved by the owner, 19 Nov 2026): the demo MDRRMO people get their own office for advisories and Command &
-      // response, as the ruling gives existing holders (role-rulings.ts). They are created after the boot ran it.
+      // response, as the ruling gives existing holders (role-rulings.ts); owner, 21 Nov 2026: and the head damage assessments,
+      // both a whole-LGU Coordination directory scope. They are created after the boot ran it.
       await assignRoleRulingOffices(tx, profile);
     });
     staff++;

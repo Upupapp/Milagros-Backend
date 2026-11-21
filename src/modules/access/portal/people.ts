@@ -30,7 +30,7 @@ function mdrrmoSakuna(head: boolean): TabGrant {
   const drop = head ? [] : ['Publish', 'Close', 'Approve advisory', 'Send advisory', 'Publish coordination contacts', 'Revoke coordination contacts', 'Share centre profiles', 'Approve centre readiness'];
   const keep = (a: string[]) => a.filter((x) => !drop.includes(x));
   return {
-    subs: ['incident-reports', 'hotlines', 'evacuation-centres', 'advisories-and-alerts', 'command-and-response', 'evacuee-monitoring', ...(head ? ['reports-and-executive'] : []), 'coordination-directory', 'centre-profiles', 'centre-readiness'],
+    subs: ['incident-reports', 'hotlines', 'evacuation-centres', 'advisories-and-alerts', 'command-and-response', 'evacuee-monitoring', ...(head ? ['damage-and-needs', 'reports-and-executive'] : []), 'coordination-directory', 'centre-profiles', 'centre-readiness'],
     items: {
       'Incident reports': keep(['View', 'Respond', 'Publish']), Hotlines: keep(['View', 'Respond', 'Publish']), 'Evacuation centres': keep(['View', 'Respond', 'Publish']),
       'Advisories & alerts': keep(['View', 'Respond', 'Publish', 'Edit advisory', 'Review advisory', 'Approve advisory', 'Send advisory', 'Manage advisory targeting', 'Record outreach', 'Manage advisory followup']),
@@ -43,6 +43,8 @@ function mdrrmoSakuna(head: boolean): TabGrant {
       // Owner, 19 Nov 2026 (Sakuna step 2): the head alone manages disasters, which sits on Reports & executive.
       // Historical imports (20 Nov 2026): and imports past disasters, incident reports and evacuee lists.
       ...(head ? { 'Reports & executive': ['View', 'Manage disasters', 'Import records'] } : {}),
+      // Owner, 21 Nov 2026: the head also reads, validates, consolidates and exports the damage assessments (no field work).
+      ...(head ? { 'Damage & needs': ['View', 'Validate assessment', 'Consolidate assessments', 'Export reports'] } : {}),
     },
   };
 }

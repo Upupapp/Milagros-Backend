@@ -2,6 +2,21 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: MDRRMO damage figures and hotlines (owner, 21 Nov 2026)
+
+No contract change (no field, status code or operation changed). Access data only:
+- The built-in `mdrrmo` role (`GET /staff/roles`) gains Sakuna › Damage & needs with View, Validate assessment,
+  Consolidate assessments and Export reports; `mdrrmo-staff` is unchanged. Holders get it once (ruling
+  `mdrrmo_head_damage_needs`, `access_ruling_mdrrmo_head_damage_needs` setting) with every office in
+  `damage-office-access`, so `GET /staff/disasters`, `/staff/disasters/{id}` (`figures.damage`),
+  `/staff/disasters/{id}/affected` and the disaster SitReps answer the MDRRMO head with the damage figures instead of
+  null / 403 `NO_ACCESS`. `POST /staff/users/{id}/apply-role` with `mdrrmo` records `office_access` kind `damage`.
+- Holders of `mdrrmo` and `mdrrmo-staff` with no Coordination directory scope row get `{lgu: true}` with empty
+  office, barangay, event and centre lists (ruling `mdrrmo_directory_scope`; on apply-role `office_access` kind
+  `directory`), so `/staff/coordination-contacts` lists and writes for them without `PUT /staff/coordination-access/{id}`.
+  `GET /staff/coordination-context` and `GET /staff/coordination-access/{id}` report the stored row as before. An
+  existing row is never replaced. Publish and revoke still need the head's actions (403 `MISSING_ACTION` for staff).
+
 ## Unreleased: BE-27 Sakuna summary answers Reports and preparedness holders (20 Nov 2026)
 
 No contract change (no field, status code or operation changed). `GET /staff/sakuna-analytics/summary` now answers anyone
