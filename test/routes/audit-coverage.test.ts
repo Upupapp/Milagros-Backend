@@ -12,11 +12,14 @@ import {importFixture,csv} from '../centre-import-fixtures.ts';
 async function reviewAudit(app:FastifyInstance){app.config.CENTRE_REVIEW_SYNTHETIC=true;await originalAuditFixture(app);return reviewFixture(app);}
 // Every staff write route leaves exactly one audit row. Each staff write in /openapi.json must have a case here;
 // the onSend invariant (500 AUDIT_INVARIANT outside production) also guards every other test.
+// Item 16 (RA 10173): every staff read of residents' personal data and every resident write is classified at the end
+// of this file (audited by src/modules/audit/policy.ts, or not audited with a reason); behaviour: personal-data-audit.test.ts.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { after, before, describe, it } from 'node:test';
 import type { FastifyInstance } from 'fastify';
 import { C } from '../../src/data/collections.ts';
+import { AUDITED_READS, AUDITED_WRITES } from '../../src/modules/audit/policy.ts';
 import { insertPayment } from '../../src/modules/payments/rows.ts';
 import { bearer, buildDemoApp, signIn, reopenDokyu } from '../helpers.ts';
 import { verifiedCitizen, withRequiredFiles } from '../request-helpers.ts';
@@ -729,4 +732,126 @@ describe('no-change staff edits (v1.1.2)', () => {
       } else assert.equal(empty.res.statusCode, 400, `${key}: an empty body is either a no-op or a validation error`);
     });
   }
+});
+
+// ---- Item 16 (owner-approved round 2, 23 Nov 2026; RA 10173): personal-data reads and residents' own writes.
+
+/** Staff GETs whose handler writes its own read row (personal.ts then adds none). */
+const HANDLER_AUDITED_READS = [
+  'GET /staff/families/:id/vulnerability', 'GET /staff/families/:id/vulnerability/history', 'GET /staff/barangays/:id/preparedness',
+  'GET /staff/barangays/:id/preparedness/history', 'GET /staff/coordination-context', 'GET /staff/coordination-contacts',
+  'GET /staff/coordination-contacts/:id', 'GET /staff/coordination-contacts/:id/history', 'GET /staff/coordination-contacts/:id/audit',
+  'GET /staff/command-incidents/:id/reporter',
+];
+
+/** Staff GETs that look personal (a field or path below) but are not residents' personal data, and why. */
+const READ_NOT_AUDITED: Record<string, string> = {
+  'GET /staff/users': 'Staff accounts (role-named), not residents; Access admin',
+  'GET /staff/users/:id': 'Staff accounts (role-named), not residents; Access admin',
+  'GET /staff/disasters/:id/teams': 'Staff team rosters of a centre',
+  'GET /staff/alert-followup-owners/:personId': 'A staff person who owns a follow-up',
+  'GET /staff/centre-profiles': "An evacuation centre's address (LGU facility)",
+  'GET /staff/centre-profiles/:id': "An evacuation centre's address (LGU facility)",
+  'GET /staff/centre-profiles/:id/history': "An evacuation centre's address (LGU facility)",
+  'GET /staff/centre-configurations/:id': "An evacuation centre's address (LGU facility)",
+  'GET /staff/centre-configurations/:id/history': "An evacuation centre's address (LGU facility)",
+  'GET /staff/centre-configurations/:id/administrative-review/manifest': "An evacuation centre's address (LGU facility)",
+  'GET /staff/centre-configurations/:id/administrative-review/cases/:case_id': "An evacuation centre's address (LGU facility)",
+  'GET /staff/centre-configurations/:id/administrative-review/history': "An evacuation centre's address (LGU facility)",
+  'GET /staff/directory/offices': 'Public office directory (LGU website data)',
+  'GET /staff/directory/offices/:id': 'Public office directory (LGU website data)',
+  'GET /staff/directory/halls': 'Public barangay hall directory',
+  'GET /staff/directory/halls/:id': 'Public barangay hall directory',
+  'GET /staff/normal-arrival/commands/:id': "The actor's own command receipt; the command was audited when made",
+  'GET /staff/normal-checkout/commands/:uuid': "The actor's own command receipt; the command was audited when made",
+  'GET /staff/normal-transfer/commands/:uuid': "The actor's own command receipt; the command was audited when made",
+  'GET /staff/relief-assessment-commands/:uuid': "The actor's own command receipt; the command was audited when made",
+};
+
+/** Writes outside /staff that are not audited, and why (the rest are in AUDITED_WRITES). */
+const WRITE_NOT_AUDITED: Record<string, string> = {
+  'POST /devices': 'Push device registration (no personal record)',
+  'DELETE /devices': 'Push device removal (no personal record)',
+  'DELETE /devices/:id': 'Push device removal (no personal record)',
+  'POST /auth/otp/start': 'Sign-in step (rate-limited, logged without the number)',
+  'POST /auth/sign-in': 'Sign-in (session record)',
+  'POST /auth/refresh': 'Session rotation',
+  'POST /auth/sign-out': 'Session revocation',
+  'DELETE /files/:id': 'An unattached upload only, which the orphan sweep would remove; its upload was audited',
+  'POST /posts/:id/comments': 'Public Balita comment, moderated by staff (audited there)',
+  'DELETE /posts/:id/comments/:commentId': 'Own public Balita comment',
+  'POST /posts/:id/like': 'Balita reaction', 'DELETE /posts/:id/like': 'Balita reaction',
+  'POST /posts/:id/save': 'Balita bookmark', 'DELETE /posts/:id/save': 'Balita bookmark',
+  'POST /posts/:id/view': 'Balita view count',
+  'POST /events/:id/interest': 'Event interest', 'DELETE /events/:id/interest': 'Event interest',
+  'PATCH /citizen/preparedness/checklist': 'Household preparedness checklist ticks (no personal data)',
+  'POST /citizen/requests/:id/chat/messages': "A message in the request's own thread (sender and time kept there)",
+  'POST /citizen/requests/:id/chat/read': 'Read marker',
+  'POST /citizen/command-reports/:id/chat/messages': "A message in the report's own thread (sender and time kept there)",
+  'POST /citizen/command-reports/:id/chat/read': 'Read marker',
+  'POST /citizen/payments/:requestId/intent': 'Payment intent; the payment ledger records it',
+  'POST /citizen/notifications/:id/read': 'Read marker',
+  'POST /citizen/notifications/read-all': 'Read marker',
+  'PUT /citizen/notification-preferences': 'Notification settings (no personal data)',
+};
+
+/** A response field or a path that marks a staff GET as a read of residents' personal data. */
+const PERSONAL_RESPONSE_FIELDS = new Set(['full_name', 'first_name', 'middle_name', 'last_name', 'birthdate', 'mobile', 'email', 'address', 'complete_address', 'applicant_name', 'applicantName', 'holder_name', 'reporter_name', 'head_name', 'display_name', 'name_on_id', 'resident_no', 'members']);
+const PERSONAL_PATHS = ['/staff/residents', '/staff/households', '/staff/families', '/staff/verification', '/staff/duplicates', '/staff/resident-ids', '/staff/id-scans', '/staff/requests', '/staff/privacy-requests', '/staff/problem-reports', '/staff/barangay-updates', '/staff/evacuation-famil', '/staff/relief-intakes', '/staff/incidents', '/staff/payments', '/staff/payouts', '/staff/pickup'];
+
+type OpenApi = { paths: Record<string, Record<string, { responses?: Record<string, { content?: Record<string, { schema?: unknown }> }> }>>; components?: { schemas?: Record<string, unknown> } };
+const routeOf = (method: string, path: string) => `${method.toUpperCase()} ${path.slice('/api/v1'.length).replace(/\{(\w+)\}/g, ':$1')}`;
+function fieldsOf(doc: OpenApi, schema: unknown, seen = new Set<unknown>(), acc = new Set<string>()): Set<string> {
+  let s = schema as Record<string, unknown> | undefined;
+  if (s && typeof s['$ref'] === 'string') s = doc.components?.schemas?.[(s['$ref'] as string).split('/').pop()!] as Record<string, unknown> | undefined;
+  if (!s || typeof s !== 'object' || seen.has(s)) return acc;
+  seen.add(s);
+  for (const [k, v] of Object.entries((s['properties'] ?? {}) as Record<string, unknown>)) { acc.add(k); fieldsOf(doc, v, seen, acc); }
+  for (const k of ['items', 'additionalProperties']) if (s[k] && typeof s[k] === 'object') fieldsOf(doc, s[k], seen, acc);
+  for (const k of ['anyOf', 'oneOf', 'allOf']) for (const x of (s[k] ?? []) as unknown[]) fieldsOf(doc, x, seen, acc);
+  return acc;
+}
+
+describe('personal-data audit coverage (item 16)', () => {
+  let doc: OpenApi;
+  before(async () => {
+    const app = await buildDemoApp();
+    try { doc = (await app.inject({ method: 'GET', url: '/openapi.json' })).json(); } finally { await app.close(); }
+  });
+  const routes = (pick: (method: string, path: string) => boolean) => Object.entries(doc.paths).flatMap(([p, ops]) => Object.keys(ops).filter((m) => pick(m, p)).map((m) => routeOf(m, p)));
+
+  it('every audited read is a staff GET in the OpenAPI document and names its record parameter', () => {
+    const gets = new Set(routes((m, p) => m === 'get' && p.startsWith('/api/v1/staff/')));
+    for (const [key, rule] of Object.entries(AUDITED_READS)) {
+      assert.ok(gets.has(key), `${key} is not a staff GET route`);
+      if (rule.id) assert.ok(key.includes(`:${rule.id}`), `${key} has no :${rule.id}`);
+      else assert.ok(rule.list, `${key} names no record and is not a list`);
+    }
+    for (const key of [...HANDLER_AUDITED_READS, ...Object.keys(READ_NOT_AUDITED)]) {
+      assert.ok(gets.has(key), `${key} is not a staff GET route (stale entry)`);
+      assert.ok(!(key in AUDITED_READS), `${key} is both audited by the hook and listed here`);
+    }
+  });
+
+  it('every staff GET that returns personal fields or reads a resident record is audited, or says why not', () => {
+    const missing: string[] = [];
+    for (const [p, ops] of Object.entries(doc.paths)) {
+      const op = ops['get'];
+      if (!op || !p.startsWith('/api/v1/staff/')) continue;
+      const key = routeOf('get', p);
+      const fields = new Set(Object.entries(op.responses ?? {}).filter(([c]) => Number(c) < 300).flatMap(([, r]) => [...fieldsOf(doc, r.content?.['application/json']?.schema)]));
+      const personal = [...fields].some((f) => PERSONAL_RESPONSE_FIELDS.has(f)) || PERSONAL_PATHS.some((x) => key.slice(4).startsWith(x));
+      if (personal && !(key in AUDITED_READS) && !HANDLER_AUDITED_READS.includes(key) && !(key in READ_NOT_AUDITED)) missing.push(key);
+    }
+    assert.deepEqual(missing, [], 'add these to AUDITED_READS (src/modules/audit/policy.ts) or to READ_NOT_AUDITED with a reason');
+  });
+
+  it("every resident or public write is audited, or says why not", () => {
+    const writes = routes((m, p) => ['post', 'put', 'patch', 'delete'].includes(m) && !/^\/api\/v1\/(staff|dev|webhooks)\//.test(p));
+    const unclassified = writes.filter((k) => !(k in AUDITED_WRITES) && !(k in WRITE_NOT_AUDITED));
+    assert.deepEqual(unclassified, [], 'add these to AUDITED_WRITES (src/modules/audit/policy.ts) or to WRITE_NOT_AUDITED with a reason');
+    for (const key of [...Object.keys(AUDITED_WRITES), ...Object.keys(WRITE_NOT_AUDITED)]) assert.ok(writes.includes(key), `${key} is not a resident write route (stale entry)`);
+    for (const key of Object.keys(AUDITED_WRITES)) assert.ok(!(key in WRITE_NOT_AUDITED), `${key} is both audited and exempt`);
+    for (const [key, rule] of Object.entries(AUDITED_WRITES)) if (rule.id?.startsWith(':')) assert.ok(key.includes(rule.id), `${key} has no ${rule.id}`);
+  });
 });

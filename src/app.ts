@@ -19,6 +19,7 @@ import { seedReference } from './seed/reference.ts';
 import { accessRoutes } from './modules/access/routes.ts';
 import { accessAdminRoutes } from './modules/access/admin-routes.ts';
 import { registerAuditInvariant } from './modules/audit/audit.ts';
+import { registerPersonalDataAudit } from './modules/audit/personal.ts';
 import { devRoutes } from './modules/dev/routes.ts';
 import { healthRoutes } from './modules/health/routes.ts';
 import { identityRoutes } from './modules/identity/routes.ts';
@@ -218,6 +219,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
   registerAuth(app);
   registerSecurity(app, config, deps.clock);
   registerAuditInvariant(app, API_PREFIX);
+  registerPersonalDataAudit(app, API_PREFIX);
 
   await app.register(
     async (api) => {

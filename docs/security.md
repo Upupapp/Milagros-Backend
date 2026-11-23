@@ -7,6 +7,8 @@
 - **Body caps:** JSON bodies are limited to 1 MB. Multipart allows 1 file and 5 fields with per-purpose size limits, and file types are sniffed from the bytes.
 - **Auth:** mock tokens are HS256 with `token_version` revocation. Mock auth is refused in production, and so is the staging-only Firebase adapter (`AUTH_PROVIDER=firebase`, see `firebase-staging-contract.md`); production sign-in therefore waits on the owner approving a provider.
 - **Audit:** every staff write writes exactly one audit row. This is enforced at runtime outside production (`AUDIT_INVARIANT`) and in `audit-coverage.test.ts`, which has a case for each staff write route.
+- **Personal-data audit (RA 10173, 23 Nov 2026):** staff reads of residents' personal data and residents' own writes
+  are audited too (`src/modules/audit/policy.ts`, `personal.ts`); see the section below.
 - **Personal data:**
   - Wallet ID numbers are AES-GCM sealed.
   - Private files are reachable only through short-lived signed URLs.
@@ -32,3 +34,41 @@
 - **Devices:** a device row remembers the session that registered it and goes when that session (or every session) is revoked. `DELETE /devices` by push token needs no session (only the phone knows its FCM token), answers 204 whether or not the token existed, and is rate-limited per token and per IP.
 - **Rate limits:** auth budgets are keyed by a normalised identifier (email or mobile), or a hash of the challenge, refresh or push token (raw tokens never become map keys), plus a per-IP ceiling. Limits are still in-process; a shared store is needed with several instances.
 - **CORS:** explicit allowed headers (`authorization`, `content-type`, `if-none-match`, `x-view-as`, `x-request-id`) instead of reflecting whatever the browser asks for. Credentials stay off.
+
+## Personal-data audit trail (item 16, 23 Nov 2026)
+
+- **Staff reads of personal data** leave one `audit_log` row per successful request (`AUDITED_READS`): resident
+  profiles and lists, households, staff search, barangay updates and their proof, import rows, verification
+  submissions, duplicates, Resident IDs, ID scans, wallet holders, Dokyu/Tulong requests, pickup and payout lists,
+  request and incident chats, payments, incident reports and the register, evacuee and evacuation family records
+  (registry, history, assistance, arrival, check-out, transfer, admission, planning sources), relief intakes, damage
+  family lists, alert community members and target accounts, privacy requests and problem reports. A staff signed URL
+  for a resident's file (ID scan, selfie, signature, wallet photos, requirements, chat and incident photos, privacy
+  export, output documents) is `file.url_issue`. The row holds the actor (and view-as), the record id, the time, the
+  route and, for a list, the filter (free-text values such as `q` withheld); never the content. Lists are one row per
+  request, not per row. Vulnerability, preparedness, coordination and the command reporter keep their own read rows.
+- **Residents' own writes** (`AUDITED_WRITES`): registration, profile and mobile changes, photo, household and family
+  members, vulnerability, verification, duplicate answers, master file, wallet IDs, signature, uploads with a personal
+  purpose, requests (create, withdraw, appeal, replace, resubmit), incident reports, evacuation assistance requests,
+  relief drafts and intakes, problem reports, privacy requests and account deletion. The actor is the resident's user
+  id with `actor_name` "Resident" (their name is not copied); the row lists the field names sent, never values.
+- **How:** an `onSend` hook writes one insert in its own short unit of work before the response leaves (no read).
+  If the row cannot be written the request answers 500, so data is never disclosed unaudited; for a resident write the
+  change has already committed by then (retries are idempotent by `client_uuid` where the route has one).
+  `audit-coverage.test.ts` makes every staff GET that returns personal fields, and every non-staff write, either
+  audited or listed as not audited with a reason; `personal-data-audit.test.ts` covers the behaviour.
+- **Minimised snapshots:** from now on `appendAudit` stores `before`/`after` with personal values replaced by
+  `"[withheld]"` (names, birth, contact, address, civil, ID and sector details, and on resident records free text such
+  as request remarks or privacy request details). Field names, record ids, statuses, versions and the `changed` lists
+  stay, so the trail still says who changed which fields of which record. Rows written before 23 Nov 2026 are unchanged.
+
+### Open question for the owner and the Data Protection Officer
+
+Audit rows are never erased by a privacy request (`support/service.ts` records `audit_log` as kept: "accountability
+record"). Older rows still hold personal values in `before`/`after` (for example a household member's name and
+birthdate in `household.member_update`, or a resident's full record in `resident.update`), so an erased resident's
+details can remain there indefinitely, and the retention sweep removes audit rows only if the LGU sets a delete rule.
+Not changed here; the DPO should decide: (1) keep audit rows as they are for accountability, (2) redact the personal
+values in older rows of an erased resident (keeping actor, action, record id and time), or (3) set an audit retention
+period. Read-audit rows add volume (one per staff read of personal data), which bears on that period. Until a ruling,
+new rows are minimised and nothing old is touched.

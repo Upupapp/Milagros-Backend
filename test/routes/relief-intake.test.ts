@@ -5,6 +5,9 @@ import {readFile} from 'node:fs/promises';
 import {buildDemoApp,bearer,signIn,PERLITA,NICANOR} from '../helpers.ts';
 import {caller} from '../request-helpers.ts';
 import {C} from '../../src/data/collections.ts';
+import type {FastifyInstance} from 'fastify';
+/** Staff assessment audit rows of one intake (item 16 also audits the resident's own writes and staff reads of it). */
+const startAudits=async(app:FastifyInstance,id:string)=>(await app.deps.store.repo(C.auditLog).all({entity:'relief_intake',entity_id:id})).filter(a=>a.action==='relief_intake.start_assessment').length;
 import {bodyHash} from '../../src/modules/relief-intake/service.ts';
 import {INTAKE,OWN,ASSESS,ASSIGN} from '../../src/modules/relief-intake/schemas.ts';
 import {MemoryEngine} from '../../src/adapters/data/memory/engine.ts';
@@ -60,7 +63,7 @@ it('exact UUID/body replay, independently current result, stale proof and GET un
     assert.equal((await call('POST','/staff/relief-intakes/'+d.id+'/start-assessment',reviewer,{...key(ASSESS),expected_version:3})).statusCode,409);
     assert.equal((await call('POST',path+'/submit',citizen,{...key(),client_uuid:d.body.client_uuid,expected_version:3})).statusCode,409);
     assert.equal(await app.deps.store.repo(C.reliefIntakeHistory).count({intake_id:d.id}),3);
-    assert.equal(await app.deps.store.repo(C.auditLog).count({entity:'relief_intake',entity_id:d.id}),1);
+    assert.equal(await startAudits(app,d.id),1);
   }finally{await app.close();}
 });
 it('assignment normal controls, exact versions, revocation, no implicit fine grants and current recovery gates',async()=>{
@@ -108,10 +111,10 @@ it('concurrent versions and commit failure leave no partial command/history/audi
     await x.assign();const d=await x.create();await x.submit(d.id);
     const write=(body:unknown)=>call('POST','/staff/relief-intakes/'+d.id+'/start-assessment',reviewer,body);
     const b={...key(ASSESS),expected_version:2};store.fail=true;const fail=await write(b);store.fail=false;
-    assert.equal(fail.statusCode,500,fail.body);assert(!fail.json().error.details?.rejection);assert.equal((await app.deps.store.repo(C.reliefIntakes).require(d.id)).stage,'requested');assert.equal(await app.deps.store.repo(C.reliefIntakeHistory).count({intake_id:d.id}),2);assert.equal(await app.deps.store.repo(C.auditLog).count({entity:'relief_intake',entity_id:d.id}),0);
+    assert.equal(fail.statusCode,500,fail.body);assert(!fail.json().error.details?.rejection);assert.equal((await app.deps.store.repo(C.reliefIntakes).require(d.id)).stage,'requested');assert.equal(await app.deps.store.repo(C.reliefIntakeHistory).count({intake_id:d.id}),2);assert.equal(await startAudits(app,d.id),0);
     assert.equal((await call('GET','/staff/relief-assessment-commands/'+b.client_uuid+'?contract='+ASSESS,reviewer)).statusCode,404);
     const pair=await Promise.all([write({...key(ASSESS),expected_version:2}),write({...key(ASSESS),expected_version:2})]);assert.deepEqual(pair.map(r=>r.statusCode).sort(),[200,409]);
-    assert.equal(await app.deps.store.repo(C.reliefIntakeHistory).count({intake_id:d.id}),3);assert.equal(await app.deps.store.repo(C.auditLog).count({entity:'relief_intake',entity_id:d.id}),1);
+    assert.equal(await app.deps.store.repo(C.reliefIntakeHistory).count({intake_id:d.id}),3);assert.equal(await startAudits(app,d.id),1);
     const headers={...citizen};const out=await call('POST','/citizen/relief-intakes',headers,{...key(),need:'Generated new',program_key:null,catalogue_choice:null});assert.equal(out.statusCode,200);
   }finally{store.fail=false;await app.close();}
 });
