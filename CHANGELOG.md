@@ -3,6 +3,28 @@
 API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); app-facing gaps in
 [`docs/mobile-contract-gaps.md`](docs/mobile-contract-gaps.md). This file records repository-level changes.
 
+## Unreleased: faster, steadier tests; Prettier; unused code removed (wave 2, items 17 and 18, owner, 23 Nov 2026)
+
+- **Faster tests.** Under `NODE_ENV=test` the mock auth provider hashes passwords at scrypt cost 2^10 instead of 2^14.
+  Each demo boot hashed 25 demo passwords one after the other (about 2 s of every one of the suite's 300-odd demo
+  apps) and every sign-in verified at that cost; a demo boot now takes about 0.4 s. A hash records its cost
+  (`scrypt:<N>$...`); an untagged hash is the default cost, so existing dev stores still sign in, and dev and staging
+  keep the default. api-freeze and audit-coverage build the OpenAPI document once; the checkout store-fault test copies
+  one healthy file store instead of building three. `npm test` runs one file per core, 2 to 4 (`TEST_CONCURRENCY`
+  overrides). On a busy 4-core machine the suite went from 40 min (2 workers) to about 10 min (4 workers).
+- **Steadier tests on a busy machine.** No assertion depends on wall-clock speed: the storage-outage case counts reads
+  instead of timing them, the job-queue cases wait for the handler instead of sleeping, the graceful-shutdown server
+  binds port 0 and the test waits for the request in its log, the DR sequence test and the reservation-expiry audit
+  case move the app's clock instead of the real one. Child processes that load the app share one 180 s limit
+  (`test/timeouts.ts`), only there to stop a hung child. The suite also passes with ids issued in ascending and in
+  descending order, so no test leans on how rows with equal timestamps happen to sort.
+- **Prettier** (`.prettierrc.json`: print width 140, single quotes) formats the TypeScript and JavaScript; run
+  `npm run format`. `prettier --check` is part of `npm run check`. The whole-repo formatting commit is listed in
+  `.git-blame-ignore-revs`. Markdown, JSON, YAML, SQL and the three vendored Admin Portal files are left as they are.
+- **Unused code.** knip is clean: `src/recovery/build-recovery.ts` is gone, 255 exports only their own file used are no
+  longer exported (seven of them were unused and are removed), and twelve schemas read through a namespace import
+  carry `@public` with that reason.
+
 ## Unreleased: the same centre team again changes nothing on Postgres too (23 Nov 2026)
 
 `PUT /staff/disasters/{id}/teams/{centreId}` compared the stored and the sent members as JSON text. Postgres keeps them

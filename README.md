@@ -179,7 +179,7 @@ npm run check               # typecheck + ESLint + Prettier check + node:test (f
 | `typecheck` | `tsc --noEmit` |
 | `lint` | ESLint (typescript-eslint) |
 | `format` / `format:check` | Prettier: rewrite, or only check, the TypeScript and JavaScript files (`.prettierrc.json`; `.prettierignore` leaves out prose, data, SQL and the vendored client copies). The one whole-repo formatting commit is in `.git-blame-ignore-revs`; `git config blame.ignoreRevsFile .git-blame-ignore-revs` makes `git blame` skip it |
-| `test [filter]` | node's built-in test runner over `test/**/*.test.ts` |
+| `test [filter]` | node's built-in test runner over `test/**/*.test.ts`, one file per core (2 to 4; `TEST_CONCURRENCY` overrides) |
 | `lint:openapi` | exports `build/openapi.json` from the route schemas and runs `redocly lint` |
 | `check` | all of the above; the pre-push gate |
 | `parity:refresh` | after re-vendoring a client file, record `test/fixtures/client-parity.json` (needs both client clones; prints the commit and branch it records and warns about a detached HEAD or local-only commits; see "Client parity" below) |
