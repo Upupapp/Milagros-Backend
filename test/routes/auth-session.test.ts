@@ -253,7 +253,9 @@ describe('v1.1 auth rate limits: per identifier, with a per-IP ceiling', () => {
   });
 
   it('many residents on one Wi-Fi can register and sign in; one identifier is still limited; the IP ceiling holds', async () => {
-    const app = await buildDemoApp({ RATE_LIMIT: 'on', RATE_LIMIT_AUTH_PER_MIN: 3, RATE_LIMIT_AUTH_IP_PER_MIN: 12 });
+    // A fixed clock: the limits count per clock minute, so a run that crossed a minute boundary reset the window and
+    // the ceiling check saw 401 instead of 429 (seen on a busy machine, 23 Nov 2026).
+    const app = await buildDemoApp({ RATE_LIMIT: 'on', RATE_LIMIT_AUTH_PER_MIN: 3, RATE_LIMIT_AUTH_IP_PER_MIN: 12 }, { clock: new ManualClock('2026-11-23T08:00:00.000Z') });
     try {
       // Eight residents register from the same IP (previously the 4th would get 429).
       for (let i = 0; i < 8; i++) {
