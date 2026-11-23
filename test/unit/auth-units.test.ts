@@ -42,6 +42,19 @@ describe('password hashing', () => {
     assert.equal(await verifyPassword('demo', 'garbage'), false);
     assert.notEqual(await hashPassword('demo'), h, 'salted');
   });
+
+  it('a hash made at another cost names it and verifies at that cost; the default stays untagged', async () => {
+    assert.match(await hashPassword('demo'), /^scrypt\$[^$]+\$[^$]+$/, 'hashes in existing stores keep verifying');
+    const cheap = await hashPassword('demo', 1024);
+    assert.match(cheap, /^scrypt:1024\$/);
+    assert.equal(await verifyPassword('demo', cheap), true);
+    assert.equal(await verifyPassword('Demo', cheap), false);
+    assert.equal(await verifyPassword('demo', cheap.replace('scrypt:1024$', 'scrypt$')), false, 'the cost is part of the hash');
+    for (const bad of ['scrypt:1000', 'scrypt:512', 'scrypt:32768', 'scrypt:x']) {
+      assert.equal(await verifyPassword('demo', cheap.replace('scrypt:1024', bad)), false, bad);
+    }
+    await assert.rejects(hashPassword('demo', 1000), /power of two/);
+  });
 });
 
 describe('mobile normalisation', () => {

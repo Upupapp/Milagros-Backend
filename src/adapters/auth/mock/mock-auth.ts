@@ -31,6 +31,8 @@ interface MockAuthOptions {
   otpCode: string;
   /** Where the "SMS" goes (the server log). */
   onOtp?: (phone: string, code: string) => void;
+  /** scrypt cost (N) for new password hashes; scrypt's default (2^14) when unset. Each hash records its own cost. */
+  passwordCost?: number;
 }
 
 /**
@@ -136,7 +138,7 @@ export class MockAuthProvider implements AuthProvider {
         id: this.ids.uuid(),
         email,
         mobile,
-        password_hash: input.password === null ? null : await hashPassword(input.password),
+        password_hash: input.password === null ? null : await hashPassword(input.password, this.options.passwordCost),
         display_name: input.displayName,
       });
       return toIdentity(row);

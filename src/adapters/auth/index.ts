@@ -8,6 +8,9 @@ import { MockAuthProvider, NoAuthProvider } from './mock/mock-auth.ts';
 import { FirebaseAuthProvider } from './firebase/provider.ts';
 import { firebaseGateway } from './firebase/gateway.ts';
 
+/** scrypt cost (N = 2^10) for mock passwords under NODE_ENV=test: about 16 times cheaper than the default. */
+const TEST_PASSWORD_COST = 1024;
+
 export function createAuthProvider(
   config: Config,
   store: DataStore,
@@ -30,6 +33,8 @@ export function createAuthProvider(
     refreshTtlSeconds: config.AUTH_REFRESH_TTL_S,
     otpCode: config.AUTH_MOCK_OTP_CODE,
     onOtp,
+    // The test runner boots hundreds of demo apps, each hashing every demo password: a cheaper scrypt there.
+    passwordCost: config.NODE_ENV === 'test' ? TEST_PASSWORD_COST : undefined,
   });
 }
 
