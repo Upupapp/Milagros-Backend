@@ -32,7 +32,7 @@ import { assertSub, denyMissingAction, requireStaff, type StaffContext } from '.
 import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, markNoChange } from '../audit/no-change.ts';
 import { toCsv } from '../reports/service.ts';
-import { columnNames, guessHeaderRow, isBlankRow, isTotalRow, normalizeRow, optionOf, suggestMapping, type FieldDef } from './fields.ts';
+import { columnNames, guessHeaderRow, isBlankFormLine, isBlankRow, isTotalRow, normalizeRow, optionOf, suggestMapping, type FieldDef } from './fields.ts';
 import { RowProblem, type ImportContext, type ImportHandler, type PreparedRow } from './kinds.ts';
 import type { ImportJobContext } from '../../data/collections.ts';
 import { KIND_KEYS, handlerOf } from './registry.ts';
@@ -97,6 +97,9 @@ const dto = (h: ImportHandler | undefined, r: ImportJobRow) => ({
 });
 const storedResult = (r: ImportRowRow, replayed: boolean) => ({ row_no: r.row_no, outcome: r.outcome, record_id: r.record_id, record_ref: r.record_ref, message: r.message, replayed });
 const sha = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex');
+/** A blank line: only fillers, or on a numbered form (evacuees) also row numbers and formula results. Left out, counted. */
+const blankLine = (h: ImportHandler, cells: readonly string[]) => isBlankRow(cells) || (!!h.numberedForm && isBlankFormLine(cells));
+const BLANK_LINE = 'Blank line: skipped.';
 
 /** The staff member may use this kind of import. */
 async function importer(req: FastifyRequest, kind: string): Promise<{ ctx: StaffContext; h: ImportHandler }> {
@@ -206,7 +209,8 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
     schema: {
       ...base, operationId: 'parseImportFile', summary: 'Read an uploaded file (.xlsx or CSV, 5 MB and 5,000 rows at most): its header row, its rows, and a suggested column matching',
       description: 'Writes nothing. The header row is the one naming the most fields (else the first row of at least two text cells); a column the header names twice, or not at '
-        + 'all, takes the heading above it (“PERSON WITH DISABILITY · Male”). Rows end above a TOTAL row. Blank rows (or rows of a form’s fillers such as “-” and “Please choose”) are left out; `row_numbers[i]` is the '
+        + 'all, takes the heading above it (“PERSON WITH DISABILITY · Male”). Rows end above a TOTAL row. Blank rows (or rows of a form’s fillers such as “-” and “Please choose”; on the '
+        + 'evacuee form also row numbers and formula results such as 0) are left out, and `blank_lines` counts those that were not wholly empty; `row_numbers[i]` is the '
         + 'sheet row of `rows[i]` (send it as `row_no`). Dates in date-formatted cells come back as YYYY-MM-DD. 400 FILE_UNREADABLE (not .xlsx or CSV, an old .xls, empty, no header row), '
         + '413-like limits as 400 FILE_TOO_LARGE / TOO_MANY_ROWS.',
       params: KindParams,
@@ -217,6 +221,7 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
       response: {
         200: z.object({
           columns: z.array(z.string()), rows: z.array(z.array(z.string())), row_numbers: z.array(z.number().int()), header_row: z.number().int().meta({ description: 'The sheet row of the header (1-based)' }),
+          blank_lines: z.number().int().meta({ description: 'Blank lines left out (“N blank lines skipped”): fillers only, or on the evacuee form row numbers and formula results. Wholly empty rows are not counted.' }),
           suggested_mapping: Mapping, fields: z.array(Field),
         }),
         ...errorResponses(400, 401, 403, 404),
@@ -237,8 +242,12 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
     const header = guessHeaderRow(table, fields);
     if (header < 0) throw new AppError(400, 'FILE_UNREADABLE', 'The file has no header row (a row naming its columns). Add one, or start from the template.');
     const rows: string[][] = [], numbers: number[] = [];
+    let blankLines = 0;
     const total = table.findIndex((row, i) => i > header && isTotalRow(row));
-    table.forEach((row, i) => { if (i > header && (total < 0 || i < total) && !isBlankRow(row)) { rows.push(row); numbers.push(i + 1); } });
+    table.forEach((row, i) => {
+      if (i <= header || (total >= 0 && i >= total)) return;
+      if (!blankLine(h, row)) { rows.push(row); numbers.push(i + 1); } else if (row.some((c) => c.trim() !== '')) blankLines++;
+    });
     if (!rows.length) throw new AppError(400, 'FILE_UNREADABLE', 'The file has no rows under its header.');
     if (rows.length > MAX_IMPORT_ROWS) throw new AppError(400, 'TOO_MANY_ROWS', `The file has ${rows.length} rows; at most ${MAX_IMPORT_ROWS} can be imported at once. Split it into smaller files.`);
     const width = Math.min(MAX_CELLS, Math.max(table[header]!.length, ...rows.map((r) => r.length)));
@@ -246,7 +255,7 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
     markNoChange(req);
     const suggested = suggestMapping(fields, columns);
     return {
-      columns, rows: rows.map((r) => r.slice(0, width)), row_numbers: numbers, header_row: header + 1,
+      columns, rows: rows.map((r) => r.slice(0, width)), row_numbers: numbers, header_row: header + 1, blank_lines: blankLines,
       suggested_mapping: { fields: suggested, values: knownValues(fields, suggested, rows) },
       fields: fields.map(({ key, label, required, kind, options, optionLabels, hint }) => ({ key, label, required, kind, ...(options ? { options } : {}), ...(optionLabels ? { option_labels: optionLabels } : {}), hint })),
     };
@@ -257,7 +266,8 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
     schema: {
       ...base, operationId: 'checkImportRows', summary: 'The dry run: what each row would do (ok, error, duplicate, linked, possible), before anything is saved',
       description: 'Writes nothing. `error`: missing or invalid cells, or outside your barangays; `duplicate`: already in the system (or earlier in the file); `linked`: will be linked to '
-        + 'the resident named; `possible`: several residents could be this person (up to 5 `candidates`; choose one with `choice.link_to`, or "none"). 400 MAPPING_INCOMPLETE when a required field has no column.',
+        + 'the resident named; `possible`: several residents could be this person (up to 5 `candidates`; choose one with `choice.link_to`, or "none"). A blank line (fillers only; on the evacuee form also '
+        + 'row numbers and formula results such as 0) gets no item and is counted in `summary.blank`. 400 MAPPING_INCOMPLETE when a required field has no column.',
       params: KindParams,
       body: z.object({ mapping: Mapping, rows: z.array(RowIn).min(1).max(MAX_IMPORT_ROWS), context: Context.optional() }).strict(),
       response: {
@@ -267,7 +277,10 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
             candidates: z.array(z.object({ id: z.string(), name: z.string(), detail: z.string() })).optional(),
             normalized: z.record(z.string(), z.union([z.string(), z.number(), z.null()])).meta({ description: 'The values as they would be saved' }),
           })),
-          summary: z.object({ ok: z.number().int(), error: z.number().int(), duplicate: z.number().int(), linked: z.number().int(), possible: z.number().int() }),
+          summary: z.object({
+            ok: z.number().int(), error: z.number().int(), duplicate: z.number().int(), linked: z.number().int(), possible: z.number().int(),
+            blank: z.number().int().meta({ description: 'Blank lines sent, skipped without an item (“N blank lines skipped”)' }),
+          }),
         }),
         ...errorResponses(400, 401, 403, 404),
       },
@@ -278,11 +291,12 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
     const mapping = checkMapping(fields, req.body.mapping);
     const c = context(req, ctx, store, req.body.context ?? null);
     await checkContext(h, c, c.context);
-    const rows = prepare(fields, mapping, req.body.rows, c.today);
+    const sent = prepare(fields, mapping, req.body.rows, c.today);
+    const rows = sent.filter((r) => !blankLine(h, r.cells));
     const results = await h.check(c, rows);
     const skipped = new Set(rows.filter((r) => r.choice?.skip).map((r) => r.row_no));
     const items = rows.map((r, i) => ({ ...results[i]!, ...(skipped.has(r.row_no) ? { messages: ['Left out (your choice).', ...results[i]!.messages] } : {}), normalized: r.values }));
-    const summary = { ok: 0, error: 0, duplicate: 0, linked: 0, possible: 0 };
+    const summary = { ok: 0, error: 0, duplicate: 0, linked: 0, possible: 0, blank: sent.length - rows.length };
     for (const it of items) summary[it.outcome]++;
     markNoChange(req);
     return { items, summary };
@@ -352,7 +366,8 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
     schema: {
       ...base, operationId: 'saveImportRows', summary: 'Save a batch of rows (500 at most); a row already saved answers with what it got then, a failed row is tried again',
       description: 'Each row is saved on its own: one that fails (missing, invalid, outside your barangays) is recorded as failed with the reason and changes nothing. '
-        + '`choice.skip` leaves a row out; `choice.link_to` picks the resident (Tulong past records). Residents: keep a household’s rows in one batch. '
+        + '`choice.skip` leaves a row out; `choice.link_to` picks the resident (Tulong past records). A blank line (as in check) is saved as skipped, message “Blank line: skipped.” '
+        + 'Residents: keep a household’s rows in one batch. '
         + '409 IMPORT_CLOSED once the import is finished or undone. Audited once per batch (import.rows).',
       params: IdParams, body: z.object({ rows: z.array(RowIn).min(1).max(MAX_BATCH) }).strict(),
       response: { 200: z.object({ import: ImportDto, items: z.array(RowResult) }), ...errorResponses(400, 401, 403, 404, 409) },
@@ -376,7 +391,8 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
       const prior = await tx.repo(C.importRows).findOne({ import_id: imp.id, row_no: r.row_no });
       return prior ? tx.repo(C.importRows).update(prior.id, data, prior.version) : tx.repo(C.importRows).insert(data);
     };
-    for (const r of await h.plan({ ...c, tx: store }, imp, todo)) {
+    const blanks = todo.filter((r) => blankLine(h, r.cells));
+    for (const r of await h.plan({ ...c, tx: store }, imp, todo.filter((r) => !blankLine(h, r.cells)))) {
       let saved: ImportRowRow;
       if (r.choice?.skip) saved = await store.run((tx) => saveRow(tx, r, { outcome: 'skipped', record_id: null, record_ref: null, message: 'Left out (your choice).', created: [] }));
       else {
@@ -388,6 +404,9 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
         }
       }
       results.set(r.row_no, storedResult(saved, false));
+    }
+    for (const r of blanks) {
+      results.set(r.row_no, storedResult(await store.run((tx) => saveRow(tx, r, { outcome: 'skipped', record_id: null, record_ref: null, message: BLANK_LINE, created: [] })), false));
     }
     const items = prepared.map((r) => results.get(r.row_no)!);
     const updated = await store.run(async (tx) => {

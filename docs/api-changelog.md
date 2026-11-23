@@ -2,6 +2,17 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: blank lines of the evacuee form are skipped, not errors (imports QA, 23 Nov 2026)
+
+Additive (OpenAPI refrozen: two response fields added; nothing removed or renamed).
+- `POST /staff/imports/{kind}/parse`: new `blank_lines`, the lines left out as blank that were not wholly empty (for a
+  "N blank lines skipped" line). On the `evacuees` form (the LGU Pre-Disaster Profile) a line holding only row numbers,
+  formula results such as 0, `-` or "Please choose" is blank; before, its empty numbered rows came back as rows and each
+  read "Last name is missing. First name is missing.". An .xlsx formula saved without its result now reads empty, not 0.
+- `POST /staff/imports/{kind}/check`: new `summary.blank`, the blank lines sent; they get no item. `POST
+  /staff/imports/{id}/rows`: a blank line sent is saved as `skipped`, message "Blank line: skipped.". A row with a name,
+  or with any other real value, is not blank: without a name it still fails as before.
+
 ## Unreleased: one "too many records" error, and lists that never stop at 500 (round 2, owner, 23 Nov 2026)
 
 Additive (OpenAPI refrozen: optional query parameters and response fields added, one status documented on one route;

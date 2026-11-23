@@ -123,7 +123,9 @@ export function readXlsx(bytes: Buffer, sheetName?: string): string[][] {
       else if (type === 'b') text = v === '1' ? 'TRUE' : v === '0' ? 'FALSE' : '';
       else if (type === 'str' || type === 'e') text = v !== undefined ? xmlDecode(v) : '';
       else if (type === 'd') text = v !== undefined ? xmlDecode(v).slice(0, 10) : '';
-      else if (v !== undefined) {
+      // An empty cached result (a formula a program saved without working it out, e.g. a form's Age column) is empty,
+      // not 0: otherwise a form's unused rows read as rows of zeros (evacuee imports QA).
+      else if (v !== undefined && v.trim() !== '') {
         const style = Number(attr(tag, 's') ?? 0);
         text = dates[style] ? (serialToDate(Number(v)) ?? numberText(v)) : numberText(v);
       }

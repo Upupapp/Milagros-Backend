@@ -26596,7 +26596,7 @@
         "tags": [
           "imports"
         ],
-        "description": "Writes nothing. The header row is the one naming the most fields (else the first row of at least two text cells); a column the header names twice, or not at all, takes the heading above it (“PERSON WITH DISABILITY · Male”). Rows end above a TOTAL row. Blank rows (or rows of a form’s fillers such as “-” and “Please choose”) are left out; `row_numbers[i]` is the sheet row of `rows[i]` (send it as `row_no`). Dates in date-formatted cells come back as YYYY-MM-DD. 400 FILE_UNREADABLE (not .xlsx or CSV, an old .xls, empty, no header row), 413-like limits as 400 FILE_TOO_LARGE / TOO_MANY_ROWS.",
+        "description": "Writes nothing. The header row is the one naming the most fields (else the first row of at least two text cells); a column the header names twice, or not at all, takes the heading above it (“PERSON WITH DISABILITY · Male”). Rows end above a TOTAL row. Blank rows (or rows of a form’s fillers such as “-” and “Please choose”; on the evacuee form also row numbers and formula results such as 0) are left out, and `blank_lines` counts those that were not wholly empty; `row_numbers[i]` is the sheet row of `rows[i]` (send it as `row_no`). Dates in date-formatted cells come back as YYYY-MM-DD. 400 FILE_UNREADABLE (not .xlsx or CSV, an old .xls, empty, no header row), 413-like limits as 400 FILE_TOO_LARGE / TOO_MANY_ROWS.",
         "requestBody": {
           "required": true,
           "content": {
@@ -26689,6 +26689,12 @@
                       "maximum": 9007199254740991,
                       "description": "The sheet row of the header (1-based)"
                     },
+                    "blank_lines": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "Blank lines left out (“N blank lines skipped”): fillers only, or on the evacuee form row numbers and formula results. Wholly empty rows are not counted."
+                    },
                     "suggested_mapping": {
                       "$ref": "#/components/schemas/ImportMapping"
                     },
@@ -26704,6 +26710,7 @@
                     "rows",
                     "row_numbers",
                     "header_row",
+                    "blank_lines",
                     "suggested_mapping",
                     "fields"
                   ],
@@ -26762,7 +26769,7 @@
         "tags": [
           "imports"
         ],
-        "description": "Writes nothing. `error`: missing or invalid cells, or outside your barangays; `duplicate`: already in the system (or earlier in the file); `linked`: will be linked to the resident named; `possible`: several residents could be this person (up to 5 `candidates`; choose one with `choice.link_to`, or \"none\"). 400 MAPPING_INCOMPLETE when a required field has no column.",
+        "description": "Writes nothing. `error`: missing or invalid cells, or outside your barangays; `duplicate`: already in the system (or earlier in the file); `linked`: will be linked to the resident named; `possible`: several residents could be this person (up to 5 `candidates`; choose one with `choice.link_to`, or \"none\"). A blank line (fillers only; on the evacuee form also row numbers and formula results such as 0) gets no item and is counted in `summary.blank`. 400 MAPPING_INCOMPLETE when a required field has no column.",
         "requestBody": {
           "required": true,
           "content": {
@@ -26961,6 +26968,12 @@
                           "type": "integer",
                           "minimum": -9007199254740991,
                           "maximum": 9007199254740991
+                        },
+                        "blank": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991,
+                          "description": "Blank lines sent, skipped without an item (“N blank lines skipped”)"
                         }
                       },
                       "required": [
@@ -26968,7 +26981,8 @@
                         "error",
                         "duplicate",
                         "linked",
-                        "possible"
+                        "possible",
+                        "blank"
                       ],
                       "additionalProperties": false
                     }
@@ -27353,7 +27367,7 @@
         "tags": [
           "imports"
         ],
-        "description": "Each row is saved on its own: one that fails (missing, invalid, outside your barangays) is recorded as failed with the reason and changes nothing. `choice.skip` leaves a row out; `choice.link_to` picks the resident (Tulong past records). Residents: keep a household’s rows in one batch. 409 IMPORT_CLOSED once the import is finished or undone. Audited once per batch (import.rows).",
+        "description": "Each row is saved on its own: one that fails (missing, invalid, outside your barangays) is recorded as failed with the reason and changes nothing. `choice.skip` leaves a row out; `choice.link_to` picks the resident (Tulong past records). A blank line (as in check) is saved as skipped, message “Blank line: skipped.” Residents: keep a household’s rows in one batch. 409 IMPORT_CLOSED once the import is finished or undone. Audited once per batch (import.rows).",
         "requestBody": {
           "required": true,
           "content": {

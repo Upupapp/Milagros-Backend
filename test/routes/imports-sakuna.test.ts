@@ -9,6 +9,7 @@ import { after, before, describe, it } from 'node:test';
 import type { FastifyInstance } from 'fastify';
 import { C } from '../../src/data/collections.ts';
 import { readTable } from '../../src/lib/xlsx-read.ts';
+import { readZip, zip } from '../../src/lib/zip.ts';
 import { templateBytes } from '../../src/modules/evacuee-profiling/service.ts';
 import { buildWorkbook, type PersonRow } from '../../src/modules/evacuee-profiling/workbook.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
@@ -40,6 +41,22 @@ const FORM_PEOPLE: PersonRow[] = [
   person({ A: 'Sample Centre B', C: 'Pruebason', D: 'Carlo', G: 'Head', H: '1988-03-15', K: 'MALE', solo_parent: true }),
   person({ C: 'Pruebason', D: 'Dina', G: 'Daughter', H: '2012-09-10', K: 'FEMALE' }),
 ];
+
+/**
+ * The filled form as a program that keeps formulas but not their results saves it (openpyxl; the QA file
+ * evacuees-valid.xlsx): the unused rows' formulas cache an empty value, and `numbered` rows carry a number in Family #.
+ */
+function savedWithoutResults(book: Buffer, numbered: number[]): Buffer {
+  const parts = readZip(book);
+  const xml = parts.get('xl/worksheets/sheet1.xml')!.toString('utf8').replace(/<row r="(\d+)"[\s\S]*?<\/row>/g, (row, n: string) => {
+    const r = Number(n);
+    if (r < 12 || r > 36) return row;
+    const out = row.replace(/ t="str"/g, '').replace(/<v>-<\/v>|<v\/>/g, '<v></v>');
+    return numbered.includes(r) ? out.replace(new RegExp(`<c r="B${r}"([^>]*?)/>`), `<c r="B${r}"$1><v>${r - 6}</v></c>`) : out;
+  });
+  parts.set('xl/worksheets/sheet1.xml', Buffer.from(xml, 'utf8'));
+  return zip([...parts].map(([name, data]) => ({ name, data })), new Date('2024-10-21T00:00:00Z'));
+}
 
 describe('Sakuna history imports: past disasters, incident reports and evacuee lists', () => {
   let app: FastifyInstance; let call: ReturnType<typeof caller>; let sa: H;
@@ -236,6 +253,41 @@ describe('Sakuna history imports: past disasters, incident reports and evacuee l
     const again = await run('evacuees', await parse('evacuees', 'Pre-DisasterProfile-sample.xlsx', form), ctx);
     assert.ok(Object.values(again.out).every((o) => o.outcome === 'duplicate'));
     assert.match(again.out[7]!.message, /already listed for Sample Typhoon Uno/);
+  });
+
+  it('evacuee lists: the form’s empty numbered lines are blank lines, skipped and counted; a real row without a name still fails', async () => {
+    const form = savedWithoutResults(buildWorkbook(templateBytes(), FORM_PEOPLE, { today: '2024-10-21', partial: null }, new Date('2024-10-21T00:00:00Z')), [12, 13, 20]);
+    const table = readTable(form);
+    assert.equal(table[12]![1], '7', 'the test file has numbering in Family #');
+    assert.ok(table[12]!.slice(8).every((c) => c === '' || c === 'Please choose'), 'and its formulas read as empty, not 0');
+    const p = await parse('evacuees', 'Pre-DisasterProfile-saved.xlsx', form);
+    assert.deepEqual(p.row_numbers, [7, 8, 9, 10, 11], 'the families only');
+    assert.equal((p as Parsed & { blank_lines: number }).blank_lines, 25, 'rows 12 to 36 of the form');
+
+    // A client that sends the blank lines anyway (as the QA file read before this fix: formula results as 0).
+    const blank = (n: number) => { const c = Array<string>(56).fill(''); c[1] = String(n - 6); c[8] = '0'; for (let i = 22; i <= 35; i++) c[i] = '0'; c[55] = 'Please choose'; return { row_no: n, values: c }; };
+    const nameless = Array<string>(56).fill(''); nameless[6] = 'Son'; nameless[7] = '2015-06-07'; nameless[8] = '0'; nameless[55] = 'Please choose';
+    const rows = [blank(13), blank(14), blank(36), { row_no: 15, values: nameless }];
+    const ctx = { event_id: uno.id };
+    const c = await call('POST', '/staff/imports/evacuees/check', sa, { mapping: { fields: p.suggested_mapping.fields }, rows, context: ctx });
+    assert.equal(c.statusCode, 200, c.body);
+    assert.deepEqual(c.json().summary, { ok: 0, error: 1, duplicate: 0, linked: 0, possible: 0, blank: 3 });
+    assert.deepEqual(c.json().items.map((i: { row_no: number }) => i.row_no), [15], 'no item for a blank line');
+    assert.match(c.json().items[0].messages.join(' '), /Last name is missing\. First name is missing\./);
+
+    const s = await call('POST', '/staff/imports', sa, { client_uuid: randomUUID(), kind: 'evacuees', filename: 'saved.xlsx', columns: p.columns, mapping: { fields: p.suggested_mapping.fields }, context: ctx });
+    assert.equal(s.statusCode, 201, s.body);
+    const r = await call('POST', `/staff/imports/${s.json().id}/rows`, sa, { rows });
+    assert.equal(r.statusCode, 200, r.body);
+    assert.deepEqual(r.json().items.map((i: { row_no: number; outcome: string; message: string }) => [i.row_no, i.outcome, i.outcome === 'skipped' ? i.message : '']),
+      [[13, 'skipped', 'Blank line: skipped.'], [14, 'skipped', 'Blank line: skipped.'], [36, 'skipped', 'Blank line: skipped.'], [15, 'failed', '']]);
+    assert.equal(r.json().import.counts.failed, 1);
+    assert.equal((await app.deps.store.repo(C.evacueeRecords).find({ where: { import_id: s.json().id } })).length, 0);
+
+    // Other kinds keep a 0 as a value: a residents row of zeros still needs fixing.
+    const res = await call('POST', '/staff/imports/residents/check', sa, { mapping: { fields: { last_name: 0, first_name: 1, birthdate: 2, barangay: 3 } }, rows: [{ row_no: 2, values: ['0', '0', '', '0'] }] });
+    assert.equal(res.statusCode, 200, res.body);
+    assert.deepEqual([res.json().summary.blank, res.json().summary.error], [0, 1]);
   });
 
   it('undo: imported reports go; a disaster stays while records point at it', async () => {

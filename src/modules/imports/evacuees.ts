@@ -197,5 +197,7 @@ export const evacueesImport: ImportHandler = {
   examples: [],
   notes: [],
   templateFile: () => ({ bytes: templateBytes(), filename: 'Pre-DisasterProfile-template.xlsx' }),
+  // The form's numbered rows below the last family (formulas, "Please choose") are blank lines, not nameless people.
+  numberedForm: true,
   checkContext, check, plan, write, undo,
 };

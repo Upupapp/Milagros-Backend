@@ -4,7 +4,7 @@ import { describe, it } from 'node:test';
 import { readCsv, readTable, readXlsx, SheetError, serialToDate } from '../../src/lib/xlsx-read.ts';
 import { xlsxBook } from '../../src/lib/xlsx.ts';
 import { zip } from '../../src/lib/zip.ts';
-import { guessHeaderRow, normalizeRow, parseAmount, parseDate, splitFullName, suggestMapping, type FieldDef } from '../../src/modules/imports/fields.ts';
+import { guessHeaderRow, isBlankFormLine, isBlankRow, normalizeRow, parseAmount, parseDate, splitFullName, suggestMapping, type FieldDef } from '../../src/modules/imports/fields.ts';
 
 /** A workbook the way Excel writes one: shared strings, a date style, a merged cell, a formula result, a boolean. */
 function excelLike(): Buffer {
@@ -36,6 +36,29 @@ describe('historical imports: reading files', () => {
       ['Rosa & Lim', '1988-03-15', '1500', 'HH & 1', 'TRUE'],
       ['Ana & Co', '2023-03-15', '', 'HH & 1'],
     ]);
+  });
+
+  it('an empty formula result is empty, not 0 (a form saved by a program that does not work formulas out)', () => {
+    const sheet = `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>
+<row r="1"><c r="A1" t="inlineStr"><is><t>Name</t></is></c><c r="B1" t="inlineStr"><is><t>Age</t></is></c><c r="C1" t="inlineStr"><is><t>Count</t></is></c></row>
+<row r="2"><c r="A2" s="0"></c><c r="B2" s="0"><f>IF(ISBLANK(A2),"",1)</f><v></v></c><c r="C2"><f>0+0</f><v>0</v></c><c r="D2"><v> </v></c></row>
+</sheetData></worksheet>`;
+    const book = zip([
+      { name: 'xl/workbook.xml', data: '<workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets></workbook>' },
+      { name: 'xl/_rels/workbook.xml.rels', data: '<Relationships><Relationship Id="rId1" Type="worksheet" Target="worksheets/sheet1.xml"/></Relationships>' },
+      { name: 'xl/worksheets/sheet1.xml', data: sheet },
+    ]);
+    assert.deepEqual(readXlsx(book), [['Name', 'Age', 'Count'], ['', '', '0']], 'an empty <v> is empty; a real 0 stays 0');
+  });
+
+  it('blank lines: fillers anywhere; on a numbered form also row numbers and formula zeros, never a value', () => {
+    assert.ok(isBlankRow(['', '-', 'Please choose…', ' ']));
+    assert.ok(!isBlankRow(['', '0', 'Please choose']), 'outside a numbered form a 0 is a value');
+    assert.ok(isBlankFormLine(['', '13', '', '0', '0', '-', 'Please choose', '13.']));
+    assert.ok(isBlankFormLine([]));
+    for (const real of [['', '13', 'Sampleton'], ['', '', '', '', '', '', 'Son'], ['', '', '', '', '', '', '', '2015-06-07'], ['09170000000'], ['', 'No'], ['12345']]) {
+      assert.ok(!isBlankFormLine(real), `${JSON.stringify(real)} has real data`);
+    }
   });
 
   it('reads back a workbook our own writer made (the template), header on row 1', () => {

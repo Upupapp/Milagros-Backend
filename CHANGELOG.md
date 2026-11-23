@@ -3,6 +3,18 @@
 API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); app-facing gaps in
 [`docs/mobile-contract-gaps.md`](docs/mobile-contract-gaps.md). This file records repository-level changes.
 
+## Unreleased: evacuee list import skips the form's blank lines (imports QA, 23 Nov 2026)
+
+The LGU Pre-Disaster Profile has numbered rows below the last family, with formulas (Age, the sex and age columns) and a
+"Please choose" dropdown. Saved by a program that keeps formulas without their results (the QA file
+`evacuees-valid.xlsx`, rows 13 to 36), `xlsx-read.ts` read each empty result as 0, so those rows were not blank and
+each failed with "Last name is missing. First name is missing.". An empty cached result now reads empty. And for the
+`evacuees` kind (`numberedForm`) a line of nothing but fillers, row numbers and formula results (`isBlankFormLine` in
+`fields.ts`) is a blank line: parse leaves it out and counts it (`blank_lines`), check counts it (`summary.blank`), and
+rows saves it as skipped. A line with a name or any other real value is a record and still fails without a name; other
+kinds keep a 0 as a value. Tests: `test/unit/xlsx-read.test.ts`, `test/routes/imports-sakuna.test.ts` (a form saved
+without formula results, with numbering in Family #).
+
 ## Unreleased: reads that never wait for writes (round 2, item 7, owner, 23 Nov 2026)
 
 On Postgres every unit of work took the schema's exclusive write lock, including the ~130 GET handlers wrapped in

@@ -87,6 +87,14 @@ export function columnNames(table: readonly string[][], header: number, width: n
 /** A row with nothing in it but a form's fillers ("-", "Please choose"). */
 const FILLERS = new Set(['', 'pleasechoose', 'pleaseselect', 'choose', 'select']);
 export const isBlankRow = (row: readonly string[]) => row.every((c) => FILLERS.has(squash(c)));
+/** A row number or a formula's count ("13", "13.", "0"). Never a record's data on its own. */
+const NUMBERING = /^\d{1,4}\.?$/;
+/**
+ * An empty line of a numbered form (the LGU Pre-Disaster Profile's rows below the last family): nothing in it but
+ * fillers, row numbers and formula results such as 0. No name and no other real value: a line with a name, a date, a
+ * contact number or any word is a record, and still fails when it has no name.
+ */
+export const isBlankFormLine = (row: readonly string[]) => row.every((c) => FILLERS.has(squash(c)) || NUMBERING.test(c.trim()));
 /** A form's TOTAL row (rows end above it). */
 export const isTotalRow = (row: readonly string[]) => row.some((c) => /^(grand ?)?totals?:?$/i.test(c.trim()));
 

@@ -78,6 +78,11 @@ export interface ImportHandler {
   plan(c: ImportContext, imp: ImportJobRow, rows: PreparedRow[]): Promise<PreparedRow[]>;
   /** Saves one row (inside its own unit of work); throws RowProblem when it cannot. A duplicate creates nothing. */
   write(c: ImportContext, imp: ImportJobRow, row: PreparedRow): Promise<WriteResult>;
+  /**
+   * The kind's file is a numbered form whose unused lines keep row numbers and formula results (the Pre-Disaster
+   * Profile): such a line (`isBlankFormLine`) is a blank line, left out and counted, not a row that needs fixing.
+   */
+  numberedForm?: boolean;
   /** The kind's own template file (the LGU form staff already fill in), sent instead of a generated one. */
   templateFile?(): { bytes: Buffer; filename: string };
   /** Checks the import's `context` (dry run and start). A kind without this takes none. */
