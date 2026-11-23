@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { after, before, describe, it } from 'node:test';
-import type { FastifyInstance } from 'fastify';
+import { before, describe, it } from 'node:test';
 import { buildTestApp } from '../helpers.ts';
 
 /**
@@ -19,6 +18,18 @@ type Op = {
 };
 type Doc = { info: { version: string }; paths: Record<string, Record<string, Op>>; components?: { schemas?: Record<string, Schema> } };
 const METHODS = ['get', 'post', 'put', 'patch', 'delete'];
+
+/** The live document, built once for the whole file: every snapshot below is checked against the same app's routes. */
+let liveDoc: Promise<Doc> | undefined;
+const liveDocument = () =>
+  (liveDoc ??= (async () => {
+    const app = await buildTestApp();
+    try {
+      return app.swagger() as unknown as Doc;
+    } finally {
+      await app.close();
+    }
+  })());
 
 function ops(doc: Doc) {
   const out = new Map<string, Op>();
@@ -69,14 +80,11 @@ for (const [version, file] of [
   ['1.1.5', 'openapi-v1.1.5.json'],
 ] as const)
   describe(`API v${version} baseline stays intact`, () => {
-    let app: FastifyInstance;
     let live: Doc;
     const base = load(file);
     before(async () => {
-      app = await buildTestApp();
-      live = app.swagger() as unknown as Doc;
+      live = await liveDocument();
     });
-    after(async () => app.close());
 
     it(`is the ${version} snapshot`, () => assert.equal(base.info.version, version));
 
@@ -103,14 +111,11 @@ for (const [version, file] of [
   });
 
 describe('API v1 freeze', () => {
-  let app: FastifyInstance;
   let live: Doc;
   const frozen = load('openapi-v1.json');
   before(async () => {
-    app = await buildTestApp();
-    live = app.swagger() as unknown as Doc;
+    live = await liveDocument();
   });
-  after(async () => app.close());
 
   it('is version 1.x', () => {
     assert.match(frozen.info.version, /^1\./);
