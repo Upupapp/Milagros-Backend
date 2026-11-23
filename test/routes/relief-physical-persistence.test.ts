@@ -8,6 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { buildDemoApp } from '../helpers.ts';
 import { physicalFixture } from '../relief-physical-fixtures.ts';
 import { Outcome } from '../../src/modules/relief-physical/schemas.ts';
+import { CHILD_TIMEOUT_MS } from '../timeouts.ts';
 
 it('normal HTTP physical originals, stock and own projections survive a fresh OS process', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'mil-physical-restart-'));
@@ -73,7 +74,7 @@ it('normal HTTP physical originals, stock and own projections survive a fresh OS
         },
         encoding: 'utf8',
         windowsHide: true,
-        timeout: 60000,
+        timeout: CHILD_TIMEOUT_MS,
       },
     );
     assert.match(output, /PHYSICAL_NORMAL_HTTP_FRESH_PROCESS_PASS/);

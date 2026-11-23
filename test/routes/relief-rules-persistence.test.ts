@@ -8,6 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { buildDemoApp } from '../helpers.ts';
 import { ruleFixture } from '../relief-rules-fixtures.ts';
 import { RULES, ASSESS, RuleOutcome, MappingOutcome } from '../../src/modules/relief-rules/schemas.ts';
+import { CHILD_TIMEOUT_MS } from '../timeouts.ts';
 it('normal HTTP rules/mapping originals and exact raw active draft survive a fresh process with stock conservation', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'mil-rules-restart-'));
   let app;
@@ -51,7 +52,7 @@ it('normal HTTP rules/mapping originals and exact raw active draft survive a fre
         },
         encoding: 'utf8',
         windowsHide: true,
-        timeout: 60000,
+        timeout: CHILD_TIMEOUT_MS,
       },
     );
     assert.match(result, /RULES_NORMAL_HTTP_FRESH_PROCESS_PASS/);

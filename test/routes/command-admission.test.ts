@@ -13,6 +13,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
+import { CHILD_TIMEOUT_MS } from '../timeouts.ts';
 
 describe('normal transported incident admission evidence', () => {
   let app: FastifyInstance,
@@ -513,7 +514,7 @@ describe('normal transported incident admission evidence', () => {
     const app=await buildDemoApp({DATA_ADAPTER:'file',DATA_DIR:process.env.ADMISSION_DATA},{clock:new ManualClock('2026-10-18T00:00:02Z')});try{const citizen=bearer(await signIn(app,PERLITA));const r=await app.inject({url:'/api/v1/citizen/command-reports/'+process.env.ADMISSION_ID,headers:citizen});if(r.statusCode!==200)throw new Error(r.body);console.log(JSON.stringify({own:r.json().admission,links:await app.deps.store.repo(C.commandAdmissions).find({where:{incident_id:process.env.ADMISSION_ID}}),claims:await app.deps.store.repo(C.commandAdmissionClaims).find({where:{incident_id:process.env.ADMISSION_ID}})}));}finally{await app.close();}
    `,
         ],
-        { encoding: 'utf8', env: { ...process.env, ADMISSION_DATA: join(dir, 'data'), ADMISSION_ID: c.own.id }, timeout: 30000 },
+        { encoding: 'utf8', env: { ...process.env, ADMISSION_DATA: join(dir, 'data'), ADMISSION_ID: c.own.id }, timeout: CHILD_TIMEOUT_MS },
       );
       assert.equal(child.status, 0, child.stderr);
       const out = JSON.parse(child.stdout);

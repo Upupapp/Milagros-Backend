@@ -7,19 +7,10 @@
  */
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
-import { connect, createServer, type Socket } from 'node:net';
+import { connect, type Socket } from 'node:net';
 import { describe, it } from 'node:test';
 import { buildTestApp } from '../helpers.ts';
 import { C } from '../../src/data/collections.ts';
-
-async function freePort(): Promise<number> {
-  const s = createServer();
-  await new Promise<void>((r) => s.listen(0, '127.0.0.1', r));
-  const port = (s.address() as { port: number }).port;
-  await new Promise<void>((r) => s.close(() => r()));
-  if (port === 3000) return freePort();
-  return port;
-}
 
 interface Server {
   child: ChildProcessWithoutNullStreams;
@@ -28,8 +19,11 @@ interface Server {
   exited: Promise<number | null>;
 }
 
+/**
+ * The server binds a port the system picks (PORT=0, never 3000), read back from Fastify's "Server listening" line: a
+ * port picked first and bound later could be taken by a test running beside this one.
+ */
 async function startServer(extra: Record<string, string> = {}): Promise<Server> {
-  const port = await freePort();
   const child = spawn(process.execPath, ['--import', 'tsx', '--import', './test/fixtures/signal-bridge.mjs', 'src/server.ts'], {
     env: {
       PATH: process.env['PATH'] ?? '',
@@ -37,7 +31,7 @@ async function startServer(extra: Record<string, string> = {}): Promise<Server> 
       ENV_FILE: '/nonexistent',
       NODE_ENV: 'development',
       HOST: '127.0.0.1',
-      PORT: String(port),
+      PORT: '0',
       DATA_ADAPTER: 'memory',
       STORAGE: 'memory',
       AUTH_PROVIDER: 'mock',
@@ -57,6 +51,8 @@ async function startServer(extra: Record<string, string> = {}): Promise<Server> 
     () => out,
     60_000,
   );
+  const port = Number(/Server listening at http:\/\/127\.0\.0\.1:(\d+)/.exec(out)?.[1]);
+  assert.ok(port > 0 && port !== 3000, `no listening port in the log:\n${out}`);
   return { child, port, logs: () => out, exited };
 }
 
@@ -83,6 +79,13 @@ function slowRequest(port: number) {
   return { finish: () => sock.write(body.slice(10)), response: () => response, ended, sock };
 }
 
+/** The server has the slow request's headers (Fastify logs each request as it starts), so it is in flight. */
+const started = (srv: Server) =>
+  srv
+    .logs()
+    .split('\n')
+    .some((l) => l.includes('"msg":"incoming request"') && l.includes('/dev/auth/sign-in'));
+
 const refused = (port: number) =>
   new Promise<string>((resolve) => {
     const s = connect(port, '127.0.0.1');
@@ -99,7 +102,7 @@ describe('graceful shutdown (server process)', () => {
     try {
       assert.equal((await fetch(`http://127.0.0.1:${srv.port}/api/v1/health/live`)).status, 200);
       const req = slowRequest(srv.port);
-      await new Promise((r) => setTimeout(r, 300)); // headers are in; the body is not complete
+      await waitFor(() => started(srv), srv.logs); // headers are in; the body is not complete
       srv.child.stdin.write('SIGTERM\n');
       await waitFor(() => srv.logs().includes('shutting down'), srv.logs);
       assert.equal(await refused(srv.port), 'ECONNREFUSED', 'no new connections once shutdown began');
@@ -118,11 +121,11 @@ describe('graceful shutdown (server process)', () => {
     const srv = await startServer({ SHUTDOWN_TIMEOUT_MS: '1500' });
     try {
       const req = slowRequest(srv.port);
-      await new Promise((r) => setTimeout(r, 300));
-      const started = Date.now();
+      await waitFor(() => started(srv), srv.logs);
+      const signalled = Date.now();
       srv.child.stdin.write('SIGINT\n');
       assert.equal(await srv.exited, 1, srv.logs());
-      const took = Date.now() - started;
+      const took = Date.now() - signalled;
       assert.ok(took >= 1400 && took < 10_000, `exited after ${took} ms`);
       assert.ok(srv.logs().includes('shutdown timed out'));
       req.sock.destroy();

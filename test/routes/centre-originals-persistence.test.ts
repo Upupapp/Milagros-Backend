@@ -7,6 +7,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { it } from 'node:test';
 import { buildDemoApp } from '../helpers.ts';
 import { originalFixture } from '../original-fixtures.ts';
+import { CHILD_TIMEOUT_MS } from '../timeouts.ts';
 async function cleanup(dir: string) {
   const target = resolve(dir);
   if (dirname(target) !== resolve(tmpdir()) || !basename(target).startsWith('mil-s05-original-'))
@@ -59,7 +60,7 @@ it('S05-OE actual HTTP upload/attach/unlink and fresh process preserve exact ret
     const output = execFileSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', source], {
       cwd: process.cwd(),
       windowsHide: true,
-      timeout: 30000,
+      timeout: CHILD_TIMEOUT_MS,
       encoding: 'utf8',
       env: {
         ...process.env,

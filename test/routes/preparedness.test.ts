@@ -11,6 +11,7 @@ import { ManualClock } from '../../src/ports/clock.ts';
 import type { CitizenBundle, StaffBundle } from '../../src/modules/preparedness/schemas.ts';
 import { bearer, buildDemoApp, PERLITA, signIn } from '../helpers.ts';
 import { caller, staff, type H } from '../request-helpers.ts';
+import { CHILD_TIMEOUT_MS } from '../timeouts.ts';
 
 type S = z.infer<typeof StaffBundle>;
 type B = z.infer<typeof CitizenBundle>;
@@ -406,7 +407,7 @@ describe('BE-S02 preparedness contracts', () => {
         try { const r = await app.inject({method:'GET',url:'/api/v1/citizen/preparedness',headers:bearer(await signIn(app,PERLITA))}); if(r.statusCode!==200)throw new Error(r.body); console.log(JSON.stringify(r.json())); } finally {await app.close();}
       `,
         ],
-        { encoding: 'utf8', env: { ...process.env, S02_DATA_DIR: dir }, timeout: 30000 },
+        { encoding: 'utf8', env: { ...process.env, S02_DATA_DIR: dir }, timeout: CHILD_TIMEOUT_MS },
       );
       assert.equal(result.status, 0, result.stderr);
       assert.deepEqual(JSON.parse(result.stdout), b);

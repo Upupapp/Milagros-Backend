@@ -8,6 +8,7 @@ import { it } from 'node:test';
 import type { FastifyInstance } from 'fastify';
 import { buildDemoApp } from '../helpers.ts';
 import { reliefFixture } from '../relief-fixtures.ts';
+import { CHILD_TIMEOUT_MS } from '../timeouts.ts';
 async function cleanup(dir: string) {
   const target = resolve(dir);
   if (dirname(target) !== resolve(tmpdir()) || !basename(target).startsWith('mil-relief-restart-'))
@@ -45,7 +46,7 @@ it('S07 fresh OS process retains durable draft, history and original UUID receip
         RELIEF_RESTART_INPUT: JSON.stringify({ data, uploads: join(dir, 'uploads'), ...d }),
       },
       windowsHide: true,
-      timeout: 30000,
+      timeout: CHILD_TIMEOUT_MS,
       encoding: 'utf8',
     });
     assert.match(result, /S07_RESTART_PASS/);

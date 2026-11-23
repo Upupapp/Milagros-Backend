@@ -8,6 +8,7 @@ import type { FastifyInstance } from 'fastify';
 import { buildDemoApp } from '../helpers.ts';
 import { readinessFixture } from '../readiness-fixtures.ts';
 import { C } from '../../src/data/collections.ts';
+import { CHILD_TIMEOUT_MS } from '../timeouts.ts';
 async function cleanup(dir: string) {
   const target = resolve(dir);
   assert.equal(dirname(target), resolve(tmpdir()));
@@ -54,7 +55,7 @@ it('S05 normal actual HTTP approval and own receipt survive close/fresh OS proce
           READINESS_RESTART_INPUT: JSON.stringify({ data, uploads, id: f.id, root: f.root, body, original: outcome.original, before }),
         },
         windowsHide: true,
-        timeout: 60000,
+        timeout: CHILD_TIMEOUT_MS,
         encoding: 'utf8',
       }),
       /S05_READINESS_RESTART_PASS/,

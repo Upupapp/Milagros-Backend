@@ -14,6 +14,7 @@ import { improvementFixture, reportFixture } from '../report-fixtures.ts';
 import { compare, exportBytes } from '../../src/modules/executive/service.ts';
 import { emptyContent } from '../../src/modules/damage/schemas.ts';
 import { LegacyManifest } from '../../src/modules/executive/schemas.ts';
+import { CHILD_TIMEOUT_MS } from '../timeouts.ts';
 
 describe('BE-S09 frozen reports, privacy and accountable plans', () => {
   let app: FastifyInstance;
@@ -393,7 +394,7 @@ describe('BE-S09 frozen reports, privacy and accountable plans', () => {
             S09_REPORT: f.report.id,
             S09_PLAN: f.improvement.id,
           },
-          timeout: 30000,
+          timeout: CHILD_TIMEOUT_MS,
         },
       );
       assert.equal(result.status, 0, result.stderr);

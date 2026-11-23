@@ -8,6 +8,7 @@ import { it } from 'node:test';
 import type { FastifyInstance } from 'fastify';
 import { buildDemoApp } from '../helpers.ts';
 import { centreFixture } from '../centre-fixtures.ts';
+import { CHILD_TIMEOUT_MS } from '../timeouts.ts';
 async function cleanup(dir: string) {
   const target = resolve(dir);
   if (dirname(target) !== resolve(tmpdir()) || !basename(target).startsWith('mil-centre-restart-'))
@@ -37,7 +38,7 @@ it('S05-A1 fresh process preserves canonical profile/withdrawal and immutable sh
           CENTRE_RESTART_INPUT: JSON.stringify({ data, uploads, id: f.id, path: f.path, ...pub }),
         },
         windowsHide: true,
-        timeout: 30000,
+        timeout: CHILD_TIMEOUT_MS,
         encoding: 'utf8',
       }),
       /S05_RESTART_PASS/,
@@ -85,7 +86,7 @@ it('reported service facts survive a separate file-backed process with sharing c
           CENTRE_RESTART_INPUT: JSON.stringify({ data, uploads, id: f.id, path: f.path, services, checked: shared.body.checked_at }),
         },
         windowsHide: true,
-        timeout: 30000,
+        timeout: CHILD_TIMEOUT_MS,
         encoding: 'utf8',
       }),
       /REPORTED_SERVICES_RESTART_PASS/,

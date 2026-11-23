@@ -10,6 +10,7 @@ import { C } from '../../src/data/collections.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
 import { buildDemoApp } from '../helpers.ts';
 import { evacuationFixture, SyntheticEvacuationAuthority } from '../evacuation-fixtures.ts';
+import { CHILD_TIMEOUT_MS } from '../timeouts.ts';
 async function cleanup(dir: string) {
   const target = resolve(dir);
   if (dirname(target) !== resolve(tmpdir()) || !basename(target).startsWith('mil-evac-restart-'))
@@ -58,7 +59,7 @@ it('S06 file-store fresh process preserves own state, immutable UUID result and 
         }),
       },
       windowsHide: true,
-      timeout: 30000,
+      timeout: CHILD_TIMEOUT_MS,
       encoding: 'utf8',
     });
     assert.match(result, /S06_RESTART_PASS/);

@@ -15,6 +15,7 @@ import { caller } from '../request-helpers.ts';
 import { commandFixture } from '../command-fixtures.ts';
 import { reliefFixture } from '../relief-fixtures.ts';
 import { readinessFixture } from '../readiness-fixtures.ts';
+import { CHILD_TIMEOUT_MS } from '../timeouts.ts';
 
 describe('S09-2 pure current scoped report sources', () => {
   let app: FastifyInstance, clock: ManualClock, sa: Record<string, string>, call: ReturnType<typeof caller>;
@@ -354,7 +355,7 @@ describe('S09-2 pure current scoped report sources', () => {
         ],
         {
           encoding: 'utf8',
-          timeout: 30000,
+          timeout: CHILD_TIMEOUT_MS,
           env: { ...process.env, CURRENT_DATA: join(dir, 'data'), CURRENT_UPLOADS: join(dir, 'uploads'), CURRENT_ID: r.json().id },
         },
       );

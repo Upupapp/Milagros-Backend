@@ -8,6 +8,7 @@ import { it } from 'node:test';
 import type { FastifyInstance } from 'fastify';
 import { buildDemoApp } from '../helpers.ts';
 import { coordinationFixture } from '../coordination-fixtures.ts';
+import { CHILD_TIMEOUT_MS } from '../timeouts.ts';
 async function cleanup(dir: string) {
   const target = resolve(dir);
   if (dirname(target) !== resolve(tmpdir()) || !basename(target).startsWith('mil-directory-restart-'))
@@ -40,7 +41,7 @@ it('S10 fresh OS process retains publication/revocation, immutable command recei
         DIRECTORY_RESTART_INPUT: JSON.stringify({ data, uploads, id: f.id, path: f.path, ...pub }),
       },
       windowsHide: true,
-      timeout: 30000,
+      timeout: CHILD_TIMEOUT_MS,
       encoding: 'utf8',
     });
     assert.match(result, /S10_RESTART_PASS/);

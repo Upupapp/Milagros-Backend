@@ -10,6 +10,7 @@ import { ruleFixture, key } from '../relief-rules-fixtures.ts';
 import { COVERAGE, DECISION, Context, Detail } from '../../src/modules/relief-coverage/schemas.ts';
 import { C } from '../../src/data/collections.ts';
 import { verifiedCitizen } from '../request-helpers.ts';
+import { CHILD_TIMEOUT_MS } from '../timeouts.ts';
 
 it('normal HTTP B1 review/decision and A mapping originals survive a fresh OS process with own parity and no stock', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'mil-coverage-restart-'));
@@ -116,7 +117,7 @@ it('normal HTTP B1 review/decision and A mapping originals survive a fresh OS pr
         },
         encoding: 'utf8',
         windowsHide: true,
-        timeout: 60000,
+        timeout: CHILD_TIMEOUT_MS,
       },
     );
     assert.match(output, /COVERAGE_NORMAL_HTTP_FRESH_PROCESS_PASS/);

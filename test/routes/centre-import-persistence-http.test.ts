@@ -8,6 +8,7 @@ import { it } from 'node:test';
 import type { FastifyInstance } from 'fastify';
 import { buildDemoApp } from '../helpers.ts';
 import { importFixture, csv } from '../centre-import-fixtures.ts';
+import { CHILD_TIMEOUT_MS } from '../timeouts.ts';
 async function cleanup(dir: string) {
   const target = resolve(dir);
   if (dirname(target) !== resolve(tmpdir()) || !basename(target).startsWith('mil-centre-import-'))
@@ -40,7 +41,7 @@ it('S05-A2 fresh process recovers immutable row outcome, canonical ID and no dup
           CENTRE_IMPORT_RESTART: JSON.stringify({ data, uploads, job: p.job_id, path, body, result: saved.json() }),
         },
         windowsHide: true,
-        timeout: 30000,
+        timeout: CHILD_TIMEOUT_MS,
         encoding: 'utf8',
       }),
       /S05_IMPORT_RESTART_PASS/,

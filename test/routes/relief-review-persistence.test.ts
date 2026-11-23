@@ -8,6 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { buildDemoApp } from '../helpers.ts';
 import { reliefFixture } from '../relief-fixtures.ts';
+import { CHILD_TIMEOUT_MS } from '../timeouts.ts';
 it('normal HTTP review survives a fresh OS process with immutable original and unchanged draft/lot', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'mil-review-restart-'));
   let app;
@@ -51,7 +52,7 @@ it('normal HTTP review survives a fresh OS process with immutable original and u
         },
         encoding: 'utf8',
         windowsHide: true,
-        timeout: 30000,
+        timeout: CHILD_TIMEOUT_MS,
       },
     );
     assert.match(result, /ADMIN_REVIEW_HTTP_RESTART_PASS/);

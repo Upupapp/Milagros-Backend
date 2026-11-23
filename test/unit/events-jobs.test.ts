@@ -38,8 +38,11 @@ describe('job queue (in-process)', () => {
       await gate;
     });
     await a.enqueue('send', {});
-    const both = Promise.all([a.runDue(), b.runDue()]);
-    await new Promise((r) => setTimeout(r, 20));
+    // Hold the job until one queue runs it and the other has come back without it (waited for, not timed).
+    let settled = 0;
+    const track = (p: Promise<number>) => p.finally(() => settled++);
+    const both = Promise.all([track(a.runDue()), track(b.runDue())]);
+    while (ran.length + settled < 2) await new Promise((r) => setImmediate(r));
     release();
     const [na, nb] = await both;
     assert.equal(ran.length, 1, `ran by ${ran.join(',')}`);
@@ -105,14 +108,17 @@ describe('job queue (in-process)', () => {
     const fast = new InProcessJobQueue(store, clock);
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
+    let started!: () => void;
+    const running = new Promise<void>((r) => (started = r));
     slow.register('send', async () => {
+      started();
       await gate;
       throw new Error('late failure');
     });
     fast.register('send', async () => {});
     const job = (await slow.enqueue('send', {}))!;
     const first = slow.runDue();
-    await new Promise((r) => setTimeout(r, 20));
+    await running;
     clock.advance(JOB_LEASE_MS + 1000);
     assert.equal(await fast.runDue(), 1, 'reclaimed after the lease');
     release();
@@ -388,7 +394,7 @@ describe('shutdown with a backlog (QA D5)', () => {
     const jobs = new InProcessJobQueue(store, clock, { error: (_o, m) => void errors.push(m) });
     let finish!: () => void;
     let started!: () => void;
-    const running = new Promise<void>((r) => (started = r));
+    let running = new Promise<void>((r) => (started = r));
     jobs.register('slow', async () => {
       started();
       await new Promise<void>((r) => (finish = r));
@@ -410,8 +416,9 @@ describe('shutdown with a backlog (QA D5)', () => {
     // Released and then claimed by another worker: that claim owns the job, and the late outcome is dropped.
     errors.length = 0;
     const second = (await jobs.enqueue('slow', { n: 2 }))!;
+    running = new Promise<void>((r) => (started = r));
     const late = jobs.runDue();
-    await new Promise((r) => setTimeout(r, 10));
+    await running;
     assert.equal(await jobs.release(), true);
     const other = new InProcessJobQueue(store, clock);
     other.register('slow', async () => {

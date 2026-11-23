@@ -334,7 +334,7 @@ describe('v1.1.6', () => {
           title: 'Later',
           body: 'Synthetic scheduled test.',
           audience_barangays: ['Tawad'],
-          scheduled_at: new Date(Date.now() + 3600_000).toISOString(),
+          scheduled_at: new Date(app.deps.clock.now().getTime() + 3600_000).toISOString(),
         })
       ).json();
       assert.deepEqual(later.progress, (await call('GET', `/staff/broadcasts/${later.id}`, sa)).json().progress);

@@ -9,6 +9,7 @@ import { execFileSync } from 'node:child_process';
 import { buildDemoApp } from '../helpers.ts';
 import { physicalFixture } from '../relief-physical-fixtures.ts';
 import { CONTRACT } from '../../src/modules/relief-qr/schemas.ts';
+import { CHILD_TIMEOUT_MS } from '../timeouts.ts';
 
 it('protected reference and generation original survive a fresh process without setup replay or raw-code evidence', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'mil-qr-restart-'));
@@ -52,7 +53,7 @@ it('protected reference and generation original survive a fresh process without 
         },
         encoding: 'utf8',
         windowsHide: true,
-        timeout: 60000,
+        timeout: CHILD_TIMEOUT_MS,
       },
     );
     assert.match(output, /QR_FRESH_PROCESS_PASS/);

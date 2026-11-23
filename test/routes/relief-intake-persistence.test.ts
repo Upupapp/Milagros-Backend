@@ -8,6 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { buildDemoApp } from '../helpers.ts';
 import { IntakeOutcome } from '../../src/modules/relief-intake/schemas.ts';
+import { CHILD_TIMEOUT_MS } from '../timeouts.ts';
 
 it('normal HTTP intake and explicit assignment survive fresh process recovery without duplicate history', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'mil-intake-restart-'));
@@ -95,7 +96,7 @@ it('normal HTTP intake and explicit assignment survive fresh process recovery wi
         },
         encoding: 'utf8',
         windowsHide: true,
-        timeout: 60000,
+        timeout: CHILD_TIMEOUT_MS,
       },
     );
     assert.match(result, /INTAKE_NORMAL_HTTP_RESTART_PASS/);

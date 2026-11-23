@@ -132,30 +132,34 @@ describe('object storage and units of work', () => {
   });
 
   it('a storage outage fails a 5-object unit after about one timeout, not one per object (QA3 S1)', async () => {
-    const DELAY = 300;
-    let gets = 0;
+    // Counted, not timed (a wall-clock bound fails on a busy machine): every read the unit makes starts before any
+    // outage is reported, so the unit waits for one storage timeout, not one per object.
+    let started = 0;
+    let failed = 0;
+    const failedBeforeStart: number[] = [];
     const { store, storage } = setup({
       kind: 'memory',
       put: async () => undefined,
       get: async () => {
-        gets++;
-        await new Promise((resolve) => setTimeout(resolve, DELAY));
+        started++;
+        failedBeforeStart.push(failed);
+        await new Promise((resolve) => setImmediate(resolve)); // the storage "times out" a turn later
+        failed++;
         throw new StorageUnavailableError('get');
       },
       delete: async () => undefined,
       list: async () => [],
     });
     const files = Array.from({ length: 5 }, (_, i) => ({ ...FILE, key: KEY.replace('abc', `ab${i}`) }));
-    const started = Date.now();
     await assert.rejects(
       store.run(async () => {
         for (const file of files) if (!(await objectIntact(storage, file)) && !answersPending()) throw new Error('unavailable');
       }),
       StorageUnavailableError,
     );
-    const elapsed = Date.now() - started;
-    assert.ok(elapsed < 2 * DELAY, `failed after ${elapsed} ms; one timeout is ${DELAY} ms`);
-    assert.ok(gets <= 4, `${gets} reads were started; reading stops at the first outage`);
+    assert.ok(started > 1, `${started} read was started; the reads run together`);
+    assert.ok(started <= 4, `${started} reads were started; reading stops at the first outage`);
+    assert.deepEqual(failedBeforeStart, Array(started).fill(0), 'no read waited for another one to time out');
   });
 
   it('a unit that checks 50 objects asks for all of them in one run, so it runs twice (QA3 M1)', async () => {

@@ -10,6 +10,7 @@ import { describe, it } from 'node:test';
 import { ConfigError, parseConfig, PRODUCTION_KEYS, type ConfigInput } from '../../src/config/env.ts';
 import { localSecret } from '../../src/lib/local-secret.ts';
 import { createIdSigner } from '../../src/adapters/idsign/ed25519.ts';
+import { CHILD_TIMEOUT_MS } from '../timeouts.ts';
 
 const pem = (k: { export: (o: { type: 'pkcs8'; format: 'pem' }) => string | Buffer }) =>
   Buffer.from(k.export({ type: 'pkcs8', format: 'pem' }).toString()).toString('base64');
@@ -151,7 +152,7 @@ describe('production keys: no silent dev fallback', () => {
         WALLET_ENC_KEY: weak,
       } as NodeJS.ProcessEnv,
       encoding: 'utf8',
-      timeout: 60_000,
+      timeout: CHILD_TIMEOUT_MS,
     });
     assert.equal(res.status, 1, res.stderr);
     assert.match(res.stderr, /Refusing to start: invalid configuration/);

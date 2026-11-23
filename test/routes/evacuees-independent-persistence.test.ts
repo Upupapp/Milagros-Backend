@@ -7,6 +7,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { it } from 'node:test';
 import { buildDemoApp } from '../helpers.ts';
 import { evacuationFixture } from '../evacuation-fixtures.ts';
+import { CHILD_TIMEOUT_MS } from '../timeouts.ts';
 
 async function cleanup(dir: string) {
   const target = resolve(dir);
@@ -63,7 +64,7 @@ it('S06-I actual HTTP and fresh process recover own receipt/request without priv
     const output = execFileSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', source], {
       cwd: process.cwd(),
       windowsHide: true,
-      timeout: 30000,
+      timeout: CHILD_TIMEOUT_MS,
       encoding: 'utf8',
       env: {
         ...process.env,

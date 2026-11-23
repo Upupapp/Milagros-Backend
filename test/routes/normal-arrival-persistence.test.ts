@@ -8,6 +8,7 @@ import type { FastifyInstance } from 'fastify';
 import { buildDemoApp } from '../helpers.ts';
 import { normalArrivalFixture } from '../normal-arrival-fixtures.ts';
 import { C } from '../../src/data/collections.ts';
+import { CHILD_TIMEOUT_MS } from '../timeouts.ts';
 async function cleanup(dir: string) {
   const target = resolve(dir);
   assert.equal(dirname(target), resolve(tmpdir()));
@@ -53,7 +54,7 @@ it('normal arrival actual HTTP original subset/placement/source survives fresh p
           NORMAL_ARRIVAL_RESTART: JSON.stringify({ data, uploads, id: f.id, body, original: outcome.original, before }),
         },
         windowsHide: true,
-        timeout: 60000,
+        timeout: CHILD_TIMEOUT_MS,
         encoding: 'utf8',
       }),
       /NORMAL_ARRIVAL_FRESH_PROCESS_PASS/,

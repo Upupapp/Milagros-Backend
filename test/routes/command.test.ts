@@ -15,6 +15,7 @@ import { caller, staff, uploadAs } from '../request-helpers.ts';
 import { commandData, commandFixture, commandReviewer, resourceData } from '../command-fixtures.ts';
 import { retentionSweep } from '../../src/modules/retention/sweep.ts';
 import { unzip } from '../../src/lib/zip.ts';
+import { CHILD_TIMEOUT_MS } from '../timeouts.ts';
 
 describe('BE-S03 command and citizen lifecycle', () => {
   let app: FastifyInstance;
@@ -606,7 +607,7 @@ describe('BE-S03 command and citizen lifecycle', () => {
             S03_FILE: file.id,
             S03_BODY: JSON.stringify(f.body),
           },
-          timeout: 30000,
+          timeout: CHILD_TIMEOUT_MS,
         },
       );
       assert.equal(result.status, 0, result.stderr);

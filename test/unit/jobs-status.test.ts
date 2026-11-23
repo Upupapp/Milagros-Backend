@@ -17,6 +17,7 @@ import { ManualClock } from '../../src/ports/clock.ts';
 import { SequentialIdGen } from '../../src/ports/idgen.ts';
 import type { DataStore } from '../../src/ports/repository.ts';
 import { dropSchemas, PG_SKIP, PG_URL, schemaName } from '../pg-schemas.ts';
+import { CHILD_TIMEOUT_MS } from '../timeouts.ts';
 
 /** done ×1, dead ×1 (synthetic error), pending overdue ×1, pending future ×1, running past its lease ×1. */
 async function fill(store: DataStore, clock: ManualClock) {
@@ -69,7 +70,7 @@ describe('job status report', () => {
       const res = spawnSync(process.execPath, ['--import', 'tsx', 'scripts/jobs-status.ts', '--check'], {
         env: { ...process.env, ENV_FILE: '/nonexistent', DATA_ADAPTER: 'file', DATA_DIR: dir },
         encoding: 'utf8',
-        timeout: 60_000,
+        timeout: CHILD_TIMEOUT_MS,
       });
       assert.equal(res.status, 1, res.stderr);
       assert.match(res.stdout, /DEAD .* demo\.fail .* attempts 1\/1 {2}synthetic failure/);

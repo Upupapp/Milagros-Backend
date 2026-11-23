@@ -7,6 +7,7 @@ import { it } from 'node:test';
 import { buildDemoApp } from '../helpers.ts';
 import { planningFixture } from '../planning-fixtures.ts';
 import { C } from '../../src/data/collections.ts';
+import { CHILD_TIMEOUT_MS } from '../timeouts.ts';
 async function cleanup(dir: string) {
   const target = resolve(dir);
   if (dirname(target) !== resolve(tmpdir()) || !basename(target).startsWith('mil-s05-s06-plan-'))
@@ -62,7 +63,7 @@ it('S05-S06-P actual HTTP pure comparisons and fresh OS process preserve sources
     const result = execFileSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script], {
       cwd: process.cwd(),
       windowsHide: true,
-      timeout: 45000,
+      timeout: CHILD_TIMEOUT_MS,
       encoding: 'utf8',
       env: {
         ...process.env,

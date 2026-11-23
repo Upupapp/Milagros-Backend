@@ -12,6 +12,7 @@ import { FileStore } from '../../src/adapters/data/file/file-store.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
 import { randomIdGen } from '../../src/ports/idgen.ts';
 import { defineCollection, type Row } from '../../src/ports/repository.ts';
+import { CHILD_TIMEOUT_MS } from '../timeouts.ts';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 async function cleanup(dir: string) {
   const base = resolve(tmpdir()),
@@ -73,7 +74,7 @@ it('S06-A actual HTTP all-step outcomes survive graceful close/fresh OS process;
     const child = spawnSync(
       process.execPath,
       ['--import', 'tsx', '--input-type=module', '-e', script, JSON.stringify({ dir, cohort: f.cohortId, receipts })],
-      { cwd: root, encoding: 'utf8', windowsHide: true, timeout: 90000 },
+      { cwd: root, encoding: 'utf8', windowsHide: true, timeout: CHILD_TIMEOUT_MS },
     );
     assert.equal(child.status, 0, child.stderr + child.stdout);
     assert.match(child.stdout, /FRESH_OS_ALL_FIVE_TYPED_ORIGINALS_OK/);

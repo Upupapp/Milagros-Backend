@@ -15,6 +15,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
+import { CHILD_TIMEOUT_MS } from '../timeouts.ts';
 async function cleanupRestart(dir: string) {
   const target = resolve(dir);
   if (dirname(target) !== resolve(tmpdir()) || !basename(target).startsWith('mil-alert-restart-'))
@@ -784,7 +785,7 @@ describe('BE-S04 canonical advisories and targeting', () => {
         cwd: process.cwd(),
         env: { ...process.env, NODE_ENV: 'test', ENV_FILE: '/nonexistent' },
         encoding: 'utf8',
-        timeout: 60000,
+        timeout: CHILD_TIMEOUT_MS,
         windowsHide: true,
         maxBuffer: 1024 * 1024,
       });

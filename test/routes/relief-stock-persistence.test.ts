@@ -8,6 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { buildDemoApp } from '../helpers.ts';
 import { reliefFixture } from '../relief-fixtures.ts';
+import { CHILD_TIMEOUT_MS } from '../timeouts.ts';
 async function cleanup(dir: string) {
   if (dirname(resolve(dir)) !== resolve(tmpdir()) || !basename(dir).startsWith('mil-stock-restart-'))
     throw Error('Unexpected generated cleanup path');
@@ -73,7 +74,7 @@ it('fresh OS process recovers normal received stock/original while ledger and ba
         },
         encoding: 'utf8',
         windowsHide: true,
-        timeout: 30000,
+        timeout: CHILD_TIMEOUT_MS,
       },
     );
     assert.match(result, /NORMAL_STOCK_RESTART_PASS/);
@@ -154,7 +155,7 @@ it('fresh OS process recovers adjustment and zero originals without changing the
         },
         encoding: 'utf8',
         windowsHide: true,
-        timeout: 30000,
+        timeout: CHILD_TIMEOUT_MS,
       },
     );
     assert.match(result, /NORMAL_ADJUSTMENT_RESTART_PASS/);

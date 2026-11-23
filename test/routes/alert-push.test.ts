@@ -21,6 +21,7 @@ import {
 import { spawnSync } from 'node:child_process';
 import { bearer, buildDemoApp, NICANOR, PERLITA, signIn } from '../helpers.ts';
 import { alertFixture } from '../alert-fixtures.ts';
+import { CHILD_TIMEOUT_MS } from '../timeouts.ts';
 
 /** Fails the first send to each listed token once (a provider hiccup), then behaves like MockChannel. */
 class FlakyChannel extends MockChannel {
@@ -402,7 +403,7 @@ describe('P1-MDR-03 S04 advisory push through the Notifier', () => {
       const r = spawnSync(process.execPath, ['--import', 'tsx', 'scripts/advisory-push.ts', ...args], {
         encoding: 'utf8',
         env: { ...process.env, ENV_FILE: '/nonexistent', DATA_ADAPTER: 'memory' },
-        timeout: 60000,
+        timeout: CHILD_TIMEOUT_MS,
       });
       assert.equal(r.status, 1, `${args.join(' ')}: ${r.stdout}${r.stderr}`);
       assert.match(r.stderr, /Usage: npx tsx scripts\/advisory-push\.ts \[--on \| --off\]/);

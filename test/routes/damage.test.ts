@@ -13,6 +13,7 @@ import { bearer, buildDemoApp, multipart, signIn, PERLITA } from '../helpers.ts'
 import { caller, staff } from '../request-helpers.ts';
 import { damageFixture } from '../damage-fixtures.ts';
 import type { ContentType } from '../../src/modules/damage/schemas.ts';
+import { CHILD_TIMEOUT_MS } from '../timeouts.ts';
 
 describe('BE-S08 damage assessment lifecycle and isolation', () => {
   let app: FastifyInstance;
@@ -314,7 +315,7 @@ describe('BE-S08 damage assessment lifecycle and isolation', () => {
         {
           encoding: 'utf8',
           env: { ...process.env, S08_DATA: join(dir, 'data'), S08_UPLOADS: join(dir, 'uploads'), S08_PATH: f.path, S08_FILE: f.file.id },
-          timeout: 30000,
+          timeout: CHILD_TIMEOUT_MS,
         },
       );
       assert.equal(result.status, 0, result.stderr);
