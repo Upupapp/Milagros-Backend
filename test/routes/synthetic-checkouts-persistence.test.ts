@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
-import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
+import { cp, mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve, join, basename, dirname } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -122,34 +122,49 @@ it('checkout healthy transaction rollback covers selected indexes, counter, cons
   }
 });
 it('strict FileStore includes checkout sidecar and quarantine detection; missing journal cannot be treated as no checkout', async () => {
-  for (const fault of ['missing-journal', 'tampered-policy', 'incomplete'] as const) {
-    const dir = await mkdtemp(join(tmpdir(), 'mil-s06-c-'));
-    let app;
-    try {
-      app = await buildDemoApp({ SYNTHETIC_ARRIVAL: 'true', SYNTHETIC_CHECKOUT: 'true', DATA_ADAPTER: 'file', DATA_DIR: dir });
-      const f = await checkoutFixture(app),
-        d = await f.observed(),
-        q = await f.send(f.apply(d));
-      assert.equal(q.statusCode, 200, q.body);
-      await app.close();
-      app = undefined;
-      if (fault === 'missing-journal') await rm(join(dir, 'synthetic_checkout_journal.json'));
-      if (fault === 'tampered-policy') {
-        const p = join(dir, 'synthetic_checkout_policies.json'),
-          data = JSON.parse(await readFile(p, 'utf8'));
-        data.rows[0].trust_revision = 1;
-        data.rows[0].revoked = true;
-        await writeFile(p, JSON.stringify(data));
+  // One healthy store with an applied checkout, copied once per fault (building it is the slow part).
+  const healthy = await mkdtemp(join(tmpdir(), 'mil-s06-c-'));
+  let app;
+  try {
+    app = await buildDemoApp({ SYNTHETIC_ARRIVAL: 'true', SYNTHETIC_CHECKOUT: 'true', DATA_ADAPTER: 'file', DATA_DIR: healthy });
+    const f = await checkoutFixture(app),
+      d = await f.observed(),
+      q = await f.send(f.apply(d));
+    assert.equal(q.statusCode, 200, q.body);
+    await app.close();
+    app = undefined;
+    for (const fault of ['none', 'missing-journal', 'tampered-policy', 'incomplete'] as const) {
+      const dir = await mkdtemp(join(tmpdir(), 'mil-s06-c-'));
+      try {
+        await cp(healthy, dir, { recursive: true });
+        if (fault === 'missing-journal') await rm(join(dir, 'synthetic_checkout_journal.json'));
+        if (fault === 'tampered-policy') {
+          const p = join(dir, 'synthetic_checkout_policies.json'),
+            data = JSON.parse(await readFile(p, 'utf8'));
+          data.rows[0].trust_revision = 1;
+          data.rows[0].revoked = true;
+          await writeFile(p, JSON.stringify(data));
+        }
+        if (fault === 'incomplete') await writeFile(join(dir, '.arrival-persist-incomplete'), 'TEST interrupted checkout');
+        if (fault === 'none') {
+          // The control: an untouched copy opens, so each rejection below is its fault's.
+          await (
+            await buildDemoApp({ SYNTHETIC_ARRIVAL: 'true', SYNTHETIC_CHECKOUT: 'true', DATA_ADAPTER: 'file', DATA_DIR: dir })
+          ).close();
+          continue;
+        }
+        await assert.rejects(
+          () => buildDemoApp({ SYNTHETIC_ARRIVAL: 'true', SYNTHETIC_CHECKOUT: 'true', DATA_ADAPTER: 'file', DATA_DIR: dir }),
+          (e) => (e as { code: string }).code === 'ARRIVAL_STORE_UNSAFE',
+          fault,
+        );
+      } finally {
+        await cleanup(dir);
       }
-      if (fault === 'incomplete') await writeFile(join(dir, '.arrival-persist-incomplete'), 'TEST interrupted checkout');
-      await assert.rejects(
-        () => buildDemoApp({ SYNTHETIC_ARRIVAL: 'true', SYNTHETIC_CHECKOUT: 'true', DATA_ADAPTER: 'file', DATA_DIR: dir }),
-        (e) => (e as { code: string }).code === 'ARRIVAL_STORE_UNSAFE',
-      );
-    } finally {
-      if (app) await app.close();
-      await cleanup(dir);
     }
+  } finally {
+    if (app) await app.close();
+    await cleanup(healthy);
   }
 });
 it('checkout requires explicit capability and normal unavailable authority; nonproduction file/clock/adapter restrictions remain mandatory', async () => {

@@ -1,8 +1,12 @@
-import { setTimeout } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { physicalFixture } from './relief-physical-fixtures.ts';
 import { verifiedCitizen } from './request-helpers.ts';
+import { isAdjustable } from '../src/ports/clock.ts';
+const advance = (app: FastifyInstance, ms: number) => {
+  if (!isAdjustable(app.deps.clock)) throw new Error('the audit app needs an adjustable clock');
+  app.deps.clock.advance(ms);
+};
 type Case = (c: { app: FastifyInstance }) => Promise<{ method: string; url: string; headers: Record<string, string>; payload: unknown }>;
 let subject = 0;
 export const physicalAuditCases: Record<string, Case> = Object.fromEntries(
@@ -23,7 +27,8 @@ export const physicalAuditCases: Record<string, Case> = Object.fromEntries(
         if (path === 'reservations') payload = await f.reserveBody(a.id);
         else {
           await f.reserve(a.id);
-          if (path === 'reservation-expiries') await setTimeout(1100);
+          // The one-second reservation expires: move the app's clock past it rather than wait on the real one.
+          if (path === 'reservation-expiries') advance(app, 1100);
           if (['deliveries', 'receipts', 'variance-resolutions'].includes(path)) await f.release(a.id);
           if (path === 'variance-resolutions') await f.okay('POST', a.root + '/receipts', f.reviewer, await f.receiveBody(a.id));
           const c = await f.context(a.id);

@@ -2877,6 +2877,11 @@ const CASES: Record<string, Case> = {
 };
 export { CASES as AUDIT_CASES };
 
+/** Every demo app here serves the same OpenAPI document: generated once (it takes seconds) and shared by the checks. */
+let openApiDoc: Promise<OpenApi> | undefined;
+const openApi = (app: FastifyInstance) =>
+  (openApiDoc ??= app.inject({ method: 'GET', url: '/openapi.json' }).then((r) => r.json() as OpenApi));
+
 describe('audit coverage', () => {
   let app: FastifyInstance;
   let sa: Record<string, string>;
@@ -2888,7 +2893,7 @@ describe('audit coverage', () => {
   after(() => app.close());
 
   it('every staff write route in the OpenAPI document has an audit case', async () => {
-    const doc = (await app.inject({ method: 'GET', url: '/openapi.json' })).json();
+    const doc = await openApi(app);
     const writes: string[] = [];
     for (const [path, ops] of Object.entries(doc.paths as Record<string, Record<string, unknown>>)) {
       if (!path.startsWith('/api/v1/staff/')) continue;
@@ -2993,7 +2998,7 @@ describe('no-change staff edits (v1.1.2)', () => {
     body && typeof body === 'object' && 'version' in body ? (body as { version: unknown }).version : undefined;
 
   it('covers every staff PATCH/PUT route in the OpenAPI document', async () => {
-    const doc = (await app.inject({ method: 'GET', url: '/openapi.json' })).json();
+    const doc = await openApi(app);
     const edits: string[] = [];
     for (const [path, ops] of Object.entries(doc.paths as Record<string, Record<string, unknown>>)) {
       if (!path.startsWith('/api/v1/staff/')) continue;
@@ -3175,7 +3180,7 @@ describe('personal-data audit coverage (item 16)', () => {
   before(async () => {
     const app = await buildDemoApp();
     try {
-      doc = (await app.inject({ method: 'GET', url: '/openapi.json' })).json();
+      doc = await openApi(app);
     } finally {
       await app.close();
     }
