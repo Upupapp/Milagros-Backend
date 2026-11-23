@@ -86,6 +86,13 @@ async function chatRequest(app: FastifyInstance) {
   assert.equal(m.statusCode, 201, m.body);
   return { id: r.json().id as string, message: m.json().id as string };
 }
+// Incident report chat (owner, 23 Nov 2026): a resident's report with a resident message.
+async function incidentChat(app: FastifyInstance, sa: Record<string, string>) {
+  const f = await commandFixture(app, sa);
+  const m = await caller(app)('POST', `/citizen/command-reports/${f.own.id}/chat/messages`, f.citizen, { client_uuid: randomUUID(), body: 'Audit incident chat message' });
+  assert.equal(m.statusCode, 201, m.body);
+  return { path: f.path, message: m.json().id as string };
+}
 const chatQuickReply = async (app: FastifyInstance) => (await app.deps.store.repo(C.chatQuickReplies).insert({ office: CHAT_OFFICE, title: 'Audit', body: 'Audit quick reply', created_by_user_id: 'audit', updated_by_user_id: 'audit' })).id;
 const CHAT_AUTO_REPLY = { enabled: true, message: 'Audit automatic reply, {next_open}.', hours: { tz: 'Asia/Manila', days: [{ day: 1, open: '08:00', close: '17:00' }] } };
 
@@ -571,6 +578,8 @@ const CASES: Record<string, Case> = {
   'POST /staff/broadcasts': async () => ({ method: 'POST', url: '/staff/broadcasts', payload: { title: 'Audit broadcast', body: 'Audit broadcast body', audience_barangays: ['Bacolod'] } }),
   'POST /staff/broadcasts/{id}/cancel': async (c) => ({ method: 'POST', url: `/staff/broadcasts/${await scheduledBroadcast(c)}/cancel` }),
   'POST /staff/requests/{id}/chat/messages': async ({ app }) => ({ method: 'POST', url: `/staff/requests/${(await chatRequest(app)).id}/chat/messages`, payload: { client_uuid: randomUUID(), body: 'Audit coverage chat reply' } }),
+  'POST /staff/command-incidents/{id}/chat/messages': async ({ app, sa }) => ({ method: 'POST', url: `${(await incidentChat(app, sa)).path}/chat/messages`, payload: { client_uuid: randomUUID(), body: 'Audit coverage incident chat reply' } }),
+  'POST /staff/command-incidents/{id}/chat/read': async ({ app, sa }) => { const t = await incidentChat(app, sa); return { method: 'POST', url: `${t.path}/chat/read`, payload: { up_to: t.message }, expectedNoAudit: true }; },
   'POST /staff/requests/{id}/chat/read': async ({ app }) => { const t = await chatRequest(app); return { method: 'POST', url: `/staff/requests/${t.id}/chat/read`, payload: { up_to: t.message }, expectedNoAudit: true }; },
   'POST /staff/chat-quick-replies': async () => ({ method: 'POST', url: '/staff/chat-quick-replies', payload: { office: CHAT_OFFICE, title: 'Audit', body: 'Audit quick reply' } }),
   'PATCH /staff/chat-quick-replies/{id}': async ({ app }) => ({ method: 'PATCH', url: `/staff/chat-quick-replies/${await chatQuickReply(app)}`, payload: { title: 'Audit title changed', expected_version: 1 } }),

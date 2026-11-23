@@ -505,16 +505,18 @@ describe('request chat demo seed (BE-10)', () => {
     const call = caller(app);
     const perlita = bearer(await signIn(app, PERLITA));
     const list = (await call('GET', '/citizen/request-chats', perlita)).json();
-    assert.equal(list.items.length, 6, 'every seeded request is listed');
-    assert.deepEqual(list.items.slice(0, 2).map((i: { reference: string }) => i.reference), ['SAMPLE-DOK-0014', 'SAMPLE-TUL-0004']);
-    assert.deepEqual(list.items.slice(0, 2).map((i: { unread_count: number }) => i.unread_count), [1, 0]);
-    assert.equal(list.unread_total, 1);
-    assert.ok(list.items.slice(2).every((i: { last_message: unknown }) => i.last_message === null));
-    const tul = (await call('GET', `/citizen/requests/${list.items[1].request_id}/chat`, perlita)).json();
+    // Owner, 23 Nov 2026: the sample incident report's chat (seedDemoIncidentChat) is listed too, its reply newest.
+    assert.equal(list.items.length, 7, 'every seeded request and the sample incident report are listed');
+    assert.deepEqual(list.items.slice(0, 3).map((i: { reference: string }) => i.reference), ['SAMPLE-IR-0001', 'SAMPLE-DOK-0014', 'SAMPLE-TUL-0004']);
+    assert.deepEqual(list.items.slice(0, 3).map((i: { unread_count: number }) => i.unread_count), [1, 1, 0]);
+    assert.equal(list.unread_total, 2);
+    assert.ok(list.items.slice(3).every((i: { last_message: unknown }) => i.last_message === null));
+    const tul = (await call('GET', `/citizen/requests/${list.items[2].request_id}/chat`, perlita)).json();
     assert.deepEqual(tul.messages.map((m: Msg) => [m.from, m.author_label]), [['resident', 'Perlita Quiambao'], ['staff', 'MSWDO staff'], ['resident', 'Perlita Quiambao']]);
     assert.equal(tul.staff_read_up_to, tul.messages[2].id);
     const sa = bearer(await signIn(app, staff('sa')));
-    assert.equal((await call('GET', '/staff/request-chats', sa)).json().items.length, 2);
+    assert.equal((await call('GET', '/staff/request-chats', sa)).json().items.length, 3, 'two request chats and the incident chat');
+    assert.equal((await call('GET', '/staff/request-chats?kind=tulong', sa)).json().items.length, 1);
     const { seedDemoChats } = await import('../../src/seed/demo-chats.ts');
     assert.equal(await seedDemoChats(app.deps.store, clock), 0, 'idempotent');
     // No inbox notice is written for the sample messages.

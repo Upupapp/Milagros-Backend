@@ -1464,6 +1464,38 @@ export interface RequestChatRow extends Row {
   /** When the resident was last told about a staff message: staff messages within 2 minutes of it share that notice. */
   last_staff_notice_at: string | null;
 }
+// ---- Incident chat (owner, 23 Nov 2026): one thread per Sakuna incident report (command case) between the resident who
+// filed it and the Command & response staff who can open it. Same mechanics as request chat; its own collections.
+/** One message. Ordered by `seq` within its report; same fields as a request chat message with `incident_id`. */
+export interface IncidentChatMessageRow extends Row {
+  incident_id: string;
+  seq: number;
+  from: ChatSender;
+  author_label: string;
+  author_user_id: string | null;
+  body: string | null;
+  photo_file_id: string | null;
+  at: string;
+  client_uuid: string | null;
+}
+/** The thread's read model: its id is the report (command case) id; it exists once the first message is sent. */
+interface IncidentChatRow extends Row {
+  incident_id: string;
+  owner_user_id: string;
+  /** The report's office (id and name) and barangay, kept for the staff list's indexed filters. */
+  office_id: string;
+  office: string;
+  barangay: string;
+  message_count: number;
+  last_message: { from: ChatSender; body_preview: string | null; has_photo: boolean; at: string; message_id: string } | null;
+  last_message_at: string | null;
+  resident_read_up_to: string | null;
+  staff_read_up_to: string | null;
+  resident_unread: number;
+  staff_unread: number;
+  last_auto_reply_day: string | null;
+  last_staff_notice_at: string | null;
+}
 /** A saved reply office staff insert with one tap (at most 30 per office). `office` is the request's office label. */
 export interface ChatQuickReplyRow extends Row { office: string; title: string; body: string; created_by_user_id: string; updated_by_user_id: string }
 export interface ChatOfficeHoursDay { day: number; open: string; close: string }
@@ -1480,6 +1512,8 @@ const RequestCollections = {
   requestChatMessages: defineCollection<RequestChatMessageRow>('request_chat_messages', [['request_id', 'seq'], ['author_user_id', 'client_uuid']], { indexes: [['request_id']] }),
   chatQuickReplies: defineCollection<ChatQuickReplyRow>('chat_quick_replies', [], { indexes: [['office']] }),
   chatSettings: defineCollection<ChatSettingsRow>('chat_settings', [['office']]),
+  incidentChats: defineCollection<IncidentChatRow>('incident_chats', [['incident_id']], { indexes: [['owner_user_id'], ['office_id'], ['barangay'], ['office']] }),
+  incidentChatMessages: defineCollection<IncidentChatMessageRow>('incident_chat_messages', [['incident_id', 'seq'], ['author_user_id', 'client_uuid']], { indexes: [['incident_id']] }),
 } as const;
 
 // ---- Support and privacy (Sprint 26)

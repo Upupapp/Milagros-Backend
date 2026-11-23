@@ -11,26 +11,17 @@ import { appendAudit } from '../audit/audit.ts';
 import { markNoChange } from '../audit/no-change.ts';
 import { KIND_SUBS } from '../catalog/service.ts';
 import type { EventBus } from '../events/bus.ts';
-import { attachFile, signedFileUrl } from '../files/service.ts';
+import { attachFile } from '../files/service.ts';
 import { appealDeadline } from '../requests/dto.ts';
 import { assertNoFullId } from '../requests/id-check.ts';
 import { myRequest } from '../requests/service.ts';
 import { PICKUP_SUBS, requestForStaff } from '../requests/staff.ts';
+import { AUTO_LABEL, CHAT_NOTICE_WINDOW_MS, CHAT_OPEN_DAYS, PAGE, cleanBody, lastDto, photoOf, preview, staffLabel, stateFrom, type ChatState, type PostInput, type Sender } from './common.ts';
+import { residentIncidentItems, staffIncidentItems } from './incident.ts';
 import { assertCanReply, canReply } from './offices.ts';
 import { autoReplyText, fieldError, settingsFor, withinHours } from './settings.ts';
 
-/** Days a chat stays open after its request is closed (owner decision 2, 12 Nov 2026). */
-export const CHAT_OPEN_DAYS = 30;
-/** Message text limit, after trimming (contract). */
-export const CHAT_BODY_MAX = 2000;
-/** Messages per read (contract cap). */
-const PAGE = 500;
-const AUTO_LABEL = 'Automatic reply';
 export const CHAT_EVENT = 'request.chat_message';
-/** Staff messages of one chat within this time of the last notified one share its inbox notice (contract: "may collapse"). */
-const CHAT_NOTICE_WINDOW_MS = 2 * 60_000;
-
-interface ChatState { open: boolean; closes_at: string | null; closed_reason: 'request_closed' | null }
 
 /** The instant the request became final, or null while it is not (an appeal still possible or pending keeps it open). */
 function finalAt(r: RequestRow): string | null {
@@ -55,11 +46,7 @@ function finalAt(r: RequestRow): string | null {
  * its appeal days end, so `closes_at` is already set while it stays open.
  */
 export function chatState(r: RequestRow, now: Date): ChatState {
-  const at = finalAt(r);
-  if (!at) return { open: true, closes_at: null, closed_reason: null };
-  const closes = new Date(Date.parse(at) + CHAT_OPEN_DAYS * DAY_MS).toISOString();
-  const open = now.toISOString() < closes;
-  return { open, closes_at: closes, closed_reason: open ? null : 'request_closed' };
+  return stateFrom(finalAt(r), now);
 }
 
 function assertOpen(r: RequestRow, now: Date) {
@@ -67,10 +54,7 @@ function assertOpen(r: RequestRow, now: Date) {
   if (!s.open) throw new AppError(409, 'CHAT_CLOSED', `This chat closed on ${s.closes_at!.slice(0, 10)}, ${CHAT_OPEN_DAYS} days after the request was closed. It can still be read.`, { closes_at: s.closes_at });
 }
 
-const requestCard = (r: RequestRow) => ({ request_id: r.id, reference: r.reference_no, type_name: r.type_name, kind: r.kind, status: r.status, office_name: r.office });
-/** The first 120 characters (list preview and notice text). */
-const preview = (m: Pick<RequestChatMessageRow, 'body'>) => (m.body === null ? null : m.body.slice(0, 120));
-const lastDto = (c: RequestChatRow | null) => (c?.last_message ? { from: c.last_message.from, body_preview: c.last_message.body_preview, has_photo: c.last_message.has_photo, at: c.last_message.at } : null);
+const requestCard = (r: RequestRow) => ({ request_id: r.id, reference: r.reference_no, type_name: r.type_name, kind: r.kind as 'dokyu' | 'tulong' | 'incident', status: r.status, office_name: r.office });
 
 async function threadOf(tx: RepositoryFactory, requestId: string): Promise<RequestChatMessageRow[]> {
   return (await tx.repo(C.requestChatMessages).find({ where: { request_id: requestId } })).sort((a, b) => a.seq - b.seq);
@@ -78,13 +62,9 @@ async function threadOf(tx: RepositoryFactory, requestId: string): Promise<Reque
 
 /** The message DTO both sides read. A photo carries a short-lived signed URL (GET /files/{id}/url gives a fresh one). */
 async function messageDtos(req: FastifyRequest, tx: RepositoryFactory, rows: RequestChatMessageRow[]) {
-  return Promise.all(rows.map(async (m) => {
-    const file = m.photo_file_id ? await tx.repo(C.files).get(m.photo_file_id) : null;
-    const photo = file && !file.deleted_at
-      ? { file_id: file.id, url: signedFileUrl(req, file.id).url, ...(file.width ? { width: file.width } : {}), ...(file.height ? { height: file.height } : {}) }
-      : null;
-    return { id: m.id, request_id: m.request_id, from: m.from, author_label: m.author_label, body: m.body, photo, at: m.at, client_uuid: m.client_uuid };
-  }));
+  return Promise.all(rows.map(async (m) => ({
+    id: m.id, request_id: m.request_id, from: m.from, author_label: m.author_label, body: m.body, photo: await photoOf(req, tx, m.photo_file_id), at: m.at, client_uuid: m.client_uuid,
+  })));
 }
 
 async function threadView(req: FastifyRequest, tx: RepositoryFactory, r: RequestRow, after: string | undefined) {
@@ -100,16 +80,6 @@ async function threadView(req: FastifyRequest, tx: RepositoryFactory, r: Request
 }
 
 // ---------------------------------------------------------------- posting
-interface PostInput { client_uuid: string; body?: string | undefined; file_id?: string | undefined }
-interface Sender { from: Exclude<ChatSender, 'auto'>; label: string; userId: string }
-
-/** Validates the text: 1 to 2000 characters after trimming; may be left out only when a photo is sent. */
-function cleanBody(input: PostInput): string | null {
-  const text = input.body?.trim() ?? '';
-  if (!text && !input.file_id) throw fieldError('body', 'Write a message or add a photo');
-  if (text.length > CHAT_BODY_MAX) throw fieldError('body', `A message can be at most ${CHAT_BODY_MAX} characters`);
-  return text || null;
-}
 
 /**
  * Appends one message in the caller's unit of work and moves the thread's summary, markers and unread counts. The
@@ -262,6 +232,8 @@ export async function residentChats(req: FastifyRequest) {
     const c = chats.get(r.id) ?? null;
     return { ...requestCard(r), last_message: lastDto(c), unread_count: c?.resident_unread ?? 0, state: chatState(r, now), sort: [c?.last_message_at ?? '', r.submitted_at, r.id] as const };
   });
+  // Owner, 23 Nov 2026: the resident's Sakuna incident reports too (`kind: incident`), sorted with the requests.
+  items.push(...await residentIncidentItems(store, user.id, now));
   // Last message first, then the newest request; a request with no message sorts by when it was filed.
   items.sort((a, b) => b.sort[0].localeCompare(a.sort[0]) || b.sort[1].localeCompare(a.sort[1]) || b.sort[2].localeCompare(a.sort[2]));
   return { items: items.map(({ sort: _s, ...rest }) => rest), unread_total: items.reduce((n, i) => n + i.unread_count, 0) };
@@ -288,10 +260,8 @@ export async function residentRead(req: FastifyRequest, id: string, upTo: string
 }
 
 // ---------------------------------------------------------------- staff
-/** A staff member's label in a chat: their role title, never a personal name (owner decision 1). */
-const staffLabel = (req: FastifyRequest) => req.staffCtx!.profile.role_title || 'LGU staff';
 
-export async function staffChats(req: FastifyRequest, q: { filter?: 'all' | 'unread' | undefined; kind?: 'dokyu' | 'tulong' | undefined; office?: string | undefined }) {
+export async function staffChats(req: FastifyRequest, q: { filter?: 'all' | 'unread' | undefined; kind?: 'dokyu' | 'tulong' | 'incident' | undefined; office?: string | undefined }) {
   const { person } = await requireStaff(req);
   const { store, clock } = req.server.deps;
   const now = clock.now();
@@ -311,6 +281,8 @@ export async function staffChats(req: FastifyRequest, q: { filter?: 'all' | 'unr
       });
     }
   }
+  // Owner, 23 Nov 2026: incident report chats on reports the person can open in Command & response (`kind: incident`).
+  if (!q.kind || q.kind === 'incident') out.push(...await staffIncidentItems(store, person, q, now));
   out.sort((a, b) => (b.last_message?.at ?? '').localeCompare(a.last_message?.at ?? '') || b.request_id.localeCompare(a.request_id));
   return { items: out, unread_total: out.reduce((n, i) => n + i.unread_count, 0) };
 }

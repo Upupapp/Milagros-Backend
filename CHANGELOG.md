@@ -3,6 +3,22 @@
 API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); app-facing gaps in
 [`docs/mobile-contract-gaps.md`](docs/mobile-contract-gaps.md). This file records repository-level changes.
 
+## Unreleased: incident report chat (owner, 23 Nov 2026)
+
+- **Sakuna incident reports get the request chat** ("remember the chat mechanic for the tulong? can you also implement
+  that for dokyu and reporting in sakuna?"; Dokyu already had it). `src/modules/request-chat/incident.ts` with
+  collections `incident_chats` and `incident_chat_messages` (Postgres migration 0013); the limits, closing window,
+  text rules and photo shape the two chats share moved to `request-chat/common.ts`. API in `docs/api-changelog.md`.
+- Staff read what they can open in Command & response and reply with Respond; the MDRRMO office's quick replies and
+  after-hours automatic reply apply (`request-chat/offices.ts` lists the MDRRMO with Command & response). Incident chat
+  photos open for staff who can open the report only (`files/service.ts`), not for Dokyu or Tulong staff.
+- `command.chat_message` notices through `wiring/domain-handlers.ts` (deep link `milagros://command-reports/<id>/chat`).
+  Incident chats stay with their report: command-managed reports are kept on erasure, so nothing is deleted with them.
+- Demo seed (SEED_DEMO_ON_BOOT + SEED_DEMO_REQUESTS): one sample report of the demo resident, SAMPLE-IR-0001 (flooded
+  road, Submitted, MDRRMO), with a short conversation (the reply under the MDRRMO staff role title, unread), no notice.
+- Tests: `test/routes/incident-chat.test.ts`; `request-chat.test.ts` (demo seed lists the sample report) and
+  `audit-coverage.test.ts` (the two staff write routes) and `dashboards-main.test.ts` (takes the sample report out, as it takes out the seeded requests) updated.
+
 ## Unreleased: MDRRMO damage figures and hotlines (owner, 21 Nov 2026)
 
 - **The MDRRMO head gets Sakuna › Damage & needs** (View, Validate assessment, Consolidate assessments, Export reports;

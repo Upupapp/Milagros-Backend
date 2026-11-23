@@ -2,16 +2,19 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { errorResponses } from '../../lib/errors.ts';
 import { requireStaff } from '../access/service.ts';
-import { CHAT_BODY_MAX, CHAT_OPEN_DAYS, residentChats, residentPost, residentRead, residentThread, staffChats, staffPost, staffRead, staffThread } from './service.ts';
+import { CHAT_BODY_MAX, CHAT_OPEN_DAYS } from './common.ts';
+import { residentIncidentPost, residentIncidentRead, residentIncidentThread, staffIncidentPost, staffIncidentRead, staffIncidentThread } from './incident.ts';
+import { residentChats, residentPost, residentRead, residentThread, staffChats, staffPost, staffRead, staffThread } from './service.ts';
 import { QUICK_REPLY_CAP, createQuickReply, deleteQuickReply, getChatSettings, listQuickReplies, putChatSettings, updateQuickReply } from './settings.ts';
 
 const bearer = [{ bearerAuth: [] }];
 const tags = ['request-chat'];
 const IdParams = z.object({ id: z.string().min(1).meta({ description: 'Request id or reference number (the thread id is the request id)' }) });
+const IncidentParams = z.object({ id: z.uuid().meta({ description: 'Incident report id (the command case id the report routes use; the thread id is the report id)' }) });
 const AfterQuery = z.object({ after: z.string().min(1).optional().meta({ description: 'A message id: only the messages after it' }) });
 
 const ChatMessage = z.object({
-  id: z.string(), request_id: z.string(), from: z.enum(['resident', 'staff', 'auto']),
+  id: z.string(), request_id: z.string().meta({ description: 'The request id; in an incident report chat, the report id' }), from: z.enum(['resident', 'staff', 'auto']),
   author_label: z.string().meta({ description: "Resident: the resident's name. Staff: their role title (never a personal name). Auto: \"Automatic reply\". The app shows its own messages as \"You\"." }),
   body: z.string().nullable().meta({ description: '1 to 2000 characters; null only for a photo without text' }),
   photo: z.object({
@@ -23,11 +26,18 @@ const ChatMessage = z.object({
 
 const ChatState = z.object({
   open: z.boolean(),
-  closes_at: z.string().nullable().meta({ description: `When the chat becomes read-only: ${CHAT_OPEN_DAYS} days after the request is Released, Rejected (final), Completed or Cancelled. A rejection that can still be appealed counts as final when its appeal days end. Null while the request is open` }),
-  closed_reason: z.enum(['request_closed']).nullable(),
+  closes_at: z.string().nullable().meta({ description: `When the chat becomes read-only: ${CHAT_OPEN_DAYS} days after the request is Released, Rejected (final), Completed or Cancelled. A rejection that can still be appealed counts as final when its appeal days end. An incident report chat: ${CHAT_OPEN_DAYS} days after the report is closed (null again if it is reopened). Null while the request or report is open` }),
+  closed_reason: z.enum(['request_closed']).nullable().meta({ description: '`request_closed` for an incident report chat too' }),
 }).meta({ id: 'ChatState' });
 
-const RequestCard = z.object({ request_id: z.string(), reference: z.string(), type_name: z.string(), kind: z.enum(['dokyu', 'tulong']), status: z.string(), office_name: z.string() }).meta({ id: 'ChatRequestCard' });
+const RequestCard = z.object({
+  request_id: z.string().meta({ description: 'The request id; for `kind: incident`, the incident report id' }),
+  reference: z.string().meta({ description: 'DR-/AR- reference; for `kind: incident`, the IR- report reference' }),
+  type_name: z.string().meta({ description: 'The service; for `kind: incident`, the incident type as the app names it ("Flooding")' }),
+  kind: z.enum(['dokyu', 'tulong', 'incident']).meta({ description: '`incident` (owner, 23 Nov 2026): a Sakuna incident report chat; open it with /citizen/command-reports/{id}/chat or /staff/command-incidents/{id}/chat' }),
+  status: z.string().meta({ description: "The app's status label (an incident report's phase as the app shows it: Submitted, Under Review, Assigned, Processing, Under Verification, Completed, Archived)" }),
+  office_name: z.string(),
+}).meta({ id: 'ChatRequestCard' });
 const LastMessage = z.object({ from: z.enum(['resident', 'staff', 'auto']), body_preview: z.string().nullable(), has_photo: z.boolean(), at: z.string() }).nullable();
 
 const PostBody = z.object({
@@ -57,7 +67,7 @@ export const requestChatRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get('/citizen/request-chats', {
     schema: {
       tags, operationId: 'listMyRequestChats', summary: 'My request chats: one per request, newest message first',
-      description: 'Every request of mine appears (one with no message has `last_message: null`), sorted by the last message, then by when the request was filed.',
+      description: 'Every request of mine appears (one with no message has `last_message: null`), sorted by the last message, then by when the request was filed. My Sakuna incident reports appear too, with `kind: incident` (owner, 23 Nov 2026).',
       security: bearer,
       response: {
         200: z.object({ items: z.array(RequestCard.extend({ last_message: LastMessage, unread_count: z.number().int(), state: ChatState })), unread_total: z.number().int() }),
@@ -106,9 +116,9 @@ export const requestChatRoutes: FastifyPluginAsyncZod = async (app) => {
     preHandler: staffOnly,
     schema: {
       tags, operationId: 'listStaffRequestChats', summary: 'Request chats I can open that have a message, newest first',
-      description: 'Requests I can open (their queue or pickup/payout list, View on the item, the barangay in scope) with at least one message. `filter=unread`: the resident wrote after the office last read. `can_reply`: false for View-only access or a municipal service seen by barangay staff.',
+      description: 'Requests I can open (their queue or pickup/payout list, View on the item, the barangay in scope) with at least one message, and incident reports I can open in Command & response (`kind: incident`). `filter=unread`: the resident wrote after the office last read. `can_reply`: false for View-only access, a municipal service seen by barangay staff, or an incident report without the Respond action.',
       security: bearer,
-      querystring: z.object({ filter: z.enum(['all', 'unread']).optional(), kind: z.enum(['dokyu', 'tulong']).optional(), office: z.string().min(1).optional() }),
+      querystring: z.object({ filter: z.enum(['all', 'unread']).optional(), kind: z.enum(['dokyu', 'tulong', 'incident']).optional(), office: z.string().min(1).optional() }),
       response: {
         200: z.object({
           items: z.array(RequestCard.extend({ barangay: z.string(), applicant_label: z.string(), last_message: LastMessage, unread_count: z.number().int(), state: ChatState, can_reply: z.boolean() })),
@@ -157,6 +167,81 @@ export const requestChatRoutes: FastifyPluginAsyncZod = async (app) => {
     return reply.code(204).send(null);
   });
 
+  // ---------------------------------------------------------------- incident reports (owner, 23 Nov 2026)
+  const notEmergency = 'Not an emergency channel: the clients show "For emergencies call 911" on the chat.';
+  app.get('/citizen/command-reports/:id/chat', {
+    schema: {
+      tags, operationId: 'getMyIncidentChat', summary: 'The chat of one of my incident reports (oldest message first, at most 500)',
+      description: `Same shape as GET /citizen/requests/{id}/chat (\`request.kind\` is \`incident\`). Opens like GET /citizen/command-reports/{id}: 403 INCIDENT_NOT_OWNED for another resident's report, 404 for none. ${notEmergency}`,
+      security: bearer, params: IncidentParams, querystring: AfterQuery,
+      response: {
+        200: z.object({ request: RequestCard, state: ChatState, messages: z.array(ChatMessage), has_more: z.boolean(), staff_read_up_to: z.string().nullable() }),
+        ...errorResponses(400, 401, 403, 404),
+      },
+    },
+  }, async (req) => residentIncidentThread(req, req.params.id, req.query.after));
+
+  app.post('/citizen/command-reports/:id/chat/messages', {
+    schema: {
+      tags, operationId: 'postMyIncidentChatMessage', summary: 'Send a message (text and/or a photo) about my incident report',
+      description: `As POST /citizen/requests/{id}/chat/messages. 409 CHAT_CLOSED once read-only (${CHAT_OPEN_DAYS} days after the report is closed). ${notEmergency}`,
+      security: bearer, params: IncidentParams, body: PostBody,
+      response: { 200: ChatMessage, 201: ChatMessage, ...errorResponses(400, 401, 403, 404, 409) },
+    },
+  }, async (req, reply) => {
+    const out = await residentIncidentPost(req, req.params.id, req.body);
+    return reply.code(out.replay ? 200 : 201).send(out.dto);
+  });
+
+  app.post('/citizen/command-reports/:id/chat/read', {
+    schema: {
+      tags, operationId: 'readMyIncidentChat', summary: 'Mark my incident report chat read up to a message',
+      description: 'Also marks my unread inbox notices of this chat (`command.chat_message`) read, up to `up_to`.',
+      security: bearer, params: IncidentParams, body: ReadBody, response: { 204: z.null(), ...errorResponses(400, 401, 403, 404) },
+    },
+  }, async (req, reply) => {
+    await residentIncidentRead(req, req.params.id, req.body.up_to);
+    return reply.code(204).send(null);
+  });
+
+  app.get('/staff/command-incidents/:id/chat', {
+    preHandler: staffOnly,
+    schema: {
+      tags, operationId: 'getStaffIncidentChat', summary: 'The chat of an incident report I can open (oldest message first, at most 500)',
+      description: 'Opens like GET /staff/command-incidents/{id} (Command & response View, the command office and disaster assignment, the barangay scope: 403 NO_ACCESS / MISSING_ACTION / COMMAND_OFFICE_OUT_OF_SCOPE / COMMAND_EVENT_OUT_OF_SCOPE / OUT_OF_SCOPE). `can_reply`: the Respond action on Command & response.',
+      security: bearer, params: IncidentParams, querystring: AfterQuery,
+      response: {
+        200: z.object({ request: RequestCard, state: ChatState, messages: z.array(ChatMessage), has_more: z.boolean(), resident_read_up_to: z.string().nullable(), can_reply: z.boolean() }),
+        ...errorResponses(400, 401, 403, 404),
+      },
+    },
+  }, async (req) => staffIncidentThread(req, req.params.id, req.query.after));
+
+  app.post('/staff/command-incidents/:id/chat/messages', {
+    preHandler: staffOnly,
+    schema: {
+      tags, operationId: 'postStaffIncidentChatMessage', summary: 'Reply to the resident who filed the incident report',
+      description: 'Needs the report to open for me and the Respond action on Command & response (403 MISSING_ACTION). Shown under my role title. 409 NO_RESIDENT_ACCOUNT for a report not filed from a resident account; otherwise as POST /staff/requests/{id}/chat/messages. The resident gets an inbox notice (command.chat_message) and a push.',
+      security: bearer, params: IncidentParams, body: PostBody,
+      response: { 200: ChatMessage, 201: ChatMessage, ...errorResponses(400, 401, 403, 404, 409) },
+    },
+  }, async (req, reply) => {
+    const out = await staffIncidentPost(req, req.params.id, req.body);
+    return reply.code(out.replay ? 200 : 201).send(out.dto);
+  });
+
+  app.post('/staff/command-incidents/:id/chat/read', {
+    preHandler: staffOnly,
+    schema: {
+      tags, operationId: 'readStaffIncidentChat', summary: "Mark the office's read marker of an incident report chat",
+      description: 'As POST /staff/requests/{id}/chat/read: only someone who can reply (Respond) moves it; for View-only access it is accepted and changes nothing. Not audited.',
+      security: bearer, params: IncidentParams, body: ReadBody, response: { 204: z.null(), ...errorResponses(400, 401, 403, 404) },
+    },
+  }, async (req, reply) => {
+    await staffIncidentRead(req, req.params.id, req.body.up_to);
+    return reply.code(204).send(null);
+  });
+
   // ---------------------------------------------------------------- staff tools
   const OfficeQuery = z.object({ office: z.string().min(1).optional().meta({ description: "The office label a request carries (`office_name`), e.g. \"Municipal Social Welfare and Development Office\"" }) });
 
@@ -173,7 +258,7 @@ export const requestChatRoutes: FastifyPluginAsyncZod = async (app) => {
     preHandler: staffOnly,
     schema: {
       tags, operationId: 'createChatQuickReply', summary: 'Save a quick reply for an office',
-      description: `Needs the Process, Approve or Release action on a service the office handles itself (barangay staff use an office's quick replies on its barangay-worked documents but do not edit them). At most ${QUICK_REPLY_CAP} per office (409 QUICK_REPLY_LIMIT).`,
+      description: `Needs the Process, Approve or Release action on a service the office handles itself (barangay staff use an office's quick replies on its barangay-worked documents but do not edit them); for the MDRRMO's incident report chats, Respond on Command & response. At most ${QUICK_REPLY_CAP} per office (409 QUICK_REPLY_LIMIT).`,
       security: bearer, body: z.object({ office: z.string().min(1), title: z.string().max(60), body: z.string().max(CHAT_BODY_MAX) }),
       response: { 201: QuickReply, ...errorResponses(400, 401, 403, 404, 409) },
     },

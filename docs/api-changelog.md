@@ -2,6 +2,39 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: incident report chat (owner, 23 Nov 2026)
+
+Additive (OpenAPI refrozen: six operations, one enum value and descriptions added; nothing removed or renamed). The
+request chat (BE-10) for Sakuna incident reports: one chat per report a resident filed in the app, between that
+resident and the Command & response staff who can open the report (tag `request-chat`).
+- Resident: `GET /citizen/command-reports/{id}/chat?after=`, `POST /citizen/command-reports/{id}/chat/messages`
+  `{client_uuid, body?, file_id?}` (201; the same `client_uuid` again 200), `POST /citizen/command-reports/{id}/chat/read`
+  `{up_to}` (204). Opens like `GET /citizen/command-reports/{id}`: 403 `INCIDENT_NOT_OWNED` for another resident's report.
+- Staff: `GET /staff/command-incidents/{id}/chat`, `POST /staff/command-incidents/{id}/chat/messages`,
+  `POST /staff/command-incidents/{id}/chat/read` (the staff report routes' own path, `command-incidents`). Reading
+  follows `GET /staff/command-incidents/{id}` (Command & response View, command office and disaster assignment,
+  barangay scope); replying needs the Respond action (`can_reply`; 403 `MISSING_ACTION`). A report staff entered with no
+  resident account: 409 `NO_RESIDENT_ACCOUNT`.
+- Shapes are the request chat's: `ChatMessage` (`request_id` carries the report id), `ChatState` (`closed_reason` is
+  `request_closed` for a report too), `ChatRequestCard` with `kind: "incident"`, `reference` the IR- reference,
+  `type_name` the app's incident type ("Flooding"), `status` the app's label for the phase.
+- Lists: `GET /citizen/request-chats` also lists the resident's reports (`kind: "incident"`, every report, as for
+  requests); `GET /staff/request-chats` also lists incident chats with a message on reports the person can open;
+  `kind=incident` filters to them. `ChatRequestCard.kind` and the staff `kind` filter gain `incident`. A client that
+  only knows `dokyu` and `tulong` gets rows it cannot open with the request chat routes; skip `kind: incident` rows
+  until the client handles them.
+- Closing: open while the report is open; 30 days after it is closed (`closed` or `legacy_closed`) it reads only
+  (409 `CHAT_CLOSED`); a reopened report opens its chat again.
+- A staff or automatic message writes an inbox notice (`category: requests`, `kind: command.chat_message`, title
+  `Message from <office>` / `Automatic reply from <office>`, deep link `milagros://command-reports/<id>/chat`, data
+  `{case_id, ref}`) and a push; staff messages within 2 minutes of a notified one share it. Reading the chat marks
+  those notices read up to that message. Every post is audited (`command.chat_message`, entity `command_incident`).
+- The MDRRMO office (the office the app files reports under) joins the chat offices: `GET|POST /staff/chat-quick-replies`
+  and `GET|PUT /staff/chat-settings` take it; editing needs Respond on Command & response.
+- Incident chat photos (`chat_photo`) open for the resident, the sender and staff who can open the report only.
+- Not an emergency channel. Nothing is returned for this; clients show "For emergencies call 911" on the chat.
+- Package version not bumped, as for the other additive changes since 1.18.0.
+
 ## Unreleased: MDRRMO damage figures and hotlines (owner, 21 Nov 2026)
 
 No contract change (no field, status code or operation changed). Access data only:

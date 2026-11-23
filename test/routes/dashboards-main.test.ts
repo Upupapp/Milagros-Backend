@@ -44,6 +44,9 @@ describe('Dashboards: main dashboard additions and urgent candidates (DB-40, Q-4
   it('ranks safety, then overdue, then pickup, then the oldest open item, with plain-words reasons; cards gain oldest waiting', async () => {
     const { tpl, overdue, pickup } = await dokyu();
     assert.equal((await call('PUT', `/staff/services/${tpl.service_key}/processing-days`, sa, { processing_days_max: 3 })).statusCode, 200);
+    // The demo seed's sample incident report (owner, 23 Nov 2026, incident chat) is filed at boot, after the dates this
+    // test sets: take it out, as dokyu() takes out the seeded requests, so the synthetic report is the only one waiting.
+    for (const c of (await app.deps.store.repo(C.commandCases).find({})).filter((x) => x.ref === 'SAMPLE-IR-0001')) await app.deps.store.repo(C.commandCases).delete(c.id);
     const f = await commandFixture(app, sa);
     const body = await get('/staff/dashboard', sa);
     const u = body.urgent;

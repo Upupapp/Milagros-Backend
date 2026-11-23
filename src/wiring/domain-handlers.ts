@@ -15,6 +15,7 @@ import { balitaNotice, publishDuePosts } from '../modules/content/service.ts';
 import { CASE_EVENTS, caseNotice, enabledCaseNotices } from '../modules/notifications/case-notices.ts';
 import { buildExport, eraseResident } from '../modules/support/service.ts';
 import { CHAT_EVENT } from '../modules/request-chat/service.ts';
+import { INCIDENT_CHAT_EVENT } from '../modules/request-chat/incident.ts';
 import { runExport } from '../modules/reports/service.ts';
 import { retentionSweep } from '../modules/retention/sweep.ts';
 import { sweepSessions } from '../modules/identity/sessions.ts';
@@ -152,6 +153,22 @@ export function registerDomainHandlers(deps: Deps, config: Config): void {
       title: auto ? `Automatic reply from ${office}` : `Message from ${office}`,
       body: String(p['preview'] ?? '') || (p['has_photo'] ? 'Sent a photo' : ''),
       deep_link: `milagros://requests/${requestId}/chat`, data: { request_id: requestId, reference: String(p['reference'] ?? ''), service: await serviceOf(tx, { id: requestId }) },
+    }));
+  });
+
+  // ---- Incident report chat (owner, 23 Nov 2026): as the request chat, for a Sakuna incident report; the target opens the
+  // report's chat. Same category as the command case notices (`requests`).
+  events.on(INCIDENT_CHAT_EVENT, 'notify-incident-chat', async (e) => {
+    const p = e.payload;
+    const userId = p['user_id'];
+    const caseId = e.entity_id;
+    if (typeof userId !== 'string' || !caseId) return;
+    const office = String(p['office_name']);
+    await store.run(async (tx) => notifier.notify(tx, {
+      user_id: userId, category: 'requests', kind: INCIDENT_CHAT_EVENT, level: 'info', event_id: e.id,
+      title: p['from'] === 'auto' ? `Automatic reply from ${office}` : `Message from ${office}`,
+      body: String(p['preview'] ?? '') || (p['has_photo'] ? 'Sent a photo' : ''),
+      deep_link: `milagros://command-reports/${caseId}/chat`, data: { case_id: caseId, ref: String(p['ref'] ?? '') },
     }));
   });
 

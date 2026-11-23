@@ -14,7 +14,7 @@ import { signFileUrl } from './signing.ts';
 import { checkAspect, EXT, MIME, PURPOSES, sniffMime } from './purposes.ts';
 import { isPubliclyVisible } from './visibility.ts';
 import { assertEvidenceAccess } from '../damage/access.ts';
-import { assertEvidenceAccess as assertCommandEvidenceAccess, isCommandPurpose, protectedFile } from '../command/access.ts';
+import { assertEvidenceAccess as assertCommandEvidenceAccess, isCommandPurpose, protectedFile, scoped as scopedIncident } from '../command/access.ts';
 import { assertProofAccess } from '../barangay-updates/access.ts';
 
 /**
@@ -132,6 +132,12 @@ export async function assertCanRead(req: FastifyRequest, file: FileRow): Promise
   if (file.purpose === 'damage_evidence') return assertEvidenceAccess(req, file);
   if (file.purpose === 'barangay_update_proof') return assertProofAccess(req, file);
   if (file.owner_user_id === user.id || file.subject_user_id === user.id) return;
+  // Incident report chat photos (owner, 23 Nov 2026): staff who can open the report in Command & response, and nobody else.
+  if (file.attached_to?.entity === 'incident_chat') {
+    if (user.kind !== 'staff') throw new AppError(403, 'FILE_FORBIDDEN', 'You cannot open this file');
+    await scopedIncident(req, req.server.deps.store, file.attached_to.entity_id);
+    return;
+  }
   const rule = PURPOSES[file.purpose];
   if (rule.public && (!LIVE_ONLY_PUBLIC.includes(file.purpose) || (await isPubliclyVisible(req.server.deps.store, file)))) return;
   if (user.kind === 'staff') {

@@ -97,7 +97,7 @@ import { applyRoleRulings } from './modules/access/role-rulings.ts';
 import { applyCaseNoticeRulings } from './modules/notifications/case-notice-rulings.ts';
 import { recordEarlierPublications } from './modules/alerts/publication-backfill.ts';
 import { seedDemoRequests } from './seed/demo-requests.ts';
-import { seedDemoChats } from './seed/demo-chats.ts';
+import { seedDemoChats, seedDemoIncidentChat } from './seed/demo-chats.ts';
 import { seedDemoHouseholds } from './seed/demo-households.ts';
 import { scanAll } from './modules/duplicates/matcher.ts';
 import { registerDomainHandlers } from './wiring/domain-handlers.ts';
@@ -193,6 +193,8 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
       await seedDemoRequests(deps.store, deps.clock, deps.events);
       // BE-10: a short sample conversation on two of the seeded requests (staff by role title).
       await seedDemoChats(deps.store, deps.clock);
+      // Owner, 23 Nov 2026: and a sample incident report of the demo resident with a short MDRRMO chat.
+      await seedDemoIncidentChat(deps.store, deps.clock);
     }
     // BE-09b: sample centre profiles residents see on GET /centre-profiles (the staff sample centres stay as they are).
     if (config.SEED_DEMO_CENTRES) await seedDemoCentres(app);

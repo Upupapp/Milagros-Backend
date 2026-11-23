@@ -112,7 +112,7 @@ export async function registerOpenApi(app: FastifyInstance): Promise<void> {
         { name: 'verification', description: 'Registration verification: submit, queue, review, decision, revoke' },
         { name: 'catalog', description: 'Dokyu and Tulong service catalogue (public) and service management (staff)' },
         { name: 'requests', description: 'Dokyu requests and Tulong applications: citizen filing (S13), staff workflow (S14), appeals and release (S15)' },
-        { name: 'request-chat', description: 'Request chat (BE-10): one chat per request between the resident and the office staff who can open it; quick replies and the after-hours automatic reply' },
+        { name: 'request-chat', description: 'Request chat (BE-10): one chat per request between the resident and the office staff who can open it, and one per Sakuna incident report (owner, 23 Nov 2026); quick replies and the after-hours automatic reply' },
         { name: 'digital-id', description: 'Resident ID (S19): auto-issue, reissue, suspend, signed QR (JWS), scan log, card template' },
         { name: 'tulong', description: 'Tulong windows, slots, eligibility (S18) and payouts' },
         { name: 'imports', description: 'Historical imports: existing records brought in from a spreadsheet (citizen registry, MSWDO Tulong history): template, read, check, save in batches, failed rows, undo' },

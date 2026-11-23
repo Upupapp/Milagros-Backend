@@ -5,6 +5,7 @@ import type { RepositoryFactory } from '../../ports/repository.ts';
 import { can, type Person } from '../access/engine.ts';
 import { lentByRuling } from '../access/role-rulings.ts';
 import { definitionAt } from '../catalog/service.ts';
+import { item as COMMAND_ITEM } from '../command/access.ts';
 import { wrongLevel } from '../requests/staff.ts';
 
 /**
@@ -27,11 +28,16 @@ export function assertCanReply(p: Person, r: Pick<RequestRow, 'kind' | 'item' | 
   if (!canReply(p, r)) throw new AppError(403, 'MISSING_ACTION', `Replying needs the Process, Approve or Release action on ${r.item}`, { tab: r.kind, item: r.item, action: 'Process' });
 }
 
-interface OfficeItem { kind: 'dokyu' | 'tulong'; item: string; handled_by: 'barangay' | 'lgu' }
+interface OfficeItem { kind: 'dokyu' | 'tulong' | 'sakuna'; item: string; handled_by: 'barangay' | 'lgu' }
+
+/** The working actions that answer an office's chats: Dokyu and Tulong as above; Sakuna incident reports, Respond. */
+const replyActions = (kind: OfficeItem['kind']): readonly string[] => (kind === 'sakuna' ? ['Respond'] : CHAT_REPLY_ACTIONS);
 
 /**
  * Office label → the Dokyu and Tulong items whose services it runs (the label requests carry as `office`). Read from the
- * catalogue (a few dozen services), at the published version, else the draft.
+ * catalogue (a few dozen services), at the published version, else the draft. Owner, 23 Nov 2026: the office the app
+ * files incident reports under (the MDRRMO, command/cases.ts) also has chats, on Sakuna › Command & response, so its
+ * staff keep quick replies and an after-hours automatic reply the same way.
  */
 export async function officeItems(tx: RepositoryFactory): Promise<Map<string, OfficeItem[]>> {
   const out = new Map<string, OfficeItem[]>();
@@ -44,6 +50,8 @@ export async function officeItems(tx: RepositoryFactory): Promise<Map<string, Of
       if (!list.some((x) => x.kind === kind && x.item === s.item)) list.push({ kind, item: s.item, handled_by: def.handledBy });
     }
   }
+  const intake = await tx.repo(C.offices).findOne({ key: 'mdrrmo' });
+  if (intake) (out.get(intake.name) ?? out.set(intake.name, []).get(intake.name)!).push({ kind: 'sakuna', item: COMMAND_ITEM, handled_by: 'lgu' });
   return out;
 }
 
@@ -59,16 +67,16 @@ export function officeAccess(p: Person, offices: Map<string, OfficeItem[]>, offi
     view: items.some((i) => can(p, i.kind, i.item, 'View')),
     // BE-12: an item an owner ruling lent to the person's role (MSWDO on the Civil Registrar's two documents) does not
     // make that office's tools theirs: they reply with its quick replies, its own staff keep them.
-    edit: own.some((i) => !lentByRuling(p, i.kind, i.item) && CHAT_REPLY_ACTIONS.some((a) => can(p, i.kind, i.item, a))),
+    edit: own.some((i) => !lentByRuling(p, i.kind, i.item) && replyActions(i.kind).some((a) => can(p, i.kind, i.item, a))),
   };
 }
 
 /** The office, known and open to the person (404 unknown office, 403 NO_ACCESS). */
 export async function assertOffice(tx: RepositoryFactory, p: Person, office: string, need: 'view' | 'edit'): Promise<void> {
   const offices = await officeItems(tx);
-  if (!offices.has(office)) throw new AppError(404, 'NOT_FOUND', `No office "${office}" runs a Dokyu or Tulong service`, { field: 'office' });
+  if (!offices.has(office)) throw new AppError(404, 'NOT_FOUND', `No office "${office}" has chats (a Dokyu or Tulong service, or incident reports)`, { field: 'office' });
   const access = officeAccess(p, offices, office);
   if (!access[need]) {
-    throw new AppError(403, need === 'view' ? 'NO_ACCESS' : 'MISSING_ACTION', need === 'view' ? `No access to the chats of ${office}` : `Editing the chat tools of ${office} needs the Process, Approve or Release action on one of its services`, { office });
+    throw new AppError(403, need === 'view' ? 'NO_ACCESS' : 'MISSING_ACTION', need === 'view' ? `No access to the chats of ${office}` : `Editing the chat tools of ${office} needs the action that answers its chats (Process, Approve or Release on one of its services; Respond on Command & response for incident reports)`, { office });
   }
 }

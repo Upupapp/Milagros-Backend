@@ -14181,7 +14181,8 @@
             "type": "string"
           },
           "request_id": {
-            "type": "string"
+            "type": "string",
+            "description": "The request id; in an incident report chat, the report id"
           },
           "from": {
             "type": "string",
@@ -14265,7 +14266,7 @@
             "type": "boolean"
           },
           "closes_at": {
-            "description": "When the chat becomes read-only: 30 days after the request is Released, Rejected (final), Completed or Cancelled. A rejection that can still be appealed counts as final when its appeal days end. Null while the request is open",
+            "description": "When the chat becomes read-only: 30 days after the request is Released, Rejected (final), Completed or Cancelled. A rejection that can still be appealed counts as final when its appeal days end. An incident report chat: 30 days after the report is closed (null again if it is reopened). Null while the request or report is open",
             "type": [
               "string",
               "null"
@@ -14282,7 +14283,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "`request_closed` for an incident report chat too"
           }
         },
         "required": [
@@ -14296,23 +14298,29 @@
         "type": "object",
         "properties": {
           "request_id": {
-            "type": "string"
+            "type": "string",
+            "description": "The request id; for `kind: incident`, the incident report id"
           },
           "reference": {
-            "type": "string"
+            "type": "string",
+            "description": "DR-/AR- reference; for `kind: incident`, the IR- report reference"
           },
           "type_name": {
-            "type": "string"
+            "type": "string",
+            "description": "The service; for `kind: incident`, the incident type as the app names it (\"Flooding\")"
           },
           "kind": {
             "type": "string",
             "enum": [
               "dokyu",
-              "tulong"
-            ]
+              "tulong",
+              "incident"
+            ],
+            "description": "`incident` (owner, 23 Nov 2026): a Sakuna incident report chat; open it with /citizen/command-reports/{id}/chat or /staff/command-incidents/{id}/chat"
           },
           "status": {
-            "type": "string"
+            "type": "string",
+            "description": "The app's status label (an incident report's phase as the app shows it: Submitted, Under Review, Assigned, Processing, Under Verification, Completed, Archived)"
           },
           "office_name": {
             "type": "string"
@@ -309989,7 +309997,7 @@
         "tags": [
           "request-chat"
         ],
-        "description": "Every request of mine appears (one with no message has `last_message: null`), sorted by the last message, then by when the request was filed.",
+        "description": "Every request of mine appears (one with no message has `last_message: null`), sorted by the last message, then by when the request was filed. My Sakuna incident reports appear too, with `kind: incident` (owner, 23 Nov 2026).",
         "security": [
           {
             "bearerAuth": []
@@ -310009,23 +310017,29 @@
                         "type": "object",
                         "properties": {
                           "request_id": {
-                            "type": "string"
+                            "type": "string",
+                            "description": "The request id; for `kind: incident`, the incident report id"
                           },
                           "reference": {
-                            "type": "string"
+                            "type": "string",
+                            "description": "DR-/AR- reference; for `kind: incident`, the IR- report reference"
                           },
                           "type_name": {
-                            "type": "string"
+                            "type": "string",
+                            "description": "The service; for `kind: incident`, the incident type as the app names it (\"Flooding\")"
                           },
                           "kind": {
                             "type": "string",
                             "enum": [
                               "dokyu",
-                              "tulong"
-                            ]
+                              "tulong",
+                              "incident"
+                            ],
+                            "description": "`incident` (owner, 23 Nov 2026): a Sakuna incident report chat; open it with /citizen/command-reports/{id}/chat or /staff/command-incidents/{id}/chat"
                           },
                           "status": {
-                            "type": "string"
+                            "type": "string",
+                            "description": "The app's status label (an incident report's phase as the app shows it: Submitted, Under Review, Assigned, Processing, Under Verification, Completed, Archived)"
                           },
                           "office_name": {
                             "type": "string"
@@ -310479,7 +310493,7 @@
         "tags": [
           "request-chat"
         ],
-        "description": "Requests I can open (their queue or pickup/payout list, View on the item, the barangay in scope) with at least one message. `filter=unread`: the resident wrote after the office last read. `can_reply`: false for View-only access or a municipal service seen by barangay staff.",
+        "description": "Requests I can open (their queue or pickup/payout list, View on the item, the barangay in scope) with at least one message, and incident reports I can open in Command & response (`kind: incident`). `filter=unread`: the resident wrote after the office last read. `can_reply`: false for View-only access, a municipal service seen by barangay staff, or an incident report without the Respond action.",
         "parameters": [
           {
             "schema": {
@@ -310498,7 +310512,8 @@
               "type": "string",
               "enum": [
                 "dokyu",
-                "tulong"
+                "tulong",
+                "incident"
               ]
             },
             "in": "query",
@@ -310534,23 +310549,29 @@
                         "type": "object",
                         "properties": {
                           "request_id": {
-                            "type": "string"
+                            "type": "string",
+                            "description": "The request id; for `kind: incident`, the incident report id"
                           },
                           "reference": {
-                            "type": "string"
+                            "type": "string",
+                            "description": "DR-/AR- reference; for `kind: incident`, the IR- report reference"
                           },
                           "type_name": {
-                            "type": "string"
+                            "type": "string",
+                            "description": "The service; for `kind: incident`, the incident type as the app names it (\"Flooding\")"
                           },
                           "kind": {
                             "type": "string",
                             "enum": [
                               "dokyu",
-                              "tulong"
-                            ]
+                              "tulong",
+                              "incident"
+                            ],
+                            "description": "`incident` (owner, 23 Nov 2026): a Sakuna incident report chat; open it with /citizen/command-reports/{id}/chat or /staff/command-incidents/{id}/chat"
                           },
                           "status": {
-                            "type": "string"
+                            "type": "string",
+                            "description": "The app's status label (an incident report's phase as the app shows it: Submitted, Under Review, Assigned, Processing, Under Verification, Completed, Archived)"
                           },
                           "office_name": {
                             "type": "string"
@@ -311023,6 +311044,700 @@
         }
       }
     },
+    "/api/v1/citizen/command-reports/{id}/chat": {
+      "get": {
+        "operationId": "getMyIncidentChat",
+        "summary": "The chat of one of my incident reports (oldest message first, at most 500)",
+        "tags": [
+          "request-chat"
+        ],
+        "description": "Same shape as GET /citizen/requests/{id}/chat (`request.kind` is `incident`). Opens like GET /citizen/command-reports/{id}: 403 INCIDENT_NOT_OWNED for another resident's report, 404 for none. Not an emergency channel: the clients show \"For emergencies call 911\" on the chat.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "description": "A message id: only the messages after it"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "description": "Incident report id (the command case id the report routes use; the thread id is the report id)"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "request": {
+                      "$ref": "#/components/schemas/ChatRequestCard"
+                    },
+                    "state": {
+                      "$ref": "#/components/schemas/ChatState"
+                    },
+                    "messages": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/ChatMessage"
+                      }
+                    },
+                    "has_more": {
+                      "type": "boolean"
+                    },
+                    "staff_read_up_to": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "request",
+                    "state",
+                    "messages",
+                    "has_more",
+                    "staff_read_up_to"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/citizen/command-reports/{id}/chat/messages": {
+      "post": {
+        "operationId": "postMyIncidentChatMessage",
+        "summary": "Send a message (text and/or a photo) about my incident report",
+        "tags": [
+          "request-chat"
+        ],
+        "description": "As POST /citizen/requests/{id}/chat/messages. 409 CHAT_CLOSED once read-only (30 days after the report is closed). Not an emergency channel: the clients show \"For emergencies call 911\" on the chat.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "client_uuid": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "description": "Idempotency key: the same value again answers 200 with the same message"
+                  },
+                  "body": {
+                    "description": "1 to 2000 characters after trimming; may be left out when file_id is sent. Empty or too long: 400 VALIDATION_FAILED (field body)",
+                    "type": "string"
+                  },
+                  "file_id": {
+                    "description": "A photo uploaded with POST /files, purpose chat_photo (JPEG, PNG or WebP). It is not a submitted requirement",
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  }
+                },
+                "required": [
+                  "client_uuid"
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "description": "Incident report id (the command case id the report routes use; the thread id is the report id)"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatMessage"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatMessage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/citizen/command-reports/{id}/chat/read": {
+      "post": {
+        "operationId": "readMyIncidentChat",
+        "summary": "Mark my incident report chat read up to a message",
+        "tags": [
+          "request-chat"
+        ],
+        "description": "Also marks my unread inbox notices of this chat (`command.chat_message`) read, up to `up_to`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "up_to": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The id of the last message read"
+                  }
+                },
+                "required": [
+                  "up_to"
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "description": "Incident report id (the command case id the report routes use; the thread id is the report id)"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Default Response"
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff/command-incidents/{id}/chat": {
+      "get": {
+        "operationId": "getStaffIncidentChat",
+        "summary": "The chat of an incident report I can open (oldest message first, at most 500)",
+        "tags": [
+          "request-chat"
+        ],
+        "description": "Opens like GET /staff/command-incidents/{id} (Command & response View, the command office and disaster assignment, the barangay scope: 403 NO_ACCESS / MISSING_ACTION / COMMAND_OFFICE_OUT_OF_SCOPE / COMMAND_EVENT_OUT_OF_SCOPE / OUT_OF_SCOPE). `can_reply`: the Respond action on Command & response.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "description": "A message id: only the messages after it"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "description": "Incident report id (the command case id the report routes use; the thread id is the report id)"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "request": {
+                      "$ref": "#/components/schemas/ChatRequestCard"
+                    },
+                    "state": {
+                      "$ref": "#/components/schemas/ChatState"
+                    },
+                    "messages": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/ChatMessage"
+                      }
+                    },
+                    "has_more": {
+                      "type": "boolean"
+                    },
+                    "resident_read_up_to": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "can_reply": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "request",
+                    "state",
+                    "messages",
+                    "has_more",
+                    "resident_read_up_to",
+                    "can_reply"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff/command-incidents/{id}/chat/messages": {
+      "post": {
+        "operationId": "postStaffIncidentChatMessage",
+        "summary": "Reply to the resident who filed the incident report",
+        "tags": [
+          "request-chat"
+        ],
+        "description": "Needs the report to open for me and the Respond action on Command & response (403 MISSING_ACTION). Shown under my role title. 409 NO_RESIDENT_ACCOUNT for a report not filed from a resident account; otherwise as POST /staff/requests/{id}/chat/messages. The resident gets an inbox notice (command.chat_message) and a push.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "client_uuid": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "description": "Idempotency key: the same value again answers 200 with the same message"
+                  },
+                  "body": {
+                    "description": "1 to 2000 characters after trimming; may be left out when file_id is sent. Empty or too long: 400 VALIDATION_FAILED (field body)",
+                    "type": "string"
+                  },
+                  "file_id": {
+                    "description": "A photo uploaded with POST /files, purpose chat_photo (JPEG, PNG or WebP). It is not a submitted requirement",
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  }
+                },
+                "required": [
+                  "client_uuid"
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "description": "Incident report id (the command case id the report routes use; the thread id is the report id)"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatMessage"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatMessage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff/command-incidents/{id}/chat/read": {
+      "post": {
+        "operationId": "readStaffIncidentChat",
+        "summary": "Mark the office's read marker of an incident report chat",
+        "tags": [
+          "request-chat"
+        ],
+        "description": "As POST /staff/requests/{id}/chat/read: only someone who can reply (Respond) moves it; for View-only access it is accepted and changes nothing. Not audited.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "up_to": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The id of the last message read"
+                  }
+                },
+                "required": [
+                  "up_to"
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "description": "Incident report id (the command case id the report routes use; the thread id is the report id)"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Default Response"
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/staff/chat-quick-replies": {
       "get": {
         "operationId": "listChatQuickReplies",
@@ -311138,7 +311853,7 @@
         "tags": [
           "request-chat"
         ],
-        "description": "Needs the Process, Approve or Release action on a service the office handles itself (barangay staff use an office's quick replies on its barangay-worked documents but do not edit them). At most 30 per office (409 QUICK_REPLY_LIMIT).",
+        "description": "Needs the Process, Approve or Release action on a service the office handles itself (barangay staff use an office's quick replies on its barangay-worked documents but do not edit them); for the MDRRMO's incident report chats, Respond on Command & response. At most 30 per office (409 QUICK_REPLY_LIMIT).",
         "requestBody": {
           "required": true,
           "content": {
@@ -345231,7 +345946,7 @@
     },
     {
       "name": "request-chat",
-      "description": "Request chat (BE-10): one chat per request between the resident and the office staff who can open it; quick replies and the after-hours automatic reply"
+      "description": "Request chat (BE-10): one chat per request between the resident and the office staff who can open it, and one per Sakuna incident report (owner, 23 Nov 2026); quick replies and the after-hours automatic reply"
     },
     {
       "name": "digital-id",
