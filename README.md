@@ -178,6 +178,7 @@ npm run check               # typecheck + ESLint + node:test (fastify.inject) + 
 | `test:pg-routes [filter]` | the test suite with the Postgres store instead of the in-memory one (needs `MILAGROS_PG_TEST_URL`, a scratch database) |
 | `typecheck` | `tsc --noEmit` |
 | `lint` | ESLint (typescript-eslint) |
+| `format` / `format:check` | Prettier: rewrite, or only check, the TypeScript and JavaScript files (`.prettierrc.json`; `.prettierignore` leaves out prose, data, SQL and the vendored client copies) |
 | `test [filter]` | node's built-in test runner over `test/**/*.test.ts` |
 | `lint:openapi` | exports `build/openapi.json` from the route schemas and runs `redocly lint` |
 | `check` | all of the above; the pre-push gate |

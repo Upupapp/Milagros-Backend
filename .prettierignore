@@ -1,0 +1,12 @@
+# Prettier formats the code (TypeScript and JavaScript). Prose, data, SQL migrations and frozen API snapshots keep
+# their own layout.
+*.md
+*.json
+*.yaml
+*.yml
+*.sql
+docs/
+# Vendored client copies (AGENTS.md rule 12): change the client, re-vendor and run `npm run parity:refresh`.
+src/modules/access/portal/nav.ts
+src/modules/access/portal/roles.ts
+src/modules/access/portal/people.ts
