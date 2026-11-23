@@ -34,6 +34,37 @@ describe('Sakuna step 2: disasters', () => {
     const audit = await app.deps.store.repo(C.auditLog).find({ where: { action: 'disaster.create' } }); assert.equal(audit.length, 1);
   });
 
+  it('takes the source as optional (owner, 23 Nov 2026): omitted or blank is null, a given one is kept', async () => {
+    const kept = (await start(sa)).json(); assert.equal(kept.source, 'PAGASA bulletin (sample)');
+    const noSource = async (name: string, extra: object) => {
+      const body = { client_uuid: randomUUID(), name, hazard: 'flood', level: 'none', state: 'monitoring', started_on: '2026-09-20', ...extra };
+      const r = await call('POST', '/staff/disasters', sa, body); assert.equal(r.statusCode, 201, r.body);
+      assert.equal(r.json().source, null);
+      // The same request again is the same disaster (idempotent), not a conflict.
+      const again = await call('POST', '/staff/disasters', sa, body); assert.equal(again.statusCode, 201, again.body); assert.equal(again.json().id, r.json().id);
+      return r.json();
+    };
+    const omitted = await noSource('Sample flood one', {});
+    await noSource('Sample flood two', { source: '' });
+    await noSource('Sample flood three', { source: '   ' });
+    await noSource('Sample flood four', { source: null });
+    assert.equal((await start(sa, { name: 'Long source', source: 'x'.repeat(1001) })).json().error.code, 'VALIDATION_FAILED');
+    // Read, listed, changed, completed and reported on without one.
+    assert.equal((await call('GET', `/staff/disasters/${omitted.id}`, sa)).json().disaster.source, null);
+    assert.ok((await call('GET', '/staff/disasters', sa)).json().items.some((i: { disaster: { id: string; source: string | null } }) => i.disaster.id === omitted.id && i.disaster.source === null));
+    const up = await call('PATCH', `/staff/disasters/${omitted.id}`, sa, { expected_version: omitted.version, level: 'signal_1', state: 'completed' }); assert.equal(up.statusCode, 200, up.body);
+    assert.equal(up.json().source, null); assert.equal(up.json().state, 'completed');
+    const keptUp = await call('PATCH', `/staff/disasters/${kept.id}`, sa, { expected_version: kept.version, level: 'signal_4' });
+    assert.equal(keptUp.json().source, 'PAGASA bulletin (sample)');
+    const sr = await call('POST', `/staff/disasters/${omitted.id}/sitreps`, sa, { client_uuid: randomUUID() }); assert.equal(sr.statusCode, 201, sr.body);
+    for (const format of ['csv', 'xlsx', 'pdf']) {
+      const file = await call('GET', `/staff/disaster-sitreps/${sr.json().id}/export?format=${format}`, sa); assert.equal(file.statusCode, 200, `${format}: ${file.body.slice(0, 200)}`);
+    }
+    // The older damage-events route takes it as optional too.
+    const ev = await call('POST', '/staff/damage-events', sa, { client_uuid: randomUUID(), name: 'Sample event without source', started_on: '2026-09-02' });
+    assert.equal(ev.statusCode, 201, ev.body); assert.equal(ev.json().source, null);
+  });
+
   it('lets only staff with access read disasters, and only managers change them', async () => {
     const d = (await start(sa)).json();
     assert.equal((await call('GET', '/staff/disasters')).statusCode, 401);

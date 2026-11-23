@@ -17,7 +17,7 @@ export const emptyContent=():ContentType=>({observed_at:null,source:'',method:''
 export const Hazard=z.enum(['typhoon','flood','storm_surge','earthquake','landslide','fire','drought','other']);
 export const Level=z.enum(['none','signal_1','signal_2','signal_3','signal_4','signal_5']);
 export const DisasterState=z.enum(['active','monitoring','completed']);
-export const EventData=z.object({client_uuid:z.uuid(),request_hash:z.string(),name:text(200).min(1),key:z.string(),started_on:z.iso.date(),source:text().min(1),
+export const EventData=z.object({client_uuid:z.uuid(),request_hash:z.string(),name:text(200).min(1),key:z.string(),started_on:z.iso.date(),source:text().min(1).nullable().meta({description:'Where the record comes from; null when none was given (owner, 23 Nov 2026: optional)'}),
   hazard:Hazard.optional(),level:Level.optional(),state:DisasterState.optional(),ended_on:z.iso.date().nullable().optional()});
 export type EventDataType=z.infer<typeof EventData>;
 export const State=z.enum(['draft','submitted','correction','validated']);

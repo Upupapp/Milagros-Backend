@@ -39,6 +39,18 @@ URL to a resident's file, and residents' own writes (`actor_name: "Resident"`, `
 `after: {route, fields}` with field names only). In rows written from now on, personal values in `before`/`after` read
 `"[withheld]"`; the keys stay. Details: `docs/security.md` (personal-data audit trail).
 
+## Unreleased: a disaster's source is optional (owner, 23 Nov 2026)
+
+Additive (OpenAPI refrozen: an input made optional, a response field made nullable; nothing removed or renamed). The
+owner removed Source from the portal's "Start a disaster record" form.
+- `POST /staff/disasters` and `POST /staff/damage-events`: `source` is optional. Omitted, `null` or blank (after
+  trimming) is stored as `null`; a given source is kept as before (at most 1000 characters). An idempotent retry must
+  send the same body, as before.
+- `Disaster.source` (`GET /staff/disasters`, `GET|PATCH /staff/disasters/{id}`) and the damage event's `source`
+  (`GET /staff/damage-events`) are `string | null`. Records started before keep theirs, and so do imported past
+  disasters (a blank Source column still reads "Imported past report"). `PATCH` never took a source and leaves it as it is.
+- SitReps and their CSV, Excel and PDF files never used the source; they work the same for a disaster without one.
+
 ## Unreleased: incident report chat (owner, 23 Nov 2026)
 
 Additive (OpenAPI refrozen: six operations, one enum value and descriptions added; nothing removed or renamed). The

@@ -21,7 +21,7 @@ const paging={limit:z.coerce.number().int().min(1).max(100).default(50),cursor:z
 const bearer=[{bearerAuth:[]}];
 const errors=errorResponses(400,401,403,404,409);
 const Access=z.object({person_id:z.string(),office_ids:z.array(z.uuid()),version:z.number().int()});
-const EventWrite=z.object({client_uuid:z.uuid(),name:z.string().trim().min(1).max(200),started_on:z.iso.date(),source:z.string().trim().min(1).max(1000)}).strict();
+const EventWrite=z.object({client_uuid:z.uuid(),name:z.string().trim().min(1).max(200),started_on:z.iso.date(),source:z.string().trim().max(1000).nullable().optional()}).strict();
 const Sum=z.object({known_sum:z.number().nullable(),unknown_record_count:z.number().int()});
 const Aggregate=z.object({event_id:z.uuid(),cutoff:z.string(),sources:z.array(z.object({id:z.uuid(),version:z.number(),content_revision:z.number()})),excluded_count:z.number(),families:Sum,people:Sum,houses_total:Sum,houses_partial:Sum,unique_identified_families:z.number(),unique_identified_people:z.number(),deduplicated_totals_complete:z.boolean(),category_estimates:z.array(z.object({kind:Category,known_sum_php:z.string().nullable(),unknown_record_count:z.number()})),economic_loss_total:z.null(),needs:z.array(z.object({assessment_id:z.uuid(),description:z.string(),quantity:z.string().nullable(),unit:z.string(),owner_person_id:z.string(),proposed_resource_ref:z.string().nullable(),verified:z.literal(false)}))});
 const sum=(rows:DamageRow[],key:'families'|'people'|'houses_total'|'houses_partial')=>{
@@ -137,7 +137,7 @@ export const damageRoutes:FastifyPluginAsyncZod=async(app)=>{
       if(b.started_on>manilaDate(clock.now()))throw new AppError(400,'INVALID_EVENT_DATE','Disaster start cannot be future dated');
       const key=`${b.name.normalize('NFKC').toLowerCase().replace(/\s+/g,' ')}:${b.started_on}`;
       if(await tx.repo(C.damageEvents).findOne({key}))throw new AppError(409,'EVENT_ALREADY_EXISTS','An event with this name and day already exists. Use that event.');
-      const saved=await tx.repo(C.damageEvents).insert({...b,key,request_hash:digest});
+      const saved=await tx.repo(C.damageEvents).insert({...b,source:b.source||null,key,request_hash:digest});
       await appendAudit(tx,req,{action:'damage.event_create',entity:'damage_event',entity_id:saved.id,after:saved});return saved;
     });return reply.code(201).send(result);
   });

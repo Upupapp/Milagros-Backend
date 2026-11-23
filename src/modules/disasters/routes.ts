@@ -62,7 +62,8 @@ export const Figures = z.object({
 export const Item = z.object({ disaster: Disaster, figures: Figures, sitrep: Sitrep });
 const Create = z.object({
   client_uuid: z.uuid(), name: z.string().trim().min(1).max(200), hazard: Hazard, level: Level,
-  state: z.enum(['active', 'monitoring']), started_on: z.iso.date(), source: z.string().trim().min(1).max(1000),
+  state: z.enum(['active', 'monitoring']), started_on: z.iso.date(),
+  source: z.string().trim().max(1000).nullable().optional().meta({ description: 'Optional (owner, 23 Nov 2026). Omitted, null or blank is stored as null' }),
 }).strict();
 const Update = z.object({
   expected_version: z.number().int().min(1), level: Level.optional(), state: DisasterState.optional(), ended_on: z.iso.date().nullable().optional(),
@@ -182,7 +183,7 @@ export const disasterRoutes: FastifyPluginAsyncZod = async (app) => {
       if (b.started_on > manilaDate(clock.now())) throw new AppError(400, 'INVALID_EVENT_DATE', 'A disaster can’t start in the future');
       const key = disasterKey(b.name, b.started_on);
       if (await tx.repo(C.damageEvents).findOne({ key })) throw new AppError(409, 'EVENT_ALREADY_EXISTS', 'A disaster with this name and start date already exists. Open that one.');
-      const saved = await tx.repo(C.damageEvents).insert({ ...b, key, request_hash: digest, ended_on: null });
+      const saved = await tx.repo(C.damageEvents).insert({ ...b, source: b.source || null, key, request_hash: digest, ended_on: null });
       await appendAudit(tx, req, { action: 'disaster.create', entity: 'damage_event', entity_id: saved.id, after: saved });
       return asDisaster(saved);
     });
