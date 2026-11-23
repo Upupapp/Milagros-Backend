@@ -32,6 +32,9 @@ describe('plain messages (QA9-01)', () => {
     assert.equal(plainMessage(403, 'Exporting advisories needs Export reports on Advisories & alerts (Q-17)'), 'Exporting advisories needs Export reports on Advisories & alerts');
     assert.equal(plainMessage(403, 'Finish registration first (POST /api/v1/citizen/register)'), 'Finish registration first');
     assert.equal(plainMessage(400, 'Choose how to pay: GCash, Maya, Onsite'), 'Choose how to pay: GCash, Maya, Onsite');
+    // A file extension keeps the space before it (imports QA, 23 Nov 2026: “save it as.xlsx or.csv”).
+    assert.equal(plainMessage(400, 'Open it in Excel, save it as .xlsx or .csv, and try again.'), 'Open it in Excel, save it as .xlsx or .csv, and try again.');
+    assert.equal(plainMessage(400, 'Finish registration first (POST /api/v1/citizen/register) .'), 'Finish registration first.');
   });
 
   it("QA's instruction-bearing messages keep their instruction", () => {

@@ -13,7 +13,7 @@ const TAGS: RegExp[] = [
 export function plainMessage(_status: number, message: string): string {
   let m = message;
   for (const t of TAGS) m = m.replace(t, '');
-  m = m.replace(/`[^`]*`/g, 'it').replace(/\s{2,}/g, ' ').replace(/\s+([.,;:])/g, '$1').trim();
+  m = m.replace(/`[^`]*`/g, 'it').replace(/\s{2,}/g, ' ').replace(/\s+([.,;:])(?![A-Za-z0-9])/g, '$1').trim();
   return m ? m.charAt(0).toUpperCase() + m.slice(1) : message;
 }
 
