@@ -31,6 +31,14 @@ nothing removed or renamed).
 - No other shape changed. Behind the scenes (no contract change): GET handlers that only read run in read-only units
   of work that never wait for writes on Postgres (CHANGELOG, round 2 item 7).
 
+## Unreleased: personal-data audit trail (owner-approved round 2, 23 Nov 2026)
+
+No contract change (OpenAPI unchanged). `GET /staff/audit-log` now also lists staff reads of residents' personal data
+(actions ending `.read`, `.list` and similar, `after: {route, params?, filter?}`), `file.url_issue` for a staff signed
+URL to a resident's file, and residents' own writes (`actor_name: "Resident"`, `actor_user_id` the resident's user,
+`after: {route, fields}` with field names only). In rows written from now on, personal values in `before`/`after` read
+`"[withheld]"`; the keys stay. Details: `docs/security.md` (personal-data audit trail).
+
 ## Unreleased: incident report chat (owner, 23 Nov 2026)
 
 Additive (OpenAPI refrozen: six operations, one enum value and descriptions added; nothing removed or renamed). The

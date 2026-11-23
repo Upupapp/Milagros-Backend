@@ -159,7 +159,7 @@ describe('Sakuna step 7: barangay updates', () => {
     const logged = await app.deps.store.repo(C.profileChanges).all({ account_id: f.accountId, field: 'family_member.updated' });
     assert.ok(logged.some((c) => (c.new_value as { deceased_on?: string }).deceased_on === '2026-11-18'));
     const audit = await app.deps.store.repo(C.auditLog).find({ where: { action: 'barangay_update.decide', entity_id: u.id } });
-    assert.equal(audit.length, 1); assert.ok(JSON.stringify(audit[0]!.after).includes('"deceased_on":"2026-11-18"'));
+    assert.equal(audit.length, 1); assert.ok(JSON.stringify(audit[0]!.after).includes('"deceased_on":"[withheld]"'), 'item 16: the field is named, the date withheld');
     const again = await send(tawad1, { kind: 'died', person: { kind: 'member', id: f.memberId }, proof_kind: 'death_certificate', proof_file_ids: [await proof()] });
     assert.equal(again.statusCode, 409); assert.equal(again.json().error.code, 'ALREADY_RECORDED');
     const later = await decide(mcr1, ok.json(), 'reject', 'Sample');

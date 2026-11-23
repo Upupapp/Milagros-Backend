@@ -238,7 +238,8 @@ describe('historical imports: citizen registry', () => {
     assert.equal(list.statusCode, 200, list.body);
     assert.ok(list.json().items.length >= 3);
     assert.ok(list.json().items.some((i: { id: string; ref: string; kind_label: string }) => i.id === first.id && i.kind_label === 'Resident registry'));
-    const audit = await app.deps.store.repo(C.auditLog).find({ where: { entity: 'import', entity_id: first.id } });
+    // Item 16: reading an import's rows is audited too (import.rows_read / rows_download); the writes are counted here.
+    const audit = (await app.deps.store.repo(C.auditLog).find({ where: { entity: 'import', entity_id: first.id } })).filter((a) => !/_(read|download)$/.test(a.action));
     assert.deepEqual(audit.map((a) => a.action).sort(), ['import.finish', 'import.rows', 'import.rows', 'import.rows', 'import.rows', 'import.rows', 'import.start']);
     assert.equal((await call('GET', '/staff/imports', mswdo2)).json().error.code, 'NO_ACCESS');
   });

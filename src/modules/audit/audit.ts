@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { C, type AuditLogRow } from '../../data/collections.ts';
 import type { RepositoryFactory, RowData } from '../../ports/repository.ts';
 import { undoOnRerun } from '../../lib/unit-objects.ts';
+import { minimise } from './policy.ts';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -18,11 +19,21 @@ interface AuditEntry {
   after?: unknown;
   /** Overrides the viewing-as person (POST /staff/view-as names its target before any header is sent). */
   viewingAs?: { person_id: string; name: string } | null;
+  /**
+   * Item 16: a resident acting in the app (or just registered). The row names them by user id only, never by their
+   * name (actor_name is "Resident").
+   */
+  resident?: { user_id: string | null };
 }
+
+/** actor_name of a resident's own audit row: the user id identifies them, the name is not copied into the audit. */
+const RESIDENT_ACTOR = 'Resident';
 
 /**
  * Appends one audit row inside the caller's unit of work (rolled back with it). The actor is always the person who
  * signed in; while a Super Admin views as someone, that person is recorded in viewing_as_* (ACCESS_MODEL.md).
+ * Item 16 (RA 10173): before/after keep field names, ids and statuses but personal values are withheld (policy.ts
+ * `minimise`), and a resident actor is recorded by user id with actor_name "Resident". One insert, no read.
  */
 export async function appendAudit(tx: RepositoryFactory, req: FastifyRequest, entry: AuditEntry): Promise<AuditLogRow> {
   const ctx = req.staffCtx;
@@ -30,17 +41,18 @@ export async function appendAudit(tx: RepositoryFactory, req: FastifyRequest, en
   const viewing = entry.viewingAs !== undefined
     ? entry.viewingAs
     : ctx?.viewingAs ? { person_id: ctx.viewingAs.person_id, name: ctx.viewingAs.display_name } : null;
+  const resident = entry.resident ?? (!ctx && user?.kind === 'citizen' ? { user_id: user.id } : null);
   const row: RowData<AuditLogRow> = {
-    actor_user_id: user?.id ?? null,
-    actor_person_id: ctx?.actor.id ?? user?.person_id ?? null,
-    actor_name: ctx?.actor.name ?? user?.display_name ?? 'system',
+    actor_user_id: resident ? resident.user_id : user?.id ?? null,
+    actor_person_id: resident ? null : ctx?.actor.id ?? user?.person_id ?? null,
+    actor_name: resident ? RESIDENT_ACTOR : ctx?.actor.name ?? user?.display_name ?? 'system',
     viewing_as_person_id: viewing?.person_id ?? null,
     viewing_as_name: viewing?.name ?? null,
     action: entry.action,
     entity: entry.entity,
     entity_id: entry.entity_id,
-    before: entry.before === undefined ? null : structuredClone(entry.before),
-    after: entry.after === undefined ? null : structuredClone(entry.after),
+    before: entry.before === undefined ? null : minimise(entry.entity, structuredClone(entry.before)),
+    after: entry.after === undefined ? null : minimise(entry.entity, structuredClone(entry.after)),
     request_id: req.id,
     ip: req.ip ?? null,
   };
@@ -62,7 +74,7 @@ function isAuditedStaffWrite(method: string, url: string, prefix: string): boole
 /**
  * Invariant: every successful staff write leaves exactly one audit row (none for a no-change edit, see no-change.ts). Outside production a violation turns the
  * response into 500 AUDIT_INVARIANT so a route that forgets (or double-writes) fails its own tests; in production it
- * is logged. Read-only staff routes and citizen routes are not audited.
+ * is logged. Staff reads of personal data and residents' own writes are audited by personal.ts (item 16).
  */
 export function registerAuditInvariant(app: FastifyInstance, prefix: string): void {
   app.addHook('onSend', async (req, reply, payload) => {

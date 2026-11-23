@@ -124,7 +124,9 @@ describe('duplicate accounts (Sprint 11)', () => {
     assert.equal(ok.json().can_reopen, true);
     assert.equal((await call('POST', `/staff/duplicates/${d.id}/resolve`, tawad1, { decision: 'same' })).json().error.code, 'ALREADY_SETTLED');
     const audit = await app.deps.store.repo(C.auditLog).all({ entity_id: d.id });
-    assert.deepEqual(audit.map((a) => a.action), ['duplicate.settle']);
+    // Item 16: the resident's answer is audited too (by user id, as "Resident"); staff reads are audited under the id they used.
+    assert.deepEqual(audit.map((a) => a.action), ['duplicate_candidate.answer', 'duplicate.settle']);
+    assert.deepEqual([audit[0]!.actor_user_id, audit[0]!.actor_name], [lina.userId, 'Resident']);
   });
 
   it('same person with merge: the requests move to the kept account in one unit of work; reopen lifts the block', async () => {

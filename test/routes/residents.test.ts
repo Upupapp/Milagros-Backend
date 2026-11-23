@@ -192,8 +192,10 @@ describe('staff resident registry (Sprint 8)', () => {
     assert.equal(hist[0].by, 'Super Admin');
     assert.ok(hist.some((h: { field: string }) => h.field === 'occupation'));
     const log = (await call('GET', '/staff/audit-log?action=resident.update&limit=1', sa)).json().items[0];
-    assert.equal(log.before.occupation, 'Fisherman');
-    assert.equal(log.after.occupation, 'Farmer');
+    // Item 16: the audit names the changed field; the values are withheld (the resident's history keeps them).
+    assert.equal(log.before.occupation, '[withheld]');
+    assert.equal(log.after.occupation, '[withheld]');
+    assert.ok(log.after.changed.includes('occupation'));
   });
 
   it('transfer needs Edit and whole-LGU scope; files and scope follow the resident; the resident is notified', async () => {

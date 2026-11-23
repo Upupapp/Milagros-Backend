@@ -44,6 +44,24 @@ Analytics that rank or measure (medians, weekly trends, age bands) still read ro
 the same order) and `command-overview.test.ts` (5,001 active cases counted). OpenAPI additive (`docs/api-changelog.md`).
 README, AGENTS.md and the plan no longer say Postgres, S3 and Semaphore SMS are off `main`.
 
+## Unreleased: personal-data audit trail (owner-approved round 2, item 16, 23 Nov 2026)
+
+Under the Data Privacy Act (RA 10173) the audit trail had three gaps: staff reads of personal data were audited only
+for vulnerability, preparedness and coordination; residents' own changes were not audited at all (`audit.ts` covered
+staff writes only); and audit snapshots kept personal values in `before`/`after`. Now `src/modules/audit/policy.ts`
+lists the staff reads of personal data (`AUDITED_READS`, 65 routes: residents, households, verification, duplicates,
+Resident IDs and ID scans, requests and chats, payments, incidents, evacuee and evacuation family records, relief
+intakes, privacy requests, problem reports, and more) and the residents' own writes (`AUDITED_WRITES`, 39 routes:
+profile, mobile, household and members, verification, uploads with a personal purpose, requests created and withdrawn,
+privacy requests, incident reports, account deletion, and more), and `personal.ts` writes one audit row for each
+successful one: who, which record, when, the route, a list's filter (free text withheld) or the field names sent;
+never content. A staff signed URL for a resident's file is `file.url_issue` (`files/routes.ts`). The row is one insert
+before the response leaves; if it fails the request fails, so nothing is disclosed unaudited. A resident is recorded by
+user id with actor name "Resident". `appendAudit` now withholds personal values in new rows' `before`/`after` (field
+names, ids, statuses and versions stay); existing rows and the erasure policy are unchanged, with the open question for
+the DPO in `docs/security.md`. `audit-coverage.test.ts` now fails if a staff GET that returns personal fields, or a
+non-staff write, is neither audited nor listed with a reason. Tests: `test/routes/personal-data-audit.test.ts`.
+
 ## Unreleased: retention sweep in short batches (owner, 23 Nov 2026)
 
 The daily `retention.sweep` loaded whole tables (incidents, requests, payments, verification submissions, the entire

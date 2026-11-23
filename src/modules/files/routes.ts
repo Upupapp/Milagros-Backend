@@ -11,6 +11,8 @@ import { permissions } from '../damage/access.ts';
 import { isCommandPurpose, uploadAccess, protectedFile } from '../command/access.ts';
 import { canSubmit } from '../barangay-updates/access.ts';
 import { requireStaff } from '../access/service.ts';
+import { markPersonalRead } from '../audit/personal.ts';
+import { PERSONAL_FILE_PURPOSES } from '../audit/policy.ts';
 
 const bearer = [{ bearerAuth: [] }];
 const tags = ['files'];
@@ -112,6 +114,10 @@ export const fileRoutes: FastifyPluginAsyncZod = async (app) => {
     await assertCanRead(req, file);
     if (file.purpose === 'centre_configuration_evidence'||file.purpose === 'damage_evidence'||await protectedFile(req,file)) throw new AppError(403, 'SCOPED_EVIDENCE_ROUTE_REQUIRED', 'Use the authenticated assessment/incident evidence route');
     if (file.purpose === 'barangay_update_proof') throw new AppError(403, 'SCOPED_EVIDENCE_ROUTE_REQUIRED', 'Open this file from its barangay update');
+    // Item 16 (RA 10173): staff opening a resident's ID scan, selfie, signature or other personal file is audited.
+    if (req.auth?.user?.kind === 'staff' && PERSONAL_FILE_PURPOSES.has(file.purpose)) {
+      markPersonalRead(req, { action: 'file.url_issue', entity: 'file', entity_id: file.id, after: { route: 'GET /files/:id/url', purpose: file.purpose, attached_to: file.attached_to ? { entity: file.attached_to.entity, entity_id: file.attached_to.entity_id } : null } });
+    }
     return signedFileUrl(req, file.id);
   });
 

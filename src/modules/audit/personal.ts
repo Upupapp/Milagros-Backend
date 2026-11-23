@@ -1,0 +1,114 @@
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { undoOnRerun } from '../../lib/unit-objects.ts';
+import { appendAudit } from './audit.ts';
+import { AUDITED_READS, AUDITED_WRITES, BOOKKEEPING_FIELDS, FREE_TEXT_FILTERS, responseAt, WITHHELD, type ReadRule, type WriteRule } from './policy.ts';
+
+type Entry = Parameters<typeof appendAudit>[2];
+
+declare module 'fastify' {
+  interface FastifyRequest {
+    /** Item 16: a handler names the personal record it disclosed (a signed URL for a resident's file); written on success. */
+    personalRead?: Entry;
+  }
+}
+
+/** Called by a handler whose route is not in AUDITED_READS but which disclosed personal data on this request. */
+export function markPersonalRead(req: FastifyRequest, entry: Entry): void {
+  const before = req.personalRead;
+  req.personalRead = entry;
+  undoOnRerun(() => {
+    req.personalRead = before;
+  });
+}
+
+const SAFE_KEY = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+const isPlain = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+/** The field names a resident sent (one level into nested objects), never values; bookkeeping keys dropped. */
+function fieldNames(body: unknown): string[] {
+  if (!isPlain(body)) return [];
+  const out: string[] = [];
+  for (const [k, v] of Object.entries(body)) {
+    if (BOOKKEEPING_FIELDS.has(k) || !SAFE_KEY.test(k) || v === undefined) continue;
+    const inner = isPlain(v) ? Object.keys(v).filter((i) => SAFE_KEY.test(i)) : [];
+    if (inner.length) out.push(...inner.map((i) => `${k}.${i}`));
+    else out.push(k);
+  }
+  return out.slice(0, 80);
+}
+
+/** A list's filter for the audit row: keys and enumerated values; free-text values withheld, paging cursor dropped. */
+function filterOf(query: unknown): Record<string, unknown> {
+  if (!isPlain(query)) return {};
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(query)) {
+    if (k === 'cursor' || v === undefined || !SAFE_KEY.test(k)) continue;
+    out[k] = FREE_TEXT_FILTERS.has(k) ? WITHHELD : v;
+  }
+  return out;
+}
+
+function readEntry(route: string, rule: ReadRule, req: FastifyRequest): Entry {
+  const params = isPlain(req.params) ? (req.params as Record<string, string>) : {};
+  const others = Object.fromEntries(Object.entries(params).filter(([k]) => k !== rule.id));
+  return {
+    action: rule.action,
+    entity: rule.entity,
+    entity_id: rule.id ? params[rule.id] ?? null : null,
+    after: { route, ...(Object.keys(others).length ? { params: others } : {}), ...(rule.list ? { filter: filterOf(req.query) } : {}) },
+  };
+}
+
+function parse(payload: unknown, reply: FastifyReply): unknown {
+  if (typeof payload !== 'string' || !String(reply.getHeader('content-type') ?? '').includes('json')) return undefined;
+  try {
+    return JSON.parse(payload);
+  } catch (err) {
+    if (err instanceof SyntaxError) return undefined;
+    throw err;
+  }
+}
+
+function writeEntry(route: string, rule: WriteRule, req: FastifyRequest, res: unknown): Entry | null {
+  if (rule.when && !rule.when(res)) return null;
+  const params = isPlain(req.params) ? (req.params as Record<string, string>) : {};
+  const raw = !rule.id ? null : rule.id.startsWith(':') ? params[rule.id.slice(1)] : responseAt(res, rule.id);
+  const actor = rule.actorFrom ? responseAt(res, rule.actorFrom) : undefined;
+  const user = req.auth?.user;
+  return {
+    action: rule.action,
+    entity: rule.entity,
+    entity_id: typeof raw === 'string' || typeof raw === 'number' ? String(raw) : null,
+    after: { route, fields: fieldNames(req.body), ...(rule.detail?.(req.body, res) ?? {}) },
+    ...(rule.actorFrom ? { resident: { user_id: typeof actor === 'string' ? actor : null } } : user?.kind === 'citizen' ? { resident: { user_id: user.id } } : {}),
+  };
+}
+
+/**
+ * Item 16 (RA 10173): one audit row for every successful staff read of residents' personal data (AUDITED_READS, or a
+ * handler's markPersonalRead) and every successful resident write that changes their personal data or creates a
+ * record about them (AUDITED_WRITES). Never content: the route, record id, filter keys and field names. One insert
+ * in its own short unit of work, before the response leaves: if the row cannot be written the request fails (500)
+ * rather than disclose unaudited. A handler that already wrote a row on this request (auditCount) gets no second one.
+ */
+export function registerPersonalDataAudit(app: FastifyInstance, prefix: string): void {
+  app.addHook('onSend', async (req, reply, payload) => {
+    if (reply.statusCode >= 300 || (req.auditCount ?? 0) > 0) return payload;
+    const url = req.routeOptions.url;
+    const route = url?.startsWith(prefix) ? `${req.method} ${url.slice(prefix.length)}` : null;
+    let entry: Entry | null = req.personalRead ?? null;
+    if (!entry && route) {
+      const read = req.method === 'GET' ? AUDITED_READS[route] : undefined;
+      const write = req.method !== 'GET' ? AUDITED_WRITES[route] : undefined;
+      if (read) entry = readEntry(route, read, req);
+      else if (write) {
+        const needsResponse = (!!write.id && !write.id.startsWith(':')) || !!write.when || !!write.actorFrom || !!write.detail;
+        entry = writeEntry(route, write, req, needsResponse ? parse(payload, reply) : undefined);
+      }
+    }
+    if (!entry) return payload;
+    const e = entry;
+    await app.deps.store.run((tx) => appendAudit(tx, req, e));
+    return payload;
+  });
+}
