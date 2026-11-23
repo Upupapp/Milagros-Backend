@@ -31662,9 +31662,17 @@
                             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
                           },
                           "source": {
-                            "type": "string",
-                            "minLength": 1,
-                            "maxLength": 1000
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 1000
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "Where the record comes from; null when none was given (owner, 23 Nov 2026: optional)"
                           },
                           "hazard": {
                             "type": "string",
@@ -31839,16 +31847,21 @@
                     "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
                   },
                   "source": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 1000
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 1000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [
                   "client_uuid",
                   "name",
-                  "started_on",
-                  "source"
+                  "started_on"
                 ],
                 "additionalProperties": false
               }
@@ -31890,9 +31903,17 @@
                       "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
                     },
                     "source": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 1000
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1000
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "Where the record comes from; null when none was given (owner, 23 Nov 2026: optional)"
                     },
                     "hazard": {
                       "type": "string",
@@ -37279,9 +37300,17 @@
                                 "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
                               },
                               "source": {
-                                "type": "string",
-                                "minLength": 1,
-                                "maxLength": 1000
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 1000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "description": "Where the record comes from; null when none was given (owner, 23 Nov 2026: optional)"
                               },
                               "hazard": {
                                 "type": "string",
@@ -37825,9 +37854,16 @@
                     "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
                   },
                   "source": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 1000
+                    "description": "Optional (owner, 23 Nov 2026). Omitted, null or blank is stored as null",
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 1000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [
@@ -37836,8 +37872,7 @@
                   "hazard",
                   "level",
                   "state",
-                  "started_on",
-                  "source"
+                  "started_on"
                 ],
                 "additionalProperties": false
               }
@@ -37873,9 +37908,17 @@
                       "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
                     },
                     "source": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 1000
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1000
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "Where the record comes from; null when none was given (owner, 23 Nov 2026: optional)"
                     },
                     "hazard": {
                       "type": "string",
@@ -38061,9 +38104,17 @@
                           "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
                         },
                         "source": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 1000
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 1000
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "Where the record comes from; null when none was given (owner, 23 Nov 2026: optional)"
                         },
                         "hazard": {
                           "type": "string",
@@ -38639,9 +38690,17 @@
                       "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
                     },
                     "source": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 1000
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1000
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "Where the record comes from; null when none was given (owner, 23 Nov 2026: optional)"
                     },
                     "hazard": {
                       "type": "string",

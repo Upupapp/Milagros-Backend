@@ -2,6 +2,18 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: a disaster's source is optional (owner, 23 Nov 2026)
+
+Additive (OpenAPI refrozen: an input made optional, a response field made nullable; nothing removed or renamed). The
+owner removed Source from the portal's "Start a disaster record" form.
+- `POST /staff/disasters` and `POST /staff/damage-events`: `source` is optional. Omitted, `null` or blank (after
+  trimming) is stored as `null`; a given source is kept as before (at most 1000 characters). An idempotent retry must
+  send the same body, as before.
+- `Disaster.source` (`GET /staff/disasters`, `GET|PATCH /staff/disasters/{id}`) and the damage event's `source`
+  (`GET /staff/damage-events`) are `string | null`. Records started before keep theirs, and so do imported past
+  disasters (a blank Source column still reads "Imported past report"). `PATCH` never took a source and leaves it as it is.
+- SitReps and their CSV, Excel and PDF files never used the source; they work the same for a disaster without one.
+
 ## Unreleased: incident report chat (owner, 23 Nov 2026)
 
 Additive (OpenAPI refrozen: six operations, one enum value and descriptions added; nothing removed or renamed). The
