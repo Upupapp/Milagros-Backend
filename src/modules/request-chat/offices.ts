@@ -2,11 +2,12 @@ import type { RequestRow } from '../../data/collections.ts';
 import { C } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
-import { can, type Person } from '../access/engine.ts';
+import { can, canOpenSub, type Person } from '../access/engine.ts';
+import { subSlug } from '../access/portal/nav.ts';
 import { lentByRuling } from '../access/role-rulings.ts';
-import { definitionAt } from '../catalog/service.ts';
+import { KIND_SUBS, definitionAt } from '../catalog/service.ts';
 import { item as COMMAND_ITEM } from '../command/access.ts';
-import { wrongLevel } from '../requests/staff.ts';
+import { PICKUP_SUBS, wrongLevel } from '../requests/staff.ts';
 
 /**
  * Who answers a request chat (owner decision 1, 12 Nov 2026): staff who can open the request (its queue or pickup
@@ -32,6 +33,15 @@ interface OfficeItem { kind: 'dokyu' | 'tulong' | 'sakuna'; item: string; handle
 
 /** The working actions that answer an office's chats: Dokyu and Tulong as above; Sakuna incident reports, Respond. */
 const replyActions = (kind: OfficeItem['kind']): readonly string[] => (kind === 'sakuna' ? ['Respond'] : CHAT_REPLY_ACTIONS);
+
+/**
+ * Whether the person opens chats of that kind at all (owner, 23 Nov 2026: no tab, no chats): the Dokyu or Tulong queue
+ * or pickup/payout list, as the staff chat list and `requestForStaff` ask; Sakuna › Command & response for incident reports.
+ */
+function opensChats(p: Person, kind: OfficeItem['kind']): boolean {
+  if (kind === 'sakuna') return canOpenSub(p, 'sakuna', subSlug(COMMAND_ITEM));
+  return canOpenSub(p, kind, subSlug(KIND_SUBS[kind].queue)) || canOpenSub(p, kind, subSlug(PICKUP_SUBS[kind]));
+}
 
 /**
  * Office label → the Dokyu and Tulong items whose services it runs (the label requests carry as `office`). Read from the
@@ -64,10 +74,10 @@ export function officeAccess(p: Person, offices: Map<string, OfficeItem[]>, offi
   const items = offices.get(office) ?? [];
   const own = items.some((i) => i.handled_by === 'lgu') ? items.filter((i) => i.handled_by === 'lgu') : items;
   return {
-    view: items.some((i) => can(p, i.kind, i.item, 'View')),
+    view: items.some((i) => opensChats(p, i.kind) && can(p, i.kind, i.item, 'View')),
     // BE-12: an item an owner ruling lent to the person's role (MSWDO on the Civil Registrar's two documents) does not
     // make that office's tools theirs: they reply with its quick replies, its own staff keep them.
-    edit: own.some((i) => !lentByRuling(p, i.kind, i.item) && replyActions(i.kind).some((a) => can(p, i.kind, i.item, a))),
+    edit: own.some((i) => opensChats(p, i.kind) && !lentByRuling(p, i.kind, i.item) && replyActions(i.kind).some((a) => can(p, i.kind, i.item, a))),
   };
 }
 

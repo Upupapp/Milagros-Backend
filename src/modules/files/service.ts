@@ -16,6 +16,7 @@ import { isPubliclyVisible } from './visibility.ts';
 import { assertEvidenceAccess } from '../damage/access.ts';
 import { assertEvidenceAccess as assertCommandEvidenceAccess, isCommandPurpose, protectedFile, scoped as scopedIncident } from '../command/access.ts';
 import { assertProofAccess } from '../barangay-updates/access.ts';
+import { requestForStaff } from '../requests/staff.ts';
 
 /**
  * v1.1.3: app content pictures are public only once live; until then (a draft or hidden item) only app-content staff
@@ -132,10 +133,14 @@ export async function assertCanRead(req: FastifyRequest, file: FileRow): Promise
   if (file.purpose === 'damage_evidence') return assertEvidenceAccess(req, file);
   if (file.purpose === 'barangay_update_proof') return assertProofAccess(req, file);
   if (file.owner_user_id === user.id || file.subject_user_id === user.id) return;
-  // Incident report chat photos (owner, 23 Nov 2026): staff who can open the report in Command & response, and nobody else.
-  if (file.attached_to?.entity === 'incident_chat') {
-    if (user.kind !== 'staff') throw new AppError(403, 'FILE_FORBIDDEN', 'You cannot open this file');
-    await scopedIncident(req, req.server.deps.store, file.attached_to.entity_id);
+  // Chat photos (BE-10; owner, 23 Nov 2026): besides the sender and the resident, only staff who can open that chat's
+  // request (its queue or pickup list, View on its item, its barangay) or incident report (Command & response). Holding
+  // the Dokyu or Tulong tab is not enough: it opened every chat photo in the person's barangays, whatever the kind or item.
+  if (file.purpose === 'chat_photo') {
+    const at = file.attached_to;
+    if (user.kind !== 'staff' || (at?.entity !== 'request_chat' && at?.entity !== 'incident_chat')) throw new AppError(403, 'FILE_FORBIDDEN', 'You cannot open this file');
+    if (at.entity === 'incident_chat') await scopedIncident(req, req.server.deps.store, at.entity_id);
+    else await requestForStaff(req.server.deps.store, (await requireStaff(req)).person, at.entity_id);
     return;
   }
   const rule = PURPOSES[file.purpose];

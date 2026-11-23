@@ -3,6 +3,24 @@
 API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); app-facing gaps in
 [`docs/mobile-contract-gaps.md`](docs/mobile-contract-gaps.md). This file records repository-level changes.
 
+## Unreleased: chats follow tab access (owner, 23 Nov 2026)
+
+"make it so that officer accounts that do not have access with sakuna will have no access to sakuna chats too, and do
+the same for the dokyu and tulong". Audited every staff chat route for Dokyu, Tulong and incident report chats; the
+lists, threads, sends and read markers already followed the request or report (`requestForStaff`, `scoped`). Two leaks
+fixed, no new action and no contract change:
+- **Chat photos** (`GET /files/{id}/url`): `chat_photo` opened for anyone holding the Dokyu or Tulong tab with the
+  photo's barangay in scope, whatever the chat's kind or item (a treasurer or barangay secretary opened Tulong chat
+  photos; Tulong staff opened Dokyu ones). Staff now open a chat photo only through its chat: the request
+  (`requestForStaff`) or the incident report (Command & response); an unattached one only its sender.
+- **Office chat tools** (`/staff/chat-quick-replies`, `/staff/chat-settings`): View on an office's item was enough,
+  without the sub function that opens its chats. Now the Dokyu or Tulong queue or pickup list, or Command & response for
+  the MDRRMO, is needed too, as for the chat list.
+Staff get no inbox notice or badge for chat messages other than `unread_total` of `GET /staff/request-chats`, which
+counts only the rows listed. View-as follows the viewed person; the Super Admin is unchanged. Tests:
+`test/routes/chat-tab-access.test.ts` (per kind, people without the tab, sub function, item or barangay get nothing
+on every route; people with it do; view-as).
+
 ## Unreleased: incident report chat (owner, 23 Nov 2026)
 
 - **Sakuna incident reports get the request chat** ("remember the chat mechanic for the tulong? can you also implement
