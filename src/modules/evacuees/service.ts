@@ -16,10 +16,11 @@ import { Assistance, AssistanceRequest, type CompleteInput, type HistoryDetail }
 import {indexEvacuationCentres} from './centre-index.ts';
 import {recordCoverageLineage} from './coverage-index.ts';
 import {isSessionRevoked} from '../identity/sessions.ts';
+import { assertWithin } from '../../lib/row-limits.ts';
 
 export const item = 'Evacuee monitoring';
 const now = (req: FastifyRequest) => req.server.deps.clock.now();
-const bound = (count: number, max = 500) => { if (count > max) throw new AppError(409, 'EVAC_LOCAL_LIMIT', 'Narrow the local scope; no records silently truncated'); };
+const bound = (count: number, max = 500) => { assertWithin(count,max,'evacuation records',{message:'Narrow the local scope; no records silently truncated'}); };
 export async function access(req: FastifyRequest, tx: RepositoryFactory, action = 'View') {
   // Re-resolve inside each unit of work, including UUID replay. A preHandler snapshot is not current authority.
   req.staffCtx = undefined;

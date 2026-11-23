@@ -16,6 +16,7 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { C, type DisasterReportRow } from '../../data/collections.ts';
 import { AppError, errorResponses } from '../../lib/errors.ts';
+import { findWithin } from '../../lib/row-limits.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { can, canOpenSub, visibleBarangays } from '../access/engine.ts';
 import { subSlug, tabByKey } from '../access/portal/nav.ts';
@@ -76,7 +77,7 @@ export async function sitrep(person: Person, tx: RepositoryFactory, d: { id: str
     const acl = await tx.repo(C.reportAccess).findOne({ person_id: person.id });
     const offices = acl?.office_ids ?? [];
     const brgys = visibleBarangays(person, tabByKey('sakuna'));
-    const byId = new Map((await tx.repo(C.barangays).find({ limit: 100 })).map((b) => [b.id, b.name]));
+    const byId = new Map((await findWithin(tx.repo(C.barangays), {}, 1000, 'barangays')).map((b) => [b.id, b.name]));
     const opens = (r: DisasterReportRow) => r.office_ids.every((o) => offices.includes(o)) && (brgys === null || r.barangay_ids.every((b) => brgys.includes(byId.get(b) ?? '')));
     seen = all.filter((r) => r.kind === 'sitrep' || opens(r.row!));
   }

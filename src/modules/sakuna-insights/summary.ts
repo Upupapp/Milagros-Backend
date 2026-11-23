@@ -10,19 +10,20 @@ import { access as reliefAccess } from '../relief/service.ts';
 import { stockContext, stockLot } from '../relief/stock.ts';
 import { reviewQueue } from '../relief/review.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
-import { ANALYTICS_LIMIT, available, compareHead, comparedBlock, denied, guarded, previousRange, testData, type Compared, type Range } from '../overview/envelope.ts';
+import { ANALYTICS_BOUND, ANALYTICS_LIMIT, available, compareHead, comparedBlock, denied, guarded, previousRange, testData, type Compared, type Range } from '../overview/envelope.ts';
 import { rangeOf } from './analytics.ts';
 import { filterBarangay } from './register.ts';
 import { canExportOverview } from '../overview/policy.ts';
 import { assessmentGroup } from '../preparedness/service.ts';
 import { item as REPORTS_ITEM, reportAccess } from '../executive/access.ts';
 import { can } from '../access/engine.ts';
+import { assertWithin, tooManyRecords } from '../../lib/row-limits.ts';
 
 /**
  * DB-12 (API-DASHBOARDS §1.4): the Sakuna overview's damage, stock and relief counts, each under its own sub. A block
  * the caller cannot read is denied with the reason; stock is always test data (authority test_only, Q-26).
  */
-const tooMany = (what: string) => new AppError(409, 'ANALYTICS_LOCAL_LIMIT', `Too many ${what}; narrow the range`);
+const tooMany = (what: string) => tooManyRecords(ANALYTICS_LIMIT, what, { legacy: ANALYTICS_BOUND, message: `Too many ${what}; narrow the range` });
 
 /** Barangays with a submitted (or since validated) assessment whose latest submission falls in the range. */
 export async function damageSummary(req: FastifyRequest, tx: RepositoryFactory, barangay: string | undefined, range: Range) {
@@ -124,7 +125,7 @@ async function preparednessSummary(req: FastifyRequest, tx: RepositoryFactory, b
  */
 async function situationReports(req: FastifyRequest, tx: RepositoryFactory, range: Range) {
   const rows = await tx.repo(C.disasterReports).find({ range: { field: 'created_at', ...manilaDays(range.from, range.to) }, limit: ANALYTICS_LIMIT + 1 });
-  if (rows.length > ANALYTICS_LIMIT) throw new AppError(409, 'ANALYTICS_LOCAL_LIMIT', 'Too many saved reports in range; narrow it');
+  assertWithin(rows.length,ANALYTICS_LIMIT,'records',{message:'Too many saved reports in range; narrow it',legacy:{code:'ANALYTICS_LOCAL_LIMIT',status:409}});
   const mine: string[] = [];
   for (const r of rows.filter((x) => x.manifest.kind === 'situation')) {
     req.staffCtx = undefined;

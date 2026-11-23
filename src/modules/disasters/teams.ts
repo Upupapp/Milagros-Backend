@@ -15,6 +15,9 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { C, type CentreTeamMember, type CentreTeamRow, type EvacuationCentreRow, type StaffProfileRow } from '../../data/collections.ts';
 import { AppError, errorResponses } from '../../lib/errors.ts';
+import { NextCursor, PageQuery } from '../../lib/http-schemas.ts';
+import { optionalPageAfterId } from '../../lib/pagination.ts';
+import { findWithin } from '../../lib/row-limits.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { canOpenSub } from '../access/engine.ts';
 import type { Person } from '../access/portal/types.ts';
@@ -37,7 +40,14 @@ const CentreTeams = z.object({
   can_assign: z.boolean(),
   centres: z.array(z.object({ centre: z.object({ id: z.string(), name: z.string(), barangay: z.string(), status: z.string() }), team: Team.nullable() })),
   staff: z.array(z.object({ person_id: z.string(), name: z.string(), title: z.string() })).meta({ description: 'Staff who can be assigned; only for those who may assign' }),
+  next_cursor: NextCursor,
 });
+/**
+ * Centres and staff the team pages read before they refuse with 409 TOO_MANY_RECORDS (round 2, item 8). They used to
+ * read the first 500 centres and the first 1,000 staff and drop the rest without a word.
+ */
+const CENTRES_MAX = 5000;
+const STAFF_MAX = 5000;
 const Put = z.object({
   expected_version: z.number().int().min(0).meta({ description: '0 for a centre with no team yet' }),
   members: z.array(z.object({ person_id: z.string().min(1), role: z.enum(['leader', 'member']) }).strict()).max(MAX_TEAM),
@@ -50,15 +60,15 @@ async function reader(req: FastifyRequest, tx: RepositoryFactory, id: string) {
   const ctx = await requireStaff(req);
   if (!opens(ctx.person)) throw new AppError(403, 'NO_ACCESS', 'You need access to disasters or evacuation centres to see centre teams');
   const disaster = asDisaster(await tx.repo(C.damageEvents).require(id));
-  const centres = scopeList(ctx.person, 'sakuna', await tx.repo(C.evacuationCentres).find({ limit: 500 }), (c: EvacuationCentreRow) => c.barangay)
+  const centres = scopeList(ctx.person, 'sakuna', await findWithin(tx.repo(C.evacuationCentres), {}, CENTRES_MAX, 'evacuation centres'), (c: EvacuationCentreRow) => c.barangay)
     .sort((a, b) => a.barangay.localeCompare(b.barangay) || a.name.localeCompare(b.name));
   return { ctx, disaster, centres };
 }
 const canAssign = (p: Person) => canManageDisasters(p) && (p.superAdmin || p.scope === 'lgu');
 
 async function people(tx: RepositoryFactory) {
-  const profiles = await tx.repo(C.staffProfiles).find({ limit: 1000 });
-  const users = new Map((await tx.repo(C.users).find({ where: { kind: 'staff' }, limit: 1000 })).map((u) => [u.id, u]));
+  const profiles = await findWithin(tx.repo(C.staffProfiles), {}, STAFF_MAX, 'staff profiles');
+  const users = new Map((await findWithin(tx.repo(C.users), { where: { kind: 'staff' } }, STAFF_MAX, 'staff accounts')).map((u) => [u.id, u]));
   return new Map(profiles.map((p) => [p.person_id, { profile: p, active: !users.get(p.user_id)?.disabled_at }]));
 }
 /** BE-27: the centre's reported status as its profile says (as Evacuation centres and the app show it); the older row's status only when it has no profile. */
@@ -71,21 +81,26 @@ export const teamRoutes: FastifyPluginAsyncZod = async (app) => {
 
   app.get('/staff/disasters/:id/teams', {
     preHandler: staffGuard({ tab: 'sakuna' }),
-    schema: { ...base, operationId: 'listCentreTeams', summary: 'Each centre in the person’s barangays with its team for this disaster', params, response: { 200: CentreTeams, ...errors } },
-  }, async (req) => {
-    const { ctx, disaster, centres } = await reader(req, store, req.params.id);
-    const teams = new Map((await store.repo(C.centreTeams).find({ where: { event_id: disaster.id } })).map((t) => [t.centre_id, t]));
-    const who = await people(store);
+    schema: {
+      ...base, operationId: 'listCentreTeams', summary: 'Each centre in the person’s barangays with its team for this disaster',
+      description: 'Every centre in the person’s barangays (round 2, 23 Nov 2026: never the first 500 only). Without `limit` or `cursor` all of them come back as before; with them the centres are paged in the same order (barangay, then name) and `next_cursor` leads on. Past 5,000 centres or staff: 409 TOO_MANY_RECORDS.',
+      params, querystring: z.object(PageQuery), response: { 200: CentreTeams, ...errors },
+    },
+  }, async (req) => store.read(async (tx) => {
+    const { ctx, disaster, centres } = await reader(req, tx, req.params.id);
+    const page = optionalPageAfterId(centres, req.query.cursor, req.query.limit);
+    const teams = new Map((await tx.repo(C.centreTeams).find({ where: { event_id: disaster.id } })).map((t) => [t.centre_id, t]));
+    const who = await people(tx);
     const assign = canAssign(ctx.person) && disaster.state !== 'completed';
     return {
-      disaster: { id: disaster.id, name: disaster.name, state: disaster.state }, can_assign: assign,
-      centres: centres.map((c) => {
+      disaster: { id: disaster.id, name: disaster.name, state: disaster.state }, can_assign: assign, next_cursor: page.next_cursor,
+      centres: page.items.map((c) => {
         const t = teams.get(c.id);
         return { centre: { id: c.id, name: c.name, barangay: c.barangay, status: reportedStatus(c) }, team: t ? { id: t.id, version: t.version, updated_at: t.updated_at, members: ordered(t.members).map((m) => named(m, who)) } : null };
       }),
       staff: assign ? [...who.values()].filter((w) => w.active).map((w) => ({ person_id: w.profile.person_id, name: w.profile.display_name, title: w.profile.role_title })).sort((a, b) => a.name.localeCompare(b.name)) : [],
     };
-  });
+  }));
 
   app.put('/staff/disasters/:id/teams/:centreId', {
     preHandler: staffGuard({ tab: 'sakuna' }),
@@ -131,28 +146,31 @@ export const teamRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get('/staff/disasters/:id/teams/:centreId/history', {
     preHandler: staffGuard({ tab: 'sakuna' }),
     schema: { ...base, operationId: 'listCentreTeamHistory', summary: 'Every change to a centre’s team for this disaster, newest first', params: z.object({ id: z.uuid(), centreId: z.string().min(1) }), response: { 200: History, ...errors } },
-  }, async (req) => {
-    const { disaster, centres } = await reader(req, store, req.params.id);
+  }, async (req) => store.read(async (tx) => {
+    const { disaster, centres } = await reader(req, tx, req.params.id);
     if (!centres.some((c) => c.id === req.params.centreId)) throw new AppError(404, 'NOT_FOUND', 'This centre is not in your barangays');
-    const rows = (await store.repo(C.centreTeamHistory).find({ where: { event_id: disaster.id } })).filter((h) => h.centre_id === req.params.centreId)
+    const rows = (await tx.repo(C.centreTeamHistory).find({ where: { event_id: disaster.id } })).filter((h) => h.centre_id === req.params.centreId)
       .sort((a, b) => b.recorded_at.localeCompare(a.recorded_at) || b.seq - a.seq);
-    const who = await people(store);
+    const who = await people(tx);
     return { items: rows.map((h) => ({ id: h.id, recorded_at: h.recorded_at, by: who.get(h.acting_person_id)?.profile.display_name ?? 'Unknown staff', before: ordered(h.before).map((m) => named(m, who)), after: ordered(h.after).map((m) => named(m, who)) })) };
-  });
+  }));
 
   app.get('/staff/disasters/:id/teams/export', {
     preHandler: staffGuard({ tab: 'sakuna' }),
     schema: { ...base, operationId: 'exportCentreTeams', summary: 'Personnel report: every centre in the person’s barangays with its leader and members for this disaster (CSV)', params, response: { 200: z.string(), ...errors } },
   }, async (req, reply) => {
-    const { disaster, centres } = await reader(req, store, req.params.id);
-    const teams = new Map((await store.repo(C.centreTeams).find({ where: { event_id: disaster.id } })).map((t) => [t.centre_id, t]));
-    const who = await people(store);
+    const { disaster, rows } = await store.read(async (tx) => {
+    const { disaster, centres } = await reader(req, tx, req.params.id);
+    const teams = new Map((await tx.repo(C.centreTeams).find({ where: { event_id: disaster.id } })).map((t) => [t.centre_id, t]));
+    const who = await people(tx);
     const rows: unknown[][] = [];
     for (const c of centres) {
       const t = teams.get(c.id);
       if (!t || !t.members.length) { rows.push([c.name, c.barangay, 'No team yet', '', '']); continue; }
       for (const m of ordered(t.members)) { const n = named(m, who); rows.push([c.name, c.barangay, m.role === 'leader' ? 'Team leader' : 'Member', n.name, n.title]); }
     }
+    return { disaster, rows };
+    });
     const file = `centre-teams-${disaster.name.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase() || 'disaster'}.csv`;
     return reply.header('content-type', 'text/csv; charset=utf-8').header('content-disposition', `attachment; filename="${file}"`).header('cache-control', 'private, no-store')
       .send(toCsv(['Centre', 'Barangay', 'Role', 'Name', 'Position'], rows));

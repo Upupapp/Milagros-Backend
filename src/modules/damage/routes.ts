@@ -172,7 +172,7 @@ export const damageRoutes:FastifyPluginAsyncZod=async(app)=>{
     const bytes=await fileBytes(req,file);if(!bytes)throw new AppError(404,'EVIDENCE_UNAVAILABLE','Original bytes are unavailable');
     return reply.header('content-type',file.mime).header('content-length',bytes.length).header('cache-control','private, no-store').header('x-content-type-options','nosniff').header('content-disposition',`attachment; filename="${file.id}.${file.key.split('.').pop()}"`).send(bytes);
   });
-  app.get('/staff/damage-events/:id/consolidation',{preHandler:staffGuard(guard),schema:{...base,operationId:'consolidateDamageAssessments',summary:'Current validated same-event assessment sources and deduplicated identified coverage',params,response:{200:Aggregate,...errors}}},req=>store.run(async tx=>{
+  app.get('/staff/damage-events/:id/consolidation',{preHandler:staffGuard(guard),schema:{...base,operationId:'consolidateDamageAssessments',summary:'Current validated same-event assessment sources and deduplicated identified coverage',params,response:{200:Aggregate,...errors}}},req=>store.read(async tx=>{
     await permissions(req,tx,'Consolidate assessments',true);await tx.repo(C.damageEvents).require(req.params.id);
     const rows=await tx.repo(C.damageAssessments).find({where:{event_id:req.params.id},in:await filters(req,tx)});
     const included:DamageRow[]=[];

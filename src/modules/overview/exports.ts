@@ -63,7 +63,7 @@ const WORDS: Record<string, string> = {
   today: 'Today', '1_day': '1 day', '2_days_or_more': '2 days or more', days_since_submission: 'Days since submission',
   test_only: 'Test data only', test_payments: 'Test payments only', a_person_may_be_in_more_than_one: 'A person may be in more than one class',
   NO_BUDGET_ENTERED: 'No budget entered for this programme', APPROVED_AMOUNTS_NOT_STORED: 'Approvals store no amount', SCOPED_TO_BARANGAYS: 'Only for LGU-wide access',
-  NO_ACCESS: 'Not in your access', NOT_RECORDED: 'Not recorded', ANALYTICS_LOCAL_LIMIT: 'Too many records to count here', DIGITAL_ID_SCOPE_NARROWER: 'Your Digital ID access covers fewer barangays',
+  NO_ACCESS: 'Not in your access', NOT_RECORDED: 'Not recorded', ANALYTICS_LOCAL_LIMIT: 'Too many records to count here', TOO_MANY_RECORDS: 'Too many records to count here', DIGITAL_ID_SCOPE_NARROWER: 'Your Digital ID access covers fewer barangays',
   whole_lgu: 'Whole LGU', your_barangays: 'Your barangays',
 };
 function word(figure: string, v: Cell): Cell {
@@ -190,7 +190,7 @@ export async function exportParts(req: FastifyRequest, page: OverviewPage, q: Ex
   return { parts, summary, reasons: [...reasons], notStored: [...notStored], filters, range };
 }
 
-const REASON: Record<string, string> = { EXPORT_NOT_GRANTED: 'Export reports is not granted', NO_ACCESS: 'not in your access', ANALYTICS_LOCAL_LIMIT: 'too many records to count here' };
+const REASON: Record<string, string> = { EXPORT_NOT_GRANTED: 'Export reports is not granted', NO_ACCESS: 'not in your access', ANALYTICS_LOCAL_LIMIT: 'too many records to count here', TOO_MANY_RECORDS: 'too many records to count here' };
 const reasonWords = (codes: string[]) => codes.map((c) => REASON[c] ?? c.toLowerCase().replace(/_/g, ' ')).join('; ');
 
 async function refuse(req: FastifyRequest, page: OverviewPage, format: Format, code: string, forWhom: string | null, message: string): Promise<never> {

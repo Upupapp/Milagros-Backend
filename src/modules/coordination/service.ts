@@ -15,10 +15,11 @@ import {isSessionRevoked} from '../identity/sessions.ts';
 import {canonicalPhone,safeWebsite} from './phone.ts';
 import type {AccessType,ContactDataType,ContactState,ReceiptType,Create,Edit,Key,Verify,Reason,AvailabilityInput,OrderInput,Query} from './schemas.ts';
 import {State} from './schemas.ts';
+import { assertWithin } from '../../lib/row-limits.ts';
 
 export const item='Coordination directory';
 const now=(req:FastifyRequest)=>req.server.deps.clock.now().toISOString();
-const bound=(n:number)=>{if(n>500)throw new AppError(503,'DIRECTORY_LOCAL_LIMIT','Narrow or archive the local directory with an approved retention plan; no silent truncation');};
+const bound=(n:number)=>{assertWithin(n,500,'directory contacts',{message:'Narrow or archive the local directory with an approved retention plan; no silent truncation'});};
 const emptyAvailability=()=>({value:'unknown' as const,source_evidence:'',checked_at:null,expires_at:null});
 export async function coordinationStaff(req:FastifyRequest,tx:RepositoryFactory){
   req.staffCtx=undefined;const ctx=await requireStaff(req);const currentUser=await tx.repo(C.users).require(ctx.user.id);

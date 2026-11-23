@@ -6,11 +6,12 @@ import { canOpenSub, canOpenTab, visibleBarangays, tabByKey, type Person } from 
 import { subSlug } from '../access/portal/nav.ts';
 import { requireStaff, scopeIn } from '../access/service.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
-import { ANALYTICS_LIMIT, available, compareHead, comparedBlock, denied, figures, guarded, previousRange, rangeOf, testData, type Compared, type Range, type SourceBlock } from './envelope.ts';
+import { ANALYTICS_BOUND, ANALYTICS_LIMIT, available, compareHead, comparedBlock, denied, figures, guarded, previousRange, rangeOf, testData, type Compared, type Range, type SourceBlock } from './envelope.ts';
 import { resolveBarangay, trendOf } from './service-analytics.ts';
 import { paymentSummary } from './summary.ts';
 import { canExportOverview } from './policy.ts';
 import { SERIES_MIN_N, dayOf, daysOf, endOfDay, perDay, sharePerDay, shiftDay, type Spark } from './series.ts';
+import { assertWithin, tooManyRecords } from '../../lib/row-limits.ts';
 
 /**
  * DB-32 (API-DASHBOARDS §3.2): the Payments overview, test payments only (Q-20: the only provider is the local mock).
@@ -20,7 +21,7 @@ import { SERIES_MIN_N, dayOf, daysOf, endOfDay, perDay, sharePerDay, shiftDay, t
 const DEFAULT_DAYS = 30;
 const METHODS = ['GCash', 'Maya', 'Onsite'] as const;
 const STATES = ['pending', 'paid', 'failed', 'expired', 'refunded'] as const;
-const tooMany = () => new AppError(409, 'ANALYTICS_LOCAL_LIMIT', 'Too many payments to count here; narrow the range');
+const tooMany = () => tooManyRecords(ANALYTICS_LIMIT, 'payments', { legacy: ANALYTICS_BOUND, message: 'Too many payments to count here; narrow the range' });
 interface Scope { person: Person; barangay: string | undefined; method: (typeof METHODS)[number] | undefined }
 const paymentIn = (s: Scope, status?: readonly string[]) => ({ ...scopeIn<PaymentRow>(s.person, 'payments'), ...(s.barangay ? { barangay: [s.barangay] } : {}), ...(s.method ? { method: [s.method] } : {}), ...(status ? { status: [...status] } : {}) });
 const row = (p: PaymentRow) => ({ ref: p.ref, request_ref: p.request_ref, item: p.item, barangay: p.barangay, method: p.method, amount_centavos: p.amount_centavos, refunded_centavos: p.refunded_centavos, status: p.status, created_at: p.created_at, paid_at: p.paid_at });
@@ -68,7 +69,7 @@ async function pending(tx: RepositoryFactory, s: Scope) {
 async function reconciledDays(tx: RepositoryFactory, range: Pick<Range, 'from' | 'to'>) {
   const next = new Date(Date.parse(`${range.to}T00:00:00Z`) + DAY_MS).toISOString().slice(0, 10);
   const rows = (await tx.repo(C.reconciliations).find({ range: { field: 'date', gte: range.from, lt: next }, limit: 400 })).filter((r) => r.date >= range.from && r.date <= range.to);
-  if (rows.length > 366) throw new AppError(409, 'ANALYTICS_LOCAL_LIMIT', 'Too many reconciliation days');
+  assertWithin(rows.length,366,'records',{message:'Too many reconciliation days',legacy:{code:'ANALYTICS_LOCAL_LIMIT',status:409}});
   return rows;
 }
 /** matched ÷ (matched + discrepancies), percent with one decimal; null when nothing was checked. */

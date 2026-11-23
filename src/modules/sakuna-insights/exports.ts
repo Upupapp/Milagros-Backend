@@ -12,6 +12,8 @@ import { advisoryAnalytics, centreAnalytics, incidentAnalytics, centreListing, c
 import { registerRows, type RegisterFilters, type RegisterItem } from './register.ts';
 import { visibleIds } from '../alerts/access.ts';
 import { inScope } from '../access/engine.ts';
+import { findWithin } from '../../lib/row-limits.ts';
+import { ANALYTICS_BOUND } from '../overview/envelope.ts';
 
 /**
  * Sakuna v2 §4: server-side .xlsx and .pdf of what a Sakuna page shows, with the page's own filters, permission and
@@ -130,7 +132,7 @@ const STATUS_WORDS: Record<string, string> = { available: 'Available', partial: 
 const REASON_WORDS: Record<string, string> = {
   NO_ACCESS: 'no access to this page', COMMAND_OFFICE_UNASSIGNED: 'no Command & response office is assigned to you', ALERT_OFFICE_UNASSIGNED: 'no advisory office is assigned to you',
   EVAC_OFFICE_UNASSIGNED: 'no evacuation office is assigned to you', READINESS_CENTRE_UNASSIGNED: 'no readiness centre is assigned to you',
-  ANALYTICS_LOCAL_LIMIT: 'too many records for one report; narrow the date range', SOME_CENTRES_UNKNOWN: 'some centres could not be counted',
+  ANALYTICS_LOCAL_LIMIT: 'too many records for one report; narrow the date range', TOO_MANY_RECORDS: 'too many records for one report; narrow it', SOME_CENTRES_UNKNOWN: 'some centres could not be counted',
   EXPORT_NOT_GRANTED: 'Export reports is not granted',
 };
 // Demo copy: reasons in words only (no codes); an unknown code reads as its words.
@@ -184,7 +186,8 @@ async function centreList(req: FastifyRequest, q: { barangay_id?: string | undef
   await requireStaff(req);
   await tryBlock('centre profiles', 'Centre profiles', async () => {
     await centreProfiles(req, store, barangay);
-    const rowsP = (await store.repo(C.evacuationCentres).find({ where: { managed_profile: true }, limit: 1001 })).filter((r) => r.profile_state && inScope(person, 'sakuna', r.barangay) && (!barangay || r.barangay === barangay));
+    // Round 2 item 8: every profile or the block is left out with its reason (it used to list the first 1,001 only).
+    const rowsP = (await findWithin(store.repo(C.evacuationCentres), { where: { managed_profile: true } }, 1000, 'centre profiles', { legacy: ANALYTICS_BOUND })).filter((r) => r.profile_state && inScope(person, 'sakuna', r.barangay) && (!barangay || r.barangay === barangay));
     for (const r of rowsP.sort((a, b) => a.profile_state!.profile.name.localeCompare(b.profile_state!.profile.name))) {
       const p = r.profile_state!.profile, m = managedById.get(r.id);
       rows.push([p.name, r.barangay, 'Managed profile', r.profile_state!.sample_origin ? 'Sample' : '', p.reported_status, p.reported_capacity, null, m ? 'approved readiness counter' : 'not available', m?.capacity ?? null, m?.present ?? null, m?.residual ?? null]);

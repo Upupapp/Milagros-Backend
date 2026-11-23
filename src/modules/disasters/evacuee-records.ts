@@ -21,11 +21,15 @@ const SUBS = ['Evacuee monitoring', 'Damage & needs', 'Reports & executive'];
 export const canReadEvacueeRecords = (p: Person) =>
   p.superAdmin || (p.scope === 'lgu' && SUBS.some((s) => canOpenSub(p, 'sakuna', subSlug(s)) && can(p, 'sakuna', s, 'View')));
 
-/** Families and people on the imported lists of a disaster. */
+/** Families and people on the imported lists of a disaster: one grouped count in the database (round 2, item 8). */
 export async function evacueesRecorded(tx: RepositoryFactory, eventId: string): Promise<{ families: number; people: number }> {
-  const rows = await tx.repo(C.evacueeRecords).project({ where: { event_id: eventId } }, ['family_key']);
-  return { families: new Set(rows.map((r) => r.family_key)).size, people: rows.length };
+  const byFamily = await tx.repo(C.evacueeRecords).countBy('family_key', { where: { event_id: eventId } });
+  return { families: Object.keys(byFamily).length, people: Object.values(byFamily).reduce((n, v) => n + v, 0) };
 }
+
+/** The fields `evacueeTotals` counts with: a SitRep reads only these for every record of the disaster. */
+export const TOTAL_FIELDS = ['centre', 'family_key', 'pwd', 'solo_parent', 'four_ps', 'pregnant', 'lactating', 'birthdate'] as const;
+type TotalsRow = Pick<EvacueeRecordRow, (typeof TOTAL_FIELDS)[number]>;
 
 const n = z.number().int();
 const Record = z.object({
@@ -48,10 +52,10 @@ const ageOn = (birthdate: string, day: string) => {
   return y - by - (m < bm || (m === bm && d < bd) ? 1 : 0);
 };
 /** The totals of a disaster's imported lists: families, people, by centre (most people first) and by sector. */
-export function evacueeTotals(all: EvacueeRecordRow[], startedOn: string): z.infer<typeof Totals> {
+export function evacueeTotals(all: TotalsRow[], startedOn: string): z.infer<typeof Totals> {
   const centres = new Map<string, { families: Set<string>; people: number }>();
   for (const r of all) { const c = centres.get(r.centre) ?? { families: new Set(), people: 0 }; c.families.add(r.family_key); c.people++; centres.set(r.centre, c); }
-  const count = (f: (r: EvacueeRecordRow) => boolean) => all.filter(f).length;
+  const count = (f: (r: TotalsRow) => boolean) => all.filter(f).length;
   return {
     families: new Set(all.map((r) => r.family_key)).size, people: all.length,
     by_centre: [...centres].map(([centre, c]) => ({ centre, families: c.families.size, people: c.people })).sort((a, b) => b.people - a.people || a.centre.localeCompare(b.centre)),

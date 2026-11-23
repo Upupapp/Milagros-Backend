@@ -63,11 +63,11 @@ describe('independently authorized command operational overview',()=>{
   await app.deps.store.run(async tx=>{for(let k=0;k<500;k++)await tx.repo(C.reliefLots).insert({...f.lotData,expiry_kind:'unknown',lot_code:'SYNTHETIC-BOUND-'+k,unit_code:f.i.unit_code,precision:f.i.precision,on_hand_atoms:'0',reserved_atoms:'0',quarantined_atoms:'0'});});
   const before=await app.deps.store.repo(C.reliefStockMovements).count(),x=await read();assert.equal(x.stock.status,'unavailable');assert.equal(x.stock.data,null);assert.deepEqual(x.stock.reasons,['OVERVIEW_STOCK_LOCAL_LIMIT']);assert.equal(x.centres.status,'available');assert.equal(x.advisory_coverage.status,'available');assert.equal(await app.deps.store.repo(C.reliefStockMovements).count(),before);
  });
- it('active-case technical bound keeps existing phase counts but withholds incomplete active/affected totals',async()=>{
+ it('round 2 item 8: active and affected totals count every active case in the database, past the old 5,000 bound',async()=>{
   const f=await commandFixture(app,sa),row=await app.deps.store.repo(C.commandCases).require(f.own.id);
   const {id:_id,version:_version,created_at:_created,updated_at:_updated,...data}=row;void _id;void _version;void _created;void _updated;
   await app.deps.store.run(async tx=>{for(let k=0;k<5000;k++)await tx.repo(C.commandCases).insert({...data,incident_id:randomUUID()});});
-  const x=await read();assert.equal(x.command_counts_complete,false);assert.equal(x.active_incidents,null);assert.equal(x.affected_barangays,null);assert.deepEqual(x.command_counts_reasons,['COMMAND_ACTIVE_LOCAL_LIMIT']);assert.equal(x.phases.received,5001);assert.equal(x.stock.status,'available');
+  const x=await read();assert.equal(x.command_counts_complete,true);assert.equal(x.active_incidents,['received','validated','dispatched','responding','closure_review'].reduce((n:number,k:string)=>n+(x.phases[k]??0),0));assert.ok(x.active_incidents>5000);assert.equal(x.affected_barangays,1);assert.deepEqual(x.command_counts_reasons,[]);assert.equal(x.phases.received,5001);assert.equal(x.stock.status,'available');
  });
  it('normal source refresh sees receive and current grant revocation without granting unrelated modules',async()=>{
   const f=await reliefFixture(app);const created=await f.call('POST','/staff/relief-lots',sa,{client_uuid:randomUUID(),data:{...f.lotData,lot_code:randomUUID(),expiry_kind:'not_applicable'}});assert.equal(created.statusCode,200,created.body);const id=created.json().id;

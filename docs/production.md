@@ -1,6 +1,6 @@
 # Production readiness: keys, storage, jobs, proxy, container, settings
 
-Status: **implemented and tested locally, not production-approved** (Phase 2b, branch `feature/production-readiness`).
+Status: **implemented and tested locally, not production-approved** (Phase 2b, built on `feature/production-readiness`; on `main` since).
 Everything here ran on one Windows development machine against local stand-ins: PostgreSQL 16, an S3-compatible test
 server (s3rver) and the server process started directly with Node 24. Nothing has run on a hosted service. The
 container image in `Dockerfile.production` was **not built or run**, because Docker is not installed on that machine.

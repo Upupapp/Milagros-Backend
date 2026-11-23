@@ -102,6 +102,14 @@ export interface RepositoryFactory {
 /** All-or-nothing: if `fn` throws, nothing it wrote is kept (in memory or on disk). Nested calls join the outer one. */
 export interface UnitOfWork {
   run<R>(fn: (tx: RepositoryFactory) => Promise<R>): Promise<R>;
+  /**
+   * A read-only unit of work (round 2, item 7, 23 Nov 2026): every read inside `fn` sees one consistent state of the
+   * store, as inside `run`, but it never takes the write lock, so on Postgres it neither waits for writers nor makes
+   * them wait (a READ ONLY, REPEATABLE READ transaction). Any write inside it (an insert, update or delete, or a `run`
+   * started inside it) throws `ReadOnlyUnitError` and nothing is written. Called inside `run`, it joins that unit (and
+   * sees its uncommitted writes); called inside another `read`, it joins that one.
+   */
+  read<R>(fn: (tx: RepositoryFactory) => Promise<R>): Promise<R>;
 }
 
 export interface DataStore extends RepositoryFactory, UnitOfWork {
@@ -118,6 +126,13 @@ export interface DataStore extends RepositoryFactory, UnitOfWork {
 }
 
 export class DataError extends Error {}
+/** A write attempted inside a read-only unit of work (`store.read`): a programming error, so a 500. Nothing is written. */
+export class ReadOnlyUnitError extends DataError {
+  constructor(what: string) {
+    super(`${what} inside a read-only unit of work (store.read): use store.run for anything that writes`);
+    this.name = 'ReadOnlyUnitError';
+  }
+}
 /** A `cursor` that the adapter did not issue (mapped to 400 INVALID_CURSOR). */
 export class InvalidCursorError extends DataError {}
 /** A value the store cannot hold (Postgres rejects U+0000 in text); mapped to 400 VALIDATION_FAILED. */

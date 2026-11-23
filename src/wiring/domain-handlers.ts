@@ -222,7 +222,7 @@ export function registerDomainHandlers(deps: Deps, config: Config): void {
     });
   });
   jobs.register('duplicates.scan', async () => {
-    await store.run((tx) => scanAll(tx, deps.clock));
+    await scanAll(store, deps.clock);
   });
   jobs.every('duplicates.scan', 24 * 3600_000);
 

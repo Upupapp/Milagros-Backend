@@ -37242,6 +37242,29 @@
         "tags": [
           "Sakuna"
         ],
+        "description": "Every disaster (round 2, 23 Nov 2026: never the first 500 only). Without `limit` or `cursor` the whole list comes back as before; with them it is paged in the same order and `next_cursor` leads on. Past 5,000 disasters: 409 TOO_MANY_RECORDS.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "description": "v1.1.3: `next_cursor` from the previous page"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            },
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "description": "v1.1.3: opt-in paging; without `limit` or `cursor` the whole list comes back as before"
+          }
+        ],
         "security": [
           {
             "bearerAuth": []
@@ -37703,10 +37726,18 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "next_cursor": {
+                      "description": "v1.1.3: null on the last page (always null without paging)",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
-                    "items"
+                    "items",
+                    "next_cursor"
                   ],
                   "additionalProperties": false
                 }
@@ -39070,7 +39101,28 @@
         "tags": [
           "Sakuna"
         ],
+        "description": "Every centre in the person’s barangays (round 2, 23 Nov 2026: never the first 500 only). Without `limit` or `cursor` all of them come back as before; with them the centres are paged in the same order (barangay, then name) and `next_cursor` leads on. Past 5,000 centres or staff: 409 TOO_MANY_RECORDS.",
         "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "description": "v1.1.3: `next_cursor` from the previous page"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            },
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "description": "v1.1.3: opt-in paging; without `limit` or `cursor` the whole list comes back as before"
+          },
           {
             "schema": {
               "type": "string",
@@ -39250,13 +39302,21 @@
                         "additionalProperties": false
                       },
                       "description": "Staff who can be assigned; only for those who may assign"
+                    },
+                    "next_cursor": {
+                      "description": "v1.1.3: null on the last page (always null without paging)",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
                     "disaster",
                     "can_assign",
                     "centres",
-                    "staff"
+                    "staff",
+                    "next_cursor"
                   ],
                   "additionalProperties": false
                 }
@@ -316964,6 +317024,16 @@
             }
           },
           "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
             "description": "Default Response",
             "content": {
               "application/json": {

@@ -17,11 +17,12 @@ import {liveDefinition} from '../catalog/service.ts';
 import {appendAudit} from '../audit/audit.ts';
 import {assertVersion,markNoChange} from '../audit/no-change.ts';
 import * as S from './schemas.ts';
+import { assertWithin } from '../../lib/row-limits.ts';
 
 type Intake=S.IntakeData & Row;
 type Binding=S.AssignmentData & Row;
 const now=(req:FastifyRequest)=>req.server.deps.clock.now().toISOString();
-const limit=(n:number)=>{if(n>500)throw new AppError(503,'INTAKE_LOCAL_LIMIT','Narrow the current scope; complete results unavailable');};
+const limit=(n:number)=>{assertWithin(n,500,'intake records',{message:'Narrow the current scope; complete results unavailable'});};
 /** V6 hashes parsed dispatch JSON before any schema normalization. */
 export function bodyHash(value:unknown):string {
   const canonical=(v:unknown):unknown=>Array.isArray(v)?v.map(canonical):v!==null&&typeof v==='object'?Object.fromEntries(Object.entries(v).sort(([a],[b])=>a<b?-1:a>b?1:0).map(([k,x])=>[k,canonical(x)])):v;

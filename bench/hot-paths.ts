@@ -152,7 +152,7 @@ async function main() {
   const dupAccounts = synthAccounts(accTpl, barangays, DUP_N, 'd');
   await app2.deps.store.run(async (tx) => { for (const a of dupAccounts) await tx.repo(C.residentAccounts).insert(a); });
   const ds = performance.now();
-  const flagged = await app2.deps.store.run((tx) => scanAll(tx, app2.deps.clock));
+  const flagged = await scanAll(app2.deps.store, app2.deps.clock);
   out['duplicate_scan_accounts'] = DUP_N;
   out['duplicate_scan_ms'] = Math.round(performance.now() - ds);
   out['duplicate_pairs_flagged'] = flagged;

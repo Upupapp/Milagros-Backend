@@ -4,6 +4,7 @@ import type { IdGen } from '../../../ports/idgen.ts';
 import {
   InvalidCursorError,
   NotFoundError,
+  ReadOnlyUnitError,
   UniqueViolationError,
   VersionConflictError,
   type CollectionSpec,
@@ -176,7 +177,8 @@ class Delta {
 class Tx {
   readonly deltas = new Map<string, Delta>();
   readonly factory: RepositoryFactory;
-  constructor(engine: MemoryEngine) {
+  /** `store.read`: a write throws ReadOnlyUnitError. */
+  constructor(engine: MemoryEngine, readonly readOnly = false) {
     this.factory = { repo: (spec) => engine.repo(spec) };
   }
   delta(name: string): Delta {
@@ -253,6 +255,7 @@ export class MemoryEngine implements DataStore {
   async run<R>(fn: (tx: RepositoryFactory) => Promise<R>): Promise<R> {
     this.assertOpen();
     const current = this.als.getStore();
+    if (current?.readOnly) throw new ReadOnlyUnitError('store.run');
     if (current) return fn(current.factory); // nested: join the outer unit of work
     return this.mutex.lock(async () => {
       const tx = new Tx(this);
@@ -280,6 +283,21 @@ export class MemoryEngine implements DataStore {
         }
       }
       return result;
+    });
+  }
+
+  /**
+   * A read-only unit of work. Here it takes the same mutex as `run` (one unit at a time, so its reads see one committed
+   * state, as on Postgres), but nothing it does can write: there is nothing to commit and nothing to persist. Postgres
+   * is where it matters: there a read unit never waits for the write lock (pg-store.ts).
+   */
+  async read<R>(fn: (tx: RepositoryFactory) => Promise<R>): Promise<R> {
+    this.assertOpen();
+    const current = this.als.getStore();
+    if (current) return fn(current.factory); // nested: join the outer unit of work (read or write)
+    return this.mutex.lock(async () => {
+      const tx = new Tx(this, true);
+      return this.als.run(tx, () => fn(tx.factory));
     });
   }
 
@@ -354,6 +372,7 @@ class EngineRepository<T extends Row> implements Repository<T> {
     return this.base.rows.get(id);
   }
   private write<R>(fn: (d: Delta) => R): Promise<R> {
+    if (this.engine.currentTx()?.readOnly) return Promise.reject(new ReadOnlyUnitError(`a write to ${this.spec.name}`));
     return this.engine.run(async () => fn(this.engine.currentTx()!.delta(this.spec.name)));
   }
 
@@ -369,6 +388,10 @@ class EngineRepository<T extends Row> implements Repository<T> {
     const base = this.base;
     // Candidate sources from the declared indexes; the smallest one wins (a scan is the fallback).
     const options: Array<{ size: number; ids: () => Iterable<string> }> = [];
+    // The primary key: `where: {id}` and `in: {id: [...]}` look rows up by id instead of scanning.
+    if (typeof where['id'] === 'string') options.push({ size: 1, ids: () => [where['id'] as string] });
+    const inIds = ins['id'];
+    if (inIds) options.push({ size: inIds.length, ids: () => new Set(inIds.filter((v): v is string => typeof v === 'string')) });
     for (const fields of this.hashIndexes) {
       if (!fields.every((f) => where[f] !== undefined)) continue;
       const set = base.lookup(fields, fields.map((f) => vk(where[f])).join('\u0000'));

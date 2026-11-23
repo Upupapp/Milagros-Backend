@@ -3,6 +3,47 @@
 API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); app-facing gaps in
 [`docs/mobile-contract-gaps.md`](docs/mobile-contract-gaps.md). This file records repository-level changes.
 
+## Unreleased: reads that never wait for writes (round 2, item 7, owner, 23 Nov 2026)
+
+On Postgres every unit of work took the schema's exclusive write lock, including the ~130 GET handlers wrapped in
+`store.run`, so reads queued behind writes and a long write unit (the nightly duplicate scan, an import) held up every
+page; a typhoon surge was the bad case. New in the data port: `store.read(fn)`, a read-only unit of work. On Postgres it
+is a `READ ONLY`, `REPEATABLE READ` transaction with no advisory lock: one consistent snapshot, never waiting for a
+writer and never making one wait. Any write inside it throws `ReadOnlyUnitError` (Postgres would refuse it too); inside
+a write unit it joins that unit. The memory and file adapters implement it under their existing mutex (same behaviour,
+same tests), and so do the two store wrappers (`unit-objects.ts`, `vulnerability-store.ts`). Writes are unchanged:
+still serialised by the lock, still all-or-nothing. 103 pure-read GET handlers moved to `store.read`; the 27 that write
+(a read audit row, or a record created on first view) stay in `store.run`. Postgres `project()` now returns only the
+asked fields from the database instead of whole rows. The nightly duplicate scan reads in one read unit and flags pairs
+in write units of 50 (`SCAN_BATCH`), each pair checked again on the accounts as they are then (same pairs, same
+gapless references); stuck advisory deliveries are recovered 500 per unit until none is left. Not split, on purpose:
+an import's `finish`/`undo` and a SitRep (each must be all-or-nothing); the SitRep's family reads are batched instead.
+Tests: repository contract (all adapters) for read units and projection; `postgres-store.test.ts` (read units finish
+while a write unit holds the lock, a writer commits while a read unit is open, writes refused in a read unit);
+`hot-paths.test.ts` (the batched scan finds exactly the all-pairs result, one read unit and ceil(pairs/7) write units,
+gapless references). Docs: `docs/postgres.md` ("Read units").
+
+## Unreleased: no list or figure stops at 500 rows without saying so (round 2, item 8, owner, 23 Nov 2026)
+
+One shared bound (`src/lib/row-limits.ts`): a list, figure or check that must see every record either sees them all or
+refuses with `409 TOO_MANY_RECORDS` (`details: {max, what}`). It replaces fourteen module codes
+(`ADVISORY_DELIVERY_`, `ADVISORY_SEND_`, `ALERT_AUDIENCE_`, `ALERT_HISTORY_`, `ARRIVAL_`, `CENTRE_`, `CHECKOUT_`,
+`CONFIG_`, `COVERAGE_`, `DIRECTORY_`, `EVAC_`, `INTAKE_`, `PLANNING_`, `RULE_LOCAL_LIMIT`, at 409 or 503). The six
+codes the Admin Portal reads keep their code and status, thrown through the same helper (`ANALYTICS_`, `REGISTER_`,
+`READINESS_`, `OVERVIEW_STOCK_`, `RELIEF_LOCAL_LIMIT`; `COMMAND_ACTIVE_LOCAL_LIMIT` stays a valid reason). Reads that
+used to cut silently now page or count in full: `GET /staff/disasters` (every disaster, optional `limit`/`cursor`,
+figures counted only for the page), `GET /staff/disasters/{id}/teams` (every centre and every staff account, optional
+paging; history and the personnel CSV too), a new SitRep (every centre; every named family, read 500 ids a query; every
+evacuee record), the disaster figures (incidents by barangay and phase, relief cycles and evacuee families are grouped
+counts in the database), `GET /staff/command-overview` (active incidents and affected barangays as one grouped count:
+no 5,000 bound any more), the report context (every role and disaster, not the latest 100), advisory recipients, the
+evacuee profiling centre list, the Sakuna export's centre profiles, office matching, and the stuck-delivery recovery.
+Analytics that rank or measure (medians, weekly trends, age bands) still read rows and still refuse past 5,000 with
+`ANALYTICS_LOCAL_LIMIT`, now reading only the fields they use. Tests: `test/routes/row-limits.test.ts` (530 disasters,
+520 centres, 600 incidents, 620 named families, 700 evacuee records, 1,100 stuck deliveries; paging is the same list in
+the same order) and `command-overview.test.ts` (5,001 active cases counted). OpenAPI additive (`docs/api-changelog.md`).
+README, AGENTS.md and the plan no longer say Postgres, S3 and Semaphore SMS are off `main`.
+
 ## Unreleased: retention sweep in short batches (owner, 23 Nov 2026)
 
 The daily `retention.sweep` loaded whole tables (incidents, requests, payments, verification submissions, the entire

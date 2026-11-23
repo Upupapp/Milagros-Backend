@@ -4,6 +4,9 @@ import {AppError} from '../../lib/errors.ts';
 import {hash} from '../damage/service.ts';
 import {phoneDevices} from '../identity/devices.ts';
 import type {ContentType} from './schemas.ts';
+import { assertWithin, findWithin, within } from '../../lib/row-limits.ts';
+/** The residents one advisory reaches, at most (as for its audience): past it, 409 TOO_MANY_RECORDS, never a partial list. */
+const REACH_MAX=5000;
 export const normalizedContent=(c:ContentType):ContentType=>({...c,community_ids:[...c.community_ids].sort(),issued_at:new Date(c.issued_at).toISOString(),expires_at:new Date(c.expires_at).toISOString()});
 export const currentProvenance=(p:{checked_at:string;expires_at:string},now:string)=>p.checked_at<=now&&p.expires_at>now;
 export function validateProvenance(p:{checked_at:string;expires_at:string},now:string){if(!currentProvenance(p,now)||p.expires_at<=p.checked_at||Date.parse(p.expires_at)-Date.parse(p.checked_at)>366*86400000)throw new AppError(400,'INVALID_TARGETING_TIME','Targeting source must be checked, nonfuture, currently valid and at most366 days');}
@@ -17,10 +20,10 @@ export async function audience(tx:RepositoryFactory,c:ContentType,now:string){
   const communities:AlertCommunityRow[]=[];for(const id of c.community_ids)communities.push(await tx.repo(C.alertCommunities).require(id));
   const bs=await tx.repo(C.barangays).find({});const barangays=c.audience==='municipality_public'?bs:bs.filter(b=>communities.some(x=>x.barangay_id===b.id));
   const accounts=(await tx.repo(C.residentAccounts).find({in:{barangay_id:barangays.map(b=>b.id),import_id:[undefined]},limit:5001})).filter(isClaimed);
-  if(accounts.length>5000)throw new AppError(409,'ALERT_AUDIENCE_LOCAL_LIMIT','Local bounded audience supports5000 registered accounts; unavailable is not zero reach');
+  assertWithin(accounts.length,5000,'resident accounts',{message:'Local bounded audience supports5000 registered accounts; unavailable is not zero reach'});
   const users=await tx.repo(C.users).find({in:{id:accounts.map(a=>a.user_id)}});const userMap=new Map(users.map(u=>[u.id,u]));
   const memberships=await tx.repo(C.alertMemberships).find({in:{community_id:c.community_ids},limit:5001});
-  if(memberships.length>5000)throw new AppError(409,'ALERT_AUDIENCE_LOCAL_LIMIT','Local membership limit5000 reached');
+  assertWithin(memberships.length,5000,'resident accounts',{message:'Local membership limit5000 reached'});
   // BE-21: a resident may hold memberships of several targeted communities. Each account is still read once, so the
   // eligible list (inbox notice, push, SMS) and the totals count a resident once; a community's own coverage counts its
   // current members. A resident with one targeted membership keeps the fingerprint entry it had before BE-21, so
@@ -55,13 +58,15 @@ async function channels(tx:RepositoryFactory,eligible:readonly ClaimedAccount[])
  * 19 Nov 2026). Municipality-wide advisories have no memberships, so nobody leaves them.
  */
 async function publishedRecipients(tx:RepositoryFactory,a:AlertRow){
-  const rows=await tx.repo(C.alertRecipients).find({where:{advisory_id:a.id},limit:5001});
-  const accounts=(rows.length?await tx.repo(C.residentAccounts).find({in:{user_id:rows.map(r=>r.user_id)},limit:5001}):[]).filter(isClaimed);
+  // Round 2 item 8: every recipient or a refusal. These reads used to stop at 5,001 rows without a word, so a later send
+  // could miss residents the advisory had reached.
+  const rows=await findWithin(tx.repo(C.alertRecipients),{where:{advisory_id:a.id}},REACH_MAX,'advisory recipients');
+  const accounts=(rows.length?await findWithin(tx.repo(C.residentAccounts),{in:{user_id:rows.map(r=>r.user_id)}},REACH_MAX,'resident accounts'):[]).filter(isClaimed);
   const users=new Map((accounts.length?await tx.repo(C.users).find({in:{id:accounts.map(x=>x.user_id)}}):[]).map(u=>[u.id,u]));
   const eligible=accounts.filter(x=>{const u=users.get(x.user_id);return!!u&&u.kind==='citizen'&&!u.disabled_at&&!x.blocked;});
   const left=new Set<string>();
   if(a.content.audience==='communities'&&eligible.length){
-    const active=new Set((await tx.repo(C.alertMemberships).find({in:{user_id:eligible.map(x=>x.user_id),community_id:a.content.community_ids},limit:5001*27})).filter(m=>m.active).map(m=>m.user_id));
+    const active=new Set(within(await tx.repo(C.alertMemberships).find({in:{user_id:eligible.map(x=>x.user_id),community_id:a.content.community_ids},limit:REACH_MAX*27+1}),REACH_MAX*27,'audience memberships').filter(m=>m.active).map(m=>m.user_id));
     for(const x of eligible)if(!active.has(x.user_id))left.add(x.user_id);
   }
   return{eligible,left,...await channels(tx,eligible)};
@@ -90,7 +95,7 @@ export async function applicable(tx:RepositoryFactory,a:AlertRow,now:string){
  * reaches; nobody already recorded is removed.
  */
 export async function recordPublication(tx:RepositoryFactory,a:AlertRow,scope:{eligible:readonly ClaimedAccount[];heldBy:ReadonlyMap<string,string[]>;dto:{fingerprint:string}},at:string){
-  const repo=tx.repo(C.alertRecipients);const known=new Set((await repo.find({where:{advisory_id:a.id},limit:5001})).map(r=>r.user_id));
+  const repo=tx.repo(C.alertRecipients);const known=new Set((await findWithin(repo,{where:{advisory_id:a.id}},REACH_MAX,'advisory recipients')).map(r=>r.user_id));
   for(const x of scope.eligible)if(!known.has(x.user_id)){await repo.insert({advisory_id:a.id,content_revision:a.content_revision,user_id:x.user_id,community_ids:[...(scope.heldBy.get(x.user_id)??[])].sort(),published_at:at});known.add(x.user_id);}
   return{audience_fingerprint:scope.dto.fingerprint,recipient_count:known.size,captured_at:at,source:'publish' as const};
 }

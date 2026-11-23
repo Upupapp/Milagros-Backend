@@ -49,7 +49,8 @@ export async function seedDemoCentres(app:FastifyInstance):Promise<{created:numb
   if(s.sharing&&s.sharing.content_revision===s.content_revision&&Date.parse(s.sharing.expires_at)-now>RENEW_DAYS*DAY)continue;
   if(s.content_revision!==1)continue;// edited by staff: sharing it again is theirs to decide
   const history=await store.repo(C.centreHistory).find({where:{centre_id:row.id},limit:501});
-  if(history.some(h=>STAFF_ACTIONS.has(h.action)))continue;
+  // A history past 500 rows was not read in full (round 2 item 8): treat it as edited by staff and leave it alone.
+  if(history.length>500||history.some(h=>STAFF_ACTIONS.has(h.action)))continue;
   const body=Sharing.parse({client_uuid:ids.uuid(),expected_version:row.version,attested:true,checked_at:new Date(now).toISOString(),expires_at:new Date(now+SHARE_DAYS*DAY).toISOString(),evidence:NOTE});
   const id=row.id;
   await store.run(tx=>share(seedRequest(app,user,'/staff/centre-profiles/:id/share',{id}),tx,id,body));shared++;

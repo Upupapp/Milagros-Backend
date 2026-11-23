@@ -140,6 +140,11 @@ export class FileStore extends MemoryEngine {
     this.verifyIntegrity();return super.run(async tx=>{this.verifyIntegrity();if(this.commitFailed)throw new Error('Durable commit interrupted; close and restart before further access');return fn(tx);});
   }
 
+  /** A read unit refuses the same interrupted or unsafe store a write unit does. */
+  override async read<R>(fn:(tx:RepositoryFactory)=>Promise<R>):Promise<R>{
+    this.verifyIntegrity();return super.read(async tx=>{this.verifyIntegrity();if(this.commitFailed)throw new Error('Durable commit interrupted; close and restart before further access');return fn(tx);});
+  }
+
   private acquireLock(): void {
     const path = join(this.dir, LOCK);
     for (let attempt = 0; attempt < 2; attempt++) {

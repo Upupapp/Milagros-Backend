@@ -9,6 +9,7 @@ import { subSlug } from '../access/portal/nav.ts';
 import { assertInScope, requireStaff, scopeIn } from '../access/service.ts';
 import { viewableFilters } from '../command/access.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
+import { tooManyRecords } from '../../lib/row-limits.ts';
 
 /**
  * Sakuna v2 §2: one read-only register over both incident stores, each under its own permission and scope.
@@ -99,7 +100,11 @@ function matchesText(item: RegisterItem, q: string | undefined) {
   return [item.ref, item.title, item.location.description ?? '', item.reporter_name ?? ''].some((v) => v.toLowerCase().includes(n));
 }
 
-const tooMany = (source: string) => new AppError(409, 'REGISTER_LOCAL_LIMIT', `More than ${REGISTER_LIMIT} ${source} reports match; narrow the date range or filters`, { source, max: REGISTER_LIMIT });
+const tooMany = (source: string) => {
+  const e = tooManyRecords(REGISTER_LIMIT, `${source} reports`, { legacy: { code: 'REGISTER_LOCAL_LIMIT', status: 409 }, message: `More than ${REGISTER_LIMIT} ${source} reports match; narrow the date range or filters` });
+  // The register's details always named the source; kept for the Admin Portal.
+  return new AppError(e.statusCode, e.code, e.message, { source, max: REGISTER_LIMIT, what: `${source} reports` });
+};
 
 /**
  * Command cases for the filters with their received times, or null when a filter rules the whole store out.

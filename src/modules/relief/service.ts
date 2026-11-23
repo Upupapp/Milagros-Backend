@@ -14,6 +14,7 @@ import { atoms, positive } from './quantity.ts';
 import {currentUser} from '../relief-intake/service.ts';
 import {findTarget} from '../access/admin.ts';
 import type { RequestCreate, RequestEdit, OwnEdit, RequestRow, ReceiptType, WarehouseRow } from './schemas.ts';
+import { assertWithin } from '../../lib/row-limits.ts';
 
 export const item = 'Relief & logistics';
 /** Administrative discovery only: identifiers and current scope for the unchanged normal PUT. */
@@ -28,7 +29,7 @@ export async function reliefAccessTarget(req:FastifyRequest,tx:RepositoryFactory
   return {contract:'S07-RELIEF-ACCESS-1' as const,actor:{user_id:ctx.user.id,person_id:ctx.actor.id},target:{user_id:target.user.id,person_id:target.profile.person_id,profile_id:target.profile.id,disabled},access:{id:acl?.id??null,version:acl?.version??0,office_ids:acl?.office_ids??[],warehouse_ids:acl?.warehouse_ids??[]},capabilities:{assign:{allowed:!disabled,reasons:disabled?[{code:'TARGET_DISABLED',detail:'Target staff account is disabled'}]:[]}}};
 }
 const time = (req: FastifyRequest) => req.server.deps.clock.now().toISOString();
-const bound = (n: number) => { if (n > 500) throw new AppError(409,'RELIEF_LOCAL_LIMIT','Narrow the local scope; no silent truncation'); };
+const bound = (n: number) => { assertWithin(n,500,'relief records',{message:'Narrow the local scope; no silent truncation',legacy:{code:'RELIEF_LOCAL_LIMIT',status:409}}); };
 export async function access(req: FastifyRequest, tx: RepositoryFactory, action = 'View') {
   req.staffCtx = undefined;
   const ctx = await requireStaff(req);

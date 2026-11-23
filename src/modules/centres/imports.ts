@@ -11,6 +11,7 @@ import {Profile} from './schemas.ts';
 import {access,item,scoped,create,edit,digest} from './service.ts';
 import {parseCsv,type CsvFields} from './csv.ts';
 import {Ticket,type ImportTicket,type ImportResult,type PreviewInput,type Commit} from './import-schemas.ts';
+import { assertWithin } from '../../lib/row-limits.ts';
 const PREVIEW_MS=15*60000,RESULT_MS=7*86400000;
 async function authority(req:FastifyRequest,tx:RepositoryFactory){const ctx=await access(req,tx,'Import centre profiles');assertCan(ctx.person,'sakuna',item,'Edit centre profiles');assertCan(ctx.person,'sakuna',item,'View centre private');if(ctx.viewingAs)throw new AppError(403,'CENTRE_ACTUAL_ACTOR_REQUIRED','Sign in as yourself to import centres. You can’t import while viewing as someone else.');return ctx;}
 type Context=Awaited<ReturnType<typeof authority>>;
@@ -36,7 +37,7 @@ export async function preview(req:FastifyRequest,tx:RepositoryFactory,body:z.inf
   const duplicated=parsed.filter(r=>row.fields.centre_id?r.fields.centre_id===row.fields.centre_id:!r.fields.centre_id&&r.fields.name.trim().toLowerCase()===row.fields.name.trim().toLowerCase()&&r.fields.barangay===row.fields.barangay).length>1;
   if(duplicated)errors.push('Duplicate row identity in file; correct before committing');
   try{const p=await profile(tx,row.fields);const t:ImportTicket={schema:'S05-A2-1',job_id:body.job_id,actor_user_id:ctx.user.id,acting_person_id:ctx.person.id,source_digest:source,expires_at:expires,key:row.key,line:row.line,profile:p.data,centre_id:p.id,expected_version:p.version};await ticketScope(req,tx,ctx,t);if(p.id&&(await tx.repo(C.evacuationCentres).require(p.id)).version!==p.version)errors.push('Current version changed; review before commit');
-   if(!p.id){const exact=await tx.repo(C.evacuationCentres).findOne({name:p.data.name});const bar=await tx.repo(C.barangays).require(p.data.barangay_id);const candidates=await tx.repo(C.evacuationCentres).find({where:{barangay:bar.name},limit:501});if(candidates.length>500)throw new AppError(503,'CENTRE_LOCAL_LIMIT','There are too many centres to check at once. Import fewer rows.');if(exact||candidates.some(r=>r.name.trim().toLowerCase()===p.data.name.toLowerCase()))errors.push('Row conflicts or is unavailable; review an authorized stable ID/version');}
+   if(!p.id){const exact=await tx.repo(C.evacuationCentres).findOne({name:p.data.name});const bar=await tx.repo(C.barangays).require(p.data.barangay_id);const candidates=await tx.repo(C.evacuationCentres).find({where:{barangay:bar.name},limit:501});assertWithin(candidates.length,500,'evacuation centre records',{message:'There are too many centres to check at once. Import fewer rows.'});if(exact||candidates.some(r=>r.name.trim().toLowerCase()===p.data.name.toLowerCase()))errors.push('Row conflicts or is unavailable; review an authorized stable ID/version');}
    if(!errors.length)token=encode(req,t);
   }catch(e){if(e instanceof AppError&&[400,403,404].includes(e.statusCode))errors.push(e.statusCode===400?e.message:'Row conflicts or is unavailable under current access');else if(e instanceof NotFoundError)errors.push('Row conflicts or is unavailable under current access');else throw e;}
   rows.push({key:row.key,line:row.line,errors,row_token:token,suggested_decision:row.fields.centre_id?'Update' as const:'Create' as const});

@@ -15,6 +15,7 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { C, type CommandCaseRow, type DisasterSitrepRow } from '../../data/collections.ts';
 import { AppError, errorResponses } from '../../lib/errors.ts';
+import { projectWithin } from '../../lib/row-limits.ts';
 import { can, canOpenSub } from '../access/engine.ts';
 import { subSlug } from '../access/portal/nav.ts';
 import type { Person } from '../access/portal/types.ts';
@@ -22,7 +23,7 @@ import { requireStaff, scopeList, staffGuard } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { markNoChange } from '../audit/no-change.ts';
 import { Cell as SectorCell, SECTORS, affected, hide } from './affected.ts';
-import { evacueeTotals } from './evacuee-records.ts';
+import { TOTAL_FIELDS, evacueeTotals } from './evacuee-records.ts';
 import { asDisaster, figures } from './routes.ts';
 import { readSchedule, tierOf } from './sitrep.ts';
 import { sitrepCsv, sitrepFileName, sitrepPdf, sitrepXlsx } from './sitrep-export.ts';
@@ -67,6 +68,8 @@ const out = (r: DisasterSitrepRow) => ({ id: r.id, event_id: r.event_id, number:
 
 const base = { tags: ['Sakuna'], security: [{ bearerAuth: [] }] };
 const errors = errorResponses(400, 401, 403, 404, 409);
+/** Evacuation centres a SitRep counts before it refuses with 409 TOO_MANY_RECORDS (never a silent first 500). */
+const CENTRES_MAX = 5000;
 
 async function reader(req: FastifyRequest, id: string) {
   const ctx = await requireStaff(req);
@@ -97,18 +100,19 @@ export const disasterSitrepRoutes: FastifyPluginAsyncZod = async (app) => {
       const f = await figures(p, tx, d.id);
       const aff = await affected(p, tx, d.id);
       const teams = await tx.repo(C.centreTeams).find({ where: { event_id: d.id } });
-      const centreRows = (await tx.repo(C.evacuationCentres).find({ limit: 500 })).sort((a, b) => a.barangay.localeCompare(b.barangay) || a.name.localeCompare(b.name));
+      // Every centre (round 2, item 8: it counted the first 500 and dropped the rest); past CENTRES_MAX, 409 TOO_MANY_RECORDS.
+      const centreRows = (await projectWithin(tx.repo(C.evacuationCentres), {}, ['id', 'name', 'barangay'], CENTRES_MAX, 'evacuation centres')).sort((a, b) => a.barangay.localeCompare(b.barangay) || a.name.localeCompare(b.name));
       const centres = centreRows.length;
       let byType: { type: string; label: string; total: number }[] = [];
       if (f.incidents) {
-        const cases = scopeList(p, 'sakuna', await tx.repo(C.commandCases).find({ where: { event_id: d.id } }), (r: CommandCaseRow) => r.barangay);
+        const cases = scopeList(p, 'sakuna', await tx.repo(C.commandCases).project({ where: { event_id: d.id } }, ['barangay', 'assessment']), (r: Pick<CommandCaseRow, 'barangay'>) => r.barangay);
         const by = new Map<string, number>();
         for (const c of cases) by.set(c.assessment.type, (by.get(c.assessment.type) ?? 0) + 1);
         byType = [...by].map(([type, total]) => ({ type, label: TYPE_LABEL[type] ?? type, total })).sort((a, b) => b.total - a.total || a.label.localeCompare(b.label));
       }
       let evacuees: z.infer<typeof SitrepDetail>['evacuees_recorded'] = null;
       if (f.evacuees_recorded) {
-        const t = evacueeTotals(await tx.repo(C.evacueeRecords).find({ where: { event_id: d.id } }), d.started_on);
+        const t = evacueeTotals(await tx.repo(C.evacueeRecords).project({ where: { event_id: d.id } }, TOTAL_FIELDS), d.started_on);
         const sc = t.sectors;
         evacuees = { by_centre: t.by_centre, sectors: { pwd: hide(sc.pwd), solo_parents: hide(sc.solo_parents), four_ps: hide(sc.four_ps), pregnant: hide(sc.pregnant), lactating: hide(sc.lactating), seniors: hide(sc.seniors) } };
       }

@@ -65,7 +65,7 @@ describe('duplicate accounts (Sprint 11)', () => {
     assert.equal(mine.items[0].ref, d.ref);
     assert.equal(mine.items[0].other.mobile, '09XX XXX 9012', 'masked');
     assert.equal(mine.items[0].can_respond, true);
-    assert.equal(await app.deps.store.run((tx) => scanAll(tx, clock)), 0);
+    assert.equal(await scanAll(app.deps.store, clock), 0);
     // The second sign-up sees nothing: alerts go to the verified owner.
     const dupH = bearer(await signIn(app, 'perlita.quiambao.dup@example.com'));
     assert.deepEqual((await call('GET', '/citizen/duplicates', dupH)).json().items, []);

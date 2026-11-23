@@ -14,7 +14,8 @@ import { CLASSES } from '../residents/options.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { dokyuSummary, tulongSummary } from './summary.ts';
 import { SERIES_MIN_N, endOfDay, medianPerDay, perDay, shiftDay, statusAt, weekdayWeeks, type Spark } from './series.ts';
-import { ANALYTICS_LIMIT, available, compareHead, comparedBlock, denied, figures, guarded, previousRange, rangeOf, testData, type Compared, type Range, type SourceBlock } from './envelope.ts';
+import { ANALYTICS_BOUND, ANALYTICS_LIMIT, available, compareHead, comparedBlock, denied, figures, guarded, previousRange, rangeOf, testData, type Compared, type Range, type SourceBlock } from './envelope.ts';
+import { tooManyRecords } from '../../lib/row-limits.ts';
 
 /**
  * DB-20, DB-21 (API-DASHBOARDS §2): the Dokyu and Tulong overview figures, from each request's own status history and
@@ -88,7 +89,7 @@ export function trendOf(range: Range, instants: string[], force?: 'week', weigh?
 // ---------------------------------------------------------------- reads
 interface Scope { person: Person; kind: Kind; barangay: string | undefined; serviceKey: string | undefined }
 const requestIn = (s: Scope) => ({ ...scopeIn<RequestRow>(s.person, s.kind, { barangay: 'barangay', item: 'item' }), ...(s.barangay ? { barangay: [s.barangay] } : {}), ...(s.serviceKey ? { service_key: [s.serviceKey] } : {}) });
-const tooMany = (what: string) => new AppError(409, 'ANALYTICS_LOCAL_LIMIT', `Too many ${what} to count here; narrow the range or filters`);
+const tooMany = (what: string) => tooManyRecords(ANALYTICS_LIMIT, what, { legacy: ANALYTICS_BOUND, message: `Too many ${what} to count here; narrow the range or filters` });
 async function requestRows(tx: RepositoryFactory, s: Scope, extra: { in?: Record<string, readonly unknown[]>; range?: { field: 'submitted_at' | 'updated_at'; gte?: string; lt?: string } } = {}) {
   const rows = await tx.repo(C.requests).project({ where: { kind: s.kind }, in: { ...requestIn(s), ...(extra.in ?? {}) } as never, ...(extra.range ? { range: extra.range as never } : {}), limit: ANALYTICS_LIMIT + 1 }, REQUEST_FIELDS);
   if (rows.length > ANALYTICS_LIMIT) throw tooMany('requests');

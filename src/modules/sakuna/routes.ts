@@ -115,7 +115,7 @@ export const sakunaRoutes: FastifyPluginAsyncZod = async (app) => {
 
   // ---- staff hotlines
   app.get('/staff/hotlines', {
-    schema: { tags, operationId: 'staffListHotlines', summary: 'Legacy hotlines only; managed coordination contacts require scoped lifecycle', security: bearer, querystring: z.object(PageQuery), response: { 200: z.object({ items: z.array(Hotline), next_cursor: NextCursor }), ...errorResponses(400, 401, 403, 503) } },
+    schema: { tags, operationId: 'staffListHotlines', summary: 'Legacy hotlines only; managed coordination contacts require scoped lifecycle', security: bearer, querystring: z.object(PageQuery), response: { 200: z.object({ items: z.array(Hotline), next_cursor: NextCursor }), ...errorResponses(400, 401, 403, 409, 503) } },
   }, async (req) => staffHotlines(req, req.query));
   app.get('/staff/hotlines/:id', {
     schema: { tags, operationId: 'staffGetHotline', summary: 'One legacy hotline; managed IDs require scoped coordination lifecycle', security: bearer, params: Params, response: { 200: Hotline, ...errorResponses(401, 403, 404, 409) } },

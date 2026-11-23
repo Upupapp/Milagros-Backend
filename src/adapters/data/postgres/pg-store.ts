@@ -6,6 +6,7 @@ import {
   InvalidCursorError,
   InvalidValueError,
   NotFoundError,
+  ReadOnlyUnitError,
   UniqueViolationError,
   VersionConflictError,
   type CollectionSpec,
@@ -51,6 +52,13 @@ import { migrate, migrationStatus, MigrationError } from './migrations.ts';
  * holder into an error instead of a hang. Reads outside a unit of work never wait for the lock. Each write inside a
  * unit runs in a savepoint, so a rejected write (a duplicate, a version conflict) leaves the unit usable, as in the
  * other adapters.
+ *
+ * Read units (`store.read`, round 2 item 7, 23 Nov 2026) are `READ ONLY` transactions at `REPEATABLE READ`: every
+ * statement in one sees the same snapshot (taken at its first statement), which is a state between two write units
+ * because every write unit holds the schema's lock until it commits. They take no advisory lock, so a page that only
+ * reads never queues behind a long write unit, and a writer never waits for readers (a read takes only ACCESS SHARE
+ * table locks, which conflict with nothing a unit of work does). A write inside one is refused before it reaches the
+ * database (ReadOnlyUnitError), and Postgres would refuse it too (SQLSTATE 25006).
  */
 
 const MAX_LIMIT = 500;
@@ -66,6 +74,8 @@ interface Tx {
   savepoints: number;
   /** Set once COMMIT or ROLLBACK is under way: a straggling statement must not run on a released connection. */
   ended: boolean;
+  /** A read unit (`store.read`): no write lock, a READ ONLY snapshot, and every write refused. */
+  readOnly: boolean;
 }
 
 export type MigrationMode = 'off' | 'check' | 'apply';
@@ -158,17 +168,35 @@ export class PgStore implements DataStore {
 
   async run<R>(fn: (tx: RepositoryFactory) => Promise<R>): Promise<R> {
     this.assertOpen();
-    if (this.als.getStore()) return fn(this); // nested: join the outer unit of work
+    const current = this.als.getStore();
+    if (current?.readOnly) throw new ReadOnlyUnitError('store.run');
+    if (current) return fn(this); // nested: join the outer unit of work
+    return this.unit(fn, false);
+  }
+
+  /** A read-only unit of work: one snapshot, no write lock (see the class comment). Nested calls join the outer unit. */
+  async read<R>(fn: (tx: RepositoryFactory) => Promise<R>): Promise<R> {
+    this.assertOpen();
+    if (this.als.getStore()) return fn(this); // nested: join the outer unit of work (read or write)
+    return this.unit(fn, true);
+  }
+
+  private async unit<R>(fn: (tx: RepositoryFactory) => Promise<R>, readOnly: boolean): Promise<R> {
     await this.init();
     // The checked-out client has its own 'error' listener: a connection the server closes mid-unit fails this unit of
     // work instead of crashing the process.
     const { client, release } = await checkout(this.pool);
-    const tx: Tx = { client, created: new Set(), chain: Promise.resolve(), savepoints: 0, ended: false };
+    const tx: Tx = { client, created: new Set(), chain: Promise.resolve(), savepoints: 0, ended: false, readOnly };
     /** Set when ROLLBACK itself fails: the connection is then broken and must not go back to the pool. */
     let broken: Error | undefined;
     try {
-      await client.query('BEGIN');
-      await client.query('SELECT pg_advisory_xact_lock($1, $2)', [WRITE_LOCK, this.lockKey]);
+      if (readOnly) {
+        // No advisory lock: the snapshot is enough for a consistent read, and writers never wait for it.
+        await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+      } else {
+        await client.query('BEGIN');
+        await client.query('SELECT pg_advisory_xact_lock($1, $2)', [WRITE_LOCK, this.lockKey]);
+      }
       const result = await this.als.run(tx, () => fn(this));
       await tx.chain; // never rejects (see onConnection): only waits for statements still queued
       tx.ended = true;
@@ -216,8 +244,10 @@ export class PgStore implements DataStore {
   }
 
   /** A write: inside the caller's unit when there is one, else its own; always in a savepoint. */
-  async write<R>(fn: (db: Queryable, tx: Tx) => Promise<R>): Promise<R> {
-    if (!this.als.getStore()) return this.run(() => this.write(fn));
+  async write<R>(fn: (db: Queryable, tx: Tx) => Promise<R>, what = 'a write'): Promise<R> {
+    const current = this.als.getStore();
+    if (current?.readOnly) throw new ReadOnlyUnitError(what);
+    if (!current) return this.run(() => this.write(fn, what));
     return this.onConnection(async (db, tx) => {
       const sp = `sp${++tx!.savepoints}`;
       // A table created inside this write disappears with the savepoint, so forget it too.
@@ -319,6 +349,11 @@ class PgRepository<T extends Row> implements Repository<T> {
     return this.store.table(this.spec.name);
   }
 
+  /** A write, in a savepoint of the caller's unit (refused inside a read unit). */
+  private write<R>(fn: (db: Queryable, tx: Tx) => Promise<R>): Promise<R> {
+    return this.store.write(fn, `a write to ${this.spec.name}`);
+  }
+
   /** A read: empty when the table has never been written. */
   private read<R>(empty: R, fn: (db: Queryable) => Promise<R>): Promise<R> {
     return this.store.onConnection(async (db, tx) => {
@@ -373,12 +408,29 @@ class PgRepository<T extends Row> implements Repository<T> {
     });
   }
 
+  /**
+   * Only `fields` leave the database (round 2 item 8): the jsonb body is cut to those keys in SQL, so a read model or a
+   * count over thousands of rows moves a few bytes per row instead of every row's whole body. A field the row does not
+   * have reads back undefined (not null), as in the other adapters.
+   */
   async project<K extends keyof T & string>(query: FindQuery<T>, fields: readonly K[]): Promise<Array<Pick<T, K>>> {
-    const rows = await this.find(query);
-    return rows.map((row) => {
-      const out = {} as Pick<T, K>;
-      for (const f of fields) out[f] = row[f];
-      return out;
+    return this.read([], async (db) => {
+      const q = buildWhere(query);
+      const dir = query.order === 'desc' ? 'DESC' : 'ASC';
+      const limit = query.limit === undefined ? '' : ` LIMIT ${Math.max(0, Math.trunc(query.limit))}`;
+      const keys = fields.filter((f) => !SYSTEM.has(f));
+      const params = [...q.params, keys];
+      const r = await db.query<{ id: string; version: number; created_at: string; updated_at: string; data: Record<string, unknown> | null }>(
+        `SELECT id, version, created_at, updated_at, (SELECT jsonb_object_agg(e.k, e.v) FROM jsonb_each(data) AS e(k, v) WHERE e.k = ANY($${params.length}::text[])) AS data ` +
+          `FROM ${this.t}${q.sql} ORDER BY created_at ${dir}, id ${dir}${limit}`,
+        params,
+      );
+      return r.rows.map((row) => {
+        const full = toRow<T>({ ...row, data: row.data ?? {} });
+        const out = {} as Pick<T, K>;
+        for (const f of fields) out[f] = full[f];
+        return out;
+      });
     });
   }
 
@@ -419,7 +471,7 @@ class PgRepository<T extends Row> implements Repository<T> {
   }
 
   async insert(data: NewRow<T>, opts?: InsertOptions): Promise<T> {
-    return this.store.write(async (db, tx) => {
+    return this.write(async (db, tx) => {
       await this.store.ensure(db, tx, this.spec as unknown as CollectionSpec<Row>);
       const now = this.store.clock.now().toISOString();
       const { id: given, ...rest } = data as NewRow<T> & { id?: string };
@@ -439,7 +491,7 @@ class PgRepository<T extends Row> implements Repository<T> {
   }
 
   async update(id: string, patch: Patch<T>, expectedVersion?: number): Promise<T> {
-    return this.store.write(async (db) => {
+    return this.write(async (db) => {
       const current = await this.locked(db, id);
       if (expectedVersion !== undefined && current.version !== expectedVersion) {
         throw new VersionConflictError(this.spec.name, id, expectedVersion, current.version);
@@ -459,7 +511,7 @@ class PgRepository<T extends Row> implements Repository<T> {
   }
 
   async delete(id: string, expectedVersion?: number): Promise<void> {
-    await this.store.write(async (db) => {
+    await this.write(async (db) => {
       const current = await this.locked(db, id);
       if (expectedVersion !== undefined && current.version !== expectedVersion) {
         throw new VersionConflictError(this.spec.name, id, expectedVersion, current.version);

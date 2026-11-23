@@ -12,6 +12,7 @@ import {authority,stableId,bounded} from './authority.ts';
 import {program} from '../relief-rules/service.ts';
 import {assertInScope} from '../access/service.ts';
 import * as S from './schemas.ts';
+import { assertWithin } from '../../lib/row-limits.ts';
 
 type Authority=Awaited<ReturnType<typeof authority>>;
 const conflict=(ok:boolean)=>{if(!ok)throw new AppError(409,'COVERAGE_CHANGED','Refresh the current identity, scope, sources and versions');};
@@ -76,7 +77,7 @@ export async function writeCoverage(req:FastifyRequest,tx:RepositoryFactory,id:s
   if(current.some(e=>!a.sources.some(s=>s.source_id===e.provenance.source.source_id&&s.source_version===e.provenance.source.source_version)))throw new AppError(409,'COVERAGE_FACT_SOURCE_CHANGED','Reconcile facts against the current source revision before review');
   if(body.result==='confirmed_no_records'&&(current.length||a.claims.some(r=>r.claim.state!=='cancelled')||a.sources.some(s=>s.kind==='authoritative_system'&&s.reference!=='normal-local-S05-S06')))throw new AppError(409,'COVERAGE_RECORDS_EXIST','Recorded assistance or shared claims require reconciliation rather than a no-records assertion');
   if(a.gaps.some(g=>g.code==='ASSISTANCE_RECONCILIATION_REQUIRED'))throw new AppError(409,'COVERAGE_ASSISTANCE_UNRECONCILED','Every recorded assistance source must be matched to the register first. Match them, then try again.');
-  const priorReviews=await tx.repo(C.reliefCoverageReviews).find({where:{scope_id:a.scope.id},limit:501});if(priorReviews.length>500)throw new AppError(503,'COVERAGE_LOCAL_LIMIT','Complete bounded review history required');
+  const priorReviews=await tx.repo(C.reliefCoverageReviews).find({where:{scope_id:a.scope.id},limit:501});assertWithin(priorReviews.length,500,'coverage records',{message:'Complete bounded review history required'});
   const reviewGeneration=(await authority(req,tx,id)).generation;
   review=S.Review.parse({id:req.server.deps.ids.uuid(),version:Math.max(0,...priorReviews.map(r=>r.review.version))+1,generation:reviewGeneration,scope_id:a.scope.id,scope_version:a.scope.version,identity_fingerprint:a.d.identity.fingerprint,source_inventory_hash:a.source_inventory_hash,sources:refs,result:body.result,actor:a.p.actor,recorded_at:a.server_time});
   await tx.repo(C.reliefCoverageReviews).insert({id:review.id,scope_id:a.scope.id,reference:body.reference,review});
@@ -106,7 +107,7 @@ export async function writeCoverage(req:FastifyRequest,tx:RepositoryFactory,id:s
   const source=a.sources.find(s=>s.source_id===entry!.provenance.source.source_id)!;
   await tx.repo(C.reliefCoverageEntries).insert({id:entry.id,scope_id:a.scope.id,barangay_id:a.d.identity.barangay_id,office_id:a.p.officeRow.id,source_snapshot:source,entry});
   const oldLinks=old?await tx.repo(C.reliefCoverageEntryMembers).find({where:{entry_id:old.id},limit:501}):[];
-  if(oldLinks.length>500)throw new AppError(503,'COVERAGE_LOCAL_LIMIT','The full history of corrections is needed and is not available. Try again shortly.');
+  assertWithin(oldLinks.length,500,'coverage records',{message:'The full history of corrections is needed and is not available. Try again shortly.'});
   for(const member_key of new Set([...a.membershipKeys,...oldLinks.map(r=>r.member_key)]))await tx.repo(C.reliefCoverageEntryMembers).insert({entry_id:entry.id,member_key,program_key:a.op.mapping.program.key,cycle_id:a.op.mapping.cycle.id,item_id:a.op.mapping.line.item.id});
  }
  const operation=await tx.repo(C.reliefOperations).update(a.op.id,{mapping:a.op.mapping},a.op.version),current=context(await authority(req,tx,id));

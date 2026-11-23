@@ -15,6 +15,9 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { C, type CommandCaseRow, type DamageRow } from '../../data/collections.ts';
 import { AppError, errorResponses } from '../../lib/errors.ts';
+import { NextCursor, PageQuery } from '../../lib/http-schemas.ts';
+import { optionalPageAfterId } from '../../lib/pagination.ts';
+import { findWithin } from '../../lib/row-limits.ts';
 import { manilaDate } from '../../lib/time.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { can, canOpenSub } from '../access/engine.ts';
@@ -75,15 +78,22 @@ export function asDisaster(e: z.infer<typeof Event>): DisasterOut {
 const sumOf = (vals: (number | null)[]) => (vals.every((v) => v === null) ? null : vals.reduce<number>((a, v) => a + (v ?? 0), 0));
 const current = (r: DamageRow) => r.status === 'validated' && r.validated_revision === r.content_revision;
 
-/** The figures one person may see for one disaster: counts only, in their barangays. */
+/**
+ * The figures one person may see for one disaster: counts only, in their barangays. Counted in the database (round 2,
+ * item 8): incidents by barangay and phase, relief cycles and evacuee families are grouped counts, so a disaster with
+ * thousands of reports is counted in full without loading them.
+ */
 export async function figures(person: Person, tx: RepositoryFactory, eventId: string): Promise<z.infer<typeof Figures>> {
   let incidents: z.infer<typeof Figures>['incidents'] = null;
   if (opens(person, 'Incident reports') || opens(person, 'Command & response')) {
-    const rows = scopeList(person, 'sakuna', await tx.repo(C.commandCases).find({ where: { event_id: eventId } }), (r: CommandCaseRow) => r.barangay);
-    const isOpen = (r: CommandCaseRow) => r.phase !== 'closed' && r.phase !== 'legacy_closed';
-    const by = new Map<string, { total: number; open: number }>();
-    for (const r of rows) { const b = by.get(r.barangay) ?? { total: 0, open: 0 }; b.total++; if (isOpen(r)) b.open++; by.set(r.barangay, b); }
-    incidents = { total: rows.length, open: rows.filter(isOpen).length, by_barangay: [...by].map(([barangay, v]) => ({ barangay, ...v })).sort((a, b) => b.total - a.total || a.barangay.localeCompare(b.barangay)) };
+    const cases = tx.repo(C.commandCases);
+    const total = await cases.countBy('barangay', { where: { event_id: eventId } });
+    const closed = await cases.countBy('barangay', { where: { event_id: eventId }, in: { phase: CLOSED_PHASES } });
+    const by = scopeList(person, 'sakuna', Object.keys(total), (b) => b).map((barangay) => ({ barangay, total: total[barangay]!, open: total[barangay]! - (closed[barangay] ?? 0) }));
+    incidents = {
+      total: by.reduce((n, b) => n + b.total, 0), open: by.reduce((n, b) => n + b.open, 0),
+      by_barangay: by.sort((a, b) => b.total - a.total || a.barangay.localeCompare(b.barangay)),
+    };
   }
   let damage: z.infer<typeof Figures>['damage'] = null;
   if (opens(person, 'Damage & needs')) {
@@ -104,7 +114,7 @@ export async function figures(person: Person, tx: RepositoryFactory, eventId: st
     };
   }
   let relief: z.infer<typeof Figures>['relief'] = null;
-  if (opens(person, 'Relief & logistics')) relief = { cycles: (await tx.repo(C.reliefCycles).find({ where: { event_id: eventId } })).length };
+  if (opens(person, 'Relief & logistics')) relief = { cycles: await tx.repo(C.reliefCycles).count({ event_id: eventId }) };
   const evacuees = canReadEvacueeRecords(person) ? await evacueesRecorded(tx, eventId) : null;
   return { incidents, damage, relief, evacuees_recorded: evacuees };
 }
@@ -121,20 +131,34 @@ async function manager(req: FastifyRequest) {
   return ctx;
 }
 const order = { active: 0, monitoring: 1, completed: 2 } as const;
+const CLOSED_PHASES: CommandCaseRow['phase'][] = ['closed', 'legacy_closed'];
+/**
+ * Disasters the list reads before it refuses with 409 TOO_MANY_RECORDS (round 2, item 8). It used to read the first 500
+ * and drop the rest without a word. Every disaster is listed now; `limit`/`cursor` page it, and only the page's
+ * disasters have their figures counted.
+ */
+const DISASTERS_MAX = 5000;
 /** One disaster per name and start date (the damage_events `key`). */
 
 export const disasterRoutes: FastifyPluginAsyncZod = async (app) => {
   const { store, clock } = app.deps;
 
   app.get('/staff/disasters', {
-    preHandler: staffGuard({ tab: 'sakuna' }), schema: { ...base, operationId: 'listDisasters', summary: 'Disasters with the figures the person may see: active first, then monitoring, then completed; newest first within each', response: { 200: z.object({ items: z.array(Item) }), ...errors } },
-  }, async (req) => {
+    preHandler: staffGuard({ tab: 'sakuna' }),
+    schema: {
+      ...base, operationId: 'listDisasters', summary: 'Disasters with the figures the person may see: active first, then monitoring, then completed; newest first within each',
+      description: 'Every disaster (round 2, 23 Nov 2026: never the first 500 only). Without `limit` or `cursor` the whole list comes back as before; with them it is paged in the same order and `next_cursor` leads on. Past 5,000 disasters: 409 TOO_MANY_RECORDS.',
+      querystring: z.object(PageQuery), response: { 200: z.object({ items: z.array(Item), next_cursor: NextCursor }), ...errors },
+    },
+  }, async (req) => store.read(async (tx) => {
     const ctx = await reader(req);
-    const rows = (await store.repo(C.damageEvents).find({ limit: 500 })).map(asDisaster)
-      .sort((a, b) => order[a.state] - order[b.state] || b.started_on.localeCompare(a.started_on) || b.created_at.localeCompare(a.created_at));
-    const schedule = await readSchedule(store), now = clock.now();
-    return { items: await Promise.all(rows.map(async (d) => ({ disaster: d, figures: await figures(ctx.person, store, d.id), sitrep: await sitrep(ctx.person, store, d, schedule, now) }))) };
-  });
+    const rows = (await findWithin(tx.repo(C.damageEvents), {}, DISASTERS_MAX, 'disasters')).map(asDisaster)
+      .sort((a, b) => order[a.state] - order[b.state] || b.started_on.localeCompare(a.started_on) || b.created_at.localeCompare(a.created_at) || a.id.localeCompare(b.id));
+    const page = optionalPageAfterId(rows, req.query.cursor, req.query.limit);
+    const schedule = await readSchedule(tx), now = clock.now();
+    const items = await Promise.all(page.items.map(async (d) => ({ disaster: d, figures: await figures(ctx.person, tx, d.id), sitrep: await sitrep(ctx.person, tx, d, schedule, now) })));
+    return { items, next_cursor: page.next_cursor };
+  }));
 
   app.get('/staff/disasters/:id', {
     preHandler: staffGuard({ tab: 'sakuna' }), schema: { ...base, operationId: 'getDisaster', summary: 'One disaster and the figures the person may see', params, response: { 200: Item, ...errors } },

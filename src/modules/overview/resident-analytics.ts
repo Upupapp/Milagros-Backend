@@ -7,12 +7,13 @@ import { subSlug } from '../access/portal/nav.ts';
 import { requireStaff } from '../access/service.ts';
 import type { DataStore, RepositoryFactory } from '../../ports/repository.ts';
 import type { Clock } from '../../ports/clock.ts';
-import { ANALYTICS_LIMIT, available, compareHead, comparedBlock, denied, guarded, previousRange, rangeOf, testData, type Compared, type Range, type SourceBlock } from './envelope.ts';
+import { ANALYTICS_BOUND, ANALYTICS_LIMIT, available, compareHead, comparedBlock, denied, guarded, previousRange, rangeOf, testData, type Compared, type Range, type SourceBlock } from './envelope.ts';
 import { resolveBarangay, spread, trendOf } from './service-analytics.ts';
 import { combineTables, suppressTable, type SuppressedTable } from './suppress.ts';
 import { residentSummary } from './summary.ts';
 import { canExportOverview } from './policy.ts';
 import { SERIES_MIN_N, dayOf, endOfDay, medianPerDay, perDay, shiftDay, type Spark } from './series.ts';
+import { tooManyRecords } from '../../lib/row-limits.ts';
 
 /**
  * DB-30 (API-DASHBOARDS §3): registered residents, verification, the sign-up funnel, Digital IDs (issued and claimed),
@@ -43,7 +44,7 @@ export async function recordIdClaim(tx: RepositoryFactory, row: Pick<ResidentIdR
 
 const day = (iso: string) => manilaDate(new Date(iso));
 const inRange = (iso: string | null | undefined, r: Range) => !!iso && day(iso) >= r.from && day(iso) <= r.to;
-const tooMany = (what: string) => new AppError(409, 'ANALYTICS_LOCAL_LIMIT', `Too many ${what} to count here; narrow the range or filters`);
+const tooMany = (what: string) => tooManyRecords(ANALYTICS_LIMIT, what, { legacy: ANALYTICS_BOUND, message: `Too many ${what} to count here; narrow the range or filters` });
 const PENDING = ['Pending Review', 'Resubmitted'] as const;
 
 /** The barangays a person sees in a tab, after the barangay filter; pushed into every query. */

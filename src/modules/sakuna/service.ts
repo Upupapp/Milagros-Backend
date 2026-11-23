@@ -15,6 +15,7 @@ import { phoneDevices } from '../identity/devices.ts';
 import { resolveBarangayRef } from '../reference/barangay-ref.ts';
 import {assertLegacyChannel,assertLegacyRow,legacyPublicRows} from '../coordination/service.ts';
 import {assertLegacyCentreIdentity} from '../centres/service.ts';
+import { assertWithin } from '../../lib/row-limits.ts';
 
 const TAB = 'sakuna';
 const SUB = { incidents: 'Incident reports', hotlines: 'Hotlines', centres: 'Evacuation centres', advisories: 'Advisories & alerts' } as const;
@@ -176,7 +177,7 @@ type Page = { limit?: number | undefined; cursor?: string | undefined };
 export async function staffHotlines(req: FastifyRequest, q: Page = {}) {
   await staffFor(req, SUB.hotlines, 'View');
   const rows = await req.server.deps.store.repo(C.hotlines).find({in:{managed_directory:[undefined,false]},limit:501});
-  if(rows.length>500)throw new AppError(503,'DIRECTORY_LOCAL_LIMIT','Narrow the legacy directory');
+  assertWithin(rows.length,500,'directory contacts',{message:'Narrow the legacy directory'});
   rows.sort((a,b)=>a.sort-b.sort);
   const page = optionalPageAfterId(rows, q.cursor, q.limit);
   return { items: page.items.map(hotlineDto), next_cursor: page.next_cursor };

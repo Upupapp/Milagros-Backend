@@ -12,10 +12,11 @@ import {isSessionRevoked} from '../identity/sessions.ts';
 import {appendAudit} from '../audit/audit.ts';
 import {assertVersion,markNoChange} from '../audit/no-change.ts';
 import type {CentreState,ProfileData,ReceiptData,Create,Edit,Key,Sharing,Query} from './schemas.ts';
+import { assertWithin } from '../../lib/row-limits.ts';
 
 export const item='Centre profiles';
 const time=(req:FastifyRequest)=>req.server.deps.clock.now().toISOString();
-function bound(n:number){if(n>500)throw new AppError(503,'CENTRE_LOCAL_LIMIT','There are too many records to show at once. Narrow the search.');}
+function bound(n:number){assertWithin(n,500,'evacuation centre records',{message:'There are too many records to show at once. Narrow the search.'});}
 export async function access(req:FastifyRequest,tx:RepositoryFactory,action='View'){
  req.staffCtx=undefined;const ctx=await requireStaff(req);const user=await tx.repo(C.users).require(ctx.user.id);
  if(user.disabled_at||user.token_version!==ctx.user.token_version)throw new AppError(401,'CENTRE_SESSION_CHANGED','Your access changed. Sign in again.');

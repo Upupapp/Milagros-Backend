@@ -9,6 +9,7 @@ import {assertVersion,markNoChange} from '../audit/no-change.ts';
 import {hash} from '../damage/service.ts';
 import {atoms,decimal,positive} from './quantity.ts';
 import {StockReceipt,StockAdjustment,StockOriginal,StockMovement,type AdjustBodyType,type StockBody,type StockLotType} from './stock-schemas.ts';
+import { assertWithin } from '../../lib/row-limits.ts';
 
 type Context=Awaited<ReturnType<typeof access>>;
 const now=(req:FastifyRequest)=>req.server.deps.clock.now().toISOString();
@@ -39,10 +40,10 @@ export async function stockLot(req:FastifyRequest,tx:RepositoryFactory,id:string
  return{lot_id:lot.id,lot_version:lot.version,warehouse:{id:w.id,version:w.version,office_id:w.office_id,name:w.name,barangay_id:w.barangay_id},item:{id:i.id,version:i.version,office_id:i.office_id,name:i.name,unit_code:i.unit_code,precision:p,active:i.active},lot_code:lot.lot_code,unit,expiry_kind:lot.expiry_kind,expires_on:lot.expires_on,opening:op?{state:'declared',declaration:{command_uuid:op.command_uuid,movement_id:op.movement_id,quantity:op.quantity,unit:op.unit,source:op.source,occurred_at:op.occurred_at,recorded_at:op.recorded_at,actor_user_id:op.actor_user_id,acting_person_id:op.acting_person_id}}:{state:'unknown',declaration:null},balance:{on_hand:known?quantity(lot.on_hand_atoms):null,reserved:known?quantity(lot.reserved_atoms):null,quarantined:known?quantity(lot.quarantined_atoms):null,available:known?quantity(available.toString()):null,low_stock:known&&i.unit_code===lot.unit_code&&i.precision===lot.precision?available<=atoms(i.low_buffer,p):null},adjust:{allowed:adjustReasons.length===0,reasons:adjustReasons},receive:{allowed:reasons.length===0,reasons},server_time:now(req)};
 }
 export async function stockContext(req:FastifyRequest,tx:RepositoryFactory){
- const ctx=await access(req,tx),candidates=await tx.repo(C.reliefWarehouses).find({in:{...(ctx.offices?{office_id:ctx.offices}:{}),...(ctx.warehouses?{id:ctx.warehouses}:{})},limit:501});if(candidates.length>500)throw new AppError(409,'RELIEF_LOCAL_LIMIT','Narrow reference scope');
+ const ctx=await access(req,tx),candidates=await tx.repo(C.reliefWarehouses).find({in:{...(ctx.offices?{office_id:ctx.offices}:{}),...(ctx.warehouses?{id:ctx.warehouses}:{})},limit:501});assertWithin(candidates.length,500,'relief records',{message:'Narrow reference scope',legacy:{code:'RELIEF_LOCAL_LIMIT',status:409}});
  const warehouses=[];for(const candidate of candidates){try{const w=await warehouse(tx,ctx,candidate.id);warehouses.push({id:w.id,version:w.version,office_id:w.office_id,name:w.name,barangay_id:w.barangay_id});}catch(e){if(e instanceof AppError&&e.statusCode===403)continue;throw e;}}
  const assignment=await tx.repo(C.reliefAccess).findOne({person_id:ctx.person.id});const mayAdjust=!ctx.viewingAs&&permitted(ctx,'Adjust stock')&&warehouses.some(w=>assignment?.office_ids.includes(w.office_id)&&assignment.warehouse_ids.includes(w.id));
- const items=await tx.repo(C.reliefItems).find({in:{office_id:[...new Set(warehouses.map(w=>w.office_id))]},limit:501});if(items.length>500)throw new AppError(409,'RELIEF_LOCAL_LIMIT','Narrow item scope');
+ const items=await tx.repo(C.reliefItems).find({in:{office_id:[...new Set(warehouses.map(w=>w.office_id))]},limit:501});assertWithin(items.length,500,'relief records',{message:'Narrow item scope',legacy:{code:'RELIEF_LOCAL_LIMIT',status:409}});
  return{contract:'S07-STOCK-1' as const,capabilities:{adjust_stock:mayAdjust,view_inventory:true,receive_stock:!ctx.viewingAs&&permitted(ctx,'Receive stock'),declare_opening:!ctx.viewingAs&&permitted(ctx,'Declare opening stock'),view_ledger:true,recover_own_commands:!ctx.viewingAs&&(permitted(ctx,'Receive stock')||permitted(ctx,'Declare opening stock')||mayAdjust)},dependencies:{stock_recording:'available' as const,entitlement:'unavailable' as const,distribution:'unavailable' as const},warehouses,items:items.map(i=>({id:i.id,version:i.version,office_id:i.office_id,name:i.name,unit_code:i.unit_code,precision:i.precision,active:i.active}))};
 }
 export async function stockCommand(req:FastifyRequest,tx:RepositoryFactory,id:string,body:StockBody,kind:'stock_opening'|'stock_receive'){

@@ -10,8 +10,9 @@ import {assertVersion,markNoChange} from '../audit/no-change.ts';
 import {appendAudit} from '../audit/audit.ts';
 import {hash} from '../damage/service.ts';
 import {Review,type ReviewBodyType} from './review-schemas.ts';
+import { assertWithin } from '../../lib/row-limits.ts';
 
-function bound(n:number){if(n>500)throw new AppError(409,'RELIEF_LOCAL_LIMIT','Narrow the local scope; no silent truncation');}
+function bound(n:number){assertWithin(n,500,'relief records',{message:'Narrow the local scope; no silent truncation',legacy:{code:'RELIEF_LOCAL_LIMIT',status:409}});}
 async function reviews(tx:RepositoryFactory,id:string){const rows=await tx.repo(C.reliefReviews).find({where:{request_id:id},limit:501});bound(rows.length);return rows.sort((a,b)=>b.review_version-a.review_version);}
 const actual=(ctx:Awaited<ReturnType<typeof access>>)=>{if(ctx.viewingAs)throw new AppError(403,'RELIEF_ACTUAL_ACTOR_REQUIRED','Administrative review requires the actual staff actor');};
 async function detail(req:FastifyRequest,tx:RepositoryFactory,id:string,action='View'){

@@ -16,8 +16,9 @@ import {atoms,positive} from '../relief/quantity.ts';
 import {provenance} from '../relief/service.ts';
 import {preview} from './preview.ts';
 import * as S from './schemas.ts';
+import { assertWithin } from '../../lib/row-limits.ts';
 const now=(r:FastifyRequest)=>r.server.deps.clock.now().toISOString();
-const bound=(n:number)=>{if(n>500)throw new AppError(503,'RULE_LOCAL_LIMIT','Complete scoped references unavailable; narrow scope');};
+const bound=(n:number)=>{assertWithin(n,500,'rule references',{message:'Complete scoped references unavailable; narrow scope'});};
 const cap=(allowed:boolean,code='RULE_ACTION_REQUIRED',detail='Current assignment and fine action required')=>({allowed,reasons:allowed?[]:[{code,detail}]});
 const conflict=(ok:boolean)=>{if(!ok)throw new AppError(409,'RULE_VERSION_CONFLICT','Refresh and compare current versions and reviewed material');};
 async function staff(req:FastifyRequest,tx:RepositoryFactory){

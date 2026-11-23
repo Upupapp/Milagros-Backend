@@ -1,6 +1,6 @@
 # PostgreSQL: schema, migrations, import and tests
 
-Status: implemented and tested locally against PostgreSQL 16 (Phase 2a, branch `feature/production-readiness`).
+Status: implemented and tested locally against PostgreSQL 16 (Phase 2a, built on `feature/production-readiness`; on `main` since).
 Nothing here has run against a hosted database, and none of it is production-approved: the hosting provider is the
 LGU's choice and still open, production sign-in is blocked until the owner approves an auth provider, and the default
 data adapter stays `file`.
@@ -30,6 +30,35 @@ touched, and a waiting writer holds a pooled connection. Units take milliseconds
 municipality's traffic, but throughput is one unit at a time per schema. Reads outside a unit never wait. Moving to
 row-level locking would mean re-proving every read-modify-write path (counters, reference sequences, unique checks
 that span collections) and is not planned. Separate schemas on one database no longer block each other.
+
+**Read units (round 2, item 7, 23 Nov 2026).** Every GET handler used to run in `store.run`, so a page that only reads
+queued for the write lock behind every write, and a long write unit (the nightly duplicate scan, an import) held up
+every page; a typhoon surge of reads and reports was the bad case. `store.read(fn)` is a unit of work for reads: a
+`READ ONLY` transaction at `REPEATABLE READ`, with no advisory lock. Its statements all see one snapshot, taken at its
+first statement; because every write unit holds the schema lock until it commits, that snapshot is always a state
+between two write units, the same consistency a read under the lock had. A read unit takes only `ACCESS SHARE` table
+locks, which nothing a unit of work does conflicts with, so readers never wait for writers and writers never wait for
+readers. Writes are exactly as before: still serialised by the lock, still all-or-nothing.
+
+- Any write inside a read unit (insert, update, delete, or a `store.run` started inside it) throws
+  `ReadOnlyUnitError` before it reaches the database (and Postgres would refuse it: SQLSTATE 25006). A read called
+  inside a write unit joins it and sees its uncommitted writes.
+- The memory and file adapters implement the same call; there it takes the same mutex as `run` (their units are
+  in-process and short), so behaviour and tests are identical across adapters.
+- 103 GET handlers moved to `store.read`. 27 stay in `store.run` because they write: a read audit row
+  (`centre_profile.read`, `coordination.read`, `centre_import.results_read`, exports), or a record created on first view (`ensureIndividual`,
+  `ensureHousehold`, `ensureVulnerability`, `ensureAssessment`, `ensureChecklist`).
+- Long write units are split where they can be: the nightly duplicate scan reads every account in one read unit and
+  flags pairs in write units of 50 (`SCAN_BATCH`), each pair checked again on the accounts as they are then; stuck
+  advisory deliveries are recovered 500 per unit until none is left; the retention sweep was already batched
+  (21e3ffa). An import's rows are already written one short unit per row. Not split, on purpose: an import's
+  `finish` and `undo` (one unit each, so an import is undone completely or not at all, with its audit row; an
+  import's rows are bounded by its files, at most 5,000 per file), and a SitRep (one unit, so its number and its frozen
+  figures go together). The SitRep now reads the families it counts a chunk of 500 ids at a time instead of three
+  queries per family, which is what made it long.
+- Tests: the repository contract (all three adapters) covers read units; `postgres-store.test.ts` shows four read
+  units finishing while a write unit holds the lock (with `lock_timeout` at 300 ms, so a queued read would fail), a
+  writer committing while a read unit is open, and the read unit keeping its snapshot.
 
 **Timeouts.** A connection is awaited for at most 10 s; a unit waits at most 30 s for the write lock (`lock_timeout`,
 SQLSTATE 55P03); a connection idle inside a transaction for 60 s is closed by the server

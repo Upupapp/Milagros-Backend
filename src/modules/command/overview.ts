@@ -11,6 +11,7 @@ import {access as alertAccess,visibleCommunityIds,visibleIds,snapshotScope} from
 import {applicable,currentProvenance} from '../alerts/audience.ts';
 import {filters} from './access.ts';
 import type {CentreOverview,StockOverview,AdvisoryOverview,OverviewSource} from './overview-schemas.ts';
+import { assertWithin } from '../../lib/row-limits.ts';
 
 // A request-local view of the clock: source services share one evaluation cutoff,
 // without moving the application clock or changing another request's time.
@@ -63,7 +64,7 @@ async function stockData(req:FastifyRequest,tx:RepositoryFactory,at:string){
  req.staffCtx=undefined;
  const context=await stockContext(req,tx),stamp=times(),reasons:string[]=[];
  const candidates=await tx.repo(C.reliefLots).find({in:{warehouse_id:context.warehouses.map(w=>w.id)},limit:501});
- if(candidates.length>500)throw new AppError(503,'OVERVIEW_STOCK_LOCAL_LIMIT','Overview supports500 scoped lots; narrow source scope');
+ assertWithin(candidates.length,500,'stock lots',{message:'Overview supports500 scoped lots; narrow source scope',legacy:{code:'OVERVIEW_STOCK_LOCAL_LIMIT',status:503}});
  const data:StockOverview={scoped_warehouses:context.warehouses.length,evaluated_warehouses:0,evaluated_lots:0,groups:[],source_times:stamp.value()},failed=new Set<string>();
  for(const w of context.warehouses){const row=await tx.repo(C.reliefWarehouses).require(w.id);stamp.add(row,row.provenance.expires_at);}
  for(const row of candidates){
@@ -102,11 +103,13 @@ async function advisoryData(req:FastifyRequest,tx:RepositoryFactory,at:string){
 }
 export async function operationalOverview(original:FastifyRequest,tx:RepositoryFactory,at:string){
  const req=atCutoff(original,at);
- const rows=await tx.repo(C.commandCases).project({in:{...await filters(req,tx),phase:['received','validated','dispatched','responding','closure_review']},limit:5001},['barangay_id']);
- const complete=rows.length<=5000;
+ // Round 2 item 8: counted in the database (one grouped count), so every active case counts; the totals used to be
+ // withheld past 5,000 (COMMAND_ACTIVE_LOCAL_LIMIT, still a valid reason for clients, no longer given).
+ const byBarangay=await tx.repo(C.commandCases).countBy('barangay_id',{in:{...await filters(req,tx),phase:['received','validated','dispatched','responding','closure_review']}});
+ const active=Object.values(byBarangay).reduce((n,v)=>n+v,0),complete=true;
  // Sequential services deliberately clear/reload their own current staff context.
  const centres=await source(at,'assigned_visible_readiness_centres',()=>centreData(req,tx));
  const stock=await source(at,'scoped_warehouse_inventory',()=>stockData(req,tx,at));
  const advisory_coverage=await source(at,'visible_canonical_communities',()=>advisoryData(req,tx,at));
- return{contract:'command-operational-overview-v1' as const,checked_at:at,active_incidents:complete?rows.length:null,affected_barangays:complete?new Set(rows.map(r=>r.barangay_id)).size:null,command_counts_complete:complete,command_counts_reasons:complete?[]:['COMMAND_ACTIVE_LOCAL_LIMIT'],centres,stock,advisory_coverage};
+ return{contract:'command-operational-overview-v1' as const,checked_at:at,active_incidents:active,affected_barangays:Object.keys(byBarangay).length,command_counts_complete:complete,command_counts_reasons:[] as string[],centres,stock,advisory_coverage};
 }

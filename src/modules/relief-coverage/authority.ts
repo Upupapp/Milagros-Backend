@@ -12,11 +12,12 @@ import {NormalRecordedScope} from '../normal-arrival/authority.ts';
 import {atoms} from '../relief/quantity.ts';
 import {recipientAliases} from '../residents/identity-aliases.ts';
 import * as S from './schemas.ts';
+import { assertWithin } from '../../lib/row-limits.ts';
 
 export function stableId(value:string){const h=createHash('sha256').update(value).digest('hex');return `${h.slice(0,8)}-${h.slice(8,12)}-5${h.slice(13,16)}-a${h.slice(17,20)}-${h.slice(20,32)}`;}
 export const recordedAssistanceKey=(program:string,cycle:string,item:string,record:string)=>stableId('normal-assistance:'+program+':'+cycle+':'+item+':'+record);
 const revision=(value:unknown)=>parseInt(bodyHash(value).slice(0,12),16)+1;
-export function bounded(n:number){if(n>500)throw new AppError(503,'COVERAGE_LOCAL_LIMIT','Complete bounded source inventory required; narrow the scope');}
+export function bounded(n:number){assertWithin(n,500,'coverage records',{message:'Complete bounded source inventory required; narrow the scope'});}
 
 /** Read-only authority. Missing legacy lineage is a gap, never an empty history assertion.
  * Registers require an explicit referenced review; normal operational history cannot be waived.

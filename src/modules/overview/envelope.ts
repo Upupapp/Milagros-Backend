@@ -24,6 +24,8 @@ export async function guarded<T>(at: string, read: () => Promise<SourceBlock<T>>
 
 /** Rows one source may read for one figure set before the caller must narrow the range; never truncated. */
 export const ANALYTICS_LIMIT = 5000;
+/** The code the Admin Portal reads for an analytics bound (lib/row-limits.ts keeps it rather than TOO_MANY_RECORDS). */
+export const ANALYTICS_BOUND = { code: 'ANALYTICS_LOCAL_LIMIT', status: 409 } as const;
 const MAX_RANGE_DAYS = 366;
 
 export interface Range { from: string; to: string; basis: string }

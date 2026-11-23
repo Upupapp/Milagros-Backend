@@ -13,7 +13,7 @@
  */
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
-import { C, type DamageRow } from '../../data/collections.ts';
+import { C, type DamageRow, type FamilyMemberRow, type FamilyRow, type IndividualRow } from '../../data/collections.ts';
 import { AppError, errorResponses } from '../../lib/errors.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { can, canOpenSub } from '../access/engine.ts';
@@ -55,6 +55,28 @@ export const seesNames = (p: Person) => p.superAdmin || (p.scope === 'lgu' && (c
 const current = (r: DamageRow) => r.status === 'validated' && r.validated_revision === r.content_revision;
 const flagged = (row: Record<string, unknown>, s: Sector) => row[FLAG[s]] === true;
 
+/** Rows fetched per query when the families of a disaster are read (round 2, item 8). */
+const CHUNK = 500;
+
+/**
+ * The families named in `valid`, their heads and their members, read a chunk of ids at a time: a few queries for a
+ * disaster that named thousands of families, where it used to be three queries per family (inside the SitRep's write
+ * unit, holding the write lock all the while). Every family is read; nothing is cut.
+ */
+async function namedFamilies(tx: RepositoryFactory, valid: DamageRow[]) {
+  const ids = [...new Set(valid.flatMap((r) => r.data.family_ids))];
+  const chunks = <T>(xs: T[]) => Array.from({ length: Math.ceil(xs.length / CHUNK) }, (_, i) => xs.slice(i * CHUNK, (i + 1) * CHUNK));
+  const families = new Map<string, FamilyRow>();
+  for (const part of chunks(ids)) for (const f of await tx.repo(C.families).find({ in: { id: part } })) families.set(f.id, f);
+  const heads = new Map<string, IndividualRow>();
+  for (const part of chunks([...new Set([...families.values()].map((f) => f.head_individual_id))])) for (const h of await tx.repo(C.individuals).find({ in: { id: part } })) heads.set(h.id, h);
+  const members = new Map<string, FamilyMemberRow[]>();
+  for (const part of chunks([...families.keys()])) {
+    for (const m of await tx.repo(C.familyMembers).find({ in: { family_id: part } })) members.set(m.family_id, [...(members.get(m.family_id) ?? []), m]);
+  }
+  return { families, heads, members };
+}
+
 /** Who the disaster affected, as this person may see it; null without access to Damage & needs. */
 export async function affected(person: Person, tx: RepositoryFactory, eventId: string): Promise<AffectedType | null> {
   if (!opens(person, 'Damage & needs')) return null;
@@ -64,6 +86,7 @@ export async function affected(person: Person, tx: RepositoryFactory, eventId: s
     rows = rows.filter((r) => (acl?.office_ids ?? []).includes(r.office_id));
   }
   const valid = rows.filter(current).sort((a, b) => a.barangay.localeCompare(b.barangay));
+  const named = await namedFamilies(tx, valid);
   const names = seesNames(person);
   const seen = new Set<string>();
   const acc = new Map<string, { families: number; people: number } & Record<Sector, number>>();
@@ -77,11 +100,11 @@ export async function affected(person: Person, tx: RepositoryFactory, eventId: s
     for (const fid of r.data.family_ids) {
       if (seen.has('family:' + fid)) continue;
       seen.add('family:' + fid);
-      const family = await tx.repo(C.families).get(fid);
+      const family = named.families.get(fid);
       if (!family) continue;
       a.families++;
-      const head = await tx.repo(C.individuals).get(family.head_individual_id);
-      const members = await tx.repo(C.familyMembers).find({ where: { family_id: fid } });
+      const head = named.heads.get(family.head_individual_id);
+      const members = named.members.get(fid) ?? [];
       const people: { key: string; name: string; row: Record<string, unknown> }[] = [];
       if (head) people.push({ key: 'account:' + head.account_id, name: [head.first_name, head.last_name].filter(Boolean).join(' '), row: head as unknown as Record<string, unknown> });
       for (const m of members) people.push({ key: m.linked_account_id ? 'account:' + m.linked_account_id : 'member:' + m.id, name: m.full_name, row: m as unknown as Record<string, unknown> });

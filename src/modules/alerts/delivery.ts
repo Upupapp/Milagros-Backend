@@ -15,6 +15,7 @@ import {hash} from '../damage/service.ts';
 import {smsParts} from '../../ports/alerts.ts';
 import {normalizeMobile} from '../../ports/auth.ts';
 import {manilaDate} from '../../lib/time.ts';
+import { assertWithin } from '../../lib/row-limits.ts';
 /** BE-17: SMS parts sent per Manila day, against the provider's `smsPolicy.dailyPartCap` (system setting, one row). */
 export const SMS_DAILY_USAGE_SETTING='sms_daily_usage';
 /** BE-24: the `error` of a resident's SMS row when another resident with the same number was texted instead. */
@@ -38,12 +39,12 @@ export async function send(req:FastifyRequest,tx:RepositoryFactory,id:string,bod
   const unsupported=body.channels.filter(c=>!transport.channels.includes(c));if(unsupported.length)throw new AppError(400,'ADVISORY_CHANNEL_NOT_CONNECTED',unsupported.includes('push')?'Push is not sent from this form: residents get the push when the advisory is published (if advisory push is on). Choose SMS only.':'SMS is not connected. Choose push only.',{channels:unsupported});
   if(body.channels.includes('sms')&&transport.smsPolicy){const parts=smsParts(a.content.sms_text),max=transport.smsPolicy.maxParts;if(parts>max)throw new AppError(400,'ADVISORY_PROVIDER_TEXT_LIMIT',`The SMS text needs ${parts} parts; at most ${max} are allowed, and each part costs one credit. Shorten the SMS text.`,{sms_parts:parts,max_parts:max});}
   if(body.channels.some(c=>Buffer.byteLength(c==='push'?a.content.push_text:a.content.sms_text,'utf8')>(c==='push'?transport.maxPushUtf8Bytes:transport.maxSmsUtf8Bytes)))throw new AppError(400,'ADVISORY_PROVIDER_TEXT_LIMIT','Text exceeds configured provider UTF8 policy; character count is not transport readiness');
-  const priorDeliveries=await tx.repo(C.alertDeliveries).find({where:{advisory_id:id},limit:1001});if(priorDeliveries.length>1000)throw new AppError(409,'ADVISORY_DELIVERY_LOCAL_LIMIT','Local1000-delivery history limit reached');
+  const priorDeliveries=await tx.repo(C.alertDeliveries).find({where:{advisory_id:id},limit:1001});assertWithin(priorDeliveries.length,1000,'advisory deliveries',{message:'Local1000-delivery history limit reached'});
   const eligible=new Map(scope.eligible.map(account=>[account.user_id,account]));const selected=retryIds?priorDeliveries.filter(d=>retryIds.includes(d.id)):[];
   if(retryIds&&(selected.length!==retryIds.length||new Set(retryIds).size!==retryIds.length||selected.some(d=>d.state!=='failed'||!d.retry_eligible||d.content_revision!==a.content_revision||!body.channels.includes(d.channel))))throw new AppError(409,'ADVISORY_RETRY_UNSAFE','Retry only explicit failed eligible attempts from the current revision; unknown/sending/accepted/delivered are not blind retries');
   const deliveries:AlertDeliveryRow[]=[];const skipped:Record<string,number>={};const skip=(key:string)=>{skipped[key]=(skipped[key]??0)+1;};
   const targets=retryIds?selected.map(d=>({userId:d.user_id,channel:d.channel,old:d})):scope.eligible.flatMap(account=>body.channels.map(channel=>({userId:account.user_id,channel,old:undefined as AlertDeliveryRow|undefined})));
-  if(targets.length>500)throw new AppError(409,'ADVISORY_SEND_LOCAL_LIMIT','At most500 registered recipient/channel attempts per local command');
+  assertWithin(targets.length,500,'recipients',{message:'At most500 registered recipient/channel attempts per local command'});
   // BE-24 (owner, 19 Nov 2026): residents may share a phone (family phones), but one advisory never texts a number twice.
   // `texted` holds each normalised number already given an SMS attempt for this revision, with the resident it is recorded
   // against: earlier sends first (cancelled ones texted nobody), then this one in audience order. A later resident with the same number gets a
@@ -102,7 +103,21 @@ async function issueDelivery(deps:Deps,id:string,attempt:string){
   await deps.store.run(async tx=>{const d=await tx.repo(C.alertDeliveries).require(id);if(d.attempt_id!==attempt||d.state!=='sending')return;await change(tx,d,{state:result.state,provider_ref:result.provider_ref,error:result.error,retry_eligible:result.state==='failed'&&result.retry_safe,accepted_at:result.state==='provider_accepted'?deps.clock.now().toISOString():null},deps.clock.now().toISOString(),'provider_result');});
 }
 async function boundedSend(deps:Deps,d:AlertDeliveryRow,text:string,to:string|null){let timer:ReturnType<typeof setTimeout>|undefined;try{return await Promise.race([deps.alertTransport.send({channel:d.channel,user_id:d.user_id,idempotency_key:d.idempotency_key,text,advisory_id:d.advisory_id,content_revision:d.content_revision,to}),new Promise<never>((_resolve,reject)=>{timer=setTimeout(()=>reject(new Error('Provider transport timeout')),15000);})]);}finally{if(timer)clearTimeout(timer);}}
-export async function recoverSending(deps:Deps){const cutoff=deps.clock.now().getTime()-5*60000;await deps.store.run(async tx=>{const rows=await tx.repo(C.alertDeliveries).find({where:{state:'sending'},limit:1001});for(const d of rows)if(Date.parse(d.updated_at)<=cutoff)await change(tx,d,{state:'unknown',retry_eligible:false,error:'Interrupted attempt requires provider reconciliation'},deps.clock.now().toISOString(),'recovery');});}
+/**
+ * Marks attempts stuck in `sending` for 5 minutes as unknown. Round 2 item 8: in batches until none is left (it used to
+ * look at the first 1,001 `sending` rows only, so a larger backlog stayed stuck); each batch is its own short unit.
+ */
+export async function recoverSending(deps:Deps,batch=500){
+  const cutoff=deps.clock.now().getTime()-5*60000,before=new Date(cutoff+1).toISOString();
+  for(;;){
+    const n=await deps.store.run(async tx=>{
+      const rows=await tx.repo(C.alertDeliveries).find({where:{state:'sending'},range:{field:'updated_at',lt:before},limit:batch});
+      for(const d of rows)await change(tx,d,{state:'unknown',retry_eligible:false,error:'Interrupted attempt requires provider reconciliation'},deps.clock.now().toISOString(),'recovery');
+      return rows.length;
+    });
+    if(n<batch)return;
+  }
+}
 export async function receipt(deps:Deps,raw:string,headers:Record<string,unknown>){
   if(deps.alertTransport.kind!=='sandbox')throw new AppError(503,'ADVISORY_PROVIDER_UNAVAILABLE','No configured authenticated sandbox receipt source');
   const signature=typeof headers['x-alert-signature']==='string'?headers['x-alert-signature']:'';const timestamp=typeof headers['x-alert-timestamp']==='string'?headers['x-alert-timestamp']:'';

@@ -9,6 +9,7 @@ import { appendAudit } from '../audit/audit.ts';
 import { centreScope, type Context as ReadinessContext } from '../centre-readiness/basis.ts';
 import { access as evacuationAccess, item as EVACUEES } from '../evacuees/service.ts';
 import { buildWorkbook, headerClass, sha256, templateDifferences, TEMPLATE_ROWS, type PersonRow, type Sex } from './workbook.ts';
+import { findWithin } from '../../lib/row-limits.ts';
 
 /**
  * Sakuna v2 §5: the LGU's Pre-DisasterProfile template filled with the people currently recorded present in one
@@ -252,8 +253,9 @@ export async function profilingCentres(req: FastifyRequest) {
   return store.run(async (tx) => {
     const ctx = await evacuationAccess(req, tx);
     if (ctx.offices && ctx.offices.length === 0) throw new AppError(403, 'EVAC_OFFICE_UNASSIGNED', 'No evacuation office is assigned to you');
-    const synthetic = new Set((await tx.repo(C.arrivalSources).find({ limit: 1001 })).map((s) => s.centre_id));
-    const centres = (await tx.repo(C.evacuationCentres).find({ where: { managed_profile: true }, limit: 1001 })).filter((c) => c.profile_state && inScope(ctx.person, 'sakuna', c.barangay) && !synthetic.has(c.id));
+    // Round 2 item 8: every centre or 409 TOO_MANY_RECORDS (these read the first 1,001 and dropped the rest).
+    const synthetic = new Set((await findWithin(tx.repo(C.arrivalSources), {}, 1000, 'sample arrival sources')).map((s) => s.centre_id));
+    const centres = (await findWithin(tx.repo(C.evacuationCentres), { where: { managed_profile: true } }, 1000, 'centre profiles')).filter((c) => c.profile_state && inScope(ctx.person, 'sakuna', c.barangay) && !synthetic.has(c.id));
     const canExport = can(ctx.person, 'sakuna', EVACUEES, 'Export reports') && can(ctx.person, 'sakuna', EVACUEES, 'View evacuee needs') && !ctx.viewingAs;
     const barangays = new Map((await tx.repo(C.barangays).find({})).map((b) => [b.id, b.name]));
     const visible = new Map<string, boolean>();

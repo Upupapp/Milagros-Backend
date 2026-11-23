@@ -9,9 +9,10 @@ import {canonicalFamily} from '../evacuees/identity.ts';
 import {validateState} from '../evacuees/transitions.ts';
 import {hash} from '../damage/service.ts';
 import type {BasisType,MaterialType} from './schemas.ts';
+import { assertWithin } from '../../lib/row-limits.ts';
 export const item='Centre readiness';
 export const actions=['View','View readiness private','Prepare centre readiness','Submit centre readiness','Approve centre readiness','View readiness history'];
-export function bounded(n:number,max=500){if(n>max)throw new AppError(503,'READINESS_LOCAL_LIMIT','Narrow the local scope; no silent truncation');}
+export function bounded(n:number,max=500){assertWithin(n,max,'readiness records',{message:'Narrow the local scope; no silent truncation',legacy:{code:'READINESS_LOCAL_LIMIT',status:503}});}
 export async function access(req:FastifyRequest,tx:RepositoryFactory,action='View',actual=false){
   req.staffCtx=undefined;const ctx=await requireStaff(req),u=await tx.repo(C.users).require(ctx.user.id),s=req.auth?.session;
   if(u.disabled_at||u.token_version!==ctx.user.token_version||s&&(s.expiresAt<=req.server.deps.clock.now()||s.key&&await isSessionRevoked(tx,s.key)))throw new AppError(401,'SESSION_REVOKED','Current authenticated session required');

@@ -19,6 +19,7 @@ import { advisorySummary, centreSummary, incidentSummary } from '../overview/sum
 import { canExportOverview } from '../overview/policy.ts';
 import { SERIES_MIN_N, endOfDay, firstDayOf, medianPerDay, perDay, shiftDay, type Spark } from '../overview/series.ts';
 import { ANALYTICS_LIMIT, available, compareHead, comparedBlock, denied, figures, guarded, previousRange, rangeOf as envelopeRange, testData, type Compared, type Range } from '../overview/envelope.ts';
+import { assertWithin } from '../../lib/row-limits.ts';
 
 /**
  * Sakuna v2 §3: analytics from stored records only. Each data source is its own block (available / denied /
@@ -261,7 +262,7 @@ async function syntheticCentres(tx: RepositoryFactory) {
 export async function centreListing(tx: RepositoryFactory, person: Person, barangay: string | undefined) {
   if (!canOpenSub(person, 'sakuna', subSlug('Evacuation centres'))) throw new AppError(403, 'NO_ACCESS', 'No access to Evacuation centres');
   let rows = scopeList(person, 'sakuna', (await tx.repo(C.evacuationCentres).find({ in: { managed_profile: [false, undefined] }, limit: 1001 })), (r) => r.barangay);
-  if (rows.length > 1000) throw new AppError(409, 'ANALYTICS_LOCAL_LIMIT', 'Too many legacy centres');
+  assertWithin(rows.length,1000,'records',{message:'Too many legacy centres',legacy:{code:'ANALYTICS_LOCAL_LIMIT',status:409}});
   if (barangay) rows = rows.filter((r) => r.barangay === barangay);
   rows.sort((a, b) => a.name.localeCompare(b.name));
   return {
@@ -276,7 +277,7 @@ export async function centreProfiles(req: FastifyRequest, tx: RepositoryFactory,
   const ctx = await profileAccess(req, tx);
   const rows = scopeList(ctx.person, 'sakuna', await tx.repo(C.evacuationCentres).find({ where: { managed_profile: true }, limit: 1001 }), (r) => r.barangay)
     .filter((r) => r.profile_state && (!barangay || r.barangay === barangay));
-  if (rows.length > 1000) throw new AppError(409, 'ANALYTICS_LOCAL_LIMIT', 'Too many centre profiles');
+  assertWithin(rows.length,1000,'records',{message:'Too many centre profiles',legacy:{code:'ANALYTICS_LOCAL_LIMIT',status:409}});
   const synthetic = await syntheticCentres(tx);
   const real = rows.filter((r) => !synthetic.has(r.id));
   return {
@@ -293,7 +294,7 @@ export async function presentRoster(req: FastifyRequest, tx: RepositoryFactory, 
   const ctx = await evacuationAccess(req, tx);
   if (ctx.offices && ctx.offices.length === 0) throw new AppError(403, 'EVAC_OFFICE_UNASSIGNED', 'No evacuation office is assigned to you');
   const families = await tx.repo(C.evacuationFamilies).project({ ...(ctx.offices ? { in: { office_id: ctx.offices } } : {}), limit: ANALYTICS_LIMIT + 1 }, ['id', 'barangay_id']);
-  if (families.length > ANALYTICS_LIMIT) throw new AppError(409, 'ANALYTICS_LOCAL_LIMIT', 'Too many evacuee families in scope');
+  assertWithin(families.length,ANALYTICS_LIMIT,'records',{message:'Too many evacuee families in scope',legacy:{code:'ANALYTICS_LOCAL_LIMIT',status:409}});
   const names = new Map((await tx.repo(C.barangays).find({})).map((b) => [b.id, b.name]));
   const visible = families.filter((f) => { const n = names.get(f.barangay_id); return !!n && inScope(ctx.person, 'sakuna', n) && (!barangay || n === barangay); }).map((f) => f.id);
   const members = visible.length ? await tx.repo(C.evacuationMembers).project({ in: { aggregate_id: visible }, where: { state: 'present' } }, ['centre_id', 'aggregate_id']) : [];
@@ -364,7 +365,7 @@ export async function evacueeFlows(req: FastifyRequest, tx: RepositoryFactory, b
   const ctx = await evacuationAccess(req, tx);
   if (ctx.offices && ctx.offices.length === 0) throw new AppError(403, 'EVAC_OFFICE_UNASSIGNED', 'No evacuation office is assigned to you');
   const rows = await tx.repo(C.evacuationHistory).find({ in: { action: ['arrive', 'checkout', 'depart', 'receive'] }, range: { field: 'created_at', ...manilaDays(range.from, range.to) }, limit: ANALYTICS_LIMIT + 1 });
-  if (rows.length > ANALYTICS_LIMIT) throw new AppError(409, 'ANALYTICS_LOCAL_LIMIT', 'Too many evacuation events in range; narrow it');
+  assertWithin(rows.length,ANALYTICS_LIMIT,'records',{message:'Too many evacuation events in range; narrow it',legacy:{code:'ANALYTICS_LOCAL_LIMIT',status:409}});
   const barangays = new Map((await tx.repo(C.barangays).find({})).map((b) => [b.id, b.name]));
   const synthetic = await syntheticCentres(tx);
   const visible = rows.filter((h) => {
@@ -450,7 +451,7 @@ export async function managedAdvisoryStats(req: FastifyRequest, tx: RepositoryFa
 export async function legacyAdvisoryStats(req: FastifyRequest, tx: RepositoryFactory, person: Person, q: { level?: AdvisoryRow['level'] | undefined }, range: Range) {
   if (!canOpenSub(person, 'sakuna', subSlug('Advisories & alerts'))) throw new AppError(403, 'NO_ACCESS', 'No access to Advisories & alerts');
   const all = await tx.repo(C.advisories).find({ in: { alert_managed: [false, undefined] }, ...(q.level ? { where: { level: q.level } } : {}), limit: ANALYTICS_LIMIT + 1 });
-  if (all.length > ANALYTICS_LIMIT) throw new AppError(409, 'ANALYTICS_LOCAL_LIMIT', 'Too many legacy advisories');
+  assertWithin(all.length,ANALYTICS_LIMIT,'records',{message:'Too many legacy advisories',legacy:{code:'ANALYTICS_LOCAL_LIMIT',status:409}});
   const rows = all.filter((a) => a.audience_barangays.length === 0 || a.audience_barangays.some((b) => inScope(person, 'sakuna', b)));
   const now = req.server.deps.clock.now().toISOString();
   const inRange = (t: string | null) => !!t && manilaDate(new Date(t)) >= range.from && manilaDate(new Date(t)) <= range.to;
@@ -529,7 +530,7 @@ async function centreSeries(req: FastifyRequest, tx: RepositoryFactory, barangay
       const ctx = await evacuationAccess(req, tx);
       const earliest = [range.from, shiftDay(today, -30)].sort()[0]!;
       const rows = await tx.repo(C.evacuationHistory).find({ in: { action: ['arrive', 'checkout', 'depart', 'receive'] }, range: { field: 'created_at', ...manilaDays(earliest, null) }, limit: ANALYTICS_LIMIT + 1 });
-      if (rows.length > ANALYTICS_LIMIT) throw new AppError(409, 'ANALYTICS_LOCAL_LIMIT', 'Too many evacuation events');
+      assertWithin(rows.length,ANALYTICS_LIMIT,'records',{message:'Too many evacuation events',legacy:{code:'ANALYTICS_LOCAL_LIMIT',status:409}});
       const first = await tx.repo(C.evacuationHistory).find({ in: { action: ['arrive', 'checkout', 'depart', 'receive'] }, limit: ANALYTICS_LIMIT + 1 });
       const names = new Map((await tx.repo(C.barangays).find({})).map((b) => [b.id, b.name]));
       const synthetic = await syntheticCentres(tx);

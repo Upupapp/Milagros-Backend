@@ -2,6 +2,35 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: one "too many records" error, and lists that never stop at 500 (round 2, owner, 23 Nov 2026)
+
+Additive (OpenAPI refrozen: optional query parameters and response fields added, one status documented on one route;
+nothing removed or renamed).
+- **New error code `409 TOO_MANY_RECORDS`**, `details: {max, what}`: a list, figure or check that must see every
+  record and would see more than its bound refuses instead of answering from part of them. The message says what to
+  narrow. It replaces these codes, which no client read: `ADVISORY_DELIVERY_LOCAL_LIMIT`, `ADVISORY_SEND_LOCAL_LIMIT`,
+  `ALERT_AUDIENCE_LOCAL_LIMIT`, `ALERT_HISTORY_LOCAL_LIMIT` (409) and `ARRIVAL_LOCAL_LIMIT`, `CENTRE_LOCAL_LIMIT`,
+  `CHECKOUT_LOCAL_LIMIT`, `CONFIG_LOCAL_LIMIT`, `COVERAGE_LOCAL_LIMIT`, `DIRECTORY_LOCAL_LIMIT`,
+  `INTAKE_LOCAL_LIMIT`, `PLANNING_LOCAL_LIMIT`, `RULE_LOCAL_LIMIT` (503; now 409, documented on those routes), and
+  `EVAC_LOCAL_LIMIT` (409). Unchanged, because the Admin Portal reads them: `ANALYTICS_LOCAL_LIMIT`,
+  `REGISTER_LOCAL_LIMIT` (409), `READINESS_LOCAL_LIMIT`, `OVERVIEW_STOCK_LOCAL_LIMIT` (503), `RELIEF_LOCAL_LIMIT`
+  (409); `COMMAND_ACTIVE_LOCAL_LIMIT` stays a valid `command_counts_reasons` value. `GET /staff/hotlines` documents 409.
+- `GET /staff/disasters`: every disaster (it listed the first 500 and dropped the rest). Optional `limit` (1-200) and
+  `cursor`; the reply adds `next_cursor` (null without paging, as before the whole list comes back). Past 5,000
+  disasters: 409 `TOO_MANY_RECORDS`.
+- `GET /staff/disasters/{id}/teams`: every centre in the person's barangays and every staff account (they stopped at
+  500 centres and 1,000 staff). Optional `limit`/`cursor` page the centres in the same order; the reply adds
+  `next_cursor`. The team history and the personnel CSV read every centre and staff account too.
+- `POST /staff/disasters/{id}/sitreps`: a new SitRep counts every evacuation centre (it counted the first 500), every
+  family its validated assessments name and every evacuee record. Saved SitReps are unchanged.
+- Disaster figures (`GET /staff/disasters`, `GET /staff/disasters/{id}`): same fields, counted in the database.
+- `GET /staff/command-overview`: `active_incidents` and `affected_barangays` are counted in full (a grouped count);
+  they were null past 5,000 active cases. `command_counts_complete` is now always true.
+- `GET /staff/disaster-report-context`: `events` lists every disaster (it listed the latest 100) and `roles` every role
+  (it stopped at 500).
+- No other shape changed. Behind the scenes (no contract change): GET handlers that only read run in read-only units
+  of work that never wait for writes on Postgres (CHANGELOG, round 2 item 7).
+
 ## Unreleased: incident report chat (owner, 23 Nov 2026)
 
 Additive (OpenAPI refrozen: six operations, one enum value and descriptions added; nothing removed or renamed). The

@@ -8,8 +8,9 @@ import { viewableFilters } from '../command/access.ts';
 import { OPEN_REQUEST_STATUSES } from '../requests/dto.ts';
 import { PICKUP_SUBS } from '../requests/staff.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
-import { ANALYTICS_LIMIT } from './envelope.ts';
+import { ANALYTICS_BOUND, ANALYTICS_LIMIT } from './envelope.ts';
 import { isOverdue, sinceOf, targetsFor, workingDaysBetween } from './service-analytics.ts';
+import { tooManyRecords } from '../../lib/row-limits.ts';
 
 /**
  * DB-40 and Q-47 (API-DASHBOARDS §4): what the Merged dashboard adds to /staff/dashboard. Every item comes from a
@@ -37,7 +38,7 @@ const WHY: Record<Category, (i: Item) => string> = {
 };
 const days = (since: string, now: Date) => Math.round(((now.getTime() - Date.parse(since)) / DAY_MS) * 10) / 10;
 const oldestFirst = (a: Item, b: Item) => a.since.localeCompare(b.since) || a.ref.localeCompare(b.ref);
-const tooMany = () => new AppError(409, 'ANALYTICS_LOCAL_LIMIT', 'Too many records to rank here');
+const tooMany = () => tooManyRecords(ANALYTICS_LIMIT, 'records', { legacy: ANALYTICS_BOUND, message: 'Too many records to rank here' });
 type SourceState = 'available' | 'denied' | 'unavailable';
 const extra = { incident_type: null, target_working_days: null, working_days_waiting: null };
 

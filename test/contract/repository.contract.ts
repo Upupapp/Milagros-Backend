@@ -8,6 +8,7 @@ import { ManualClock } from '../../src/ports/clock.ts';
 import { SequentialIdGen } from '../../src/ports/idgen.ts';
 import {
   NotFoundError,
+  ReadOnlyUnitError,
   UniqueViolationError,
   VersionConflictError,
   defineCollection,
@@ -255,6 +256,99 @@ export function repositoryContract(adapter: string, open: OpenStore) {
         /rollback both/,
       );
       assert.equal(await outside.count(), 0);
+    });
+
+    it('a read unit sees committed rows, through its own repositories and ones obtained outside it', async () => {
+      const outside = store.repo(Widgets);
+      const a = await outside.insert(w('A'));
+      const seen = await store.read(async (tx) => ({ inside: await tx.repo(Widgets).get(a.id), outside: await outside.count(), page: (await tx.repo(Widgets).list()).items.length }));
+      assert.deepEqual(seen, { inside: a, outside: 1, page: 1 });
+    });
+
+    it('a read unit refuses every write (insert, update, delete, a nested run) and writes nothing', async () => {
+      const a = await store.repo(Widgets).insert(w('A'));
+      const outside = store.repo(Notes);
+      await store.read(async (tx) => {
+        await assert.rejects(tx.repo(Widgets).insert(w('B')), ReadOnlyUnitError);
+        await assert.rejects(tx.repo(Widgets).update(a.id, { name: 'changed' }), ReadOnlyUnitError);
+        await assert.rejects(tx.repo(Widgets).delete(a.id), ReadOnlyUnitError);
+        await assert.rejects(outside.insert({ widget_id: a.id, text: 'x' }), ReadOnlyUnitError);
+        await assert.rejects(store.run(async (inner) => inner.repo(Notes).insert({ widget_id: a.id, text: 'y' })), ReadOnlyUnitError);
+        // A refused write leaves the read unit usable.
+        assert.equal((await tx.repo(Widgets).require(a.id)).name, 'Widget A');
+      });
+      assert.deepEqual((await store.repo(Widgets).all()).map((r) => [r.sku, r.name, r.version]), [['A', 'Widget A', 1]]);
+      assert.equal(await store.repo(Notes).count(), 0);
+    });
+
+    it('a read inside a write unit joins it (sees its uncommitted writes) and rolls back with it', async () => {
+      await assert.rejects(
+        store.run(async (tx) => {
+          await tx.repo(Widgets).insert(w('A'));
+          assert.equal(await store.read(async (r) => r.repo(Widgets).count()), 1);
+          throw new Error('rollback');
+        }),
+        /rollback/,
+      );
+      assert.equal(await store.repo(Widgets).count(), 0);
+    });
+
+    it('a read unit sees one state: a write committed while it is open does not show in it', async () => {
+      await store.repo(Widgets).insert(w('A'));
+      let started!: () => void;
+      let release!: () => void;
+      const isOpen = new Promise<void>((r) => (started = r));
+      const gate = new Promise<void>((r) => (release = r));
+      const reading = store.read(async (tx) => {
+        const before = await tx.repo(Widgets).count();
+        started();
+        await gate;
+        return { before, after: await tx.repo(Widgets).count(), skus: (await tx.repo(Widgets).all()).map((r) => r.sku) };
+      });
+      await isOpen;
+      // Memory and file: the writer waits for the read unit. Postgres: it commits while the read unit is open.
+      const writing = store.repo(Widgets).insert(w('B'));
+      await Promise.race([writing, new Promise((r) => setTimeout(r, 100))]);
+      release();
+      const seen = await reading;
+      await writing;
+      assert.deepEqual(seen, { before: 1, after: 1, skus: ['A'] });
+      assert.equal(await store.repo(Widgets).count(), 2);
+    });
+
+    it('a failing read unit passes its error on and leaves the store usable', async () => {
+      await assert.rejects(store.read(async () => { throw new Error('read failed'); }), /read failed/);
+      await store.repo(Widgets).insert(w('A'));
+      assert.equal(await store.read(async (tx) => tx.repo(Widgets).count()), 1);
+    });
+
+    it('find by id (where or IN) answers from the primary key, including rows written earlier in the unit', async () => {
+      const a = await store.repo(Widgets).insert(w('A'));
+      const b = await store.repo(Widgets).insert(w('B'));
+      assert.deepEqual((await store.repo(Widgets).find({ in: { id: [b.id, 'missing', a.id] } })).map((r) => r.sku), ['A', 'B']);
+      assert.deepEqual((await store.repo(Widgets).find({ where: { id: b.id } })).map((r) => r.sku), ['B']);
+      assert.deepEqual(await store.repo(Widgets).find({ in: { id: [] } }), []);
+      await store.run(async (tx) => {
+        const c = await tx.repo(Widgets).insert(w('C'));
+        await tx.repo(Widgets).delete(a.id);
+        await tx.repo(Widgets).update(b.id, { name: 'renamed' });
+        assert.deepEqual((await tx.repo(Widgets).find({ in: { id: [a.id, b.id, c.id] } })).map((r) => [r.sku, r.name]), [['B', 'renamed'], ['C', 'Widget C']]);
+        assert.deepEqual((await tx.repo(Widgets).find({ where: { id: a.id } })), []);
+      });
+    });
+
+    it('project returns only the asked fields, a missing field as undefined, in find order', async () => {
+      await store.repo(Widgets).insert(w('A', { owner: 'o1', tags: ['t'] }));
+      await store.repo(Widgets).insert(w('B'));
+      const legacy = await store.repo(Notes).insert({ widget_id: 'w', text: 'n' });
+      await store.repo(Notes).update(legacy.id, { text: undefined } as never);
+      const rows = await store.repo(Widgets).project({ order: 'desc' }, ['sku', 'owner', 'tags', 'version']);
+      assert.deepEqual(rows, [{ sku: 'B', owner: null, tags: [], version: 1 }, { sku: 'A', owner: 'o1', tags: ['t'], version: 1 }]);
+      const notes = await store.repo(Notes).project({}, ['id', 'text']);
+      assert.equal(notes.length, 1);
+      assert.equal(notes[0]!.id, legacy.id);
+      assert.equal(notes[0]!.text, undefined);
+      assert.deepEqual(await store.repo(Widgets).project({ where: { sku: 'A' }, limit: 1 }, ['name']), [{ name: 'Widget A' }]);
     });
 
     it('writers are serialised: concurrent read-modify-write units never lose an update', async () => {

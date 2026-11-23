@@ -127,10 +127,20 @@ describe('hot paths (v1 review sweep)', () => {
       for (let i = 0; i < accounts.length; i++) for (let j = i + 1; j < accounts.length; j++) {
         if (matchOf(accounts[i]!, accounts[j]!)) { const [a, b] = orderPair(accounts[i]!, accounts[j]!); expected.add(`${a.id}|${b.id}`); }
       }
-      await app2.deps.store.run((tx) => scanAll(tx, app2.deps.clock));
-      const flagged = new Set((await app2.deps.store.repo(C.duplicateCandidates).all()).map((d) => `${d.a_account_id}|${d.b_account_id}`));
+      // Round 2 item 7: one read unit, then short write units of `batch` pairs (never one unit over every account).
+      const store = app2.deps.store;
+      const units = { read: 0, run: 0 };
+      const counted = { read: <R,>(fn: Parameters<typeof store.read<R>>[0]) => (units.read++, store.read(fn)), run: <R,>(fn: Parameters<typeof store.run<R>>[0]) => (units.run++, store.run(fn)) };
+      const already = await store.repo(C.duplicateCandidates).count();
+      const n = await scanAll(counted, app2.deps.clock, 7);
+      const rows = await store.repo(C.duplicateCandidates).all();
+      const flagged = new Set(rows.map((d) => `${d.a_account_id}|${d.b_account_id}`));
       assert.ok(expected.size > 20, `enough pairs to mean something (${expected.size})`);
       assert.deepEqual([...flagged].sort(), [...expected].sort());
+      assert.equal(n, expected.size - already);
+      assert.deepEqual(units, { read: 1, run: Math.ceil(expected.size / 7) });
+      assert.deepEqual(rows.map((d) => d.ref).sort(), Array.from({ length: expected.size }, (_, i) => `DUP-${String(i + 1).padStart(4, '0')}`), 'gapless references');
+      assert.equal(await scanAll(store, app2.deps.clock), 0, 'a second scan flags nothing new');
     } finally {
       await app2.close();
     }

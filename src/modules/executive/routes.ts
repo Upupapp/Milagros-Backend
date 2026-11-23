@@ -3,6 +3,7 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { C } from '../../data/collections.ts';
 import { AppError, errorResponses } from '../../lib/errors.ts';
+import { findWithin } from '../../lib/row-limits.ts';
 import { assertCan, requireStaff, staffGuard } from '../access/service.ts';
 import { OfficeAccessItem, OfficeAccessPaging, addsOffice, assertNoGrantToDisabled, assignmentTarget, listOfficeAccess, officeAccessList, officeAccessReadGuard } from '../access/office-access.ts';
 import { appendAudit } from '../audit/audit.ts';
@@ -28,9 +29,10 @@ export const executiveRoutes:FastifyPluginAsyncZod=async app=>{
     const ctx=await access(req,store);
     const offices=await store.repo(C.offices).find(ctx.office_ids?{in:{id:ctx.office_ids}}:{});
     const barangays=await store.repo(C.barangays).find(ctx.person.scope==='lgu'?{}:{in:{name:ctx.person.scope}});
-    // Canonical role/event reference catalogs are bounded; private grants are never projected here.
-    const roles=await store.repo(C.roles).find({limit:500});
-    const events=await store.repo(C.damageEvents).find({order:'desc',limit:100});
+    // Canonical role/event reference catalogs, complete (round 2 item 8: they were cut at 500 roles and the latest 100
+    // disasters without a word; past these bounds the answer is 409 TOO_MANY_RECORDS). Private grants are never projected.
+    const roles=await findWithin(store.repo(C.roles),{},2000,'roles');
+    const events=await findWithin(store.repo(C.damageEvents),{order:'desc'},5000,'disasters');
     return {person_id:ctx.person.id,offices:offices.map(o=>({id:o.id,name:o.name})),barangays:barangays.map(b=>({id:b.id,name:b.name})),roles:roles.map(r=>({id:r.id,title:r.title,office:r.office})),events:events.map(e=>({id:e.id,name:e.name,started_on:e.started_on}))};
   });
   app.get('/staff/report-office-access',{preHandler:staffGuard(officeAccessReadGuard),schema:{...base,operationId:'listReportOfficeAccess',summary:'Current explicit report office assignments with versions, and the office catalogue; never grants actions',querystring:OfficeAccessPaging,response:{200:officeAccessList(OfficeAccessItem),...responseErrors}}},async req=>listOfficeAccess(store,C.reportAccess,req.query,()=>({})));

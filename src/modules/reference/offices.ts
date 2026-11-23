@@ -1,5 +1,6 @@
 import { C } from '../../data/collections.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
+import { findWithin } from '../../lib/row-limits.ts';
 
 /** Words that differ between how a service definition names its office and the office directory (E2E1-04). */
 const FILLER = new Set(['municipal', 'office', 'of', 'the', 'and', 'for']);
@@ -17,6 +18,7 @@ export async function resolveOfficeLabel(tx: RepositoryFactory, label: string) {
   if (exact) return exact;
   const want = core(label);
   if (!want) return null;
-  const hits = (await offices.find({ limit: 501 })).filter((o) => core(o.name) === want);
+  // Every office (round 2 item 8: the first 501 only, before); a match past the bound would be a guess, so refuse.
+  const hits = (await findWithin(offices, {}, 2000, 'offices')).filter((o) => core(o.name) === want);
   return hits.length === 1 ? hits[0]! : null;
 }

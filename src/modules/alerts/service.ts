@@ -14,6 +14,7 @@ import {access,actor,communityScope,officeAllowed,scoped,snapshotScope} from './
 import {applicable,audience,currentMembership,normalizedContent,recordPublication,validateProvenance} from './audience.ts';
 import {noticePublished,queueRetireNotices} from './push.ts';
 import type {ContentType,Create,Edit,Review,Decision,Supersede,OutreachInput,FollowupInput} from './schemas.ts';
+import { assertWithin } from '../../lib/row-limits.ts';
 
 const now=(req:FastifyRequest)=>req.server.deps.clock.now().toISOString();
 async function followupOwner(tx:RepositoryFactory,personId:string,officeId:string,barangayName:string){
@@ -27,7 +28,7 @@ export async function replay<T>(req:FastifyRequest,tx:RepositoryFactory,ctx:Awai
 }
 export async function remember(req:FastifyRequest,tx:RepositoryFactory,ctx:Awaited<ReturnType<typeof access>>,uuid:string,digest:string,kind:string,result:unknown){await tx.repo(C.alertCommands).insert({actor_user_id:ctx.user.id,client_uuid:uuid,request_hash:digest,kind,result});}
 export async function record(req:FastifyRequest,tx:RepositoryFactory,row:AlertRow,action:string,reason:string,ctx:Awaited<ReturnType<typeof access>>){
-  const total=await tx.repo(C.alertHistory).count({advisory_id:row.id});if(total>=1000)throw new AppError(409,'ALERT_HISTORY_LOCAL_LIMIT','Local1000-command limit reached; no history truncated');
+  const total=await tx.repo(C.alertHistory).count({advisory_id:row.id});assertWithin(total+1,1000,'advisory history records',{message:'Local1000-command limit reached; no history truncated'});
   await tx.repo(C.alertHistory).insert({advisory_id:row.id,action,reason,...actor(ctx,now(req)),snapshot:row});
   await appendAudit(tx,req,{action:'alert.'+action,entity:'alert_advisory',entity_id:row.id,after:row});
 }
@@ -63,7 +64,7 @@ export async function adopt(req:FastifyRequest,tx:RepositoryFactory,id:string,bo
 }
 async function legacySync(tx:RepositoryFactory,row:AlertRow,ctx:Awaited<ReturnType<typeof access>>,publishing=false){const base=await tx.repo(C.advisories).require(row.id);await tx.repo(C.advisories).update(row.id,{title:row.content.title,body:row.content.body,level:row.content.level,status:row.state==='Published'?'Published':['Withdrawn','Superseded'].includes(row.state)?'Archived':'Draft',published_at:row.published_at,published_by:row.published_by_user_id?(publishing?ctx.actor.name:base.published_by):null,expires_at:row.content.expires_at,alert_managed:true},base.version);}
 export async function bundle(req:FastifyRequest,tx:RepositoryFactory,row:AlertRow){
-  const ctx=await access(req,tx);await snapshotScope(ctx,tx,row);const current=await applicable(tx,row,now(req));const allOutreach=await tx.repo(C.alertOutreach).find({where:{advisory_id:row.id},limit:1001});if(allOutreach.length>1000)throw new AppError(409,'ALERT_HISTORY_LOCAL_LIMIT','There are too many outreach records to show at once. Narrow the list and try again.');
+  const ctx=await access(req,tx);await snapshotScope(ctx,tx,row);const current=await applicable(tx,row,now(req));const allOutreach=await tx.repo(C.alertOutreach).find({where:{advisory_id:row.id},limit:1001});assertWithin(allOutreach.length,1000,'advisory history records',{message:'There are too many outreach records to show at once. Narrow the list and try again.'});
   const outreach=[];for(const o of allOutreach){try{await communityScope(req,tx,o.community_id);outreach.push(o);}catch(error){if(!(error instanceof AppError&&error.statusCode===403))throw error;}}
   const latest=new Map<string,typeof outreach[number]>();for(const o of outreach)if(o.advisory_version>(latest.get(o.community_id)?.advisory_version??-1))latest.set(o.community_id,o);
   const activeContent=row.content.issued_at<=now(req)&&row.content.expires_at>now(req)&&!['Withdrawn','Superseded'].includes(row.state);
@@ -111,7 +112,7 @@ export async function mutate(req:FastifyRequest,tx:RepositoryFactory,id:string,a
     if(['Withdrawn','Superseded'].includes(a.state)||a.content.expires_at<=at)throw new AppError(409,'ADVISORY_NOT_CURRENT','Cannot confirm current outreach for withdrawn/superseded/expired content');
     const b=body as z.infer<typeof OutreachInput>;if(!a.content.community_ids.includes(b.community_id))throw new AppError(400,'OUTREACH_TARGET_MISMATCH','Only a community this advisory targets can be confirmed.');
     const {community}=await communityScope(req,tx,b.community_id,'Record outreach');const occurred=new Date(b.occurred_at).toISOString();if(occurred>at||occurred<a.content.issued_at)throw new AppError(400,'INVALID_OUTREACH_TIME','Outreach must be nonfuture and follow issue time');validateProvenance(community.provenance,at);
-    const existing=await tx.repo(C.alertOutreach).find({where:{advisory_id:id,community_id:community.id},limit:1001});if(existing.length>1000)throw new AppError(409,'ALERT_HISTORY_LOCAL_LIMIT','Outreach local limit reached');const latest=existing.sort((x,y)=>y.advisory_version-x.advisory_version)[0];
+    const existing=await tx.repo(C.alertOutreach).find({where:{advisory_id:id,community_id:community.id},limit:1001});assertWithin(existing.length,1000,'advisory history records',{message:'Outreach local limit reached'});const latest=existing.sort((x,y)=>y.advisory_version-x.advisory_version)[0];
     if(latest&&latest.source===b.source&&latest.occurred_at===occurred&&latest.content_revision===a.content_revision&&latest.community_version===community.version){markNoChange(req);await remember(req,tx,ctx,body.client_uuid,prior.digest,'advisory',a);return bundle(req,tx,a);}
     await tx.repo(C.alertOutreach).insert({advisory_id:id,advisory_version:a.version+1,office_id:a.office_id,community_id:community.id,community_version:community.version,content_revision:a.content_revision,source:b.source,occurred_at:occurred,...actor(ctx,at)});
     next={...next};reason=b.source;

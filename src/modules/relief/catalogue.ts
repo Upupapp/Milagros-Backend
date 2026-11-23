@@ -11,6 +11,7 @@ import {can} from '../access/engine.ts';
 import {assertInScope} from '../access/service.ts';
 import {access,office,warehouseReference,provenance,replay,remember,item as reliefItem} from './service.ts';
 import type {WarehouseData,ItemData,CycleData,WarehouseRow,ItemRow,CycleRow} from './schemas.ts';
+import { assertWithin } from '../../lib/row-limits.ts';
 
 /**
  * Catalogue reference edits (warehouses, items, cycles). Same action and scope as create ("Manage relief catalogue"
@@ -23,7 +24,7 @@ import type {WarehouseData,ItemData,CycleData,WarehouseRow,ItemRow,CycleRow} fro
  */
 type Context=Awaited<ReturnType<typeof access>>;
 const LIMIT=500;
-const bounded=(n:number)=>{if(n>LIMIT)throw new AppError(409,'RELIEF_LOCAL_LIMIT','Narrow the local scope; no silent truncation');};
+const bounded=(n:number)=>{assertWithin(n,LIMIT,'relief records',{message:'Narrow the local scope; no silent truncation',legacy:{code:'RELIEF_LOCAL_LIMIT',status:409}});};
 
 async function publicationsReferencing(tx:RepositoryFactory,match:(m:{cycle_id:string;items:ReadonlyArray<{item_id:string}>})=>boolean){
   const rows=await tx.repo(C.reliefRulePublications).project({limit:LIMIT+1},['material']);bounded(rows.length);

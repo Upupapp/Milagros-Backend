@@ -8,7 +8,7 @@ import { after, describe, it } from 'node:test';
 import { PgStore, type PgStoreOptions } from '../../src/adapters/data/postgres/pg-store.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
 import { SequentialIdGen } from '../../src/ports/idgen.ts';
-import { defineCollection, InvalidValueError, type Row } from '../../src/ports/repository.ts';
+import { defineCollection, InvalidValueError, ReadOnlyUnitError, type Row } from '../../src/ports/repository.ts';
 import { dropSchemas, PG_SKIP, PG_URL, schemaName } from '../pg-schemas.ts';
 
 interface Counter extends Row {
@@ -77,6 +77,81 @@ describe('postgres store: instances, locks and failures', { skip: PG_SKIP }, () 
     assert.ok(Date.now() - t0 < 5_000, 'the other schema did not wait for the lock');
     release();
     await long;
+  });
+
+  it('a read unit never waits on a held write lock, and sees the state before the open write unit (round 2, item 7)', async () => {
+    const schema = fresh();
+    const writer = open(schema);
+    // Its own store and a short lock_timeout: had the read unit queued for the write lock, it would fail with 55P03.
+    const reader = open(schema, { lockTimeoutMs: 300 });
+    const row = await writer.repo(Counters).insert({ key: 'k', n: 1 });
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    let started!: () => void;
+    const holding = new Promise<void>((r) => (started = r));
+    const long = writer.run(async (tx) => {
+      await tx.repo(Counters).update(row.id, { n: 2 }, 1);
+      await tx.repo(Counters).insert({ key: 'new', n: 0 });
+      started();
+      await held;
+    });
+    await holding;
+    try {
+      const t0 = Date.now();
+      // Several at once, on both stores: none of them queues behind the write unit.
+      const reads = await Promise.all([reader, writer, reader, writer].map((s) => s.read(async (tx) => ({ n: (await tx.repo(Counters).require(row.id)).n, rows: await tx.repo(Counters).count() }))));
+      const waited = Date.now() - t0;
+      assert.ok(waited < 2_000, `the read units waited ${waited} ms for the write lock`);
+      for (const r of reads) assert.deepEqual(r, { n: 1, rows: 1 }, 'a read unit sees committed state only');
+    } finally {
+      release();
+      await long;
+    }
+    assert.deepEqual(await reader.read(async (tx) => ({ n: (await tx.repo(Counters).require(row.id)).n, rows: await tx.repo(Counters).count() })), { n: 2, rows: 2 });
+  });
+
+  it('a writer never waits for an open read unit, and the read unit keeps its snapshot', async () => {
+    const schema = fresh();
+    const a = open(schema);
+    const b = open(schema, { lockTimeoutMs: 300 });
+    await a.repo(Counters).insert({ key: 'k', n: 1 });
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    let started!: () => void;
+    const reading = new Promise<void>((r) => (started = r));
+    const read = a.read(async (tx) => {
+      const before = await tx.repo(Counters).count();
+      started();
+      await held;
+      return { before, after: await tx.repo(Counters).count() };
+    });
+    await reading;
+    const t0 = Date.now();
+    try {
+      await b.run(async (tx) => {
+        const k = await tx.repo(Counters).findOne({ key: 'k' });
+        await tx.repo(Counters).update(k!.id, { n: 5 }, k!.version);
+        await tx.repo(Counters).insert({ id: 'second-instance-row', key: 'other', n: 0 });
+      });
+      assert.ok(Date.now() - t0 < 2_000, 'the writer waited for the read unit');
+    } finally {
+      release();
+    }
+    assert.deepEqual(await read, { before: 1, after: 1 });
+    assert.equal(await a.repo(Counters).count(), 2);
+  });
+
+  it('a write inside a read unit is refused before it reaches the database; a read unit holds no write lock while it waits', async () => {
+    const schema = fresh();
+    const s = open(schema);
+    const row = await s.repo(Counters).insert({ key: 'k', n: 1 });
+    await s.read(async (tx) => {
+      await assert.rejects(tx.repo(Counters).update(row.id, { n: 9 }), ReadOnlyUnitError);
+      await assert.rejects(s.run(async () => undefined), ReadOnlyUnitError);
+      // The database refuses a write in a READ ONLY transaction too (SQLSTATE 25006), whatever path it came by.
+      await assert.rejects(s.onConnection((db) => db.query(`UPDATE "${schema}"."pg_counters" SET version = version + 1`)), (err: { code?: string }) => err.code === '25006');
+    });
+    assert.equal((await s.repo(Counters).require(row.id)).version, 1);
   });
 
   it('a writer waiting longer than lock_timeout fails instead of hanging', async () => {

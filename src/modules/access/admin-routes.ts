@@ -111,7 +111,7 @@ export const accessAdminRoutes: FastifyPluginAsyncZod = async (app) => {
       description:'Catalogue is not an assignment. All barangay references are included up to the explicit local bound of 500; overflow fails closed rather than truncating. Target discovery retains the separate Admin users View guard.',
       security:bearer,response:{200:z.object({schema_version:z.literal(1),server_time:z.iso.datetime(),capabilities:z.object({grant:z.boolean(),revoke:z.boolean()}),
         barangays:z.array(z.object({id:z.uuid(),name:z.string()})),tabs:z.array(z.object({key:z.string(),label:z.string(),cluster:z.string(),lgu_only:z.boolean(),subs:z.array(z.object({slug:z.string(),label:z.string(),display_label:z.string().meta({description:'What staff see; label stays the key (for Sakuna it is also the grant item name)'})})),actions:z.array(z.string()),action_labels:z.record(z.string(),z.string()).meta({description:'Display names for actions whose stored name differs (the stored name stays the key in grants)'}),item_groups:z.array(z.object({group:z.string(),items:z.array(z.string())}))}))}),...errorResponses(401,403,503)}},
-  },req=>store.run(async tx=>{
+  },req=>store.read(async tx=>{
     const {person,viewingAs}=await requireStaff(req);
     const barangays=await tx.repo(C.barangays).find({limit:501});
     if(barangays.length>500)throw new AppError(503,'ACCESS_REFERENCE_LIMIT','The permission list cannot be shown in full right now because there are too many barangay records. Try again later or contact the system administrator.');

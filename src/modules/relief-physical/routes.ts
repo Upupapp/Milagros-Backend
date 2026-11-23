@@ -34,6 +34,6 @@ export const physicalRoutes:FastifyPluginAsyncZod=async app=>{
    throw e;
   }
  });
- app.get('/staff/relief-physical-commands/:uuid',{schema:{...base,operationId:'recoverReliefPhysicalOriginal',summary:'Actor-owned immutable physical original and separately authorized full-stage current state',params:z.object({uuid:z.uuid()}),querystring:S.Query,response:{200:S.Outcome,...errors}}},req=>store.run(tx=>recover(req,tx,req.params.uuid)));
+ app.get('/staff/relief-physical-commands/:uuid',{schema:{...base,operationId:'recoverReliefPhysicalOriginal',summary:'Actor-owned immutable physical original and separately authorized full-stage current state',params:z.object({uuid:z.uuid()}),querystring:S.Query,response:{200:S.Outcome,...errors}}},req=>store.read(tx=>recover(req,tx,req.params.uuid)));
  app.get(root+'/physical-history',{schema:{...base,operationId:'listReliefPhysicalHistory',summary:'Authorized immutable physical event history without inferred stock returns',params,querystring:S.HistoryQuery,response:{200:S.History,...errors}}},req=>store.run(tx=>history(req,tx,req.params.intake_id,req.query)));
 };

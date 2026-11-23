@@ -10,6 +10,7 @@ import {AppError} from '../../lib/errors.ts';
 import type {RepositoryFactory} from '../../ports/repository.ts';
 import {communityScope,communityVisible} from './access.ts';
 import {currentMembership} from './audience.ts';
+import { assertWithin } from '../../lib/row-limits.ts';
 
 const MANAGE='Manage advisory targeting';
 const displayName=(a:{first_name:string;last_name:string;suffix?:string|null})=>[a.first_name,a.last_name,a.suffix].filter(Boolean).join(' ');
@@ -41,7 +42,7 @@ export async function searchCandidates(req:FastifyRequest,tx:RepositoryFactory,i
   const needle=q.trim().toLowerCase().replace(/\s+/g,' ');
   if(needle.length<2)throw new AppError(400,'VALIDATION_FAILED','Type at least 2 letters of the name',[{path:'/q',message:'Type at least 2 letters of the name'}]);
   const accounts=(await tx.repo(C.residentAccounts).find({where:{barangay:barangay.name},in:{import_id:[undefined]},limit:5001})).filter(isClaimed);
-  if(accounts.length>5000)throw new AppError(409,'ALERT_AUDIENCE_LOCAL_LIMIT','There are more than 5000 accounts in this barangay to search. Type more of the name.');
+  assertWithin(accounts.length,5000,'resident accounts',{message:'There are more than 5000 accounts in this barangay to search. Type more of the name.'});
   const matches=accounts.filter(a=>a.barangay_id===community.barangay_id&&!a.blocked&&[displayName(a),[a.first_name,a.middle_name,a.last_name].filter(Boolean).join(' '),a.resident_no].some(t=>t.toLowerCase().includes(needle)))
     .sort((a,b)=>a.last_name.localeCompare(b.last_name)||a.first_name.localeCompare(b.first_name)||a.resident_no.localeCompare(b.resident_no));
   const users=new Map((await tx.repo(C.users).find({in:{id:matches.map(a=>a.user_id)}})).map(u=>[u.id,u]));
