@@ -114,7 +114,7 @@ export interface PhoneProof {
 /** BE-23: a phone proof must be fresh: the code was entered at most this long ago. */
 export const PHONE_PROOF_MAX_AGE_S = 600;
 
-export type AuthErrorCode =
+type AuthErrorCode =
   | 'INVALID_TOKEN'
   | 'TOKEN_EXPIRED'
   | 'INVALID_CREDENTIALS'

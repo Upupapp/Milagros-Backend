@@ -26,7 +26,7 @@ import type {
   LinkDisaster,
 } from './schemas.ts';
 
-export const normalizeReport = (data: ReportFieldsType): ReportFieldsType => ({
+const normalizeReport = (data: ReportFieldsType): ReportFieldsType => ({
   ...data,
   location: { ...data.location, observed_at: data.location.observed_at ? new Date(data.location.observed_at).toISOString() : null },
 });
@@ -549,7 +549,7 @@ export async function mutate(
     .insert({ actor_user_id: ctx.user.id, client_uuid: body.client_uuid, request_hash: digest, result_kind: 'case', result: saved });
   return { ...(await staffBundle(req, tx, saved)), dependencies };
 }
-export async function validHandoff(tx: RepositoryFactory, row: CommandCaseRow) {
+async function validHandoff(tx: RepositoryFactory, row: CommandCaseRow) {
   const handoff = row.current_handoff_id ? await tx.repo(C.commandHandoffs).get(row.current_handoff_id) : null;
   if (!handoff || handoff.state !== 'acknowledged' || handoff.response_revision !== row.response_revision)
     throw new AppError(

@@ -133,14 +133,14 @@ function withoutLiterals(sql: string): string {
   return out;
 }
 
-export interface AppliedMigration {
+interface AppliedMigration {
   version: number;
   name: string;
   checksum: string;
   applied_at: string;
 }
 
-export interface MigrationStatus {
+interface MigrationStatus {
   schema: string;
   /** Whether the tracking table exists (false: never migrated). */
   tracked: boolean;
@@ -194,7 +194,7 @@ export async function migrationStatus(db: Db, schema: string, migrations = loadM
   return { schema, tracked, applied, pending, problems };
 }
 
-export interface MigrateResult {
+interface MigrateResult {
   schema: string;
   applied: string[];
   alreadyApplied: number;
@@ -300,7 +300,7 @@ export function declaredObjects(migrations: Migration[]): {
   return { tables, indexes };
 }
 
-export interface CollectionPlan {
+interface CollectionPlan {
   /** Statements that bring the migrations up to the collections (new tables, new or changed indexes, dropped indexes). */
   statements: string[];
   /** Tables the migrations create that no collection uses any more. Never dropped automatically (they hold data). */

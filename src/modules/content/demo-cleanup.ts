@@ -6,7 +6,7 @@ import type { DataStore, RepositoryFactory } from '../../ports/repository.ts';
  * title or text look like test records are touched; the seeded sample posts (is_sample) never are. Each removal leaves
  * one system audit row with what was removed. Used by scripts/demo-cleanup.ts (with --dry-run to list only).
  */
-export const TEST_PATTERNS: Array<{ why: string; re: RegExp }> = [
+const TEST_PATTERNS: Array<{ why: string; re: RegExp }> = [
   { why: 'starts with "TEST"', re: /^\s*\[?test\b/i },
   { why: 'mentions "side-by-side"', re: /side[\s-]by[\s-]side/i },
   { why: 'mentions "QA"', re: /\bQA\d*\b/ },
@@ -18,7 +18,7 @@ const why = (...texts: Array<string | null | undefined>) => {
   return null;
 };
 
-export interface CleanupItem {
+interface CleanupItem {
   kind: 'post' | 'comment';
   id: string;
   text: string;

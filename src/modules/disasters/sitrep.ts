@@ -25,16 +25,16 @@ import { requireStaff, staffGuard } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { markNoChange } from '../audit/no-change.ts';
 
-export const SITREP_SETTING = 'sitrep_schedule';
-export const Tier = z.enum(['highest', 'middle', 'monitoring']);
+const SITREP_SETTING = 'sitrep_schedule';
+const Tier = z.enum(['highest', 'middle', 'monitoring']);
 type TierType = z.infer<typeof Tier>;
 const Hours = z.number().int().min(1).max(48);
-export const Schedule = z.object({ highest_hours: Hours, middle_hours: Hours, monitoring_hours: Hours });
+const Schedule = z.object({ highest_hours: Hours, middle_hours: Hours, monitoring_hours: Hours });
 type ScheduleType = z.infer<typeof Schedule>;
 /** Kim, 19 Nov 2026: 1 hour at the highest level, 6 at the middle, 12 while monitoring. */
-export const DEFAULT_SCHEDULE: ScheduleType = { highest_hours: 1, middle_hours: 6, monitoring_hours: 12 };
+const DEFAULT_SCHEDULE: ScheduleType = { highest_hours: 1, middle_hours: 6, monitoring_hours: 12 };
 /** Kim, 19 Nov 2026: the highest level starts at Signal no. 3. */
-export const TIER_LEVELS: Record<TierType, readonly string[]> = {
+const TIER_LEVELS: Record<TierType, readonly string[]> = {
   highest: ['signal_3', 'signal_4', 'signal_5'],
   middle: ['signal_1', 'signal_2'],
   monitoring: ['none'],
@@ -135,7 +135,7 @@ const out = (s: ScheduleType & { version: number }) => ({
   levels: { highest: [...TIER_LEVELS.highest], middle: [...TIER_LEVELS.middle], monitoring: [...TIER_LEVELS.monitoring] },
 });
 /** Kim, 19 Nov 2026: the MDRRMO head and the Super Admin set the schedule. */
-export const canSetSchedule = (p: Person) => p.superAdmin || can(p, 'sakuna', 'Reports & executive', 'Manage disasters');
+const canSetSchedule = (p: Person) => p.superAdmin || can(p, 'sakuna', 'Reports & executive', 'Manage disasters');
 
 export const sitrepRoutes: FastifyPluginAsyncZod = async (app) => {
   const { store } = app.deps;

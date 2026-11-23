@@ -87,7 +87,7 @@ export const COMMAND_NOTICE_BODY: Record<keyof typeof COMMAND_PHASE_LABEL, strin
   received: 'Your report is back in the MDRRMO queue for another look.',
 };
 /** The staff's own message to the resident, added on its own line to a Processing notice, at most this long (as stored). */
-export const COMMAND_NOTICE_MESSAGE_MAX = 500;
+const COMMAND_NOTICE_MESSAGE_MAX = 500;
 
 type Payload = Record<string, unknown>;
 const str = (v: unknown) => (typeof v === 'string' ? v : '');

@@ -53,7 +53,7 @@ export function validateRecoveryConfig(c: Config): void {
       throw new Error('Recovery integrity mismatch');
 }
 /** Paths are resolved before any app/store construction; original can never be selected. */
-export function selectRecoveryCopy(original: string, copy: string): string {
+function selectRecoveryCopy(original: string, copy: string): string {
   if (!isAbsolute(original) || !isAbsolute(copy)) throw new Error('Absolute paths required');
   const a = realpathSync(original),
     b = realpathSync(copy);

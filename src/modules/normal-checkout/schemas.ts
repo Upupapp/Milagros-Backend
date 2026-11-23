@@ -10,7 +10,7 @@ const id = z.uuid(),
     .min(1)
     .refine((s) => s.trim() === s && [...s].length <= 2000);
 export const CONTRACT = 'S06-CHECKOUT-1' as const;
-export const Note = z.discriminatedUnion('status', [
+const Note = z.discriminatedUnion('status', [
   z.object({ status: z.literal('recorded'), detail: text }).strict(),
   z.object({ status: z.literal('not_known_or_not_provided'), detail: z.null() }).strict(),
 ]);
@@ -38,7 +38,7 @@ export const Reason = z
     detail: z.string(),
   })
   .strict();
-export const Authority = z.object({ status: z.enum(['available', 'needs_reconciliation', 'unavailable']), reasons: z.array(Reason) });
+const Authority = z.object({ status: z.enum(['available', 'needs_reconciliation', 'unavailable']), reasons: z.array(Reason) });
 export const Source = z
   .object({
     centre_id: id,
@@ -84,7 +84,7 @@ const CounterRead = z.discriminatedUnion('status', [
   }),
 ]);
 const counters = { counters: z.array(CounterResult), counter_reads: z.array(CounterRead), counters_complete: z.boolean() };
-export const Draft = z.object({
+const Draft = z.object({
   id,
   version: v,
   aggregate_id: id,

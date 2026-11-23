@@ -136,7 +136,7 @@ export const Device = z
   .meta({ id: 'Device' });
 
 // ---------------------------------------------------------------- v1.1 sessions
-export const SessionUser = z
+const SessionUser = z
   .object({ id: z.string(), kind: z.enum(['citizen', 'staff']), display_name: z.string(), person_id: z.string().nullable() })
   .nullable()
   .meta({ description: 'null when the identity has not registered an account yet (call POST /citizen/register with the token)' });

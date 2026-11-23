@@ -3,7 +3,7 @@ const Text = z.string().trim().min(1).max(2000);
 export const Decimal = z.string().regex(/^-?(0|[1-9]\d{0,17})(\.\d{1,6})?$/);
 const Atom = z.string().regex(/^\d{1,25}$/);
 const Row = { id: z.uuid(), version: z.number().int().positive(), created_at: z.string(), updated_at: z.string() };
-export const Provenance = z
+const Provenance = z
   .object({ source: Text, checked_at: z.iso.datetime({ offset: true }), expires_at: z.iso.datetime({ offset: true }) })
   .strict();
 export const WarehouseData = z
@@ -35,7 +35,7 @@ export const CycleData = z
   })
   .strict();
 export const Cycle = CycleData.extend(Row);
-export const LotData = z.object({
+const LotData = z.object({
   warehouse_id: z.uuid(),
   item_id: z.uuid(),
   lot_code: Text,
@@ -48,11 +48,11 @@ export const LotData = z.object({
   quarantined_atoms: Atom,
 });
 export const Lot = LotData.extend(Row);
-export const Target = z.discriminatedUnion('kind', [
+const Target = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('family'), family_id: z.uuid() }).strict(),
   z.object({ kind: z.literal('centre'), centre_id: z.uuid() }).strict(),
 ]);
-export const RequestFields = z
+const RequestFields = z
   .object({
     warehouse_id: z.uuid(),
     item_id: z.uuid(),
@@ -64,8 +64,8 @@ export const RequestFields = z
     citizen_note: z.string().trim().max(2000),
   })
   .strict();
-export const Phase = z.enum(['draft', 'submitted', 'approved', 'reserved', 'in_transit', 'received', 'distributed', 'cancelled']);
-export const RequestData = RequestFields.extend({
+const Phase = z.enum(['draft', 'submitted', 'approved', 'reserved', 'in_transit', 'received', 'distributed', 'cancelled']);
+const RequestData = RequestFields.extend({
   owner_account_id: z.uuid().nullable(),
   owner_user_id: z.uuid().nullable(),
   recipient_barangay_id: z.uuid().nullable(),

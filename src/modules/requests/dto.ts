@@ -64,7 +64,7 @@ export function attachmentFrom(
  * while a fee "Assessed by the office" is not set yet, and for free requests). `amount_due_centavos` is what is still
  * to pay: null while the fee is not set, 0 when nothing is due (free, or already receipted).
  */
-export function feeView(r: RequestRow) {
+function feeView(r: RequestRow) {
   const amount = r.requires_payment ? parseFee(r.fee).amount : null;
   const feeCentavos = amount === null ? null : Math.round(amount * 100);
   // BE-11: a closed request is not paid any more (its pending payment is void), so nothing is due on it.

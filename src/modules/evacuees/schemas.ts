@@ -28,7 +28,7 @@ export const CommandReceipt = z.object({
   aggregate_id: z.uuid(),
   server_time: z.string(),
 });
-export const StateSchema = z.object({ stays: z.array(Stay), transfers: z.array(Transfer) });
+const StateSchema = z.object({ stays: z.array(Stay), transfers: z.array(Transfer) });
 export const AggregateData = z.object({
   family_id: z.uuid(),
   household_id: z.uuid(),
@@ -39,9 +39,9 @@ export const AggregateData = z.object({
   state: StateSchema,
 });
 export const Aggregate = AggregateData.extend(Row);
-export const Key = z.object({ client_uuid: z.uuid(), expected_version: z.number().int().positive() }).strict();
+const Key = z.object({ client_uuid: z.uuid(), expected_version: z.number().int().positive() }).strict();
 export const RegistryInput = z.object({ client_uuid: z.uuid(), family_id: z.uuid(), office_id: z.uuid() }).strict();
-export const DraftFields = z
+const DraftFields = z
   .object({
     purpose: z.enum(['arrival', 'departure', 'receipt', 'checkout']),
     member_ids: MemberIds,
@@ -53,7 +53,7 @@ export const DraftFields = z
   .strict();
 export const DraftCreate = Key.extend({ fields: DraftFields }).strict();
 export const DraftEdit = Key.extend({ fields: DraftFields }).strict();
-export const DraftData = DraftFields.extend({
+const DraftData = DraftFields.extend({
   aggregate_id: z.uuid(),
   actor_user_id: z.uuid(),
   aggregate_version: z.number().int().positive(),
@@ -72,7 +72,7 @@ export const ConfirmInput = Key.extend({
     z.object({ kind: z.literal('resident_qr'), token: Text }).strict(),
   ]),
 }).strict();
-export const CentreVersions = z.record(z.uuid(), z.number().int().positive());
+const CentreVersions = z.record(z.uuid(), z.number().int().positive());
 export const Operate = Key.extend({ draft_id: z.uuid(), centre_versions: CentreVersions }).strict();
 export const Reserve = Key.extend({
   transfer_id: z.uuid(),
@@ -97,7 +97,7 @@ const capped = (name: string, max: number) =>
     .string({ error: `${name} must be text` })
     .trim()
     .max(max, { error: `${name} must be at most ${max} characters` });
-export const AssistanceFields = z
+const AssistanceFields = z
   .object({
     kind: told('Assistance kind'),
     provider: told('Recorded provider'),
@@ -111,7 +111,7 @@ export const AssistanceFields = z
   })
   .strict();
 export const AssistanceInput = Key.extend({ fields: AssistanceFields }).strict();
-export const AssistanceData = AssistanceFields.extend({
+const AssistanceData = AssistanceFields.extend({
   aggregate_id: z.uuid(),
   actor_user_id: z.uuid(),
   state: z.enum(['follow_up_pending', 'completed']),
@@ -119,7 +119,7 @@ export const AssistanceData = AssistanceFields.extend({
   relief_dependency: z.literal('unavailable'),
 });
 export const Assistance = AssistanceData.extend(Row);
-export const AssistanceRequestData = z.object({
+const AssistanceRequestData = z.object({
   aggregate_id: z.uuid(),
   owner_user_id: z.uuid(),
   request: Text,
@@ -175,7 +175,6 @@ export const OwnBundle = z.object({
   admission_dependency: z.enum(['unavailable', 'test_only']),
 });
 export type AggregateData = z.infer<typeof AggregateData>;
-export type AggregateRow = z.infer<typeof Aggregate>;
 export type DraftRow = z.infer<typeof Draft>;
 export type AssistanceRow = z.infer<typeof Assistance>;
 

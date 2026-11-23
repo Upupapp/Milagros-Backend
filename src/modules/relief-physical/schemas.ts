@@ -18,7 +18,7 @@ const id = z.uuid(),
     .refine((value) => value.trim().length > 0, 'Explicit nonblank evidence required'),
   ref = z.object({ id, version: v });
 export const Kind = z.enum(['reserve', 'cancel', 'expire', 'release', 'deliver', 'receive', 'resolve_variance']);
-export const Balance = z.object({ on_hand: Decimal, reserved: Decimal, quarantined: Decimal, available: Decimal });
+const Balance = z.object({ on_hand: Decimal, reserved: Decimal, quarantined: Decimal, available: Decimal });
 export const Lot = z.object({
   lot_id: id,
   lot_version: v,
@@ -31,7 +31,7 @@ export const Lot = z.object({
   opening: z.enum(['unknown', 'declared']),
   balance: Balance.nullable(),
 });
-export const Reservation = ref.extend({
+const Reservation = ref.extend({
   claim_id: id,
   lot: Lot,
   quantity: Decimal,
@@ -53,7 +53,7 @@ export const Reservation = ref.extend({
     })
     .nullable(),
 });
-export const Release = ref.extend({
+const Release = ref.extend({
   reservation_id: id,
   lot_id: id,
   quantity: Decimal,
@@ -63,7 +63,7 @@ export const Release = ref.extend({
   recorded_at: time,
   source,
 });
-export const Delivery = ref.extend({
+const Delivery = ref.extend({
   release_id: id,
   quantity: Decimal,
   unit: StockUnit,
@@ -72,8 +72,8 @@ export const Delivery = ref.extend({
   recorded_at: time,
   source,
 });
-export const Recipient = z.object({ member_id: id, label: text, identity_fingerprint: text });
-export const Receipt = ref.extend({
+const Recipient = z.object({ member_id: id, label: text, identity_fingerprint: text });
+const Receipt = ref.extend({
   release_id: id,
   delivery_id: id.nullable(),
   recipient: Recipient,
@@ -87,21 +87,21 @@ export const Receipt = ref.extend({
   recorded_at: time,
   source,
 });
-export const Resolution = z.object({
+const Resolution = z.object({
   kind: z.literal('acknowledged_no_stock_change'),
   actor: Actor,
   source,
   citizen_reason: text.nullable(),
   recorded_at: time,
 });
-export const Variance = ref.extend({
+const Variance = ref.extend({
   receipt_id: id,
   state: z.enum(['follow_up_pending', 'resolved']),
   damaged_received_quantity: Decimal,
   missing_quantity: Decimal,
   resolution: Resolution.nullable(),
 });
-export const Cancellation = ref.extend({
+const Cancellation = ref.extend({
   actor: Actor,
   reason: source,
   citizen_reason: source,
@@ -226,6 +226,7 @@ export const Resolve = key
     resolution: z.object({ kind: z.literal('acknowledged_no_stock_change'), source, citizen_reason: text.max(2000).nullable() }).strict(),
   })
   .strict();
+/** @public Used as `typeof <namespace>.Effect` through a namespace import, which knip does not count. */
 export const Effect = z
   .object({ movement_id: id, lot_id: id, lot_before_version: v, lot_after_version: v, before: Balance, after: Balance, unit: StockUnit })
   .nullable();
@@ -262,7 +263,7 @@ export const History = z.object({
   server_time: time,
 });
 export const StockQuery = z.object({ contract: z.literal(STOCK), program_key: text.min(1), item_id: id, ...Paging }).strict();
-export const StockOption = z.object({
+const StockOption = z.object({
   lot_id: id,
   lot_version: v,
   lot_label: text,

@@ -38,13 +38,13 @@ export function lit(s: string): string {
 }
 
 /** Index names: `<table>__<suffix>`, kept under Postgres's 63-byte limit. */
-export function idx(table: string, suffix: string): string {
+function idx(table: string, suffix: string): string {
   const name = `${table}__${suffix}`;
   return name.length <= 63 ? name : `${table.slice(0, 63 - suffix.length - 11)}_${hash(table)}__${suffix}`;
 }
 
 /** FNV-1a, 32 bits. */
-export function hash32(s: string): number {
+function hash32(s: string): number {
   let h = 2166136261;
   for (const ch of s) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
   return h >>> 0;

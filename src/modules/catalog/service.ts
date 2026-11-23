@@ -251,7 +251,7 @@ const lguWide = (p: Person, kind: string) => visibleBarangays(p, tabByKey(kind))
  * methods do not.
  */
 const MANAGER_FIELDS = new Set(['fee', 'days', 'requirements', 'version', 'status', 'history', 'staff']);
-export function superAdminFields(draft: ServiceDefinition, live: ServiceDefinition | null): string[] {
+function superAdminFields(draft: ServiceDefinition, live: ServiceDefinition | null): string[] {
   if (!live) return ['the whole service (it was never published)'];
   const d = draft as unknown as Record<string, unknown>,
     l = live as unknown as Record<string, unknown>;

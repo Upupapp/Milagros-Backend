@@ -13,7 +13,7 @@ type Context = Awaited<ReturnType<typeof access>>;
 export function reason(code: ReasonType['code'], source: ReasonType['source'], detail: string): ReasonType {
   return { code, source, detail };
 }
-export function reconciliation(detail = 'Contact the coordinator to reconcile the recorded stay and counts.') {
+function reconciliation(detail = 'Contact the coordinator to reconcile the recorded stay and counts.') {
   return new AppError(409, 'CHECKOUT_RECONCILIATION_REQUIRED', 'This record needs reconciliation', {
     reasons: [reason('POPULATION_RECONCILIATION_REQUIRED', 'population', detail)],
   });

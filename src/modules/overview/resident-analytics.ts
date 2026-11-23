@@ -380,15 +380,15 @@ const AGE_BANDS: Array<[string, number, number]> = [
   ['45-59', 45, 59],
   ['60+', 60, 200],
 ];
-export const AGE_ROWS = [...AGE_BANDS.map(([l]) => l), 'Not recorded'];
-export const SEX_COLUMNS = [...SEX_VALUES, 'Not recorded'];
+const AGE_ROWS = [...AGE_BANDS.map(([l]) => l), 'Not recorded'];
+const SEX_COLUMNS = [...SEX_VALUES, 'Not recorded'];
 export function ageOn(birthdate: string, today: string) {
   const [y, m, d] = birthdate.split('-').map(Number) as [number, number, number];
   const [ty, tm, td] = today.split('-').map(Number) as [number, number, number];
   return ty - y - (tm < m || (tm === m && td < d) ? 1 : 0);
 }
 /** One barangay's age × sex counts (the suppression unit). */
-export function ageSexCounts(rows: Array<{ birthdate: string | null; sex: string | null }>, today: string) {
+function ageSexCounts(rows: Array<{ birthdate: string | null; sex: string | null }>, today: string) {
   const counts = AGE_ROWS.map(() => SEX_COLUMNS.map(() => 0));
   for (const a of rows) {
     const age = a.birthdate ? ageOn(a.birthdate, today) : null;

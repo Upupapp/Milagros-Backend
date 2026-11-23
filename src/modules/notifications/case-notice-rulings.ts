@@ -24,7 +24,7 @@ interface CaseNoticeRuling {
 }
 
 /** Every command (incident report) phase notice: one per status change the resident can see. */
-export const COMMAND_NOTICE_KEYS = Object.keys(CASE_NOTICES).filter((k) => k.startsWith('command.'));
+const COMMAND_NOTICE_KEYS = Object.keys(CASE_NOTICES).filter((k) => k.startsWith('command.'));
 /** Every relief request notice (the manual decision and each physical step), and the Tulong/Dokyu fee notice. */
 export const FEE_AND_RELIEF_NOTICE_KEYS = Object.keys(CASE_NOTICES).filter((k) => k.startsWith('relief.') || k === 'request.fee_assessed');
 

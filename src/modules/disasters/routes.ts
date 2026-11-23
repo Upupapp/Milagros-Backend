@@ -32,7 +32,7 @@ import { canReadEvacueeRecords, evacueesRecorded } from './evacuee-records.ts';
 import type { Person } from '../access/portal/types.ts';
 import { disasterKey } from './key.ts';
 
-export const MANAGE_DISASTERS = 'Manage disasters';
+const MANAGE_DISASTERS = 'Manage disasters';
 const READ_SUBS = ['Reports & executive', 'Damage & needs', 'Command & response', 'Incident reports'];
 const opens = (p: Person, sub: string) => p.superAdmin || (canOpenSub(p, 'sakuna', subSlug(sub)) && can(p, 'sakuna', sub, 'View'));
 export const canReadDisasters = (p: Person) => READ_SUBS.some((s) => opens(p, s));
@@ -46,7 +46,7 @@ const bearer = [{ bearerAuth: [] }];
 const errors = errorResponses(400, 401, 403, 404, 409);
 const base = { tags: ['Sakuna'], security: bearer };
 
-export const Disaster = Event.omit({ request_hash: true, key: true }).extend({
+const Disaster = Event.omit({ request_hash: true, key: true }).extend({
   hazard: Hazard,
   level: Level,
   state: DisasterState,
@@ -78,7 +78,7 @@ export const Figures = z.object({
       'Evacuees on record (imported lists): families and people on the past evacuee lists imported for this disaster, never the live centre counts; null without access (municipal staff who can open Evacuee monitoring, Damage & needs or Reports & executive)',
   }),
 });
-export const Item = z.object({ disaster: Disaster, figures: Figures, sitrep: Sitrep });
+const Item = z.object({ disaster: Disaster, figures: Figures, sitrep: Sitrep });
 const Create = z
   .object({
     client_uuid: z.uuid(),

@@ -15,7 +15,7 @@ export const TAB = 'residents';
 export const SUB = 'Barangay updates';
 export const SUBMIT = 'Submit barangay updates';
 export const APPROVE_VITAL = 'Approve births and deaths';
-export const APPROVE_MOVES = 'Approve moves';
+const APPROVE_MOVES = 'Approve moves';
 export const guard = { tab: TAB, sub: SUB, item: SUB, action: 'View' } as const;
 
 /** The action that decides an update of this kind: births and deaths go to the Civil Registrar, moves to the MPDC. */

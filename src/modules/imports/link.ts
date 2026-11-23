@@ -26,7 +26,7 @@ export async function namesakesIn(tx: RepositoryFactory, barangayId: string, key
 }
 
 /** Links the record to the account, notes it in the record's history, and moves its payout with it. */
-export async function linkRequest(
+async function linkRequest(
   tx: RepositoryFactory,
   r: RequestRow,
   account: ResidentAccountRow,

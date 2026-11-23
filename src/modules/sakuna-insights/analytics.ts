@@ -57,7 +57,7 @@ const MONTHLY_AFTER_DAYS = 731;
 /** Days analytics cover when no range is given: the same as the register (and so the Incident reports page). */
 const ANALYTICS_DEFAULT_DAYS = 90;
 /** Kim 20 Nov 2026: historical imports go back years, so Sakuna figures take ranges of up to 10 years (still row-bounded by ANALYTICS_LIMIT). */
-export const ANALYTICS_MAX_DAYS = 3660;
+const ANALYTICS_MAX_DAYS = 3660;
 /** The requested range, or the last 90 Manila days ending today; at most 3660 days. */
 export function rangeOf(req: FastifyRequest, q: { from?: string | undefined; to?: string | undefined }, basis: string): Range {
   return envelopeRange(req, q, basis, ANALYTICS_DEFAULT_DAYS, ANALYTICS_MAX_DAYS);
@@ -195,13 +195,7 @@ async function legacyOpenNow(tx: RepositoryFactory, person: Person, f: RegisterF
   return (by['New'] ?? 0) + (by['Acknowledged'] ?? 0);
 }
 
-export async function commandIncidentStats(
-  tx: RepositoryFactory,
-  person: Person,
-  f: RegisterFilters,
-  barangay: string | undefined,
-  range: Range,
-) {
+async function commandIncidentStats(tx: RepositoryFactory, person: Person, f: RegisterFilters, barangay: string | undefined, range: Range) {
   const got = await loadCommand(tx, person, { ...f, from: range.from, to: range.to }, barangay, ANALYTICS_LIMIT);
   if (!got) return null;
   const { cases, received } = got;
@@ -305,13 +299,7 @@ export async function commandIncidentStats(
   };
 }
 
-export async function legacyIncidentStats(
-  tx: RepositoryFactory,
-  person: Person,
-  f: RegisterFilters,
-  barangay: string | undefined,
-  range: Range,
-) {
+async function legacyIncidentStats(tx: RepositoryFactory, person: Person, f: RegisterFilters, barangay: string | undefined, range: Range) {
   const rows = await loadLegacy(tx, person, { ...f, from: range.from, to: range.to }, barangay, ANALYTICS_LIMIT);
   if (!rows) return null;
   const first = (r: IncidentRow, s: string) => r.history.find((h) => h.status === s)?.at ?? null;
@@ -490,7 +478,7 @@ export async function centreProfiles(req: FastifyRequest, tx: RepositoryFactory,
 }
 
 /** People recorded present per centre, within the caller's evacuation office and barangay scope only. */
-export async function presentRoster(req: FastifyRequest, tx: RepositoryFactory, barangay: string | undefined) {
+async function presentRoster(req: FastifyRequest, tx: RepositoryFactory, barangay: string | undefined) {
   req.staffCtx = undefined;
   const ctx = await evacuationAccess(req, tx);
   if (ctx.offices && ctx.offices.length === 0) throw new AppError(403, 'EVAC_OFFICE_UNASSIGNED', 'No evacuation office is assigned to you');
@@ -645,7 +633,7 @@ export async function managedCentres(req: FastifyRequest, tx: RepositoryFactory,
   return out;
 }
 
-export async function evacueeFlows(req: FastifyRequest, tx: RepositoryFactory, barangay: string | undefined, range: Range) {
+async function evacueeFlows(req: FastifyRequest, tx: RepositoryFactory, barangay: string | undefined, range: Range) {
   req.staffCtx = undefined;
   const ctx = await evacuationAccess(req, tx);
   if (ctx.offices && ctx.offices.length === 0) throw new AppError(403, 'EVAC_OFFICE_UNASSIGNED', 'No evacuation office is assigned to you');
@@ -793,7 +781,7 @@ export async function managedAdvisoryStats(
   };
 }
 
-export async function legacyAdvisoryStats(
+async function legacyAdvisoryStats(
   req: FastifyRequest,
   tx: RepositoryFactory,
   person: Person,

@@ -5,11 +5,11 @@ import { PDFDocument, rgb, StandardFonts, type PDFFont } from 'pdf-lib';
  * a header block on the first page, the column header repeated on every page, wrapped cells, and "Page x of y".
  * Helvetica is WinAnsi: characters outside it print as "?" (ñ and other Latin-1 letters are fine).
  */
-export interface PdfColumn {
+interface PdfColumn {
   header: string;
   width: number;
 }
-export interface PdfTable {
+interface PdfTable {
   title: string;
   meta: string[];
   columns: PdfColumn[];

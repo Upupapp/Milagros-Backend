@@ -399,7 +399,7 @@ import type {
 export interface AlertRow extends Row, AlertDataType {}
 export interface AlertCommunityRow extends Row, CommunityDataType {}
 export interface AlertMembershipRow extends Row, MembershipDataType {}
-export interface AlertOutreachRow extends Row, OutreachDataType {}
+interface AlertOutreachRow extends Row, OutreachDataType {}
 export interface AlertFollowupRow extends Row, FollowupDataType {}
 export interface AlertDeliveryRow extends Row, DeliveryDataType {}
 interface AlertAccessRow extends Row {
@@ -483,8 +483,8 @@ interface AlertFollowupHistoryRow extends Row {
 }
 export interface CommandCaseRow extends Row, CaseDataType {}
 export interface CommandResourceRow extends Row, ResourceDataType {}
-export interface CommandAssignmentRow extends Row, AssignmentDataType {}
-export interface CommandHandoffRow extends Row, HandoffDataType {}
+interface CommandAssignmentRow extends Row, AssignmentDataType {}
+interface CommandHandoffRow extends Row, HandoffDataType {}
 export interface CommandAdmissionRow extends Row, LinkDataType {}
 interface CommandAdmissionClaim extends Row {
   source_key: string;
@@ -733,7 +733,7 @@ export interface ImportRowRow extends Row {
   created: ImportRecordRef[];
   undone_at: string | null;
 }
-export interface CentreTeamHistoryRow extends Row {
+interface CentreTeamHistoryRow extends Row {
   team_id: string;
   event_id: string;
   centre_id: string;
@@ -774,7 +774,7 @@ interface PreparednessHistoryRow extends Row {
 }
 
 export interface VulnerabilityRow extends Row, VulnerabilityDataType {}
-export interface VulnerabilityHistoryRow extends Row {
+interface VulnerabilityHistoryRow extends Row {
   family_id: string;
   actor_user_id: string | null;
   request_id: string | null;
@@ -912,7 +912,7 @@ interface MockRefreshTokenRow extends Row {
 }
 
 /** Backend-owned Firebase sign-in sessions. Raw bearer/refresh tokens are never stored. */
-export interface FirebaseSessionRow extends Row {
+interface FirebaseSessionRow extends Row {
   access_hash: string;
   refresh_hash: string;
   session_id: string;
@@ -929,7 +929,7 @@ export interface FirebaseSessionRow extends Row {
  * Revoked sign-in sessions (v1.1), provider-neutral: the auth guard refuses any token whose session (or, for older
  * tokens, `jti:<token id>`) is listed. `id` is that key. Rows can be pruned after `expires_at`.
  */
-export interface AuthRevocationRow extends Row {
+interface AuthRevocationRow extends Row {
   /** null when revoked by refresh-token reuse (the presenter is not trusted to name the owner). */
   auth_uid: string | null;
   reason: 'sign_out' | 'refresh_reuse';
@@ -2409,7 +2409,7 @@ export interface ProgrammeBudgetRow extends Row {
   set_by_user_id: string;
 }
 /** Q-53: the first successful fetch of a resident's own Digital ID (one row per account; the card row is never touched). */
-export interface ResidentIdClaimRow extends Row {
+interface ResidentIdClaimRow extends Row {
   account_id: string;
   resident_id: string;
   barangay: string;

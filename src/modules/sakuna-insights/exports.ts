@@ -22,7 +22,7 @@ import { ANALYTICS_BOUND } from '../overview/envelope.ts';
  * 5,000 rows: 409 EXPORT_TOO_LARGE, never truncated. Each export is audited (dataset, format, filters, rows; the search
  * text by its length only). Reporter names only with SAKUNA_EXPORT_PERSONAL=on; the report description is never exported.
  */
-export const EXPORT_MAX_ROWS = 5000;
+const EXPORT_MAX_ROWS = 5000;
 export const DATASETS = [
   'incident-register',
   'incident-analytics',
@@ -32,7 +32,7 @@ export const DATASETS = [
   'advisory-analytics',
 ] as const;
 export type Dataset = (typeof DATASETS)[number];
-export type Built = {
+type Built = {
   title: string;
   columns: Column[];
   rows: Cell[][];

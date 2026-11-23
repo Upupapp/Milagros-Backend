@@ -45,7 +45,7 @@ const CONTENT_TYPES: Record<string, string> = {
  * (the bucket's own policy keeps them private) and a Content-Type from the extension. Any failure other than a missing
  * object becomes StorageUnavailableError (503 STORAGE_UNAVAILABLE), with the SDK error as its cause.
  */
-export interface S3StorageOptions {
+interface S3StorageOptions {
   bucket: string;
   /** e.g. `ap-southeast-1`; S3-compatible services that ignore regions accept `auto` or `us-east-1`. */
   region: string;

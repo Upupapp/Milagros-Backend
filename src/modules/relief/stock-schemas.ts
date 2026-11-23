@@ -4,8 +4,8 @@ const id = z.uuid(),
   time = z.iso.datetime({ offset: true }),
   version = z.number().int().positive();
 export const StockUnit = z.object({ unit_code: z.string(), precision: z.number().int().min(0).max(6), item_version: version });
-export const WarehouseSummary = z.object({ id, version, office_id: id, name: z.string(), barangay_id: id });
-export const ItemSummary = z.object({
+const WarehouseSummary = z.object({ id, version, office_id: id, name: z.string(), barangay_id: id });
+const ItemSummary = z.object({
   id,
   version,
   office_id: id,
@@ -155,7 +155,6 @@ export const ReceiveBody = Key.extend({
 }).strict();
 export const StockOutcome = z.object({ original: StockOriginal, current: StockLot, server_time: time });
 export const LotBalance = Balance.extend({ inventory: StockLot });
-export type StockReceiptType = z.infer<typeof StockReceipt>;
 export type StockMovementData = z.infer<typeof StockMovement>;
 export type StockLotType = z.infer<typeof StockLot>;
 export type StockBody = z.infer<typeof OpeningBody> | z.infer<typeof ReceiveBody>;

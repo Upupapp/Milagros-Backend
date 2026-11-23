@@ -71,6 +71,7 @@ export const Material = z.object({
   supporting_reference: text.nullable(),
   source_note: text.nullable(),
 });
+/** @public Used as `typeof <namespace>.Eligibility` through a namespace import, which knip does not count. */
 export const Eligibility = z.object({
   key: text,
   label: text,
@@ -80,6 +81,7 @@ export const Eligibility = z.object({
   source_hash: text,
 });
 const office = z.object({ id, label: text });
+/** @public Used as `typeof <namespace>.Cycle` through a namespace import, which knip does not count. */
 export const Cycle = z.object({ id, version: v, label: text, office, opens_at: text, closes_at: text, active: z.boolean() });
 export const Item = z.object({ id, version: v, label: text, office, unit: StockUnit, active: z.boolean() });
 const Issue = z.object({
@@ -88,6 +90,7 @@ const Issue = z.object({
   detail: text,
   severity: z.enum(['error', 'warning']),
 });
+/** @public Used as `typeof <namespace>.Preview` through a namespace import, which knip does not count. */
 export const Preview = z.object({
   material: Material.nullable(),
   material_hash: text.nullable(),
@@ -105,7 +108,7 @@ export const Head = z.object({
   draft: Draft.nullable(),
   last_revocation: z.object({ publication_id: id, revision: v, reason: text, recorded_at: text }).nullable(),
 });
-export const Ledger = z.object({
+const Ledger = z.object({
   id,
   action: z.enum(['save_draft', 'publish', 'revoke']),
   actor: Actor,
@@ -179,7 +182,7 @@ export const Mapping = z.object({
   assignment_version: v,
 });
 const reasons = z.array(z.object({ code: text, detail: text }));
-export const Coverage = z.object({
+const Coverage = z.object({
   status: z.enum(['current', 'unknown', 'overlap', 'changed']),
   complete_family_and_centre: z.boolean(),
   generation: text.nullable(),

@@ -37,7 +37,7 @@ function sakunaSentences(dataset: string, body: Record<string, unknown>, q: Filt
  */
 const EXPORT_MAX_ROWS = 5000;
 export type Format = 'pdf' | 'xlsx' | 'docx';
-export interface ExportQuery {
+interface ExportQuery {
   from?: string | undefined;
   to?: string | undefined;
   barangay_id?: string | undefined;
@@ -184,7 +184,7 @@ type Body = Record<string, unknown> & {
  * backend's own INCIDENT_TYPES (plus the two command-only types), as the portal's INCIDENT_TYPE_LABELS; command phases
  * as the portal's PHASE_LABELS. Stored status words that are already words (New, Approved, …) are left as they are.
  */
-export const ENUM_LABELS: Record<string, string> = {
+const ENUM_LABELS: Record<string, string> = {
   sos: 'SOS',
   rescue: 'Rescue',
   ...INCIDENT_TYPES,
@@ -235,7 +235,7 @@ export const ENUM_LABELS: Record<string, string> = {
   '1_day': '1 day',
   '2_days_or_more': '2 days or more',
 };
-export const enumLabel = (k: string) => ENUM_LABELS[k] ?? k;
+const enumLabel = (k: string) => ENUM_LABELS[k] ?? k;
 /** A figure name's parts ("By type · flood") with each enum key read as its label ("By type · Flooding"). */
 const labelFigure = (figure: string) =>
   figure

@@ -46,7 +46,7 @@ export const Selection = z
     sources: z.array(SourceBinding).min(1).max(100),
   })
   .strict();
-export const DraftView = z.object({
+const DraftView = z.object({
   ...Row,
   aggregate_id: id,
   actor_user_id: id,

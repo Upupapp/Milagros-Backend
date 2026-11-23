@@ -28,7 +28,7 @@ import { assertVersion, markNoChange } from '../audit/no-change.ts';
 import { toCsv } from '../reports/service.ts';
 import { asDisaster, canManageDisasters, canReadDisasters } from './routes.ts';
 
-export const MAX_TEAM = 5;
+const MAX_TEAM = 5;
 const params = z.object({ id: z.uuid() });
 const bearer = [{ bearerAuth: [] }];
 const errors = errorResponses(400, 401, 403, 404, 409);

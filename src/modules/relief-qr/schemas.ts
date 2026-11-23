@@ -6,7 +6,7 @@ const id = z.uuid(),
   v = z.number().int().positive().safe(),
   time = z.iso.datetime({ offset: true }),
   text = z.string();
-export const Ref = z.object({ id, version: v });
+const Ref = z.object({ id, version: v });
 // Encoded token UUID is independent of record/audit identity.
 export const Code = z.string().regex(/^MLG-RD1\.[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
 export const Guard = z.object({ reference: z.string().min(1).max(100), reference_version: v }).strict();

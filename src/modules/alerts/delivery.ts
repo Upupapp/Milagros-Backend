@@ -19,9 +19,9 @@ import { assertWithin } from '../../lib/row-limits.ts';
 /** BE-17: SMS parts sent per Manila day, against the provider's `smsPolicy.dailyPartCap` (system setting, one row). */
 export const SMS_DAILY_USAGE_SETTING = 'sms_daily_usage';
 /** BE-24: the `error` of a resident's SMS row when another resident with the same number was texted instead. */
-export const SHARED_PHONE = 'SHARED_PHONE';
+const SHARED_PHONE = 'SHARED_PHONE';
 /** BE-24: the `error` of a recipient's row when a send after publication skipped them because they left every targeted audience. */
-export const LEFT_AUDIENCE = 'LEFT_AUDIENCE';
+const LEFT_AUDIENCE = 'LEFT_AUDIENCE';
 const SKIP_WORDS: Record<string, string> = {
   missing_phone: 'no mobile number',
   invalid_phone: 'mobile number is not a PH mobile',
@@ -42,7 +42,7 @@ function sendNote(provider: string, queued: number, skipped: Record<string, numb
   const rest = skipNote(skipped);
   return `${queued} attempt${queued === 1 ? '' : 's'} queued through ${provider}${rest ? '; not sent: ' + rest : ''}. Provider delivery remains unproven.`;
 }
-export async function deliveryHistory(tx: RepositoryFactory, row: AlertDeliveryRow, at: string, action: string) {
+async function deliveryHistory(tx: RepositoryFactory, row: AlertDeliveryRow, at: string, action: string) {
   await tx.repo(C.alertDeliveryHistory).insert({ delivery_id: row.id, attempt_id: row.attempt_id, recorded_at: at, action, snapshot: row });
 }
 async function change(tx: RepositoryFactory, row: AlertDeliveryRow, patch: Patch<AlertDeliveryRow>, at: string, action: string) {

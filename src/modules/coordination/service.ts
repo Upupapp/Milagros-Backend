@@ -59,7 +59,7 @@ export async function access(req: FastifyRequest, tx: RepositoryFactory, action 
   return { ...ctx, acl };
 }
 type Context = Awaited<ReturnType<typeof access>>;
-export async function scope(tx: RepositoryFactory, ctx: Context, data: ContactDataType, write = false) {
+async function scope(tx: RepositoryFactory, ctx: Context, data: ContactDataType, write = false) {
   await tx.repo(C.offices).require(data.office_id);
   for (const id of data.event_ids) await tx.repo(C.damageEvents).require(id);
   for (const id of data.barangay_ids) assertInScope(ctx.person, 'sakuna', (await tx.repo(C.barangays).require(id)).name);

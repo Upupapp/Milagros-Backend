@@ -1,6 +1,6 @@
 import { z } from 'zod';
 const text = (n = 1000) => z.string().trim().max(n);
-export const Decimal = z
+const Decimal = z
   .string()
   .regex(/^(0|[1-9]\d{0,11})(\.\d{1,2})?$/)
   .nullable();
@@ -73,7 +73,7 @@ export const EventData = z.object({
   ended_on: z.iso.date().nullable().optional(),
 });
 export type EventDataType = z.infer<typeof EventData>;
-export const State = z.enum(['draft', 'submitted', 'correction', 'validated']);
+const State = z.enum(['draft', 'submitted', 'correction', 'validated']);
 export const AssessmentData = z.object({
   event_id: z.uuid(),
   barangay_id: z.uuid(),
@@ -95,7 +95,7 @@ export type AssessmentDataType = z.infer<typeof AssessmentData>;
 const row = { id: z.uuid(), version: z.number().int(), created_at: z.string(), updated_at: z.string() };
 export const Assessment = AssessmentData.extend(row);
 export const Event = EventData.extend(row);
-export const Evidence = z.object({
+const Evidence = z.object({
   id: z.uuid(),
   mime: z.string(),
   size: z.number(),

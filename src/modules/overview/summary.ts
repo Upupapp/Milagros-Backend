@@ -21,7 +21,7 @@ const count = (v: number, one: string, more: string) => `${n(v)} ${v === 1 ? one
 const many = (v: number, one: string, more: string) => count(v, one, more);
 const be = (v: number) => (v === 1 ? 'is' : 'are');
 const was = (v: number) => (v === 1 ? 'was' : 'were');
-export const peso = (centavos: number) =>
+const peso = (centavos: number) =>
   `₱${(centavos / 100).toLocaleString('en-US', { minimumFractionDigits: centavos % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
 /** A wait in days as people say it: under a day in hours ("5 hours", "under 1 hour"), else whole days. */
 export function waited(daysWaiting: number): string {

@@ -4,7 +4,7 @@ import { AppError } from '../../lib/errors.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { assertCan, assertInScope, assertSub, requireStaff, scopeIn } from '../access/service.ts';
 
-export const item = 'Damage & needs';
+const item = 'Damage & needs';
 export const guard = { tab: 'sakuna', sub: item, item, action: 'View' };
 export async function permissions(req: FastifyRequest, tx: RepositoryFactory, action = 'View', municipal = false) {
   const ctx = await requireStaff(req);

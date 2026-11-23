@@ -20,8 +20,8 @@ import { postCounts, SUB } from './balita-overview.ts';
  * refusal audited. Hidden comments are listed as hidden, without their text.
  */
 export const BALITA_INCLUDE = ['summary', 'published', 'comments', 'drafts'] as const;
-export type BalitaInclude = (typeof BALITA_INCLUDE)[number];
-export type Format = 'pdf' | 'xlsx' | 'docx';
+type BalitaInclude = (typeof BALITA_INCLUDE)[number];
+type Format = 'pdf' | 'xlsx' | 'docx';
 const MAX_ROWS = 5000;
 const stamp = (iso: string) => new Date(Date.parse(iso) + 8 * 3600_000).toISOString().slice(0, 16).replace('T', ' ');
 const longDay = (d: string) =>

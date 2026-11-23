@@ -12,7 +12,7 @@ export const Action = z.object({
   status: z.enum(['unknown', 'open', 'complete']),
   confirmed: z.object(stamp).nullable(),
 });
-export const AssessmentFields = z
+const AssessmentFields = z
   .object({
     hazard: text(200),
     risk: Risk,
@@ -44,7 +44,7 @@ export const AssessmentData = AssessmentFields.extend({
 });
 export type AssessmentDataType = z.infer<typeof AssessmentData>;
 const row = { id: z.string(), version: z.number().int(), created_at: z.string(), updated_at: z.string() };
-export const Assessment = AssessmentData.extend(row);
+const Assessment = AssessmentData.extend(row);
 export const AssessmentWrite = z
   .object({
     expected_version: z.number().int().min(1),
@@ -65,10 +65,8 @@ export const AssessmentWrite = z
   .strict();
 export const PublishWrite = z.object({ expected_version: z.number().int().min(1), published: z.boolean() }).strict();
 export const Task = z.enum(['contact', 'support', 'plan', 'essentials', 'centre']);
-export const TaskState = z.enum(['unknown', 'todo', 'done']);
-export const Tasks = z
-  .object({ contact: TaskState, support: TaskState, plan: TaskState, essentials: TaskState, centre: TaskState })
-  .strict();
+const TaskState = z.enum(['unknown', 'todo', 'done']);
+const Tasks = z.object({ contact: TaskState, support: TaskState, plan: TaskState, essentials: TaskState, centre: TaskState }).strict();
 export const ChecklistData = z.object({
   owner_account_id: z.string(),
   family_id: z.string(),
@@ -79,7 +77,7 @@ export const ChecklistData = z.object({
   risk_context: z.string(),
 });
 export type ChecklistDataType = z.infer<typeof ChecklistData>;
-export const Checklist = ChecklistData.extend(row);
+const Checklist = ChecklistData.extend(row);
 export const ChecklistWrite = z.object({ expected_version: z.number().int().min(1), tasks: Tasks.partial().strict() }).strict();
 export const PublicRisk = z.object({
   state: z.enum(['published', 'stale', 'unavailable']),

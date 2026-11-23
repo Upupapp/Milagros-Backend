@@ -12,7 +12,7 @@ import { hash } from '../damage/service.ts';
 import { Selection, Destination, Reason, type SelectionType, type PhaseType, type ReasonType } from './schemas.ts';
 export { identity, requestHash };
 export type ActorContext = Awaited<ReturnType<typeof actual>>;
-export const reason = (code: ReasonType['code'], source: ReasonType['source'], detail: string): ReasonType => ({ code, source, detail });
+const reason = (code: ReasonType['code'], source: ReasonType['source'], detail: string): ReasonType => ({ code, source, detail });
 export function failure(code: ReasonType['code'], source: ReasonType['source'], detail: string, status = 409) {
   return new AppError(status, 'TRANSFER_' + code, detail, { reasons: [reason(code, source, detail)] });
 }

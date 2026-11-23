@@ -32,7 +32,7 @@ export const boundary = {
   occupancy: null,
   reservations: null,
 };
-export const Designation = z.object({
+const Designation = z.object({
   user_id: uuid,
   person_id: z.string(),
   role: z.enum(['preparer', 'reviewer', 'editor']),
@@ -93,7 +93,7 @@ export const Manifest = z.object({
     }),
   ),
 });
-export const Key = z.object({ client_uuid: uuid }).strict();
+const Key = z.object({ client_uuid: uuid }).strict();
 export const Prepare = Key.extend({
   manifest: Manifest,
   predecessor_id: uuid.nullable(),
@@ -152,7 +152,7 @@ export const DecisionData = z.object({
   reviewer_token_version: z.number().int(),
   reviewer_designation: Designation,
 });
-export const Decision = DecisionData.extend({ id: uuid, version, created_at: date, updated_at: date });
+const Decision = DecisionData.extend({ id: uuid, version, created_at: date, updated_at: date });
 export const LineageData = z.object({ configuration_id: uuid, current_case_id: uuid.nullable() });
 export const ProvenanceData = z.object({ configuration_id: uuid, source: text, source_revision: text, notes: text, edited_by: uuid });
 export const CommandData = z.object({

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 const Text = z.string().trim().min(1).max(2000);
 const IDs = z.array(z.uuid()).max(100);
-export const Group = z.enum(['MDRRMO', 'Responder', 'PNP', 'BFP', 'Hospital', 'Agency']);
+const Group = z.enum(['MDRRMO', 'Responder', 'PNP', 'BFP', 'Hospital', 'Agency']);
 export const ContactData = z
   .object({
     name: z.string().trim().min(1).max(120),
@@ -24,7 +24,7 @@ export const ContactData = z
     private_note: z.string().trim().max(4000),
   })
   .strict();
-export const Verification = z.object({
+const Verification = z.object({
   id: z.uuid(),
   content_revision: z.number().int().positive(),
   verified_by: z.uuid().nullable(),
@@ -33,13 +33,13 @@ export const Verification = z.object({
   expires_at: z.string(),
   evidence: z.string(),
 });
-export const Publication = z.object({
+const Publication = z.object({
   content_revision: z.number().int().positive(),
   verification_id: z.uuid(),
   published_by: z.uuid().nullable(),
   at: z.string(),
 });
-export const Availability = z
+const Availability = z
   .object({
     value: z.enum(['unknown', 'reported_available', 'reported_unavailable']),
     source_evidence: z.string().trim().max(2000),
@@ -47,7 +47,7 @@ export const Availability = z
     expires_at: z.iso.datetime({ offset: true }).nullable(),
   })
   .strict();
-export const Order = z.number().int().min(1).max(999).nullable().meta({
+const Order = z.number().int().min(1).max(999).nullable().meta({
   description:
     'Position residents see (1 first). null = after every ordered contact, in the existing order. Not part of the contact details: changing it never touches verification or publication.',
 });

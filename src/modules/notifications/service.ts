@@ -194,7 +194,7 @@ const bcDto = (b: BroadcastRow, stats?: Record<string, number>) => ({
  * `skipped` = residents who opted out of the (opt-in) channel, `failed` = residents in chunks that failed for
  * good; when done, sent + skipped + failed = total. Push delivery per device is `delivery` (from the delivery log).
  */
-export function progressOf(b: BroadcastRow) {
+function progressOf(b: BroadcastRow) {
   const split = b.chunks_total !== undefined;
   const status =
     b.status === 'Cancelled'

@@ -96,7 +96,7 @@ export const PURPOSES: Record<FilePurpose, PurposeRule> = {
 
 export const FILE_PURPOSES = Object.keys(PURPOSES) as FilePurpose[];
 /** v1.1.4: upload-only purpose aliases. `welcome` is stored (and returned) as `welcome_screen`. */
-export const PURPOSE_ALIASES = { welcome: 'welcome_screen' } as const satisfies Record<string, FilePurpose>;
+const PURPOSE_ALIASES = { welcome: 'welcome_screen' } as const satisfies Record<string, FilePurpose>;
 /** Every value POST /files accepts as `purpose` (canonical purposes plus aliases). */
 export const UPLOAD_PURPOSES = [...FILE_PURPOSES, ...Object.keys(PURPOSE_ALIASES)] as [string, ...string[]];
 export const canonicalPurpose = (p: string): FilePurpose => (PURPOSE_ALIASES as Record<string, FilePurpose>)[p] ?? (p as FilePurpose);

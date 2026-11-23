@@ -51,7 +51,7 @@ function enabled(req: FastifyRequest) {
   )
     throw unavailable('Real policy unavailable; synthetic review is disabled');
 }
-export async function access(req: FastifyRequest, tx: RepositoryFactory, action = 'View', privateRequired = false) {
+async function access(req: FastifyRequest, tx: RepositoryFactory, action = 'View', privateRequired = false) {
   req.staffCtx = undefined;
   const ctx = await requireStaff(req),
     u = await tx.repo(C.users).require(ctx.user.id),

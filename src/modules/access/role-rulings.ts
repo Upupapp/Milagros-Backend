@@ -332,7 +332,7 @@ const rulingAuditOf = (kind: OfficeKind): [string, string] =>
     : [`${kind}.office_access.ruling`, `${kind}_office_access`];
 
 /** One office assignment a ruling made: the kind, and the row before (null: none) and after. */
-export interface OfficeChange {
+interface OfficeChange {
   kind: OfficeKind;
   before: unknown;
   after: unknown;

@@ -126,7 +126,7 @@ function originProblem(o: string): string | null {
 }
 
 /** The most proxies a production TRUST_PROXY hop count may trust; a larger count trusts addresses clients choose. */
-export const MAX_TRUST_PROXY_HOPS = 5;
+const MAX_TRUST_PROXY_HOPS = 5;
 
 /**
  * The widest TRUST_PROXY range production accepts, as a prefix length: /8 for IPv4 (like `10.0.0.0/8`), /8 for IPv6

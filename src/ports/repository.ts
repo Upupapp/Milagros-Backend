@@ -131,7 +131,7 @@ export interface DataStore extends RepositoryFactory, UnitOfWork {
   close(): Promise<void>;
 }
 
-export class DataError extends Error {}
+class DataError extends Error {}
 /** A write attempted inside a read-only unit of work (`store.read`): a programming error, so a 500. Nothing is written. */
 export class ReadOnlyUnitError extends DataError {
   constructor(what: string) {

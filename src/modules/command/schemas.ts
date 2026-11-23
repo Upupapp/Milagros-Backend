@@ -7,7 +7,7 @@ const count = z.number().int().min(0).max(10000000).nullable();
 const stamp = { actor_user_id: z.string(), acting_person_id: z.string(), recorded_at: z.string() };
 export const Phase = z.enum(['received', 'validated', 'dispatched', 'responding', 'closure_review', 'closed', 'legacy_closed']);
 export const Severity = z.enum(['critical', 'high', 'moderate', 'low', 'unknown']);
-export const Location = z
+const Location = z
   .object({
     mode: z.enum(['manual', 'device_approximate', 'denied', 'unavailable']),
     description: required(1000),
@@ -17,7 +17,7 @@ export const Location = z
     observed_at: z.iso.datetime({ offset: true }).nullable(),
   })
   .strict();
-export const Relation = z.object({ kind: z.enum(['none', 'family', 'household']), reported_id: text(200), source: text(1000) }).strict();
+const Relation = z.object({ kind: z.enum(['none', 'family', 'household']), reported_id: text(200), source: text(1000) }).strict();
 export const ReportFields = z
   .object({
     type: z.enum(['sos', 'rescue', 'flood', 'fire', 'landslide', 'medical', 'road', 'other']),
@@ -47,7 +47,7 @@ export const StaffCreate = Create.extend({
   reporter: required(200),
   source: z.enum(['hotline', 'walk_in', 'responder', 'barangay', 'other']),
 });
-export const Need = z
+const Need = z
   .object({
     capability: z.enum(['rescue', 'medical', 'transport', 'fire', 'assessment', 'communications', 'general']),
     quantity: z.number().int().min(1).max(100000),
@@ -67,7 +67,7 @@ const Needs = z
     unit: z.enum(Need.shape.unit.options, { error: 'Choose persons or units for each requirement' }),
   })
   .strict();
-export const Triage = z
+const Triage = z
   .object({
     decision: z.enum(['validate', 'needs_information', 'duplicate', 'not_actionable'], { error: 'Choose a triage decision' }),
     severity: z.enum(Severity.options, { error: 'Choose a reviewed severity' }),
@@ -83,7 +83,7 @@ export const Triage = z
       .max(20, { error: 'List at most 20 capability requirements' }),
   })
   .strict();
-export const Closure = z.object({
+const Closure = z.object({
   outcome: z.enum(['resolved', 'referred', 'unable_to_complete']),
   summary: required(),
   people: count,
@@ -129,7 +129,7 @@ export const CaseData = z.object({
 export type CaseDataType = z.infer<typeof CaseData>;
 const row = { id: z.uuid(), version: z.number().int(), created_at: z.string(), updated_at: z.string() };
 export const Case = CaseData.extend(row);
-export const FileInfo = z.object({
+const FileInfo = z.object({
   id: z.uuid(),
   mime: z.string(),
   size: z.number(),
@@ -166,7 +166,6 @@ export const Edit = Key.extend({ data: ReportFields, reason: required(1000), eve
 /** Sakuna step 6 (Kim, 20 Nov 2026): link a report to a disaster, or unlink it (null), at any phase; the phase stays. */
 export const LinkDisaster = Key.extend({ event_id: z.uuid().nullable(), reason: text(1000).default('') }).strict();
 export const Verify = Key.extend({ triage: Triage }).strict();
-export const PublicUpdate = z.object({ public_message: text(500).default('') });
 export const Response = Key.extend({
   action: z.enum(['en_route', 'arrived', 'assistance_started', 'evacuees_transported', 'escalation', 'update']),
   occurred_at: z.iso.datetime({ offset: true }),
@@ -188,7 +187,7 @@ export const ResourceFields = z
     notes: required(),
   })
   .strict();
-export const Readiness = z
+const Readiness = z
   .object({
     state: z.enum(['available', 'unavailable', 'maintenance']),
     source: required(1000),
@@ -209,7 +208,7 @@ export const Resource = ResourceData.extend(row);
 export const ResourceCreate = ResourceFields.extend({ client_uuid: z.uuid() }).strict();
 export const ResourceEdit = Key.extend({ data: ResourceFields }).strict();
 export const ResourceCheck = Key.extend({ readiness: Readiness }).strict();
-export const Allocation = z
+const Allocation = z
   .object({ resource_id: z.uuid(), expected_version: z.number().int().min(1), quantity: z.number().int().min(1).max(10000) })
   .strict();
 export const Dispatch = Key.extend({

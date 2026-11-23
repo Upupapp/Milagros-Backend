@@ -20,7 +20,7 @@ export const QueueQuery = Paging.extend({
     .optional(),
   q: text.max(100).optional(),
 }).refine((q) => !(q.program_key && q.unassigned_only), { message: 'Choose program_key or unassigned_only' });
-export const Key = z.object({ contract: z.literal(INTAKE), client_uuid: uuid, attempt_id: uuid });
+const Key = z.object({ contract: z.literal(INTAKE), client_uuid: uuid, attempt_id: uuid });
 export const Create = Key.extend({
   need: text.trim().min(1).max(2000),
   program_key: text.min(1).nullable(),
@@ -29,7 +29,7 @@ export const Create = Key.extend({
 export const Edit = Key.extend({ expected_version: version, need: text.trim().min(1).max(2000) }).strict();
 export const Submit = Key.extend({ expected_version: version }).strict();
 export const Start = Submit.extend({ contract: z.literal(ASSESS) }).strict();
-export const Scope = z.discriminatedUnion('kind', [
+const Scope = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('tulong_overall') }).strict(),
   z.object({ kind: z.literal('program'), program_key: text.min(1) }).strict(),
 ]);
@@ -50,7 +50,7 @@ export const Assignment = z.object({
     z.object({ kind: z.literal('tulong_overall') }),
   ]),
 });
-export const AssignmentRecord = Assignment.extend({ person_id: text, active: z.boolean(), recorded_at: text });
+const AssignmentRecord = Assignment.extend({ person_id: text, active: z.boolean(), recorded_at: text });
 export const Assessment = z.object({
   started_at: text,
   actor_user_id: uuid,
@@ -163,7 +163,7 @@ export const StaffContext = z.object({
   capabilities: z.object({ view_queue: Capability, start_assessment: Capability }),
   server_time: text,
 });
-export const StaffItem = z.object({
+const StaffItem = z.object({
   intake: OwnIntake,
   family: z.object({
     family_id: uuid,

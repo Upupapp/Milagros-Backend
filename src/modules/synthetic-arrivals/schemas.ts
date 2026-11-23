@@ -16,8 +16,8 @@ const id = z.uuid(),
   n = z.number().int().nonnegative().safe(),
   sha = z.string().regex(/^[a-f0-9]{64}$/),
   row = { id, version: v, created_at: z.string(), updated_at: z.string() };
-export const Kind = z.enum(['draft_create', 'draft_edit', 'confirm', 'arrive', 'fence']);
-export const Proof = z
+const Kind = z.enum(['draft_create', 'draft_edit', 'confirm', 'arrive', 'fence']);
+const Proof = z
   .object({
     purpose: z.enum(['synthetic_arrival_capacity', 'synthetic_arrival_eligibility', 'synthetic_arrival_baseline']),
     qualification: z.literal('synthetic_only'),
@@ -28,7 +28,7 @@ export const Proof = z
     revoked: z.boolean(),
   })
   .strict();
-export const Room = z
+const Room = z
   .object({
     room_id: id,
     limit: n.nullable(),
@@ -90,8 +90,8 @@ export const DraftData = Fields.extend({
     .nullable(),
   consumed_at: z.string().nullable(),
 });
-export const Draft = DraftData.extend(row);
-export const Result = z.discriminatedUnion('kind', [
+const Draft = DraftData.extend(row);
+const Result = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('draft'), draft: Draft }),
   z.object({
     kind: z.literal('arrival'),

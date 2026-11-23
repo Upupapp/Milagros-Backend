@@ -3,7 +3,7 @@ import { C, type AlertRow, type AlertCommunityRow } from '../../data/collections
 import { AppError } from '../../lib/errors.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { assertCan, assertInScope, assertSub, requireStaff } from '../access/service.ts';
-export const item = 'Advisories & alerts';
+const item = 'Advisories & alerts';
 export const guard = { tab: 'sakuna', sub: item, item, action: 'View' };
 export async function access(req: FastifyRequest, tx: RepositoryFactory, action = 'View') {
   const ctx = await requireStaff(req);
@@ -107,7 +107,6 @@ export const actor = (ctx: Awaited<ReturnType<typeof access>>, now: string) => (
   acting_person_id: ctx.person.id,
   recorded_at: now,
 });
-export const canonicalAlertOffice = (row: AlertRow) => row.office_id;
 export async function visibleCommunityIds(req: FastifyRequest, tx: RepositoryFactory) {
   const ctx = await access(req, tx);
   const bs = (await tx.repo(C.barangays).find({})).filter((b) => ctx.person.scope === 'lgu' || ctx.person.scope.includes(b.name));

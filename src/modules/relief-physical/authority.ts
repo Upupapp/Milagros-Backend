@@ -67,7 +67,7 @@ export async function lotView(req: FastifyRequest, tx: RepositoryFactory, id: st
     balance,
   });
 }
-export function lotReasons(l: z.infer<typeof S.Lot>, unit: unknown, quantity: string, at: string) {
+function lotReasons(l: z.infer<typeof S.Lot>, unit: unknown, quantity: string, at: string) {
   const out: string[] = [];
   if (l.opening !== 'declared' || !l.balance) out.push('OPENING_UNKNOWN');
   if (bodyHash(l.unit) !== bodyHash(unit)) out.push('UNIT_CHANGED');

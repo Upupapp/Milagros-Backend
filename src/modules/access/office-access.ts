@@ -59,7 +59,7 @@ export async function listOfficeAccess<T extends AccessRow, X extends object>(
   };
 }
 
-export interface AssignmentTarget {
+interface AssignmentTarget {
   profile: StaffProfileRow;
   user: UserRow;
   /** The account is turned off: offices can be taken away, never given. */

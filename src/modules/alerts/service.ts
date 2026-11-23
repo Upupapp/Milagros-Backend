@@ -85,7 +85,7 @@ export async function record(
   await tx.repo(C.alertHistory).insert({ advisory_id: row.id, action, reason, ...actor(ctx, now(req)), snapshot: row });
   await appendAudit(tx, req, { action: 'alert.' + action, entity: 'alert_advisory', entity_id: row.id, after: row });
 }
-export async function contentReferences(req: FastifyRequest, tx: RepositoryFactory, c: ContentType) {
+async function contentReferences(req: FastifyRequest, tx: RepositoryFactory, c: ContentType) {
   const ctx = await access(req, tx, 'Edit advisory');
   officeAllowed(ctx.offices, c.office_id);
   await tx.repo(C.offices).require(c.office_id);

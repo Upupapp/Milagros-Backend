@@ -21,7 +21,7 @@ import { tooManyRecords } from '../../lib/row-limits.ts';
  */
 
 /** Rows one source may contribute before the request has to be narrowed; never truncated. */
-export const REGISTER_LIMIT = 5000;
+const REGISTER_LIMIT = 5000;
 export const COMMAND_TYPES = ['sos', 'rescue', 'flood', 'fire', 'landslide', 'medical', 'road', 'other'] as const;
 export const COMMAND_PHASES = ['received', 'validated', 'dispatched', 'responding', 'closure_review', 'closed', 'legacy_closed'] as const;
 export const LEGACY_STATUSES = ['New', 'Acknowledged', 'Closed'] as const;
@@ -83,7 +83,7 @@ export function canLegacy(person: Person) {
   return canOpenTab(person, 'sakuna') && canOpenSub(person, 'sakuna', subSlug('Incident reports'));
 }
 
-export function checkDates(from?: string, to?: string, maxDays?: number) {
+function checkDates(from?: string, to?: string, maxDays?: number) {
   if (from && to && from > to) throw new AppError(400, 'VALIDATION_FAILED', '`from` is after `to`', { field: 'from' });
   if (maxDays && from && to && (Date.parse(to) - Date.parse(from)) / 86_400_000 + 1 > maxDays) {
     throw new AppError(400, 'VALIDATION_FAILED', `Choose a range of at most ${maxDays} days`, { field: 'to' });
@@ -260,9 +260,9 @@ export function checkType(type: string | undefined) {
 }
 
 /** Days the register covers when the request names no range (the page stays usable however many rows exist). */
-export const REGISTER_DEFAULT_DAYS = 90;
+const REGISTER_DEFAULT_DAYS = 90;
 /** The requested range; with no `from` and no `to`, the last 90 Manila days ending today. One open end stays open. */
-export function registerRange(req: FastifyRequest, f: RegisterFilters): { from: string | null; to: string | null; defaulted: boolean } {
+function registerRange(req: FastifyRequest, f: RegisterFilters): { from: string | null; to: string | null; defaulted: boolean } {
   if (f.from || f.to) return { from: f.from ?? null, to: f.to ?? null, defaulted: false };
   // Sakuna step 6: a chosen disaster lists all its reports, whenever they came in (a past disaster is older than 90 days).
   if (f.event_id && f.event_id !== 'none') return { from: null, to: null, defaulted: false };

@@ -6,8 +6,8 @@ const ids = z
   .min(1)
   .max(27)
   .refine((v) => new Set(v).size === v.length, 'Repeated scope ID');
-export const Kind = z.enum(['executive', 'situation', 'vulnerability', 'evacuation', 'damage', 'afteraction']);
-export const Scope = z.object({ office_ids: ids, barangay_ids: ids });
+const Kind = z.enum(['executive', 'situation', 'vulnerability', 'evacuation', 'damage', 'afteraction']);
+const Scope = z.object({ office_ids: ids, barangay_ids: ids });
 export const LegacyParams = Scope.extend({
   event_id: z.uuid(),
   kind: Kind,
@@ -23,7 +23,7 @@ export const CurrentParams = LegacyParams.extend({
 export const Params = z.union([LegacyParams, CurrentParams]);
 export type ParamsType = z.infer<typeof Params>;
 export const Generate = z.union([LegacyParams.extend({ client_uuid: z.uuid() }), CurrentParams.extend({ client_uuid: z.uuid() })]);
-export const Metric = z.object({
+const Metric = z.object({
   domain: z.enum(['situation', 'vulnerability', 'evacuation', 'relief', 'damage']),
   metric: z.string(),
   label: z.string(),
@@ -36,7 +36,7 @@ export const Metric = z.object({
   coverage: z.array(z.uuid()),
   qualification: z.string(),
 });
-export const Provenance = z.object({
+const Provenance = z.object({
   ref: z.string(),
   source: z.literal('S08'),
   revision: z.number().int(),
@@ -48,7 +48,7 @@ export const Provenance = z.object({
   barangay_id: z.uuid(),
   office_id: z.uuid(),
 });
-export const ImprovementManifest = z.object({
+const ImprovementManifest = z.object({
   id: z.uuid(),
   version: z.number().int(),
   stage: z.enum(['open', 'in_progress', 'completed']),
@@ -95,7 +95,7 @@ export const CurrentSource = z.object({
   provenance_ref: z.string().nullable(),
   source_digest: z.string().nullable(),
 });
-export const AggregateProvenance = z.object({
+const AggregateProvenance = z.object({
   ref: z.string(),
   source: SourceName,
   checked_at: z.string(),
@@ -126,8 +126,7 @@ export const CurrentManifest = LegacyManifest.extend({
   provenance: z.array(AggregateProvenance),
   improvements: z.array(ImprovementManifest).max(0),
 });
-export const Manifest = z.discriminatedUnion('schema_version', [LegacyManifest, CurrentManifest]);
-export type ManifestType = z.infer<typeof Manifest>;
+const Manifest = z.discriminatedUnion('schema_version', [LegacyManifest, CurrentManifest]);
 export const SourceBinding = z.object({
   source: SourceName,
   requested_office_ids: z.array(z.uuid()),

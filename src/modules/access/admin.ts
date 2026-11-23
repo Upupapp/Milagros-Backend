@@ -307,7 +307,7 @@ export async function resetSampleAccess(req: FastifyRequest) {
 }
 
 // ---------------------------------------------------------------- roles (v1.1, portal A5)
-export interface RoleInput {
+interface RoleInput {
   key?: string | undefined;
   title?: string | undefined;
   office?: string | undefined;

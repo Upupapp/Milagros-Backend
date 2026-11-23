@@ -156,7 +156,7 @@ const nameOf = (v: Normalized) =>
     last: str(v, 'last_name') ?? '',
     suffix: str(v, 'suffix'),
   });
-export const evacueeKey = (first: string, last: string, birthdate: string | null) => `${personNameKey(first, last)}|${birthdate ?? ''}`;
+const evacueeKey = (first: string, last: string, birthdate: string | null) => `${personNameKey(first, last)}|${birthdate ?? ''}`;
 const keyOf = (v: Normalized) => evacueeKey(str(v, 'first_name') ?? '', str(v, 'last_name') ?? '', str(v, 'birthdate'));
 
 /**

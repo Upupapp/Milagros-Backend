@@ -28,7 +28,7 @@ import { asDisaster, figures } from './routes.ts';
 import { readSchedule, tierOf } from './sitrep.ts';
 import { sitrepCsv, sitrepFileName, sitrepPdf, sitrepXlsx } from './sitrep-export.ts';
 
-export const canGenerateSitrep = (p: Person) =>
+const canGenerateSitrep = (p: Person) =>
   p.superAdmin ||
   (p.scope === 'lgu' &&
     (can(p, 'sakuna', 'Reports & executive', 'Generate reports') || can(p, 'sakuna', 'Reports & executive', 'Manage disasters')));
@@ -41,7 +41,7 @@ const Cell = z.union([z.number().int(), z.literal('<5'), z.null()]);
 const n = z.number().int();
 const Known = z.number().nullable();
 /** SitRep exports (Kim, 20 Nov 2026): the breakdowns behind the totals, frozen with them. */
-export const SitrepDetail = z.object({
+const SitrepDetail = z.object({
   affected: z
     .object({
       by_barangay: z.array(
@@ -80,7 +80,7 @@ export const SitrepDetail = z.object({
     })
     .nullable(),
 });
-export const SitrepContent = z.object({
+const SitrepContent = z.object({
   disaster: z.object({
     name: z.string(),
     hazard: z.string(),

@@ -10,7 +10,7 @@ const id = z.uuid(),
   actor = z.object({ user_id: id, person_id: z.string() }),
   fact = z.enum(['yes', 'no', 'unknown']).nullable();
 export const Phase = z.enum(['reserve', 'depart', 'receive', 'cancel']);
-export const TransferState = z.enum(['reserved', 'in_transit', 'received', 'cancelled']);
+const TransferState = z.enum(['reserved', 'in_transit', 'received', 'cancelled']);
 export const Reason = z
   .object({
     code: z.enum([
@@ -110,7 +110,7 @@ const CounterRead = z.discriminatedUnion('status', [
   }),
 ]);
 const counters = { counters: z.array(CounterResult), counter_reads: z.array(CounterRead), counters_complete: z.boolean() };
-export const TransferView = z.object({
+const TransferView = z.object({
   id,
   family_id: id,
   member_ids: MemberIds,
@@ -119,7 +119,7 @@ export const TransferView = z.object({
   destination: Destination,
   capabilities: z.object({ depart: Capability, receive: Capability, cancel: Capability }),
 });
-export const Draft = z.object({
+const Draft = z.object({
   id,
   version: v,
   aggregate_id: id,
@@ -197,7 +197,7 @@ export const Options = z.object({
   server_time: z.string(),
   ...counters,
 });
-export const Key = z.object({ contract: z.literal(CONTRACT), client_uuid: id, attempt_id: id }).strict();
+const Key = z.object({ contract: z.literal(CONTRACT), client_uuid: id, attempt_id: id }).strict();
 export const ReserveBody = Key.extend({
   aggregate_id: id,
   expected_version: v,
@@ -316,4 +316,3 @@ export type SelectionType = z.infer<typeof Selection>;
 export type OriginalType = z.infer<typeof Original>;
 export type ReasonType = z.infer<typeof Reason>;
 export type PhaseType = z.infer<typeof Phase>;
-export type ContextType = z.infer<typeof Context>;

@@ -17,7 +17,7 @@ import {
 } from '../../src/ports/repository.ts';
 import { ReferenceSequences } from '../../src/modules/reference/sequences.ts';
 
-export interface Widget extends Row {
+interface Widget extends Row {
   sku: string;
   name: string;
   owner: string | null;
@@ -31,7 +31,7 @@ const IndexedWidgets = defineCollection<Widget>('contract_indexed_widgets', [['s
 });
 const Notes = defineCollection<Row & { widget_id: string; text: string }>('contract_notes');
 
-export type OpenStore = (clock: ManualClock, ids: SequentialIdGen) => Promise<DataStore> | DataStore;
+type OpenStore = (clock: ManualClock, ids: SequentialIdGen) => Promise<DataStore> | DataStore;
 
 export function repositoryContract(adapter: string, open: OpenStore) {
   describe(`repository contract: ${adapter}`, () => {

@@ -71,12 +71,12 @@ export async function setAdvisoryPush(
   return { enabled, changed: true };
 }
 
-export type AdvisoryNotice = Required<
+type AdvisoryNotice = Required<
   Pick<NewNotification, 'user_id' | 'category' | 'kind' | 'level' | 'title' | 'body' | 'deep_link' | 'data' | 'event_id' | 'dedupe_key'>
 >;
 
 /** The inbox notice for one resident: the advisory's own title and body (BE-04). It proves no delivery. */
-export function advisoryNotice(a: AlertRow, userId: string): AdvisoryNotice {
+function advisoryNotice(a: AlertRow, userId: string): AdvisoryNotice {
   const level: NotificationLevel = a.content.level === 'danger' ? 'urgent' : a.content.level;
   return {
     user_id: userId,
@@ -93,8 +93,8 @@ export function advisoryNotice(a: AlertRow, userId: string): AdvisoryNotice {
 }
 
 /** `inbox_only`: the row alone, as before P1-MDR-03. `notifier`: the row plus a preference-aware push. */
-export type AdvisoryRoute = 'inbox_only' | 'notifier';
-export type AdvisoryRouteReason = 'push_switch_off' | 'template_paused' | 'push';
+type AdvisoryRoute = 'inbox_only' | 'notifier';
+type AdvisoryRouteReason = 'push_switch_off' | 'template_paused' | 'push';
 
 /**
  * Danger-level advisories (Q-06, advisory part: decided by the owner on 12 Nov 2026, "danger advisories send a push too").
@@ -121,7 +121,7 @@ export function advisoryRoute(
   return { route: 'notifier', reason: 'push' };
 }
 
-export interface PublishedAudience {
+interface PublishedAudience {
   eligible: readonly { user_id: string; barangay?: string | null }[];
   templatePaused: boolean;
   /** Residents with the general advisories channel off (from the audience scope). */

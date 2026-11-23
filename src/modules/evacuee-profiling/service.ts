@@ -21,7 +21,7 @@ import { findWithin } from '../../lib/row-limits.ts';
 export const TEMPLATE_FILE = new URL('./template/Pre-DisasterProfile-template.xlsx', import.meta.url);
 /** SHA-256 of the committed asset (the LGU file with only author, last-modified-by and the local path blanked). */
 export const TEMPLATE_SHA256 = 'a323370bb82fdff4206970505f7f87f0a1dd04c65b3a87bf41e969ab5fd1860a';
-export const MAX_PEOPLE = 2000;
+const MAX_PEOPLE = 2000;
 let template: Buffer | null = null;
 export function templateBytes() {
   template ??= readFileSync(TEMPLATE_FILE);

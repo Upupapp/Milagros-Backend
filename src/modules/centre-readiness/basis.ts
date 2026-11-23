@@ -108,7 +108,7 @@ export async function savedScope(tx: RepositoryFactory, ctx: Context, b: BasisTy
  * ROOM_SUPPORT_REVIEW_REQUIRED instead of PERSON_NEEDS_UNKNOWN or PERSON_SUPPORT_UNAVAILABLE, so a small room cannot tie
  * a health-need fact to another office's identifiable household.
  */
-export type RoomSupport = {
+type RoomSupport = {
   room_id: string;
   mobility: BasisType['present'][number]['mobility'];
   medical: BasisType['present'][number]['medical'];
@@ -120,7 +120,7 @@ export type RoomSupport = {
  * canonical population with every integrity check (index hash, projections, identity, overlap, bounds), but with no
  * person rows and no scope over other families. `support` keeps only what `blockers` needs.
  */
-export type CountBasis = Omit<BasisType, 'present' | 'reservations' | 'scope_centre_ids' | 'scope_barangay_ids'> & {
+type CountBasis = Omit<BasisType, 'present' | 'reservations' | 'scope_centre_ids' | 'scope_barangay_ids'> & {
   view: 'counts';
   support: RoomSupport[];
 };

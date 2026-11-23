@@ -17,7 +17,7 @@ export function daysOf(range: Pick<Range, 'from' | 'to'>): string[] {
   return out;
 }
 /** The instant a Manila day ends (the next day's 00:00 Manila), in epoch ms: a record is "by the end of `day`" when before it. */
-export const endOfDayMs = (day: string) => Date.parse(`${day}T00:00:00Z`) + DAY_MS - OFFSET_MS;
+const endOfDayMs = (day: string) => Date.parse(`${day}T00:00:00Z`) + DAY_MS - OFFSET_MS;
 export const dayOf = (iso: string) => manilaDate(new Date(iso));
 export const shiftDay = (day: string, days: number) => new Date(Date.parse(`${day}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
 

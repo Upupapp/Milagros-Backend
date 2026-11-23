@@ -231,7 +231,7 @@ async function write(c: ImportContext, imp: ImportJobRow, r: PreparedRow): Promi
 }
 
 /** What points at a disaster, by the name staff know it by. */
-export async function disasterLinks(tx: RepositoryFactory, eventId: string): Promise<string[]> {
+async function disasterLinks(tx: RepositoryFactory, eventId: string): Promise<string[]> {
   const where = { event_id: eventId };
   const checks: Array<[string, Promise<unknown[]>]> = [
     ['incident reports', tx.repo(C.commandCases).find({ where, limit: 1 })],

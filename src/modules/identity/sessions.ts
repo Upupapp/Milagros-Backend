@@ -62,9 +62,9 @@ export function tokenVersionLookup(store: RepositoryFactory) {
 }
 
 /** Spent or revoked refresh tokens are kept this long so a replay still answers REFRESH_REUSED / REFRESH_REVOKED. */
-export const SPENT_REFRESH_KEEP_MS = 7 * 86_400_000;
+const SPENT_REFRESH_KEEP_MS = 7 * 86_400_000;
 
-export interface SessionSweepResult {
+interface SessionSweepResult {
   at: string;
   revocations_pruned: number;
   refresh_tokens_pruned: number;

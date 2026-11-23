@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 const text = z.string().trim().min(1).max(1000);
 const ServiceStatus = z.enum(['unknown', 'available', 'unavailable']);
-export const ReportedServices = z
+const ReportedServices = z
   .object({
     water: ServiceStatus,
     hygiene: ServiceStatus,
@@ -37,7 +37,7 @@ export const Profile = z
     if (p.latitude !== null && !p.location_source)
       c.addIssue({ code: 'custom', path: ['location_source'], message: 'Supplied coordinates require a source' });
   });
-export const Share = z
+const Share = z
   .object({
     content_revision: z.number().int().positive(),
     shared_by: z.uuid(),

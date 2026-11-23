@@ -19,7 +19,7 @@ import { migrationStatus } from './migrations.ts';
 const FORMAT = 1;
 const BATCH = 500;
 
-export interface ImportOptions {
+interface ImportOptions {
   dir: string;
   schema: string;
   specs: ReadonlyArray<SpecShape>;

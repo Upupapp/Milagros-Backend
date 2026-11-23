@@ -391,33 +391,6 @@ export async function submit(
     'Operational submission protocol is not implemented or approved; durable draft preserved',
   );
 }
-export async function unavailableMovement(
-  req: FastifyRequest,
-  tx: RepositoryFactory,
-  warehouseId: string,
-  itemId: string,
-  operation: Parameters<typeof req.server.deps.reliefAuthority.authorize>[1]['operation'],
-) {
-  const ctx = await access(req, tx, operation === 'receive_stock' ? 'Receive stock' : 'Adjust stock');
-  const w = await warehouse(tx, ctx, warehouseId);
-  const i = await tx.repo(C.reliefItems).require(itemId);
-  office(ctx, i.office_id);
-  if (w.office_id !== i.office_id) throw new AppError(409, 'RELIEF_REFERENCE_OFFICE', 'Item belongs to another office');
-  if (ctx.viewingAs) throw new AppError(403, 'RELIEF_ACTUAL_ACTOR_REQUIRED', 'Physical operations require the actual actor');
-  await req.server.deps.reliefAuthority.authorize(tx, {
-    operation,
-    actor_user_id: ctx.user.id,
-    acting_person_id: ctx.person.id,
-    warehouse_id: warehouseId,
-    item_id: itemId,
-    cycle_id: null,
-    family_id: null,
-    centre_id: null,
-    person_keys: [],
-    request_id: null,
-  });
-  throw new AppError(503, 'RELIEF_EXECUTION_NOT_AVAILABLE', 'Physical stock protocol is not implemented or approved');
-}
 export async function warehouseReference(
   req: FastifyRequest,
   tx: RepositoryFactory,

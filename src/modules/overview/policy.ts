@@ -31,7 +31,7 @@ export const OVERVIEW_PAGES = ['sakuna', 'dokyu', 'tulong', 'residents', 'paymen
 export type OverviewPage = (typeof OVERVIEW_PAGES)[number];
 
 /** The Sakuna data each overview block reads, by the item its Export reports is granted on (QA1-06, as the Sakuna v2 export). */
-export const SAKUNA_EXPORT_ITEMS = [
+const SAKUNA_EXPORT_ITEMS = [
   'Incident reports',
   'Command & response',
   'Evacuation centres',

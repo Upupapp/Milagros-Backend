@@ -17,7 +17,7 @@ import { command, remember } from './service.ts';
 import * as S from './schemas.ts';
 
 type Authority = Awaited<ReturnType<typeof authority>>;
-export async function evaluate(req: FastifyRequest, tx: RepositoryFactory, a: Authority) {
+async function evaluate(req: FastifyRequest, tx: RepositoryFactory, a: Authority) {
   const m = a.op.mapping,
     reasons: { code: string; detail: string }[] = [],
     at = req.server.deps.clock.now(),

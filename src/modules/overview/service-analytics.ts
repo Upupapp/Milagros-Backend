@@ -111,7 +111,7 @@ export function stays(r: Pick<Req, 'status_history'>) {
  * QA1-05 (interim, waits on Kim, Q-47/Q-48): a service's processing time ends at Mark to Release, when the office's work
  * is done. So a request waiting for pickup or payout is never overdue; it ranks as ready for pickup instead.
  */
-export const READY = 'Mark to Release';
+const READY = 'Mark to Release';
 /** Open requests still being processed past their service's published processing time (working days since filing > target). */
 export function isOverdue(r: Pick<Req, 'submitted_at' | 'status'>, target: number | null | undefined, today: string) {
   return (

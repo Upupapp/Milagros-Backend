@@ -25,7 +25,7 @@ export interface PostFilters {
   kind?: PostRow['kind'] | undefined;
   category?: string | undefined;
 }
-export interface ResolvedFilters {
+interface ResolvedFilters {
   barangay: string | null | undefined;
   kind: PostRow['kind'] | undefined;
   category: string | null | undefined;

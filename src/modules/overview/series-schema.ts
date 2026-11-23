@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 /** API-DASHBOARDS §6 (GF-20 to GF-26): the response shapes of the board series. */
 const n = z.number().int();
-export const SeriesPoint = z
+const SeriesPoint = z
   .object({
     date: z.string().meta({ description: 'Asia/Manila calendar day' }),
     value: z.number().nullable().meta({ description: 'null: not known for that day (see null_reasons); never 0 by default' }),
@@ -22,7 +22,7 @@ export const SeriesPoint = z
       .meta({ description: 'matched_share only: matched ÷ (matched + discrepancies), percent with one decimal (= value)' }),
   })
   .meta({ id: 'SeriesPoint' });
-export const Spark = z
+const Spark = z
   .object({
     card: z.string().meta({ description: 'The board figure card (GRAPH-FIDELITY.md), e.g. D-k1' }),
     kind: z.enum(['end_of_day', 'per_day', 'median_per_day', 'share_per_day', 'cumulative']),

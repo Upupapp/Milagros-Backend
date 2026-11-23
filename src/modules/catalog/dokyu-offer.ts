@@ -18,7 +18,7 @@ import { canonicalServiceKey } from './keys.ts';
  */
 
 /** Whether residents may file a new request for the service now (Paused services refuse later, with SERVICE_CLOSED). */
-export const offered = (s: Pick<ServiceRow, 'status' | 'published_version'>) =>
+const offered = (s: Pick<ServiceRow, 'status' | 'published_version'>) =>
   s.published_version !== null && (s.status === 'Published' || s.status === 'Paused');
 
 /** A published Dokyu service that has been taken out of the app (Archived). */
@@ -37,7 +37,7 @@ export function assertDokyuOffered(s: Pick<ServiceRow, 'key' | 'kind' | 'status'
   }
 }
 
-export type DokyuAdminAction = 'add' | 'copy' | 'publish' | 'restore';
+type DokyuAdminAction = 'add' | 'copy' | 'publish' | 'restore';
 const ACTION_WORDS: Record<DokyuAdminAction, string> = { add: 'add', copy: 'copy', publish: 'publish', restore: 'switch back on' };
 
 /**

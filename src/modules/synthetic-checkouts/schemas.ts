@@ -17,10 +17,8 @@ export const actions = [
   'Recover checkout outcomes',
   'Close checkout commands',
 ] as const;
-export const Kind = z.enum(['checkout_draft_create', 'checkout_draft_edit', 'checkout_observe', 'checkout', 'checkout_fence']);
-export const PrivateDetail = z
-  .object({ status: z.enum(['stated', 'unknown', 'refused']), detail: z.string().trim().min(1).max(2000) })
-  .strict();
+const Kind = z.enum(['checkout_draft_create', 'checkout_draft_edit', 'checkout_observe', 'checkout', 'checkout_fence']);
+const PrivateDetail = z.object({ status: z.enum(['stated', 'unknown', 'refused']), detail: z.string().trim().min(1).max(2000) }).strict();
 export const PolicyData = z
   .object({
     source_id: id,
@@ -37,6 +35,7 @@ export const PolicyData = z
   })
   .strict();
 export const Policy = PolicyData.extend(row);
+/** @public Used as `typeof <namespace>.CohortData` through a namespace import, which knip does not count. */
 export const CohortData = z.object({ key: z.literal('singleton'), cohort_id: id, arrival_cohort_id: id, contract: z.literal('S06-C-1') });
 export const Fields = z
   .object({
@@ -58,7 +57,7 @@ export const Fields = z
     follow_up: PrivateDetail,
   })
   .strict();
-export const Observation = z
+const Observation = z
   .object({
     id,
     expires_at: z.iso.datetime(),
@@ -71,6 +70,7 @@ export const Observation = z
     manual_source: z.string().trim().min(1).max(2000),
   })
   .strict();
+/** @public Used as `typeof <namespace>.DraftData` through a namespace import, which knip does not count. */
 export const DraftData = Fields.extend({
   aggregate_id: id,
   actor_user_id: id,
@@ -80,7 +80,7 @@ export const DraftData = Fields.extend({
   consumed_at: z.string().nullable(),
 });
 export const Draft = DraftData.extend(row);
-export const Result = z.discriminatedUnion('kind', [
+const Result = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('checkout_draft'), draft: Draft }).strict(),
   z
     .object({
@@ -115,6 +115,7 @@ export const Receipt = z
     definitive_no_execution: z.boolean(),
   })
   .strict();
+/** @public Used as `typeof <namespace>.CommandData` through a namespace import, which knip does not count. */
 export const CommandData = z
   .object({
     actor_user_id: id,
@@ -141,6 +142,7 @@ export const Manifest = z
     follow_up: PrivateDetail,
   })
   .strict();
+/** @public Used as `typeof <namespace>.EventData` through a namespace import, which knip does not count. */
 export const EventData = z
   .object({
     actor_user_id: id,
@@ -157,6 +159,7 @@ export const EventData = z
   })
   .strict();
 // This sidecar is the only checkout occupancy journal. Command events are NOT counted again.
+/** @public Used as `typeof <namespace>.JournalData` through a namespace import, which knip does not count. */
 export const JournalData = z
   .object({
     command_uuid: id,

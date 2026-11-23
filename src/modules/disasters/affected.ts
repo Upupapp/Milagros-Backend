@@ -49,7 +49,7 @@ type CellType = z.infer<typeof Cell>;
 export const hide = (n: number): CellType => (n > 0 && n < 5 ? '<5' : n);
 const SectorCells = z.object(Object.fromEntries(SECTORS.map((s) => [s, Cell])) as Record<Sector, typeof Cell>);
 const Row = SectorCells.extend({ barangay: z.string(), families: z.number().int(), people: z.number().int() });
-export const Affected = z.object({
+const Affected = z.object({
   coverage: z.object({
     assessments_validated: z.number().int(),
     families_named: z.number().int(),
@@ -77,7 +77,7 @@ type AffectedType = z.infer<typeof Affected>;
 
 const opens = (p: Person, sub: string) => p.superAdmin || (canOpenSub(p, 'sakuna', subSlug(sub)) && can(p, 'sakuna', sub, 'View'));
 /** Who may see names: municipal staff who consolidate damage assessments or manage disasters, and the Super Admin. */
-export const seesNames = (p: Person) =>
+const seesNames = (p: Person) =>
   p.superAdmin ||
   (p.scope === 'lgu' &&
     (can(p, 'sakuna', 'Damage & needs', 'Consolidate assessments') || can(p, 'sakuna', 'Reports & executive', 'Manage disasters')));

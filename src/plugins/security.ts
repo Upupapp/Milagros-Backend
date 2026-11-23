@@ -83,7 +83,7 @@ const authClientOf = (req: FastifyRequest) => {
 const SIGNED_FILE_PATH = /\/files\/[^/]+\/raw$/;
 
 /** The page origin behind a request: Origin, else the Referer's origin; null when the browser sent neither. */
-export function requesterOrigin(req: FastifyRequest): string | null {
+function requesterOrigin(req: FastifyRequest): string | null {
   const o = req.headers.origin;
   if (typeof o === 'string' && o !== '') return o; // "null" (opaque origin) is never allowed
   const ref = req.headers.referer;

@@ -3,10 +3,10 @@ const id = z.uuid(),
   v = z.number().int().positive(),
   n = z.number().int().nonnegative(),
   stamp = z.iso.datetime({ offset: true });
-export const SourceContract = z.enum(['S06-ARRIVAL-1', 'S06-TRANSFER-1']);
-export const Event = z.object({ id, version: v, label: z.string() });
+const SourceContract = z.enum(['S06-ARRIVAL-1', 'S06-TRANSFER-1']);
+const Event = z.object({ id, version: v, label: z.string() });
 const Member = z.object({ member_id: id, display_name: z.string() });
-export const Movement = z.object({
+const Movement = z.object({
   availability: z.enum(['available', 'unavailable']),
   as_of: stamp,
   members: z.array(
@@ -18,7 +18,7 @@ export const Movement = z.object({
     }),
   ),
 });
-export const SourceSummary = z.object({
+const SourceSummary = z.object({
   contract: SourceContract,
   kind: z.enum(['arrive', 'receive']),
   original_command_uuid: id,
@@ -27,7 +27,7 @@ export const SourceSummary = z.object({
   room_label: z.string(),
   recorder_label: z.string(),
 });
-export const Anchor = z.object({
+const Anchor = z.object({
   history_id: id,
   response_revision: v,
   people: v,
@@ -85,7 +85,7 @@ export const LinkData = z.object({
   supersedes_revision: v.nullable(),
   correction_reason: z.string().nullable(),
 });
-export const LinkView = LinkData.pick({
+const LinkView = LinkData.pick({
   revision: true,
   transport_history_id: true,
   family_reference: true,

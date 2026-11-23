@@ -40,7 +40,7 @@ export const limits = {
   purge_available: false as const,
   os_memory_sandbox: false as const,
 } as const;
-export const Declaration = z
+const Declaration = z
   .object({
     size: z.number().int().positive().max(MAX_BYTES),
     sha256: z.string().regex(/^[a-f0-9]{64}$/),
@@ -51,7 +51,7 @@ export const Declaration = z
       .refine((v) => ![...v].some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127), 'Control characters are not allowed'),
   })
   .strict();
-export const Versions = z
+const Versions = z
   .object({
     expected_version: z.number().int().positive(),
     expected_configuration_version: z.number().int().positive(),

@@ -14,7 +14,7 @@ import { dateSerial, xmlText } from '../../lib/xlsx.ts';
  * export date, so viewers that do not recalculate show what Excel shows.
  */
 export const TEMPLATE_ROWS = 30;
-export const FIRST_ROW = 7;
+const FIRST_ROW = 7;
 const LAST_TEMPLATE_ROW = FIRST_ROW + TEMPLATE_ROWS - 1; // 36
 const TOTAL_ROW = LAST_TEMPLATE_ROW + 1; // 37
 const SHEET = 'xl/worksheets/sheet1.xml';
@@ -216,7 +216,7 @@ function totalRow(rowXml: string, last: number, people: PersonRow[], today: stri
   });
 }
 
-export interface FillOptions {
+interface FillOptions {
   today: string;
   partial: { withheld_families: number } | null;
 }

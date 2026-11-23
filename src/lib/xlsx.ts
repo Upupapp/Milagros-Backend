@@ -28,7 +28,7 @@ const xmlAllowed = (ch: string) => {
 };
 export const xmlText = (s: string) =>
   [...s].filter(xmlAllowed).join('').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-export const colName = (i: number) => {
+const colName = (i: number) => {
   let s = '',
     n = i + 1;
   while (n > 0) {
@@ -41,7 +41,7 @@ export const colName = (i: number) => {
 
 const MANILA_MS = 8 * 3600_000;
 /** Excel 1900-system serial of an instant, in Asia/Manila wall time. */
-export const serialOf = (iso: string) => (Date.parse(iso) + MANILA_MS) / 86_400_000 + 25569;
+const serialOf = (iso: string) => (Date.parse(iso) + MANILA_MS) / 86_400_000 + 25569;
 /** Excel serial of a calendar date (YYYY-MM-DD). */
 export const dateSerial = (day: string) => Date.parse(`${day}T00:00:00Z`) / 86_400_000 + 25569;
 

@@ -40,7 +40,7 @@ export function assertVersion(entity: string, row: { id: string; version: number
     throw new VersionConflictError(entity, row.id, expected, row.version);
 }
 
-export interface SaveChangeOptions<T extends Row> {
+interface SaveChangeOptions<T extends Row> {
   /** The version the caller last read (checked even when nothing changes). */
   expectedVersion?: number | undefined;
   /** Written only along with a real change (edited_by, updated_by, is_sample = false, …). */

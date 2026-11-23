@@ -4,7 +4,7 @@ const n = z.number().int().nonnegative().safe(),
     .string()
     .regex(/^\d+(\.\d+)?$/)
     .nullable();
-export const SourceTimes = z.object({
+const SourceTimes = z.object({
   oldest_source_updated_at: z.string().nullable(),
   newest_source_updated_at: z.string().nullable(),
   earliest_source_expires_at: z.string().nullable(),
@@ -78,7 +78,7 @@ const source = <T extends z.ZodType>(data: T) =>
     can_drilldown: z.boolean(),
     data: data.nullable(),
   });
-export const CentreSource = source(CentreData),
+const CentreSource = source(CentreData),
   StockSource = source(StockData),
   AdvisorySource = source(AdvisoryData);
 export const OperationalFields = {

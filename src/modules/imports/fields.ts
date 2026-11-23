@@ -200,8 +200,8 @@ export function parseAmount(raw: string): number | null {
     .replace(/^p(?=\d)/i, '');
   return /^\d+(\.\d{1,2})?$/.test(s) ? Number(s) : null;
 }
-export const YES = 'Yes',
-  NO = 'No';
+export const YES = 'Yes';
+const NO = 'No';
 export const YES_NO_ALIASES: Record<string, string> = {
   y: YES,
   oo: YES,

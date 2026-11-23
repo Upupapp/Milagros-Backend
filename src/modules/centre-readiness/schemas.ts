@@ -11,7 +11,7 @@ const id = z.uuid(),
   date = z.iso.datetime({ offset: true });
 export const Row = { id, version: v, created_at: z.string(), updated_at: z.string() };
 export const Fact = z.enum(['unknown', 'yes', 'no']);
-export const AssignmentData = z.object({
+const AssignmentData = z.object({
   centre_id: id,
   person_id: z.string(),
   manager: z.boolean(),
@@ -113,7 +113,7 @@ const Submission = z.object({
   assignment_version: v,
   recorded_at: z.string(),
 });
-export const Decision = z.object({
+const Decision = z.object({
   id,
   submission_id: id,
   kind: z.enum(['approved', 'changes_requested']),
@@ -128,7 +128,7 @@ export const Decision = z.object({
   counter_version: n,
   recorded_at: z.string(),
 });
-export const DeclarationData = z.object({
+const DeclarationData = z.object({
   centre_id: id,
   material_version: v,
   material: Material,
@@ -138,7 +138,7 @@ export const DeclarationData = z.object({
   decision: Decision.nullable(),
 });
 export const Declaration = DeclarationData.extend(Row);
-export const CounterData = z.object({ centre_id: id, generation: v, population_hash: sha, counts: Counts });
+const CounterData = z.object({ centre_id: id, generation: v, population_hash: sha, counts: Counts });
 export const Counter = CounterData.extend(Row);
 export const Receipt = z.object({
   namespace: z.literal('S05-READINESS-1'),
@@ -188,7 +188,7 @@ export const View = z.object({
   server_time: z.string(),
 });
 export const Outcome = z.object({ original: Receipt, current: View });
-export const Key = z.object({ client_uuid: id, expected_version: n }).strict();
+const Key = z.object({ client_uuid: id, expected_version: n }).strict();
 export const SaveBody = Key.extend({ expected_material_version: n, expected_basis_hash: sha, material: Material }).strict();
 export const SubmitBody = Key.extend({ expected_material_version: v, expected_basis_hash: sha }).strict();
 export const DecideBody = SubmitBody.extend({

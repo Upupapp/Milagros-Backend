@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { Placement } from '../evacuees/transitions.ts';
 export const item = 'Evacuation planning';
 export const actions = ['View', 'View planning private', 'Compare evacuation plans'] as const;
-export const Intent = z.enum(['arrival', 'reserve', 'depart', 'receive', 'cancel', 'checkout']);
+const Intent = z.enum(['arrival', 'reserve', 'depart', 'receive', 'cancel', 'checkout']);
 const uuid = z.uuid(),
   version = z.number().int().positive(),
   count = z.number().int().nonnegative().safe(),
@@ -24,8 +24,8 @@ export const Proof = z
     revoked: z.boolean(),
   })
   .strict();
-export const Counts = z.object({ present: count.nullable(), reserved: count.nullable() }).strict();
-export const Room = z
+const Counts = z.object({ present: count.nullable(), reserved: count.nullable() }).strict();
+const Room = z
   .object({
     room_id: uuid,
     limit: count.nullable(),
@@ -35,7 +35,7 @@ export const Room = z
     baseline: Counts,
   })
   .strict();
-export const Centre = z
+const Centre = z
   .object({
     centre_id: uuid,
     configuration_id: uuid,
@@ -113,7 +113,7 @@ export const Compare = z
       .optional(),
   })
   .strict();
-export const Selected = z.object({
+const Selected = z.object({
   member_id: uuid,
   label: z.string(),
   mobility: z.enum(['unknown', 'none', 'required']),

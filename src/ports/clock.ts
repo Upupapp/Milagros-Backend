@@ -6,7 +6,7 @@ export interface Clock {
 export const systemClock: Clock = { now: () => new Date() };
 
 /** A clock the dev time-travel route can move (POST /dev/clock). */
-export interface AdjustableClock extends Clock {
+interface AdjustableClock extends Clock {
   set(to: Date | string): void;
   advance(ms: number): void;
   reset(): void;

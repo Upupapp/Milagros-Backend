@@ -21,6 +21,7 @@ export const Scope = z.object({
   cycle: z.object({ id, version: v, label: text, starts_at: instant, ends_at: instant }),
   item: z.object({ id, version: v, label: text, unit: StockUnit }),
 });
+/** @public Used as `typeof <namespace>.SourceRef` through a namespace import, which knip does not count. */
 export const SourceRef = z.object({ source_id: id, source_version: v });
 export const Source = SourceRef.extend({
   label: text,
@@ -32,6 +33,7 @@ export const Source = SourceRef.extend({
   provenance_label: text.nullable(),
   updated_at: instant,
 });
+/** @public Used as `typeof <namespace>.Gap` through a namespace import, which knip does not count. */
 export const Gap = z.object({
   id: text,
   code: text,
@@ -40,7 +42,7 @@ export const Gap = z.object({
   interval: interval.nullable(),
   resolution: z.enum(['review_source', 'correct_identity', 'reconcile_membership', 'resolve_duplicate', 'restore_source']),
 });
-export const Provenance = z.object({ source: SourceRef, reference: text.min(1).max(2000), effective_at: instant }).strict();
+const Provenance = z.object({ source: SourceRef, reference: text.min(1).max(2000), effective_at: instant }).strict();
 export const Entry = z.object({
   id,
   version: v,
@@ -115,6 +117,7 @@ const expected = {
   expected_identity_fingerprint: text,
   expected_generation: text,
 };
+/** @public Used as `typeof <namespace>.Fact` through a namespace import, which knip does not count. */
 export const Fact = z
   .object({
     source: SourceRef,
@@ -271,7 +274,7 @@ export const DecisionOriginal = z.object({
   recorded_at: instant,
 });
 export const DecisionOutcome = z.object({ original: DecisionOriginal, current: Detail });
-export const MappingCurrent = z.object({
+const MappingCurrent = z.object({
   contract: z.literal(MAPPING_RECOVERY),
   actor: Actor,
   intake: z.object({ id, version: v, stage: OwnIntake.shape.stage, need: text, original_program: Program.nullable(), family_label: text }),

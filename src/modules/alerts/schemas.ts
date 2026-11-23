@@ -11,7 +11,7 @@ const told = (name: string, max = 2000) =>
     .trim()
     .min(1, { error: `${name} is required` })
     .max(max, { error: `${name} must be at most ${max} characters` });
-export const Instant = z.iso.datetime({ offset: true });
+const Instant = z.iso.datetime({ offset: true });
 const instant = (what: string) => z.iso.datetime({ offset: true, error: `Give the ${what} as a date and time with its UTC offset` });
 const row = { id: z.uuid(), version: z.number().int(), created_at: z.string(), updated_at: z.string() };
 export const Key = z.object({ client_uuid: z.uuid(), expected_version: z.number().int().min(1) }).strict();
@@ -96,9 +96,9 @@ export const Content = z
   })
   .strict();
 export type ContentType = z.infer<typeof Content>;
-export const Checks = z.object({ audience: z.literal(true), action: z.literal(true), equivalence: z.literal(true) }).strict();
+const Checks = z.object({ audience: z.literal(true), action: z.literal(true), equivalence: z.literal(true) }).strict();
 const actor = { actor_user_id: z.string(), acting_person_id: z.string(), recorded_at: z.string() };
-export const Approval = z.object({
+const Approval = z.object({
   content_revision: z.number().int(),
   audience_fingerprint: z.string(),
   checks: Checks,
@@ -110,7 +110,7 @@ export const Approval = z.object({
  * residents it reached at publication (`recipient_count`); later audience changes (rename, archive, members added or
  * removed) neither unverify it nor add anyone to it.
  */
-export const Publication = z
+const Publication = z
   .object({
     audience_fingerprint: z.string(),
     recipient_count: z.number().int(),
@@ -155,7 +155,7 @@ export const OutreachData = z.object({
   occurred_at: Instant,
   ...actor,
 });
-export const Outreach = OutreachData.extend(row);
+const Outreach = OutreachData.extend(row);
 export type OutreachDataType = z.infer<typeof OutreachData>;
 export const OutreachInput = Key.extend({
   community_id: z.uuid(),
@@ -185,7 +185,7 @@ export const FollowupInput = Key.extend({
   due_on: z.iso.date({ error: 'Give the due date (due_on) as YYYY-MM-DD' }),
 }).strict();
 export const History = z.object({ ...row, advisory_id: z.uuid(), action: z.string(), reason: z.string(), ...actor, snapshot: Alert });
-export const DeliveryState = z.enum(['queued', 'sending', 'provider_accepted', 'provider_delivered', 'failed', 'unknown', 'cancelled']);
+const DeliveryState = z.enum(['queued', 'sending', 'provider_accepted', 'provider_delivered', 'failed', 'unknown', 'cancelled']);
 export const DeliveryData = z.object({
   advisory_id: z.uuid(),
   office_id: z.uuid(),
@@ -228,7 +228,7 @@ export const Send = Key.extend({
     .min(1)
     .max(2),
 }).strict();
-export const Coverage = z.object({
+const Coverage = z.object({
   community_id: z.uuid(),
   current: z.boolean(),
   reason: z.string().nullable(),

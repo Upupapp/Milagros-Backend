@@ -5,7 +5,7 @@ import { AppError } from './errors.ts';
  * covers plain collection pages; these cover lists that are filtered or sorted by derived fields first.
  * Cursor formats are unchanged from the per-module versions they replace, so cursors issued before still work.
  */
-export interface Slice<T> {
+interface Slice<T> {
   items: T[];
   next_cursor: string | null;
 }

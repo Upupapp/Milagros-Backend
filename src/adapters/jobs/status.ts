@@ -8,7 +8,7 @@ import type { JobRow, JobStatus } from '../../data/collections.ts';
  * dead-letter list. It reads the store directly and never changes a row, so it is safe next to a running server.
  * Payloads are never shown (they can hold resident ids).
  */
-export interface JobStatusReport {
+interface JobStatusReport {
   at: string;
   counts: Record<JobStatus, number>;
   by_name: Array<{ name: string } & Record<JobStatus, number>>;

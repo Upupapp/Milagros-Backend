@@ -581,7 +581,7 @@ export async function setPostStatus(req: FastifyRequest, id: string, to: 'Publis
   });
 }
 /** The post.published event: what the notification needs (BL-34: "{kind}: {title}" and the first 90 characters). */
-export const publishedPayload = (p: Pick<PostRow, 'title' | 'kind' | 'barangay' | 'body'>) => ({
+const publishedPayload = (p: Pick<PostRow, 'title' | 'kind' | 'barangay' | 'body'>) => ({
   title: p.title,
   kind: p.kind,
   barangay: p.barangay,
@@ -596,8 +596,8 @@ export function balitaNotice(payload: Record<string, unknown>) {
 }
 
 // ---------------------------------------------------------------- BL-25 scheduling
-export const SCHEDULE_MIN_MS = 10 * 60_000;
-export const SCHEDULE_MAX_MS = 90 * 86_400_000;
+const SCHEDULE_MIN_MS = 10 * 60_000;
+const SCHEDULE_MAX_MS = 90 * 86_400_000;
 /** Publish holders set a draft to publish at a time 10 minutes to 90 days ahead. */
 export async function schedulePost(req: FastifyRequest, id: string, at: string, expectedVersion?: number) {
   const ctx = await staffFor(req, SUB.posts, 'Publish');
