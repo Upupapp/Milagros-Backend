@@ -13,7 +13,9 @@
   - Privacy exports and CSV exports can be opened only by their owner.
   - CSV cells are neutralised against formula injection.
   - Responses to requests with a token are `no-store`.
-- **Retention:** the daily `retention.sweep` acts only on rules the LGU has set to delete, and only on finished records. Resident profiles leave only through a deletion request.
+- **Retention:** the daily `retention.sweep` acts only on rules the LGU has set to delete, and only on finished records. Resident profiles leave only through a deletion request. It reads
+  nothing for a record type without a delete rule, and otherwise only finished rows past the period (indexed), removed in
+  batches of 200, each its own short unit of work, so on Postgres the write lock is never held for long.
 - **Load smoke (local, memory adapter):** 1,000 requests at concurrency 20 gave about 1,800 rps with p50 9 ms, p95 20 ms and p99 42 ms (`scripts/load-smoke.mjs`). k6 is not installed on the build box, so `load/k6-smoke.js` is ready but has not been run.
 
 ## v1 review sweep (4 Oct 2026)

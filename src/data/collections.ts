@@ -549,7 +549,7 @@ export interface FileRow extends Row {
 }
 
 const FileCollections = {
-  files: defineCollection<FileRow>('files', [['key']], { indexes: [['deleted_at'], ['owner_user_id']] }),
+  files: defineCollection<FileRow>('files', [['key']], { indexes: [['deleted_at'], ['owner_user_id']], sorted: ['retention_until'] }),
 } as const;
 
 // ---- Events, jobs, notifications (Sprint 7)
@@ -1032,7 +1032,7 @@ export interface AdvisoryRow extends Row {
 }
 
 const SakunaCollections = {
-  incidents: defineCollection<IncidentRow>('incidents', [['ref'], ['user_id', 'client_uuid']], { indexes: [['status'], ['user_id'], ['barangay'], ['command_managed']] }),
+  incidents: defineCollection<IncidentRow>('incidents', [['ref'], ['user_id', 'client_uuid']], { indexes: [['status'], ['user_id'], ['barangay'], ['command_managed'], ['status', 'created_at', 'id']] }),
   hotlines: defineCollection<HotlineRow>('hotlines',[],{indexes:[['managed_directory'],['shown'],['managed_directory','number']]}),
   evacuationCentres: defineCollection<EvacuationCentreRow>('evacuation_centres', [['name']],{indexes:[['barangay'],['managed_profile'],['managed_profile','barangay']]}),
   centreCommands:defineCollection<CentreCommandRow>('centre_commands',[['actor_user_id','client_uuid']],{indexes:[['centre_id']]}),
@@ -1204,7 +1204,7 @@ const TulongCollections = {
 } as const;
 
 const PaymentCollections = {
-  payments: defineCollection<PaymentRow>('payments', [['ref'], ['provider_ref']], { indexes: [['status'], ['request_id'], ['user_id'], ['account_id']], sorted: ['paid_at'] }),
+  payments: defineCollection<PaymentRow>('payments', [['ref'], ['provider_ref']], { indexes: [['status'], ['request_id'], ['user_id'], ['account_id'], ['status', 'created_at', 'id']], sorted: ['paid_at'] }),
   paymentWebhookEvents: defineCollection<PaymentWebhookEventRow>('payment_webhook_events', [['provider', 'event_id']]),
   reconciliations: defineCollection<ReconciliationRow>('reconciliations', [['date']]),
 } as const;
@@ -1261,7 +1261,7 @@ export interface VerificationSubmissionRow extends Row {
 }
 
 const VerificationCollections = {
-  verificationSubmissions: defineCollection<VerificationSubmissionRow>('verification_submissions', [], { indexes: [['account_id'], ['user_id'], ['status']] }),
+  verificationSubmissions: defineCollection<VerificationSubmissionRow>('verification_submissions', [], { indexes: [['account_id'], ['user_id'], ['status'], ['status', 'created_at', 'id']] }),
 } as const;
 
 // ---- Service catalogue (Sprint 12). The definition itself is the portal's ServiceDefinition (service-builder schema).
@@ -1507,7 +1507,7 @@ export interface ChatSettingsRow extends Row {
 }
 
 const RequestCollections = {
-  requests: defineCollection<RequestRow>('requests', [['reference_no'], ['applicant_user_id', 'client_uuid']], { indexes: [['applicant_user_id'], ['applicant_account_id'], ['kind', 'status'], ['status'], ['service_key'], ['reference_no'], ['link_key']], sorted: ['submitted_at', 'updated_at'] }),
+  requests: defineCollection<RequestRow>('requests', [['reference_no'], ['applicant_user_id', 'client_uuid']], { indexes: [['applicant_user_id'], ['applicant_account_id'], ['kind', 'status'], ['status'], ['service_key'], ['reference_no'], ['link_key'], ['kind', 'status', 'created_at', 'id']], sorted: ['submitted_at', 'updated_at'] }),
   requestChats: defineCollection<RequestChatRow>('request_chats', [['request_id']], { indexes: [['applicant_user_id'], ['kind'], ['barangay'], ['item'], ['office']] }),
   requestChatMessages: defineCollection<RequestChatMessageRow>('request_chat_messages', [['request_id', 'seq'], ['author_user_id', 'client_uuid']], { indexes: [['request_id']] }),
   chatQuickReplies: defineCollection<ChatQuickReplyRow>('chat_quick_replies', [], { indexes: [['office']] }),

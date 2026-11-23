@@ -3,6 +3,22 @@
 API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); app-facing gaps in
 [`docs/mobile-contract-gaps.md`](docs/mobile-contract-gaps.md). This file records repository-level changes.
 
+## Unreleased: retention sweep in short batches (owner, 23 Nov 2026)
+
+The daily `retention.sweep` loaded whole tables (incidents, requests, payments, verification submissions, the entire
+`audit_log`, every live file) inside one unit of work every day, even with no retention rule set, because the reads ran
+before the rule was checked; on Postgres every unit holds the schema's write lock, so a big sweep stalled every request.
+Now (`src/modules/retention/sweep.ts`) a record type without a delete rule is not read at all; with one, only finished
+rows created on or before the cut-off are read, oldest first, by indexed `find`s (one per finished status), and removed
+in batches of 200, each batch its own unit of work. Expired generated files are found by a range read on
+`retention_until` and expired in batches too. Same rows go as before (the per-row check is still `retentionDecision`);
+retention defaults are unchanged. The run is still recorded once in system setting `retention_sweep` (no `audit_log`
+rows, as before); a failed batch rolls back alone, the batches before it stay done and are recorded, the job fails and
+the next run carries on. Indexes: `(status, created_at, id)` on incidents, payments and verification submissions,
+`(kind, status, created_at, id)` on requests, and `retention_until` on files (Postgres migration 0014). Tests:
+`test/routes/retention-sweep.test.ts` (no rule, no reads; exactly the rows the old sweep removed, in batches; partial
+failure resumes; files).
+
 ## Unreleased: chats follow tab access (owner, 23 Nov 2026)
 
 "make it so that officer accounts that do not have access with sakuna will have no access to sakuna chats too, and do
