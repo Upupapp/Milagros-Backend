@@ -1,0 +1,6 @@
+# Commits that only reformat code; git blame skips them with
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+# (GitHub's blame view reads this file on its own).
+
+# Format the code with Prettier (formatting only)
+f62a992001535c9f8baefaafe524f263b34a8edb

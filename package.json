@@ -26,7 +26,7 @@
     "parity:refresh": "tsx scripts/parity-refresh.ts",
     "openapi:export": "tsx scripts/export-openapi.ts",
     "lint:openapi": "npm run openapi:export && redocly lint build/openapi.json --format=stylish",
-    "check": "npm run typecheck && npm run lint && npm test && npm run lint:openapi",
+    "check": "npm run typecheck && npm run lint && npm run format:check && npm test && npm run lint:openapi",
     "prepare": "node scripts/install-hooks.mjs",
     "postman:export": "tsx scripts/export-postman.ts",
     "openapi:freeze": "npm run openapi:export && node -e \"require('fs').copyFileSync('build/openapi.json','docs/openapi-v1.json')\"",

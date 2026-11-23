@@ -163,7 +163,7 @@ cp .env.example .env.local  # optional; defaults are the local adapters. Every s
 npm run seed                # reference + demo data into ./data (JSON files; reference data also auto-loads on boot)
 npm run dev                 # http://localhost:3000/api/v1 · /docs (Swagger UI) · /openapi.json
 npm run dev:lan             # same, bound to 0.0.0.0 so a phone on the same Wi-Fi can reach it; prints the LAN URL
-npm run check               # typecheck + ESLint + node:test (fastify.inject) + Redocly OpenAPI lint
+npm run check               # typecheck + ESLint + Prettier check + node:test (fastify.inject) + Redocly OpenAPI lint
 ```
 
 | Script | What it does |
@@ -178,7 +178,7 @@ npm run check               # typecheck + ESLint + node:test (fastify.inject) + 
 | `test:pg-routes [filter]` | the test suite with the Postgres store instead of the in-memory one (needs `MILAGROS_PG_TEST_URL`, a scratch database) |
 | `typecheck` | `tsc --noEmit` |
 | `lint` | ESLint (typescript-eslint) |
-| `format` / `format:check` | Prettier: rewrite, or only check, the TypeScript and JavaScript files (`.prettierrc.json`; `.prettierignore` leaves out prose, data, SQL and the vendored client copies) |
+| `format` / `format:check` | Prettier: rewrite, or only check, the TypeScript and JavaScript files (`.prettierrc.json`; `.prettierignore` leaves out prose, data, SQL and the vendored client copies). The one whole-repo formatting commit is in `.git-blame-ignore-revs`; `git config blame.ignoreRevsFile .git-blame-ignore-revs` makes `git blame` skip it |
 | `test [filter]` | node's built-in test runner over `test/**/*.test.ts` |
 | `lint:openapi` | exports `build/openapi.json` from the route schemas and runs `redocly lint` |
 | `check` | all of the above; the pre-push gate |
