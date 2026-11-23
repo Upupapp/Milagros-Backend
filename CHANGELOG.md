@@ -3,6 +3,14 @@
 API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); app-facing gaps in
 [`docs/mobile-contract-gaps.md`](docs/mobile-contract-gaps.md). This file records repository-level changes.
 
+## Unreleased: the same centre team again changes nothing on Postgres too (23 Nov 2026)
+
+`PUT /staff/disasters/{id}/teams/{centreId}` compared the stored and the sent members as JSON text. Postgres keeps them
+as jsonb, which reorders each member's keys, so the same team again always saved a new version and a history row there
+(`test:pg-routes`, `centre-teams.test.ts`). Now `sameTeam` (`disasters/teams.ts`) compares kind, person and role field
+by field, leader first, members in their order. Tests: `test/unit/centre-teams-same.test.ts`; `centre-teams.test.ts`
+passes on Postgres (it failed before) and in memory.
+
 ## Unreleased: evacuee list import skips the form's blank lines (imports QA, 23 Nov 2026)
 
 The LGU Pre-Disaster Profile has numbered rows below the last family, with formulas (Age, the sex and age columns) and a

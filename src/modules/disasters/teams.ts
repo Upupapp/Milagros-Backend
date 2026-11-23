@@ -10,6 +10,7 @@
  *   their barangays. Assigning: whoever manages disasters (the MDRRMO head, the Super Admin), whole-municipality staff,
  *   signed in as themselves, while the disaster is not completed.
  */
+import { isDeepStrictEqual } from 'node:util';
 import type { FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
@@ -75,6 +76,14 @@ async function people(tx: RepositoryFactory) {
 const reportedStatus = (c: EvacuationCentreRow) => c.profile_state?.profile.reported_status ?? c.status;
 const named = (m: CentreTeamMember, who: Map<string, { profile: StaffProfileRow }>) => ({ ...m, name: who.get(m.person_id)?.profile.display_name ?? 'Unknown staff', title: who.get(m.person_id)?.profile.role_title ?? '' });
 const ordered = (ms: CentreTeamMember[]) => [...ms.filter((m) => m.role === 'leader'), ...ms.filter((m) => m.role === 'member')];
+/**
+ * The same team: the same leader and the same members in the same order. Compared field by field, never as JSON text:
+ * Postgres keeps members as jsonb, which reorders each member's keys, so the stored and the sent text never matched.
+ */
+export const sameTeam = (a: readonly CentreTeamMember[], b: readonly CentreTeamMember[]) => {
+  const norm = (ms: readonly CentreTeamMember[]) => ordered([...ms]).map((m) => ({ kind: m.kind, person_id: m.person_id, role: m.role }));
+  return isDeepStrictEqual(norm(a), norm(b));
+};
 
 export const teamRoutes: FastifyPluginAsyncZod = async (app) => {
   const { store, clock } = app.deps;
@@ -133,8 +142,7 @@ export const teamRoutes: FastifyPluginAsyncZod = async (app) => {
         throw new AppError(409, 'OFFICER_ALREADY_ASSIGNED', `${who.get(clash.person_id)?.profile.display_name ?? 'An officer'} is already on the team at ${other?.name ?? 'another centre'} for this disaster`);
       }
     }
-    const same = (a: CentreTeamMember[], b: CentreTeamMember[]) => JSON.stringify(ordered(a)) === JSON.stringify(ordered(b));
-    if (old && same(old.members, members)) { markNoChange(req); return { id: old.id, version: old.version, updated_at: old.updated_at, members: ordered(old.members).map((m) => named(m, who)) }; }
+    if (old && sameTeam(old.members, members)) { markNoChange(req); return { id: old.id, version: old.version, updated_at: old.updated_at, members: ordered(old.members).map((m) => named(m, who)) }; }
     if (!old && !members.length) throw new AppError(400, 'TEAM_EMPTY', 'Add at least the team leader');
     const saved: CentreTeamRow = old ? await tx.repo(C.centreTeams).update(old.id, { members }, old.version) : await tx.repo(C.centreTeams).insert({ event_id: disaster.id, centre_id: centre.id, members });
     const seq = (await tx.repo(C.centreTeamHistory).find({ where: { team_id: saved.id } })).length + 1;
