@@ -99,11 +99,11 @@ describe('historical imports: citizen registry', () => {
     assert.match(by[11].messages[0], /Already in the registry as MM-RES-/);
     assert.equal(by[12].outcome, 'duplicate');
     assert.match(by[12].messages[0], /Same person as row 5/);
-    assert.deepEqual(r.json().summary, { ok: 2, error: 4, duplicate: 2, linked: 0, possible: 0 });
+    assert.deepEqual(r.json().summary, { ok: 2, error: 4, duplicate: 2, linked: 0, possible: 0, blank: 0 });
     assert.equal(by[6].normalized.relationship_to_head, 'Son');
     // A value remap fixes Atlantis; the mobile number still fails.
     const remapped = await call('POST', '/staff/imports/residents/check', sa, { mapping: { ...mapping, values: { barangay: { Atlantis: 'Matanglad' } } }, rows: rowsOf() });
-    assert.deepEqual(remapped.json().summary, { ok: 4, error: 2, duplicate: 2, linked: 0, possible: 0 });
+    assert.deepEqual(remapped.json().summary, { ok: 4, error: 2, duplicate: 2, linked: 0, possible: 0, blank: 0 });
     assert.equal(await app.deps.store.repo(C.residentAccounts).count(), before, 'the dry run writes nothing');
     const missing = await call('POST', '/staff/imports/residents/check', sa, { mapping: { fields: { ...mapping.fields, birthdate: null } }, rows: rowsOf() });
     assert.equal(missing.json().error.code, 'MAPPING_INCOMPLETE');
