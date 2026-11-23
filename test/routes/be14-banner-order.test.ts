@@ -11,9 +11,13 @@ describe('BE-14: banner order follows the published Order', () => {
   let call: ReturnType<typeof caller>;
   let mio: H;
 
-  const staffOrder = async () => ((await call('GET', '/staff/banners', mio)).json().items as Array<{ key: string; sort: number }>).map((b) => [b.key, b.sort]);
+  const staffOrder = async () =>
+    ((await call('GET', '/staff/banners', mio)).json().items as Array<{ key: string; sort: number }>).map((b) => [b.key, b.sort]);
   const appOrder = async () => ((await call('GET', '/app-content')).json().banners as Array<{ key: string }>).map((b) => b.key);
-  const idOf = async (key: string) => ((await call('GET', '/staff/banners', mio)).json().items as Array<{ id: string; key: string; version: number }>).find((b) => b.key === key)!;
+  const idOf = async (key: string) =>
+    ((await call('GET', '/staff/banners', mio)).json().items as Array<{ id: string; key: string; version: number }>).find(
+      (b) => b.key === key,
+    )!;
   const move = async (key: string, sort: number) => {
     const b = await idOf(key);
     const e = await call('PATCH', `/staff/banners/${b.id}`, mio, { sort, expected_version: b.version });
@@ -40,17 +44,28 @@ describe('BE-14: banner order follows the published Order', () => {
     const published = await publish(draft);
     assert.equal(published.sort, 2);
     assert.equal('sort' in published.live, false, 'the position is kept on the item, not in its data');
-    assert.deepEqual(await staffOrder(), [['2', 0], ['3', 1], ['1', 2]]);
+    assert.deepEqual(await staffOrder(), [
+      ['2', 0],
+      ['3', 1],
+      ['1', 2],
+    ]);
     assert.deepEqual(await appOrder(), ['2', '3', '1']);
     const body = (await call('GET', '/app-content')).json();
-    assert.ok(body.banners.every((b: Record<string, unknown>) => !('sort' in b)), 'the app follows the order sent');
+    assert.ok(
+      body.banners.every((b: Record<string, unknown>) => !('sort' in b)),
+      'the app follows the order sent',
+    );
   });
 
   it('moves a banner back to the front and clamps an Order past the end', async () => {
     await publish(await move('1', 0));
     assert.deepEqual(await appOrder(), ['1', '2', '3']);
     await publish(await move('2', 100));
-    assert.deepEqual(await staffOrder(), [['1', 0], ['3', 1], ['2', 2]]);
+    assert.deepEqual(await staffOrder(), [
+      ['1', 0],
+      ['3', 1],
+      ['2', 2],
+    ]);
     assert.deepEqual(await appOrder(), ['1', '3', '2']);
   });
 });

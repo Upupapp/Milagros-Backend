@@ -4,7 +4,14 @@ import { findWithin } from '../../lib/row-limits.ts';
 
 /** Words that differ between how a service definition names its office and the office directory (E2E1-04). */
 const FILLER = new Set(['municipal', 'office', 'of', 'the', 'and', 'for']);
-const core = (s: string) => s.toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').split(' ').filter((w) => w && !FILLER.has(w)).join(' ');
+const core = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/&/g, ' and ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .split(' ')
+    .filter((w) => w && !FILLER.has(w))
+    .join(' ');
 
 /**
  * The office a service definition's `office` label names: by key, then by exact name, then by the same name once

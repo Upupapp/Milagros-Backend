@@ -98,8 +98,19 @@ export const AUDITED_READS: Record<string, ReadRule> = {
 
 /** File purposes that hold a resident's personal data: a staff signed-URL issuance for one is audited (files/routes.ts). */
 export const PERSONAL_FILE_PURPOSES: ReadonlySet<FilePurpose> = new Set<FilePurpose>([
-  'id_scan', 'selfie', 'profile_photo', 'requirement', 'wallet_front', 'wallet_back', 'signature', 'incident_photo',
-  'chat_photo', 'output_document', 'privacy_export', 'command_citizen_evidence', 'barangay_update_proof',
+  'id_scan',
+  'selfie',
+  'profile_photo',
+  'requirement',
+  'wallet_front',
+  'wallet_back',
+  'signature',
+  'incident_photo',
+  'chat_photo',
+  'output_document',
+  'privacy_export',
+  'command_citizen_evidence',
+  'barangay_update_proof',
 ]);
 
 /**
@@ -118,9 +129,15 @@ export interface WriteRule {
 }
 
 /** The value at a dotted path of a JSON response (`me.user.id`). */
-export const responseAt = (v: unknown, path: string): unknown => path.split('.').reduce<unknown>((o, k) => (o && typeof o === 'object' ? (o as Record<string, unknown>)[k] : undefined), v);
+export const responseAt = (v: unknown, path: string): unknown =>
+  path.split('.').reduce<unknown>((o, k) => (o && typeof o === 'object' ? (o as Record<string, unknown>)[k] : undefined), v);
 const str = (v: unknown): string | null => (typeof v === 'string' ? v : null);
-const w = (entity: string, verb: string, id?: string, extra: Partial<WriteRule> = {}): WriteRule => ({ action: `${entity}.${verb}`, entity, ...(id ? { id } : {}), ...extra });
+const w = (entity: string, verb: string, id?: string, extra: Partial<WriteRule> = {}): WriteRule => ({
+  action: `${entity}.${verb}`,
+  entity,
+  ...(id ? { id } : {}),
+  ...extra,
+});
 
 /** Residents' own writes (citizen app) that change personal data or create records about them. */
 export const AUDITED_WRITES: Record<string, WriteRule> = {
@@ -168,24 +185,70 @@ export const AUDITED_WRITES: Record<string, WriteRule> = {
   'DELETE /citizen/account': w('privacy_request', 'account_deletion', 'id'),
 };
 
-
 /** List filters whose values are free text (a name, a number typed into search): the key is kept, the value withheld. */
 export const FREE_TEXT_FILTERS: ReadonlySet<string> = new Set(['q', 'query', 'search', 'number', 'prepared_for']);
 /** Request-body keys that are bookkeeping, not fields of the record. */
-export const BOOKKEEPING_FIELDS: ReadonlySet<string> = new Set(['client_uuid', 'expected_version', 'expected_intake_version', 'attempt_id', 'contract']);
+export const BOOKKEEPING_FIELDS: ReadonlySet<string> = new Set([
+  'client_uuid',
+  'expected_version',
+  'expected_intake_version',
+  'attempt_id',
+  'contract',
+]);
 
 /** Stored instead of a personal value in a new audit row (the field name stays). */
 export const WITHHELD = '[withheld]';
 
 /** Fields that are personal data in any audit row: names, birth, contact, address, civil and ID details. */
 const PERSONAL_FIELDS = [
-  'first_name', 'middle_name', 'last_name', 'maiden_name', 'suffix', 'full_name', 'firstName', 'middleName', 'lastName', 'fullName',
-  'birthdate', 'birth_date', 'birthDate', 'place_of_birth', 'civil_status', 'civilStatus', 'mobile', 'mobile_number',
-  'complete_address', 'occupation', 'educational_attainment', 'education', 'school_name',
-  'year_or_grade_level', 'degree_program_or_course', 'last_school_average_grade', 'community_involvement', 'post_graduation_plans',
-  'rsbsa_no', 'fishr_no', 'rsbsaNo', 'fishrNo', 'id_number', 'idNumber', 'name_on_id', 'nameOnId', 'holder_name', 'applicant_name',
-  'applicantName', 'reporter_name', 'emergency_contact', 'strokes', 'deceased_on', 'moved_out_on', 'moved_to',
-  'deceasedOn', 'movedOutOn', 'movedTo',
+  'first_name',
+  'middle_name',
+  'last_name',
+  'maiden_name',
+  'suffix',
+  'full_name',
+  'firstName',
+  'middleName',
+  'lastName',
+  'fullName',
+  'birthdate',
+  'birth_date',
+  'birthDate',
+  'place_of_birth',
+  'civil_status',
+  'civilStatus',
+  'mobile',
+  'mobile_number',
+  'complete_address',
+  'occupation',
+  'educational_attainment',
+  'education',
+  'school_name',
+  'year_or_grade_level',
+  'degree_program_or_course',
+  'last_school_average_grade',
+  'community_involvement',
+  'post_graduation_plans',
+  'rsbsa_no',
+  'fishr_no',
+  'rsbsaNo',
+  'fishrNo',
+  'id_number',
+  'idNumber',
+  'name_on_id',
+  'nameOnId',
+  'holder_name',
+  'applicant_name',
+  'applicantName',
+  'reporter_name',
+  'emergency_contact',
+  'strokes',
+  'deceased_on',
+  'moved_out_on',
+  'moved_to',
+  'deceasedOn',
+  'movedOutOn',
+  'movedTo',
 ];
 
 /**
@@ -193,18 +256,72 @@ const PERSONAL_FIELDS = [
  * same key is LGU data: an office's phone, a centre's address, an office head from the LGU website, a staff role name).
  */
 const RESIDENT_RECORD_FIELDS = [
-  'name', 'display_name', 'head_name', 'email', 'phone', 'address', 'purok', 'sitio_purok', 'age', 'sex', 'classes', 'is_senior_citizen', 'is_pwd', 'is_solo_parent', 'is_voter',
-  'is_four_ps_beneficiary', 'is_farmer', 'is_fisherfolk', 'details', 'description', 'text', 'message', 'grounds', 'citizen_remarks',
-  'form_fields', 'answers', 'lat', 'lng', 'landmark', 'sitio',
+  'name',
+  'display_name',
+  'head_name',
+  'email',
+  'phone',
+  'address',
+  'purok',
+  'sitio_purok',
+  'age',
+  'sex',
+  'classes',
+  'is_senior_citizen',
+  'is_pwd',
+  'is_solo_parent',
+  'is_voter',
+  'is_four_ps_beneficiary',
+  'is_farmer',
+  'is_fisherfolk',
+  'details',
+  'description',
+  'text',
+  'message',
+  'grounds',
+  'citizen_remarks',
+  'form_fields',
+  'answers',
+  'lat',
+  'lng',
+  'landmark',
+  'sitio',
 ];
 
 /** Audit entities that are records about a resident (their household, requests, reports, IDs, evacuation, relief). */
 const RESIDENT_ENTITIES: ReadonlySet<string> = new Set([
-  'resident', 'resident_account', 'resident_user', 'individual_photo', 'household', 'family', 'family_vulnerability',
-  'verification_submission', 'duplicate_candidate', 'resident_id', 'id_scan', 'verified_resident_qr', 'wallet_id', 'signature',
-  'master_file', 'privacy_request', 'problem_report', 'request', 'request_chat', 'payment', 'incident', 'incident_chat',
-  'command_incident', 'evacuation_family', 'evacuation_assistance', 'evacuation_planning_source', 'relief_intake', 'relief_request', 'relief_distribution_reference', 'barangay_update',
-  'alert_membership', 'file',
+  'resident',
+  'resident_account',
+  'resident_user',
+  'individual_photo',
+  'household',
+  'family',
+  'family_vulnerability',
+  'verification_submission',
+  'duplicate_candidate',
+  'resident_id',
+  'id_scan',
+  'verified_resident_qr',
+  'wallet_id',
+  'signature',
+  'master_file',
+  'privacy_request',
+  'problem_report',
+  'request',
+  'request_chat',
+  'payment',
+  'incident',
+  'incident_chat',
+  'command_incident',
+  'evacuation_family',
+  'evacuation_assistance',
+  'evacuation_planning_source',
+  'relief_intake',
+  'relief_request',
+  'relief_distribution_reference',
+  'barangay_update',
+  'alert_membership',
+  'file',
 ]);
 
 const ANY_RECORD = new Set(PERSONAL_FIELDS);

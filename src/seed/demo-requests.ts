@@ -20,13 +20,23 @@ import { insertPayment } from '../modules/payments/rows.ts';
  * which has no event bus) gets them on the next demo boot while it is still as seeded and has no notice yet.
  */
 interface DemoRequest {
-  id: string; reference: string; service: string; purpose: string; status: string; actor: string; remarks: string;
-  method?: 'GCash'; receipt?: string; adminRemarks?: string; guidance?: string;
+  id: string;
+  reference: string;
+  service: string;
+  purpose: string;
+  status: string;
+  actor: string;
+  remarks: string;
+  method?: 'GCash';
+  receipt?: string;
+  adminRemarks?: string;
+  guidance?: string;
   /** The demo resident who filed it (email); Perlita (`DEMO_REQUEST_OWNER`) when absent. */
   owner?: string;
 }
 /** The app's sample rejection reason for the live-birth copy (mock_catalog.dart `demoRejectionReason`). */
-const BIRTH_REASON = 'The record details you provided did not match the civil registry entry on file. Please verify the exact registered name and date, then resubmit your request.';
+const BIRTH_REASON =
+  'The record details you provided did not match the civil registry entry on file. Please verify the exact registered name and date, then resubmit your request.';
 /**
  * BE-12 (owner, 17 Nov 2026): Dokyu offers only the live-birth and death certificate copies, so the seeded Dokyu stories use
  * those two (the app's Barangay Clearance, Business Permit and Indigency samples are switched off). The issuing office stays
@@ -35,17 +45,81 @@ const BIRTH_REASON = 'The record details you provided did not match the civil re
  * the Tulong stories (the request's `office` stays the Civil Registrar).
  */
 const MSWDO_STAFF = 'Municipal Social Welfare and Development Office Staff';
-const EDU_REASON = 'Submitted school enrollment document could not be verified for the current academic term. Please submit an updated Certificate of Enrollment or Registration issued by the school.';
+const EDU_REASON =
+  'Submitted school enrollment document could not be verified for the current academic term. Please submit an updated Certificate of Enrollment or Registration issued by the school.';
 export const DEMO_REQUESTS: DemoRequest[] = [
-  { id: 'demo-dokyu-live-birth', reference: 'SAMPLE-DOK-0014', service: 'dokyu_mcro_live_birth', purpose: 'For submission as a scholarship and school enrollment requirement.', status: 'Approved', actor: MSWDO_STAFF, remarks: 'Your Certificate of Live Birth request has been approved.', method: 'GCash', receipt: 'SAMPLE-PAY-0014' },
-  { id: 'demo-dokyu-death-certificate', reference: 'SAMPLE-DOK-0015', service: 'dokyu_mcro_death_certificate', purpose: 'Insurance claim requirement', status: 'Under Verification', actor: MSWDO_STAFF, remarks: 'Your Death Certificate request is being verified.', method: 'GCash' },
-  { id: 'demo-dokyu-live-birth-rejected', reference: 'SAMPLE-DOK-0016', service: 'dokyu_mcro_live_birth', purpose: 'Passport application', status: 'Rejected', actor: MSWDO_STAFF, remarks: BIRTH_REASON, adminRemarks: BIRTH_REASON },
+  {
+    id: 'demo-dokyu-live-birth',
+    reference: 'SAMPLE-DOK-0014',
+    service: 'dokyu_mcro_live_birth',
+    purpose: 'For submission as a scholarship and school enrollment requirement.',
+    status: 'Approved',
+    actor: MSWDO_STAFF,
+    remarks: 'Your Certificate of Live Birth request has been approved.',
+    method: 'GCash',
+    receipt: 'SAMPLE-PAY-0014',
+  },
+  {
+    id: 'demo-dokyu-death-certificate',
+    reference: 'SAMPLE-DOK-0015',
+    service: 'dokyu_mcro_death_certificate',
+    purpose: 'Insurance claim requirement',
+    status: 'Under Verification',
+    actor: MSWDO_STAFF,
+    remarks: 'Your Death Certificate request is being verified.',
+    method: 'GCash',
+  },
+  {
+    id: 'demo-dokyu-live-birth-rejected',
+    reference: 'SAMPLE-DOK-0016',
+    service: 'dokyu_mcro_live_birth',
+    purpose: 'Passport application',
+    status: 'Rejected',
+    actor: MSWDO_STAFF,
+    remarks: BIRTH_REASON,
+    adminRemarks: BIRTH_REASON,
+  },
   // BE-18 (owner, 18 Nov 2026): a Dokyu request in MSWDO Staff 2's barangays (Tawad, Bacolod). Every other demo request is
   // Perlita's (Matanglad), so the sample MSWDO staff member, scoped to Tawad and Bacolod, had nothing to process or approve.
-  { id: 'demo-dokyu-live-birth-tawad', reference: 'SAMPLE-DOK-0017', service: 'dokyu_mcro_live_birth', purpose: 'School enrollment requirement for a child (sample).', status: 'Under Verification', actor: MSWDO_STAFF, remarks: 'Your Certificate of Live Birth request is being verified.', owner: 'rosario.villanueva@example.com' },
-  { id: 'demo-tulong-medical', reference: 'SAMPLE-TUL-0004', service: 'tulong_medical', purpose: 'Hospital bill assistance', status: 'Under Verification', actor: MSWDO_STAFF, remarks: 'Your Medical Assistance request is being verified.' },
-  { id: 'demo-tulong-financial', reference: 'SAMPLE-TUL-0005', service: 'tulong_financial', purpose: 'Social case study assistance', status: 'Approved', actor: MSWDO_STAFF, remarks: 'Your Financial Assistance request has been approved.' },
-  { id: 'demo-tulong-educational', reference: 'SAMPLE-TUL-0006', service: 'tulong_educational', purpose: 'Tuition and allowance support', status: 'Rejected', actor: 'Office of the Municipal Mayor Staff', remarks: EDU_REASON, adminRemarks: EDU_REASON, guidance: 'Upload an updated school document and submit a new Educational Assistance application.' },
+  {
+    id: 'demo-dokyu-live-birth-tawad',
+    reference: 'SAMPLE-DOK-0017',
+    service: 'dokyu_mcro_live_birth',
+    purpose: 'School enrollment requirement for a child (sample).',
+    status: 'Under Verification',
+    actor: MSWDO_STAFF,
+    remarks: 'Your Certificate of Live Birth request is being verified.',
+    owner: 'rosario.villanueva@example.com',
+  },
+  {
+    id: 'demo-tulong-medical',
+    reference: 'SAMPLE-TUL-0004',
+    service: 'tulong_medical',
+    purpose: 'Hospital bill assistance',
+    status: 'Under Verification',
+    actor: MSWDO_STAFF,
+    remarks: 'Your Medical Assistance request is being verified.',
+  },
+  {
+    id: 'demo-tulong-financial',
+    reference: 'SAMPLE-TUL-0005',
+    service: 'tulong_financial',
+    purpose: 'Social case study assistance',
+    status: 'Approved',
+    actor: MSWDO_STAFF,
+    remarks: 'Your Financial Assistance request has been approved.',
+  },
+  {
+    id: 'demo-tulong-educational',
+    reference: 'SAMPLE-TUL-0006',
+    service: 'tulong_educational',
+    purpose: 'Tuition and allowance support',
+    status: 'Rejected',
+    actor: 'Office of the Municipal Mayor Staff',
+    remarks: EDU_REASON,
+    adminRemarks: EDU_REASON,
+    guidance: 'Upload an updated school document and submit a new Educational Assistance application.',
+  },
 ];
 const DEMO_REQUEST_OWNER = 'perlita.quiambao@example.com';
 
@@ -53,13 +127,30 @@ type Emit = Pick<EventBus, 'emit'>;
 
 /** The events a resident filing the request and staff moving it would have emitted (same payloads). */
 async function emitAsFiled(tx: RepositoryFactory, events: Emit, row: RequestRow, remarks: string) {
-  await events.emit(tx, { type: 'request.submitted', entity: 'request', entity_id: row.id, payload: { user_id: row.applicant_user_id, reference: row.reference_no, type_name: row.type_name, kind: row.kind } }, { actor_user_id: row.applicant_user_id });
-  await events.emit(tx, { type: 'request.status_changed', entity: 'request', entity_id: row.id, payload: statusPayload(row, remarks) }, { actor_user_id: null });
+  await events.emit(
+    tx,
+    {
+      type: 'request.submitted',
+      entity: 'request',
+      entity_id: row.id,
+      payload: { user_id: row.applicant_user_id, reference: row.reference_no, type_name: row.type_name, kind: row.kind },
+    },
+    { actor_user_id: row.applicant_user_id },
+  );
+  await events.emit(
+    tx,
+    { type: 'request.status_changed', entity: 'request', entity_id: row.id, payload: statusPayload(row, remarks) },
+    { actor_user_id: null },
+  );
 }
 
 /** Still exactly as seeded (nobody moved it) and nothing told the resident about it yet, sent or waiting to be sent. */
 async function needsNotices(tx: RepositoryFactory, row: RequestRow, d: DemoRequest) {
-  const asSeeded = row.status === d.status && row.status_history.length === 2 && row.status_history[0]?.status === 'Submitted' && row.status_history[1]?.status === d.status;
+  const asSeeded =
+    row.status === d.status &&
+    row.status_history.length === 2 &&
+    row.status_history[0]?.status === 'Submitted' &&
+    row.status_history[1]?.status === d.status;
   if (!asSeeded || !row.applicant_user_id) return false;
   const notices = await tx.repo(C.notifications).all({ user_id: row.applicant_user_id });
   if (notices.some((n) => n.data['request_id'] === row.id)) return false;
@@ -77,7 +168,12 @@ async function ensureDemoPayment(tx: RepositoryFactory, row: RequestRow) {
   const ref = row.receipt?.reference_number;
   if (!ref || !row.requires_payment || row.receipt?.type === 'free' || parseFee(row.fee).amount === null) return;
   if (await tx.repo(C.payments).findOne({ ref })) return;
-  await insertPayment(tx, row, { ref, method: (row.payment_method ?? 'GCash') as 'GCash', provider: 'instant', status: 'paid', paid_at: row.receipt!.date_time }, row.receipt!.date_time);
+  await insertPayment(
+    tx,
+    row,
+    { ref, method: (row.payment_method ?? 'GCash') as 'GCash', provider: 'instant', status: 'paid', paid_at: row.receipt!.date_time },
+    row.receipt!.date_time,
+  );
 }
 
 export async function seedDemoRequests(store: DataStore, clock: Clock, events?: Emit): Promise<number> {
@@ -105,7 +201,7 @@ export async function seedDemoRequests(store: DataStore, clock: Clock, events?: 
           const row = await tx.repo(C.requests).get(existing.id);
           if (!row) return;
           await ensureDemoPayment(tx, row);
-          if (events && await needsNotices(tx, row, d)) await emitAsFiled(tx, events, row, d.remarks);
+          if (events && (await needsNotices(tx, row, d))) await emitAsFiled(tx, events, row, d.remarks);
         });
       }
       continue;
@@ -118,21 +214,59 @@ export async function seedDemoRequests(store: DataStore, clock: Clock, events?: 
     const paid = def.kind === 'dokyu' && def.payment.required;
     const closed = d.status === 'Rejected' ? moved : null;
     const row: Omit<RequestRow, 'id' | 'version' | 'created_at' | 'updated_at'> = {
-      client_uuid: d.id, reference_no: d.reference, kind: def.kind, service_key: def.key, service_version: svc.published_version, item: svc.item,
-      type_name: def.name, office: def.office, handled_by: def.handledBy, barangay: account.barangay, barangay_id: account.barangay_id,
-      applicant_user_id: user.id, applicant_account_id: account.id, applicant_name: fullName(account), purpose: d.purpose, form_fields: {},
+      client_uuid: d.id,
+      reference_no: d.reference,
+      kind: def.kind,
+      service_key: def.key,
+      service_version: svc.published_version,
+      item: svc.item,
+      type_name: def.name,
+      office: def.office,
+      handled_by: def.handledBy,
+      barangay: account.barangay,
+      barangay_id: account.barangay_id,
+      applicant_user_id: user.id,
+      applicant_account_id: account.id,
+      applicant_name: fullName(account),
+      purpose: d.purpose,
+      form_fields: {},
       status: d.status,
       status_history: [
         { status: 'Submitted', at: filed, remarks: 'Request submitted via mobile app.', actor: 'Citizen', by_user_id: user.id },
         { status: d.status, at: moved, remarks: d.remarks, actor: d.actor, by_user_id: null },
       ],
-      attachments: [], flagged_requirements: [], received_requirements: [], citizen_remarks: null, admin_remarks: d.adminRemarks ?? null,
-      rejection_guidance: d.guidance ?? null, expected_days: def.days, requires_payment: paid, fee: def.fee, payment_method: paid ? (d.method ?? null) : null,
-      receipt: def.kind === 'dokyu' && d.receipt
-        ? { type: paid ? 'gcash' : 'free', amount: paid ? def.fee : 'Free', reference_number: d.receipt, date_time: filed, resident_name: fullName(account), service_name: def.name, request_reference_number: d.reference }
-        : null,
-      appeal: null, release: null, submitted_at: filed, closed_at: closed, rejected_at: closed, claimed_by_user_id: null, claimed_by_name: null,
-      source: 'Mobile App', encoded_by_user_id: null, fee_assessed: false,
+      attachments: [],
+      flagged_requirements: [],
+      received_requirements: [],
+      citizen_remarks: null,
+      admin_remarks: d.adminRemarks ?? null,
+      rejection_guidance: d.guidance ?? null,
+      expected_days: def.days,
+      requires_payment: paid,
+      fee: def.fee,
+      payment_method: paid ? (d.method ?? null) : null,
+      receipt:
+        def.kind === 'dokyu' && d.receipt
+          ? {
+              type: paid ? 'gcash' : 'free',
+              amount: paid ? def.fee : 'Free',
+              reference_number: d.receipt,
+              date_time: filed,
+              resident_name: fullName(account),
+              service_name: def.name,
+              request_reference_number: d.reference,
+            }
+          : null,
+      appeal: null,
+      release: null,
+      submitted_at: filed,
+      closed_at: closed,
+      rejected_at: closed,
+      claimed_by_user_id: null,
+      claimed_by_name: null,
+      source: 'Mobile App',
+      encoded_by_user_id: null,
+      fee_assessed: false,
     };
     await store.run(async (tx) => {
       const saved = await tx.repo(C.requests).insert(row);

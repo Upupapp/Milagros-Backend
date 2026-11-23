@@ -45,7 +45,7 @@ export function registerAuth(app: FastifyInstance): void {
     try {
       req.auth = await authenticate(app, header);
     } catch (err) {
-      if (req.routeOptions.config.lenientAuth && (err instanceof AppError && err.statusCode === 401)) return;
+      if (req.routeOptions.config.lenientAuth && err instanceof AppError && err.statusCode === 401) return;
       throw err;
     }
   });
@@ -101,7 +101,10 @@ export async function requireCitizen(req: FastifyRequest): Promise<{ user: UserR
 export async function requireCapability(req: FastifyRequest, cap: Capability) {
   const ctx = await requireCitizen(req);
   if (!hasCapability(ctx.account.status, cap)) {
-    throw new AppError(403, 'ACCOUNT_NOT_VERIFIED', `This needs a verified account (${cap})`, { capability: cap, status: ctx.account.status });
+    throw new AppError(403, 'ACCOUNT_NOT_VERIFIED', `This needs a verified account (${cap})`, {
+      capability: cap,
+      status: ctx.account.status,
+    });
   }
   return ctx;
 }

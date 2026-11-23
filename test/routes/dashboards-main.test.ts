@@ -13,7 +13,9 @@ type Clock = { set(iso: string): void };
 const Z = (d: string, h = 1) => `${d}T${String(h).padStart(2, '0')}:00:00.000Z`;
 
 describe('Dashboards: main dashboard additions and urgent candidates (DB-40, Q-47)', () => {
-  let app: FastifyInstance; let call: ReturnType<typeof caller>; let sa: H;
+  let app: FastifyInstance;
+  let call: ReturnType<typeof caller>;
+  let sa: H;
   beforeEach(async () => {
     app = await buildDemoApp({ SEED_DEMO_REQUESTS: 'true' });
     call = caller(app);
@@ -21,7 +23,11 @@ describe('Dashboards: main dashboard additions and urgent candidates (DB-40, Q-4
     sa = bearer(await signIn(app, staff('sa')));
   });
   afterEach(() => app.close());
-  const get = async (path: string, h: H, status = 200) => { const r = await call('GET', path, h); assert.equal(r.statusCode, status, r.body); return r.json(); };
+  const get = async (path: string, h: H, status = 200) => {
+    const r = await call('GET', path, h);
+    assert.equal(r.statusCode, status, r.body);
+    return r.json();
+  };
 
   /** Replaces every Dokyu request with synthetic ones: one overdue, one at Mark to Release, one fresh. */
   async function dokyu() {
@@ -31,12 +37,44 @@ describe('Dashboards: main dashboard additions and urgent candidates (DB-40, Q-4
     for (const r of all) await repo.delete(r.id);
     const { id: _i, version: _v, created_at: _c, updated_at: _u, ...base } = tpl;
     const make = async (submitted: string, steps: Array<[string, string]>, extra: Partial<RequestRow> = {}) => {
-      const history = [{ status: 'Submitted', at: submitted, remarks: null, actor: 'Synthetic', by_user_id: null }, ...steps.map(([status, at]) => ({ status, at, remarks: null, actor: 'Synthetic', by_user_id: null }))];
-      return repo.insert({ ...base, client_uuid: randomUUID(), reference_no: `SYN-${randomUUID().slice(0, 8)}`, status: history.at(-1)!.status, status_history: history, submitted_at: submitted, flagged_requirements: [], appeal: null, release: null, ...extra });
+      const history = [
+        { status: 'Submitted', at: submitted, remarks: null, actor: 'Synthetic', by_user_id: null },
+        ...steps.map(([status, at]) => ({ status, at, remarks: null, actor: 'Synthetic', by_user_id: null })),
+      ];
+      return repo.insert({
+        ...base,
+        client_uuid: randomUUID(),
+        reference_no: `SYN-${randomUUID().slice(0, 8)}`,
+        status: history.at(-1)!.status,
+        status_history: history,
+        submitted_at: submitted,
+        flagged_requirements: [],
+        appeal: null,
+        release: null,
+        ...extra,
+      });
     };
     const overdue = await make(Z('2026-10-01'), [['Under Verification', Z('2026-10-02')]]);
-    const pickup = await make(Z('2026-10-14'), [['Under Verification', Z('2026-10-14', 3)], ['Approved', Z('2026-10-15')], ['Mark to Release', Z('2026-10-15', 3)]],
-      { release: { claim_code: 'SYN0-SYN0', marked_at: Z('2026-10-15', 3), released_at: null, released_by: null, released_to: null, pickup: 'Barangay hall', method: null, expires_at: null } });
+    const pickup = await make(
+      Z('2026-10-14'),
+      [
+        ['Under Verification', Z('2026-10-14', 3)],
+        ['Approved', Z('2026-10-15')],
+        ['Mark to Release', Z('2026-10-15', 3)],
+      ],
+      {
+        release: {
+          claim_code: 'SYN0-SYN0',
+          marked_at: Z('2026-10-15', 3),
+          released_at: null,
+          released_by: null,
+          released_to: null,
+          pickup: 'Barangay hall',
+          method: null,
+          expires_at: null,
+        },
+      },
+    );
     const fresh = await make(Z('2026-10-15'), []);
     return { tpl, overdue, pickup, fresh };
   }
@@ -46,7 +84,8 @@ describe('Dashboards: main dashboard additions and urgent candidates (DB-40, Q-4
     assert.equal((await call('PUT', `/staff/services/${tpl.service_key}/processing-days`, sa, { processing_days_max: 3 })).statusCode, 200);
     // The demo seed's sample incident report (owner, 23 Nov 2026, incident chat) is filed at boot, after the dates this
     // test sets: take it out, as dokyu() takes out the seeded requests, so the synthetic report is the only one waiting.
-    for (const c of (await app.deps.store.repo(C.commandCases).find({})).filter((x) => x.ref === 'SAMPLE-IR-0001')) await app.deps.store.repo(C.commandCases).delete(c.id);
+    for (const c of (await app.deps.store.repo(C.commandCases).find({})).filter((x) => x.ref === 'SAMPLE-IR-0001'))
+      await app.deps.store.repo(C.commandCases).delete(c.id);
     const f = await commandFixture(app, sa);
     const body = await get('/staff/dashboard', sa);
     const u = body.urgent;
@@ -55,8 +94,14 @@ describe('Dashboards: main dashboard additions and urgent candidates (DB-40, Q-4
     const order = u.candidates.map((c: { category: string }) => c.category);
     const firstOf = (cat: string) => order.indexOf(cat);
     assert.equal(order[0], 'safety');
-    assert.ok(firstOf('safety') < firstOf('overdue') && firstOf('overdue') < firstOf('pickup') && firstOf('pickup') < firstOf('oldest_open'), order.join());
-    assert.deepEqual(u.candidates.map((c: { rank: number }) => c.rank), u.candidates.map((_: unknown, i: number) => i + 1));
+    assert.ok(
+      firstOf('safety') < firstOf('overdue') && firstOf('overdue') < firstOf('pickup') && firstOf('pickup') < firstOf('oldest_open'),
+      order.join(),
+    );
+    assert.deepEqual(
+      u.candidates.map((c: { rank: number }) => c.rank),
+      u.candidates.map((_: unknown, i: number) => i + 1),
+    );
     const top = u.candidates[0];
     assert.equal(top.id, f.bundle.incident.id);
     assert.equal(top.why, 'An emergency report has not been validated yet.');
@@ -64,7 +109,11 @@ describe('Dashboards: main dashboard additions and urgent candidates (DB-40, Q-4
     assert.equal(late.ref, overdue.reference_no);
     assert.equal(late.why, 'This request is past its published processing time of 3 working days.');
     assert.equal(u.candidates.find((c: { category: string }) => c.category === 'pickup').ref, pickup.reference_no);
-    assert.equal(u.candidates.filter((c: { id: string }) => c.id === overdue.id).length, 1, 'an item appears once, under its highest category');
+    assert.equal(
+      u.candidates.filter((c: { id: string }) => c.id === overdue.id).length,
+      1,
+      'an item appears once, under its highest category',
+    );
     assert.ok(u.candidates.length <= 10);
     // DB-40 fields equal their lists.
     const k = body.requests.dokyu;
@@ -74,7 +123,10 @@ describe('Dashboards: main dashboard additions and urgent candidates (DB-40, Q-4
     const card = body.cards.find((c: { tab: string; key: string }) => c.tab === 'dokyu' && c.key === 'mark_to_release');
     assert.equal(card.value, 1);
     assert.equal(card.oldest_waiting_days, k.oldest_mark_to_release.days_waiting);
-    assert.equal(body.cards.find((c: { tab: string; key: string }) => c.tab === 'dokyu' && c.key === 'open').oldest_waiting_days, k.oldest_open.days_waiting);
+    assert.equal(
+      body.cards.find((c: { tab: string; key: string }) => c.tab === 'dokyu' && c.key === 'open').oldest_waiting_days,
+      k.oldest_open.days_waiting,
+    );
     assert.equal(body.incidents.oldest_unvalidated.id, f.bundle.incident.id);
     assert.equal(body.incidents.newest_unvalidated.id, f.bundle.incident.id);
     // Existing cards are unchanged in shape and value.
@@ -85,7 +137,13 @@ describe('Dashboards: main dashboard additions and urgent candidates (DB-40, Q-4
   it('a Dokyu-only person never gets an incident; without a target there is no overdue figure; nothing open is the all-clear', async () => {
     const { tpl } = await dokyu();
     await commandFixture(app, sa);
-    await call('PUT', '/staff/users/viewer/grants', sa, { scope: 'lgu', tabs: { dashboard: { subs: ['overview'], items: { Overview: ['View'] } }, dokyu: { subs: ['request-queue'], items: { [tpl.item]: ['View'] } } } });
+    await call('PUT', '/staff/users/viewer/grants', sa, {
+      scope: 'lgu',
+      tabs: {
+        dashboard: { subs: ['overview'], items: { Overview: ['View'] } },
+        dokyu: { subs: ['request-queue'], items: { [tpl.item]: ['View'] } },
+      },
+    });
     const v = await get('/staff/dashboard', bearer(await signIn(app, staff('viewer'))));
     assert.equal(v.urgent.sources.safety, 'denied');
     assert.equal(v.incidents, null);
@@ -101,7 +159,10 @@ describe('Dashboards: main dashboard additions and urgent candidates (DB-40, Q-4
     assert.equal(clear.urgent.state, 'all_clear');
     assert.deepEqual(clear.urgent.candidates, []);
     // A person with no source that feeds the banner: no_sources (the banner is left out).
-    await call('PUT', '/staff/users/viewer/grants', sa, { scope: 'lgu', tabs: { dashboard: { subs: ['overview'], items: { Overview: ['View'] } } } });
+    await call('PUT', '/staff/users/viewer/grants', sa, {
+      scope: 'lgu',
+      tabs: { dashboard: { subs: ['overview'], items: { Overview: ['View'] } } },
+    });
     const none = await get('/staff/dashboard', bearer(await signIn(app, staff('viewer'))));
     assert.equal(none.urgent.state, 'no_sources');
   });
@@ -112,9 +173,18 @@ describe('Dashboards: main dashboard additions and urgent candidates (DB-40, Q-4
     const b = (await app.deps.store.repo(C.barangays).findOne({ name: other }))!;
     await app.deps.store.repo(C.requests).update(overdue.id, { barangay: other, barangay_id: b.id });
     // A temporary synthetic grant in this throwaway app: the dashboard and the Dokyu queue, scoped to one barangay.
-    await call('PUT', '/staff/users/viewer/grants', sa, { scope: [other], tabs: { dashboard: { subs: ['overview'], items: { Overview: ['View'] } }, dokyu: { subs: ['request-queue'], items: { [tpl.item]: ['View'] } } } });
+    await call('PUT', '/staff/users/viewer/grants', sa, {
+      scope: [other],
+      tabs: {
+        dashboard: { subs: ['overview'], items: { Overview: ['View'] } },
+        dokyu: { subs: ['request-queue'], items: { [tpl.item]: ['View'] } },
+      },
+    });
     const t = await get('/staff/dashboard', bearer(await signIn(app, staff('viewer'))));
-    assert.deepEqual(t.urgent.candidates.map((c: { ref: string }) => c.ref), [overdue.reference_no]);
+    assert.deepEqual(
+      t.urgent.candidates.map((c: { ref: string }) => c.ref),
+      [overdue.reference_no],
+    );
     assert.ok(t.urgent.candidates.every((c: { barangay: string }) => c.barangay === other));
   });
 });

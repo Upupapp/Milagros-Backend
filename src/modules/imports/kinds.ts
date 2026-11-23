@@ -14,8 +14,15 @@ import type { StaffContext } from '../access/service.ts';
 import type { FieldDef, Normalized } from './fields.ts';
 
 /** Staff's answer for one row: link it to this resident account (or to none), or leave the row out. */
-export interface Choice { link_to?: string | undefined; skip?: boolean | undefined }
-export interface Candidate { id: string; name: string; detail: string }
+export interface Choice {
+  link_to?: string | undefined;
+  skip?: boolean | undefined;
+}
+export interface Candidate {
+  id: string;
+  name: string;
+  detail: string;
+}
 
 /** One file row after its cells became values. `errors`: missing or unreadable cells. */
 export interface PreparedRow {
@@ -30,7 +37,12 @@ export interface PreparedRow {
 }
 
 export type CheckOutcome = 'ok' | 'error' | 'duplicate' | 'linked' | 'possible';
-export interface CheckResult { row_no: number; outcome: CheckOutcome; messages: string[]; candidates?: Candidate[] }
+export interface CheckResult {
+  row_no: number;
+  outcome: CheckOutcome;
+  messages: string[];
+  candidates?: Candidate[];
+}
 
 export interface WriteResult {
   outcome: 'created' | 'linked' | 'duplicate';
@@ -92,4 +104,3 @@ export interface ImportHandler {
   /** Removes what the rows created, if unchanged since; returns the rows kept and why. */
   undo(c: ImportContext, imp: ImportJobRow, rows: ImportRowRow[]): Promise<Array<{ row_no: number; reason: string }>>;
 }
-

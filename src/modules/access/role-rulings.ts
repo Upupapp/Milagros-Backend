@@ -65,8 +65,15 @@ const MSWDO_DOKYU_SUBS = ['Request queue', 'Release & pickup'];
 function dokyuPart(roleKey: string, items: readonly string[], subs: string[]): Grant {
   const g = roleByKey(roleKey)?.grant['dokyu'];
   if (!g) return {};
-  const slugs = tabByKey('dokyu')!.subs.filter((s) => subs.includes(s.label)).map((s) => s.slug);
-  return { dokyu: { subs: g.subs.filter((s) => slugs.includes(s)), items: Object.fromEntries(items.filter((i) => g.items[i]).map((i) => [i, [...g.items[i]!]])) } };
+  const slugs = tabByKey('dokyu')!
+    .subs.filter((s) => subs.includes(s.label))
+    .map((s) => s.slug);
+  return {
+    dokyu: {
+      subs: g.subs.filter((s) => slugs.includes(s)),
+      items: Object.fromEntries(items.filter((i) => g.items[i]).map((i) => [i, [...g.items[i]!]])),
+    },
+  };
 }
 
 /**
@@ -94,7 +101,11 @@ function mdrrmoPart(roleKey: string): Grant {
 function actionPart(roleKey: string, tab: string, action: string): Grant {
   const g = roleByKey(roleKey)?.grant[tab];
   if (!g) return {};
-  const items = Object.fromEntries(Object.entries(g.items).filter(([, a]) => a.includes(action)).map(([i]) => [i, [action]]));
+  const items = Object.fromEntries(
+    Object.entries(g.items)
+      .filter(([, a]) => a.includes(action))
+      .map(([i]) => [i, [action]]),
+  );
   return Object.keys(items).length ? { [tab]: { subs: [], items } } : {};
 }
 const combine = (...parts: Grant[]): Grant => Object.assign({}, ...parts);
@@ -114,18 +125,24 @@ function subPart(roleKey: string, tab: string, sub: string): Grant {
 }
 
 /** Owner, 21 Nov 2026: the Coordination directory scope an MDRRMO role holder gets, the whole LGU with no narrower boundary. */
-const wholeLguDirectory = () => ({ lgu: true, office_ids: [] as string[], barangay_ids: [] as string[], event_ids: [] as string[], centre_ids: [] as string[] });
+const wholeLguDirectory = () => ({
+  lgu: true,
+  office_ids: [] as string[],
+  barangay_ids: [] as string[],
+  event_ids: [] as string[],
+  centre_ids: [] as string[],
+});
 
 export const ROLE_RULINGS: readonly RoleRuling[] = [
   {
     id: 'mswdo_dokyu_civil_docs',
     decided: '2026-11-17',
     decision:
-      'Owner, 17 Nov 2026: "Dokyu should only be for birth and death cert" and "it is also part of MSWDO". MSWDO staff process '
-      + 'the Certificate of Live Birth (certified copy) and Death Certificate (certified copy) requests; the issuing office stays '
-      + 'the Office of the Municipal Civil Registrar on the request, the catalogue, the resident\'s screens, chat and notices. '
-      + 'Portal roles.ts (FE-19, 7799c6d): the MSWDO head gets View, Process, Approve and Release on them, its staff View, '
-      + 'Process and Release, on the Request queue and Release & pickup. The Civil Registrar roles are unchanged.',
+      'Owner, 17 Nov 2026: "Dokyu should only be for birth and death cert" and "it is also part of MSWDO". MSWDO staff process ' +
+      'the Certificate of Live Birth (certified copy) and Death Certificate (certified copy) requests; the issuing office stays ' +
+      "the Office of the Municipal Civil Registrar on the request, the catalogue, the resident's screens, chat and notices. " +
+      'Portal roles.ts (FE-19, 7799c6d): the MSWDO head gets View, Process, Approve and Release on them, its staff View, ' +
+      'Process and Release, on the Request queue and Release & pickup. The Civil Registrar roles are unchanged.',
     adds: Object.fromEntries(['mswdo', 'mswdo-staff'].map((k) => [k, dokyuPart(k, CIVIL_DOCS_FOR_MSWDO, MSWDO_DOKYU_SUBS)])),
     officeToolsStay: true,
   },
@@ -133,12 +150,12 @@ export const ROLE_RULINGS: readonly RoleRuling[] = [
     id: 'mdrrmo_incident_response_advisories',
     decided: '2026-11-17',
     decision:
-      'Proposed 17 Nov 2026, QA-04 H1/H3/H4/H5, approved by the owner, 19 Nov 2026: the MDRRMO works the incident reports the app files, '
-      + 'composes and publishes advisories, keeps the hotlines the app shows and the centres it lists. Portal roles.ts (FE-22, '
-      + 'a446300): the MDRRMO head gets Command & response (View, Edit, Verify, Dispatch, Respond, Close), the advisory actions, '
-      + 'the Coordination directory, Centre profiles and Centre readiness; its staff the same without the deciding actions. '
-      + 'Holders are assigned the MDRRMO office for advisories and Command & response (the office the app files reports under). '
-      + 'A run already applied stays (additive).',
+      'Proposed 17 Nov 2026, QA-04 H1/H3/H4/H5, approved by the owner, 19 Nov 2026: the MDRRMO works the incident reports the app files, ' +
+      'composes and publishes advisories, keeps the hotlines the app shows and the centres it lists. Portal roles.ts (FE-22, ' +
+      'a446300): the MDRRMO head gets Command & response (View, Edit, Verify, Dispatch, Respond, Close), the advisory actions, ' +
+      'the Coordination directory, Centre profiles and Centre readiness; its staff the same without the deciding actions. ' +
+      'Holders are assigned the MDRRMO office for advisories and Command & response (the office the app files reports under). ' +
+      'A run already applied stays (additive).',
     adds: Object.fromEntries(['mdrrmo', 'mdrrmo-staff'].map((k) => [k, mdrrmoPart(k)])),
     officeToolsStay: false,
     offices: { key: 'mdrrmo', kinds: ['alert', 'command'] },
@@ -147,10 +164,10 @@ export const ROLE_RULINGS: readonly RoleRuling[] = [
     id: 'mio_close_problem_reports',
     decided: '2026-11-18',
     decision:
-      'Owner, 18 Nov 2026 (recommended and adopted): MIO staff and its head can close a problem report they handle, with a short '
-      + 'closing note the resident sees; the Super Admin keeps it. Portal roles.ts (FE-26): the Municipal Information Officer and '
-      + 'the Content editor (MIO staff) hold View, Reply and Close on Support > Problem reports (Help & FAQ stays View and Reply). '
-      + 'Holders who work Problem reports get Close on it; nothing else changes.',
+      'Owner, 18 Nov 2026 (recommended and adopted): MIO staff and its head can close a problem report they handle, with a short ' +
+      'closing note the resident sees; the Super Admin keeps it. Portal roles.ts (FE-26): the Municipal Information Officer and ' +
+      'the Content editor (MIO staff) hold View, Reply and Close on Support > Problem reports (Help & FAQ stays View and Reply). ' +
+      'Holders who work Problem reports get Close on it; nothing else changes.',
     adds: Object.fromEntries(['information', 'information-staff'].map((k) => [k, actionPart(k, 'support', 'Close')])),
     officeToolsStay: false,
     heldItemsOnly: true,
@@ -159,10 +176,10 @@ export const ROLE_RULINGS: readonly RoleRuling[] = [
     id: 'mswdo_staff_approve',
     decided: '2026-11-18',
     decision:
-      'Owner, 18 Nov 2026: "anyone [in MSWDO] can approve for now, but it should be head only later". Portal roles.ts (FE-26): '
-      + 'MSWDO staff keep Approve (Approve and Reject) on the Tulong and Dokyu items the MSWDO works; the head already had it. '
-      + 'Holders get Approve on the items they already work there; nothing else changes. Becoming head only later is the '
-      + 'portal\'s PENDING.md item 16; this ruling only adds, so taking it back is a separate step.',
+      'Owner, 18 Nov 2026: "anyone [in MSWDO] can approve for now, but it should be head only later". Portal roles.ts (FE-26): ' +
+      'MSWDO staff keep Approve (Approve and Reject) on the Tulong and Dokyu items the MSWDO works; the head already had it. ' +
+      'Holders get Approve on the items they already work there; nothing else changes. Becoming head only later is the ' +
+      "portal's PENDING.md item 16; this ruling only adds, so taking it back is a separate step.",
     adds: { 'mswdo-staff': combine(actionPart('mswdo-staff', 'tulong', 'Approve'), actionPart('mswdo-staff', 'dokyu', 'Approve')) },
     officeToolsStay: false,
     heldItemsOnly: true,
@@ -171,11 +188,11 @@ export const ROLE_RULINGS: readonly RoleRuling[] = [
     id: 'mdrrmo_evacuee_roster',
     decided: '2026-11-18',
     decision:
-      'Owner, 18 Nov 2026: "MDRRMO may print the evacuee roster." Portal roles.ts (FE-29): the MDRRMO head and its staff open '
-      + 'Sakuna > Evacuee monitoring with View, View evacuee needs and Export reports, what the family registry, the roster '
-      + 'download and Print roster need, and no write action on evacuee records. With the rest of the MDRRMO roles (ruling '
-      + 'mdrrmo_incident_response_advisories), approved by the owner, 19 Nov 2026. Holders get the new sub function in their own scope, and the MDRRMO '
-      + 'office for Evacuee monitoring (the office the evacuation registry records families under). Additive.',
+      'Owner, 18 Nov 2026: "MDRRMO may print the evacuee roster." Portal roles.ts (FE-29): the MDRRMO head and its staff open ' +
+      'Sakuna > Evacuee monitoring with View, View evacuee needs and Export reports, what the family registry, the roster ' +
+      'download and Print roster need, and no write action on evacuee records. With the rest of the MDRRMO roles (ruling ' +
+      'mdrrmo_incident_response_advisories), approved by the owner, 19 Nov 2026. Holders get the new sub function in their own scope, and the MDRRMO ' +
+      'office for Evacuee monitoring (the office the evacuation registry records families under). Additive.',
     adds: Object.fromEntries(['mdrrmo', 'mdrrmo-staff'].map((k) => [k, sakunaSubPart(k, 'Evacuee monitoring')])),
     officeToolsStay: false,
     offices: { key: 'mdrrmo', kinds: ['evacuation'] },
@@ -184,10 +201,10 @@ export const ROLE_RULINGS: readonly RoleRuling[] = [
     id: 'mdrrmo_head_manage_disasters',
     decided: '2026-11-19',
     decision:
-      'Owner, 19 Nov 2026 (Sakuna restructure step 2): the MDRRMO head starts, changes and closes disasters. Manage disasters '
-      + 'is the action this backend registers on Reports & executive (section-permissions.ts), so the head also reads Reports & '
-      + 'executive. Portal roles.ts (headLines): the MDRRMO head gets View and Manage disasters there; MDRRMO staff get neither. '
-      + 'Holders of the head role get that sub function in their own scope. Additive.',
+      'Owner, 19 Nov 2026 (Sakuna restructure step 2): the MDRRMO head starts, changes and closes disasters. Manage disasters ' +
+      'is the action this backend registers on Reports & executive (section-permissions.ts), so the head also reads Reports & ' +
+      'executive. Portal roles.ts (headLines): the MDRRMO head gets View and Manage disasters there; MDRRMO staff get neither. ' +
+      'Holders of the head role get that sub function in their own scope. Additive.',
     adds: { mdrrmo: sakunaSubPart('mdrrmo', 'Reports & executive') },
     officeToolsStay: false,
   },
@@ -195,23 +212,28 @@ export const ROLE_RULINGS: readonly RoleRuling[] = [
     id: 'barangay_updates',
     decided: '2026-11-20',
     decision:
-      'Owner, 20 Nov 2026 (Sakuna restructure step 7, "decide it yourself"; decided on the owner’s behalf): barangay updates. The barangay '
-      + 'hall sends births, deaths and moves for its own barangay; the municipality reviews them before the registry changes. Portal '
-      + 'roles.ts: the Barangay Secretary and the Punong Barangay get Residents > Barangay updates with View and Submit barangay updates '
-      + '(their own barangay, by their existing barangay scope); the Municipal Civil Registrar and the Civil Registrar staff View and '
-      + 'Approve births and deaths; the MPDC head View and Approve moves; the Planning office staff View. The broad defaults (Mayor, '
-      + 'Administrator, auditor) do not get it (defaults.ts). Holders get the new sub function in their own scope. Additive.',
-    adds: Object.fromEntries(['punong-barangay', 'barangay-secretary', 'civil-registrar', 'civil-registrar-staff', 'mpdc', 'mpdc-staff'].map((k) => [k, subPart(k, 'residents', 'Barangay updates')])),
+      'Owner, 20 Nov 2026 (Sakuna restructure step 7, "decide it yourself"; decided on the owner’s behalf): barangay updates. The barangay ' +
+      'hall sends births, deaths and moves for its own barangay; the municipality reviews them before the registry changes. Portal ' +
+      'roles.ts: the Barangay Secretary and the Punong Barangay get Residents > Barangay updates with View and Submit barangay updates ' +
+      '(their own barangay, by their existing barangay scope); the Municipal Civil Registrar and the Civil Registrar staff View and ' +
+      'Approve births and deaths; the MPDC head View and Approve moves; the Planning office staff View. The broad defaults (Mayor, ' +
+      'Administrator, auditor) do not get it (defaults.ts). Holders get the new sub function in their own scope. Additive.',
+    adds: Object.fromEntries(
+      ['punong-barangay', 'barangay-secretary', 'civil-registrar', 'civil-registrar-staff', 'mpdc', 'mpdc-staff'].map((k) => [
+        k,
+        subPart(k, 'residents', 'Barangay updates'),
+      ]),
+    ),
     officeToolsStay: false,
   },
   {
     id: 'historical_imports',
     decided: '2026-11-20',
     decision:
-      'Owner, 20 Nov 2026 (historical data import; "decide it yourself", decided on the owner’s behalf): bringing past records in from a file. '
-      + 'Portal roles.ts: the MSWDO head gets Import past records on Tulong > Applications; the MDRRMO head gets Import records on Sakuna > '
-      + 'Reports & executive (next to Manage disasters). Import residents is given to no role (the Super Admin has every action and can '
-      + 'grant it). Staff of those offices do not get it. Additive.',
+      'Owner, 20 Nov 2026 (historical data import; "decide it yourself", decided on the owner’s behalf): bringing past records in from a file. ' +
+      'Portal roles.ts: the MSWDO head gets Import past records on Tulong > Applications; the MDRRMO head gets Import records on Sakuna > ' +
+      'Reports & executive (next to Manage disasters). Import residents is given to no role (the Super Admin has every action and can ' +
+      'grant it). Staff of those offices do not get it. Additive.',
     adds: { mswdo: subPart('mswdo', 'tulong', 'Applications'), mdrrmo: subPart('mdrrmo', 'sakuna', 'Reports & executive') },
     officeToolsStay: false,
   },
@@ -219,12 +241,12 @@ export const ROLE_RULINGS: readonly RoleRuling[] = [
     id: 'mdrrmo_head_damage_needs',
     decided: '2026-11-21',
     decision:
-      'Owner, 21 Nov 2026: the MDRRMO head gets Sakuna > Damage & needs, so the head\'s SitReps, the disaster figures and Affected '
-      + 'people carry the damage assessments instead of "Not available". Portal roles.ts (headLines, MDRRMO_HEAD_DAMAGE): View, '
-      + 'Validate assessment, Consolidate assessments and Export reports; no Edit or Submit assessment (field work); MDRRMO staff get '
-      + 'none of it. Damage reads are limited to the person\'s damage offices, and an assessment is filed under whichever office its '
-      + 'author was assigned, so holders of the head role are assigned every office for damage assessments (the head consolidates '
-      + 'the municipality\'s assessments; a Super Admin can narrow it under Office assignments). Nobody else\'s access changes. Additive.',
+      "Owner, 21 Nov 2026: the MDRRMO head gets Sakuna > Damage & needs, so the head's SitReps, the disaster figures and Affected " +
+      'people carry the damage assessments instead of "Not available". Portal roles.ts (headLines, MDRRMO_HEAD_DAMAGE): View, ' +
+      'Validate assessment, Consolidate assessments and Export reports; no Edit or Submit assessment (field work); MDRRMO staff get ' +
+      "none of it. Damage reads are limited to the person's damage offices, and an assessment is filed under whichever office its " +
+      'author was assigned, so holders of the head role are assigned every office for damage assessments (the head consolidates ' +
+      "the municipality's assessments; a Super Admin can narrow it under Office assignments). Nobody else's access changes. Additive.",
     adds: { mdrrmo: sakunaSubPart('mdrrmo', 'Damage & needs') },
     officeToolsStay: false,
     offices: { key: 'mdrrmo', kinds: ['damage'] },
@@ -233,11 +255,11 @@ export const ROLE_RULINGS: readonly RoleRuling[] = [
     id: 'mdrrmo_directory_scope',
     decided: '2026-11-21',
     decision:
-      'Owner, 21 Nov 2026: "all of the mdrrmo should be able to edit the hotlines." The MDRRMO roles already hold the Coordination '
-      + 'directory actions (ruling mdrrmo_incident_response_advisories), but contacts are listed and changed only inside a directory '
-      + 'scope, which only a Super Admin assigned (403 DIRECTORY_OBJECT_SCOPE). Holders of the MDRRMO head and staff roles get a '
-      + 'whole-LGU directory scope, unless they already have a scope row (a Super Admin\'s assignment is kept as it is). No grant '
-      + 'changes: Publish and Revoke coordination contacts stay the head\'s.',
+      'Owner, 21 Nov 2026: "all of the mdrrmo should be able to edit the hotlines." The MDRRMO roles already hold the Coordination ' +
+      'directory actions (ruling mdrrmo_incident_response_advisories), but contacts are listed and changed only inside a directory ' +
+      'scope, which only a Super Admin assigned (403 DIRECTORY_OBJECT_SCOPE). Holders of the MDRRMO head and staff roles get a ' +
+      "whole-LGU directory scope, unless they already have a scope row (a Super Admin's assignment is kept as it is). No grant " +
+      "changes: Publish and Revoke coordination contacts stay the head's.",
     adds: { mdrrmo: {}, 'mdrrmo-staff': {} },
     officeToolsStay: false,
     offices: { key: 'mdrrmo', kinds: ['directory'] },
@@ -281,25 +303,50 @@ export const rulingSetting = (r: Pick<RoleRuling, 'id'>) => `access_ruling_${r.i
 /** A system audit row: there is no HTTP request at boot, so it is written directly with the system as actor. */
 async function systemAudit(tx: RepositoryFactory, action: string, entity: string, entityId: string, before: unknown, after: unknown) {
   await tx.repo(C.auditLog).insert({
-    actor_user_id: null, actor_person_id: null, actor_name: 'system', viewing_as_person_id: null, viewing_as_name: null,
-    action, entity, entity_id: entityId, before, after, request_id: null, ip: null,
+    actor_user_id: null,
+    actor_person_id: null,
+    actor_name: 'system',
+    viewing_as_person_id: null,
+    viewing_as_name: null,
+    action,
+    entity,
+    entity_id: entityId,
+    before,
+    after,
+    request_id: null,
+    ip: null,
   });
 }
 
-interface RulingOutcome { id: string; roles: string[]; holders: string[]; offices: string[] }
+interface RulingOutcome {
+  id: string;
+  roles: string[];
+  holders: string[];
+  offices: string[];
+}
 
 /** A ruling's system audit action and entity for one kind: `<kind>.office_access.ruling`, or the directory scope's own names. */
 const rulingAuditOf = (kind: OfficeKind): [string, string] =>
-  kind === 'directory' ? ['coordination.scope_assign.ruling', 'coordination_access'] : [`${kind}.office_access.ruling`, `${kind}_office_access`];
+  kind === 'directory'
+    ? ['coordination.scope_assign.ruling', 'coordination_access']
+    : [`${kind}.office_access.ruling`, `${kind}_office_access`];
 
 /** One office assignment a ruling made: the kind, and the row before (null: none) and after. */
-export interface OfficeChange { kind: OfficeKind; before: unknown; after: unknown }
+export interface OfficeChange {
+  kind: OfficeKind;
+  before: unknown;
+  after: unknown;
+}
 
 /**
  * Gives the staff member the ruling's office for each kind they lack it in (additive; never a turned-off account or the
  * Super Admin, as PUT …-office-access refuses those). Returns what changed; the caller audits it.
  */
-async function assignRulingOffices(tx: RepositoryFactory, spec: NonNullable<RoleRuling['offices']>, profile: Pick<StaffProfileRow, 'person_id' | 'user_id' | 'super_admin'>): Promise<OfficeChange[]> {
+async function assignRulingOffices(
+  tx: RepositoryFactory,
+  spec: NonNullable<RoleRuling['offices']>,
+  profile: Pick<StaffProfileRow, 'person_id' | 'user_id' | 'super_admin'>,
+): Promise<OfficeChange[]> {
   if (profile.super_admin) return [];
   const office = await tx.repo(C.offices).findOne({ key: spec.key });
   const user = await tx.repo(C.users).get(profile.user_id);
@@ -314,21 +361,34 @@ async function assignRulingOffices(tx: RepositoryFactory, spec: NonNullable<Role
       done.push({ kind, before: null, after });
       continue;
     }
-    const before = kind === 'alert' ? await tx.repo(C.alertAccess).findOne({ person_id })
-      : kind === 'command' ? await tx.repo(C.commandAccess).findOne({ person_id })
-      : kind === 'damage' ? await tx.repo(C.damageAccess).findOne({ person_id })
-      : await tx.repo(C.evacuationAccess).findOne({ person_id });
+    const before =
+      kind === 'alert'
+        ? await tx.repo(C.alertAccess).findOne({ person_id })
+        : kind === 'command'
+          ? await tx.repo(C.commandAccess).findOne({ person_id })
+          : kind === 'damage'
+            ? await tx.repo(C.damageAccess).findOne({ person_id })
+            : await tx.repo(C.evacuationAccess).findOne({ person_id });
     const give = kind === 'damage' ? (await tx.repo(C.offices).find({})).map((o) => o.id) : [office.id];
     const missing = give.filter((id) => !before?.office_ids.includes(id));
     if (!missing.length) continue;
     const office_ids = [...(before?.office_ids ?? []), ...missing].sort();
-    const after = kind === 'alert'
-      ? (before ? await tx.repo(C.alertAccess).update(before.id, { office_ids }) : await tx.repo(C.alertAccess).insert({ person_id, office_ids }))
-      : kind === 'command'
-        ? (before ? await tx.repo(C.commandAccess).update(before.id, { office_ids }) : await tx.repo(C.commandAccess).insert({ person_id, office_ids, event_ids: null }))
-        : kind === 'damage'
-          ? (before ? await tx.repo(C.damageAccess).update(before.id, { office_ids }) : await tx.repo(C.damageAccess).insert({ person_id, office_ids }))
-          : (before ? await tx.repo(C.evacuationAccess).update(before.id, { office_ids }) : await tx.repo(C.evacuationAccess).insert({ person_id, office_ids, receiving_centre_ids: [] }));
+    const after =
+      kind === 'alert'
+        ? before
+          ? await tx.repo(C.alertAccess).update(before.id, { office_ids })
+          : await tx.repo(C.alertAccess).insert({ person_id, office_ids })
+        : kind === 'command'
+          ? before
+            ? await tx.repo(C.commandAccess).update(before.id, { office_ids })
+            : await tx.repo(C.commandAccess).insert({ person_id, office_ids, event_ids: null })
+          : kind === 'damage'
+            ? before
+              ? await tx.repo(C.damageAccess).update(before.id, { office_ids })
+              : await tx.repo(C.damageAccess).insert({ person_id, office_ids })
+            : before
+              ? await tx.repo(C.evacuationAccess).update(before.id, { office_ids })
+              : await tx.repo(C.evacuationAccess).insert({ person_id, office_ids, receiving_centre_ids: [] });
     done.push({ kind, before: before ?? null, after });
   }
   return done;
@@ -339,9 +399,13 @@ async function assignRulingOffices(tx: RepositoryFactory, spec: NonNullable<Role
  * who is given the role now (POST /staff/users/{id}/apply-role, which records the changes in its `staff_user.role.apply`
  * audit row) and the demo MDRRMO people the seed creates after the boot. Additive.
  */
-export async function assignRoleRulingOffices(tx: RepositoryFactory, profile: Pick<StaffProfileRow, 'person_id' | 'user_id' | 'super_admin' | 'role_key'>): Promise<OfficeChange[]> {
+export async function assignRoleRulingOffices(
+  tx: RepositoryFactory,
+  profile: Pick<StaffProfileRow, 'person_id' | 'user_id' | 'super_admin' | 'role_key'>,
+): Promise<OfficeChange[]> {
   const out: OfficeChange[] = [];
-  for (const r of ROLE_RULINGS) if (r.offices && profile.role_key && r.adds[profile.role_key]) out.push(...await assignRulingOffices(tx, r.offices, profile));
+  for (const r of ROLE_RULINGS)
+    if (r.offices && profile.role_key && r.adds[profile.role_key]) out.push(...(await assignRulingOffices(tx, r.offices, profile)));
   return out;
 }
 
@@ -366,49 +430,67 @@ export async function applyRoleRulings(store: DataStore, clock: Clock): Promise<
   registerSectionPermissions();
   const out: Array<RulingOutcome | null> = [];
   for (const ruling of ROLE_RULINGS) {
-    out.push(await store.run(async (tx) => {
-      const setting = rulingSetting(ruling);
-      if (await tx.repo(C.systemSettings).findOne({ key: setting })) return null;
-      const roles: string[] = [];
-      const holders: string[] = [];
-      const offices: string[] = [];
-      for (const [roleKey, add] of Object.entries(ruling.adds)) {
-        const role = await tx.repo(C.roles).findOne({ key: roleKey });
-        if (role) {
-          const grant = mergeGrant(role.grant, add, ruling.heldItemsOnly);
-          if (!isDeepStrictEqual(grant, role.grant)) {
-            await tx.repo(C.roles).update(role.id, { grant });
-            await systemAudit(tx, 'role.ruling', 'role', roleKey, { grant: role.grant }, { grant, ruling: ruling.id });
-            roles.push(roleKey);
+    out.push(
+      await store.run(async (tx) => {
+        const setting = rulingSetting(ruling);
+        if (await tx.repo(C.systemSettings).findOne({ key: setting })) return null;
+        const roles: string[] = [];
+        const holders: string[] = [];
+        const offices: string[] = [];
+        for (const [roleKey, add] of Object.entries(ruling.adds)) {
+          const role = await tx.repo(C.roles).findOne({ key: roleKey });
+          if (role) {
+            const grant = mergeGrant(role.grant, add, ruling.heldItemsOnly);
+            if (!isDeepStrictEqual(grant, role.grant)) {
+              await tx.repo(C.roles).update(role.id, { grant });
+              await systemAudit(tx, 'role.ruling', 'role', roleKey, { grant: role.grant }, { grant, ruling: ruling.id });
+              roles.push(roleKey);
+            }
+          }
+          for (const profile of await tx.repo(C.staffProfiles).all({ role_key: roleKey })) {
+            if (profile.super_admin) continue;
+            if (ruling.offices) {
+              const changes = await assignRulingOffices(tx, ruling.offices, profile);
+              for (const c of changes) await systemAudit(tx, ...rulingAuditOf(c.kind), profile.person_id, c.before, c.after);
+              if (changes.length) offices.push(profile.person_id);
+            }
+            const rows = await tx.repo(C.staffGrants).all({ staff_id: profile.id });
+            const before: Grant = Object.fromEntries(rows.map((g) => [g.tab, { subs: g.subs, items: g.items }]));
+            const after = mergeGrant(before, add, ruling.heldItemsOnly);
+            if (isDeepStrictEqual(after, mergeGrant(before, {}))) continue;
+            for (const tab of Object.keys(add)) {
+              const row = rows.find((g) => g.tab === tab);
+              const next = after[tab];
+              if (!next) continue; // heldItemsOnly: a tab the person does not work is left out
+              if (row) await tx.repo(C.staffGrants).update(row.id, { subs: [...next.subs], items: structuredClone(next.items) });
+              else
+                await tx
+                  .repo(C.staffGrants)
+                  .insert({ staff_id: profile.id, tab, subs: [...next.subs], items: structuredClone(next.items) });
+            }
+            await systemAudit(
+              tx,
+              'staff_user.grants.ruling',
+              'staff_user',
+              profile.person_id,
+              { tabs: before },
+              { tabs: after, ruling: ruling.id },
+            );
+            holders.push(profile.person_id);
           }
         }
-        for (const profile of await tx.repo(C.staffProfiles).all({ role_key: roleKey })) {
-          if (profile.super_admin) continue;
-          if (ruling.offices) {
-            const changes = await assignRulingOffices(tx, ruling.offices, profile);
-            for (const c of changes) await systemAudit(tx, ...rulingAuditOf(c.kind), profile.person_id, c.before, c.after);
-            if (changes.length) offices.push(profile.person_id);
-          }
-          const rows = await tx.repo(C.staffGrants).all({ staff_id: profile.id });
-          const before: Grant = Object.fromEntries(rows.map((g) => [g.tab, { subs: g.subs, items: g.items }]));
-          const after = mergeGrant(before, add, ruling.heldItemsOnly);
-          if (isDeepStrictEqual(after, mergeGrant(before, {}))) continue;
-          for (const tab of Object.keys(add)) {
-            const row = rows.find((g) => g.tab === tab);
-            const next = after[tab];
-            if (!next) continue; // heldItemsOnly: a tab the person does not work is left out
-            if (row) await tx.repo(C.staffGrants).update(row.id, { subs: [...next.subs], items: structuredClone(next.items) });
-            else await tx.repo(C.staffGrants).insert({ staff_id: profile.id, tab, subs: [...next.subs], items: structuredClone(next.items) });
-          }
-          await systemAudit(tx, 'staff_user.grants.ruling', 'staff_user', profile.person_id, { tabs: before }, { tabs: after, ruling: ruling.id });
-          holders.push(profile.person_id);
-        }
-      }
-      const value = { applied_at: clock.now().toISOString(), decided: ruling.decided, roles, holders, ...(ruling.offices ? { offices } : {}) };
-      await tx.repo(C.systemSettings).insert({ key: setting, value });
-      await systemAudit(tx, `settings.${setting}.apply`, 'system_setting', setting, null, value);
-      return { id: ruling.id, roles, holders, offices };
-    }));
+        const value = {
+          applied_at: clock.now().toISOString(),
+          decided: ruling.decided,
+          roles,
+          holders,
+          ...(ruling.offices ? { offices } : {}),
+        };
+        await tx.repo(C.systemSettings).insert({ key: setting, value });
+        await systemAudit(tx, `settings.${setting}.apply`, 'system_setting', setting, null, value);
+        return { id: ruling.id, roles, holders, offices };
+      }),
+    );
   }
   return out;
 }

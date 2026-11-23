@@ -8,13 +8,23 @@ import { check, sleep } from 'k6';
 const BASE = __ENV.BASE_URL || 'http://127.0.0.1:3000/api/v1';
 export const options = {
   scenarios: {
-    residents: { executor: 'ramping-vus', startVUs: 1, stages: [{ duration: '30s', target: 20 }, { duration: '1m', target: 20 }, { duration: '15s', target: 0 }] },
+    residents: {
+      executor: 'ramping-vus',
+      startVUs: 1,
+      stages: [
+        { duration: '30s', target: 20 },
+        { duration: '1m', target: 20 },
+        { duration: '15s', target: 0 },
+      ],
+    },
   },
   thresholds: { http_req_failed: ['rate<0.01'], http_req_duration: ['p(95)<300'] },
 };
 
 export function setup() {
-  const r = http.post(`${BASE}/dev/auth/sign-in`, JSON.stringify({ identifier: 'perlita.quiambao@example.com', password: 'demo' }), { headers: { 'Content-Type': 'application/json' } });
+  const r = http.post(`${BASE}/dev/auth/sign-in`, JSON.stringify({ identifier: 'perlita.quiambao@example.com', password: 'demo' }), {
+    headers: { 'Content-Type': 'application/json' },
+  });
   return { token: r.json('token') };
 }
 

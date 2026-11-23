@@ -16,11 +16,19 @@ describe('resident master profile (Sprint 8)', () => {
   let perlita: H;
   let nicanor: H;
   const call = (method: string, url: string, headers: H, payload?: unknown) =>
-    app.inject({ method: method as 'GET', url: `/api/v1${url}`, headers, ...(payload === undefined ? {} : { payload: payload as object }) });
+    app.inject({
+      method: method as 'GET',
+      url: `/api/v1${url}`,
+      headers,
+      ...(payload === undefined ? {} : { payload: payload as object }),
+    });
   async function photo(h: H) {
-    const png = await sharp({ create: { width: 64, height: 64, channels: 3, background: '#39c' } }).png().toBuffer();
+    const png = await sharp({ create: { width: 64, height: 64, channels: 3, background: '#39c' } })
+      .png()
+      .toBuffer();
     const mp = multipart({ purpose: 'profile_photo' }, { data: png, contentType: 'image/png' });
-    return (await app.inject({ method: 'POST', url: '/api/v1/files', headers: { ...h, ...mp.headers }, payload: mp.payload })).json().id as string;
+    return (await app.inject({ method: 'POST', url: '/api/v1/files', headers: { ...h, ...mp.headers }, payload: mp.payload })).json()
+      .id as string;
   }
 
   before(async () => {
@@ -40,10 +48,55 @@ describe('resident master profile (Sprint 8)', () => {
     assert.equal(p.profile.personal.educationalAttainment, 'Senior High School');
     assert.equal(p.profile.personal.isFourPsBeneficiary, true);
     assert.equal(p.profile.emergencyContactName, 'Rogelio Escano');
-    assert.deepEqual(p.completeness, { overall: 74, personal: 100, family: 100, household: 13, sections: { personal: 'Complete', family: 'Complete', household: 'In Progress' } });
+    assert.deepEqual(p.completeness, {
+      overall: 74,
+      personal: 100,
+      family: 100,
+      household: 13,
+      sections: { personal: 'Complete', family: 'Complete', household: 'In Progress' },
+    });
     assert.deepEqual(p.locks, { name: true, barangay: true });
     // Every key the mobile Individual.fromJson reads is present.
-    for (const k of ['individualId', 'firstName', 'middleName', 'lastName', 'suffix', 'sex', 'birthdate', 'civilStatus', 'mobile', 'email', 'barangay', 'sitioPurok', 'completeAddress', 'occupation', 'educationalAttainment', 'maidenName', 'placeOfBirth', 'schoolName', 'yearOrGradeLevel', 'degreeProgramOrCourse', 'lastSchoolAverageGrade', 'communityInvolvement', 'postGraduationPlans', 'isSeniorCitizen', 'isPWD', 'isSoloParent', 'isVoter', 'isFourPsBeneficiary', 'photoPath', 'photoBytesBase64', 'photoRemoved', 'documentPaths', 'relationshipToHead', 'hasMilagrosMasbateAccount', 'linkedCitizenAccountId', 'familyId', 'householdId', 'source']) {
+    for (const k of [
+      'individualId',
+      'firstName',
+      'middleName',
+      'lastName',
+      'suffix',
+      'sex',
+      'birthdate',
+      'civilStatus',
+      'mobile',
+      'email',
+      'barangay',
+      'sitioPurok',
+      'completeAddress',
+      'occupation',
+      'educationalAttainment',
+      'maidenName',
+      'placeOfBirth',
+      'schoolName',
+      'yearOrGradeLevel',
+      'degreeProgramOrCourse',
+      'lastSchoolAverageGrade',
+      'communityInvolvement',
+      'postGraduationPlans',
+      'isSeniorCitizen',
+      'isPWD',
+      'isSoloParent',
+      'isVoter',
+      'isFourPsBeneficiary',
+      'photoPath',
+      'photoBytesBase64',
+      'photoRemoved',
+      'documentPaths',
+      'relationshipToHead',
+      'hasMilagrosMasbateAccount',
+      'linkedCitizenAccountId',
+      'familyId',
+      'householdId',
+      'source',
+    ]) {
       assert.ok(k in p.profile.personal, k);
     }
     assert.equal((await call('GET', '/citizen/profile', bearer(await signIn(app, staff('sa'))))).statusCode, 403);
@@ -51,17 +104,72 @@ describe('resident master profile (Sprint 8)', () => {
   });
 
   it('completeness follows the mobile formula (personal 40 / family 30 / household 30)', () => {
-    const base = { id: 'i0', version: 1, created_at: '', updated_at: '', ...individualFromAccount({ id: 'a', user_id: 'u', first_name: 'A', middle_name: null, last_name: 'B', suffix: null, birthdate: null, sex: null, email: null, mobile: null, barangay: 'Tawad', barangay_id: 'x', purok: null, address: null, civil_status: null, occupation: null } as never) };
+    const base = {
+      id: 'i0',
+      version: 1,
+      created_at: '',
+      updated_at: '',
+      ...individualFromAccount({
+        id: 'a',
+        user_id: 'u',
+        first_name: 'A',
+        middle_name: null,
+        last_name: 'B',
+        suffix: null,
+        birthdate: null,
+        sex: null,
+        email: null,
+        mobile: null,
+        barangay: 'Tawad',
+        barangay_id: 'x',
+        purok: null,
+        address: null,
+        civil_status: null,
+        occupation: null,
+      } as never),
+    };
     assert.equal(completeness(base).overall, Math.round((0.3 * 0.4 + 0.3 + (1 / 8) * 0.3) * 100));
-    const full = { ...base, id: 'i', version: 1, created_at: '', updated_at: '', sex: 'Male', birthdate: '1990-01-01', civil_status: 'Single', mobile: '0917', sitio_purok: 'P1', complete_address: 'X', occupation: 'Farmer',
-      household: { sitio_purok: 'P1', complete_address: 'X', housing_ownership: 'Owned', housing_type: 'Wood', number_of_rooms: 2, water_source: 'Deep Well', toilet_facility: 'Open Pit', electricity_source: 'Solar', has_internet_access: false, monthly_income: null } };
+    const full = {
+      ...base,
+      id: 'i',
+      version: 1,
+      created_at: '',
+      updated_at: '',
+      sex: 'Male',
+      birthdate: '1990-01-01',
+      civil_status: 'Single',
+      mobile: '0917',
+      sitio_purok: 'P1',
+      complete_address: 'X',
+      occupation: 'Farmer',
+      household: {
+        sitio_purok: 'P1',
+        complete_address: 'X',
+        housing_ownership: 'Owned',
+        housing_type: 'Wood',
+        number_of_rooms: 2,
+        water_source: 'Deep Well',
+        toilet_facility: 'Open Pit',
+        electricity_source: 'Solar',
+        has_internet_access: false,
+        monthly_income: null,
+      },
+    };
     assert.equal(completeness(full).overall, 100);
   });
 
   it('PATCH /citizen/profile updates fields, recomputes completeness, mirrors the account and keeps history', async () => {
     const res = await call('PATCH', '/citizen/profile', nicanor, {
       personal: { sitioPurok: 'Purok 4', isVoter: true, educationalAttainment: 'Vocational' },
-      household: { housingOwnership: 'Owned', housingType: 'Wood', waterSource: 'Deep Well', toiletFacility: 'Open Pit', electricitySource: 'Solar', sitioPurok: 'Purok 4', completeAddress: 'Purok 4, Jamorawon' },
+      household: {
+        housingOwnership: 'Owned',
+        housingType: 'Wood',
+        waterSource: 'Deep Well',
+        toiletFacility: 'Open Pit',
+        electricitySource: 'Solar',
+        sitioPurok: 'Purok 4',
+        completeAddress: 'Purok 4, Jamorawon',
+      },
       emergencyContact: { name: 'Sample Contact', relationship: 'Spouse', number: '0918 000 9001' },
     });
     assert.equal(res.statusCode, 200, res.body);
@@ -79,7 +187,12 @@ describe('resident master profile (Sprint 8)', () => {
   });
 
   it('validates option lists and dates', async () => {
-    for (const body of [{ personal: { civilStatus: 'Complicated' } }, { personal: { birthdate: '04/02/2001' } }, { household: { waterSource: 'River' } }, { emergencyContact: { name: 'X', relationship: 'Y', number: '123' } }]) {
+    for (const body of [
+      { personal: { civilStatus: 'Complicated' } },
+      { personal: { birthdate: '04/02/2001' } },
+      { household: { waterSource: 'River' } },
+      { emergencyContact: { name: 'X', relationship: 'Y', number: '123' } },
+    ]) {
       assert.equal((await call('PATCH', '/citizen/profile', nicanor, body)).statusCode, 400, JSON.stringify(body));
     }
   });
@@ -88,14 +201,21 @@ describe('resident master profile (Sprint 8)', () => {
     const locked = await call('PATCH', '/citizen/profile', perlita, { personal: { firstName: 'Perla' } });
     assert.equal(locked.statusCode, 409);
     assert.equal(locked.json().error.code, 'NAME_LOCKED');
-    assert.equal((await call('PATCH', '/citizen/profile', perlita, { personal: { firstName: 'Perlita' } })).statusCode, 200, 'same value is fine');
+    assert.equal(
+      (await call('PATCH', '/citizen/profile', perlita, { personal: { firstName: 'Perlita' } })).statusCode,
+      200,
+      'same value is fine',
+    );
     const open = await call('PATCH', '/citizen/profile', nicanor, { personal: { middleName: 'Reyes' } });
     assert.equal(open.statusCode, 200);
     assert.equal(open.json().profile.personal.middleName, 'Reyes');
   });
 
   it('a verified resident cannot move barangay themselves; an unverified one can (by name or id)', async () => {
-    assert.equal((await call('PATCH', '/citizen/profile', perlita, { personal: { barangay: 'Tawad' } })).json().error.code, 'BARANGAY_LOCKED');
+    assert.equal(
+      (await call('PATCH', '/citizen/profile', perlita, { personal: { barangay: 'Tawad' } })).json().error.code,
+      'BARANGAY_LOCKED',
+    );
     const b = (await call('GET', '/barangays', {})).json().items.find((x: { name: string }) => x.name === 'Bara');
     const moved = await call('PATCH', '/citizen/profile', nicanor, { personal: { barangay_id: b.id } });
     assert.equal(moved.json().account.barangay, 'Bara');
@@ -104,8 +224,14 @@ describe('resident master profile (Sprint 8)', () => {
 
   it('stale expected_version → 409', async () => {
     const v = (await call('GET', '/citizen/profile', nicanor)).json().version;
-    assert.equal((await call('PATCH', '/citizen/profile', nicanor, { personal: { occupation: 'Seaweed Farmer' }, expected_version: v })).statusCode, 200);
-    assert.equal((await call('PATCH', '/citizen/profile', nicanor, { personal: { occupation: 'Fisherman' }, expected_version: v })).json().error.code, 'VERSION_CONFLICT');
+    assert.equal(
+      (await call('PATCH', '/citizen/profile', nicanor, { personal: { occupation: 'Seaweed Farmer' }, expected_version: v })).statusCode,
+      200,
+    );
+    assert.equal(
+      (await call('PATCH', '/citizen/profile', nicanor, { personal: { occupation: 'Fisherman' }, expected_version: v })).json().error.code,
+      'VERSION_CONFLICT',
+    );
     await call('PATCH', '/citizen/profile', nicanor, { personal: { occupation: 'Fisherman' } });
   });
 
@@ -121,7 +247,11 @@ describe('resident master profile (Sprint 8)', () => {
     const removed = await call('DELETE', '/citizen/profile/photo', perlita);
     assert.equal(removed.json().photo.file_id, null);
     assert.equal(removed.json().photo.on_cooldown, true);
-    assert.equal((await call('PUT', '/citizen/profile/photo', nicanor, { file_id: f2 })).json().error.code, 'FILE_INVALID', 'not your file');
+    assert.equal(
+      (await call('PUT', '/citizen/profile/photo', nicanor, { file_id: f2 })).json().error.code,
+      'FILE_INVALID',
+      'not your file',
+    );
     clock.advance(184 * 86_400_000);
     perlita = bearer(await signIn(app, PERLITA));
     nicanor = bearer(await signIn(app, NICANOR));
@@ -132,7 +262,12 @@ describe('resident master profile (Sprint 8)', () => {
 describe('staff resident registry (Sprint 8)', () => {
   let app: FastifyInstance;
   const call = (method: string, url: string, headers: H, payload?: unknown) =>
-    app.inject({ method: method as 'GET', url: `/api/v1${url}`, headers, ...(payload === undefined ? {} : { payload: payload as object }) });
+    app.inject({
+      method: method as 'GET',
+      url: `/api/v1${url}`,
+      headers,
+      ...(payload === undefined ? {} : { payload: payload as object }),
+    });
   before(async () => {
     app = await buildDemoApp();
   });
@@ -172,7 +307,10 @@ describe('staff resident registry (Sprint 8)', () => {
     const d = await call('GET', '/staff/residents/MM-RES-2024-9002', sa);
     assert.equal(d.statusCode, 200, d.body);
     assert.deepEqual(d.json().emergency, { name: 'Rogelio Escano', relationship: 'Brother', phone: '09190009012' });
-    assert.equal((await call('GET', '/staff/residents/MM-RES-2024-9002', bearer(await signIn(app, staff('tawad1'))))).json().error.code, 'OUT_OF_SCOPE');
+    assert.equal(
+      (await call('GET', '/staff/residents/MM-RES-2024-9002', bearer(await signIn(app, staff('tawad1'))))).json().error.code,
+      'OUT_OF_SCOPE',
+    );
     assert.equal((await call('GET', '/staff/residents/nope', sa)).statusCode, 404);
   });
 
@@ -182,7 +320,11 @@ describe('staff resident registry (Sprint 8)', () => {
     assert.equal(no.statusCode, 403);
     assert.equal(no.json().error.message, 'Needs the Edit action on Resident registry');
     const sa = bearer(await signIn(app, staff('sa')));
-    const ok = await call('PATCH', '/staff/residents/MM-RES-2024-9001', sa, { occupation: 'Farmer', classes: ['Registered Voter', 'Solo Parent'], education: 'High School' });
+    const ok = await call('PATCH', '/staff/residents/MM-RES-2024-9001', sa, {
+      occupation: 'Farmer',
+      classes: ['Registered Voter', 'Solo Parent'],
+      education: 'High School',
+    });
     assert.equal(ok.statusCode, 200, ok.body);
     assert.equal(ok.json().occupation, 'Farmer');
     assert.deepEqual(ok.json().classes, ['Solo Parent', 'Registered Voter']);
@@ -205,13 +347,19 @@ describe('staff resident registry (Sprint 8)', () => {
     cur.residents.items['Resident registry'] = ['View', 'Verify', 'Edit'];
     await call('PUT', '/staff/users/tawad1/grants', sa, { tabs: cur });
     const t1 = bearer(await signIn(app, staff('tawad1')));
-    assert.equal((await call('POST', '/staff/residents/MM-RES-2024-9001/transfer', t1, { barangay: 'Tawad', reason: 'Moved' })).json().error.code, 'LGU_SCOPE_REQUIRED');
+    assert.equal(
+      (await call('POST', '/staff/residents/MM-RES-2024-9001/transfer', t1, { barangay: 'Tawad', reason: 'Moved' })).json().error.code,
+      'LGU_SCOPE_REQUIRED',
+    );
     const nic = bearer(await signIn(app, NICANOR));
     await app.inject({ method: 'POST', url: '/api/v1/devices', headers: nic, payload: { push_token: 'fcm-nicanor', platform: 'android' } });
     const res = await call('POST', '/staff/residents/MM-RES-2024-9001/transfer', sa, { barangay: 'Tawad', reason: 'Moved to Tawad' });
     assert.equal(res.statusCode, 200, res.body);
     assert.equal(res.json().barangay, 'Tawad');
-    assert.equal((await call('POST', '/staff/residents/MM-RES-2024-9001/transfer', sa, { barangay: 'Tawad', reason: 'again' })).json().error.code, 'SAME_BARANGAY');
+    assert.equal(
+      (await call('POST', '/staff/residents/MM-RES-2024-9001/transfer', sa, { barangay: 'Tawad', reason: 'again' })).json().error.code,
+      'SAME_BARANGAY',
+    );
     // Now in Tawad: Tawad staff see him.
     assert.equal((await call('GET', '/staff/residents/MM-RES-2024-9001', t1)).statusCode, 200);
     const sent = (await call('GET', `/dev/notifications/sent?identifier=${NICANOR}`, {})).json().items;

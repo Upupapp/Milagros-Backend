@@ -23,7 +23,11 @@ export function parityTests(group: Group): void {
     const repo = c.client === 'admin' ? ADMIN_REPO : MOBILE_REPO;
     const present = c.client === 'admin' ? adminPresent() : mobilePresent();
     it(`${c.id}: matches the live client`, { skip: !present && `PARITY SKIPPED: ${c.client} clone not present at ${repo}` }, () => {
-      assert.equal(c.ours(), c.theirs(readFileSync(resolve(repo, c.source), 'utf8')), `${c.source} drifted from the vendored copy; ${REFRESH}`);
+      assert.equal(
+        c.ours(),
+        c.theirs(readFileSync(resolve(repo, c.source), 'utf8')),
+        `${c.source} drifted from the vendored copy; ${REFRESH}`,
+      );
     });
   }
 }

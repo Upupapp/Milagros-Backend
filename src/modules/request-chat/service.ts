@@ -16,7 +16,21 @@ import { appealDeadline } from '../requests/dto.ts';
 import { assertNoFullId } from '../requests/id-check.ts';
 import { myRequest } from '../requests/service.ts';
 import { PICKUP_SUBS, requestForStaff } from '../requests/staff.ts';
-import { AUTO_LABEL, CHAT_NOTICE_WINDOW_MS, CHAT_OPEN_DAYS, PAGE, cleanBody, lastDto, photoOf, preview, staffLabel, stateFrom, type ChatState, type PostInput, type Sender } from './common.ts';
+import {
+  AUTO_LABEL,
+  CHAT_NOTICE_WINDOW_MS,
+  CHAT_OPEN_DAYS,
+  PAGE,
+  cleanBody,
+  lastDto,
+  photoOf,
+  preview,
+  staffLabel,
+  stateFrom,
+  type ChatState,
+  type PostInput,
+  type Sender,
+} from './common.ts';
 import { residentIncidentItems, staffIncidentItems } from './incident.ts';
 import { assertCanReply, canReply } from './offices.ts';
 import { autoReplyText, fieldError, settingsFor, withinHours } from './settings.ts';
@@ -27,13 +41,16 @@ export const CHAT_EVENT = 'request.chat_message';
 function finalAt(r: RequestRow): string | null {
   const lastAt = (status: string) => [...r.status_history].reverse().find((h) => h.status === status)?.at ?? null;
   switch (r.status) {
-    case 'Released': case 'Completed': case 'Cancelled': case 'Archived':
+    case 'Released':
+    case 'Completed':
+    case 'Cancelled':
+    case 'Archived':
       return r.closed_at ?? lastAt(r.status) ?? r.updated_at;
     case 'Rejected': {
       // Appealed once already (denied, or granted and rejected again): final now. Otherwise final when the appeal days end.
       if (r.appeal) return r.closed_at ?? r.rejected_at ?? lastAt('Rejected') ?? r.updated_at;
       const last = appealDeadline(r);
-      return last ? new Date(Date.parse(`${last}T00:00:00.000+08:00`) + DAY_MS).toISOString() : r.closed_at ?? r.updated_at;
+      return last ? new Date(Date.parse(`${last}T00:00:00.000+08:00`) + DAY_MS).toISOString() : (r.closed_at ?? r.updated_at);
     }
     default:
       return null;
@@ -51,10 +68,23 @@ export function chatState(r: RequestRow, now: Date): ChatState {
 
 function assertOpen(r: RequestRow, now: Date) {
   const s = chatState(r, now);
-  if (!s.open) throw new AppError(409, 'CHAT_CLOSED', `This chat closed on ${s.closes_at!.slice(0, 10)}, ${CHAT_OPEN_DAYS} days after the request was closed. It can still be read.`, { closes_at: s.closes_at });
+  if (!s.open)
+    throw new AppError(
+      409,
+      'CHAT_CLOSED',
+      `This chat closed on ${s.closes_at!.slice(0, 10)}, ${CHAT_OPEN_DAYS} days after the request was closed. It can still be read.`,
+      { closes_at: s.closes_at },
+    );
 }
 
-const requestCard = (r: RequestRow) => ({ request_id: r.id, reference: r.reference_no, type_name: r.type_name, kind: r.kind as 'dokyu' | 'tulong' | 'incident', status: r.status, office_name: r.office });
+const requestCard = (r: RequestRow) => ({
+  request_id: r.id,
+  reference: r.reference_no,
+  type_name: r.type_name,
+  kind: r.kind as 'dokyu' | 'tulong' | 'incident',
+  status: r.status,
+  office_name: r.office,
+});
 
 async function threadOf(tx: RepositoryFactory, requestId: string): Promise<RequestChatMessageRow[]> {
   return (await tx.repo(C.requestChatMessages).find({ where: { request_id: requestId } })).sort((a, b) => a.seq - b.seq);
@@ -62,9 +92,18 @@ async function threadOf(tx: RepositoryFactory, requestId: string): Promise<Reque
 
 /** The message DTO both sides read. A photo carries a short-lived signed URL (GET /files/{id}/url gives a fresh one). */
 async function messageDtos(req: FastifyRequest, tx: RepositoryFactory, rows: RequestChatMessageRow[]) {
-  return Promise.all(rows.map(async (m) => ({
-    id: m.id, request_id: m.request_id, from: m.from, author_label: m.author_label, body: m.body, photo: await photoOf(req, tx, m.photo_file_id), at: m.at, client_uuid: m.client_uuid,
-  })));
+  return Promise.all(
+    rows.map(async (m) => ({
+      id: m.id,
+      request_id: m.request_id,
+      from: m.from,
+      author_label: m.author_label,
+      body: m.body,
+      photo: await photoOf(req, tx, m.photo_file_id),
+      at: m.at,
+      client_uuid: m.client_uuid,
+    })),
+  );
 }
 
 async function threadView(req: FastifyRequest, tx: RepositoryFactory, r: RequestRow, after: string | undefined) {
@@ -87,41 +126,102 @@ async function threadView(req: FastifyRequest, tx: RepositoryFactory, r: Request
  * (the resident's notice is written by its handler; `events` null writes none). Used by the routes and the demo seed.
  */
 export async function appendMessage(
-  tx: RepositoryFactory, events: Pick<EventBus, 'emit'> | null, r: RequestRow,
-  m: { from: ChatSender; label: string; userId: string | null; body: string | null; photoFileId: string | null; clientUuid: string | null; at: string },
+  tx: RepositoryFactory,
+  events: Pick<EventBus, 'emit'> | null,
+  r: RequestRow,
+  m: {
+    from: ChatSender;
+    label: string;
+    userId: string | null;
+    body: string | null;
+    photoFileId: string | null;
+    clientUuid: string | null;
+    at: string;
+  },
   ctx: { actor_user_id: string | null; request_id?: string | null },
 ): Promise<RequestChatMessageRow> {
   // Historical imports: a past record no resident account is linked to has nobody to chat with.
-  if (!r.applicant_user_id) throw new AppError(409, 'NO_RESIDENT_ACCOUNT', 'This past record is not linked to a resident account, so there is no one to message.');
+  if (!r.applicant_user_id)
+    throw new AppError(409, 'NO_RESIDENT_ACCOUNT', 'This past record is not linked to a resident account, so there is no one to message.');
   const chats = tx.repo(C.requestChats);
-  const chat = (await chats.findOne({ request_id: r.id })) ?? await chats.insert({
-    id: r.id, request_id: r.id, applicant_user_id: r.applicant_user_id, kind: r.kind, item: r.item, barangay: r.barangay, office: r.office,
-    message_count: 0, last_message: null, last_message_at: null, resident_read_up_to: null, staff_read_up_to: null, resident_unread: 0, staff_unread: 0, last_auto_reply_day: null, last_staff_notice_at: null,
-  });
+  const chat =
+    (await chats.findOne({ request_id: r.id })) ??
+    (await chats.insert({
+      id: r.id,
+      request_id: r.id,
+      applicant_user_id: r.applicant_user_id,
+      kind: r.kind,
+      item: r.item,
+      barangay: r.barangay,
+      office: r.office,
+      message_count: 0,
+      last_message: null,
+      last_message_at: null,
+      resident_read_up_to: null,
+      staff_read_up_to: null,
+      resident_unread: 0,
+      staff_unread: 0,
+      last_auto_reply_day: null,
+      last_staff_notice_at: null,
+    }));
   const row = await tx.repo(C.requestChatMessages).insert({
-    request_id: r.id, seq: chat.message_count + 1, from: m.from, author_label: m.label, author_user_id: m.userId, body: m.body, photo_file_id: m.photoFileId, at: m.at, client_uuid: m.clientUuid,
+    request_id: r.id,
+    seq: chat.message_count + 1,
+    from: m.from,
+    author_label: m.label,
+    author_user_id: m.userId,
+    body: m.body,
+    photo_file_id: m.photoFileId,
+    at: m.at,
+    client_uuid: m.clientUuid,
   });
   const resident = m.from === 'resident';
   // Staff messages within CHAT_NOTICE_WINDOW_MS of the last one the resident was told about share that notice.
-  const notify = !resident && (m.from === 'auto' || !chat.last_staff_notice_at || Date.parse(row.at) - Date.parse(chat.last_staff_notice_at) >= CHAT_NOTICE_WINDOW_MS);
-  await chats.update(chat.id, {
-    ...(notify && m.from === 'staff' ? { last_staff_notice_at: row.at } : {}),
-    message_count: row.seq,
-    last_message: { from: m.from, body_preview: preview(row), has_photo: row.photo_file_id !== null, at: row.at, message_id: row.id },
-    last_message_at: row.at,
-    // The office/item/barangay follow the request (kept for the staff list's indexed filters).
-    kind: r.kind, item: r.item, barangay: r.barangay, office: r.office,
-    ...(resident
-      ? { resident_read_up_to: row.id, resident_unread: 0, staff_unread: chat.staff_unread + 1 }
-      : m.from === 'staff'
-        ? { staff_read_up_to: row.id, staff_unread: 0, resident_unread: chat.resident_unread + 1 }
-        : { resident_unread: chat.resident_unread + 1, last_auto_reply_day: manilaDate(new Date(row.at)) }),
-  }, chat.version);
+  const notify =
+    !resident &&
+    (m.from === 'auto' ||
+      !chat.last_staff_notice_at ||
+      Date.parse(row.at) - Date.parse(chat.last_staff_notice_at) >= CHAT_NOTICE_WINDOW_MS);
+  await chats.update(
+    chat.id,
+    {
+      ...(notify && m.from === 'staff' ? { last_staff_notice_at: row.at } : {}),
+      message_count: row.seq,
+      last_message: { from: m.from, body_preview: preview(row), has_photo: row.photo_file_id !== null, at: row.at, message_id: row.id },
+      last_message_at: row.at,
+      // The office/item/barangay follow the request (kept for the staff list's indexed filters).
+      kind: r.kind,
+      item: r.item,
+      barangay: r.barangay,
+      office: r.office,
+      ...(resident
+        ? { resident_read_up_to: row.id, resident_unread: 0, staff_unread: chat.staff_unread + 1 }
+        : m.from === 'staff'
+          ? { staff_read_up_to: row.id, staff_unread: 0, resident_unread: chat.resident_unread + 1 }
+          : { resident_unread: chat.resident_unread + 1, last_auto_reply_day: manilaDate(new Date(row.at)) }),
+    },
+    chat.version,
+  );
   if (notify && events) {
-    await events.emit(tx, {
-      type: CHAT_EVENT, entity: 'request', entity_id: r.id,
-      payload: { user_id: r.applicant_user_id, reference: r.reference_no, office_name: r.office, from: m.from, message_id: row.id, preview: preview(row) ?? '', has_photo: row.photo_file_id !== null, at: row.at },
-    }, ctx);
+    await events.emit(
+      tx,
+      {
+        type: CHAT_EVENT,
+        entity: 'request',
+        entity_id: r.id,
+        payload: {
+          user_id: r.applicant_user_id,
+          reference: r.reference_no,
+          office_name: r.office,
+          from: m.from,
+          message_id: row.id,
+          preview: preview(row) ?? '',
+          has_photo: row.photo_file_id !== null,
+          at: row.at,
+        },
+      },
+      ctx,
+    );
   }
   return row;
 }
@@ -129,46 +229,86 @@ export async function appendMessage(
 /** The same `client_uuid` from the same sender again: the message it made (it must be this chat's). */
 async function replayOf(tx: RepositoryFactory, userId: string, r: RequestRow, clientUuid: string) {
   const prior = await tx.repo(C.requestChatMessages).findOne({ author_user_id: userId, client_uuid: clientUuid });
-  if (prior && prior.request_id !== r.id) throw new AppError(409, 'IDEMPOTENCY_CONFLICT', 'This message was already sent in another chat. Send it again as a new message.', { field: 'client_uuid' });
+  if (prior && prior.request_id !== r.id)
+    throw new AppError(409, 'IDEMPOTENCY_CONFLICT', 'This message was already sent in another chat. Send it again as a new message.', {
+      field: 'client_uuid',
+    });
   return prior;
 }
 
 async function post(req: FastifyRequest, r: RequestRow, sender: Sender, input: PostInput) {
   const { store, clock, events } = req.server.deps;
-  const run = () => store.run(async (tx) => {
-    const prior = await replayOf(tx, sender.userId, r, input.client_uuid);
-    if (prior) return { replay: true, dto: (await messageDtos(req, tx, [prior]))[0]! };
-    const fresh = await tx.repo(C.requests).require(r.id);
-    const now = clock.now();
-    assertOpen(fresh, now);
-    const body = cleanBody(input);
-    if (sender.from === 'staff') assertNoFullId('body', body);
-    let photo: string | null = null;
-    if (input.file_id) {
-      const file = await attachFile(tx, input.file_id, { entity: 'request_chat', entity_id: fresh.id }, { purposes: ['chat_photo'], ownerUserId: sender.userId, field: 'file_id' });
-      // A photo staff send belongs to the resident's record too: the resident may open it (files/service.ts assertCanRead).
-      if (sender.from === 'staff') await tx.repo(C.files).update(file.id, { subject_user_id: fresh.applicant_user_id, barangay: fresh.barangay, barangay_id: fresh.barangay_id });
-      photo = file.id;
-    }
-    const at = now.toISOString();
-    const ctx = { actor_user_id: sender.userId, request_id: req.id };
-    const row = await appendMessage(tx, events, fresh, { from: sender.from, label: sender.label, userId: sender.userId, body, photoFileId: photo, clientUuid: input.client_uuid, at }, ctx);
-    // After hours: one automatic reply per chat per Manila day, when the office turned it on.
-    let auto: RequestChatMessageRow | null = null;
-    if (sender.from === 'resident') {
-      const settings = await settingsFor(tx, fresh.office);
-      const chat = await tx.repo(C.requestChats).require(fresh.id);
-      const days = settings.auto_reply.hours.days;
-      if (settings.auto_reply.enabled && !withinHours(days, now) && chat.last_auto_reply_day !== manilaDate(now)) {
-        auto = await appendMessage(tx, events, fresh, { from: 'auto', label: AUTO_LABEL, userId: null, body: autoReplyText(settings.auto_reply.message, days, now), photoFileId: null, clientUuid: null, at }, ctx);
+  const run = () =>
+    store.run(async (tx) => {
+      const prior = await replayOf(tx, sender.userId, r, input.client_uuid);
+      if (prior) return { replay: true, dto: (await messageDtos(req, tx, [prior]))[0]! };
+      const fresh = await tx.repo(C.requests).require(r.id);
+      const now = clock.now();
+      assertOpen(fresh, now);
+      const body = cleanBody(input);
+      if (sender.from === 'staff') assertNoFullId('body', body);
+      let photo: string | null = null;
+      if (input.file_id) {
+        const file = await attachFile(
+          tx,
+          input.file_id,
+          { entity: 'request_chat', entity_id: fresh.id },
+          { purposes: ['chat_photo'], ownerUserId: sender.userId, field: 'file_id' },
+        );
+        // A photo staff send belongs to the resident's record too: the resident may open it (files/service.ts assertCanRead).
+        if (sender.from === 'staff')
+          await tx
+            .repo(C.files)
+            .update(file.id, { subject_user_id: fresh.applicant_user_id, barangay: fresh.barangay, barangay_id: fresh.barangay_id });
+        photo = file.id;
       }
-    }
-    await appendAudit(tx, req, {
-      action: 'request.chat_message', entity: 'request', entity_id: fresh.id, before: null,
-      after: { message_id: row.id, from: row.from, has_photo: row.photo_file_id !== null, ...(auto ? { auto_reply_message_id: auto.id } : {}) },
+      const at = now.toISOString();
+      const ctx = { actor_user_id: sender.userId, request_id: req.id };
+      const row = await appendMessage(
+        tx,
+        events,
+        fresh,
+        { from: sender.from, label: sender.label, userId: sender.userId, body, photoFileId: photo, clientUuid: input.client_uuid, at },
+        ctx,
+      );
+      // After hours: one automatic reply per chat per Manila day, when the office turned it on.
+      let auto: RequestChatMessageRow | null = null;
+      if (sender.from === 'resident') {
+        const settings = await settingsFor(tx, fresh.office);
+        const chat = await tx.repo(C.requestChats).require(fresh.id);
+        const days = settings.auto_reply.hours.days;
+        if (settings.auto_reply.enabled && !withinHours(days, now) && chat.last_auto_reply_day !== manilaDate(now)) {
+          auto = await appendMessage(
+            tx,
+            events,
+            fresh,
+            {
+              from: 'auto',
+              label: AUTO_LABEL,
+              userId: null,
+              body: autoReplyText(settings.auto_reply.message, days, now),
+              photoFileId: null,
+              clientUuid: null,
+              at,
+            },
+            ctx,
+          );
+        }
+      }
+      await appendAudit(tx, req, {
+        action: 'request.chat_message',
+        entity: 'request',
+        entity_id: fresh.id,
+        before: null,
+        after: {
+          message_id: row.id,
+          from: row.from,
+          has_photo: row.photo_file_id !== null,
+          ...(auto ? { auto_reply_message_id: auto.id } : {}),
+        },
+      });
+      return { replay: false, dto: (await messageDtos(req, tx, [row]))[0]! };
     });
-    return { replay: false, dto: (await messageDtos(req, tx, [row]))[0]! };
-  });
   try {
     return await run();
   } catch (err) {
@@ -186,10 +326,17 @@ async function post(req: FastifyRequest, r: RequestRow, sender: Sender, input: P
  * (`event_id` → payload.message_id); one that cannot be traced is read when it was written before the next office
  * message after `target` (the notice is written just after its message).
  */
-async function readChatNotices(tx: RepositoryFactory, r: RequestRow, all: RequestChatMessageRow[], target: RequestChatMessageRow, at: string) {
+async function readChatNotices(
+  tx: RepositoryFactory,
+  r: RequestRow,
+  all: RequestChatMessageRow[],
+  target: RequestChatMessageRow,
+  at: string,
+) {
   if (!r.applicant_user_id) return;
-  const notices = (await tx.repo(C.notifications).find({ where: { user_id: r.applicant_user_id, kind: CHAT_EVENT, read_at: null } }))
-    .filter((n) => n.data['request_id'] === r.id);
+  const notices = (
+    await tx.repo(C.notifications).find({ where: { user_id: r.applicant_user_id, kind: CHAT_EVENT, read_at: null } })
+  ).filter((n) => n.data['request_id'] === r.id);
   if (!notices.length) return;
   const seqOf = new Map(all.map((m) => [m.id, m.seq]));
   const next = all.find((m) => m.seq > target.seq && m.from !== 'resident')?.at ?? null;
@@ -218,7 +365,13 @@ async function markRead(tx: RepositoryFactory, r: RequestRow, side: 'resident' |
   const current = all.find((m) => m.id === marker)?.seq ?? 0;
   if (target.seq <= current) return;
   const unread = all.filter((m) => m.seq > target.seq && (side === 'resident' ? m.from !== 'resident' : m.from === 'resident')).length;
-  await chats.update(chat.id, side === 'resident' ? { resident_read_up_to: target.id, resident_unread: unread } : { staff_read_up_to: target.id, staff_unread: unread }, chat.version);
+  await chats.update(
+    chat.id,
+    side === 'resident'
+      ? { resident_read_up_to: target.id, resident_unread: unread }
+      : { staff_read_up_to: target.id, staff_unread: unread },
+    chat.version,
+  );
 }
 
 // ---------------------------------------------------------------- resident
@@ -230,10 +383,16 @@ export async function residentChats(req: FastifyRequest) {
   const chats = new Map((await store.repo(C.requestChats).find({ where: { applicant_user_id: user.id } })).map((c) => [c.request_id, c]));
   const items = requests.map((r) => {
     const c = chats.get(r.id) ?? null;
-    return { ...requestCard(r), last_message: lastDto(c), unread_count: c?.resident_unread ?? 0, state: chatState(r, now), sort: [c?.last_message_at ?? '', r.submitted_at, r.id] as const };
+    return {
+      ...requestCard(r),
+      last_message: lastDto(c),
+      unread_count: c?.resident_unread ?? 0,
+      state: chatState(r, now),
+      sort: [c?.last_message_at ?? '', r.submitted_at, r.id] as const,
+    };
   });
   // Owner, 23 Nov 2026: the resident's Sakuna incident reports too (`kind: incident`), sorted with the requests.
-  items.push(...await residentIncidentItems(store, user.id, now));
+  items.push(...(await residentIncidentItems(store, user.id, now)));
   // Last message first, then the newest request; a request with no message sorts by when it was filed.
   items.sort((a, b) => b.sort[0].localeCompare(a.sort[0]) || b.sort[1].localeCompare(a.sort[1]) || b.sort[2].localeCompare(a.sort[2]));
   return { items: items.map(({ sort: _s, ...rest }) => rest), unread_total: items.reduce((n, i) => n + i.unread_count, 0) };
@@ -244,7 +403,12 @@ export async function residentThread(req: FastifyRequest, id: string, after: str
   const { store, clock } = req.server.deps;
   const r = await myRequest(store, user.id, id);
   const chat = await store.repo(C.requestChats).findOne({ request_id: r.id });
-  return { request: requestCard(r), state: chatState(r, clock.now()), ...(await threadView(req, store, r, after)), staff_read_up_to: chat?.staff_read_up_to ?? null };
+  return {
+    request: requestCard(r),
+    state: chatState(r, clock.now()),
+    ...(await threadView(req, store, r, after)),
+    staff_read_up_to: chat?.staff_read_up_to ?? null,
+  };
 }
 
 export async function residentPost(req: FastifyRequest, id: string, input: PostInput) {
@@ -261,7 +425,10 @@ export async function residentRead(req: FastifyRequest, id: string, upTo: string
 
 // ---------------------------------------------------------------- staff
 
-export async function staffChats(req: FastifyRequest, q: { filter?: 'all' | 'unread' | undefined; kind?: 'dokyu' | 'tulong' | 'incident' | undefined; office?: string | undefined }) {
+export async function staffChats(
+  req: FastifyRequest,
+  q: { filter?: 'all' | 'unread' | undefined; kind?: 'dokyu' | 'tulong' | 'incident' | undefined; office?: string | undefined },
+) {
   const { person } = await requireStaff(req);
   const { store, clock } = req.server.deps;
   const now = clock.now();
@@ -270,19 +437,27 @@ export async function staffChats(req: FastifyRequest, q: { filter?: 'all' | 'unr
     if (q.kind && q.kind !== kind) continue;
     // The request opens from its queue or its pickup/payout list (requestForStaff).
     if (!canOpenSub(person, kind, subSlug(KIND_SUBS[kind].queue)) && !canOpenSub(person, kind, subSlug(PICKUP_SUBS[kind]))) continue;
-    const chats = await store.repo(C.requestChats).find({ where: { kind, ...(q.office ? { office: q.office } : {}) }, in: scopeIn<RequestChatRow>(person, kind, { barangay: 'barangay', item: 'item' }) });
+    const chats = await store.repo(C.requestChats).find({
+      where: { kind, ...(q.office ? { office: q.office } : {}) },
+      in: scopeIn<RequestChatRow>(person, kind, { barangay: 'barangay', item: 'item' }),
+    });
     for (const c of chats) {
       if (!c.last_message || (q.filter === 'unread' && c.staff_unread === 0)) continue;
       const r = await store.repo(C.requests).get(c.request_id);
       if (!r) continue;
       out.push({
-        ...requestCard(r), barangay: r.barangay, applicant_label: r.applicant_name, last_message: lastDto(c), unread_count: c.staff_unread,
-        state: chatState(r, now), can_reply: canReply(person, r),
+        ...requestCard(r),
+        barangay: r.barangay,
+        applicant_label: r.applicant_name,
+        last_message: lastDto(c),
+        unread_count: c.staff_unread,
+        state: chatState(r, now),
+        can_reply: canReply(person, r),
       });
     }
   }
   // Owner, 23 Nov 2026: incident report chats on reports the person can open in Command & response (`kind: incident`).
-  if (!q.kind || q.kind === 'incident') out.push(...await staffIncidentItems(store, person, q, now));
+  if (!q.kind || q.kind === 'incident') out.push(...(await staffIncidentItems(store, person, q, now)));
   out.sort((a, b) => (b.last_message?.at ?? '').localeCompare(a.last_message?.at ?? '') || b.request_id.localeCompare(a.request_id));
   return { items: out, unread_total: out.reduce((n, i) => n + i.unread_count, 0) };
 }
@@ -293,8 +468,11 @@ export async function staffThread(req: FastifyRequest, id: string, after: string
   const r = await requestForStaff(store, person, id);
   const chat = await store.repo(C.requestChats).findOne({ request_id: r.id });
   return {
-    request: requestCard(r), state: chatState(r, clock.now()), ...(await threadView(req, store, r, after)),
-    resident_read_up_to: chat?.resident_read_up_to ?? null, can_reply: canReply(person, r),
+    request: requestCard(r),
+    state: chatState(r, clock.now()),
+    ...(await threadView(req, store, r, after)),
+    resident_read_up_to: chat?.resident_read_up_to ?? null,
+    can_reply: canReply(person, r),
   };
 }
 

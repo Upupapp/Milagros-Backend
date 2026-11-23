@@ -12,10 +12,16 @@ import type { StorageProvider } from '../../src/ports/storage.ts';
 
 const KEY = '2026/10/123e4567-e89b-42d3-a456-426614174000.jpg';
 
-for (const [name, make] of [['memory', async () => ({ s: new MemoryStorage() as StorageProvider, done: async () => {} })], ['local disk', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'mil-up-'));
-  return { s: new LocalDiskStorage(dir) as StorageProvider, done: () => rm(dir, { recursive: true, force: true }), dir };
-}]] as const) {
+for (const [name, make] of [
+  ['memory', async () => ({ s: new MemoryStorage() as StorageProvider, done: async () => {} })],
+  [
+    'local disk',
+    async () => {
+      const dir = await mkdtemp(join(tmpdir(), 'mil-up-'));
+      return { s: new LocalDiskStorage(dir) as StorageProvider, done: () => rm(dir, { recursive: true, force: true }), dir };
+    },
+  ],
+] as const) {
   describe(`storage contract: ${name}`, () => {
     it('put / get / list / delete', async () => {
       const { s, done } = await make();
@@ -24,7 +30,10 @@ for (const [name, make] of [['memory', async () => ({ s: new MemoryStorage() as 
         await s.put(KEY, Buffer.from('hello'));
         assert.equal((await s.get(KEY))!.toString(), 'hello');
         const list = await s.list();
-        assert.deepEqual(list.map((o) => [o.key, o.size]), [[KEY, 5]]);
+        assert.deepEqual(
+          list.map((o) => [o.key, o.size]),
+          [[KEY, 5]],
+        );
         assert.ok(list[0]!.modifiedAt instanceof Date);
         await s.delete(KEY);
         await s.delete(KEY);
@@ -37,7 +46,8 @@ for (const [name, make] of [['memory', async () => ({ s: new MemoryStorage() as 
     it('refuses keys it did not generate (no path traversal)', async () => {
       const { s, done } = await make();
       try {
-        for (const bad of ['../etc/passwd', '2026/10/../../x.jpg', 'a.jpg', '/abs/2026/10/x.jpg']) await assert.rejects(s.put(bad, Buffer.from('x')));
+        for (const bad of ['../etc/passwd', '2026/10/../../x.jpg', 'a.jpg', '/abs/2026/10/x.jpg'])
+          await assert.rejects(s.put(bad, Buffer.from('x')));
       } finally {
         await done();
       }
@@ -53,7 +63,10 @@ describe('local disk storage', () => {
       await s.put(KEY, Buffer.from('x'));
       await mkdir(join(dir, '2026', '10'), { recursive: true });
       await writeFile(join(dir, '2026', '10', 'notes.txt'), 'x');
-      assert.deepEqual((await s.list()).map((o) => o.key), [KEY]);
+      assert.deepEqual(
+        (await s.list()).map((o) => o.key),
+        [KEY],
+      );
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
@@ -62,15 +75,24 @@ describe('local disk storage', () => {
 
 describe('magic-byte sniffing', () => {
   it('detects allowed types and nothing else', async () => {
-    const png = await sharp({ create: { width: 2, height: 2, channels: 3, background: '#fff' } }).png().toBuffer();
-    const jpg = await sharp({ create: { width: 2, height: 2, channels: 3, background: '#fff' } }).jpeg().toBuffer();
-    const webp = await sharp({ create: { width: 2, height: 2, channels: 3, background: '#fff' } }).webp().toBuffer();
+    const png = await sharp({ create: { width: 2, height: 2, channels: 3, background: '#fff' } })
+      .png()
+      .toBuffer();
+    const jpg = await sharp({ create: { width: 2, height: 2, channels: 3, background: '#fff' } })
+      .jpeg()
+      .toBuffer();
+    const webp = await sharp({ create: { width: 2, height: 2, channels: 3, background: '#fff' } })
+      .webp()
+      .toBuffer();
     assert.equal(sniffMime(png), MIME.png);
     assert.equal(sniffMime(jpg), MIME.jpeg);
     assert.equal(sniffMime(webp), MIME.webp);
     assert.equal(sniffMime(Buffer.from('%PDF-1.7\n')), MIME.pdf);
     assert.equal(sniffMime(Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypmp42'), Buffer.alloc(8)])), MIME.mp4);
-    assert.equal(sniffMime(Buffer.concat([Buffer.from([0x50, 0x4b, 3, 4]), Buffer.from('....[Content_Types].xml word/document.xml')])), MIME.docx);
+    assert.equal(
+      sniffMime(Buffer.concat([Buffer.from([0x50, 0x4b, 3, 4]), Buffer.from('....[Content_Types].xml word/document.xml')])),
+      MIME.docx,
+    );
     assert.equal(sniffMime(Buffer.from([0x50, 0x4b, 3, 4, 1, 2, 3])), null, 'a plain zip is not a docx');
     assert.equal(sniffMime(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>')), null);
     assert.equal(sniffMime(Buffer.from('MZ\x90\x00')), null);
@@ -81,18 +103,25 @@ describe('magic-byte sniffing', () => {
 describe('image normalisation', () => {
   it('fits within 1200 px, never enlarges, strips EXIF', async () => {
     const big = await sharp({ create: { width: 3000, height: 2000, channels: 3, background: '#c33' } })
-      .withExif({ IFD0: { Copyright: 'synthetic', Make: 'TestCam' } }).jpeg().toBuffer();
+      .withExif({ IFD0: { Copyright: 'synthetic', Make: 'TestCam' } })
+      .jpeg()
+      .toBuffer();
     assert.ok((await sharp(big).metadata()).exif, 'fixture carries EXIF');
     const out = await processImage(big, MIME.jpeg);
     assert.deepEqual([out.width, out.height], [1200, 800]);
     const meta = await sharp(out.data).metadata();
     assert.equal(meta.exif, undefined);
-    const small = await sharp({ create: { width: 300, height: 200, channels: 4, background: '#0000' } }).png().toBuffer();
+    const small = await sharp({ create: { width: 300, height: 200, channels: 4, background: '#0000' } })
+      .png()
+      .toBuffer();
     const s = await processImage(small, MIME.png);
     assert.deepEqual([s.width, s.height], [300, 200]);
   });
   it('a corrupt image → 422 INVALID_IMAGE', async () => {
-    await assert.rejects(processImage(Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(50)]), MIME.jpeg), (e: { statusCode?: number; code?: string }) => e.code === 'INVALID_IMAGE');
+    await assert.rejects(
+      processImage(Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(50)]), MIME.jpeg),
+      (e: { statusCode?: number; code?: string }) => e.code === 'INVALID_IMAGE',
+    );
   });
 });
 

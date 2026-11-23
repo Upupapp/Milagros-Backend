@@ -22,7 +22,14 @@ const maskMobile = (m: string | null) => (m && m.length >= 4 ? `09XX XXX ${m.sli
  */
 async function markSame(tx: RepositoryFactory, b: ResidentAccountRow, at: string, by: { id: string | null; name: string }) {
   for (const s of await tx.repo(C.verificationSubmissions).all({ account_id: b.id })) {
-    if (isOpen(s)) await tx.repo(C.verificationSubmissions).update(s.id, { status: 'Rejected', rejection: { ...DUPLICATE_REASON }, decided_at: at, decided_by_user_id: by.id, decided_by_name: by.name });
+    if (isOpen(s))
+      await tx.repo(C.verificationSubmissions).update(s.id, {
+        status: 'Rejected',
+        rejection: { ...DUPLICATE_REASON },
+        decided_at: at,
+        decided_by_user_id: by.id,
+        decided_by_name: by.name,
+      });
   }
   const verified = accessLevelOf(b.status) === 'Verified';
   return tx.repo(C.residentAccounts).update(b.id, { blocked: true, ...(verified ? {} : { status: STATUS.rejected! }) });
@@ -35,11 +42,27 @@ async function markSame(tx: RepositoryFactory, b: ResidentAccountRow, at: string
 async function mergeRequests(tx: RepositoryFactory, a: ResidentAccountRow, b: ResidentAccountRow, at: string): Promise<string[]> {
   const moved: string[] = [];
   for (const r of await tx.repo(C.requests).all({ applicant_account_id: b.id })) {
-    const clash = a.user_id && r.client_uuid ? await tx.repo(C.requests).findOne({ applicant_user_id: a.user_id, client_uuid: r.client_uuid }) : null;
+    const clash =
+      a.user_id && r.client_uuid ? await tx.repo(C.requests).findOne({ applicant_user_id: a.user_id, client_uuid: r.client_uuid }) : null;
     await tx.repo(C.requests).update(r.id, {
-      applicant_user_id: a.user_id, applicant_account_id: a.id, applicant_name: fullName(a), barangay: a.barangay, barangay_id: a.barangay_id, link_key: null,
+      applicant_user_id: a.user_id,
+      applicant_account_id: a.id,
+      applicant_name: fullName(a),
+      barangay: a.barangay,
+      barangay_id: a.barangay_id,
+      link_key: null,
       ...(clash ? { client_uuid: `${r.client_uuid}-merged` } : {}),
-      status_history: [...r.status_history, { status: r.status, at, remarks: `Moved from duplicate account ${b.resident_no} to ${a.resident_no}.`, actor: 'System', by_user_id: null, kind: 'note' }],
+      status_history: [
+        ...r.status_history,
+        {
+          status: r.status,
+          at,
+          remarks: `Moved from duplicate account ${b.resident_no} to ${a.resident_no}.`,
+          actor: 'System',
+          by_user_id: null,
+          kind: 'note',
+        },
+      ],
     });
     moved.push(r.id);
   }
@@ -50,9 +73,19 @@ async function mergeRequests(tx: RepositoryFactory, a: ResidentAccountRow, b: Re
 
 function citizenDto(d: DuplicateCandidateRow, other: ResidentAccountRow) {
   return {
-    id: d.id, ref: d.ref, detected_at: d.created_at, status: d.status, resolution: d.resolution, citizen_response: d.citizen_response,
+    id: d.id,
+    ref: d.ref,
+    detected_at: d.created_at,
+    status: d.status,
+    resolution: d.resolution,
+    citizen_response: d.citizen_response,
     can_respond: d.status === 'open' && d.citizen_response === null,
-    other: { barangay: other.barangay, registered_at: other.created_at, mobile: maskMobile(other.mobile), verified: accessLevelOf(other.status) === 'Verified' },
+    other: {
+      barangay: other.barangay,
+      registered_at: other.created_at,
+      mobile: maskMobile(other.mobile),
+      verified: accessLevelOf(other.status) === 'Verified',
+    },
     matched: d.match.fields,
   };
 }
@@ -60,7 +93,9 @@ function citizenDto(d: DuplicateCandidateRow, other: ResidentAccountRow) {
 export async function myDuplicates(req: FastifyRequest) {
   const { account } = await requireCitizen(req);
   const { store } = req.server.deps;
-  const rows = (await store.repo(C.duplicateCandidates).all({ a_account_id: account.id })).sort((x, y) => y.created_at.localeCompare(x.created_at));
+  const rows = (await store.repo(C.duplicateCandidates).all({ a_account_id: account.id })).sort((x, y) =>
+    y.created_at.localeCompare(x.created_at),
+  );
   const items = [];
   for (const d of rows) {
     const other = await store.repo(C.residentAccounts).get(d.b_account_id);
@@ -75,8 +110,10 @@ export async function respondToDuplicate(req: FastifyRequest, id: string, respon
   return store.run(async (tx) => {
     const d = await tx.repo(C.duplicateCandidates).get(id);
     if (!d || d.a_account_id !== account.id) throw new AppError(404, 'NOT_FOUND', 'No such duplicate alert');
-    if (accessLevelOf(account.status) !== 'Verified') throw new AppError(403, 'VERIFIED_ONLY', 'Only the verified account can answer a duplicate alert');
-    if (d.citizen_response) throw new AppError(409, 'ALREADY_ANSWERED', 'You already answered this alert', { citizen_response: d.citizen_response });
+    if (accessLevelOf(account.status) !== 'Verified')
+      throw new AppError(403, 'VERIFIED_ONLY', 'Only the verified account can answer a duplicate alert');
+    if (d.citizen_response)
+      throw new AppError(409, 'ALREADY_ANSWERED', 'You already answered this alert', { citizen_response: d.citizen_response });
     if (d.status !== 'open') throw new AppError(409, 'ALREADY_SETTLED', 'The LGU already settled this pair', { resolution: d.resolution });
     const at = clock.now().toISOString();
     const who = fullName(account);
@@ -90,11 +127,36 @@ export async function respondToDuplicate(req: FastifyRequest, id: string, respon
       // "No, this is not me": flagged for administrative investigation; nothing is suspended automatically.
       patch = {};
     }
-    const updated = await tx.repo(C.duplicateCandidates).update(d.id, {
-      ...patch, citizen_response: response, citizen_responded_at: at,
-      history: [...d.history, { what: response === 'confirmed' ? 'The verified resident confirmed the second account is theirs. It stays unverified.' : 'The verified resident reported the second account is not theirs. Flagged for investigation.', by: who, at }],
-    }, d.version);
-    await events.emit(tx, { type: 'duplicate.answered', entity: 'duplicate_candidate', entity_id: d.id, payload: { response, ref: d.ref, b_user_id: b.user_id } }, { actor_user_id: user.id, request_id: req.id });
+    const updated = await tx.repo(C.duplicateCandidates).update(
+      d.id,
+      {
+        ...patch,
+        citizen_response: response,
+        citizen_responded_at: at,
+        history: [
+          ...d.history,
+          {
+            what:
+              response === 'confirmed'
+                ? 'The verified resident confirmed the second account is theirs. It stays unverified.'
+                : 'The verified resident reported the second account is not theirs. Flagged for investigation.',
+            by: who,
+            at,
+          },
+        ],
+      },
+      d.version,
+    );
+    await events.emit(
+      tx,
+      {
+        type: 'duplicate.answered',
+        entity: 'duplicate_candidate',
+        entity_id: d.id,
+        payload: { response, ref: d.ref, b_user_id: b.user_id },
+      },
+      { actor_user_id: user.id, request_id: req.id },
+    );
     return citizenDto(updated, b);
   });
 }
@@ -106,20 +168,55 @@ async function staffDto(tx: RepositoryFactory, d: DuplicateCandidateRow) {
   const b = await tx.repo(C.residentAccounts).require(d.b_account_id);
   const side = async (r: ResidentAccountRow, kind: string) => {
     const ind = await ensureIndividual(tx, r);
-    const v = (await tx.repo(C.verificationSubmissions).all({ account_id: r.id })).sort((x, y) => y.created_at.localeCompare(x.created_at))[0];
+    const v = (await tx.repo(C.verificationSubmissions).all({ account_id: r.id })).sort((x, y) =>
+      y.created_at.localeCompare(x.created_at),
+    )[0];
     return {
-      account_id: r.id, resident_no: r.resident_no, name: fullName(r), kind, verified: accessLevelOf(r.status) === 'Verified', status: r.status, blocked: r.blocked,
-      fields: [['Birthday', r.birthdate ?? ''], ['Address', [ind.sitio_purok, r.barangay].filter(Boolean).join(', ')], ['Mobile', maskMobile(r.mobile)], ['ID shown', v?.id_type ?? 'None yet']] as [string, string][],
+      account_id: r.id,
+      resident_no: r.resident_no,
+      name: fullName(r),
+      kind,
+      verified: accessLevelOf(r.status) === 'Verified',
+      status: r.status,
+      blocked: r.blocked,
+      fields: [
+        ['Birthday', r.birthdate ?? ''],
+        ['Address', [ind.sitio_purok, r.barangay].filter(Boolean).join(', ')],
+        ['Mobile', maskMobile(r.mobile)],
+        ['ID shown', v?.id_type ?? 'None yet'],
+      ] as [string, string][],
     };
   };
   // Historical imports: a registry record staff imported has no sign-in of its own.
   const imported = (r: ResidentAccountRow, label: string) => (r.user_id ? label : `Imported registry record, ${r.created_at.slice(0, 10)}`);
-  const sides = [await side(a, imported(a, accessLevelOf(a.status) === 'Verified' ? `Verified since ${a.created_at.slice(0, 10)}` : `Signed up ${a.created_at.slice(0, 10)}`)), await side(b, imported(b, `Second sign-up, ${b.created_at.slice(0, 10)}`))];
+  const sides = [
+    await side(
+      a,
+      imported(
+        a,
+        accessLevelOf(a.status) === 'Verified' ? `Verified since ${a.created_at.slice(0, 10)}` : `Signed up ${a.created_at.slice(0, 10)}`,
+      ),
+    ),
+    await side(b, imported(b, `Second sign-up, ${b.created_at.slice(0, 10)}`)),
+  ];
   const outcome = d.resolution === 'same' ? 'Same person: verified account kept' : d.resolution === 'different' ? 'Different people' : '';
   return {
-    id: d.id, ref: d.ref, barangay: d.barangay, status: d.status, resolution: d.resolution, outcome, match: d.match, detected_by: d.detected_by, detected_at: d.created_at,
-    citizen_response: d.citizen_response, sides, same: sides[0]!.fields.map((f, i) => f[1] !== '' && f[1] === sides[1]!.fields[i]![1]),
-    can_reopen: d.status === 'settled' && accessLevelOf(b.status) !== 'Verified', merged_request_ids: d.merged_request_ids, history: d.history, version: d.version,
+    id: d.id,
+    ref: d.ref,
+    barangay: d.barangay,
+    status: d.status,
+    resolution: d.resolution,
+    outcome,
+    match: d.match,
+    detected_by: d.detected_by,
+    detected_at: d.created_at,
+    citizen_response: d.citizen_response,
+    sides,
+    same: sides[0]!.fields.map((f, i) => f[1] !== '' && f[1] === sides[1]!.fields[i]![1]),
+    can_reopen: d.status === 'settled' && accessLevelOf(b.status) !== 'Verified',
+    merged_request_ids: d.merged_request_ids,
+    history: d.history,
+    version: d.version,
   };
 }
 
@@ -127,24 +224,47 @@ async function staffDto(tx: RepositoryFactory, d: DuplicateCandidateRow) {
  * v1.1.1 filters, all optional (none → the whole scoped list, as before): `barangay` (403 outside my scope), `q`
  * (pair ref, either side's name or resident number) and `limit`/`cursor` (the standard `next_cursor` paging).
  */
-export async function staffDuplicates(req: FastifyRequest, q: { status?: 'open' | 'settled' | undefined; barangay?: string | undefined; q?: string | undefined; cursor?: string | undefined; limit?: number | undefined }) {
+export async function staffDuplicates(
+  req: FastifyRequest,
+  q: {
+    status?: 'open' | 'settled' | undefined;
+    barangay?: string | undefined;
+    q?: string | undefined;
+    cursor?: string | undefined;
+    limit?: number | undefined;
+  },
+) {
   const ctx = await requireStaff(req);
   const { store } = req.server.deps;
   if (q.barangay) assertInScope(ctx.person, 'residents', q.barangay);
-  let rows = await store.repo(C.duplicateCandidates).all({ ...(q.status ? { status: q.status } : {}), ...(q.barangay ? { barangay: q.barangay } : {}) });
+  let rows = await store
+    .repo(C.duplicateCandidates)
+    .all({ ...(q.status ? { status: q.status } : {}), ...(q.barangay ? { barangay: q.barangay } : {}) });
   rows = scopeList(ctx.person, 'residents', rows, (d) => d.barangay);
   if (q.q) {
     const needle = q.q.toLowerCase();
     const ids = [...new Set(rows.flatMap((d) => [d.a_account_id, d.b_account_id]))];
     const accounts = new Map((await store.repo(C.residentAccounts).find({ in: { id: ids } })).map((a) => [a.id, a]));
-    const hit = (id: string) => { const a = accounts.get(id); return !!a && (fullName(a).toLowerCase().includes(needle) || a.resident_no.toLowerCase().includes(needle)); };
+    const hit = (id: string) => {
+      const a = accounts.get(id);
+      return !!a && (fullName(a).toLowerCase().includes(needle) || a.resident_no.toLowerCase().includes(needle));
+    };
     rows = rows.filter((d) => d.ref.toLowerCase().includes(needle) || hit(d.a_account_id) || hit(d.b_account_id));
   }
   // Reported by the verified resident first, then open, then newest.
-  rows.sort((x, y) => Number(y.citizen_response === 'reported' && y.status === 'open') - Number(x.citizen_response === 'reported' && x.status === 'open')
-    || Number(y.status === 'open') - Number(x.status === 'open') || y.created_at.localeCompare(x.created_at) || y.id.localeCompare(x.id));
+  rows.sort(
+    (x, y) =>
+      Number(y.citizen_response === 'reported' && y.status === 'open') - Number(x.citizen_response === 'reported' && x.status === 'open') ||
+      Number(y.status === 'open') - Number(x.status === 'open') ||
+      y.created_at.localeCompare(x.created_at) ||
+      y.id.localeCompare(x.id),
+  );
   const page = optionalPageAfterId(rows, q.cursor, q.limit);
-  return store.run(async (tx) => ({ items: await Promise.all(page.items.map((d) => staffDto(tx, d))), total: rows.length, next_cursor: page.next_cursor }));
+  return store.run(async (tx) => ({
+    items: await Promise.all(page.items.map((d) => staffDto(tx, d))),
+    total: rows.length,
+    next_cursor: page.next_cursor,
+  }));
 }
 
 async function loadForStaff(tx: RepositoryFactory, req: FastifyRequest, id: string) {
@@ -160,7 +280,11 @@ export async function staffDuplicate(req: FastifyRequest, id: string) {
   return store.run(async (tx) => staffDto(tx, (await loadForStaff(tx, req, id)).d));
 }
 
-export async function settleDuplicate(req: FastifyRequest, id: string, body: { decision: 'same' | 'different'; merge_requests?: boolean | undefined; expected_version?: number | undefined }) {
+export async function settleDuplicate(
+  req: FastifyRequest,
+  id: string,
+  body: { decision: 'same' | 'different'; merge_requests?: boolean | undefined; expected_version?: number | undefined },
+) {
   const { store, clock, events } = req.server.deps;
   return store.run(async (tx) => {
     const { ctx, d } = await loadForStaff(tx, req, id);
@@ -168,8 +292,10 @@ export async function settleDuplicate(req: FastifyRequest, id: string, body: { d
     if (d.status !== 'open') throw new AppError(409, 'ALREADY_SETTLED', `${d.ref} is already settled`, { resolution: d.resolution });
     let b = await tx.repo(C.residentAccounts).require(d.b_account_id);
     const a = await tx.repo(C.residentAccounts).require(d.a_account_id);
-    if (body.decision === 'same' && accessLevelOf(b.status) === 'Verified') throw new AppError(409, 'SECOND_VERIFIED', 'The second sign-up is already verified. Revoke its verification first.');
-    if (body.merge_requests && body.decision !== 'same') throw new AppError(400, 'MERGE_NEEDS_SAME', 'Requests can only be moved when both accounts are the same person');
+    if (body.decision === 'same' && accessLevelOf(b.status) === 'Verified')
+      throw new AppError(409, 'SECOND_VERIFIED', 'The second sign-up is already verified. Revoke its verification first.');
+    if (body.merge_requests && body.decision !== 'same')
+      throw new AppError(400, 'MERGE_NEEDS_SAME', 'Requests can only be moved when both accounts are the same person');
     const at = clock.now().toISOString();
     const before = await staffDto(tx, d);
     let merged: string[] = [];
@@ -179,16 +305,41 @@ export async function settleDuplicate(req: FastifyRequest, id: string, body: { d
     } else if (b.blocked) {
       b = await tx.repo(C.residentAccounts).update(b.id, { blocked: false });
     }
-    const what = body.decision === 'same'
-      ? `Settled as the same person. The second sign-up cannot be verified.${merged.length ? ` ${merged.length} request(s) moved to ${a.resident_no}.` : ''}`
-      : 'Settled as different people. The second sign-up goes on to verification.';
-    const updated = await tx.repo(C.duplicateCandidates).update(d.id, {
-      status: 'settled', resolution: body.decision, merged_request_ids: [...d.merged_request_ids, ...merged], decided_by_user_id: ctx.user.id, decided_by: ctx.actor.name, decided_at: at,
-      history: [...d.history, { what, by: ctx.actor.name, at }],
-    }, body.expected_version ?? d.version);
+    const what =
+      body.decision === 'same'
+        ? `Settled as the same person. The second sign-up cannot be verified.${merged.length ? ` ${merged.length} request(s) moved to ${a.resident_no}.` : ''}`
+        : 'Settled as different people. The second sign-up goes on to verification.';
+    const updated = await tx.repo(C.duplicateCandidates).update(
+      d.id,
+      {
+        status: 'settled',
+        resolution: body.decision,
+        merged_request_ids: [...d.merged_request_ids, ...merged],
+        decided_by_user_id: ctx.user.id,
+        decided_by: ctx.actor.name,
+        decided_at: at,
+        history: [...d.history, { what, by: ctx.actor.name, at }],
+      },
+      body.expected_version ?? d.version,
+    );
     const after = await staffDto(tx, updated);
-    await appendAudit(tx, req, { action: 'duplicate.settle', entity: 'duplicate_candidate', entity_id: d.id, before, after: { ...after, merged } });
-    await events.emit(tx, { type: 'duplicate.settled', entity: 'duplicate_candidate', entity_id: d.id, payload: { ref: d.ref, decision: body.decision, b_user_id: b.user_id, a_user_id: a.user_id, merged: merged.length } }, { actor_user_id: ctx.user.id, request_id: req.id });
+    await appendAudit(tx, req, {
+      action: 'duplicate.settle',
+      entity: 'duplicate_candidate',
+      entity_id: d.id,
+      before,
+      after: { ...after, merged },
+    });
+    await events.emit(
+      tx,
+      {
+        type: 'duplicate.settled',
+        entity: 'duplicate_candidate',
+        entity_id: d.id,
+        payload: { ref: d.ref, decision: body.decision, b_user_id: b.user_id, a_user_id: a.user_id, merged: merged.length },
+      },
+      { actor_user_id: ctx.user.id, request_id: req.id },
+    );
     return after;
   });
 }
@@ -200,16 +351,32 @@ export async function reopenDuplicate(req: FastifyRequest, id: string, reason: s
     assertCan(ctx.person, 'residents', SUB, 'Verify');
     if (d.status !== 'settled') throw new AppError(409, 'NOT_SETTLED', `${d.ref} is still open`);
     const b = await tx.repo(C.residentAccounts).require(d.b_account_id);
-    if (accessLevelOf(b.status) === 'Verified') throw new AppError(409, 'SECOND_VERIFIED', 'A second sign-up that is already verified stays verified; this pair cannot be reopened');
+    if (accessLevelOf(b.status) === 'Verified')
+      throw new AppError(409, 'SECOND_VERIFIED', 'A second sign-up that is already verified stays verified; this pair cannot be reopened');
     const at = clock.now().toISOString();
     const before = await staffDto(tx, d);
     // Back on hold: the block this pair set is lifted (moved requests stay where they are).
     if (d.resolution === 'same' && b.blocked) await tx.repo(C.residentAccounts).update(b.id, { blocked: false });
-    const updated = await tx.repo(C.duplicateCandidates).update(d.id, {
-      status: 'open', resolution: null, decided_by_user_id: null, decided_by: null, decided_at: null, history: [...d.history, { what: `Reopened: ${reason}`, by: ctx.actor.name, at }],
-    }, d.version);
+    const updated = await tx.repo(C.duplicateCandidates).update(
+      d.id,
+      {
+        status: 'open',
+        resolution: null,
+        decided_by_user_id: null,
+        decided_by: null,
+        decided_at: null,
+        history: [...d.history, { what: `Reopened: ${reason}`, by: ctx.actor.name, at }],
+      },
+      d.version,
+    );
     const after = await staffDto(tx, updated);
-    await appendAudit(tx, req, { action: 'duplicate.reopen', entity: 'duplicate_candidate', entity_id: d.id, before, after: { ...after, reason } });
+    await appendAudit(tx, req, {
+      action: 'duplicate.reopen',
+      entity: 'duplicate_candidate',
+      entity_id: d.id,
+      before,
+      after: { ...after, reason },
+    });
     return after;
   });
 }

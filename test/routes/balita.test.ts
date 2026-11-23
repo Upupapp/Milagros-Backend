@@ -28,7 +28,12 @@ describe('balita and events (Sprint 22)', () => {
     viewer = bearer(await signIn(app, staff('viewer')));
     const sa = bearer(await signIn(app, staff('sa')));
     const cur = (await call('GET', '/staff/users/mswdo2', sa)).json().person;
-    const g = await call('PUT', '/staff/users/mswdo2/grants', sa, { tabs: { ...cur.tabs, balita: { subs: ['balita-posts', 'events'], items: { 'Balita posts': ['View', 'Write'], Events: ['View', 'Write'] } } } });
+    const g = await call('PUT', '/staff/users/mswdo2/grants', sa, {
+      tabs: {
+        ...cur.tabs,
+        balita: { subs: ['balita-posts', 'events'], items: { 'Balita posts': ['View', 'Write'], Events: ['View', 'Write'] } },
+      },
+    });
     assert.equal(g.statusCode, 200, g.body);
     writer = bearer(await signIn(app, staff('mswdo2')));
   });
@@ -40,24 +45,55 @@ describe('balita and events (Sprint 22)', () => {
     const a = first.json();
     assert.equal(a.items.length, 2);
     assert.equal(a.items[0].title, 'New LGU Milagros ambulance for residents');
-    for (const k of ['id', 'official', 'author', 'barangay', 'title', 'kind', 'body', 'time', 'media', 'likes', 'liked', 'shares', 'viewCount', 'sample', 'commentTotal', 'comments']) assert.ok(k in a.items[0], k);
+    for (const k of [
+      'id',
+      'official',
+      'author',
+      'barangay',
+      'title',
+      'kind',
+      'body',
+      'time',
+      'media',
+      'likes',
+      'liked',
+      'shares',
+      'viewCount',
+      'sample',
+      'commentTotal',
+      'comments',
+    ])
+      assert.ok(k in a.items[0], k);
     assert.ok(a.next_cursor);
     const all: string[] = a.items.map((p: { id: string }) => p.id);
     let cursor = a.next_cursor as string | null;
-    while (cursor) { const r = (await call('GET', `/posts?limit=2&cursor=${cursor}`)).json(); all.push(...r.items.map((p: { id: string }) => p.id)); cursor = r.next_cursor; }
+    while (cursor) {
+      const r = (await call('GET', `/posts?limit=2&cursor=${cursor}`)).json();
+      all.push(...r.items.map((p: { id: string }) => p.id));
+      cursor = r.next_cursor;
+    }
     // Q-76 (BL-33): the sample Tawad post reaches only Tawad's signed-in residents, so a guest sees the 4 Whole LGU posts.
     assert.equal(all.length, 4);
     assert.equal(new Set(all).size, 4);
     assert.equal((await call('GET', '/posts?kind=Barangay')).json().items.length, 0);
     assert.equal((await call('GET', '/posts?barangay=Tawad')).json().items.length, 4);
-    assert.equal((await call('GET', '/posts?category=Health')).json().items.length, 1, 'the Health post for Tawad is not shown to guests (Q-76)');
+    assert.equal(
+      (await call('GET', '/posts?category=Health')).json().items.length,
+      1,
+      'the Health post for Tawad is not shown to guests (Q-76)',
+    );
     assert.equal((await call('GET', '/posts?saved=true')).statusCode, 401);
     assert.equal((await call('GET', '/categories')).json().items.length, 6);
   });
 
   it('runs Draft → Published → Archived with Write vs Publish, and media as signed URLs', async () => {
     const media = await uploadAs(app, editor, 'post_media');
-    const d = await call('POST', '/staff/posts', writer, { title: 'Road works on the national road', body: 'Expect delays near Bacolod this week.', category: 'notice', media: [{ file_id: media }] });
+    const d = await call('POST', '/staff/posts', writer, {
+      title: 'Road works on the national road',
+      body: 'Expect delays near Bacolod this week.',
+      category: 'notice',
+      media: [{ file_id: media }],
+    });
     assert.equal(d.statusCode, 201, d.body);
     postId = d.json().id;
     assert.equal(d.json().status, 'Draft');
@@ -68,7 +104,10 @@ describe('balita and events (Sprint 22)', () => {
     const pub = await call('POST', `/staff/posts/${postId}/publish`, editor);
     assert.equal(pub.statusCode, 200, pub.body);
     assert.equal((await call('PATCH', `/staff/posts/${postId}`, writer, { title: 'Changed title' })).statusCode, 403);
-    assert.equal((await call('PATCH', `/staff/posts/${postId}`, editor, { title: 'Road works on the national road (updated)' })).statusCode, 200);
+    assert.equal(
+      (await call('PATCH', `/staff/posts/${postId}`, editor, { title: 'Road works on the national road (updated)' })).statusCode,
+      200,
+    );
     const pubPost = (await call('GET', `/posts/${postId}`)).json();
     assert.match(pubPost.media.path, /^\/api\/v1\/public-files\/.+$/);
     const raw = await app.inject({ method: 'GET', url: pubPost.media.path });
@@ -89,7 +128,10 @@ describe('balita and events (Sprint 22)', () => {
     assert.deepEqual((await call('POST', `/posts/${postId}/like`, nicanor)).json(), { liked: true, likes: 2 });
     assert.deepEqual((await call('DELETE', `/posts/${postId}/like`, nicanor)).json(), { liked: false, likes: 1 });
     assert.equal((await call('POST', `/posts/${postId}/save`, perlita)).statusCode, 200);
-    assert.deepEqual((await call('GET', '/posts?saved=true', perlita)).json().items.map((p: { id: string }) => p.id), [postId]);
+    assert.deepEqual(
+      (await call('GET', '/posts?saved=true', perlita)).json().items.map((p: { id: string }) => p.id),
+      [postId],
+    );
     const c = await call('POST', `/posts/${postId}/comments`, nicanor, { body: 'Salamat sa abiso!' });
     assert.equal(c.statusCode, 201, c.body);
     assert.equal(c.json().author, 'Nicanor Sarmiento');
@@ -126,7 +168,10 @@ describe('balita and events (Sprint 22)', () => {
     assert.equal(hid.statusCode, 200, hid.body);
     // Q-76 (BL-33): the hidden comment keeps its place without its text ("Hidden by the LGU" in the app).
     const after = (await call('GET', `/posts/${postId}/comments`)).json().items;
-    assert.deepEqual(after.map((c: { hidden: boolean; body: string }) => [c.hidden, c.body]), [[true, '']]);
+    assert.deepEqual(
+      after.map((c: { hidden: boolean; body: string }) => [c.hidden, c.body]),
+      [[true, '']],
+    );
     assert.equal((await call('GET', `/posts/${postId}`)).json().commentTotal, 0);
     assert.equal((await call('POST', `/staff/comments/${id}/moderate`, editor, { action: 'restore' })).json().status, 'Visible');
     const audits = await app.deps.store.repo(C.auditLog).all({ entity_id: id });
@@ -142,13 +187,36 @@ describe('balita and events (Sprint 22)', () => {
     assert.equal(items[0].title, 'Eye & Hearing Screening');
     assert.equal(items[0].upcoming, true);
     // BE-09: three samples are dated from the seed day (Oct 4 here); the three named dated occasions stay past.
-    assert.deepEqual(items.filter((e: { upcoming: boolean }) => e.upcoming).map((e: { date: string }) => e.date), ['Oct 7, 2026', 'Oct 14–15, 2026', 'Oct 21, 2026']);
-    for (const k of ['id', 'title', 'date', 'time', 'venue', 'imagePath', 'category', 'summary', 'agenda', 'whereNote', 'endedDetail', 'upcoming', 'isFree', 'barangay', 'startsOn']) assert.ok(k in items[0], k);
+    assert.deepEqual(
+      items.filter((e: { upcoming: boolean }) => e.upcoming).map((e: { date: string }) => e.date),
+      ['Oct 7, 2026', 'Oct 14–15, 2026', 'Oct 21, 2026'],
+    );
+    for (const k of [
+      'id',
+      'title',
+      'date',
+      'time',
+      'venue',
+      'imagePath',
+      'category',
+      'summary',
+      'agenda',
+      'whereNote',
+      'endedDetail',
+      'upcoming',
+      'isFree',
+      'barangay',
+      'startsOn',
+    ])
+      assert.ok(k in items[0], k);
     assert.equal((await call('GET', '/events?when=week')).json().items.length, 1); // 5–11 Oct includes Oct 7 (clock is Oct 5 now)
     assert.equal((await call('GET', '/events?category=festival')).json().items.length, 2);
     eventId = items[0].id;
     assert.deepEqual((await call('POST', `/events/${eventId}/interest`, perlita)).json(), { interested: true, interestedCount: 1 });
-    assert.deepEqual((await call('GET', '/events?interested=true', perlita)).json().items.map((e: { id: string }) => e.id), [eventId]);
+    assert.deepEqual(
+      (await call('GET', '/events?interested=true', perlita)).json().items.map((e: { id: string }) => e.id),
+      [eventId],
+    );
     const past = items.find((e: { upcoming: boolean }) => !e.upcoming);
     assert.equal((await call('POST', `/events/${past.id}/interest`, perlita)).json().error.code, 'EVENT_ENDED');
     assert.equal((await call('POST', `/events/${eventId}/interest`)).statusCode, 401);
@@ -160,8 +228,24 @@ describe('balita and events (Sprint 22)', () => {
     editor = bearer(await signIn(app, staff('mio1')));
     writer = bearer(await signIn(app, staff('mswdo2')));
     viewer = bearer(await signIn(app, staff('viewer')));
-    assert.equal((await call('POST', '/staff/events', writer, { title: 'Parish feast', starts_on: '2026-12-08', ends_on: '2026-12-07', venue: 'Parish church' })).statusCode, 400);
-    const d = await call('POST', '/staff/events', writer, { title: 'Parish feast', starts_on: '2026-12-08', venue: 'Parish church', category: 'Faith', agenda: ['Mass', 'Procession'] });
+    assert.equal(
+      (
+        await call('POST', '/staff/events', writer, {
+          title: 'Parish feast',
+          starts_on: '2026-12-08',
+          ends_on: '2026-12-07',
+          venue: 'Parish church',
+        })
+      ).statusCode,
+      400,
+    );
+    const d = await call('POST', '/staff/events', writer, {
+      title: 'Parish feast',
+      starts_on: '2026-12-08',
+      venue: 'Parish church',
+      category: 'Faith',
+      agenda: ['Mass', 'Procession'],
+    });
     assert.equal(d.statusCode, 201, d.body);
     assert.equal(d.json().date_label, 'Dec 8, 2026');
     assert.equal((await call('POST', `/staff/events/${d.json().id}/publish`, writer)).statusCode, 403);

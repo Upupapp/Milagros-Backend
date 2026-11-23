@@ -18,9 +18,18 @@ export class MockPaymentProvider implements PaymentProvider {
   private readonly settled = new Map<string, SettlementLine>();
   private readonly checkouts = new Map<string, { amount_centavos: number; method: OnlineMethod }>();
 
-  constructor(private readonly secret: string, private readonly baseUrl: string) {}
+  constructor(
+    private readonly secret: string,
+    private readonly baseUrl: string,
+  ) {}
 
-  async createCheckout(input: { payment_ref: string; amount_centavos: number; method: OnlineMethod; description: string; expires_at: string }): Promise<Checkout> {
+  async createCheckout(input: {
+    payment_ref: string;
+    amount_centavos: number;
+    method: OnlineMethod;
+    description: string;
+    expires_at: string;
+  }): Promise<Checkout> {
     const provider_ref = `mock_${randomUUID()}`;
     this.checkouts.set(provider_ref, { amount_centavos: input.amount_centavos, method: input.method });
     return { provider_ref, checkout_url: `${this.baseUrl}/dev/payment-checkouts/${provider_ref}`, expires_at: input.expires_at };
@@ -32,9 +41,18 @@ export class MockPaymentProvider implements PaymentProvider {
 
   /** The webhook the gateway would send for an outcome (dev simulate route and tests). */
   signedEvent(provider_ref: string, outcome: 'paid' | 'failed', amount_centavos: number, now: Date, eventId = `evt_${randomUUID()}`) {
-    const event: ProviderEvent = { id: eventId, type: outcome === 'paid' ? 'payment.paid' : 'payment.failed', provider_ref, amount_centavos, occurred_at: now.toISOString() };
+    const event: ProviderEvent = {
+      id: eventId,
+      type: outcome === 'paid' ? 'payment.paid' : 'payment.failed',
+      provider_ref,
+      amount_centavos,
+      occurred_at: now.toISOString(),
+    };
     const body = JSON.stringify(event);
-    return { body, headers: { [MOCK_SIGNATURE_HEADER]: this.sign(body, Math.floor(now.getTime() / 1000)), 'content-type': 'application/json' } };
+    return {
+      body,
+      headers: { [MOCK_SIGNATURE_HEADER]: this.sign(body, Math.floor(now.getTime() / 1000)), 'content-type': 'application/json' },
+    };
   }
 
   parseWebhook(rawBody: string, headers: Record<string, string | string[] | undefined>, now: Date): ProviderEvent {
@@ -48,8 +66,10 @@ export class MockPaymentProvider implements PaymentProvider {
     const got = Buffer.from(m[2]!, 'hex');
     if (expected.length !== got.length || !timingSafeEqual(expected, got)) throw new WebhookSignatureError('signature mismatch');
     const e = JSON.parse(rawBody) as ProviderEvent;
-    if (!e || typeof e.id !== 'string' || typeof e.provider_ref !== 'string' || !Number.isInteger(e.amount_centavos)) throw new WebhookSignatureError('malformed event');
-    if (e.type === 'payment.paid') this.settled.set(e.provider_ref, { provider_ref: e.provider_ref, amount_centavos: e.amount_centavos, paid_at: e.occurred_at });
+    if (!e || typeof e.id !== 'string' || typeof e.provider_ref !== 'string' || !Number.isInteger(e.amount_centavos))
+      throw new WebhookSignatureError('malformed event');
+    if (e.type === 'payment.paid')
+      this.settled.set(e.provider_ref, { provider_ref: e.provider_ref, amount_centavos: e.amount_centavos, paid_at: e.occurred_at });
     return e;
   }
 

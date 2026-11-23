@@ -20,31 +20,58 @@ import { buildDemoApp } from '../helpers.ts';
 const DAY = 86_400_000;
 const NOW = '2027-06-01T08:00:00.000Z';
 const KEEP = 30;
-const SWEPT = ['incident_reports', 'document_requests', 'assistance_applications', 'payments', 'verification_documents', 'audit_log'] as const;
-const TABLES = { incident_reports: 'incidents', document_requests: 'requests', assistance_applications: 'requests', payments: 'payments', verification_documents: 'verification_submissions', audit_log: 'audit_log' } as const;
+const SWEPT = [
+  'incident_reports',
+  'document_requests',
+  'assistance_applications',
+  'payments',
+  'verification_documents',
+  'audit_log',
+] as const;
+const TABLES = {
+  incident_reports: 'incidents',
+  document_requests: 'requests',
+  assistance_applications: 'requests',
+  payments: 'payments',
+  verification_documents: 'verification_submissions',
+  audit_log: 'audit_log',
+} as const;
 
-interface Call { collection: string; method: string; args: unknown[] }
-interface Spy { calls: Call[]; units: number; fail: ((c: Call) => boolean) | null }
+interface Call {
+  collection: string;
+  method: string;
+  args: unknown[];
+}
+interface Spy {
+  calls: Call[];
+  units: number;
+  fail: ((c: Call) => boolean) | null;
+}
 
 /** The store as the sweep sees it, logging every repository call (inside units of work too) and counting units. */
 function spyStore(store: DataStore, spy: Spy): DataStore {
-  const wrap = <T extends Row>(spec: CollectionSpec<T>, repo: Repository<T>) => new Proxy(repo, {
-    get(target, method, receiver) {
-      const v = Reflect.get(target, method, receiver) as unknown;
-      if (typeof v !== 'function') return v;
-      return (...args: unknown[]) => {
-        const call = { collection: spec.name, method: String(method), args };
-        spy.calls.push(call);
-        if (spy.fail?.(call)) return Promise.reject(new Error(`injected failure on ${spec.name}.${String(method)}`));
-        return (v as (...a: unknown[]) => unknown).apply(target, args);
-      };
-    },
-  });
+  const wrap = <T extends Row>(spec: CollectionSpec<T>, repo: Repository<T>) =>
+    new Proxy(repo, {
+      get(target, method, receiver) {
+        const v = Reflect.get(target, method, receiver) as unknown;
+        if (typeof v !== 'function') return v;
+        return (...args: unknown[]) => {
+          const call = { collection: spec.name, method: String(method), args };
+          spy.calls.push(call);
+          if (spy.fail?.(call)) return Promise.reject(new Error(`injected failure on ${spec.name}.${String(method)}`));
+          return (v as (...a: unknown[]) => unknown).apply(target, args);
+        };
+      },
+    });
   const factory = (f: RepositoryFactory): RepositoryFactory => ({ repo: (spec) => wrap(spec, f.repo(spec)) });
   return new Proxy(store, {
     get(target, p, receiver) {
       if (p === 'repo') return factory(target).repo;
-      if (p === 'run') return (fn: (tx: RepositoryFactory) => Promise<unknown>) => { spy.units++; return target.run((tx) => fn(factory(tx))); };
+      if (p === 'run')
+        return (fn: (tx: RepositoryFactory) => Promise<unknown>) => {
+          spy.units++;
+          return target.run((tx) => fn(factory(tx)));
+        };
       const v = Reflect.get(target, p, receiver) as unknown;
       return typeof v === 'function' ? (v as (...a: unknown[]) => unknown).bind(target) : v;
     },
@@ -53,8 +80,17 @@ function spyStore(store: DataStore, spy: Spy): DataStore {
 const newSpy = (): Spy => ({ calls: [], units: 0, fail: null });
 const depsWith = (app: FastifyInstance, spy: Spy): Deps => ({ ...app.deps, store: spyStore(app.deps.store, spy) });
 
-const rule = (record: string, action: RetentionRule['action'] = 'delete'): RetentionRule =>
-  ({ record, label: record, keep_days: action === 'keep' ? null : KEEP, action, basis: 'Synthetic test rule', status: 'Set', set_by: 'Test', set_at: NOW, version: 1 });
+const rule = (record: string, action: RetentionRule['action'] = 'delete'): RetentionRule => ({
+  record,
+  label: record,
+  keep_days: action === 'keep' ? null : KEEP,
+  action,
+  basis: 'Synthetic test rule',
+  status: 'Set',
+  set_by: 'Test',
+  set_at: NOW,
+  version: 1,
+});
 async function setRules(app: FastifyInstance, rules: Record<string, RetentionRule>) {
   const repo = app.deps.store.repo(C.systemSettings);
   const cur = await repo.findOne({ key: 'retention' });
@@ -76,19 +112,38 @@ async function seed(app: FastifyInstance, perKind = 3) {
     for (let i = 0; i < perKind; i++) {
       const created_at = new Date(now - age - i * 1000).toISOString();
       const k = `${tag}-${n++}`;
-      for (const [status, command_managed] of [['Closed', undefined], ['Closed', true], ['Closed', false], ['New', undefined]] as const) {
-        await store.repo(C.incidents).insert({ ref: `TST-INC-${k}-${status}-${String(command_managed)}`, user_id: null, status, ...(command_managed === undefined ? {} : { command_managed }) } as never, { created_at });
+      for (const [status, command_managed] of [
+        ['Closed', undefined],
+        ['Closed', true],
+        ['Closed', false],
+        ['New', undefined],
+      ] as const) {
+        await store.repo(C.incidents).insert(
+          {
+            ref: `TST-INC-${k}-${status}-${String(command_managed)}`,
+            user_id: null,
+            status,
+            ...(command_managed === undefined ? {} : { command_managed }),
+          } as never,
+          { created_at },
+        );
       }
       for (const kind of ['dokyu', 'tulong'] as const) {
         for (const status of ['Completed', 'Rejected', 'Cancelled', 'Pending', 'For Review']) {
-          await store.repo(C.requests).insert({ reference_no: `TST-${kind}-${k}-${status}`, applicant_user_id: null, kind, status, status_history: [] } as never, { created_at });
+          await store
+            .repo(C.requests)
+            .insert({ reference_no: `TST-${kind}-${k}-${status}`, applicant_user_id: null, kind, status, status_history: [] } as never, {
+              created_at,
+            });
         }
       }
       for (const status of ['paid', 'failed', 'expired', 'refunded', 'pending']) {
         await store.repo(C.payments).insert({ ref: `TST-PAY-${k}-${status}`, provider_ref: null, status } as never, { created_at });
       }
       for (const status of ['Approved', 'Rejected', 'Revoked', 'Pending Review', 'Resubmitted']) {
-        await store.repo(C.verificationSubmissions).insert({ status, id_scan_file_id: null, selfie_file_id: null } as never, { created_at });
+        await store
+          .repo(C.verificationSubmissions)
+          .insert({ status, id_scan_file_id: null, selfie_file_id: null } as never, { created_at });
       }
       await store.repo(C.auditLog).insert({ action: 'test.synthetic', entity: 'test', entity_id: k } as never, { created_at });
     }
@@ -107,17 +162,35 @@ async function expectedGone(app: FastifyInstance, rules: Record<string, Retentio
   const requests = await store.repo(C.requests).all();
   return {
     incident_reports: pick('incident_reports', await store.repo(C.incidents).all(), (r) => !r.command_managed && r.status === 'Closed'),
-    document_requests: pick('document_requests', requests.filter((r) => r.kind === 'dokyu'), (r) => DONE_STATUSES.has(r.status)),
-    assistance_applications: pick('assistance_applications', requests.filter((r) => r.kind === 'tulong'), (r) => DONE_STATUSES.has(r.status)),
+    document_requests: pick(
+      'document_requests',
+      requests.filter((r) => r.kind === 'dokyu'),
+      (r) => DONE_STATUSES.has(r.status),
+    ),
+    assistance_applications: pick(
+      'assistance_applications',
+      requests.filter((r) => r.kind === 'tulong'),
+      (r) => DONE_STATUSES.has(r.status),
+    ),
     payments: pick('payments', await store.repo(C.payments).all(), (r) => r.status !== 'pending'),
-    verification_documents: pick('verification_documents', await store.repo(C.verificationSubmissions).all(), (r) => r.status !== 'Pending Review' && r.status !== 'Resubmitted'),
+    verification_documents: pick(
+      'verification_documents',
+      await store.repo(C.verificationSubmissions).all(),
+      (r) => r.status !== 'Pending Review' && r.status !== 'Resubmitted',
+    ),
     audit_log: pick('audit_log', await store.repo(C.auditLog).all(), () => true),
   };
 }
 async function ids(app: FastifyInstance): Promise<Record<string, Set<string>>> {
   const s = app.deps.store;
   const of = async <T extends Row>(spec: CollectionSpec<T>) => new Set((await s.repo(spec).all()).map((r) => r.id));
-  return { incidents: await of(C.incidents), requests: await of(C.requests), payments: await of(C.payments), verification_submissions: await of(C.verificationSubmissions), audit_log: await of(C.auditLog) };
+  return {
+    incidents: await of(C.incidents),
+    requests: await of(C.requests),
+    payments: await of(C.payments),
+    verification_submissions: await of(C.verificationSubmissions),
+    audit_log: await of(C.auditLog),
+  };
 }
 function assertSweptExactly(before: Record<string, Set<string>>, after: Record<string, Set<string>>, gone: Record<string, Set<string>>) {
   for (const [table, all] of Object.entries(before)) {
@@ -142,14 +215,29 @@ describe('retention sweep: bounded reads and batches (23 Nov 2026)', () => {
       assert.deepEqual(r.deleted, {});
       assert.deepEqual(r.skipped, [...SWEPT, 'resident_profiles']);
       const touched = new Set(spy.calls.map((c) => c.collection));
-      for (const t of ['incidents', 'requests', 'payments', 'verification_submissions', 'audit_log', 'request_chat_messages']) assert.ok(!touched.has(t), `no read of ${t}`);
-      assert.deepEqual(spy.calls.filter((c) => c.method === 'all'), [], 'never a whole-table read');
+      for (const t of ['incidents', 'requests', 'payments', 'verification_submissions', 'audit_log', 'request_chat_messages'])
+        assert.ok(!touched.has(t), `no read of ${t}`);
+      assert.deepEqual(
+        spy.calls.filter((c) => c.method === 'all'),
+        [],
+        'never a whole-table read',
+      );
       const fileReads = spy.calls.filter((c) => c.collection === 'files');
-      assert.ok(fileReads.every((c) => c.method === 'find' && (c.args[0] as { limit?: number }).limit === 200 && (c.args[0] as { range?: { field: string } }).range?.field === 'retention_until'), 'expired files are found by a bounded range read');
+      assert.ok(
+        fileReads.every(
+          (c) =>
+            c.method === 'find' &&
+            (c.args[0] as { limit?: number }).limit === 200 &&
+            (c.args[0] as { range?: { field: string } }).range?.field === 'retention_until',
+        ),
+        'expired files are found by a bounded range read',
+      );
       assert.deepEqual(await ids(app), before, 'nothing deleted');
       const rec = await app.deps.store.repo(C.systemSettings).findOne({ key: 'retention_sweep' });
       assert.deepEqual(rec?.value, r, 'the run is recorded as before');
-    } finally { await app.close(); }
+    } finally {
+      await app.close();
+    }
   });
 
   it('with delete rules, removes exactly the finished rows past the period, as the single-unit sweep did, in short batches', async () => {
@@ -169,11 +257,20 @@ describe('retention sweep: bounded reads and batches (23 Nov 2026)', () => {
       for (const rec of SWEPT) assert.equal(r.deleted[rec], gone[rec]!.size, `${rec}: count`);
       assert.deepEqual(r.skipped, ['resident_profiles']);
       assertSweptExactly(before, await ids(app), gone);
-      assert.equal((await ids(app))['audit_log']!.size, auditBefore - gone['audit_log']!.size, 'the sweep itself writes no audit_log row (as before)');
+      assert.equal(
+        (await ids(app))['audit_log']!.size,
+        auditBefore - gone['audit_log']!.size,
+        'the sweep itself writes no audit_log row (as before)',
+      );
 
       // Only bounded reads: `find` with the batch limit and a created_at bound (or the files range); never `all`.
-      assert.deepEqual(spy.calls.filter((c) => c.method === 'all' || c.method === 'list'), []);
-      const reads = spy.calls.filter((c) => c.method === 'find' && ['incidents', 'requests', 'payments', 'verification_submissions', 'audit_log'].includes(c.collection));
+      assert.deepEqual(
+        spy.calls.filter((c) => c.method === 'all' || c.method === 'list'),
+        [],
+      );
+      const reads = spy.calls.filter(
+        (c) => c.method === 'find' && ['incidents', 'requests', 'payments', 'verification_submissions', 'audit_log'].includes(c.collection),
+      );
       assert.ok(reads.length > 0);
       for (const c of reads) {
         const q = c.args[0] as { limit?: number; range?: { field: string; lt?: string } };
@@ -186,7 +283,9 @@ describe('retention sweep: bounded reads and batches (23 Nov 2026)', () => {
 
       const again = await retentionSweep(app.deps);
       for (const rec of SWEPT) assert.equal(again.deleted[rec], 0, `${rec}: nothing left on a second run`);
-    } finally { await app.close(); }
+    } finally {
+      await app.close();
+    }
   });
 
   it('a failed batch rolls back alone; earlier batches stay done and recorded, and the next run finishes the job', async () => {
@@ -206,14 +305,18 @@ describe('retention sweep: bounded reads and batches (23 Nov 2026)', () => {
       const mid = await ids(app);
       assert.equal(before['payments']!.size - mid['payments']!.size, 6, 'two batches of payments committed');
       assert.equal(before['incidents']!.size - mid['incidents']!.size, gone['incident_reports']!.size, 'incidents (swept first) are done');
-      const rec = (await app.deps.store.repo(C.systemSettings).findOne({ key: 'retention_sweep' }))?.value as { deleted: Record<string, number> };
+      const rec = (await app.deps.store.repo(C.systemSettings).findOne({ key: 'retention_sweep' }))?.value as {
+        deleted: Record<string, number>;
+      };
       assert.deepEqual(rec.deleted, { incident_reports: gone['incident_reports']!.size, payments: 6 }, 'the partial run is recorded');
 
       const r = await retentionSweep(app.deps, { batch: 3 });
       assert.equal(r.deleted['payments'], gone['payments']!.size - 6, 'the next run resumes');
       assert.equal(r.deleted['incident_reports'], 0);
       assertSweptExactly(before, await ids(app), gone);
-    } finally { await app.close(); }
+    } finally {
+      await app.close();
+    }
   });
 
   it('expires generated files in batches, and only those past retention_until', async () => {
@@ -222,7 +325,8 @@ describe('retention sweep: bounded reads and batches (23 Nov 2026)', () => {
     try {
       const files = app.deps.store.repo(C.files);
       const now = new Date(NOW).getTime();
-      const mk = (retention_until: string | null, deleted_at: string | null = null) => files.insert({ key: `test/${randomUUID()}.csv`, retention_until, deleted_at } as never);
+      const mk = (retention_until: string | null, deleted_at: string | null = null) =>
+        files.insert({ key: `test/${randomUUID()}.csv`, retention_until, deleted_at } as never);
       const past = await Promise.all([1, 2, 3, 4, 5].map((d) => mk(new Date(now - d * DAY).toISOString())));
       const atNow = await mk(NOW);
       const future = await mk(new Date(now + DAY).toISOString());
@@ -235,6 +339,8 @@ describe('retention sweep: bounded reads and batches (23 Nov 2026)', () => {
       for (const f of [atNow, future, none]) assert.equal((await files.get(f.id))!.deleted_at, null);
       assert.equal((await files.get(already.id))!.deleted_at, '2027-01-01T00:00:00.000Z', 'an already deleted file keeps its time');
       assert.ok(spy.units >= 3 + 1, 'three batches of files, then the run record');
-    } finally { await app.close(); }
+    } finally {
+      await app.close();
+    }
   });
 });

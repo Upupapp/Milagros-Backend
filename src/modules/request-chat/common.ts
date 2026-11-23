@@ -21,7 +21,11 @@ export const AUTO_LABEL = 'Automatic reply';
 /** Staff messages of one chat within this time of the last notified one share its inbox notice (contract: "may collapse"). */
 export const CHAT_NOTICE_WINDOW_MS = 2 * 60_000;
 
-export interface ChatState { open: boolean; closes_at: string | null; closed_reason: 'request_closed' | null }
+export interface ChatState {
+  open: boolean;
+  closes_at: string | null;
+  closed_reason: 'request_closed' | null;
+}
 
 /**
  * Open until `finalAt`, then CHAT_OPEN_DAYS more, then read-only for both sides. `closed_reason` is `request_closed` for
@@ -34,8 +38,16 @@ export function stateFrom(finalAt: string | null, now: Date): ChatState {
   return { open, closes_at: closes, closed_reason: open ? null : 'request_closed' };
 }
 
-export interface PostInput { client_uuid: string; body?: string | undefined; file_id?: string | undefined }
-export interface Sender { from: Exclude<ChatSender, 'auto'>; label: string; userId: string }
+export interface PostInput {
+  client_uuid: string;
+  body?: string | undefined;
+  file_id?: string | undefined;
+}
+export interface Sender {
+  from: Exclude<ChatSender, 'auto'>;
+  label: string;
+  userId: string;
+}
 
 /** Validates the text: 1 to 2000 characters after trimming; may be left out only when a photo is sent. */
 export function cleanBody(input: PostInput): string | null {
@@ -49,13 +61,21 @@ export function cleanBody(input: PostInput): string | null {
 export const preview = (m: { body: string | null }) => (m.body === null ? null : m.body.slice(0, 120));
 
 type LastMessage = { from: ChatSender; body_preview: string | null; has_photo: boolean; at: string } | null;
-export const lastDto = (c: { last_message: LastMessage } | null) => (c?.last_message ? { from: c.last_message.from, body_preview: c.last_message.body_preview, has_photo: c.last_message.has_photo, at: c.last_message.at } : null);
+export const lastDto = (c: { last_message: LastMessage } | null) =>
+  c?.last_message
+    ? { from: c.last_message.from, body_preview: c.last_message.body_preview, has_photo: c.last_message.has_photo, at: c.last_message.at }
+    : null;
 
 /** A message's photo as both sides read it: a short-lived signed URL (GET /files/{id}/url gives a fresh one). */
 export async function photoOf(req: FastifyRequest, tx: RepositoryFactory, fileId: string | null) {
   const file = fileId ? await tx.repo(C.files).get(fileId) : null;
   return file && !file.deleted_at
-    ? { file_id: file.id, url: signedFileUrl(req, file.id).url, ...(file.width ? { width: file.width } : {}), ...(file.height ? { height: file.height } : {}) }
+    ? {
+        file_id: file.id,
+        url: signedFileUrl(req, file.id).url,
+        ...(file.width ? { width: file.width } : {}),
+        ...(file.height ? { height: file.height } : {}),
+      }
     : null;
 }
 

@@ -12,22 +12,44 @@ import { appendMessage } from '../modules/request-chat/service.ts';
  * for a request that already has a chat. No inbox notice is written for the sample messages (the BE-09 notices stay as
  * they are); the chat list shows the unread count.
  */
-interface Line { from: 'resident' | 'staff'; hoursAgo: number; body: string }
+interface Line {
+  from: 'resident' | 'staff';
+  hoursAgo: number;
+  body: string;
+}
 const DEMO_CHATS: Array<{ reference: string; staffRole: string; lines: Line[]; staffRead: boolean; residentRead: boolean }> = [
   {
-    reference: 'SAMPLE-TUL-0004', staffRole: 'mswdo-staff', staffRead: true, residentRead: true,
+    reference: 'SAMPLE-TUL-0004',
+    staffRole: 'mswdo-staff',
+    staffRead: true,
+    residentRead: true,
     lines: [
-      { from: 'resident', hoursAgo: 90, body: 'Good morning po. I uploaded the hospital bill. Do I still need to bring the original to the office?' },
-      { from: 'staff', hoursAgo: 88, body: 'Good morning. Yes, please bring the original hospital bill when you claim the assistance. We are still verifying your application.' },
+      {
+        from: 'resident',
+        hoursAgo: 90,
+        body: 'Good morning po. I uploaded the hospital bill. Do I still need to bring the original to the office?',
+      },
+      {
+        from: 'staff',
+        hoursAgo: 88,
+        body: 'Good morning. Yes, please bring the original hospital bill when you claim the assistance. We are still verifying your application.',
+      },
       { from: 'resident', hoursAgo: 87, body: 'Noted po, salamat!' },
     ],
   },
   {
     // BE-12 (owner, 17 Nov 2026): MSWDO staff process the live-birth copy; the chat stays the Civil Registrar's (office label).
-    reference: 'SAMPLE-DOK-0014', staffRole: 'mswdo-staff', staffRead: true, residentRead: false,
+    reference: 'SAMPLE-DOK-0014',
+    staffRole: 'mswdo-staff',
+    staffRead: true,
+    residentRead: false,
     lines: [
       { from: 'resident', hoursAgo: 30, body: 'Hello po, when can I pick up my birth certificate?' },
-      { from: 'staff', hoursAgo: 20, body: 'Your Certificate of Live Birth request is approved. We will send you a notice when the copy is ready for release at the municipal office.' },
+      {
+        from: 'staff',
+        hoursAgo: 20,
+        body: 'Your Certificate of Live Birth request is approved. We will send you a notice when the copy is ready for release at the municipal office.',
+      },
     ],
   },
 ];
@@ -37,15 +59,26 @@ export async function seedDemoChats(store: DataStore, clock: Clock): Promise<num
   let n = 0;
   for (const d of DEMO_CHATS) {
     const r = await store.repo(C.requests).findOne({ reference_no: d.reference });
-    if (!r || await store.repo(C.requestChats).findOne({ request_id: r.id })) continue;
+    if (!r || (await store.repo(C.requestChats).findOne({ request_id: r.id }))) continue;
     const label = roleByKey(d.staffRole)?.title ?? 'LGU staff';
     await store.run(async (tx) => {
       for (const line of d.lines) {
         const at = new Date(now - line.hoursAgo * 3600_000).toISOString();
-        await appendMessage(tx, null, r, {
-          from: line.from, label: line.from === 'resident' ? r.applicant_name : label, userId: line.from === 'resident' ? r.applicant_user_id : null,
-          body: line.body, photoFileId: null, clientUuid: null, at,
-        }, { actor_user_id: null });
+        await appendMessage(
+          tx,
+          null,
+          r,
+          {
+            from: line.from,
+            label: line.from === 'resident' ? r.applicant_name : label,
+            userId: line.from === 'resident' ? r.applicant_user_id : null,
+            body: line.body,
+            photoFileId: null,
+            clientUuid: null,
+            at,
+          },
+          { actor_user_id: null },
+        );
       }
       // Each side has read up to its own last message; `staffRead` / `residentRead` also mark the other side's replies read.
       const chat = await tx.repo(C.requestChats).require(r.id);
@@ -69,8 +102,16 @@ export async function seedDemoChats(store: DataStore, clock: Clock): Promise<num
 export const DEMO_INCIDENT_REF = 'SAMPLE-IR-0001';
 const DEMO_INCIDENT_OWNER = 'perlita.quiambao@example.com';
 const DEMO_INCIDENT_LINES: Line[] = [
-  { from: 'resident', hoursAgo: 6, body: 'Good morning po. The road near our purok is still flooded this morning (sample report). Is a team coming to check?' },
-  { from: 'staff', hoursAgo: 5, body: 'Good morning. We received your report and a team will check the area today. If anyone is in danger, call 911.' },
+  {
+    from: 'resident',
+    hoursAgo: 6,
+    body: 'Good morning po. The road near our purok is still flooded this morning (sample report). Is a team coming to check?',
+  },
+  {
+    from: 'staff',
+    hoursAgo: 5,
+    body: 'Good morning. We received your report and a team will check the area today. If anyone is in danger, call 911.',
+  },
 ];
 
 export async function seedDemoIncidentChat(store: DataStore, clock: Clock): Promise<boolean> {
@@ -84,32 +125,105 @@ export async function seedDemoIncidentChat(store: DataStore, clock: Clock): Prom
   const filed = new Date(now - 7 * 3600_000).toISOString();
   const reporter = [account.first_name, account.last_name].join(' ');
   const data = {
-    type: 'flood' as const, title: 'Flooded road (sample report)', reported_urgency: 'moderate' as const,
+    type: 'flood' as const,
+    title: 'Flooded road (sample report)',
+    reported_urgency: 'moderate' as const,
     description: 'Sample report for the demo: knee-deep water on the barangay road after overnight rain. No real incident.',
-    people: null, households: null,
-    location: { mode: 'manual' as const, description: 'Sample location: barangay road near the purok', lat: null, lng: null, accuracy_m: null, observed_at: null },
-    relation: { kind: 'none' as const, reported_id: '', source: '' }, evidence_ids: [],
+    people: null,
+    households: null,
+    location: {
+      mode: 'manual' as const,
+      description: 'Sample location: barangay road near the purok',
+      lat: null,
+      lng: null,
+      accuracy_m: null,
+      observed_at: null,
+    },
+    relation: { kind: 'none' as const, reported_id: '', source: '' },
+    evidence_ids: [],
   };
   const label = roleByKey('mdrrmo-staff')?.title ?? 'LGU staff';
   await store.run(async (tx) => {
     const incident = await tx.repo(C.incidents).insert({
-      ref: DEMO_INCIDENT_REF, client_uuid: 'demo-incident-chat-0001', user_id: user.id, account_id: account.id, reporter_name: reporter, reporter_mobile: null,
-      type_key: data.type, type: data.type, title: data.title, severity: 'medium', barangay: barangay.name, sitio: data.location.description, description: data.description,
-      lat: null, lng: null, photo_file_id: null, status: 'New', source: 'Mobile App', command_managed: true, history: [{ status: 'New', by: 'Reporter', at: filed, remarks: null }],
+      ref: DEMO_INCIDENT_REF,
+      client_uuid: 'demo-incident-chat-0001',
+      user_id: user.id,
+      account_id: account.id,
+      reporter_name: reporter,
+      reporter_mobile: null,
+      type_key: data.type,
+      type: data.type,
+      title: data.title,
+      severity: 'medium',
+      barangay: barangay.name,
+      sitio: data.location.description,
+      description: data.description,
+      lat: null,
+      lng: null,
+      photo_file_id: null,
+      status: 'New',
+      source: 'Mobile App',
+      command_managed: true,
+      history: [{ status: 'New', by: 'Reporter', at: filed, remarks: null }],
     });
     const c = await tx.repo(C.commandCases).insert({
-      id: incident.id, incident_id: incident.id, ref: DEMO_INCIDENT_REF, owner_user_id: user.id, office_id: office.id, barangay_id: barangay.id, barangay: barangay.name, event_id: null,
-      intake: data, assessment: data, reporter, intake_source: 'citizen', phase: 'received', legacy_origin: null, content_revision: 1, verified_revision: null, triage: null,
-      response_revision: 0, evacuees_transported: false, response_evidence_ids: [], last_response: null, active_assignment_id: null, current_handoff_id: null,
-      receiving_status: 'not_requested', closure: null, retained_evidence_ids: [],
-      public_updates: [{ phase: 'received', message: 'Report received by the server; staff review pending', occurred_at: filed, recorded_at: filed }],
+      id: incident.id,
+      incident_id: incident.id,
+      ref: DEMO_INCIDENT_REF,
+      owner_user_id: user.id,
+      office_id: office.id,
+      barangay_id: barangay.id,
+      barangay: barangay.name,
+      event_id: null,
+      intake: data,
+      assessment: data,
+      reporter,
+      intake_source: 'citizen',
+      phase: 'received',
+      legacy_origin: null,
+      content_revision: 1,
+      verified_revision: null,
+      triage: null,
+      response_revision: 0,
+      evacuees_transported: false,
+      response_evidence_ids: [],
+      last_response: null,
+      active_assignment_id: null,
+      current_handoff_id: null,
+      receiving_status: 'not_requested',
+      closure: null,
+      retained_evidence_ids: [],
+      public_updates: [
+        { phase: 'received', message: 'Report received by the server; staff review pending', occurred_at: filed, recorded_at: filed },
+      ],
     });
-    await tx.repo(C.commandHistory).insert({ event_snapshot: null, incident_id: c.id, action: 'create', source: 'Demo seed (sample report)', actor_user_id: user.id, acting_person_id: user.id, occurred_at: filed, recorded_at: filed, snapshot: c });
+    await tx.repo(C.commandHistory).insert({
+      event_snapshot: null,
+      incident_id: c.id,
+      action: 'create',
+      source: 'Demo seed (sample report)',
+      actor_user_id: user.id,
+      acting_person_id: user.id,
+      occurred_at: filed,
+      recorded_at: filed,
+      snapshot: c,
+    });
     for (const line of DEMO_INCIDENT_LINES) {
-      await appendIncidentMessage(tx, null, c, {
-        from: line.from, label: line.from === 'resident' ? reporter : label, userId: line.from === 'resident' ? user.id : null,
-        body: line.body, photoFileId: null, clientUuid: null, at: new Date(now - line.hoursAgo * 3600_000).toISOString(),
-      }, { actor_user_id: null });
+      await appendIncidentMessage(
+        tx,
+        null,
+        c,
+        {
+          from: line.from,
+          label: line.from === 'resident' ? reporter : label,
+          userId: line.from === 'resident' ? user.id : null,
+          body: line.body,
+          photoFileId: null,
+          clientUuid: null,
+          at: new Date(now - line.hoursAgo * 3600_000).toISOString(),
+        },
+        { actor_user_id: null },
+      );
     }
     // The office has read the resident's message (it replied); the resident has not read the reply yet.
   });

@@ -16,6 +16,8 @@ export class MemoryStorage implements StorageProvider {
     this.objects.delete(key);
   }
   async list(): Promise<StoredObject[]> {
-    return [...this.objects.entries()].map(([key, o]) => ({ key, size: o.data.length, modifiedAt: o.modifiedAt })).sort((a, b) => a.key.localeCompare(b.key));
+    return [...this.objects.entries()]
+      .map(([key, o]) => ({ key, size: o.data.length, modifiedAt: o.modifiedAt }))
+      .sort((a, b) => a.key.localeCompare(b.key));
   }
 }

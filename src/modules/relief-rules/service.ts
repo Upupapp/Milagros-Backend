@@ -1,166 +1,601 @@
-import type {FastifyRequest} from 'fastify';
-import {resolveOfficeLabel} from '../reference/offices.ts';
-import type {z} from 'zod';
-import {C} from '../../data/collections.ts';
-import {AppError} from '../../lib/errors.ts';
-import {pageAfterId} from '../../lib/pagination.ts';
-import type {RepositoryFactory} from '../../ports/repository.ts';
-import {assertCan,assertSub,assertInScope} from '../access/service.ts';
-import {can} from '../access/engine.ts';
-import {staffContext,staffDetail,bodyHash} from '../relief-intake/service.ts';
-import {liveDefinition} from '../catalog/service.ts';
-import {canonicalFamily} from '../evacuees/identity.ts';
-import {appendAudit} from '../audit/audit.ts';
-import {markNoChange} from '../audit/no-change.ts';
-import {atoms,positive} from '../relief/quantity.ts';
-import {provenance} from '../relief/service.ts';
-import {preview} from './preview.ts';
+import type { FastifyRequest } from 'fastify';
+import { resolveOfficeLabel } from '../reference/offices.ts';
+import type { z } from 'zod';
+import { C } from '../../data/collections.ts';
+import { AppError } from '../../lib/errors.ts';
+import { pageAfterId } from '../../lib/pagination.ts';
+import type { RepositoryFactory } from '../../ports/repository.ts';
+import { assertCan, assertSub, assertInScope } from '../access/service.ts';
+import { can } from '../access/engine.ts';
+import { staffContext, staffDetail, bodyHash } from '../relief-intake/service.ts';
+import { liveDefinition } from '../catalog/service.ts';
+import { canonicalFamily } from '../evacuees/identity.ts';
+import { appendAudit } from '../audit/audit.ts';
+import { markNoChange } from '../audit/no-change.ts';
+import { atoms, positive } from '../relief/quantity.ts';
+import { provenance } from '../relief/service.ts';
+import { preview } from './preview.ts';
 import * as S from './schemas.ts';
 import { assertWithin } from '../../lib/row-limits.ts';
-const now=(r:FastifyRequest)=>r.server.deps.clock.now().toISOString();
-const bound=(n:number)=>{assertWithin(n,500,'rule references',{message:'Complete scoped references unavailable; narrow scope'});};
-const cap=(allowed:boolean,code='RULE_ACTION_REQUIRED',detail='Current assignment and fine action required')=>({allowed,reasons:allowed?[]:[{code,detail}]});
-const conflict=(ok:boolean)=>{if(!ok)throw new AppError(409,'RULE_VERSION_CONFLICT','Refresh and compare current versions and reviewed material');};
-async function staff(req:FastifyRequest,tx:RepositoryFactory){
- const context=await staffContext(req,tx),ctx=req.staffCtx!;
- assertSub(ctx.person,'sakuna','Relief & logistics');assertCan(ctx.person,'sakuna','Relief & logistics','View');
- return {context,ctx,actor:context.actor};
+const now = (r: FastifyRequest) => r.server.deps.clock.now().toISOString();
+const bound = (n: number) => {
+  assertWithin(n, 500, 'rule references', { message: 'Complete scoped references unavailable; narrow scope' });
+};
+const cap = (allowed: boolean, code = 'RULE_ACTION_REQUIRED', detail = 'Current assignment and fine action required') => ({
+  allowed,
+  reasons: allowed ? [] : [{ code, detail }],
+});
+const conflict = (ok: boolean) => {
+  if (!ok) throw new AppError(409, 'RULE_VERSION_CONFLICT', 'Refresh and compare current versions and reviewed material');
+};
+async function staff(req: FastifyRequest, tx: RepositoryFactory) {
+  const context = await staffContext(req, tx),
+    ctx = req.staffCtx!;
+  assertSub(ctx.person, 'sakuna', 'Relief & logistics');
+  assertCan(ctx.person, 'sakuna', 'Relief & logistics', 'View');
+  return { context, ctx, actor: context.actor };
 }
-export async function program(req:FastifyRequest,tx:RepositoryFactory,key:string,write=false){
- const who=await staff(req,tx),svc=await tx.repo(C.services).findOne({kind:'tulong',key});
- if(!svc||svc.published_version===null||svc.status==='Archived')throw new AppError(404,'RULE_PROGRAM_UNAVAILABLE','Current published programme required');
- const def=await liveDefinition(tx,svc);if(!def)throw new AppError(503,'RULE_SOURCE_UNAVAILABLE','Published programme source unavailable');
- const assignment=who.context.assignments.find(a=>a.scope.kind==='tulong_overall'||a.scope.program.key===key);
- if(!assignment)throw new AppError(403,'RULE_ASSIGNMENT_REQUIRED','Actual programme or overall assignment required');
- assertCan(who.ctx.person,'tulong',svc.item,'View');assertCan(who.ctx.person,'tulong',svc.item,'Approve');
- if(write)assertCan(who.ctx.person,'sakuna','Relief & logistics','Approve relief');
- const officeRow=await resolveOfficeLabel(tx,def.office);
- if(!officeRow)throw new AppError(503,'RULE_OFFICE_SOURCE_UNAVAILABLE',`The programme's office "${def.office}" is not in the office directory`,{office:def.office});
- const acl=await tx.repo(C.reliefAccess).findOne({person_id:who.ctx.person.id});
- if(!acl?.office_ids.includes(officeRow.id))throw new AppError(403,'RULE_OFFICE_OUT_OF_SCOPE','Explicit office assignment required, including for controller accounts');
- const window=await tx.repo(C.programWindows).findOne({service_key:key});
- return {...who,svc,def,assignment,officeRow,window,label:{key,label:def.name,label_source:'current_lookup' as const}};
+export async function program(req: FastifyRequest, tx: RepositoryFactory, key: string, write = false) {
+  const who = await staff(req, tx),
+    svc = await tx.repo(C.services).findOne({ kind: 'tulong', key });
+  if (!svc || svc.published_version === null || svc.status === 'Archived')
+    throw new AppError(404, 'RULE_PROGRAM_UNAVAILABLE', 'Current published programme required');
+  const def = await liveDefinition(tx, svc);
+  if (!def) throw new AppError(503, 'RULE_SOURCE_UNAVAILABLE', 'Published programme source unavailable');
+  const assignment = who.context.assignments.find((a) => a.scope.kind === 'tulong_overall' || a.scope.program.key === key);
+  if (!assignment) throw new AppError(403, 'RULE_ASSIGNMENT_REQUIRED', 'Actual programme or overall assignment required');
+  assertCan(who.ctx.person, 'tulong', svc.item, 'View');
+  assertCan(who.ctx.person, 'tulong', svc.item, 'Approve');
+  if (write) assertCan(who.ctx.person, 'sakuna', 'Relief & logistics', 'Approve relief');
+  const officeRow = await resolveOfficeLabel(tx, def.office);
+  if (!officeRow)
+    throw new AppError(503, 'RULE_OFFICE_SOURCE_UNAVAILABLE', `The programme's office "${def.office}" is not in the office directory`, {
+      office: def.office,
+    });
+  const acl = await tx.repo(C.reliefAccess).findOne({ person_id: who.ctx.person.id });
+  if (!acl?.office_ids.includes(officeRow.id))
+    throw new AppError(403, 'RULE_OFFICE_OUT_OF_SCOPE', 'Explicit office assignment required, including for controller accounts');
+  const window = await tx.repo(C.programWindows).findOne({ service_key: key });
+  return { ...who, svc, def, assignment, officeRow, window, label: { key, label: def.name, label_source: 'current_lookup' as const } };
 }
-async function options(tx:RepositoryFactory,p:Awaited<ReturnType<typeof program>>){
- const [cycles,items]=await Promise.all([tx.repo(C.reliefCycles).find({where:{office_id:p.officeRow.id},limit:501}),tx.repo(C.reliefItems).find({where:{office_id:p.officeRow.id},limit:501})]);bound(cycles.length);bound(items.length);
- const office={id:p.officeRow.id,label:p.officeRow.name};
- return {eligibility:[{key:p.svc.key,label:p.def.name,program_key:p.svc.key,service_version:p.svc.published_version!,window_version:p.window?.version??0,source_hash:bodyHash({definition:p.def,window:p.window})}],cycles:cycles.map(c=>({id:c.id,version:c.version,label:c.name,office,opens_at:c.opens_at,closes_at:c.closes_at,active:c.active})),items:items.map(i=>({id:i.id,version:i.version,label:i.name,office,unit:{unit_code:i.unit_code,precision:i.precision,item_version:i.version},active:i.active})),complete:true as const};
+async function options(tx: RepositoryFactory, p: Awaited<ReturnType<typeof program>>) {
+  const [cycles, items] = await Promise.all([
+    tx.repo(C.reliefCycles).find({ where: { office_id: p.officeRow.id }, limit: 501 }),
+    tx.repo(C.reliefItems).find({ where: { office_id: p.officeRow.id }, limit: 501 }),
+  ]);
+  bound(cycles.length);
+  bound(items.length);
+  const office = { id: p.officeRow.id, label: p.officeRow.name };
+  return {
+    eligibility: [
+      {
+        key: p.svc.key,
+        label: p.def.name,
+        program_key: p.svc.key,
+        service_version: p.svc.published_version!,
+        window_version: p.window?.version ?? 0,
+        source_hash: bodyHash({ definition: p.def, window: p.window }),
+      },
+    ],
+    cycles: cycles.map((c) => ({
+      id: c.id,
+      version: c.version,
+      label: c.name,
+      office,
+      opens_at: c.opens_at,
+      closes_at: c.closes_at,
+      active: c.active,
+    })),
+    items: items.map((i) => ({
+      id: i.id,
+      version: i.version,
+      label: i.name,
+      office,
+      unit: { unit_code: i.unit_code, precision: i.precision, item_version: i.version },
+      active: i.active,
+    })),
+    complete: true as const,
+  };
 }
-const head=(tx:RepositoryFactory,key:string)=>tx.repo(C.reliefRuleHeads).findOne({program_key:key});
-async function currentPreview(req:FastifyRequest,tx:RepositoryFactory,key:string,form:S.FormType,o:Awaited<ReturnType<typeof options>>){
- const result=preview(key,form,o);
- if(result.material){const refs=[{field:'cycle_id' as const,row:await tx.repo(C.reliefCycles).require(result.material.cycle_id)},{field:'item_id' as const,row:await tx.repo(C.reliefItems).require(result.material.items[0].item_id)}];for(const ref of refs){try{provenance(req,ref.row.provenance);}catch(e){if(!(e instanceof AppError&&e.code==='RELIEF_SOURCE_NOT_CURRENT'))throw e;result.issues.push({field:ref.field,code:e.code,detail:e.message,severity:'error'});result.material=null;result.material_hash=null;}}}
- return result;
+const head = (tx: RepositoryFactory, key: string) => tx.repo(C.reliefRuleHeads).findOne({ program_key: key });
+async function currentPreview(
+  req: FastifyRequest,
+  tx: RepositoryFactory,
+  key: string,
+  form: S.FormType,
+  o: Awaited<ReturnType<typeof options>>,
+) {
+  const result = preview(key, form, o);
+  if (result.material) {
+    const refs = [
+      { field: 'cycle_id' as const, row: await tx.repo(C.reliefCycles).require(result.material.cycle_id) },
+      { field: 'item_id' as const, row: await tx.repo(C.reliefItems).require(result.material.items[0].item_id) },
+    ];
+    for (const ref of refs) {
+      try {
+        provenance(req, ref.row.provenance);
+      } catch (e) {
+        if (!(e instanceof AppError && e.code === 'RELIEF_SOURCE_NOT_CURRENT')) throw e;
+        result.issues.push({ field: ref.field, code: e.code, detail: e.message, severity: 'error' });
+        result.material = null;
+        result.material_hash = null;
+      }
+    }
+  }
+  return result;
 }
-export async function ruleContext(req:FastifyRequest,tx:RepositoryFactory,key:string){
- const p=await program(req,tx,key),o=await options(tx,p),h=await head(tx,key),rows=await tx.repo(C.reliefRuleHistory).find({where:{program_key:key},limit:501});bound(rows.length);
- rows.sort((a,b)=>a.record_version-b.record_version);
- if(h&&(rows.length!==h.version||rows.some((x,i)=>x.record_version!==i+1)))throw new AppError(503,'RULE_HISTORY_INCOMPLETE','Rule history requires verification');
- const draft=h?.draft?{...h.draft,preview:await currentPreview(req,tx,key,h.draft.form,o)}:null;
- const allowed=can(p.ctx.person,'tulong',p.svc.item,'Approve');
- return S.RuleContext.parse({contract:S.RULES,actor:p.actor,program:p.label,applicable_assignment:p.assignment,head:h?{...h,draft}:null,options:o,capabilities:{save_draft:cap(allowed),publish:cap(allowed&&!!draft?.preview.material,'RULE_PUBLISH_UNAVAILABLE','Complete current reviewed saved material required'),revoke:cap(allowed&&!!h?.active)},history:rows.map(r=>({...r,draft_version:r.draft_version,publication_revision:r.publication_revision})),history_complete:true,server_time:now(req)});
+export async function ruleContext(req: FastifyRequest, tx: RepositoryFactory, key: string) {
+  const p = await program(req, tx, key),
+    o = await options(tx, p),
+    h = await head(tx, key),
+    rows = await tx.repo(C.reliefRuleHistory).find({ where: { program_key: key }, limit: 501 });
+  bound(rows.length);
+  rows.sort((a, b) => a.record_version - b.record_version);
+  if (h && (rows.length !== h.version || rows.some((x, i) => x.record_version !== i + 1)))
+    throw new AppError(503, 'RULE_HISTORY_INCOMPLETE', 'Rule history requires verification');
+  const draft = h?.draft ? { ...h.draft, preview: await currentPreview(req, tx, key, h.draft.form, o) } : null;
+  const allowed = can(p.ctx.person, 'tulong', p.svc.item, 'Approve');
+  return S.RuleContext.parse({
+    contract: S.RULES,
+    actor: p.actor,
+    program: p.label,
+    applicable_assignment: p.assignment,
+    head: h ? { ...h, draft } : null,
+    options: o,
+    capabilities: {
+      save_draft: cap(allowed),
+      publish: cap(allowed && !!draft?.preview.material, 'RULE_PUBLISH_UNAVAILABLE', 'Complete current reviewed saved material required'),
+      revoke: cap(allowed && !!h?.active),
+    },
+    history: rows.map((r) => ({ ...r, draft_version: r.draft_version, publication_revision: r.publication_revision })),
+    history_complete: true,
+    server_time: now(req),
+  });
 }
-export async function rulePrograms(req:FastifyRequest,tx:RepositoryFactory,q:z.infer<typeof S.RuleQuery>){
- const who=await staff(req,tx),all=await tx.repo(C.services).find({where:{kind:'tulong'},limit:501});bound(all.length);const rows=[];
- for(const svc of all){if(svc.published_version===null||svc.status==='Archived')continue;try{const p=await program(req,tx,svc.key);rows.push({id:svc.id,program:p.label,applicable_assignment:p.assignment,can_open:cap(true)});}catch(e){if(e instanceof AppError&&e.statusCode===403)continue;
-  // E2E1-04: one programme whose office is not in the office directory must not take the whole list down. It is listed,
-  // not openable, with the reason (an LGU data fix: name the office as the directory does, or add it).
-  if(e instanceof AppError&&e.code==='RULE_OFFICE_SOURCE_UNAVAILABLE'){const def=await liveDefinition(tx,svc);const assignment=who.context.assignments.find(a=>a.scope.kind==='tulong_overall'||a.scope.program.key===svc.key)??null;rows.push({id:svc.id,program:{key:svc.key,label:def?.name??svc.item,label_source:'current_lookup' as const},applicable_assignment:assignment,can_open:cap(false,'RULE_OFFICE_SOURCE_UNAVAILABLE',`The programme's office "${def?.office??''}" is not in the office directory; ask the LGU to name it as the directory does, or add it`)});continue;}
-  throw e;}}
- const page=pageAfterId(rows,q.cursor,q.limit,bodyHash({actor:who.actor,person:who.ctx.person,assignments:who.context.assignments,rows})+':');
- return S.RulePrograms.parse({contract:S.RULES,actor:who.actor,...page,items:page.items.map(({id,...row})=>{void id;return row;}),complete_page:true,server_time:now(req)});
+export async function rulePrograms(req: FastifyRequest, tx: RepositoryFactory, q: z.infer<typeof S.RuleQuery>) {
+  const who = await staff(req, tx),
+    all = await tx.repo(C.services).find({ where: { kind: 'tulong' }, limit: 501 });
+  bound(all.length);
+  const rows = [];
+  for (const svc of all) {
+    if (svc.published_version === null || svc.status === 'Archived') continue;
+    try {
+      const p = await program(req, tx, svc.key);
+      rows.push({ id: svc.id, program: p.label, applicable_assignment: p.assignment, can_open: cap(true) });
+    } catch (e) {
+      if (e instanceof AppError && e.statusCode === 403) continue;
+      // E2E1-04: one programme whose office is not in the office directory must not take the whole list down. It is listed,
+      // not openable, with the reason (an LGU data fix: name the office as the directory does, or add it).
+      if (e instanceof AppError && e.code === 'RULE_OFFICE_SOURCE_UNAVAILABLE') {
+        const def = await liveDefinition(tx, svc);
+        const assignment =
+          who.context.assignments.find((a) => a.scope.kind === 'tulong_overall' || a.scope.program.key === svc.key) ?? null;
+        rows.push({
+          id: svc.id,
+          program: { key: svc.key, label: def?.name ?? svc.item, label_source: 'current_lookup' as const },
+          applicable_assignment: assignment,
+          can_open: cap(
+            false,
+            'RULE_OFFICE_SOURCE_UNAVAILABLE',
+            `The programme's office "${def?.office ?? ''}" is not in the office directory; ask the LGU to name it as the directory does, or add it`,
+          ),
+        });
+        continue;
+      }
+      throw e;
+    }
+  }
+  const page = pageAfterId(
+    rows,
+    q.cursor,
+    q.limit,
+    bodyHash({ actor: who.actor, person: who.ctx.person, assignments: who.context.assignments, rows }) + ':',
+  );
+  return S.RulePrograms.parse({
+    contract: S.RULES,
+    actor: who.actor,
+    ...page,
+    items: page.items.map(({ id, ...row }) => {
+      void id;
+      return row;
+    }),
+    complete_page: true,
+    server_time: now(req),
+  });
 }
-async function command(req:FastifyRequest,tx:RepositoryFactory,b:{client_uuid:string},namespace:string,kind:string,resource:string){
- const who=await staff(req,tx),digest=bodyHash({body_hash:req.intakeBodyHash,namespace,kind,resource,actor:who.actor}),old=await tx.repo(C.reliefRuleCommands).findOne({actor_user_id:who.actor.user_id,client_uuid:b.client_uuid});
- if(await tx.repo(C.reliefPhysicalCommands).findOne({actor_user_id:who.actor.user_id,client_uuid:b.client_uuid})||await tx.repo(C.reliefCoverageCommands).findOne({actor_user_id:who.actor.user_id,client_uuid:b.client_uuid}))throw new AppError(409,'IDEMPOTENCY_CONFLICT','This request was already used for coverage or a decision. Start again from the page.');
- if(await tx.repo(C.reliefIntakeCommands).findOne({actor_user_id:who.actor.user_id,client_uuid:b.client_uuid})||await tx.repo(C.reliefCommands).findOne({actor_user_id:who.actor.user_id,client_uuid:b.client_uuid}))throw new AppError(409,'IDEMPOTENCY_CONFLICT','This request was already used for a relief action. Start again from the page.');
- if(old&&(old.digest!==digest||old.acting_person_id!==who.actor.person_id))throw new AppError(409,'IDEMPOTENCY_CONFLICT','This request was already used for a different action. Start again from the page.');
- if(old)markNoChange(req);return {who,digest,old};
+async function command(
+  req: FastifyRequest,
+  tx: RepositoryFactory,
+  b: { client_uuid: string },
+  namespace: string,
+  kind: string,
+  resource: string,
+) {
+  const who = await staff(req, tx),
+    digest = bodyHash({ body_hash: req.intakeBodyHash, namespace, kind, resource, actor: who.actor }),
+    old = await tx.repo(C.reliefRuleCommands).findOne({ actor_user_id: who.actor.user_id, client_uuid: b.client_uuid });
+  if (
+    (await tx.repo(C.reliefPhysicalCommands).findOne({ actor_user_id: who.actor.user_id, client_uuid: b.client_uuid })) ||
+    (await tx.repo(C.reliefCoverageCommands).findOne({ actor_user_id: who.actor.user_id, client_uuid: b.client_uuid }))
+  )
+    throw new AppError(409, 'IDEMPOTENCY_CONFLICT', 'This request was already used for coverage or a decision. Start again from the page.');
+  if (
+    (await tx.repo(C.reliefIntakeCommands).findOne({ actor_user_id: who.actor.user_id, client_uuid: b.client_uuid })) ||
+    (await tx.repo(C.reliefCommands).findOne({ actor_user_id: who.actor.user_id, client_uuid: b.client_uuid }))
+  )
+    throw new AppError(409, 'IDEMPOTENCY_CONFLICT', 'This request was already used for a relief action. Start again from the page.');
+  if (old && (old.digest !== digest || old.acting_person_id !== who.actor.person_id))
+    throw new AppError(409, 'IDEMPOTENCY_CONFLICT', 'This request was already used for a different action. Start again from the page.');
+  if (old) markNoChange(req);
+  return { who, digest, old };
 }
-async function remember(req:FastifyRequest,tx:RepositoryFactory,namespace:string,kind:string,resource:string,b:{client_uuid:string},digest:string,result:unknown){
- const actor=req.staffCtx!;await tx.repo(C.reliefRuleCommands).insert({actor_user_id:actor.user.id,acting_person_id:actor.person.id,client_uuid:b.client_uuid,namespace,kind,resource_id:resource,digest,result});
- await appendAudit(tx,req,{action:'relief_rules.'+kind,entity:namespace===S.RULES?'relief_rule':'relief_operation',entity_id:resource,after:result});
+async function remember(
+  req: FastifyRequest,
+  tx: RepositoryFactory,
+  namespace: string,
+  kind: string,
+  resource: string,
+  b: { client_uuid: string },
+  digest: string,
+  result: unknown,
+) {
+  const actor = req.staffCtx!;
+  await tx.repo(C.reliefRuleCommands).insert({
+    actor_user_id: actor.user.id,
+    acting_person_id: actor.person.id,
+    client_uuid: b.client_uuid,
+    namespace,
+    kind,
+    resource_id: resource,
+    digest,
+    result,
+  });
+  await appendAudit(tx, req, {
+    action: 'relief_rules.' + kind,
+    entity: namespace === S.RULES ? 'relief_rule' : 'relief_operation',
+    entity_id: resource,
+    after: result,
+  });
 }
-export async function writeRule(req:FastifyRequest,tx:RepositoryFactory,key:string,kind:'save_draft'|'publish'|'revoke',b:z.infer<typeof S.Save>|z.infer<typeof S.Publish>|z.infer<typeof S.Revoke>){
- const p=await program(req,tx,key),cmd=await command(req,tx,b,S.RULES,kind,key);
- if(cmd.old)return {original:S.RuleOriginal.parse(cmd.old.result),current:await ruleContext(req,tx,key)};
- const before=await head(tx,key);conflict(b.expected_record_version===(before?.version??0)&&b.expected_active_revision===(before?.active?.revision??null));
- if(kind!=='revoke')conflict('expected_draft_version'in b&&b.expected_draft_version===(before?.draft?.version??0));
- let draft=before?.draft??null,active=before?.active??null,sequence=before?.publication_sequence??0,revocation=before?.last_revocation??null;
- if(kind==='save_draft'){
-  const form=S.Save.parse(b).draft_form;draft={id:draft?.id??req.server.deps.ids.uuid(),version:(draft?.version??0)+1,form,form_hash:bodyHash(form),preview:await currentPreview(req,tx,key,form,await options(tx,p)),updated_at:now(req)};
- }else if(kind==='publish'){
-  const body=S.Publish.parse(b);if(!draft)throw new AppError(422,'RULE_DRAFT_REQUIRED','Save a complete draft before publication');const review=await currentPreview(req,tx,key,draft.form,await options(tx,p));
-  if(!review.material)throw new AppError(422,'RULE_CONFIGURATION_INCOMPLETE','Complete the explicit policy settings',{issues:review.issues});
-  conflict(body.reviewed_form_hash===draft.form_hash&&body.reviewed_material_hash===review.material_hash);sequence++;
-  active={id:req.server.deps.ids.uuid(),revision:sequence,material:review.material,material_hash:review.material_hash!,published_at:now(req),actor:p.actor};
-  await tx.repo(C.reliefRulePublications).insert({id:active.id,program_key:key,revision:sequence,material:active});
- }else{
-  if(!active)throw new AppError(409,'RULE_NOT_ACTIVE','No active publication to revoke');revocation={publication_id:active.id,revision:active.revision,reason:S.Revoke.parse(b).reason,recorded_at:now(req)};active=null;
- }
- const data={program_key:key,publication_sequence:sequence,active,draft,last_revocation:revocation};
- const row=before?await tx.repo(C.reliefRuleHeads).update(before.id,data,before.version):await tx.repo(C.reliefRuleHeads).insert(data);
- await tx.repo(C.reliefRuleHistory).insert({program_key:key,record_id:row.id,record_version:row.version,action:kind,actor:p.actor,actor_label:p.ctx.person.name,recorded_at:now(req),draft_version:draft?.version??null,publication_revision:active?.revision??null});
- const original=S.RuleOriginal.parse({namespace:S.RULES,client_uuid:b.client_uuid,attempt_id:b.attempt_id,kind,actor_user_id:p.actor.user_id,acting_person_id:p.actor.person_id,program_key:key,record_id:row.id,before_version:before?.version??0,record_version:row.version,draft_id:draft?.id??null,draft_version:draft?.version??null,publication_id:active?.id??(kind==='revoke'?revocation?.publication_id:null),publication_revision:active?.revision??(kind==='revoke'?revocation?.revision:null),material_hash:active?.material_hash??(kind==='revoke'?before?.active?.material_hash:null),recorded_at:now(req)});
- await remember(req,tx,S.RULES,kind,key,b,cmd.digest,original);return {original,current:await ruleContext(req,tx,key)};
+export async function writeRule(
+  req: FastifyRequest,
+  tx: RepositoryFactory,
+  key: string,
+  kind: 'save_draft' | 'publish' | 'revoke',
+  b: z.infer<typeof S.Save> | z.infer<typeof S.Publish> | z.infer<typeof S.Revoke>,
+) {
+  const p = await program(req, tx, key),
+    cmd = await command(req, tx, b, S.RULES, kind, key);
+  if (cmd.old) return { original: S.RuleOriginal.parse(cmd.old.result), current: await ruleContext(req, tx, key) };
+  const before = await head(tx, key);
+  conflict(b.expected_record_version === (before?.version ?? 0) && b.expected_active_revision === (before?.active?.revision ?? null));
+  if (kind !== 'revoke') conflict('expected_draft_version' in b && b.expected_draft_version === (before?.draft?.version ?? 0));
+  let draft = before?.draft ?? null,
+    active = before?.active ?? null,
+    sequence = before?.publication_sequence ?? 0,
+    revocation = before?.last_revocation ?? null;
+  if (kind === 'save_draft') {
+    const form = S.Save.parse(b).draft_form;
+    draft = {
+      id: draft?.id ?? req.server.deps.ids.uuid(),
+      version: (draft?.version ?? 0) + 1,
+      form,
+      form_hash: bodyHash(form),
+      preview: await currentPreview(req, tx, key, form, await options(tx, p)),
+      updated_at: now(req),
+    };
+  } else if (kind === 'publish') {
+    const body = S.Publish.parse(b);
+    if (!draft) throw new AppError(422, 'RULE_DRAFT_REQUIRED', 'Save a complete draft before publication');
+    const review = await currentPreview(req, tx, key, draft.form, await options(tx, p));
+    if (!review.material)
+      throw new AppError(422, 'RULE_CONFIGURATION_INCOMPLETE', 'Complete the explicit policy settings', { issues: review.issues });
+    conflict(body.reviewed_form_hash === draft.form_hash && body.reviewed_material_hash === review.material_hash);
+    sequence++;
+    active = {
+      id: req.server.deps.ids.uuid(),
+      revision: sequence,
+      material: review.material,
+      material_hash: review.material_hash!,
+      published_at: now(req),
+      actor: p.actor,
+    };
+    await tx.repo(C.reliefRulePublications).insert({ id: active.id, program_key: key, revision: sequence, material: active });
+  } else {
+    if (!active) throw new AppError(409, 'RULE_NOT_ACTIVE', 'No active publication to revoke');
+    revocation = { publication_id: active.id, revision: active.revision, reason: S.Revoke.parse(b).reason, recorded_at: now(req) };
+    active = null;
+  }
+  const data = { program_key: key, publication_sequence: sequence, active, draft, last_revocation: revocation };
+  const row = before
+    ? await tx.repo(C.reliefRuleHeads).update(before.id, data, before.version)
+    : await tx.repo(C.reliefRuleHeads).insert(data);
+  await tx.repo(C.reliefRuleHistory).insert({
+    program_key: key,
+    record_id: row.id,
+    record_version: row.version,
+    action: kind,
+    actor: p.actor,
+    actor_label: p.ctx.person.name,
+    recorded_at: now(req),
+    draft_version: draft?.version ?? null,
+    publication_revision: active?.revision ?? null,
+  });
+  const original = S.RuleOriginal.parse({
+    namespace: S.RULES,
+    client_uuid: b.client_uuid,
+    attempt_id: b.attempt_id,
+    kind,
+    actor_user_id: p.actor.user_id,
+    acting_person_id: p.actor.person_id,
+    program_key: key,
+    record_id: row.id,
+    before_version: before?.version ?? 0,
+    record_version: row.version,
+    draft_id: draft?.id ?? null,
+    draft_version: draft?.version ?? null,
+    publication_id: active?.id ?? (kind === 'revoke' ? revocation?.publication_id : null),
+    publication_revision: active?.revision ?? (kind === 'revoke' ? revocation?.revision : null),
+    material_hash: active?.material_hash ?? (kind === 'revoke' ? before?.active?.material_hash : null),
+    recorded_at: now(req),
+  });
+  await remember(req, tx, S.RULES, kind, key, b, cmd.digest, original);
+  return { original, current: await ruleContext(req, tx, key) };
 }
-export async function operational(req:FastifyRequest,tx:RepositoryFactory,id:string,allowLaterRead=false){
- const op=await tx.repo(C.reliefOperations).findOne({intake_id:id});
- // Unmapped triage retains legacy original-programme/overall scope. A mapped operation has its
- // own current programme authority; do not widen the legacy queue/detail or citizen record.
- let detail:Pick<Awaited<ReturnType<typeof staffDetail>>,'program'|'applicable_assignment'>&{family:{family_name:string}};
- if(!op)detail=await staffDetail(req,tx,id);
- else{
-  const p=await program(req,tx,op.mapping.program.key,true),intake=await tx.repo(C.reliefIntakes).get(id);
-  if(!intake||intake.stage==='draft')throw new AppError(404,'NOT_FOUND','No visible submitted operation');
-  const family=await tx.repo(C.families).require(intake.family_id),head=await tx.repo(C.individuals).require(family.head_individual_id);
-  const original=intake.program_key?await tx.repo(C.services).findOne({kind:'tulong',key:intake.program_key}):null;
-  const def=original&&original.published_version!==null&&original.status!=='Archived'?await liveDefinition(tx,original):null;
-  detail={program:intake.program_key?{key:intake.program_key,label:def?.name??intake.program_label??intake.program_key,label_source:def?'current_lookup':'recorded_snapshot'}:null,family:{family_name:`${head.first_name} ${head.last_name} family`},applicable_assignment:p.assignment};
- }
- const row=await tx.repo(C.reliefIntakes).require(id),identity=await canonicalFamily(tx,row.family_id);
- if(identity.owner_user_id!==row.owner_user_id||identity.owner_account_id!==row.owner_account_id)throw new AppError(409,'INTAKE_FAMILY_CHANGED',"The intake's owner needs to be checked first. Reload the intake.");
- if(row.stage!=='under_review'&&!allowLaterRead)throw new AppError(409,'ASSESSMENT_STAGE_REQUIRED','Start assessment before mapping');
- assertCan(req.staffCtx!.person,'sakuna','Relief & logistics','Approve relief');
- assertInScope(req.staffCtx!.person,'sakuna',(await tx.repo(C.barangays).require(identity.barangay_id)).name);
- return {detail,row,identity};
+export async function operational(req: FastifyRequest, tx: RepositoryFactory, id: string, allowLaterRead = false) {
+  const op = await tx.repo(C.reliefOperations).findOne({ intake_id: id });
+  // Unmapped triage retains legacy original-programme/overall scope. A mapped operation has its
+  // own current programme authority; do not widen the legacy queue/detail or citizen record.
+  let detail: Pick<Awaited<ReturnType<typeof staffDetail>>, 'program' | 'applicable_assignment'> & { family: { family_name: string } };
+  if (!op) detail = await staffDetail(req, tx, id);
+  else {
+    const p = await program(req, tx, op.mapping.program.key, true),
+      intake = await tx.repo(C.reliefIntakes).get(id);
+    if (!intake || intake.stage === 'draft') throw new AppError(404, 'NOT_FOUND', 'No visible submitted operation');
+    const family = await tx.repo(C.families).require(intake.family_id),
+      head = await tx.repo(C.individuals).require(family.head_individual_id);
+    const original = intake.program_key ? await tx.repo(C.services).findOne({ kind: 'tulong', key: intake.program_key }) : null;
+    const def =
+      original && original.published_version !== null && original.status !== 'Archived' ? await liveDefinition(tx, original) : null;
+    detail = {
+      program: intake.program_key
+        ? {
+            key: intake.program_key,
+            label: def?.name ?? intake.program_label ?? intake.program_key,
+            label_source: def ? 'current_lookup' : 'recorded_snapshot',
+          }
+        : null,
+      family: { family_name: `${head.first_name} ${head.last_name} family` },
+      applicable_assignment: p.assignment,
+    };
+  }
+  const row = await tx.repo(C.reliefIntakes).require(id),
+    identity = await canonicalFamily(tx, row.family_id);
+  if (identity.owner_user_id !== row.owner_user_id || identity.owner_account_id !== row.owner_account_id)
+    throw new AppError(409, 'INTAKE_FAMILY_CHANGED', "The intake's owner needs to be checked first. Reload the intake.");
+  if (row.stage !== 'under_review' && !allowLaterRead)
+    throw new AppError(409, 'ASSESSMENT_STAGE_REQUIRED', 'Start assessment before mapping');
+  assertCan(req.staffCtx!.person, 'sakuna', 'Relief & logistics', 'Approve relief');
+  assertInScope(req.staffCtx!.person, 'sakuna', (await tx.repo(C.barangays).require(identity.barangay_id)).name);
+  return { detail, row, identity };
 }
-function evaluation(id:string,version:number,opVersion:number,mapping:z.infer<typeof S.Mapping>|null,identity:string,available:boolean){
- const configured=!!mapping&&available;
- return S.Evaluation.parse({status:configured?'needs_verification':'needs_configuration',intake_id:id,intake_version:version,operation_version:opVersion,mapping_version:mapping?.version??0,publication_id:mapping?.publication.id??null,publication_revision:mapping?.publication.revision??null,material_hash:mapping?.publication.material_hash??null,identity_fingerprint:identity,coverage_generation:null,binding:null,reasons:[configured?{code:'SHARED_COVERAGE_UNAVAILABLE',detail:'Authoritative shared family and centre coverage must be reviewed before eligibility'}:{code:'MAPPING_OR_PUBLICATION_CHANGED',detail:'Select and map a current active publication'}],evaluated_at:'',valid_until:null,manual_approval_recorded:false,stock_effect:'none'});
+function evaluation(
+  id: string,
+  version: number,
+  opVersion: number,
+  mapping: z.infer<typeof S.Mapping> | null,
+  identity: string,
+  available: boolean,
+) {
+  const configured = !!mapping && available;
+  return S.Evaluation.parse({
+    status: configured ? 'needs_verification' : 'needs_configuration',
+    intake_id: id,
+    intake_version: version,
+    operation_version: opVersion,
+    mapping_version: mapping?.version ?? 0,
+    publication_id: mapping?.publication.id ?? null,
+    publication_revision: mapping?.publication.revision ?? null,
+    material_hash: mapping?.publication.material_hash ?? null,
+    identity_fingerprint: identity,
+    coverage_generation: null,
+    binding: null,
+    reasons: [
+      configured
+        ? {
+            code: 'SHARED_COVERAGE_UNAVAILABLE',
+            detail: 'Authoritative shared family and centre coverage must be reviewed before eligibility',
+          }
+        : { code: 'MAPPING_OR_PUBLICATION_CHANGED', detail: 'Select and map a current active publication' },
+    ],
+    evaluated_at: '',
+    valid_until: null,
+    manual_approval_recorded: false,
+    stock_effect: 'none',
+  });
 }
-export async function operationContext(req:FastifyRequest,tx:RepositoryFactory,id:string){
- const d=await operational(req,tx,id),who=await staff(req,tx),op=await tx.repo(C.reliefOperations).findOne({intake_id:id}),all=await tx.repo(C.services).find({where:{kind:'tulong'},limit:501});bound(all.length);const programs=[];
- for(const svc of all){const h=await head(tx,svc.key);if(!h?.active)continue;try{const p=await program(req,tx,svc.key,true),o=await options(tx,p),cycle=o.cycles.find(c=>c.id===h.active!.material.cycle_id&&c.active),item=o.items.find(i=>i.id===h.active!.material.items[0].item_id&&i.active);if(cycle&&item)programs.push({program:p.label,publication:h.active,cycle,items:[item],eligibility:o.eligibility[0]!});}catch(e){if(e instanceof AppError&&[403,404].includes(e.statusCode))continue;throw e;}}
- const m=op?.mapping??null,match=m?programs.find(p=>p.publication.id===m.publication.id&&p.publication.material_hash===m.publication.material_hash&&p.cycle.version===m.cycle.version&&p.items[0]!.version===m.line.item.version&&p.eligibility.source_hash===m.eligibility.source_hash):null;
- if(m)await program(req,tx,m.program.key,true);
- const refs=m?[await tx.repo(C.reliefCycles).get(m.cycle.id),await tx.repo(C.reliefItems).get(m.line.item.id)]:[],at=req.server.deps.clock.now().getTime();
- const refsCurrent=refs.length===2&&refs.every(r=>r&&Date.parse(r.provenance.checked_at)<=at&&Date.parse(r.provenance.expires_at)>at);
- const ev=evaluation(id,d.row.version,op?.version??0,m,d.identity.fingerprint,!!match&&refsCurrent&&m?.identity_fingerprint===d.identity.fingerprint);ev.evaluated_at=now(req);
- return S.OperationContext.parse({contract:S.ASSESS,actor:who.actor,intake:{id,version:d.row.version,stage:d.row.stage,need:d.row.need,original_program:d.detail.program,family_label:d.detail.family.family_name},operation:{id:op?.id??null,version:op?.version??0},applicable_assignment:d.detail.applicable_assignment,programs,identity:{status:d.identity.identity==='verified_account'?'current':'needs_verification',source_label:'Canonical resident household',fingerprint:d.identity.fingerprint,checked_at:now(req),reasons:d.identity.identity==='verified_account'?[]:[{code:'IDENTITY_VERIFICATION_REQUIRED',detail:'Current identity requires verification'}]},coverage:{status:'unknown',complete_family_and_centre:false,generation:null,checked_at:null,reasons:[{code:'SHARED_COVERAGE_UNAVAILABLE',detail:'Complete family and centre history authority is not integrated'}],entries:[]},mapping:m,evaluation:ev,capabilities:{map:cap(programs.length>0),evaluate:cap(!!m)},manual_decision:null,stock_effect:'none',server_time:now(req)});
+export async function operationContext(req: FastifyRequest, tx: RepositoryFactory, id: string) {
+  const d = await operational(req, tx, id),
+    who = await staff(req, tx),
+    op = await tx.repo(C.reliefOperations).findOne({ intake_id: id }),
+    all = await tx.repo(C.services).find({ where: { kind: 'tulong' }, limit: 501 });
+  bound(all.length);
+  const programs = [];
+  for (const svc of all) {
+    const h = await head(tx, svc.key);
+    if (!h?.active) continue;
+    try {
+      const p = await program(req, tx, svc.key, true),
+        o = await options(tx, p),
+        cycle = o.cycles.find((c) => c.id === h.active!.material.cycle_id && c.active),
+        item = o.items.find((i) => i.id === h.active!.material.items[0].item_id && i.active);
+      if (cycle && item) programs.push({ program: p.label, publication: h.active, cycle, items: [item], eligibility: o.eligibility[0]! });
+    } catch (e) {
+      if (e instanceof AppError && [403, 404].includes(e.statusCode)) continue;
+      throw e;
+    }
+  }
+  const m = op?.mapping ?? null,
+    match = m
+      ? programs.find(
+          (p) =>
+            p.publication.id === m.publication.id &&
+            p.publication.material_hash === m.publication.material_hash &&
+            p.cycle.version === m.cycle.version &&
+            p.items[0]!.version === m.line.item.version &&
+            p.eligibility.source_hash === m.eligibility.source_hash,
+        )
+      : null;
+  if (m) await program(req, tx, m.program.key, true);
+  const refs = m ? [await tx.repo(C.reliefCycles).get(m.cycle.id), await tx.repo(C.reliefItems).get(m.line.item.id)] : [],
+    at = req.server.deps.clock.now().getTime();
+  const refsCurrent =
+    refs.length === 2 && refs.every((r) => r && Date.parse(r.provenance.checked_at) <= at && Date.parse(r.provenance.expires_at) > at);
+  const ev = evaluation(
+    id,
+    d.row.version,
+    op?.version ?? 0,
+    m,
+    d.identity.fingerprint,
+    !!match && refsCurrent && m?.identity_fingerprint === d.identity.fingerprint,
+  );
+  ev.evaluated_at = now(req);
+  return S.OperationContext.parse({
+    contract: S.ASSESS,
+    actor: who.actor,
+    intake: {
+      id,
+      version: d.row.version,
+      stage: d.row.stage,
+      need: d.row.need,
+      original_program: d.detail.program,
+      family_label: d.detail.family.family_name,
+    },
+    operation: { id: op?.id ?? null, version: op?.version ?? 0 },
+    applicable_assignment: d.detail.applicable_assignment,
+    programs,
+    identity: {
+      status: d.identity.identity === 'verified_account' ? 'current' : 'needs_verification',
+      source_label: 'Canonical resident household',
+      fingerprint: d.identity.fingerprint,
+      checked_at: now(req),
+      reasons:
+        d.identity.identity === 'verified_account'
+          ? []
+          : [{ code: 'IDENTITY_VERIFICATION_REQUIRED', detail: 'Current identity requires verification' }],
+    },
+    coverage: {
+      status: 'unknown',
+      complete_family_and_centre: false,
+      generation: null,
+      checked_at: null,
+      reasons: [{ code: 'SHARED_COVERAGE_UNAVAILABLE', detail: 'Complete family and centre history authority is not integrated' }],
+      entries: [],
+    },
+    mapping: m,
+    evaluation: ev,
+    capabilities: { map: cap(programs.length > 0), evaluate: cap(!!m) },
+    manual_decision: null,
+    stock_effect: 'none',
+    server_time: now(req),
+  });
 }
-export async function map(req:FastifyRequest,tx:RepositoryFactory,id:string,b:z.infer<typeof S.MapBody>){
- const d=await operational(req,tx,id),p=await program(req,tx,b.program_key,true),cmd=await command(req,tx,b,S.ASSESS,'map',id);
- if(cmd.old)return {original:S.MappingOriginal.parse(cmd.old.result),current:await operationContext(req,tx,id)};
- const op=await tx.repo(C.reliefOperations).findOne({intake_id:id}),h=await head(tx,b.program_key),o=await options(tx,p),active=h?.active;
- conflict(b.expected_intake_version===d.row.version&&b.expected_operation_version===(op?.version??0)&&b.expected_identity_fingerprint===d.identity.fingerprint&&b.expected_coverage_generation===null);
- if(!active)throw new AppError(409,'RULE_PUBLICATION_REQUIRED','Publish a complete programme rule first');
- conflict(active.id===b.expected_publication_id&&active.revision===b.expected_rule_revision&&active.material_hash===b.expected_material_hash);
- const cycle=o.cycles.find(c=>c.id===b.cycle_id&&c.active),item=o.items.find(i=>i.id===b.line.item_id&&i.active),material=active.material,line=material.items[0];
- if(!cycle||!item||cycle.office.id!==item.office.id||cycle.id!==material.cycle_id||item.id!==line.item_id)throw new AppError(422,'MAPPING_REFERENCE_REQUIRED','Use the publication cycle/item and current scoped references');
- provenance(req,(await tx.repo(C.reliefCycles).require(cycle.id)).provenance);provenance(req,(await tx.repo(C.reliefItems).require(item.id)).provenance);
- conflict(cycle.version===b.expected_cycle_version&&bodyHash(item.unit)===bodyHash(b.line.unit)&&bodyHash(line.unit)===bodyHash(item.unit)&&material.eligibility.service_version===p.svc.published_version&&material.eligibility.window_version===(p.window?.version??0));
- const quantity=positive(atoms(b.line.quantity,item.unit.precision)),maximum=atoms(line.quantity_rule.amount,item.unit.precision);
- if(quantity>maximum||line.quantity_rule.kind==='exact'&&quantity!==maximum)throw new AppError(422,'MAPPING_QUANTITY_RULE','Assessed quantity must follow the active published rule');
- const mapping=S.Mapping.parse({version:(op?.mapping.version??0)+1,program:p.label,publication:{id:active.id,revision:active.revision,material_hash:active.material_hash},eligibility:o.eligibility[0],cycle,line:{item,quantity:b.line.quantity},identity_fingerprint:d.identity.fingerprint,coverage_generation:null,recorded_at:now(req),actor:p.actor,assignment_id:p.assignment.id,assignment_version:p.assignment.version});
- const row=op?await tx.repo(C.reliefOperations).update(op.id,{mapping},op.version):await tx.repo(C.reliefOperations).insert({intake_id:id,mapping});
- const original=S.MappingOriginal.parse({namespace:S.ASSESS,client_uuid:b.client_uuid,attempt_id:b.attempt_id,kind:'map',actor_user_id:p.actor.user_id,acting_person_id:p.actor.person_id,intake_id:id,intake_version:d.row.version,operation_id:row.id,before_version:op?.version??0,operation_version:row.version,mapping_version:mapping.version,publication_id:active.id,publication_revision:active.revision,assignment_id:p.assignment.id,assignment_version:p.assignment.version,recorded_at:now(req)});
- await remember(req,tx,S.ASSESS,'map',id,b,cmd.digest,original);return {original,current:await operationContext(req,tx,id)};
+export async function map(req: FastifyRequest, tx: RepositoryFactory, id: string, b: z.infer<typeof S.MapBody>) {
+  const d = await operational(req, tx, id),
+    p = await program(req, tx, b.program_key, true),
+    cmd = await command(req, tx, b, S.ASSESS, 'map', id);
+  if (cmd.old) return { original: S.MappingOriginal.parse(cmd.old.result), current: await operationContext(req, tx, id) };
+  const op = await tx.repo(C.reliefOperations).findOne({ intake_id: id }),
+    h = await head(tx, b.program_key),
+    o = await options(tx, p),
+    active = h?.active;
+  conflict(
+    b.expected_intake_version === d.row.version &&
+      b.expected_operation_version === (op?.version ?? 0) &&
+      b.expected_identity_fingerprint === d.identity.fingerprint &&
+      b.expected_coverage_generation === null,
+  );
+  if (!active) throw new AppError(409, 'RULE_PUBLICATION_REQUIRED', 'Publish a complete programme rule first');
+  conflict(
+    active.id === b.expected_publication_id &&
+      active.revision === b.expected_rule_revision &&
+      active.material_hash === b.expected_material_hash,
+  );
+  const cycle = o.cycles.find((c) => c.id === b.cycle_id && c.active),
+    item = o.items.find((i) => i.id === b.line.item_id && i.active),
+    material = active.material,
+    line = material.items[0];
+  if (!cycle || !item || cycle.office.id !== item.office.id || cycle.id !== material.cycle_id || item.id !== line.item_id)
+    throw new AppError(422, 'MAPPING_REFERENCE_REQUIRED', 'Use the publication cycle/item and current scoped references');
+  provenance(req, (await tx.repo(C.reliefCycles).require(cycle.id)).provenance);
+  provenance(req, (await tx.repo(C.reliefItems).require(item.id)).provenance);
+  conflict(
+    cycle.version === b.expected_cycle_version &&
+      bodyHash(item.unit) === bodyHash(b.line.unit) &&
+      bodyHash(line.unit) === bodyHash(item.unit) &&
+      material.eligibility.service_version === p.svc.published_version &&
+      material.eligibility.window_version === (p.window?.version ?? 0),
+  );
+  const quantity = positive(atoms(b.line.quantity, item.unit.precision)),
+    maximum = atoms(line.quantity_rule.amount, item.unit.precision);
+  if (quantity > maximum || (line.quantity_rule.kind === 'exact' && quantity !== maximum))
+    throw new AppError(422, 'MAPPING_QUANTITY_RULE', 'Assessed quantity must follow the active published rule');
+  const mapping = S.Mapping.parse({
+    version: (op?.mapping.version ?? 0) + 1,
+    program: p.label,
+    publication: { id: active.id, revision: active.revision, material_hash: active.material_hash },
+    eligibility: o.eligibility[0],
+    cycle,
+    line: { item, quantity: b.line.quantity },
+    identity_fingerprint: d.identity.fingerprint,
+    coverage_generation: null,
+    recorded_at: now(req),
+    actor: p.actor,
+    assignment_id: p.assignment.id,
+    assignment_version: p.assignment.version,
+  });
+  const row = op
+    ? await tx.repo(C.reliefOperations).update(op.id, { mapping }, op.version)
+    : await tx.repo(C.reliefOperations).insert({ intake_id: id, mapping });
+  const original = S.MappingOriginal.parse({
+    namespace: S.ASSESS,
+    client_uuid: b.client_uuid,
+    attempt_id: b.attempt_id,
+    kind: 'map',
+    actor_user_id: p.actor.user_id,
+    acting_person_id: p.actor.person_id,
+    intake_id: id,
+    intake_version: d.row.version,
+    operation_id: row.id,
+    before_version: op?.version ?? 0,
+    operation_version: row.version,
+    mapping_version: mapping.version,
+    publication_id: active.id,
+    publication_revision: active.revision,
+    assignment_id: p.assignment.id,
+    assignment_version: p.assignment.version,
+    recorded_at: now(req),
+  });
+  await remember(req, tx, S.ASSESS, 'map', id, b, cmd.digest, original);
+  return { original, current: await operationContext(req, tx, id) };
 }
-export async function recover(req:FastifyRequest,tx:RepositoryFactory,uuid:string,namespace:string){
- const who=await staff(req,tx),cmd=await tx.repo(C.reliefRuleCommands).findOne({actor_user_id:who.actor.user_id,client_uuid:uuid});
- if(!cmd||cmd.namespace!==namespace||cmd.acting_person_id!==who.actor.person_id)throw new AppError(404,namespace===S.RULES?'RULE_COMMAND_UNRESOLVED':'MAPPING_COMMAND_UNRESOLVED','No resolved own command; retain pending identity');
- if(namespace===S.RULES){await program(req,tx,cmd.resource_id);return {original:S.RuleOriginal.parse(cmd.result),current:await ruleContext(req,tx,cmd.resource_id)};}
- const original=S.MappingOriginal.parse(cmd.result),op=await tx.repo(C.reliefOperations).require(original.operation_id),publication=await tx.repo(C.reliefRulePublications).require(original.publication_id);await program(req,tx,publication.program_key,true);await program(req,tx,op.mapping.program.key,true);
- return {original,current:await operationContext(req,tx,cmd.resource_id)};
+export async function recover(req: FastifyRequest, tx: RepositoryFactory, uuid: string, namespace: string) {
+  const who = await staff(req, tx),
+    cmd = await tx.repo(C.reliefRuleCommands).findOne({ actor_user_id: who.actor.user_id, client_uuid: uuid });
+  if (!cmd || cmd.namespace !== namespace || cmd.acting_person_id !== who.actor.person_id)
+    throw new AppError(
+      404,
+      namespace === S.RULES ? 'RULE_COMMAND_UNRESOLVED' : 'MAPPING_COMMAND_UNRESOLVED',
+      'No resolved own command; retain pending identity',
+    );
+  if (namespace === S.RULES) {
+    await program(req, tx, cmd.resource_id);
+    return { original: S.RuleOriginal.parse(cmd.result), current: await ruleContext(req, tx, cmd.resource_id) };
+  }
+  const original = S.MappingOriginal.parse(cmd.result),
+    op = await tx.repo(C.reliefOperations).require(original.operation_id),
+    publication = await tx.repo(C.reliefRulePublications).require(original.publication_id);
+  await program(req, tx, publication.program_key, true);
+  await program(req, tx, op.mapping.program.key, true);
+  return { original, current: await operationContext(req, tx, cmd.resource_id) };
 }

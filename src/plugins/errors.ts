@@ -9,30 +9,49 @@ import { StorageUnavailableError } from '../ports/storage.ts';
 /** Data-layer errors → HTTP. Services may also catch and rethrow as AppError with a domain code. */
 function fromDataError(err: Error): AppError | null {
   if (err instanceof NotFoundError) return new AppError(404, 'NOT_FOUND', err.message);
-  if (err instanceof VersionConflictError) return new AppError(409, 'VERSION_CONFLICT', 'The record changed; reload and retry', { expected: err.expected, actual: err.actual });
+  if (err instanceof VersionConflictError)
+    return new AppError(409, 'VERSION_CONFLICT', 'The record changed; reload and retry', { expected: err.expected, actual: err.actual });
   if (err instanceof UniqueViolationError) return new AppError(409, 'DUPLICATE', err.message, { fields: err.fields });
   if (err instanceof InvalidCursorError) return new AppError(400, 'INVALID_CURSOR', 'The list moved on. Reload it and try again.');
-  if (err instanceof InvalidValueError) return new AppError(400, 'VALIDATION_FAILED', 'The text contains a character that cannot be saved. Remove it and try again.');
-  if (err instanceof StorageUnavailableError) return new AppError(503, 'STORAGE_UNAVAILABLE', 'File storage is unavailable; try again shortly');
+  if (err instanceof InvalidValueError)
+    return new AppError(400, 'VALIDATION_FAILED', 'The text contains a character that cannot be saved. Remove it and try again.');
+  if (err instanceof StorageUnavailableError)
+    return new AppError(503, 'STORAGE_UNAVAILABLE', 'File storage is unavailable; try again shortly');
   return null;
 }
 
 type Issue = { instancePath: string; message?: string; keyword: string; params: Record<string, unknown> };
 const zodDefault = z.locales.en().localeError;
 const WHERE: Record<string, string> = { body: 'The request', querystring: 'The query', params: 'The address', headers: 'The headers' };
-const FORMATS: Record<string, string> = { uuid: 'UUID', datetime: 'date and time (ISO 8601)', date: 'date (YYYY-MM-DD)', email: 'email address', url: 'URL' };
+const FORMATS: Record<string, string> = {
+  uuid: 'UUID',
+  datetime: 'date and time (ISO 8601)',
+  date: 'date (YYYY-MM-DD)',
+  email: 'email address',
+  url: 'URL',
+};
 
 /** "/triage/requirements/0/unit" -> "triage requirements item 1 unit"; '' for the whole body. Field names are public API. */
 function fieldLabel(path: string): string {
-  return path.split('/').filter(Boolean).map((s) => (/^\d+$/.test(s) ? `item ${Number(s) + 1}` : s.replaceAll('_', ' '))).join(' ');
+  return path
+    .split('/')
+    .filter(Boolean)
+    .map((s) => (/^\d+$/.test(s) ? `item ${Number(s) + 1}` : s.replaceAll('_', ' ')))
+    .join(' ');
 }
 
 /** Whether a schema's own message already names the field (a word of 4+ letters from the last path segment). */
 function namesField(message: string, path: string): boolean {
-  const last = path.split('/').filter((s) => s && !/^\d+$/.test(s)).pop();
+  const last = path
+    .split('/')
+    .filter((s) => s && !/^\d+$/.test(s))
+    .pop();
   if (!last) return true;
   const text = message.toLowerCase();
-  return last.toLowerCase().split('_').some((w) => w.length >= 4 && text.includes(w));
+  return last
+    .toLowerCase()
+    .split('_')
+    .some((w) => w.length >= 4 && text.includes(w));
 }
 
 /** True when zod wrote the message itself, i.e. the schema did not give a custom, human one. */
@@ -57,19 +76,22 @@ function describeIssues(context: string | undefined, issues: Issue[]): string {
   if (v.message && !isZodDefault(v)) sentence = namesField(v.message, v.instancePath) ? v.message : `${subject}: ${v.message}`;
   else if (v.keyword === 'invalid_type') {
     const expected = typeof p.expected === 'string' ? p.expected : null;
-    sentence = v.message?.endsWith('received undefined') ? `${subject} is required` : `${subject} must be ${expected ? `${/^[aeiou]/.test(expected) ? 'an' : 'a'} ${expected}` : 'a different type'}`;
-  }
-  else if (v.keyword === 'too_small' || v.keyword === 'too_big') {
+    sentence = v.message?.endsWith('received undefined')
+      ? `${subject} is required`
+      : `${subject} must be ${expected ? `${/^[aeiou]/.test(expected) ? 'an' : 'a'} ${expected}` : 'a different type'}`;
+  } else if (v.keyword === 'too_small' || v.keyword === 'too_big') {
     const small = v.keyword === 'too_small';
     const bound = n(small ? 'minimum' : 'maximum');
     const op = p.inclusive === false ? (small ? 'more than' : 'less than') : small ? 'at least' : 'at most';
-    if (bound !== null && p.origin === 'string') sentence = small && bound === '1' ? `${subject} is required` : `${subject} must be ${op} ${bound} characters`;
+    if (bound !== null && p.origin === 'string')
+      sentence = small && bound === '1' ? `${subject} is required` : `${subject} must be ${op} ${bound} characters`;
     else if (bound !== null && p.origin === 'array') sentence = `${subject} needs ${op} ${bound} ${bound === '1' ? 'item' : 'items'}`;
     else if (bound !== null && p.origin === 'number') sentence = `${subject} must be ${op} ${bound}`;
   } else if (v.keyword === 'invalid_value' && Array.isArray(p.values)) {
     const values = p.values.map((x) => JSON.stringify(x));
     sentence = values.length === 1 ? `${subject} must be ${values[0]}` : `${subject} must be one of ${values.join(', ')}`;
-  } else if (v.keyword === 'invalid_format' && typeof p.format === 'string') sentence = `${subject} must be a valid ${FORMATS[p.format] ?? p.format}`;
+  } else if (v.keyword === 'invalid_format' && typeof p.format === 'string')
+    sentence = `${subject} must be a valid ${FORMATS[p.format] ?? p.format}`;
   else if (v.keyword === 'unrecognized_keys' && Array.isArray(p.keys)) {
     const keys = p.keys.map((k) => `"${String(k)}"`).join(', ');
     sentence = `Remove the unknown ${p.keys.length === 1 ? 'field' : 'fields'} ${keys}${label ? ` from ${label}` : ''}`;
@@ -132,15 +154,27 @@ export function registerErrorHandling(app: FastifyInstance, opts: { maxUploadByt
         const [code, message] = (fe.code && friendly[fe.code]) || [fe.code ?? 'BAD_REQUEST', plainMessage(fe.statusCode, fe.message)];
         body = { error: { code, message } };
         // v1.1.1: a multipart file over the server-wide limit (outside a route's own handling) is still FILE_TOO_LARGE.
-        if (fe.code === 'FST_REQ_FILE_TOO_LARGE') body = { error: { code: 'FILE_TOO_LARGE', message: 'The file is too large', details: { purpose: null, max_bytes: opts.maxUploadBytes ?? null } } };
+        if (fe.code === 'FST_REQ_FILE_TOO_LARGE')
+          body = {
+            error: {
+              code: 'FILE_TOO_LARGE',
+              message: 'The file is too large',
+              details: { purpose: null, max_bytes: opts.maxUploadBytes ?? null },
+            },
+          };
       } else {
         body = { error: { code: 'INTERNAL', message: 'Internal server error' } };
       }
     }
     // The original error (a StorageUnavailableError keeps the SDK's error as its cause); only the envelope goes out.
     if (status >= 500 && !isResponseSerializationError(err)) req.log.error({ err: caught }, 'request failed');
-    const rejection=req.physicalRejection??req.coverageRejection??req.normalTransferRejection??req.normalCheckoutRejection??req.normalArrivalRejection;
-    if(rejection&&[400,403,404,409,422].includes(status))body.error.details={rejection,reason:body.error.details??null};
+    const rejection =
+      req.physicalRejection ??
+      req.coverageRejection ??
+      req.normalTransferRejection ??
+      req.normalCheckoutRejection ??
+      req.normalArrivalRejection;
+    if (rejection && [400, 403, 404, 409, 422].includes(status)) body.error.details = { rejection, reason: body.error.details ?? null };
     void reply.code(status).send(body);
   });
 

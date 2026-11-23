@@ -6,8 +6,19 @@ import { zip } from './zip.ts';
  * more tables (each with an optional heading and a repeating header row), landscape A4, and a footer line on every page.
  * Text only and escaped, so no field, macro or link can be injected.
  */
-interface DocxSection { heading?: string; columns: Array<{ header: string; width: number }>; rows: string[][] }
-interface DocxTable { title: string; meta: string[]; columns?: Array<{ header: string; width: number }>; rows?: string[][]; sections?: DocxSection[]; footer: string }
+interface DocxSection {
+  heading?: string;
+  columns: Array<{ header: string; width: number }>;
+  rows: string[][];
+}
+interface DocxTable {
+  title: string;
+  meta: string[];
+  columns?: Array<{ header: string; width: number }>;
+  rows?: string[][];
+  sections?: DocxSection[];
+  footer: string;
+}
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -15,8 +26,13 @@ const run = (text: string, o: { bold?: boolean; size?: number } = {}) =>
   `<w:r><w:rPr>${o.bold ? '<w:b/>' : ''}${o.size ? `<w:sz w:val="${o.size}"/>` : ''}</w:rPr><w:t xml:space="preserve">${xmlText(text)}</w:t></w:r>`;
 const para = (text: string, o: { bold?: boolean; size?: number } = {}) => `<w:p>${run(text, o)}</w:p>`;
 const cell = (text: string, width: number, header: boolean) =>
-  `<w:tc><w:tcPr><w:tcW w:w="${width}" w:type="dxa"/></w:tcPr>${text.split('\n').map((l) => `<w:p>${run(l, { bold: header, size: 18 })}</w:p>`).join('')}</w:tc>`;
-const border = ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map((b) => `<w:${b} w:val="single" w:sz="4" w:space="0" w:color="999999"/>`).join('');
+  `<w:tc><w:tcPr><w:tcW w:w="${width}" w:type="dxa"/></w:tcPr>${text
+    .split('\n')
+    .map((l) => `<w:p>${run(l, { bold: header, size: 18 })}</w:p>`)
+    .join('')}</w:tc>`;
+const border = ['top', 'left', 'bottom', 'right', 'insideH', 'insideV']
+  .map((b) => `<w:${b} w:val="single" w:sz="4" w:space="0" w:color="999999"/>`)
+  .join('');
 
 function table(s: DocxSection) {
   // Landscape A4 is 16838 × 11906 twips; 1 cm margins leave about 15700 for the table.
@@ -47,8 +63,15 @@ ${sections.map(table).join('')}
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdFooter" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/></Relationships>`;
   const core = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${xmlText(t.title)}</dc:title><dc:creator>Milagros LGU IDS</dc:creator><dcterms:created xsi:type="dcterms:W3CDTF">${at.toISOString().slice(0, 19)}Z</dcterms:created></cp:coreProperties>`;
-  return zip([
-    { name: '[Content_Types].xml', data: types }, { name: '_rels/.rels', data: rels }, { name: 'docProps/core.xml', data: core },
-    { name: 'word/document.xml', data: document }, { name: 'word/_rels/document.xml.rels', data: docRels }, { name: 'word/footer1.xml', data: footer },
-  ], at);
+  return zip(
+    [
+      { name: '[Content_Types].xml', data: types },
+      { name: '_rels/.rels', data: rels },
+      { name: 'docProps/core.xml', data: core },
+      { name: 'word/document.xml', data: document },
+      { name: 'word/_rels/document.xml.rels', data: docRels },
+      { name: 'word/footer1.xml', data: footer },
+    ],
+    at,
+  );
 }

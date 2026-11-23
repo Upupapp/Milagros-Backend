@@ -36,7 +36,8 @@ export function changedOnly<T extends object>(row: T, patch: Partial<T>): Partia
 
 /** Throws 409 VERSION_CONFLICT when the caller sent a version (0 included) that is not the stored one. */
 export function assertVersion(entity: string, row: { id: string; version: number }, expected: number | undefined | null): void {
-  if (expected !== undefined && expected !== null && expected !== row.version) throw new VersionConflictError(entity, row.id, expected, row.version);
+  if (expected !== undefined && expected !== null && expected !== row.version)
+    throw new VersionConflictError(entity, row.id, expected, row.version);
 }
 
 export interface SaveChangeOptions<T extends Row> {
@@ -52,7 +53,14 @@ export interface SaveChangeOptions<T extends Row> {
  * Applies `patch` to `row` only if it changes something: then the row is updated (version guard on the row read in
  * this unit of work) and one audit row is written. Otherwise the request is marked as a no-op and `row` is returned.
  */
-export async function saveChange<T extends Row>(tx: RepositoryFactory, req: FastifyRequest, repo: Repository<T>, row: T, patch: Partial<T>, opts: SaveChangeOptions<T>): Promise<{ saved: T; changed: boolean }> {
+export async function saveChange<T extends Row>(
+  tx: RepositoryFactory,
+  req: FastifyRequest,
+  repo: Repository<T>,
+  row: T,
+  patch: Partial<T>,
+  opts: SaveChangeOptions<T>,
+): Promise<{ saved: T; changed: boolean }> {
   assertVersion('record', row, opts.expectedVersion);
   const diff = changedOnly(row, patch);
   if (!Object.keys(diff).length) {

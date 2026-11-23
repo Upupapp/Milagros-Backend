@@ -24,7 +24,11 @@ export const canSubmit = (p: Person) => can(p, TAB, SUB, SUBMIT);
 export const canDecideKind = (p: Person, kind: BarangayUpdateKind) => can(p, TAB, SUB, decidingAction(kind));
 
 /** The update, for someone who may open Barangay updates and whose barangays include it. */
-export async function readable(req: FastifyRequest, tx: RepositoryFactory, id: string): Promise<{ ctx: Awaited<ReturnType<typeof requireStaff>>; row: BarangayUpdateRow }> {
+export async function readable(
+  req: FastifyRequest,
+  tx: RepositoryFactory,
+  id: string,
+): Promise<{ ctx: Awaited<ReturnType<typeof requireStaff>>; row: BarangayUpdateRow }> {
   const ctx = await requireStaff(req);
   assertSub(ctx.person, TAB, SUB);
   assertCan(ctx.person, TAB, SUB, 'View');

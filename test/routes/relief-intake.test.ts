@@ -1,142 +1,380 @@
 import assert from 'node:assert/strict';
-import {it} from 'node:test';
-import {randomUUID} from 'node:crypto';
-import {readFile} from 'node:fs/promises';
-import {buildDemoApp,bearer,signIn,PERLITA,NICANOR} from '../helpers.ts';
-import {caller} from '../request-helpers.ts';
-import {C} from '../../src/data/collections.ts';
-import type {FastifyInstance} from 'fastify';
+import { it } from 'node:test';
+import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { buildDemoApp, bearer, signIn, PERLITA, NICANOR } from '../helpers.ts';
+import { caller } from '../request-helpers.ts';
+import { C } from '../../src/data/collections.ts';
+import type { FastifyInstance } from 'fastify';
 /** Staff assessment audit rows of one intake (item 16 also audits the resident's own writes and staff reads of it). */
-const startAudits=async(app:FastifyInstance,id:string)=>(await app.deps.store.repo(C.auditLog).all({entity:'relief_intake',entity_id:id})).filter(a=>a.action==='relief_intake.start_assessment').length;
-import {bodyHash} from '../../src/modules/relief-intake/service.ts';
-import {INTAKE,OWN,ASSESS,ASSIGN} from '../../src/modules/relief-intake/schemas.ts';
-import {MemoryEngine} from '../../src/adapters/data/memory/engine.ts';
-import {ManualClock} from '../../src/ports/clock.ts';
-import {randomIdGen} from '../../src/ports/idgen.ts';
+const startAudits = async (app: FastifyInstance, id: string) =>
+  (await app.deps.store.repo(C.auditLog).all({ entity: 'relief_intake', entity_id: id })).filter(
+    (a) => a.action === 'relief_intake.start_assessment',
+  ).length;
+import { bodyHash } from '../../src/modules/relief-intake/service.ts';
+import { INTAKE, OWN, ASSESS, ASSIGN } from '../../src/modules/relief-intake/schemas.ts';
+import { MemoryEngine } from '../../src/adapters/data/memory/engine.ts';
+import { ManualClock } from '../../src/ports/clock.ts';
+import { randomIdGen } from '../../src/ports/idgen.ts';
 
-class FaultStore extends MemoryEngine {protected override readonly persistsRows=true;fail=false;protected override async persist(){if(this.fail)throw Error('Generated intake commit failure');}}
-const key=(contract=INTAKE)=>({contract,client_uuid:randomUUID(),attempt_id:randomUUID()});
-async function setup(){
-  const clock=new ManualClock('2026-10-18T00:00:00Z'),store=new FaultStore(clock,randomIdGen),app=await buildDemoApp({}, {clock,store}),call=caller(app);
-  const sa=bearer(await signIn(app,'sa@milagros-admin.test')),citizen=bearer(await signIn(app,PERLITA)),other=bearer(await signIn(app,NICANOR));
-  assert.equal((await call('GET','/citizen/household',citizen)).statusCode,200);
-  const grant=async(actions=['View','Approve relief'],scope:'lgu'|string[]='lgu')=>{const r=await call('PUT','/staff/users/viewer/grants',sa,{scope,tabs:{sakuna:{subs:['relief-and-logistics'],items:{'Relief & logistics':actions}}}});assert.equal(r.statusCode,200,r.body);};
-  await grant();const reviewer=bearer(await signIn(app,'viewer@milagros-admin.test'));
-  const assign=async(active=true,expected_version=0)=>{const b={...key(ASSIGN),expected_version,scope:{kind:'tulong_overall'},active},r=await call('PUT','/staff/relief-intake-assignments/viewer',sa,b);assert.equal(r.statusCode,200,r.body);return {body:b,result:r.json()};};
-  const create=async(program_key:string|null=null)=>{const b={...key(),need:'  Generated family water need  ',program_key,catalogue_choice:null},r=await call('POST','/citizen/relief-intakes',citizen,b);assert.equal(r.statusCode,200,r.body);return {body:b,result:r.json(),id:r.json().current.id as string};};
-  const submit=async(id:string,version=1)=>{const b={...key(),expected_version:version},r=await call('POST','/citizen/relief-intakes/'+id+'/submit',citizen,b);assert.equal(r.statusCode,200,r.body);return {body:b,result:r.json()};};
-  return {app,store,clock,call,sa,citizen,other,reviewer,grant,assign,create,submit};
+class FaultStore extends MemoryEngine {
+  protected override readonly persistsRows = true;
+  fail = false;
+  protected override async persist() {
+    if (this.fail) throw Error('Generated intake commit failure');
+  }
 }
-it('normal citizen need draft/edit/submit → assigned review start → safe own history; no policy or stock prerequisite',async()=>{
-  const x=await setup();const {app,call,citizen,reviewer,sa}=x;
-  try{
-    const context=await call('GET','/citizen/relief-intake-context?contract='+INTAKE,citizen);assert.equal(context.statusCode,200,context.body);assert.equal(context.json().can_create,true);
-    await x.assign();const d=await x.create(),path='/citizen/relief-intakes/'+d.id;
-    assert.equal(d.result.current.need,'Generated family water need');assert.equal(d.result.current.stage,'draft');
-    assert.equal((await call('GET','/staff/relief-intakes/'+d.id+'?contract='+ASSESS,reviewer)).statusCode,404);
-    assert.equal((await call('GET','/staff/relief-intakes?contract='+ASSESS,reviewer)).json().items.length,0);
-    const edit={...key(),expected_version:1,need:'Generated revised need'},edited=await call('PATCH',path,citizen,edit);assert.equal(edited.statusCode,200,edited.body);assert.equal(edited.json().current.version,2);
-    assert.equal((await call('PATCH',path,citizen,{...key(),expected_version:2,need:'Generated',program_key:null})).statusCode,400);
-    await x.submit(d.id,2);
-    const queue=await call('GET','/staff/relief-intakes?contract='+ASSESS+'&unassigned_only=true',reviewer);assert.equal(queue.statusCode,200,queue.body);assert.equal(queue.json().items.length,1);assert.equal(queue.json().items[0].intake.capabilities.edit,false);
-    const start={...key(ASSESS),expected_version:3},started=await call('POST','/staff/relief-intakes/'+d.id+'/start-assessment',reviewer,start);assert.equal(started.statusCode,200,started.body);
-    assert.equal(started.json().original.stage,'under_review');assert.equal(started.json().original.acting_person_id,'viewer');assert.equal(started.json().current.rules_evaluated,false);assert.equal(started.json().current.stock_effect,'none');
-    const own=await call('GET',path+'?contract='+OWN,citizen);assert.equal(own.statusCode,200);assert.equal(own.json().version,4);assert.deepEqual(own.json().history.map((h:{kind:string})=>h.kind),['draft','draft','requested','under_review']);
-    for(const field of ['assignment_id','actor_user_id','family_name','warehouse_id','rule_revision','acting_person_id'])assert(!own.body.includes(field));
-    for(const field of ['approved_quantity','released_quantity','received_quantity','decision','variance'])assert.equal(own.json()[field],null);
-    assert.equal((await call('GET','/staff/relief-intakes/'+d.id+'?contract='+ASSESS,sa)).statusCode,403);
-    assert.equal(await app.deps.store.repo(C.reliefLots).count(),0);assert.equal(await app.deps.store.repo(C.reliefStockMovements).count(),0);
-    assert.match(String(own.headers['cache-control']),/no-store/);
-  }finally{await app.close();}
+const key = (contract = INTAKE) => ({ contract, client_uuid: randomUUID(), attempt_id: randomUUID() });
+async function setup() {
+  const clock = new ManualClock('2026-10-18T00:00:00Z'),
+    store = new FaultStore(clock, randomIdGen),
+    app = await buildDemoApp({}, { clock, store }),
+    call = caller(app);
+  const sa = bearer(await signIn(app, 'sa@milagros-admin.test')),
+    citizen = bearer(await signIn(app, PERLITA)),
+    other = bearer(await signIn(app, NICANOR));
+  assert.equal((await call('GET', '/citizen/household', citizen)).statusCode, 200);
+  const grant = async (actions = ['View', 'Approve relief'], scope: 'lgu' | string[] = 'lgu') => {
+    const r = await call('PUT', '/staff/users/viewer/grants', sa, {
+      scope,
+      tabs: { sakuna: { subs: ['relief-and-logistics'], items: { 'Relief & logistics': actions } } },
+    });
+    assert.equal(r.statusCode, 200, r.body);
+  };
+  await grant();
+  const reviewer = bearer(await signIn(app, 'viewer@milagros-admin.test'));
+  const assign = async (active = true, expected_version = 0) => {
+    const b = { ...key(ASSIGN), expected_version, scope: { kind: 'tulong_overall' }, active },
+      r = await call('PUT', '/staff/relief-intake-assignments/viewer', sa, b);
+    assert.equal(r.statusCode, 200, r.body);
+    return { body: b, result: r.json() };
+  };
+  const create = async (program_key: string | null = null) => {
+    const b = { ...key(), need: '  Generated family water need  ', program_key, catalogue_choice: null },
+      r = await call('POST', '/citizen/relief-intakes', citizen, b);
+    assert.equal(r.statusCode, 200, r.body);
+    return { body: b, result: r.json(), id: r.json().current.id as string };
+  };
+  const submit = async (id: string, version = 1) => {
+    const b = { ...key(), expected_version: version },
+      r = await call('POST', '/citizen/relief-intakes/' + id + '/submit', citizen, b);
+    assert.equal(r.statusCode, 200, r.body);
+    return { body: b, result: r.json() };
+  };
+  return { app, store, clock, call, sa, citizen, other, reviewer, grant, assign, create, submit };
+}
+it('normal citizen need draft/edit/submit → assigned review start → safe own history; no policy or stock prerequisite', async () => {
+  const x = await setup();
+  const { app, call, citizen, reviewer, sa } = x;
+  try {
+    const context = await call('GET', '/citizen/relief-intake-context?contract=' + INTAKE, citizen);
+    assert.equal(context.statusCode, 200, context.body);
+    assert.equal(context.json().can_create, true);
+    await x.assign();
+    const d = await x.create(),
+      path = '/citizen/relief-intakes/' + d.id;
+    assert.equal(d.result.current.need, 'Generated family water need');
+    assert.equal(d.result.current.stage, 'draft');
+    assert.equal((await call('GET', '/staff/relief-intakes/' + d.id + '?contract=' + ASSESS, reviewer)).statusCode, 404);
+    assert.equal((await call('GET', '/staff/relief-intakes?contract=' + ASSESS, reviewer)).json().items.length, 0);
+    const edit = { ...key(), expected_version: 1, need: 'Generated revised need' },
+      edited = await call('PATCH', path, citizen, edit);
+    assert.equal(edited.statusCode, 200, edited.body);
+    assert.equal(edited.json().current.version, 2);
+    assert.equal(
+      (await call('PATCH', path, citizen, { ...key(), expected_version: 2, need: 'Generated', program_key: null })).statusCode,
+      400,
+    );
+    await x.submit(d.id, 2);
+    const queue = await call('GET', '/staff/relief-intakes?contract=' + ASSESS + '&unassigned_only=true', reviewer);
+    assert.equal(queue.statusCode, 200, queue.body);
+    assert.equal(queue.json().items.length, 1);
+    assert.equal(queue.json().items[0].intake.capabilities.edit, false);
+    const start = { ...key(ASSESS), expected_version: 3 },
+      started = await call('POST', '/staff/relief-intakes/' + d.id + '/start-assessment', reviewer, start);
+    assert.equal(started.statusCode, 200, started.body);
+    assert.equal(started.json().original.stage, 'under_review');
+    assert.equal(started.json().original.acting_person_id, 'viewer');
+    assert.equal(started.json().current.rules_evaluated, false);
+    assert.equal(started.json().current.stock_effect, 'none');
+    const own = await call('GET', path + '?contract=' + OWN, citizen);
+    assert.equal(own.statusCode, 200);
+    assert.equal(own.json().version, 4);
+    assert.deepEqual(
+      own.json().history.map((h: { kind: string }) => h.kind),
+      ['draft', 'draft', 'requested', 'under_review'],
+    );
+    for (const field of ['assignment_id', 'actor_user_id', 'family_name', 'warehouse_id', 'rule_revision', 'acting_person_id'])
+      assert(!own.body.includes(field));
+    for (const field of ['approved_quantity', 'released_quantity', 'received_quantity', 'decision', 'variance'])
+      assert.equal(own.json()[field], null);
+    assert.equal((await call('GET', '/staff/relief-intakes/' + d.id + '?contract=' + ASSESS, sa)).statusCode, 403);
+    assert.equal(await app.deps.store.repo(C.reliefLots).count(), 0);
+    assert.equal(await app.deps.store.repo(C.reliefStockMovements).count(), 0);
+    assert.match(String(own.headers['cache-control']), /no-store/);
+  } finally {
+    await app.close();
+  }
 });
-it('exact UUID/body replay, independently current result, stale proof and GET uncertainty',async()=>{
-  const x=await setup();const {app,call,citizen,reviewer}=x;
-  try{
-    await x.assign();const d=await x.create(),path='/citizen/relief-intakes/'+d.id;
-    const replay=await call('POST','/citizen/relief-intakes',citizen,d.body);assert.equal(replay.statusCode,200,replay.body);assert.deepEqual(replay.json().original,d.result.original);
-    const normalizedCollision=await call('POST','/citizen/relief-intakes',citizen,{...d.body,need:d.body.need.trim()});assert.equal(normalizedCollision.statusCode,409);assert(!normalizedCollision.json().error.details?.rejection);
-    await x.submit(d.id);const recovered=await call('GET','/citizen/relief-intake-commands/'+d.body.client_uuid+'?contract='+INTAKE,citizen);assert.deepEqual(recovered.json().original,d.result.original);assert.equal(recovered.json().current.stage,'requested');
-    const b={...key(ASSESS),expected_version:1},stale=await call('POST','/staff/relief-intakes/'+d.id+'/start-assessment',reviewer,b);assert.equal(stale.statusCode,409,stale.body);const proof=stale.json().error.details.rejection;assert.equal(proof.request_hash,bodyHash(b));assert.equal(proof.kind,'start_assessment');assert.equal(proof.first_dispatch_only,true);
-    const unknown=await call('GET','/staff/relief-assessment-commands/'+b.client_uuid+'?contract='+ASSESS,reviewer);assert.equal(unknown.statusCode,404);assert.equal(unknown.json().error.code,'ASSESSMENT_COMMAND_UNRESOLVED');assert(!unknown.json().error.details?.rejection);
-    const startedBody={...key(ASSESS),expected_version:2},started=await call('POST','/staff/relief-intakes/'+d.id+'/start-assessment',reviewer,startedBody);assert.equal(started.statusCode,200,started.body);
-    const again=await call('POST','/staff/relief-intakes/'+d.id+'/start-assessment',reviewer,startedBody);assert.equal(again.statusCode,200,again.body);assert.deepEqual(again.json().original,started.json().original);
-    assert.equal((await call('POST','/staff/relief-intakes/'+d.id+'/start-assessment',reviewer,{...key(ASSESS),expected_version:3})).statusCode,409);
-    assert.equal((await call('POST',path+'/submit',citizen,{...key(),client_uuid:d.body.client_uuid,expected_version:3})).statusCode,409);
-    assert.equal(await app.deps.store.repo(C.reliefIntakeHistory).count({intake_id:d.id}),3);
-    assert.equal(await startAudits(app,d.id),1);
-  }finally{await app.close();}
+it('exact UUID/body replay, independently current result, stale proof and GET uncertainty', async () => {
+  const x = await setup();
+  const { app, call, citizen, reviewer } = x;
+  try {
+    await x.assign();
+    const d = await x.create(),
+      path = '/citizen/relief-intakes/' + d.id;
+    const replay = await call('POST', '/citizen/relief-intakes', citizen, d.body);
+    assert.equal(replay.statusCode, 200, replay.body);
+    assert.deepEqual(replay.json().original, d.result.original);
+    const normalizedCollision = await call('POST', '/citizen/relief-intakes', citizen, { ...d.body, need: d.body.need.trim() });
+    assert.equal(normalizedCollision.statusCode, 409);
+    assert(!normalizedCollision.json().error.details?.rejection);
+    await x.submit(d.id);
+    const recovered = await call('GET', '/citizen/relief-intake-commands/' + d.body.client_uuid + '?contract=' + INTAKE, citizen);
+    assert.deepEqual(recovered.json().original, d.result.original);
+    assert.equal(recovered.json().current.stage, 'requested');
+    const b = { ...key(ASSESS), expected_version: 1 },
+      stale = await call('POST', '/staff/relief-intakes/' + d.id + '/start-assessment', reviewer, b);
+    assert.equal(stale.statusCode, 409, stale.body);
+    const proof = stale.json().error.details.rejection;
+    assert.equal(proof.request_hash, bodyHash(b));
+    assert.equal(proof.kind, 'start_assessment');
+    assert.equal(proof.first_dispatch_only, true);
+    const unknown = await call('GET', '/staff/relief-assessment-commands/' + b.client_uuid + '?contract=' + ASSESS, reviewer);
+    assert.equal(unknown.statusCode, 404);
+    assert.equal(unknown.json().error.code, 'ASSESSMENT_COMMAND_UNRESOLVED');
+    assert(!unknown.json().error.details?.rejection);
+    const startedBody = { ...key(ASSESS), expected_version: 2 },
+      started = await call('POST', '/staff/relief-intakes/' + d.id + '/start-assessment', reviewer, startedBody);
+    assert.equal(started.statusCode, 200, started.body);
+    const again = await call('POST', '/staff/relief-intakes/' + d.id + '/start-assessment', reviewer, startedBody);
+    assert.equal(again.statusCode, 200, again.body);
+    assert.deepEqual(again.json().original, started.json().original);
+    assert.equal(
+      (await call('POST', '/staff/relief-intakes/' + d.id + '/start-assessment', reviewer, { ...key(ASSESS), expected_version: 3 }))
+        .statusCode,
+      409,
+    );
+    assert.equal(
+      (await call('POST', path + '/submit', citizen, { ...key(), client_uuid: d.body.client_uuid, expected_version: 3 })).statusCode,
+      409,
+    );
+    assert.equal(await app.deps.store.repo(C.reliefIntakeHistory).count({ intake_id: d.id }), 3);
+    assert.equal(await startAudits(app, d.id), 1);
+  } finally {
+    await app.close();
+  }
 });
-it('assignment normal controls, exact versions, revocation, no implicit fine grants and current recovery gates',async()=>{
-  const x=await setup();const {app,call,sa,citizen,reviewer}=x;
-  try{
-    const grantsBefore=await app.deps.store.repo(C.staffGrants).find({where:{tab:'sakuna'}}),a=await x.assign();
-    assert.deepEqual(await app.deps.store.repo(C.staffGrants).find({where:{tab:'sakuna'}}),grantsBefore);
-    const replay=await call('PUT','/staff/relief-intake-assignments/viewer',sa,a.body);assert.equal(replay.statusCode,200,replay.body);assert.deepEqual(replay.json().original,a.result.original);
-    const d=await x.create();await x.submit(d.id);const b={...key(ASSESS),expected_version:2},start=await call('POST','/staff/relief-intakes/'+d.id+'/start-assessment',reviewer,b);assert.equal(start.statusCode,200,start.body);
-    await x.assign(false,1);
-    assert.equal((await call('GET','/staff/relief-assessment-commands/'+b.client_uuid+'?contract='+ASSESS,reviewer)).statusCode,403);
-    assert.equal((await call('GET','/staff/relief-intakes/'+d.id+'?contract='+ASSESS,reviewer)).statusCode,403);
-    assert.equal((await call('PUT','/staff/relief-intake-assignments/viewer',sa,{...key(ASSIGN),expected_version:1,scope:{kind:'tulong_overall'},active:true})).statusCode,409);
-    await x.assign(true,2);await x.grant(['View']);
-    assert.equal((await call('GET','/staff/relief-intakes/'+d.id+'?contract='+ASSESS,reviewer)).statusCode,200);
-    assert.equal((await call('GET','/staff/relief-assessment-commands/'+b.client_uuid+'?contract='+ASSESS,reviewer)).statusCode,403);
-    assert.equal((await call('PUT','/staff/relief-intake-assignments/viewer',reviewer,{...key(ASSIGN),expected_version:3,scope:{kind:'tulong_overall'},active:false})).statusCode,403);
-    assert.equal((await call('PUT','/staff/relief-intake-assignments/sa',sa,{...key(ASSIGN),expected_version:0,scope:{kind:'tulong_overall'},active:true})).statusCode,403);
-    assert.equal((await call('GET','/staff/relief-intake-assignments/viewer?contract='+ASSIGN,citizen)).statusCode,403);
-    assert.equal((await call('GET','/staff/relief-intake-context?contract='+ASSESS,{...sa,'x-view-as':'viewer'})).statusCode,403);
-  }finally{await app.close();}
+it('assignment normal controls, exact versions, revocation, no implicit fine grants and current recovery gates', async () => {
+  const x = await setup();
+  const { app, call, sa, citizen, reviewer } = x;
+  try {
+    const grantsBefore = await app.deps.store.repo(C.staffGrants).find({ where: { tab: 'sakuna' } }),
+      a = await x.assign();
+    assert.deepEqual(await app.deps.store.repo(C.staffGrants).find({ where: { tab: 'sakuna' } }), grantsBefore);
+    const replay = await call('PUT', '/staff/relief-intake-assignments/viewer', sa, a.body);
+    assert.equal(replay.statusCode, 200, replay.body);
+    assert.deepEqual(replay.json().original, a.result.original);
+    const d = await x.create();
+    await x.submit(d.id);
+    const b = { ...key(ASSESS), expected_version: 2 },
+      start = await call('POST', '/staff/relief-intakes/' + d.id + '/start-assessment', reviewer, b);
+    assert.equal(start.statusCode, 200, start.body);
+    await x.assign(false, 1);
+    assert.equal(
+      (await call('GET', '/staff/relief-assessment-commands/' + b.client_uuid + '?contract=' + ASSESS, reviewer)).statusCode,
+      403,
+    );
+    assert.equal((await call('GET', '/staff/relief-intakes/' + d.id + '?contract=' + ASSESS, reviewer)).statusCode, 403);
+    assert.equal(
+      (
+        await call('PUT', '/staff/relief-intake-assignments/viewer', sa, {
+          ...key(ASSIGN),
+          expected_version: 1,
+          scope: { kind: 'tulong_overall' },
+          active: true,
+        })
+      ).statusCode,
+      409,
+    );
+    await x.assign(true, 2);
+    await x.grant(['View']);
+    assert.equal((await call('GET', '/staff/relief-intakes/' + d.id + '?contract=' + ASSESS, reviewer)).statusCode, 200);
+    assert.equal(
+      (await call('GET', '/staff/relief-assessment-commands/' + b.client_uuid + '?contract=' + ASSESS, reviewer)).statusCode,
+      403,
+    );
+    assert.equal(
+      (
+        await call('PUT', '/staff/relief-intake-assignments/viewer', reviewer, {
+          ...key(ASSIGN),
+          expected_version: 3,
+          scope: { kind: 'tulong_overall' },
+          active: false,
+        })
+      ).statusCode,
+      403,
+    );
+    assert.equal(
+      (
+        await call('PUT', '/staff/relief-intake-assignments/sa', sa, {
+          ...key(ASSIGN),
+          expected_version: 0,
+          scope: { kind: 'tulong_overall' },
+          active: true,
+        })
+      ).statusCode,
+      403,
+    );
+    assert.equal((await call('GET', '/staff/relief-intake-assignments/viewer?contract=' + ASSIGN, citizen)).statusCode, 403);
+    assert.equal((await call('GET', '/staff/relief-intake-context?contract=' + ASSESS, { ...sa, 'x-view-as': 'viewer' })).statusCode, 403);
+  } finally {
+    await app.close();
+  }
 });
-it('own privacy, programme binding and scope/filter cursor reject stale or foreign access',async()=>{
-  const x=await setup();const {app,call,citizen,other,reviewer,sa}=x;
-  try{
-    const cat=await call('GET','/citizen/relief-programs?contract='+INTAKE,citizen);assert.equal(cat.statusCode,200,cat.body);for(const p of cat.json().items)assert.deepEqual(p.choices,[]);
-    const p=cat.json().items[0];assert(p,'Demo has a published program');
-    const ab={...key(ASSIGN),expected_version:0,scope:{kind:'program',program_key:p.key},active:true};assert.equal((await call('PUT','/staff/relief-intake-assignments/viewer',sa,ab)).statusCode,200);
-    const d=await x.create(p.key);const edited=await call('PATCH','/citizen/relief-intakes/'+d.id,citizen,{...key(),expected_version:1,need:'Generated need-only edit'});assert.equal(edited.statusCode,200);assert.equal(edited.json().current.program.key,p.key);
-    await x.submit(d.id,2);const unassigned=await x.create();await x.submit(unassigned.id);
-    assert.equal((await call('GET','/staff/relief-intakes/'+unassigned.id+'?contract='+ASSESS,reviewer)).statusCode,403);
-    assert.equal((await call('GET','/staff/relief-intakes?contract='+ASSESS+'&unassigned_only=true',reviewer)).statusCode,403);
-    const another=await x.create(p.key);await x.submit(another.id);
-    const first=await call('GET','/staff/relief-intakes?contract='+ASSESS+'&limit=1',reviewer);assert.equal(first.statusCode,200,first.body);assert(first.json().next_cursor);
-    const cursor=encodeURIComponent(first.json().next_cursor);assert.equal((await call('GET','/staff/relief-intakes?contract='+ASSESS+'&limit=1&q=changed&cursor='+cursor,reviewer)).statusCode,400);
-    assert.equal((await call('GET','/citizen/relief-intakes/'+d.id+'?contract='+OWN,other)).statusCode,404);
-    assert.equal((await call('GET','/citizen/relief-intake-commands/'+d.body.client_uuid+'?contract='+INTAKE,other)).statusCode,404);
-    await x.grant(['View','Approve relief'],[]);assert.equal((await call('GET','/staff/relief-intakes/'+d.id+'?contract='+ASSESS,reviewer)).statusCode,403);
-    assert.equal((await call('GET','/staff/relief-intakes?contract='+ASSESS+'&limit=1&cursor='+cursor,reviewer)).statusCode,400);
-  }finally{await app.close();}
+it('own privacy, programme binding and scope/filter cursor reject stale or foreign access', async () => {
+  const x = await setup();
+  const { app, call, citizen, other, reviewer, sa } = x;
+  try {
+    const cat = await call('GET', '/citizen/relief-programs?contract=' + INTAKE, citizen);
+    assert.equal(cat.statusCode, 200, cat.body);
+    for (const p of cat.json().items) assert.deepEqual(p.choices, []);
+    const p = cat.json().items[0];
+    assert(p, 'Demo has a published program');
+    const ab = { ...key(ASSIGN), expected_version: 0, scope: { kind: 'program', program_key: p.key }, active: true };
+    assert.equal((await call('PUT', '/staff/relief-intake-assignments/viewer', sa, ab)).statusCode, 200);
+    const d = await x.create(p.key);
+    const edited = await call('PATCH', '/citizen/relief-intakes/' + d.id, citizen, {
+      ...key(),
+      expected_version: 1,
+      need: 'Generated need-only edit',
+    });
+    assert.equal(edited.statusCode, 200);
+    assert.equal(edited.json().current.program.key, p.key);
+    await x.submit(d.id, 2);
+    const unassigned = await x.create();
+    await x.submit(unassigned.id);
+    assert.equal((await call('GET', '/staff/relief-intakes/' + unassigned.id + '?contract=' + ASSESS, reviewer)).statusCode, 403);
+    assert.equal((await call('GET', '/staff/relief-intakes?contract=' + ASSESS + '&unassigned_only=true', reviewer)).statusCode, 403);
+    const another = await x.create(p.key);
+    await x.submit(another.id);
+    const first = await call('GET', '/staff/relief-intakes?contract=' + ASSESS + '&limit=1', reviewer);
+    assert.equal(first.statusCode, 200, first.body);
+    assert(first.json().next_cursor);
+    const cursor = encodeURIComponent(first.json().next_cursor);
+    assert.equal(
+      (await call('GET', '/staff/relief-intakes?contract=' + ASSESS + '&limit=1&q=changed&cursor=' + cursor, reviewer)).statusCode,
+      400,
+    );
+    assert.equal((await call('GET', '/citizen/relief-intakes/' + d.id + '?contract=' + OWN, other)).statusCode, 404);
+    assert.equal(
+      (await call('GET', '/citizen/relief-intake-commands/' + d.body.client_uuid + '?contract=' + INTAKE, other)).statusCode,
+      404,
+    );
+    await x.grant(['View', 'Approve relief'], []);
+    assert.equal((await call('GET', '/staff/relief-intakes/' + d.id + '?contract=' + ASSESS, reviewer)).statusCode, 403);
+    assert.equal((await call('GET', '/staff/relief-intakes?contract=' + ASSESS + '&limit=1&cursor=' + cursor, reviewer)).statusCode, 400);
+  } finally {
+    await app.close();
+  }
 });
-it('concurrent versions and commit failure leave no partial command/history/audit; failed dispatch has no proof',async()=>{
-  const x=await setup();const {app,call,citizen,reviewer,store}=x;
-  try{
-    await x.assign();const d=await x.create();await x.submit(d.id);
-    const write=(body:unknown)=>call('POST','/staff/relief-intakes/'+d.id+'/start-assessment',reviewer,body);
-    const b={...key(ASSESS),expected_version:2};store.fail=true;const fail=await write(b);store.fail=false;
-    assert.equal(fail.statusCode,500,fail.body);assert(!fail.json().error.details?.rejection);assert.equal((await app.deps.store.repo(C.reliefIntakes).require(d.id)).stage,'requested');assert.equal(await app.deps.store.repo(C.reliefIntakeHistory).count({intake_id:d.id}),2);assert.equal(await startAudits(app,d.id),0);
-    assert.equal((await call('GET','/staff/relief-assessment-commands/'+b.client_uuid+'?contract='+ASSESS,reviewer)).statusCode,404);
-    const pair=await Promise.all([write({...key(ASSESS),expected_version:2}),write({...key(ASSESS),expected_version:2})]);assert.deepEqual(pair.map(r=>r.statusCode).sort(),[200,409]);
-    assert.equal(await app.deps.store.repo(C.reliefIntakeHistory).count({intake_id:d.id}),3);assert.equal(await startAudits(app,d.id),1);
-    const headers={...citizen};const out=await call('POST','/citizen/relief-intakes',headers,{...key(),need:'Generated new',program_key:null,catalogue_choice:null});assert.equal(out.statusCode,200);
-  }finally{store.fail=false;await app.close();}
+it('concurrent versions and commit failure leave no partial command/history/audit; failed dispatch has no proof', async () => {
+  const x = await setup();
+  const { app, call, citizen, reviewer, store } = x;
+  try {
+    await x.assign();
+    const d = await x.create();
+    await x.submit(d.id);
+    const write = (body: unknown) => call('POST', '/staff/relief-intakes/' + d.id + '/start-assessment', reviewer, body);
+    const b = { ...key(ASSESS), expected_version: 2 };
+    store.fail = true;
+    const fail = await write(b);
+    store.fail = false;
+    assert.equal(fail.statusCode, 500, fail.body);
+    assert(!fail.json().error.details?.rejection);
+    assert.equal((await app.deps.store.repo(C.reliefIntakes).require(d.id)).stage, 'requested');
+    assert.equal(await app.deps.store.repo(C.reliefIntakeHistory).count({ intake_id: d.id }), 2);
+    assert.equal(await startAudits(app, d.id), 0);
+    assert.equal(
+      (await call('GET', '/staff/relief-assessment-commands/' + b.client_uuid + '?contract=' + ASSESS, reviewer)).statusCode,
+      404,
+    );
+    const pair = await Promise.all([write({ ...key(ASSESS), expected_version: 2 }), write({ ...key(ASSESS), expected_version: 2 })]);
+    assert.deepEqual(pair.map((r) => r.statusCode).sort(), [200, 409]);
+    assert.equal(await app.deps.store.repo(C.reliefIntakeHistory).count({ intake_id: d.id }), 3);
+    assert.equal(await startAudits(app, d.id), 1);
+    const headers = { ...citizen };
+    const out = await call('POST', '/citizen/relief-intakes', headers, {
+      ...key(),
+      need: 'Generated new',
+      program_key: null,
+      catalogue_choice: null,
+    });
+    assert.equal(out.statusCode, 200);
+  } finally {
+    store.fail = false;
+    await app.close();
+  }
 });
-it('all four frozen V6 literal canonical body vectors match and null/whitespace remain distinct',async()=>{
-  const input=JSON.parse(await readFile(new URL('../fixtures/s07-canonical-body-v6.json',import.meta.url),'utf8')) as {vectors:{body:unknown;sha256:string}[]};
-  assert.equal(input.vectors.length,4);for(const v of input.vectors)assert.equal(bodyHash(v.body),v.sha256);
-  assert.notEqual(bodyHash({need:'Generated'}),bodyHash({need:' Generated '}));assert.notEqual(bodyHash({program_key:null}),bodyHash({}));
+it('all four frozen V6 literal canonical body vectors match and null/whitespace remain distinct', async () => {
+  const input = JSON.parse(await readFile(new URL('../fixtures/s07-canonical-body-v6.json', import.meta.url), 'utf8')) as {
+    vectors: { body: unknown; sha256: string }[];
+  };
+  assert.equal(input.vectors.length, 4);
+  for (const v of input.vectors) assert.equal(bodyHash(v.body), v.sha256);
+  assert.notEqual(bodyHash({ need: 'Generated' }), bodyHash({ need: ' Generated ' }));
+  assert.notEqual(bodyHash({ program_key: null }), bodyHash({}));
 });
-it('missing family stays actionable, malformed/guest writes fail safely and disabled staff loses reads and recovery',async()=>{
-  const x=await setup();const {app,call,sa,other,reviewer,citizen}=x;
-  try{
-    const context=await call('GET','/citizen/relief-intake-context?contract='+INTAKE,other);assert.equal(context.statusCode,200,context.body);assert.equal(context.json().availability,'family_unavailable');assert.equal(context.json().can_create,false);
-    const noFamily=await call('POST','/citizen/relief-intakes',other,{...key(),need:'Generated need',program_key:null,catalogue_choice:null});assert.equal(noFamily.statusCode,409);assert.equal(noFamily.json().error.code,'INTAKE_FAMILY_UNAVAILABLE');
-    assert.equal((await app.inject({method:'POST',url:'/api/v1/citizen/relief-intakes',headers:citizen})).statusCode,400);
-    assert.equal((await call('POST','/citizen/relief-intakes',{}, {...key(),need:'Generated',program_key:null,catalogue_choice:null})).statusCode,401);
-    assert.equal((await call('POST','/citizen/relief-intakes',citizen,{...key(),need:' ',program_key:null,catalogue_choice:null})).statusCode,400);
-    assert.equal((await call('GET','/citizen/relief-intakes?contract=wrong',citizen)).statusCode,400);
-    await x.assign();const d=await x.create();await x.submit(d.id);const b={...key(ASSESS),expected_version:2},started=await call('POST','/staff/relief-intakes/'+d.id+'/start-assessment',reviewer,b);assert.equal(started.statusCode,200,started.body);
-    assert.equal((await call('PATCH','/staff/users/viewer',sa,{disabled:true})).statusCode,200);
-    assert.equal((await call('GET','/staff/relief-assessment-commands/'+b.client_uuid+'?contract='+ASSESS,reviewer)).statusCode,401);
-    assert.equal((await call('GET','/staff/relief-intake-context?contract='+ASSESS,reviewer)).statusCode,401);
-    const activation=await call('PUT','/staff/relief-intake-assignments/viewer',sa,{...key(ASSIGN),expected_version:1,scope:{kind:'tulong_overall'},active:true});assert.equal(activation.statusCode,409);assert.equal(activation.json().error.code,'ASSIGNMENT_TARGET_DISABLED');
-    await x.assign(false,1);
-  }finally{await app.close();}
+it('missing family stays actionable, malformed/guest writes fail safely and disabled staff loses reads and recovery', async () => {
+  const x = await setup();
+  const { app, call, sa, other, reviewer, citizen } = x;
+  try {
+    const context = await call('GET', '/citizen/relief-intake-context?contract=' + INTAKE, other);
+    assert.equal(context.statusCode, 200, context.body);
+    assert.equal(context.json().availability, 'family_unavailable');
+    assert.equal(context.json().can_create, false);
+    const noFamily = await call('POST', '/citizen/relief-intakes', other, {
+      ...key(),
+      need: 'Generated need',
+      program_key: null,
+      catalogue_choice: null,
+    });
+    assert.equal(noFamily.statusCode, 409);
+    assert.equal(noFamily.json().error.code, 'INTAKE_FAMILY_UNAVAILABLE');
+    assert.equal((await app.inject({ method: 'POST', url: '/api/v1/citizen/relief-intakes', headers: citizen })).statusCode, 400);
+    assert.equal(
+      (await call('POST', '/citizen/relief-intakes', {}, { ...key(), need: 'Generated', program_key: null, catalogue_choice: null }))
+        .statusCode,
+      401,
+    );
+    assert.equal(
+      (await call('POST', '/citizen/relief-intakes', citizen, { ...key(), need: ' ', program_key: null, catalogue_choice: null }))
+        .statusCode,
+      400,
+    );
+    assert.equal((await call('GET', '/citizen/relief-intakes?contract=wrong', citizen)).statusCode, 400);
+    await x.assign();
+    const d = await x.create();
+    await x.submit(d.id);
+    const b = { ...key(ASSESS), expected_version: 2 },
+      started = await call('POST', '/staff/relief-intakes/' + d.id + '/start-assessment', reviewer, b);
+    assert.equal(started.statusCode, 200, started.body);
+    assert.equal((await call('PATCH', '/staff/users/viewer', sa, { disabled: true })).statusCode, 200);
+    assert.equal(
+      (await call('GET', '/staff/relief-assessment-commands/' + b.client_uuid + '?contract=' + ASSESS, reviewer)).statusCode,
+      401,
+    );
+    assert.equal((await call('GET', '/staff/relief-intake-context?contract=' + ASSESS, reviewer)).statusCode, 401);
+    const activation = await call('PUT', '/staff/relief-intake-assignments/viewer', sa, {
+      ...key(ASSIGN),
+      expected_version: 1,
+      scope: { kind: 'tulong_overall' },
+      active: true,
+    });
+    assert.equal(activation.statusCode, 409);
+    assert.equal(activation.json().error.code, 'ASSIGNMENT_TARGET_DISABLED');
+    await x.assign(false, 1);
+  } finally {
+    await app.close();
+  }
 });

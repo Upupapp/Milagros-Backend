@@ -12,4 +12,5 @@ const PLACEHOLDER_PREFIX = 'placeholder-';
 export const isPlaceholderPushToken = (token: string): boolean => token.startsWith(PLACEHOLDER_PREFIX);
 
 /** The rows a push can actually be sent to. */
-export const phoneDevices = <T extends { push_token: string }>(rows: readonly T[]): T[] => rows.filter((d) => !isPlaceholderPushToken(d.push_token));
+export const phoneDevices = <T extends { push_token: string }>(rows: readonly T[]): T[] =>
+  rows.filter((d) => !isPlaceholderPushToken(d.push_token));

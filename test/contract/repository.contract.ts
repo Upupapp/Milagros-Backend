@@ -25,7 +25,10 @@ export interface Widget extends Row {
 }
 export const Widgets = defineCollection<Widget>('contract_widgets', [['sku'], ['name', 'owner']]);
 /** Same rows with declared secondary indexes: every query must answer exactly as on the unindexed collection. */
-const IndexedWidgets = defineCollection<Widget>('contract_indexed_widgets', [['sku'], ['name', 'owner']], { indexes: [['owner']], sorted: ['name'] });
+const IndexedWidgets = defineCollection<Widget>('contract_indexed_widgets', [['sku'], ['name', 'owner']], {
+  indexes: [['owner']],
+  sorted: ['name'],
+});
 const Notes = defineCollection<Row & { widget_id: string; text: string }>('contract_notes');
 
 export type OpenStore = (clock: ManualClock, ids: SequentialIdGen) => Promise<DataStore> | DataStore;
@@ -59,8 +62,14 @@ export function repositoryContract(adapter: string, open: OpenStore) {
       assert.equal(old.created_at, '2024-10-21T00:00:00.000Z');
       assert.equal(old.updated_at, '2026-10-04T01:00:00.000Z');
       assert.deepEqual(await store.repo(Widgets).get(old.id), old);
-      assert.deepEqual((await store.repo(Widgets).find({})).map((r) => r.sku), ['O', 'N']);
-      assert.deepEqual((await store.repo(Widgets).find({ range: { field: 'created_at', lt: '2025-01-01' } })).map((r) => r.id), [old.id]);
+      assert.deepEqual(
+        (await store.repo(Widgets).find({})).map((r) => r.sku),
+        ['O', 'N'],
+      );
+      assert.deepEqual(
+        (await store.repo(Widgets).find({ range: { field: 'created_at', lt: '2025-01-01' } })).map((r) => r.id),
+        [old.id],
+      );
     });
 
     it('insert honours a caller-supplied id and rejects a duplicate id', async () => {
@@ -131,11 +140,16 @@ export function repositoryContract(adapter: string, open: OpenStore) {
         const a = await store.repo(spec).insert(w('A', { owner: 'ana' }));
         await store.repo(spec).insert(w('B', { owner: null }));
         const c = await store.repo(spec).insert(w('C', { owner: undefined as unknown as null }));
-        const skus = async (owners: ReadonlyArray<string | null | undefined>) => (await store.repo(spec).find({ in: { owner: owners as Array<string | null> } })).map((r) => r.sku).sort();
+        const skus = async (owners: ReadonlyArray<string | null | undefined>) =>
+          (await store.repo(spec).find({ in: { owner: owners as Array<string | null> } })).map((r) => r.sku).sort();
         assert.deepEqual(await skus(['ana', undefined]), ['A', 'C'], spec.name);
         assert.deepEqual(await skus([undefined]), ['C'], spec.name);
         assert.deepEqual(await skus([null]), ['B'], spec.name);
-        assert.deepEqual(await store.repo(spec).countBy('sku', { in: { owner: [false as unknown as string, undefined as unknown as string] } }), { C: 1 }, spec.name);
+        assert.deepEqual(
+          await store.repo(spec).countBy('sku', { in: { owner: [false as unknown as string, undefined as unknown as string] } }),
+          { C: 1 },
+          spec.name,
+        );
         assert.ok(a.id && c.id);
       }
     });
@@ -147,7 +161,10 @@ export function repositoryContract(adapter: string, open: OpenStore) {
       await repo.insert(w('C', { owner: 'u2' }));
       assert.equal((await repo.findOne({ sku: 'B' }))?.sku, 'B');
       assert.equal(await repo.findOne({ sku: 'Z' }), null);
-      assert.deepEqual((await repo.all({ owner: 'u1' })).map((r) => r.sku), ['A', 'B']);
+      assert.deepEqual(
+        (await repo.all({ owner: 'u1' })).map((r) => r.sku),
+        ['A', 'B'],
+      );
       assert.equal(await repo.count({ owner: 'u2' }), 1);
       assert.equal((await repo.findOne({ tags: ['x'] }))?.sku, 'A');
     });
@@ -170,7 +187,10 @@ export function repositoryContract(adapter: string, open: OpenStore) {
       assert.deepEqual(seen, ['S0', 'S1', 'S2', 'S3', 'S4', 'S5', 'S6']);
       assert.equal(pages, 3);
       const filtered = await repo.list({ where: { sku: 'S3' } });
-      assert.deepEqual(filtered.items.map((r) => r.sku), ['S3']);
+      assert.deepEqual(
+        filtered.items.map((r) => r.sku),
+        ['S3'],
+      );
       assert.equal(filtered.next_cursor, null);
     });
 
@@ -239,7 +259,10 @@ export function repositoryContract(adapter: string, open: OpenStore) {
         }),
         UniqueViolationError,
       );
-      assert.deepEqual((await store.repo(Widgets).all()).map((r) => r.sku), ['A']);
+      assert.deepEqual(
+        (await store.repo(Widgets).all()).map((r) => r.sku),
+        ['A'],
+      );
     });
 
     it('nested run and repositories obtained outside the unit join the outer unit of work', async () => {
@@ -261,7 +284,11 @@ export function repositoryContract(adapter: string, open: OpenStore) {
     it('a read unit sees committed rows, through its own repositories and ones obtained outside it', async () => {
       const outside = store.repo(Widgets);
       const a = await outside.insert(w('A'));
-      const seen = await store.read(async (tx) => ({ inside: await tx.repo(Widgets).get(a.id), outside: await outside.count(), page: (await tx.repo(Widgets).list()).items.length }));
+      const seen = await store.read(async (tx) => ({
+        inside: await tx.repo(Widgets).get(a.id),
+        outside: await outside.count(),
+        page: (await tx.repo(Widgets).list()).items.length,
+      }));
       assert.deepEqual(seen, { inside: a, outside: 1, page: 1 });
     });
 
@@ -273,11 +300,17 @@ export function repositoryContract(adapter: string, open: OpenStore) {
         await assert.rejects(tx.repo(Widgets).update(a.id, { name: 'changed' }), ReadOnlyUnitError);
         await assert.rejects(tx.repo(Widgets).delete(a.id), ReadOnlyUnitError);
         await assert.rejects(outside.insert({ widget_id: a.id, text: 'x' }), ReadOnlyUnitError);
-        await assert.rejects(store.run(async (inner) => inner.repo(Notes).insert({ widget_id: a.id, text: 'y' })), ReadOnlyUnitError);
+        await assert.rejects(
+          store.run(async (inner) => inner.repo(Notes).insert({ widget_id: a.id, text: 'y' })),
+          ReadOnlyUnitError,
+        );
         // A refused write leaves the read unit usable.
         assert.equal((await tx.repo(Widgets).require(a.id)).name, 'Widget A');
       });
-      assert.deepEqual((await store.repo(Widgets).all()).map((r) => [r.sku, r.name, r.version]), [['A', 'Widget A', 1]]);
+      assert.deepEqual(
+        (await store.repo(Widgets).all()).map((r) => [r.sku, r.name, r.version]),
+        [['A', 'Widget A', 1]],
+      );
       assert.equal(await store.repo(Notes).count(), 0);
     });
 
@@ -317,7 +350,12 @@ export function repositoryContract(adapter: string, open: OpenStore) {
     });
 
     it('a failing read unit passes its error on and leaves the store usable', async () => {
-      await assert.rejects(store.read(async () => { throw new Error('read failed'); }), /read failed/);
+      await assert.rejects(
+        store.read(async () => {
+          throw new Error('read failed');
+        }),
+        /read failed/,
+      );
       await store.repo(Widgets).insert(w('A'));
       assert.equal(await store.read(async (tx) => tx.repo(Widgets).count()), 1);
     });
@@ -325,15 +363,27 @@ export function repositoryContract(adapter: string, open: OpenStore) {
     it('find by id (where or IN) answers from the primary key, including rows written earlier in the unit', async () => {
       const a = await store.repo(Widgets).insert(w('A'));
       const b = await store.repo(Widgets).insert(w('B'));
-      assert.deepEqual((await store.repo(Widgets).find({ in: { id: [b.id, 'missing', a.id] } })).map((r) => r.sku), ['A', 'B']);
-      assert.deepEqual((await store.repo(Widgets).find({ where: { id: b.id } })).map((r) => r.sku), ['B']);
+      assert.deepEqual(
+        (await store.repo(Widgets).find({ in: { id: [b.id, 'missing', a.id] } })).map((r) => r.sku),
+        ['A', 'B'],
+      );
+      assert.deepEqual(
+        (await store.repo(Widgets).find({ where: { id: b.id } })).map((r) => r.sku),
+        ['B'],
+      );
       assert.deepEqual(await store.repo(Widgets).find({ in: { id: [] } }), []);
       await store.run(async (tx) => {
         const c = await tx.repo(Widgets).insert(w('C'));
         await tx.repo(Widgets).delete(a.id);
         await tx.repo(Widgets).update(b.id, { name: 'renamed' });
-        assert.deepEqual((await tx.repo(Widgets).find({ in: { id: [a.id, b.id, c.id] } })).map((r) => [r.sku, r.name]), [['B', 'renamed'], ['C', 'Widget C']]);
-        assert.deepEqual((await tx.repo(Widgets).find({ where: { id: a.id } })), []);
+        assert.deepEqual(
+          (await tx.repo(Widgets).find({ in: { id: [a.id, b.id, c.id] } })).map((r) => [r.sku, r.name]),
+          [
+            ['B', 'renamed'],
+            ['C', 'Widget C'],
+          ],
+        );
+        assert.deepEqual(await tx.repo(Widgets).find({ where: { id: a.id } }), []);
       });
     });
 
@@ -343,7 +393,10 @@ export function repositoryContract(adapter: string, open: OpenStore) {
       const legacy = await store.repo(Notes).insert({ widget_id: 'w', text: 'n' });
       await store.repo(Notes).update(legacy.id, { text: undefined } as never);
       const rows = await store.repo(Widgets).project({ order: 'desc' }, ['sku', 'owner', 'tags', 'version']);
-      assert.deepEqual(rows, [{ sku: 'B', owner: null, tags: [], version: 1 }, { sku: 'A', owner: 'o1', tags: ['t'], version: 1 }]);
+      assert.deepEqual(rows, [
+        { sku: 'B', owner: null, tags: [], version: 1 },
+        { sku: 'A', owner: 'o1', tags: ['t'], version: 1 },
+      ]);
       const notes = await store.repo(Notes).project({}, ['id', 'text']);
       assert.equal(notes.length, 1);
       assert.equal(notes[0]!.id, legacy.id);
@@ -413,7 +466,10 @@ export function repositoryContract(adapter: string, open: OpenStore) {
         assert.deepEqual(skus(await repo.find({ where: { owner: null } })), ['K3']);
         assert.deepEqual(await repo.countBy('owner'), { u1: 3, u2: 1, u3: 1, null: 1 });
         const projected = await repo.project({ where: { owner: 'u1' }, limit: 2 }, ['sku', 'tags']);
-        assert.deepEqual(projected, [{ sku: 'K0', tags: [] }, { sku: 'K2', tags: [] }]);
+        assert.deepEqual(projected, [
+          { sku: 'K0', tags: [] },
+          { sku: 'K2', tags: [] },
+        ]);
         (projected[0]!.tags as string[]).push('mutated');
         assert.deepEqual((await repo.findOne({ sku: 'K0' }))!.tags, [], 'projections are copies too');
         assert.deepEqual(await repo.countBy('owner', { range: { field: 'name', gte: 'n2' } }), { u1: 2, u3: 1, null: 1 });
@@ -456,7 +512,12 @@ export function repositoryContract(adapter: string, open: OpenStore) {
       const r1 = store.revision(Widgets.name);
       if (r0 === null || r1 === null) return; // adapters may opt out of revisions
       assert.notEqual(r1, r0);
-      await assert.rejects(store.run(async (tx) => { await tx.repo(Widgets).insert(w('B')); throw new Error('boom'); }));
+      await assert.rejects(
+        store.run(async (tx) => {
+          await tx.repo(Widgets).insert(w('B'));
+          throw new Error('boom');
+        }),
+      );
       assert.equal(store.revision(Widgets.name), r1);
       await store.repo(Notes).insert({ widget_id: 'x', text: 'other collection' });
       assert.equal(store.revision(Widgets.name), r1);

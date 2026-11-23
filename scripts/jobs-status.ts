@@ -34,10 +34,18 @@ if (args.includes('--json')) {
   console.log(JSON.stringify(report, null, 2));
 } else {
   const c = report.counts;
-  console.log(`jobs at ${report.at}: ${c.pending} pending, ${c.running} running, ${c.dead} dead (${report.dead_last_24h} in the last 24 h), ${c.done} done`);
-  for (const n of report.by_name) console.log(`  ${n.name.padEnd(36)} pending ${n.pending}  running ${n.running}  dead ${n.dead}  done ${n.done}`);
-  if (report.overdue.count) console.log(`OVERDUE: ${report.overdue.count} pending job(s) due more than ${OVERDUE_S} s ago (oldest ${report.overdue.oldest_age_s} s); is an instance running with BACKGROUND_WORKER=on?`);
-  if (report.lease_expired) console.log(`LEASE EXPIRED: ${report.lease_expired} running job(s) lost their worker; the next worker pass reclaims them`);
-  for (const d of report.recent_dead) console.log(`DEAD ${d.finished_at ?? '?'}  ${d.name}  ${d.id}  attempts ${d.attempts}/${d.max_attempts}  ${d.last_error ?? ''}`);
+  console.log(
+    `jobs at ${report.at}: ${c.pending} pending, ${c.running} running, ${c.dead} dead (${report.dead_last_24h} in the last 24 h), ${c.done} done`,
+  );
+  for (const n of report.by_name)
+    console.log(`  ${n.name.padEnd(36)} pending ${n.pending}  running ${n.running}  dead ${n.dead}  done ${n.done}`);
+  if (report.overdue.count)
+    console.log(
+      `OVERDUE: ${report.overdue.count} pending job(s) due more than ${OVERDUE_S} s ago (oldest ${report.overdue.oldest_age_s} s); is an instance running with BACKGROUND_WORKER=on?`,
+    );
+  if (report.lease_expired)
+    console.log(`LEASE EXPIRED: ${report.lease_expired} running job(s) lost their worker; the next worker pass reclaims them`);
+  for (const d of report.recent_dead)
+    console.log(`DEAD ${d.finished_at ?? '?'}  ${d.name}  ${d.id}  attempts ${d.attempts}/${d.max_attempts}  ${d.last_error ?? ''}`);
 }
 if (args.includes('--check') && (report.dead_last_24h > 0 || report.overdue.count > 0)) process.exitCode = 1;

@@ -15,16 +15,41 @@ interface BarangaySeed {
 }
 
 const BARANGAY_ROWS: [string, number, string | null][] = [
-  ['Bacolod', 3350, null], ['Bangad', 5033, null], ['Bara', 2079, null], ['Bonbon', 826, null], ['Calasuche', 2816, null],
-  ['Calumpang', 1954, 'Taisan'], ['Capaculan', 1828, null], ['Cayabon', 2211, null], ['Guinluthangan', 837, null],
-  ['Jamorawon', 4114, null], ['Magsalangi', 2701, null], ['Matagbac', 1637, null], ['Matanglad', 495, null],
-  ['Matiporon', 1315, null], ['Moises R. Espinosa', 1049, null], ['Narangasan', 2650, null], ['Pamangpangon', 984, null],
-  ['Paraiso', 3590, 'Potot'], ['Poblacion East', 2642, null], ['Poblacion West', 4006, null], ['San Antonio', 974, null],
-  ['San Carlos', 910, null], ['Sawmill', 1327, null], ['Tagbon', 1806, null], ['Tawad', 1646, null], ['Tigbao', 3593, null],
+  ['Bacolod', 3350, null],
+  ['Bangad', 5033, null],
+  ['Bara', 2079, null],
+  ['Bonbon', 826, null],
+  ['Calasuche', 2816, null],
+  ['Calumpang', 1954, 'Taisan'],
+  ['Capaculan', 1828, null],
+  ['Cayabon', 2211, null],
+  ['Guinluthangan', 837, null],
+  ['Jamorawon', 4114, null],
+  ['Magsalangi', 2701, null],
+  ['Matagbac', 1637, null],
+  ['Matanglad', 495, null],
+  ['Matiporon', 1315, null],
+  ['Moises R. Espinosa', 1049, null],
+  ['Narangasan', 2650, null],
+  ['Pamangpangon', 984, null],
+  ['Paraiso', 3590, 'Potot'],
+  ['Poblacion East', 2642, null],
+  ['Poblacion West', 4006, null],
+  ['San Antonio', 974, null],
+  ['San Carlos', 910, null],
+  ['Sawmill', 1327, null],
+  ['Tagbon', 1806, null],
+  ['Tawad', 1646, null],
+  ['Tigbao', 3593, null],
   ['Tinaclipan', 1165, 'Bato'],
 ];
 
-const slugify = (s: string) => s.toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const slugify = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/&/g, 'and')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
 
 export const BARANGAYS: BarangaySeed[] = BARANGAY_ROWS.map(([name, population_2020, alt_name]) => ({
   code: slugify(name),
@@ -73,10 +98,7 @@ export const STATUS_LABELS: StatusSeed[] = STATUS_ROWS.map(([key, label, is_done
   allows_citizen_cancel,
 }));
 
-export const STATUS = Object.fromEntries(STATUS_LABELS.map((s) => [s.key, s.label])) as Record<
-  (typeof STATUS_ROWS)[number][0],
-  string
->;
+export const STATUS = Object.fromEntries(STATUS_LABELS.map((s) => [s.key, s.label])) as Record<(typeof STATUS_ROWS)[number][0], string>;
 
 interface OfficeSeed {
   key: string;
@@ -86,9 +108,9 @@ interface OfficeSeed {
   basis: string;
 }
 
-export const OFFICE_SEEDS: OfficeSeed[] = OFFICES.filter((o) => o.listed !== false && o.group !== 'Barangay' && o.group !== 'Oversight').map(
-  (o) => ({ key: o.key, name: o.office, head_title: o.head, group: o.group, basis: o.basis }),
-);
+export const OFFICE_SEEDS: OfficeSeed[] = OFFICES.filter(
+  (o) => o.listed !== false && o.group !== 'Barangay' && o.group !== 'Oversight',
+).map((o) => ({ key: o.key, name: o.office, head_title: o.head, group: o.group, basis: o.basis }));
 
 /** §4a: the minimum account tier each citizen capability needs. Guest (no session) is client-only, never a server value. */
 export const CITIZEN_CAPABILITY_REQUIREMENTS = {
@@ -107,5 +129,11 @@ export const SYSTEM_SETTINGS: Record<string, unknown> = {
   timezone: 'Asia/Manila',
   /** Owner ruling 3 Oct 2026 (admin CLAUDE.md): a rejection can be appealed once within 30 days. */
   appeal_window_days: 30,
-  reference_formats: { dokyu: 'DR-YYYY-####', tulong: 'AR-YYYY-####', sakuna: 'IR-YYYY-####', payment: 'PAY-YYYY-####', resident: 'MM-RES-YYYY-####' },
+  reference_formats: {
+    dokyu: 'DR-YYYY-####',
+    tulong: 'AR-YYYY-####',
+    sakuna: 'IR-YYYY-####',
+    payment: 'PAY-YYYY-####',
+    resident: 'MM-RES-YYYY-####',
+  },
 };

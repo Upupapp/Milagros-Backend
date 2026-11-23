@@ -1,152 +1,532 @@
-import type {FastifyRequest} from 'fastify';
-import type {z} from 'zod';
-import {C} from '../../data/collections.ts';
-import type {RepositoryFactory,Row} from '../../ports/repository.ts';
-import {AppError} from '../../lib/errors.ts';
-import {manilaDate} from '../../lib/time.ts';
-import {assertCan,assertInScope,assertSub,requireStaff} from '../access/service.ts';
-import {inScope} from '../access/engine.ts';
-import {access as commandAccess,filters as commandFilters,scoped as commandScoped} from '../command/access.ts';
-import {Phase} from '../command/schemas.ts';
-import {assessmentGroup} from '../preparedness/service.ts';
-import {aggregate} from '../residents/vulnerability.ts';
-import {access as readinessAccess} from '../centre-readiness/basis.ts';
-import {centres,view} from '../centre-readiness/service.ts';
-import {access as reliefAccess,warehouse,office as reliefOffice} from '../relief/service.ts';
-import {stockContext,stockLot} from '../relief/stock.ts';
-import {atoms,decimal} from '../relief/quantity.ts';
-import {hash} from '../damage/service.ts';
-import {CurrentManifest,type CurrentParams, type CurrentMetric,type CurrentSource,type SourceBinding,type SourceName} from './schemas.ts';
+import type { FastifyRequest } from 'fastify';
+import type { z } from 'zod';
+import { C } from '../../data/collections.ts';
+import type { RepositoryFactory, Row } from '../../ports/repository.ts';
+import { AppError } from '../../lib/errors.ts';
+import { manilaDate } from '../../lib/time.ts';
+import { assertCan, assertInScope, assertSub, requireStaff } from '../access/service.ts';
+import { inScope } from '../access/engine.ts';
+import { access as commandAccess, filters as commandFilters, scoped as commandScoped } from '../command/access.ts';
+import { Phase } from '../command/schemas.ts';
+import { assessmentGroup } from '../preparedness/service.ts';
+import { aggregate } from '../residents/vulnerability.ts';
+import { access as readinessAccess } from '../centre-readiness/basis.ts';
+import { centres, view } from '../centre-readiness/service.ts';
+import { access as reliefAccess, warehouse, office as reliefOffice } from '../relief/service.ts';
+import { stockContext, stockLot } from '../relief/stock.ts';
+import { atoms, decimal } from '../relief/quantity.ts';
+import { hash } from '../damage/service.ts';
+import {
+  CurrentManifest,
+  type CurrentParams,
+  type CurrentMetric,
+  type CurrentSource,
+  type SourceBinding,
+  type SourceName,
+} from './schemas.ts';
 
-type P=z.infer<typeof CurrentParams>;
-type Metric=z.infer<typeof CurrentMetric>;
-type Source=z.infer<typeof CurrentSource>;
-type Binding=z.infer<typeof SourceBinding>;
-type Name=z.infer<typeof SourceName>;
-const qualification='Current scoped records at generation. Selected event is report context; these records are not attributed to that disaster.';
-const limit=(n:number)=>{if(n>500)throw new AppError(503,'CURRENT_REPORT_SOURCE_LIMIT','There are too many records for one report. Choose fewer offices or barangays.');};
-const noOffice=(s:Name)=>['household_support','preparedness','centre_readiness'].includes(s);
-const sourceKind=(s:Name)=>s==='command'?'situation':s==='relief_inventory'?'relief':s==='centre_readiness'?'evacuation':'vulnerability';
-async function bars(tx:RepositoryFactory,ids:string[]){return Promise.all(ids.map(id=>tx.repo(C.barangays).require(id)));}
-async function simpleAuthority(req:FastifyRequest,tx:RepositoryFactory,p:P,s:'household_support'|'preparedness'){
- req.staffCtx=undefined;const ctx=await requireStaff(req),tab=s==='household_support'?'residents':'sakuna',item=s==='household_support'?'Household vulnerability':'Barangay preparedness';
- assertSub(ctx.person,tab,item);assertCan(ctx.person,tab,item,'View');
- const selected=(await bars(tx,p.barangay_ids)).filter(b=>inScope(ctx.person,tab,b.name));
- if(!selected.length)throw new AppError(403,'CURRENT_SOURCE_SCOPE_DENIED','No selected source barangay is authorized');
- return{ctx,selected};
+type P = z.infer<typeof CurrentParams>;
+type Metric = z.infer<typeof CurrentMetric>;
+type Source = z.infer<typeof CurrentSource>;
+type Binding = z.infer<typeof SourceBinding>;
+type Name = z.infer<typeof SourceName>;
+const qualification =
+  'Current scoped records at generation. Selected event is report context; these records are not attributed to that disaster.';
+const limit = (n: number) => {
+  if (n > 500)
+    throw new AppError(503, 'CURRENT_REPORT_SOURCE_LIMIT', 'There are too many records for one report. Choose fewer offices or barangays.');
+};
+const noOffice = (s: Name) => ['household_support', 'preparedness', 'centre_readiness'].includes(s);
+const sourceKind = (s: Name) =>
+  s === 'command' ? 'situation' : s === 'relief_inventory' ? 'relief' : s === 'centre_readiness' ? 'evacuation' : 'vulnerability';
+async function bars(tx: RepositoryFactory, ids: string[]) {
+  return Promise.all(ids.map((id) => tx.repo(C.barangays).require(id)));
+}
+async function simpleAuthority(req: FastifyRequest, tx: RepositoryFactory, p: P, s: 'household_support' | 'preparedness') {
+  req.staffCtx = undefined;
+  const ctx = await requireStaff(req),
+    tab = s === 'household_support' ? 'residents' : 'sakuna',
+    item = s === 'household_support' ? 'Household vulnerability' : 'Barangay preparedness';
+  assertSub(ctx.person, tab, item);
+  assertCan(ctx.person, tab, item, 'View');
+  const selected = (await bars(tx, p.barangay_ids)).filter((b) => inScope(ctx.person, tab, b.name));
+  if (!selected.length) throw new AppError(403, 'CURRENT_SOURCE_SCOPE_DENIED', 'No selected source barangay is authorized');
+  return { ctx, selected };
 }
 
 /** Rechecks frozen source boundaries without regenerating or exposing its private lineage. */
-export async function currentSourceAccess(req:FastifyRequest,tx:RepositoryFactory,b:Binding){
- const p={office_ids:b.requested_office_ids,barangay_ids:b.requested_barangay_ids} as P;
- req.staffCtx=undefined;
- if(b.source==='command'){
-  const ctx=await commandAccess(req,tx);for(const id of p.office_ids)if(ctx.offices&&!ctx.offices.includes(id))throw new AppError(403,'CURRENT_REPORT_SOURCE_REVOKED','Command source office no longer assigned');
-  for(const bar of await bars(tx,p.barangay_ids))assertInScope(ctx.person,'sakuna',bar.name);
-  for(const ref of b.private_source_refs)if(ref.collection===C.commandCases.name){const row=await tx.repo(C.commandCases).get(ref.id);if(row)await commandScoped(req,tx,row.id);}
- }else if(b.source==='household_support'||b.source==='preparedness'){
-  const a=await simpleAuthority(req,tx,p,b.source);if(a.selected.length!==p.barangay_ids.length)throw new AppError(403,'CURRENT_REPORT_SOURCE_REVOKED','Source barangay scope changed');
-  if(b.source==='household_support')for(const ref of b.private_source_refs)if(ref.collection===C.families.name){const f=await tx.repo(C.families).get(ref.id);if(f){const owner=await tx.repo(C.residentAccounts).get(f.owner_account_id);assertInScope(a.ctx.person,'residents',f.barangay);if(!owner)throw new AppError(403,'CURRENT_REPORT_SOURCE_REVOKED','Source owner unavailable');assertInScope(a.ctx.person,'residents',owner.barangay);}}
- }else if(b.source==='centre_readiness'){
-  const ctx=await readinessAccess(req,tx,'View readiness private');for(const bar of await bars(tx,p.barangay_ids))assertInScope(ctx.person,'sakuna',bar.name);
-  const assigned=await centres(req,tx,{limit:500});for(const ref of b.private_source_refs)if(ref.collection===C.evacuationCentres.name){if(!assigned.items.some(c=>c.id===ref.id))throw new AppError(403,'CURRENT_REPORT_SOURCE_REVOKED','Centre assignment no longer available');await view(req,tx,ref.id);}
- }else{
-  const ctx=await reliefAccess(req,tx);for(const id of p.office_ids)if(ctx.offices&&!ctx.offices.includes(id))throw new AppError(403,'CURRENT_REPORT_SOURCE_REVOKED','Inventory source office no longer assigned');
-  for(const bar of await bars(tx,p.barangay_ids))assertInScope(ctx.person,'sakuna',bar.name);
-  for(const ref of b.private_source_refs){
-   if(ref.collection===C.reliefWarehouses.name)await warehouse(tx,ctx,ref.id);
-   if(ref.collection===C.reliefLots.name){const lot=await tx.repo(C.reliefLots).get(ref.id);if(lot)await warehouse(tx,ctx,lot.warehouse_id);}
-   if(ref.collection===C.reliefItems.name){const item=await tx.repo(C.reliefItems).get(ref.id);if(item)reliefOffice(ctx,item.office_id);}
+export async function currentSourceAccess(req: FastifyRequest, tx: RepositoryFactory, b: Binding) {
+  const p = { office_ids: b.requested_office_ids, barangay_ids: b.requested_barangay_ids } as P;
+  req.staffCtx = undefined;
+  if (b.source === 'command') {
+    const ctx = await commandAccess(req, tx);
+    for (const id of p.office_ids)
+      if (ctx.offices && !ctx.offices.includes(id))
+        throw new AppError(403, 'CURRENT_REPORT_SOURCE_REVOKED', 'Command source office no longer assigned');
+    for (const bar of await bars(tx, p.barangay_ids)) assertInScope(ctx.person, 'sakuna', bar.name);
+    for (const ref of b.private_source_refs)
+      if (ref.collection === C.commandCases.name) {
+        const row = await tx.repo(C.commandCases).get(ref.id);
+        if (row) await commandScoped(req, tx, row.id);
+      }
+  } else if (b.source === 'household_support' || b.source === 'preparedness') {
+    const a = await simpleAuthority(req, tx, p, b.source);
+    if (a.selected.length !== p.barangay_ids.length)
+      throw new AppError(403, 'CURRENT_REPORT_SOURCE_REVOKED', 'Source barangay scope changed');
+    if (b.source === 'household_support')
+      for (const ref of b.private_source_refs)
+        if (ref.collection === C.families.name) {
+          const f = await tx.repo(C.families).get(ref.id);
+          if (f) {
+            const owner = await tx.repo(C.residentAccounts).get(f.owner_account_id);
+            assertInScope(a.ctx.person, 'residents', f.barangay);
+            if (!owner) throw new AppError(403, 'CURRENT_REPORT_SOURCE_REVOKED', 'Source owner unavailable');
+            assertInScope(a.ctx.person, 'residents', owner.barangay);
+          }
+        }
+  } else if (b.source === 'centre_readiness') {
+    const ctx = await readinessAccess(req, tx, 'View readiness private');
+    for (const bar of await bars(tx, p.barangay_ids)) assertInScope(ctx.person, 'sakuna', bar.name);
+    const assigned = await centres(req, tx, { limit: 500 });
+    for (const ref of b.private_source_refs)
+      if (ref.collection === C.evacuationCentres.name) {
+        if (!assigned.items.some((c) => c.id === ref.id))
+          throw new AppError(403, 'CURRENT_REPORT_SOURCE_REVOKED', 'Centre assignment no longer available');
+        await view(req, tx, ref.id);
+      }
+  } else {
+    const ctx = await reliefAccess(req, tx);
+    for (const id of p.office_ids)
+      if (ctx.offices && !ctx.offices.includes(id))
+        throw new AppError(403, 'CURRENT_REPORT_SOURCE_REVOKED', 'Inventory source office no longer assigned');
+    for (const bar of await bars(tx, p.barangay_ids)) assertInScope(ctx.person, 'sakuna', bar.name);
+    for (const ref of b.private_source_refs) {
+      if (ref.collection === C.reliefWarehouses.name) await warehouse(tx, ctx, ref.id);
+      if (ref.collection === C.reliefLots.name) {
+        const lot = await tx.repo(C.reliefLots).get(ref.id);
+        if (lot) await warehouse(tx, ctx, lot.warehouse_id);
+      }
+      if (ref.collection === C.reliefItems.name) {
+        const item = await tx.repo(C.reliefItems).get(ref.id);
+        if (item) reliefOffice(ctx, item.office_id);
+      }
+    }
   }
- }
 }
 
-export async function makeCurrentManifest(original:FastifyRequest,tx:RepositoryFactory,p:P,scopeKey:string){
- const at=original.server.deps.clock.now().toISOString(),deps={...original.server.deps,clock:{now:()=>new Date(at)}};
- const server=new Proxy(original.server,{get:(target,key,receiver)=>key==='deps'?deps:Reflect.get(target,key,receiver)});
- const req=new Proxy(original,{get:(target,key,receiver)=>key==='server'?server:Reflect.get(target,key,receiver)});
- const event=await tx.repo(C.damageEvents).require(p.event_id);
- if(event.created_at>at||manilaDate(new Date(p.through))<event.started_on)throw new AppError(400,'INVALID_REPORT_PERIOD','Filing event must be known and period end cannot precede its start');
- const metrics:Metric[]=[],sources:Source[]=[],bindings:Binding[]=[];
- const provenance:z.infer<typeof CurrentManifest>['provenance']=[];
- const names:Name[]=p.kind==='situation'?['command']:p.kind==='vulnerability'?['household_support','preparedness']:['centre_readiness','relief_inventory'];
- for(const name of names){
-  const base:Source={source:name,status:'available',checked_at:at,scope_basis:'Authorized selected current records; not event attributed',office_application:noOffice(name)?'not_applicable':'filtered',office_ids:noOffice(name)?null:p.office_ids,barangay_ids:p.barangay_ids,complete:true,known_records:0,unknown_records:0,reasons:[],oldest_updated_at:null,newest_updated_at:null,earliest_expires_at:null,provenance_ref:null,source_digest:null};
-  const refs:Binding['private_source_refs']=[],updates:string[]=[],expiry:string[]=[],local:Metric[]=[];
-  const track=(collection:string,row:Row|null|undefined,expires?:string|null)=>{if(row){if(!refs.some(r=>r.collection===collection&&r.id===row.id))refs.push({collection,id:row.id,version:row.version});if(refs.length>10000)throw new AppError(503,'CURRENT_REPORT_SOURCE_LIMIT','There are too many records for one report. Choose fewer sources.');updates.push(row.updated_at);}if(expires)expiry.push(expires);};
-  const metric=(key:string,value:number|string|null,unit:string,unknown=0,dimensions:Metric['dimensions']=null,extra='')=>local.push({source:name,domain:sourceKind(name),metric:key,label:key.replaceAll('_',' '),kind:'Snapshot',unit,validation:value===null?'Unknown':'Preliminary',value:value===null?null:String(value),known:base.known_records??0,unknown,coverage:base.barangay_ids??[],qualification:qualification+' '+extra,dimensions});
-  const partial=(reason:string,n=1)=>{base.status='partial';base.complete=false;base.unknown_records=(base.unknown_records??0)+n;base.reasons.push(reason);};
-  try{
-   req.staffCtx=undefined;
-   if(name==='command'){
-    const ctx=await commandAccess(req,tx),permitted=await commandFilters(req,tx),selected=(await bars(tx,p.barangay_ids)).filter(b=>inScope(ctx.person,'sakuna',b.name)),offices=p.office_ids.filter(id=>!ctx.offices||ctx.offices.includes(id));
-    if(!selected.length||!offices.length)throw new AppError(403,'CURRENT_SOURCE_SCOPE_DENIED','No selected command source scope');
-    base.barangay_ids=selected.map(b=>b.id);base.office_ids=offices;
-    const rows=await tx.repo(C.commandCases).find({in:{...permitted,office_id:offices,barangay_id:base.barangay_ids},limit:501});limit(rows.length);base.known_records=rows.length;
-    for(const r of rows)track(C.commandCases.name,r);
-    const active=rows.filter(r=>!['closed','legacy_closed'].includes(r.phase));metric('active_incidents',active.length,'incidents');metric('recorded_barangays_with_active_cases',new Set(active.map(r=>r.barangay_id)).size,'barangays');
-    for(const phase of Phase.options)metric('phase_'+phase,rows.filter(r=>r.phase===phase).length,'incidents');
-   }else if(name==='preparedness'){
-    const {selected}=await simpleAuthority(req,tx,p,name);base.barangay_ids=selected.map(b=>b.id);
-    const rows=await tx.repo(C.preparednessAssessments).find({in:{barangay_id:base.barangay_ids},limit:501});limit(rows.length);base.known_records=rows.length;
-    const missing=selected.length-rows.length;if(missing)partial('PREPAREDNESS_ASSESSMENT_MISSING',missing);
-    const groups={validated:0,pending:0,stale:0,unassessed:0};for(const r of rows){track(C.preparednessAssessments.name,r,r.expires_on?new Date(Date.parse(r.expires_on+'T16:00:00.000Z')).toISOString():null);groups[assessmentGroup(r,manilaDate(new Date(at)))]++;}
-    metric('selected_preparedness_barangays',selected.length,'barangays');metric('recorded_preparedness_assessments',rows.length,'barangays');metric('missing_preparedness_assessments',missing,'barangays',missing);
-    for(const [key,v]of Object.entries(groups))metric(key==='validated'?'current_validated_preparedness_barangays':key+'_preparedness_barangays',v,'barangays');
-   }else if(name==='household_support'){
-    const {ctx,selected}=await simpleAuthority(req,tx,p,name);base.barangay_ids=selected.map(b=>b.id);
-    const families=await tx.repo(C.families).find({in:{barangay_id:base.barangay_ids},limit:501});limit(families.length);
-    let count=0,recorded=0,missing=0,required=0,none=0,unknown=0,location=0,pickup=0;
-    for(const f of families){
-     const owner=await tx.repo(C.residentAccounts).get(f.owner_account_id);if(owner&&!inScope(ctx.person,'residents',owner.barangay))continue;
-     count++;track(C.families.name,f);track(C.residentAccounts.name,owner);
-     const head=await tx.repo(C.individuals).get(f.head_individual_id),household=await tx.repo(C.households).get(f.household_id),members=await tx.repo(C.familyMembers).find({where:{family_id:f.id},limit:501});limit(members.length);track(C.individuals.name,head);track(C.households.name,household);for(const m of members)track(C.familyMembers.name,m);
-     const state=await tx.repo(C.vulnerability).findOne({family_id:f.id});track(C.vulnerability.name,state);if(state)recorded++;
-     const ids=[f.head_individual_id,...members.map(m=>m.id)].sort();
-     const consistent=!!(owner&&head&&household&&household.barangay_id===f.barangay_id&&head.account_id===f.owner_account_id&&owner.barangay_id===f.barangay_id&&head.barangay_id===f.barangay_id&&state&&state.owner_account_id===f.owner_account_id&&state.household_id===f.household_id&&members.every(m=>m.household_id===f.household_id&&m.owner_account_id===f.owner_account_id)&&state.members.length===ids.length&&new Set(state.members.map(m=>m.individual_id)).size===ids.length&&state.members.every(m=>ids.includes(m.individual_id)));
-     if(!consistent){missing++;unknown++;continue;}
-     const assisted=aggregate(state!.members);if(assisted==='required')required++;else if(assisted==='none')none++;else unknown++;
-     const check=(key:'location'|'pickup')=>!!state!.checks[key]&&state!.checks[key]!.dependency_revision===state!.dependency_revision;
-     if(check('location')){location++;if(check('pickup')&&state!.plan.pickup.trim())pickup++;}
+export async function makeCurrentManifest(original: FastifyRequest, tx: RepositoryFactory, p: P, scopeKey: string) {
+  const at = original.server.deps.clock.now().toISOString(),
+    deps = { ...original.server.deps, clock: { now: () => new Date(at) } };
+  const server = new Proxy(original.server, {
+    get: (target, key, receiver) => (key === 'deps' ? deps : Reflect.get(target, key, receiver)),
+  });
+  const req = new Proxy(original, { get: (target, key, receiver) => (key === 'server' ? server : Reflect.get(target, key, receiver)) });
+  const event = await tx.repo(C.damageEvents).require(p.event_id);
+  if (event.created_at > at || manilaDate(new Date(p.through)) < event.started_on)
+    throw new AppError(400, 'INVALID_REPORT_PERIOD', 'Filing event must be known and period end cannot precede its start');
+  const metrics: Metric[] = [],
+    sources: Source[] = [],
+    bindings: Binding[] = [];
+  const provenance: z.infer<typeof CurrentManifest>['provenance'] = [];
+  const names: Name[] =
+    p.kind === 'situation'
+      ? ['command']
+      : p.kind === 'vulnerability'
+        ? ['household_support', 'preparedness']
+        : ['centre_readiness', 'relief_inventory'];
+  for (const name of names) {
+    const base: Source = {
+      source: name,
+      status: 'available',
+      checked_at: at,
+      scope_basis: 'Authorized selected current records; not event attributed',
+      office_application: noOffice(name) ? 'not_applicable' : 'filtered',
+      office_ids: noOffice(name) ? null : p.office_ids,
+      barangay_ids: p.barangay_ids,
+      complete: true,
+      known_records: 0,
+      unknown_records: 0,
+      reasons: [],
+      oldest_updated_at: null,
+      newest_updated_at: null,
+      earliest_expires_at: null,
+      provenance_ref: null,
+      source_digest: null,
+    };
+    const refs: Binding['private_source_refs'] = [],
+      updates: string[] = [],
+      expiry: string[] = [],
+      local: Metric[] = [];
+    const track = (collection: string, row: Row | null | undefined, expires?: string | null) => {
+      if (row) {
+        if (!refs.some((r) => r.collection === collection && r.id === row.id)) refs.push({ collection, id: row.id, version: row.version });
+        if (refs.length > 10000)
+          throw new AppError(503, 'CURRENT_REPORT_SOURCE_LIMIT', 'There are too many records for one report. Choose fewer sources.');
+        updates.push(row.updated_at);
+      }
+      if (expires) expiry.push(expires);
+    };
+    const metric = (
+      key: string,
+      value: number | string | null,
+      unit: string,
+      unknown = 0,
+      dimensions: Metric['dimensions'] = null,
+      extra = '',
+    ) =>
+      local.push({
+        source: name,
+        domain: sourceKind(name),
+        metric: key,
+        label: key.replaceAll('_', ' '),
+        kind: 'Snapshot',
+        unit,
+        validation: value === null ? 'Unknown' : 'Preliminary',
+        value: value === null ? null : String(value),
+        known: base.known_records ?? 0,
+        unknown,
+        coverage: base.barangay_ids ?? [],
+        qualification: qualification + ' ' + extra,
+        dimensions,
+      });
+    const partial = (reason: string, n = 1) => {
+      base.status = 'partial';
+      base.complete = false;
+      base.unknown_records = (base.unknown_records ?? 0) + n;
+      base.reasons.push(reason);
+    };
+    try {
+      req.staffCtx = undefined;
+      if (name === 'command') {
+        const ctx = await commandAccess(req, tx),
+          permitted = await commandFilters(req, tx),
+          selected = (await bars(tx, p.barangay_ids)).filter((b) => inScope(ctx.person, 'sakuna', b.name)),
+          offices = p.office_ids.filter((id) => !ctx.offices || ctx.offices.includes(id));
+        if (!selected.length || !offices.length) throw new AppError(403, 'CURRENT_SOURCE_SCOPE_DENIED', 'No selected command source scope');
+        base.barangay_ids = selected.map((b) => b.id);
+        base.office_ids = offices;
+        const rows = await tx
+          .repo(C.commandCases)
+          .find({ in: { ...permitted, office_id: offices, barangay_id: base.barangay_ids }, limit: 501 });
+        limit(rows.length);
+        base.known_records = rows.length;
+        for (const r of rows) track(C.commandCases.name, r);
+        const active = rows.filter((r) => !['closed', 'legacy_closed'].includes(r.phase));
+        metric('active_incidents', active.length, 'incidents');
+        metric('recorded_barangays_with_active_cases', new Set(active.map((r) => r.barangay_id)).size, 'barangays');
+        for (const phase of Phase.options) metric('phase_' + phase, rows.filter((r) => r.phase === phase).length, 'incidents');
+      } else if (name === 'preparedness') {
+        const { selected } = await simpleAuthority(req, tx, p, name);
+        base.barangay_ids = selected.map((b) => b.id);
+        const rows = await tx.repo(C.preparednessAssessments).find({ in: { barangay_id: base.barangay_ids }, limit: 501 });
+        limit(rows.length);
+        base.known_records = rows.length;
+        const missing = selected.length - rows.length;
+        if (missing) partial('PREPAREDNESS_ASSESSMENT_MISSING', missing);
+        const groups = { validated: 0, pending: 0, stale: 0, unassessed: 0 };
+        for (const r of rows) {
+          track(
+            C.preparednessAssessments.name,
+            r,
+            r.expires_on ? new Date(Date.parse(r.expires_on + 'T16:00:00.000Z')).toISOString() : null,
+          );
+          groups[assessmentGroup(r, manilaDate(new Date(at)))]++;
+        }
+        metric('selected_preparedness_barangays', selected.length, 'barangays');
+        metric('recorded_preparedness_assessments', rows.length, 'barangays');
+        metric('missing_preparedness_assessments', missing, 'barangays', missing);
+        for (const [key, v] of Object.entries(groups))
+          metric(key === 'validated' ? 'current_validated_preparedness_barangays' : key + '_preparedness_barangays', v, 'barangays');
+      } else if (name === 'household_support') {
+        const { ctx, selected } = await simpleAuthority(req, tx, p, name);
+        base.barangay_ids = selected.map((b) => b.id);
+        const families = await tx.repo(C.families).find({ in: { barangay_id: base.barangay_ids }, limit: 501 });
+        limit(families.length);
+        let count = 0,
+          recorded = 0,
+          missing = 0,
+          required = 0,
+          none = 0,
+          unknown = 0,
+          location = 0,
+          pickup = 0;
+        for (const f of families) {
+          const owner = await tx.repo(C.residentAccounts).get(f.owner_account_id);
+          if (owner && !inScope(ctx.person, 'residents', owner.barangay)) continue;
+          count++;
+          track(C.families.name, f);
+          track(C.residentAccounts.name, owner);
+          const head = await tx.repo(C.individuals).get(f.head_individual_id),
+            household = await tx.repo(C.households).get(f.household_id),
+            members = await tx.repo(C.familyMembers).find({ where: { family_id: f.id }, limit: 501 });
+          limit(members.length);
+          track(C.individuals.name, head);
+          track(C.households.name, household);
+          for (const m of members) track(C.familyMembers.name, m);
+          const state = await tx.repo(C.vulnerability).findOne({ family_id: f.id });
+          track(C.vulnerability.name, state);
+          if (state) recorded++;
+          const ids = [f.head_individual_id, ...members.map((m) => m.id)].sort();
+          const consistent = !!(
+            owner &&
+            head &&
+            household &&
+            household.barangay_id === f.barangay_id &&
+            head.account_id === f.owner_account_id &&
+            owner.barangay_id === f.barangay_id &&
+            head.barangay_id === f.barangay_id &&
+            state &&
+            state.owner_account_id === f.owner_account_id &&
+            state.household_id === f.household_id &&
+            members.every((m) => m.household_id === f.household_id && m.owner_account_id === f.owner_account_id) &&
+            state.members.length === ids.length &&
+            new Set(state.members.map((m) => m.individual_id)).size === ids.length &&
+            state.members.every((m) => ids.includes(m.individual_id))
+          );
+          if (!consistent) {
+            missing++;
+            unknown++;
+            continue;
+          }
+          const assisted = aggregate(state!.members);
+          if (assisted === 'required') required++;
+          else if (assisted === 'none') none++;
+          else unknown++;
+          const check = (key: 'location' | 'pickup') =>
+            !!state!.checks[key] && state!.checks[key]!.dependency_revision === state!.dependency_revision;
+          if (check('location')) {
+            location++;
+            if (check('pickup') && state!.plan.pickup.trim()) pickup++;
+          }
+        }
+        base.known_records = count - missing;
+        if (missing) partial('SUPPORT_ASSESSMENT_MISSING_OR_INCONSISTENT', missing);
+        for (const [key, v] of Object.entries({
+          registered_families: count,
+          recorded_support_assessments: recorded,
+          missing_or_inconsistent_support_assessments: missing,
+          assisted_required_families: required,
+          assisted_none_families: none,
+          assisted_unknown_families: unknown,
+          current_location_checked_families: location,
+          current_pickup_checked_families: pickup,
+        }))
+          metric(
+            key,
+            v,
+            'families',
+            key === 'assisted_unknown_families' ? unknown : 0,
+            null,
+            'Recorded family support, not hazard exposure or operational readiness.',
+          );
+        base.reasons.push('RESOURCE_CENTRE_HANDOFF_READINESS_UNAVAILABLE');
+      } else if (name === 'centre_readiness') {
+        await readinessAccess(req, tx, 'View readiness private');
+        const selected = await bars(tx, p.barangay_ids),
+          assigned = await centres(req, tx, { limit: 500 }),
+          candidates = assigned.items.filter((c) => selected.some((b) => b.name === c.barangay));
+        let comparable = 0,
+          unknown = 0,
+          present: number | null = null,
+          reserved: number | null = null,
+          capacity: number | null = null,
+          residual: number | null = null;
+        for (const c of candidates) {
+          const v = await view(req, tx, c.id),
+            row = await tx.repo(C.evacuationCentres).require(c.id);
+          track(C.evacuationCentres.name, row);
+          track(C.readinessAssignments.name, v.assignment);
+          track(C.readinessDeclarations.name, v.declaration, v.declaration?.material?.expires);
+          track(C.readinessCounters.name, v.counter);
+          if (v.basis) track(C.centreConfigurations.name, await tx.repo(C.centreConfigurations).require(v.basis.configuration_id));
+          const max = v.declaration?.material?.centre_limit,
+            counts = v.counter?.counts;
+          if (v.applicability.available && max != null && counts) {
+            const left = max - counts.present - counts.reserved;
+            if (left < 0) throw new AppError(503, 'OVERVIEW_CAPACITY_INCONSISTENT', 'Approved capacity and current counter mismatch');
+            comparable++;
+            present = (present ?? 0) + counts.present;
+            reserved = (reserved ?? 0) + counts.reserved;
+            capacity = (capacity ?? 0) + max;
+            residual = (residual ?? 0) + left;
+            if ([present, reserved, capacity, residual].some((n) => !Number.isSafeInteger(n)))
+              throw new AppError(
+                503,
+                'OVERVIEW_COUNT_OUT_OF_RANGE',
+                'The centre totals are too large to add up exactly. Choose fewer centres.',
+              );
+          } else {
+            unknown++;
+            base.reasons.push(...v.applicability.reasons);
+          }
+        }
+        base.known_records = comparable;
+        if (unknown) partial('CENTRE_SOURCE_NOT_COMPARABLE', unknown);
+        for (const [key, value] of Object.entries({
+          evaluated_centres: candidates.length,
+          comparable_current_approved_centres: comparable,
+          unknown_centres: unknown,
+          recorded_present_people: present,
+          recorded_reserved_people: reserved,
+          approved_capacity_people: capacity,
+          capacity_residual_people: residual,
+        }))
+          metric(
+            key,
+            value,
+            key.includes('centres') ? 'centres' : 'persons',
+            unknown,
+            null,
+            'Current comparable assigned subset only; residual is not beds or guaranteed admission.',
+          );
+      } else {
+        const context = await stockContext(req, tx),
+          selected = context.warehouses.filter((w) => p.office_ids.includes(w.office_id) && p.barangay_ids.includes(w.barangay_id));
+        const ctx = await reliefAccess(req, tx);
+        const offices = p.office_ids.filter((id) => !ctx.offices || ctx.offices.includes(id));
+        if (!offices.length) throw new AppError(403, 'CURRENT_SOURCE_SCOPE_DENIED', 'No selected inventory source office');
+        base.office_ids = offices;
+        const groups = new Map<
+          string,
+          {
+            dims: NonNullable<Metric['dimensions']>;
+            label: string;
+            on: bigint;
+            reserved: bigint;
+            quarantined: bigint;
+            unheld: bigint;
+            known: number;
+            unknown: number;
+          }
+        >();
+        for (const w of selected) {
+          track(C.reliefWarehouses.name, await tx.repo(C.reliefWarehouses).require(w.id));
+          const lots = await tx.repo(C.reliefLots).find({ where: { warehouse_id: w.id }, limit: 501 });
+          limit(lots.length);
+          for (const lot of lots) {
+            const v = await stockLot(req, tx, lot.id),
+              item = await tx.repo(C.reliefItems).require(lot.item_id);
+            track(C.reliefLots.name, lot);
+            track(C.reliefItems.name, item, item.provenance.expires_at);
+            track(C.reliefStockMovements.name, await tx.repo(C.reliefStockMovements).findOne({ lot_id: lot.id, kind: 'stock_opening' }));
+            const dims = { warehouse_id: w.id, item_id: item.id, unit_code: v.unit.unit_code, precision: v.unit.precision },
+              key = JSON.stringify(dims);
+            let g = groups.get(key);
+            if (!g) {
+              g = { dims, label: item.name + ' / ' + w.name, on: 0n, reserved: 0n, quarantined: 0n, unheld: 0n, known: 0, unknown: 0 };
+              groups.set(key, g);
+            }
+            if (v.opening.state === 'unknown') {
+              g.unknown++;
+              partial('STOCK_OPENING_UNKNOWN');
+            } else {
+              g.known++;
+              base.known_records = (base.known_records ?? 0) + 1;
+              g.on += atoms(v.balance.on_hand!, dims.precision);
+              g.reserved += atoms(v.balance.reserved!, dims.precision);
+              g.quarantined += atoms(v.balance.quarantined!, dims.precision);
+              g.unheld += atoms(v.balance.available!, dims.precision);
+            }
+            base.reasons.push(...v.receive.reasons.filter((r) => r !== 'ACTION_REQUIRED'));
+            if (v.receive.reasons.some((r) => r !== 'ACTION_REQUIRED')) {
+              base.status = 'partial';
+              base.complete = false;
+            }
+          }
+        }
+        for (const g of groups.values()) {
+          const start = local.length;
+          for (const [key, value] of Object.entries({
+            on_hand: g.on,
+            reserved: g.reserved,
+            quarantined: g.quarantined,
+            ledger_unheld: g.unheld,
+          }))
+            metric(
+              key,
+              g.known ? decimal(value, g.dims.precision) : null,
+              g.dims.unit_code,
+              g.unknown,
+              g.dims,
+              'Known-opening inventory ledger only; not issuable or distributed aid.',
+            );
+          metric('known_opening_lots', g.known, 'lots', g.unknown, g.dims);
+          metric('unknown_opening_lots', g.unknown, 'lots', g.unknown, g.dims);
+          for (const m of local.slice(start)) m.label = g.label + ' — ' + m.label;
+        }
+      }
+      local.sort((a, b) => (a.metric + JSON.stringify(a.dimensions)).localeCompare(b.metric + JSON.stringify(b.dimensions)));
+      base.reasons = [...new Set(base.reasons)].sort();
+      base.oldest_updated_at = updates.sort()[0] ?? null;
+      base.newest_updated_at = updates.at(-1) ?? null;
+      base.earliest_expires_at = expiry.sort()[0] ?? null;
+      refs.sort((a, b) => (a.collection + ':' + a.id).localeCompare(b.collection + ':' + b.id));
+      const digest = hash({ refs, metrics: local, scope: [base.office_ids, base.barangay_ids] });
+      base.source_digest = digest;
+      base.provenance_ref = hash({ source: name, digest });
+      const binding: Binding = {
+        source: name,
+        requested_office_ids: base.office_ids ?? p.office_ids,
+        requested_barangay_ids: base.barangay_ids ?? [],
+        authority_basis: base.scope_basis,
+        private_source_refs: refs,
+        digest,
+      };
+      // Reuse the same current authority check for generation and later frozen access.
+      await currentSourceAccess(req, tx, binding);
+      bindings.push(binding);
+      metrics.push(...local);
+      provenance.push({
+        ref: base.provenance_ref,
+        source: name,
+        checked_at: at,
+        digest,
+        record_count: refs.length,
+        oldest_updated_at: base.oldest_updated_at,
+        newest_updated_at: base.newest_updated_at,
+        office_ids: base.office_ids,
+        barangay_ids: base.barangay_ids ?? [],
+        inspection: 'summary_only',
+      });
+    } catch (error) {
+      if (!(error instanceof AppError && [403, 409, 503].includes(error.statusCode))) throw error;
+      Object.assign(base, {
+        status: error.statusCode === 403 ? 'denied' : 'unavailable',
+        complete: false,
+        office_ids: null,
+        barangay_ids: null,
+        known_records: null,
+        unknown_records: null,
+        reasons: [error.code],
+        oldest_updated_at: null,
+        newest_updated_at: null,
+        earliest_expires_at: null,
+        provenance_ref: null,
+        source_digest: null,
+      });
     }
-    base.known_records=count-missing;if(missing)partial('SUPPORT_ASSESSMENT_MISSING_OR_INCONSISTENT',missing);
-    for(const [key,v]of Object.entries({registered_families:count,recorded_support_assessments:recorded,missing_or_inconsistent_support_assessments:missing,assisted_required_families:required,assisted_none_families:none,assisted_unknown_families:unknown,current_location_checked_families:location,current_pickup_checked_families:pickup}))metric(key,v,'families',key==='assisted_unknown_families'?unknown:0,null,'Recorded family support, not hazard exposure or operational readiness.');
-    base.reasons.push('RESOURCE_CENTRE_HANDOFF_READINESS_UNAVAILABLE');
-   }else if(name==='centre_readiness'){
-    await readinessAccess(req,tx,'View readiness private');const selected=await bars(tx,p.barangay_ids),assigned=await centres(req,tx,{limit:500}),candidates=assigned.items.filter(c=>selected.some(b=>b.name===c.barangay));
-    let comparable=0,unknown=0,present:number|null=null,reserved:number|null=null,capacity:number|null=null,residual:number|null=null;
-    for(const c of candidates){const v=await view(req,tx,c.id),row=await tx.repo(C.evacuationCentres).require(c.id);track(C.evacuationCentres.name,row);track(C.readinessAssignments.name,v.assignment);track(C.readinessDeclarations.name,v.declaration,v.declaration?.material?.expires);track(C.readinessCounters.name,v.counter);if(v.basis)track(C.centreConfigurations.name,await tx.repo(C.centreConfigurations).require(v.basis.configuration_id));
-     const max=v.declaration?.material?.centre_limit,counts=v.counter?.counts;
-     if(v.applicability.available&&max!=null&&counts){const left=max-counts.present-counts.reserved;if(left<0)throw new AppError(503,'OVERVIEW_CAPACITY_INCONSISTENT','Approved capacity and current counter mismatch');comparable++;present=(present??0)+counts.present;reserved=(reserved??0)+counts.reserved;capacity=(capacity??0)+max;residual=(residual??0)+left;if([present,reserved,capacity,residual].some(n=>!Number.isSafeInteger(n)))throw new AppError(503,'OVERVIEW_COUNT_OUT_OF_RANGE','The centre totals are too large to add up exactly. Choose fewer centres.');}else{unknown++;base.reasons.push(...v.applicability.reasons);}
-    }
-    base.known_records=comparable;if(unknown)partial('CENTRE_SOURCE_NOT_COMPARABLE',unknown);
-    for(const [key,value]of Object.entries({evaluated_centres:candidates.length,comparable_current_approved_centres:comparable,unknown_centres:unknown,recorded_present_people:present,recorded_reserved_people:reserved,approved_capacity_people:capacity,capacity_residual_people:residual}))metric(key,value,key.includes('centres')?'centres':'persons',unknown,null,'Current comparable assigned subset only; residual is not beds or guaranteed admission.');
-   }else{
-    const context=await stockContext(req,tx),selected=context.warehouses.filter(w=>p.office_ids.includes(w.office_id)&&p.barangay_ids.includes(w.barangay_id));
-    const ctx=await reliefAccess(req,tx);const offices=p.office_ids.filter(id=>!ctx.offices||ctx.offices.includes(id));if(!offices.length)throw new AppError(403,'CURRENT_SOURCE_SCOPE_DENIED','No selected inventory source office');base.office_ids=offices;
-    const groups=new Map<string,{dims:NonNullable<Metric['dimensions']>;label:string;on:bigint;reserved:bigint;quarantined:bigint;unheld:bigint;known:number;unknown:number}>();
-    for(const w of selected){track(C.reliefWarehouses.name,await tx.repo(C.reliefWarehouses).require(w.id));const lots=await tx.repo(C.reliefLots).find({where:{warehouse_id:w.id},limit:501});limit(lots.length);
-     for(const lot of lots){const v=await stockLot(req,tx,lot.id),item=await tx.repo(C.reliefItems).require(lot.item_id);track(C.reliefLots.name,lot);track(C.reliefItems.name,item,item.provenance.expires_at);track(C.reliefStockMovements.name,await tx.repo(C.reliefStockMovements).findOne({lot_id:lot.id,kind:'stock_opening'}));
-      const dims={warehouse_id:w.id,item_id:item.id,unit_code:v.unit.unit_code,precision:v.unit.precision},key=JSON.stringify(dims);let g=groups.get(key);if(!g){g={dims,label:item.name+' / '+w.name,on:0n,reserved:0n,quarantined:0n,unheld:0n,known:0,unknown:0};groups.set(key,g);}
-      if(v.opening.state==='unknown'){g.unknown++;partial('STOCK_OPENING_UNKNOWN');}else{g.known++;base.known_records=(base.known_records??0)+1;g.on+=atoms(v.balance.on_hand!,dims.precision);g.reserved+=atoms(v.balance.reserved!,dims.precision);g.quarantined+=atoms(v.balance.quarantined!,dims.precision);g.unheld+=atoms(v.balance.available!,dims.precision);}
-      base.reasons.push(...v.receive.reasons.filter(r=>r!=='ACTION_REQUIRED'));if(v.receive.reasons.some(r=>r!=='ACTION_REQUIRED')){base.status='partial';base.complete=false;}
-     }
-    }
-    for(const g of groups.values()){const start=local.length;for(const [key,value]of Object.entries({on_hand:g.on,reserved:g.reserved,quarantined:g.quarantined,ledger_unheld:g.unheld}))metric(key,g.known?decimal(value,g.dims.precision):null,g.dims.unit_code,g.unknown,g.dims,'Known-opening inventory ledger only; not issuable or distributed aid.');metric('known_opening_lots',g.known,'lots',g.unknown,g.dims);metric('unknown_opening_lots',g.unknown,'lots',g.unknown,g.dims);for(const m of local.slice(start))m.label=g.label+' — '+m.label;}
-   }
-   local.sort((a,b)=>(a.metric+JSON.stringify(a.dimensions)).localeCompare(b.metric+JSON.stringify(b.dimensions)));
-   base.reasons=[...new Set(base.reasons)].sort();base.oldest_updated_at=updates.sort()[0]??null;base.newest_updated_at=updates.at(-1)??null;base.earliest_expires_at=expiry.sort()[0]??null;
-   refs.sort((a,b)=>(a.collection+':'+a.id).localeCompare(b.collection+':'+b.id));const digest=hash({refs,metrics:local,scope:[base.office_ids,base.barangay_ids]});base.source_digest=digest;base.provenance_ref=hash({source:name,digest});
-   const binding:Binding={source:name,requested_office_ids:base.office_ids??p.office_ids,requested_barangay_ids:base.barangay_ids??[],authority_basis:base.scope_basis,private_source_refs:refs,digest};
-   // Reuse the same current authority check for generation and later frozen access.
-   await currentSourceAccess(req,tx,binding);bindings.push(binding);metrics.push(...local);
-   provenance.push({ref:base.provenance_ref,source:name,checked_at:at,digest,record_count:refs.length,oldest_updated_at:base.oldest_updated_at,newest_updated_at:base.newest_updated_at,office_ids:base.office_ids,barangay_ids:base.barangay_ids??[],inspection:'summary_only'});
-  }catch(error){
-   if(!(error instanceof AppError&&[403,409,503].includes(error.statusCode)))throw error;
-   Object.assign(base,{status:error.statusCode===403?'denied':'unavailable',complete:false,office_ids:null,barangay_ids:null,known_records:null,unknown_records:null,reasons:[error.code],oldest_updated_at:null,newest_updated_at:null,earliest_expires_at:null,provenance_ref:null,source_digest:null});
+    sources.push(base);
   }
-  sources.push(base);
- }
- const manifest=CurrentManifest.parse({schema_version:'S09-2',source_basis:'current_scoped',event_role:'filing_context_only',period_application:'period_not_applied_to_current_snapshot',kind:p.kind,params:p,effective_cutoff:at,cutoff_mode:'current_atomic',generated_at:at,event_name:event.name,display_timezone:'Asia/Manila',interval_semantics:'inclusive',scope_key:scopeKey,units_policy:'separate_units_and_loss_categories',current_sources:sources,metrics,provenance,dependencies:sources.flatMap(s=>s.reasons.map(reason=>({domain:s.source,reason}))),improvements:[]});
- return{manifest,sourceDamage:false,sourceLinks:[],bindings};
+  const manifest = CurrentManifest.parse({
+    schema_version: 'S09-2',
+    source_basis: 'current_scoped',
+    event_role: 'filing_context_only',
+    period_application: 'period_not_applied_to_current_snapshot',
+    kind: p.kind,
+    params: p,
+    effective_cutoff: at,
+    cutoff_mode: 'current_atomic',
+    generated_at: at,
+    event_name: event.name,
+    display_timezone: 'Asia/Manila',
+    interval_semantics: 'inclusive',
+    scope_key: scopeKey,
+    units_policy: 'separate_units_and_loss_categories',
+    current_sources: sources,
+    metrics,
+    provenance,
+    dependencies: sources.flatMap((s) => s.reasons.map((reason) => ({ domain: s.source, reason }))),
+    improvements: [],
+  });
+  return { manifest, sourceDamage: false, sourceLinks: [], bindings };
 }

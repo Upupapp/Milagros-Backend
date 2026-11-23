@@ -24,15 +24,30 @@ export type BalitaInclude = (typeof BALITA_INCLUDE)[number];
 export type Format = 'pdf' | 'xlsx' | 'docx';
 const MAX_ROWS = 5000;
 const stamp = (iso: string) => new Date(Date.parse(iso) + 8 * 3600_000).toISOString().slice(0, 16).replace('T', ' ');
-const longDay = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
-const inPeriod = (iso: string | null | undefined, from: string, to: string) => { if (!iso) return false; const d = manilaDate(new Date(iso)); return d >= from && d <= to; };
+const longDay = (d: string) =>
+  new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+const inPeriod = (iso: string | null | undefined, from: string, to: string) => {
+  if (!iso) return false;
+  const d = manilaDate(new Date(iso));
+  return d >= from && d <= to;
+};
 
 async function refuse(req: FastifyRequest, code: string, message: string, after: Record<string, unknown>): Promise<never> {
-  await req.server.deps.store.run((tx) => appendAudit(tx, req, { action: 'balita.export_refused', entity: 'balita_export', entity_id: 'balita', after: { ...after, reason: code } }));
+  await req.server.deps.store.run((tx) =>
+    appendAudit(tx, req, {
+      action: 'balita.export_refused',
+      entity: 'balita_export',
+      entity_id: 'balita',
+      after: { ...after, reason: code },
+    }),
+  );
   throw new AppError(403, code, message);
 }
 
-export async function balitaExport(req: FastifyRequest, body: { format: Format; period?: 7 | 30 | 90 | undefined; include?: BalitaInclude[] | undefined; prepared_for?: string | undefined }) {
+export async function balitaExport(
+  req: FastifyRequest,
+  body: { format: Format; period?: 7 | 30 | 90 | undefined; include?: BalitaInclude[] | undefined; prepared_for?: string | undefined },
+) {
   const ctx = await requireStaff(req);
   const forWhom = preparedFor(body.prepared_for);
   const include = [...new Set(body.include ?? [...BALITA_INCLUDE])];
@@ -40,43 +55,120 @@ export async function balitaExport(req: FastifyRequest, body: { format: Format; 
   const period = body.period ?? 30;
   const base = { format: body.format, period, include, prepared_for: forWhom };
   if (ctx.viewingAs) await refuse(req, 'ACTUAL_ACTOR_REQUIRED', 'Export as yourself, not while viewing as someone else', base);
-  if (!canOpenSub(ctx.person, 'balita', subSlug(SUB.posts)) || !can(ctx.person, 'balita', SUB.posts, 'Publish')) await refuse(req, 'MISSING_ACTION', 'Exporting the Balita summary needs Publish on Balita posts', base);
+  if (!canOpenSub(ctx.person, 'balita', subSlug(SUB.posts)) || !can(ctx.person, 'balita', SUB.posts, 'Publish'))
+    await refuse(req, 'MISSING_ACTION', 'Exporting the Balita summary needs Publish on Balita posts', base);
   const { store, clock } = req.server.deps;
   const now = clock.now();
-  const to = manilaDate(now), from = manilaDate(new Date(now.getTime() - (period - 1) * DAY_MS));
+  const to = manilaDate(now),
+    from = manilaDate(new Date(now.getTime() - (period - 1) * DAY_MS));
   const posts = await store.repo(C.posts).all();
   const cats = new Map((await store.repo(C.postCategories).all()).map((c) => [c.key, c.name]));
   const audience = (p: PostRow) => p.barangay ?? 'Whole LGU';
   const sections: Array<{ name: string; columns: Array<{ header: string; width: number }>; rows: Cell[][] }> = [];
-  const published = posts.filter((p) => p.status === 'Published' && inPeriod(p.published_at, from, to)).sort((a, b) => (b.published_at ?? '').localeCompare(a.published_at ?? ''));
-  const comments = (await store.repo(C.postComments).all()).filter((c) => inPeriod(c.created_at, from, to)).sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const published = posts
+    .filter((p) => p.status === 'Published' && inPeriod(p.published_at, from, to))
+    .sort((a, b) => (b.published_at ?? '').localeCompare(a.published_at ?? ''));
+  const comments = (await store.repo(C.postComments).all())
+    .filter((c) => inPeriod(c.created_at, from, to))
+    .sort((a, b) => b.created_at.localeCompare(a.created_at));
   const drafts = posts.filter((p) => p.status === 'Draft').sort((a, b) => b.updated_at.localeCompare(a.updated_at));
   if (include.includes('summary')) {
     const live = posts.filter((p) => p.status === 'Published').length;
     const scheduled = drafts.filter((p) => p.scheduled_at).length;
     const visible = comments.filter((c) => c.status === 'Visible').length;
-    sections.push({ name: 'Summary and key figures', columns: [{ header: 'Figure', width: 60 }, { header: 'Value', width: 30 }], rows: [
-      ['Posts live now', live], ['Posts published in the period', published.length], ['Drafts now', drafts.length], ['Of them scheduled', scheduled],
-      ['Comments in the period (visible)', visible], ['Comments hidden by the LGU (of those in the period)', comments.length - visible],
-    ] });
+    sections.push({
+      name: 'Summary and key figures',
+      columns: [
+        { header: 'Figure', width: 60 },
+        { header: 'Value', width: 30 },
+      ],
+      rows: [
+        ['Posts live now', live],
+        ['Posts published in the period', published.length],
+        ['Drafts now', drafts.length],
+        ['Of them scheduled', scheduled],
+        ['Comments in the period (visible)', visible],
+        ['Comments hidden by the LGU (of those in the period)', comments.length - visible],
+      ],
+    });
   }
   if (include.includes('published')) {
-    const counts = await postCounts(store, published.map((p) => p.id));
-    sections.push({ name: 'Published posts', columns: [{ header: 'Published', width: 18 }, { header: 'Title', width: 50 }, { header: 'Kind', width: 12 }, { header: 'Category', width: 18 }, { header: 'Audience', width: 16 }, { header: 'Comments', width: 10 }, { header: 'Likes', width: 8 }, { header: 'Views', width: 8 }],
-      rows: published.map((p) => { const c = counts.get(p.id)!; return [stamp(p.published_at!), p.title, p.kind, p.category_key ? cats.get(p.category_key) ?? p.category_key : 'No category', audience(p), c.comment_count, c.like_count, c.view_count]; }) });
+    const counts = await postCounts(
+      store,
+      published.map((p) => p.id),
+    );
+    sections.push({
+      name: 'Published posts',
+      columns: [
+        { header: 'Published', width: 18 },
+        { header: 'Title', width: 50 },
+        { header: 'Kind', width: 12 },
+        { header: 'Category', width: 18 },
+        { header: 'Audience', width: 16 },
+        { header: 'Comments', width: 10 },
+        { header: 'Likes', width: 8 },
+        { header: 'Views', width: 8 },
+      ],
+      rows: published.map((p) => {
+        const c = counts.get(p.id)!;
+        return [
+          stamp(p.published_at!),
+          p.title,
+          p.kind,
+          p.category_key ? (cats.get(p.category_key) ?? p.category_key) : 'No category',
+          audience(p),
+          c.comment_count,
+          c.like_count,
+          c.view_count,
+        ];
+      }),
+    });
   }
   if (include.includes('comments')) {
     const titles = new Map(posts.map((p) => [p.id, p.title]));
     // No resident names (Q-17): every author is "Resident"; a hidden comment's text is not printed.
-    sections.push({ name: 'Comments', columns: [{ header: 'Time', width: 18 }, { header: 'Post', width: 40 }, { header: 'Author', width: 12 }, { header: 'Comment', width: 60 }, { header: 'Status', width: 30 }],
-      rows: comments.map((c) => [stamp(c.created_at), titles.get(c.post_id) ?? '(deleted post)', 'Resident', c.status === 'Visible' ? c.body : 'Hidden by the LGU', c.status === 'Visible' ? 'Visible' : `Hidden by ${c.moderated_by ?? 'staff'}${c.moderation_reason ? ` · ${c.moderation_reason}` : ''}`]) });
+    sections.push({
+      name: 'Comments',
+      columns: [
+        { header: 'Time', width: 18 },
+        { header: 'Post', width: 40 },
+        { header: 'Author', width: 12 },
+        { header: 'Comment', width: 60 },
+        { header: 'Status', width: 30 },
+      ],
+      rows: comments.map((c) => [
+        stamp(c.created_at),
+        titles.get(c.post_id) ?? '(deleted post)',
+        'Resident',
+        c.status === 'Visible' ? c.body : 'Hidden by the LGU',
+        c.status === 'Visible'
+          ? 'Visible'
+          : `Hidden by ${c.moderated_by ?? 'staff'}${c.moderation_reason ? ` · ${c.moderation_reason}` : ''}`,
+      ]),
+    });
   }
   if (include.includes('drafts')) {
-    sections.push({ name: 'Drafts and scheduled posts', columns: [{ header: 'Last edited', width: 18 }, { header: 'Title', width: 50 }, { header: 'Kind', width: 12 }, { header: 'Audience', width: 16 }, { header: 'Scheduled for', width: 18 }],
-      rows: drafts.map((p) => [stamp(p.updated_at), p.title, p.kind, audience(p), p.scheduled_at ? stamp(p.scheduled_at) : 'Not scheduled']) });
+    sections.push({
+      name: 'Drafts and scheduled posts',
+      columns: [
+        { header: 'Last edited', width: 18 },
+        { header: 'Title', width: 50 },
+        { header: 'Kind', width: 12 },
+        { header: 'Audience', width: 16 },
+        { header: 'Scheduled for', width: 18 },
+      ],
+      rows: drafts.map((p) => [
+        stamp(p.updated_at),
+        p.title,
+        p.kind,
+        audience(p),
+        p.scheduled_at ? stamp(p.scheduled_at) : 'Not scheduled',
+      ]),
+    });
   }
   const rowCount = sections.reduce((t, s) => t + s.rows.length, 0);
-  if (rowCount > MAX_ROWS) throw new AppError(409, 'EXPORT_TOO_LARGE', `More than ${MAX_ROWS} rows; choose a shorter period`, { rows: rowCount, max: MAX_ROWS });
+  if (rowCount > MAX_ROWS)
+    throw new AppError(409, 'EXPORT_TOO_LARGE', `More than ${MAX_ROWS} rows; choose a shorter period`, { rows: rowCount, max: MAX_ROWS });
   const flag = testDataReasons(req).length ? 'Test data' : null;
   const rangeLabel = `${longDay(from)} to ${longDay(to)}`;
   const title = `Balita summary · Last ${period} days · ${rangeLabel}`;
@@ -87,17 +179,58 @@ export async function balitaExport(req: FastifyRequest, body: { format: Format; 
     ...(flag ? [flag] : []),
   ];
   const footer = `Balita summary · ${rangeLabel}${flag ? ` · ${flag}` : ''}`;
-  const text = (c: Cell) => (c === null || c === undefined ? '' : typeof c === 'object' ? ('datetime' in c ? stamp(c.datetime) : c.date) : String(c));
+  const text = (c: Cell) =>
+    c === null || c === undefined ? '' : typeof c === 'object' ? ('datetime' in c ? stamp(c.datetime) : c.date) : String(c);
   let bytes: Buffer;
   if (body.format === 'xlsx') {
-    const about = { sheet: 'About', title, meta: [], columns: [{ header: 'About this file', width: 120 }], rows: meta.map((m) => [m] as Cell[]), footer };
-    bytes = xlsxBook([about, ...sections.map((s) => ({ sheet: s.name, title: s.name, meta: [title], columns: s.columns, rows: s.rows, footer }))], now);
+    const about = {
+      sheet: 'About',
+      title,
+      meta: [],
+      columns: [{ header: 'About this file', width: 120 }],
+      rows: meta.map((m) => [m] as Cell[]),
+      footer,
+    };
+    bytes = xlsxBook(
+      [about, ...sections.map((s) => ({ sheet: s.name, title: s.name, meta: [title], columns: s.columns, rows: s.rows, footer }))],
+      now,
+    );
   } else if (body.format === 'docx') {
-    bytes = docx({ title, meta, sections: sections.map((s) => ({ heading: s.name, columns: s.columns, rows: s.rows.map((r) => r.map(text)) })), footer }, now);
+    bytes = docx(
+      {
+        title,
+        meta,
+        sections: sections.map((s) => ({ heading: s.name, columns: s.columns, rows: s.rows.map((r) => r.map(text)) })),
+        footer,
+      },
+      now,
+    );
   } else {
-    bytes = Buffer.from(await pdfTable({ title, meta, columns: [{ header: 'Part', width: 22 }, { header: 'Item', width: 70 }, { header: 'Details', width: 90 }], rows: sections.flatMap((s) => s.rows.map((r) => [s.name, text(r[0] ?? ''), r.slice(1).map(text).filter(Boolean).join(' · ')])), footer }, now));
+    bytes = Buffer.from(
+      await pdfTable(
+        {
+          title,
+          meta,
+          columns: [
+            { header: 'Part', width: 22 },
+            { header: 'Item', width: 70 },
+            { header: 'Details', width: 90 },
+          ],
+          rows: sections.flatMap((s) => s.rows.map((r) => [s.name, text(r[0] ?? ''), r.slice(1).map(text).filter(Boolean).join(' · ')])),
+          footer,
+        },
+        now,
+      ),
+    );
   }
-  await store.run((tx) => appendAudit(tx, req, { action: 'balita.export', entity: 'balita_export', entity_id: 'balita', after: { ...base, from, to, rows: rowCount, parts: sections.map((s) => s.name) } }));
+  await store.run((tx) =>
+    appendAudit(tx, req, {
+      action: 'balita.export',
+      entity: 'balita_export',
+      entity_id: 'balita',
+      after: { ...base, from, to, rows: rowCount, parts: sections.map((s) => s.name) },
+    }),
+  );
   return { bytes, rows: rowCount, filename: `milagros-balita-summary-${from}-to-${to}.${body.format}` };
 }
 
@@ -105,11 +238,20 @@ export async function balitaExport(req: FastifyRequest, body: { format: Format; 
 export async function recentBalitaExports(req: FastifyRequest) {
   const ctx = await requireStaff(req);
   const rows = (await req.server.deps.store.repo(C.auditLog).find({ where: { action: 'balita.export', actor_user_id: ctx.user.id } }))
-    .sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 3);
+    .sort((a, b) => b.created_at.localeCompare(a.created_at))
+    .slice(0, 3);
   return {
     items: rows.map((r) => {
       const a = (r.after ?? {}) as { format?: string; period?: number; from?: string; to?: string; prepared_for?: string | null };
-      return { at: r.created_at, by: r.actor_name, format: a.format ?? null, period_days: a.period ?? null, from: a.from ?? null, to: a.to ?? null, prepared_for: a.prepared_for ?? null };
+      return {
+        at: r.created_at,
+        by: r.actor_name,
+        format: a.format ?? null,
+        period_days: a.period ?? null,
+        from: a.from ?? null,
+        to: a.to ?? null,
+        prepared_for: a.prepared_for ?? null,
+      };
     }),
   };
 }

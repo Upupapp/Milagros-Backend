@@ -30,14 +30,24 @@ describe('BE-13: QA-03 MIO backend fixes', () => {
     nicanor = bearer(await signIn(app, NICANOR));
     // The Civil Registrar staff sample (a listed office) is lent Balita Write for the source tests.
     const cur = (await call('GET', '/staff/users/mcr1', sa)).json().person;
-    assert.equal((await call('PUT', '/staff/users/mcr1/grants', sa, { tabs: { ...cur.tabs, balita: { subs: ['balita-posts'], items: { 'Balita posts': ['View', 'Write'] } } } })).statusCode, 200);
+    assert.equal(
+      (
+        await call('PUT', '/staff/users/mcr1/grants', sa, {
+          tabs: { ...cur.tabs, balita: { subs: ['balita-posts'], items: { 'Balita posts': ['View', 'Write'] } } },
+        })
+      ).statusCode,
+      200,
+    );
     mcr = bearer(await signIn(app, staff('mcr1')));
   });
   after(() => app.close());
 
   describe('demo MIO accounts', () => {
     it('seeds the Information office head and staff with exactly their roles (password demo, mock auth)', async () => {
-      for (const [id, key, name] of [['mio1', 'information', 'Municipal Information Officer 1'], ['miostaff1', 'information-staff', 'Content Editor 2']] as const) {
+      for (const [id, key, name] of [
+        ['mio1', 'information', 'Municipal Information Officer 1'],
+        ['miostaff1', 'information-staff', 'Content Editor 2'],
+      ] as const) {
         const p = DEMO_STAFF.find((x) => x.id === id)!;
         assert.deepEqual([p.name, p.roleKey, p.scope, p.superAdmin], [name, key, 'lgu', false]);
         assert.deepEqual(p.tabs, roleByKey(key)!.grant);
@@ -52,33 +62,50 @@ describe('BE-13: QA-03 MIO backend fixes', () => {
   });
 
   describe('tab pop-up posters (M2)', () => {
-    it('accepts only the app\'s tabs; services and profile are 400 VALIDATION_FAILED on create and edit', async () => {
+    it("accepts only the app's tabs; services and profile are 400 VALIDATION_FAILED on create and edit", async () => {
       for (const tab of ['services', 'profile']) {
         const r = await call('POST', '/staff/posters', head, { tab, title: 'Synthetic poster' });
         assert.deepEqual([r.statusCode, r.json().error.code], [400, 'VALIDATION_FAILED'], r.body);
         const e = await call('PATCH', '/staff/posters/home', head, { tab });
         assert.deepEqual([e.statusCode, e.json().error.code], [400, 'VALIDATION_FAILED'], e.body);
       }
-      const tabs = (await call('GET', '/staff/posters', head)).json().items.map((x: { key: string }) => x.key).sort();
+      const tabs = (await call('GET', '/staff/posters', head))
+        .json()
+        .items.map((x: { key: string }) => x.key)
+        .sort();
       assert.deepEqual(tabs, ['balita', 'dokyu', 'events', 'home', 'tulong']);
     });
 
     it('a stored poster for a removed tab is never served or listed, and does not break the bundle', async () => {
       const store = app.deps.store;
       const stale = await store.repo(C.appContent).insert({
-        kind: 'poster', key: 'profile', live: { tab: 'profile', title: 'Synthetic old poster', audience: 'everyone', photo_file_id: null }, draft: null, status: 'Live', sort: 9,
-        edited_by: 'Synthetic', edited_at: null, published_by: 'Synthetic', published_at: '2026-10-04T00:00:00.000Z',
+        kind: 'poster',
+        key: 'profile',
+        live: { tab: 'profile', title: 'Synthetic old poster', audience: 'everyone', photo_file_id: null },
+        draft: null,
+        status: 'Live',
+        sort: 9,
+        edited_by: 'Synthetic',
+        edited_at: null,
+        published_by: 'Synthetic',
+        published_at: '2026-10-04T00:00:00.000Z',
       });
       const b = await call('GET', '/app-content');
       assert.equal(b.statusCode, 200, b.body);
-      assert.deepEqual(b.json().posters.map((p: { tab: string }) => p.tab).sort(), ['balita', 'dokyu', 'events', 'home', 'tulong']);
+      assert.deepEqual(
+        b
+          .json()
+          .posters.map((p: { tab: string }) => p.tab)
+          .sort(),
+        ['balita', 'dokyu', 'events', 'home', 'tulong'],
+      );
       assert.ok(!(await call('GET', '/staff/posters', head)).json().items.some((x: { id: string }) => x.id === stale.id));
       // Still reachable by id, so an administrator can remove it.
       assert.equal((await call('GET', `/staff/posters/${stale.id}`, head)).statusCode, 200);
       assert.equal((await call('DELETE', `/staff/posters/${stale.id}`, head)).statusCode, 200);
     });
 
-    it('the seeded bottom-bar text names the app\'s real tabs, and an untouched old seed row is corrected', async () => {
+    it("the seeded bottom-bar text names the app's real tabs, and an untouched old seed row is corrected", async () => {
       assert.equal((await call('GET', '/app-content')).json().texts.bottom_bar.English, 'Home, Tulong, Balita, Events, Menu');
       const repo = app.deps.store.repo(C.appContent);
       const bar = (await repo.findOne({ kind: 'text', key: 'bottom_bar:English' }))!;
@@ -87,9 +114,15 @@ describe('BE-13: QA-03 MIO backend fixes', () => {
       assert.equal((await call('GET', '/app-content')).json().texts.bottom_bar.English, 'Home, Tulong, Balita, Events, Menu');
       // A staff edit is left alone.
       const edited = (await repo.findOne({ kind: 'text', key: 'bottom_bar:English' }))!;
-      await repo.update(edited.id, { edited_by: 'Content Editor 2', live: { ...edited.live, text: 'Home, Services, Balita, Events, Profile' } });
+      await repo.update(edited.id, {
+        edited_by: 'Content Editor 2',
+        live: { ...edited.live, text: 'Home, Services, Balita, Events, Profile' },
+      });
       await seedAppContent(app.deps.store);
-      assert.equal((await repo.findOne({ kind: 'text', key: 'bottom_bar:English' }))!.live!['text'], 'Home, Services, Balita, Events, Profile');
+      assert.equal(
+        (await repo.findOne({ kind: 'text', key: 'bottom_bar:English' }))!.live!['text'],
+        'Home, Services, Balita, Events, Profile',
+      );
     });
   });
 
@@ -104,7 +137,7 @@ describe('BE-13: QA-03 MIO backend fixes', () => {
       return (await call('GET', `/posts/${id}`, perlita)).json() as { official: string; author: string };
     };
 
-    it('MIO: the portal\'s old own-name author becomes the LGU; an empty official stays empty; residents never see the name', async () => {
+    it("MIO: the portal's old own-name author becomes the LGU; an empty official stays empty; residents never see the name", async () => {
       assert.equal(roleByKey('information')!.listed, false);
       const p = await create(mioStaff, { official: '', author: 'Content Editor 2' });
       assert.deepEqual([p.official, p.author], ['', LGU]);
@@ -130,7 +163,7 @@ describe('BE-13: QA-03 MIO backend fixes', () => {
       assert.deepEqual([pub.official, pub.author], ['Office of the Mayor', 'Synthetic byline']);
     });
 
-    it('an edit that puts in the editor\'s name gets the office source; an emptied author falls back to the official', async () => {
+    it("an edit that puts in the editor's name gets the office source; an emptied author falls back to the official", async () => {
       const p = await create(head, { official: 'Office of the Mayor' });
       const e = await call('PATCH', `/staff/posts/${p.id}`, head, { official: 'Municipal Information Officer 1', author: '' });
       assert.equal(e.statusCode, 200, e.body);
@@ -139,10 +172,21 @@ describe('BE-13: QA-03 MIO backend fixes', () => {
       assert.deepEqual([m.json().official, m.json().author], ['Office of the Mayor', 'Office of the Mayor']);
     });
 
-    it('a post saved before BE-13 with a staff member\'s name shows residents the LGU, not the name', async () => {
+    it("a post saved before BE-13 with a staff member's name shows residents the LGU, not the name", async () => {
       const old = await app.deps.store.repo(C.posts).insert({
-        kind: 'Abiso', title: 'Synthetic older post', body: 'Synthetic.', official: '', author: 'Content Editor 1', barangay: null, category_key: null, media: [],
-        status: 'Published', published_at: '2026-11-01T00:00:00.000Z', published_by: 'Content Editor 1', created_by: 'Content Editor 1', is_sample: false,
+        kind: 'Abiso',
+        title: 'Synthetic older post',
+        body: 'Synthetic.',
+        official: '',
+        author: 'Content Editor 1',
+        barangay: null,
+        category_key: null,
+        media: [],
+        status: 'Published',
+        published_at: '2026-11-01T00:00:00.000Z',
+        published_by: 'Content Editor 1',
+        created_by: 'Content Editor 1',
+        is_sample: false,
       });
       const pub = (await call('GET', `/posts/${old.id}`)).json();
       assert.deepEqual([pub.official, pub.author], ['', LGU]);
@@ -159,7 +203,10 @@ describe('BE-13: QA-03 MIO backend fixes', () => {
       assert.equal((await call('POST', `/staff/posts/${p.id}/publish`, head)).statusCode, 200);
       const c = await call('POST', `/posts/${p.id}/comments`, perlita, { body: 'Synthetic words to hide' });
       assert.equal(c.statusCode, 201, c.body);
-      assert.equal((await call('POST', `/staff/comments/${c.json().id}/moderate`, head, { action: 'hide', reason: 'Synthetic reason' })).statusCode, 200);
+      assert.equal(
+        (await call('POST', `/staff/comments/${c.json().id}/moderate`, head, { action: 'hide', reason: 'Synthetic reason' })).statusCode,
+        200,
+      );
       const as = async (h: H) => {
         const list = await call('GET', `/posts/${p.id}/comments`, h);
         assert.ok(!list.body.includes('Synthetic words to hide') && !list.body.includes('Synthetic reason'));
@@ -176,7 +223,10 @@ describe('BE-13: QA-03 MIO backend fixes', () => {
     it('points at the LGU page the names come from, not the app; an old seeded source is moved, an edited one kept', async () => {
       const rows = (await call('GET', '/staff/directory/officials', sa)).json().items as Array<{ id: string; source: string }>;
       assert.ok(rows.length >= 12);
-      assert.ok(rows.every((r) => r.source === OFFICIALS_SOURCE), JSON.stringify(rows.map((r) => r.source)));
+      assert.ok(
+        rows.every((r) => r.source === OFFICIALS_SOURCE),
+        JSON.stringify(rows.map((r) => r.source)),
+      );
       const repo = app.deps.store.repo(C.officials);
       const [a, b] = rows;
       await repo.update(a!.id, { source: 'App directory (discovery_catalog.dart), as listed by the LGU' });

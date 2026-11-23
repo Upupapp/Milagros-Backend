@@ -17,7 +17,16 @@ import { alertFixture } from '../alert-fixtures.ts';
 
 const RULING = ROLE_RULINGS.find((r) => r.id === 'mdrrmo_incident_response_advisories')!;
 const NEW_SUBS = ['command-and-response', 'coordination-directory', 'centre-profiles', 'centre-readiness'];
-const STAFF_LACKS = ['Close', 'Publish', 'Approve advisory', 'Send advisory', 'Publish coordination contacts', 'Revoke coordination contacts', 'Share centre profiles', 'Approve centre readiness'];
+const STAFF_LACKS = [
+  'Close',
+  'Publish',
+  'Approve advisory',
+  'Send advisory',
+  'Publish coordination contacts',
+  'Revoke coordination contacts',
+  'Share centre profiles',
+  'Approve centre readiness',
+];
 
 describe('BE-14 (approved 19 Nov 2026): MDRRMO roles cover incident response and advisories', () => {
   let app: FastifyInstance;
@@ -55,11 +64,18 @@ describe('BE-14 (approved 19 Nov 2026): MDRRMO roles cover incident response and
   });
 
   it('H1: the demo MDRRMO staff see and triage the report a resident files in the app', async () => {
-    const filed = await call('POST', '/citizen/command-reports', perlita, { client_uuid: randomUUID(), event_id: null, data: commandData() });
+    const filed = await call('POST', '/citizen/command-reports', perlita, {
+      client_uuid: randomUUID(),
+      event_id: null,
+      data: commandData(),
+    });
     assert.equal(filed.statusCode, 201, filed.body);
     const list = await call('GET', '/staff/command-incidents', mdrrmoStaff);
     assert.equal(list.statusCode, 200, list.body);
-    assert.ok(list.json().items.some((i: { id: string }) => i.id === filed.json().id), 'the MDRRMO queue lists it');
+    assert.ok(
+      list.json().items.some((i: { id: string }) => i.id === filed.json().id),
+      'the MDRRMO queue lists it',
+    );
     const one = await call('GET', `/staff/command-incidents/${filed.json().id}`, head);
     assert.equal(one.statusCode, 200, one.body);
     assert.equal((await call('GET', '/staff/alert-advisories', head)).json().withheld_reason, null);
@@ -67,9 +83,17 @@ describe('BE-14 (approved 19 Nov 2026): MDRRMO roles cover incident response and
 
   it('H3: the MDRRMO head composes an advisory for the MDRRMO office; its staff cannot approve one', async () => {
     const f = await alertFixture(app, sa, 'Draft', true);
-    const created = await call('POST', '/staff/alert-advisories', head, { client_uuid: randomUUID(), content: { ...f.content, title: 'Sample MDRRMO advisory draft' } });
+    const created = await call('POST', '/staff/alert-advisories', head, {
+      client_uuid: randomUUID(),
+      content: { ...f.content, title: 'Sample MDRRMO advisory draft' },
+    });
     assert.equal(created.statusCode, 201, created.body);
-    const approve = await call('POST', `/staff/alert-advisories/${created.json().advisory.id}/approve`, mdrrmoStaff, { client_uuid: randomUUID(), expected_version: created.json().advisory.version, checks: { audience: true, action: true, equivalence: true }, source: 'Synthetic' });
+    const approve = await call('POST', `/staff/alert-advisories/${created.json().advisory.id}/approve`, mdrrmoStaff, {
+      client_uuid: randomUUID(),
+      expected_version: created.json().advisory.version,
+      checks: { audience: true, action: true, equivalence: true },
+      source: 'Synthetic',
+    });
     assert.equal(approve.statusCode, 403, approve.body);
   });
 
@@ -86,10 +110,17 @@ describe('BE-14 (approved 19 Nov 2026): MDRRMO roles cover incident response and
     const q = await call('GET', '/staff/command-incidents', h);
     assert.equal(q.statusCode, 200, q.body);
     const audit = (await app.deps.store.repo(C.auditLog).all()).find((a) => a.entity_id === id && a.action === 'staff_user.role.apply')!;
-    assert.deepEqual((audit.after as { office_access: Array<{ kind: string }> }).office_access.map((c) => c.kind), ['alert', 'command', 'evacuation', 'directory'], 'in the one audit row of the write (BE-22 adds Evacuee monitoring; owner, 21 Nov 2026, the directory scope)');
+    assert.deepEqual(
+      (audit.after as { office_access: Array<{ kind: string }> }).office_access.map((c) => c.kind),
+      ['alert', 'command', 'evacuation', 'directory'],
+      'in the one audit row of the write (BE-22 adds Evacuee monitoring; owner, 21 Nov 2026, the directory scope)',
+    );
     // Another role gives no office.
     const other = await call('POST', '/staff/users', sa, { name: 'Health Office Staff 9', email: 'health9@milagros-admin.test' });
-    assert.equal((await call('POST', `/staff/users/${other.json().person.id}/apply-role`, sa, { role_key: 'health-staff' })).statusCode, 200);
+    assert.equal(
+      (await call('POST', `/staff/users/${other.json().person.id}/apply-role`, sa, { role_key: 'health-staff' })).statusCode,
+      200,
+    );
     assert.equal(await app.deps.store.repo(C.alertAccess).findOne({ person_id: other.json().person.id }), null);
   });
 
@@ -134,13 +165,27 @@ describe('BE-14 (approved 19 Nov 2026): MDRRMO roles cover incident response and
       const g = (await store.repo(C.staffGrants).findOne({ staff_id: p.id, tab: 'sakuna' }))!;
       // Sub functions compared as a set: a ruling appends what it adds (BE-22's Evacuee monitoring sits where it was).
       const role = roleByKey(p.role_key!)!.grant['sakuna']!;
-      assert.deepEqual({ subs: [...g.subs].sort(), items: g.items }, { subs: [...role.subs].sort(), items: role.items }, `${id} now holds the role's Sakuna access`);
+      assert.deepEqual(
+        { subs: [...g.subs].sort(), items: g.items },
+        { subs: [...role.subs].sort(), items: role.items },
+        `${id} now holds the role's Sakuna access`,
+      );
       assert.ok((await store.repo(C.commandAccess).findOne({ person_id: id }))!.office_ids.includes(mdrrmo.id));
     }
-    assert.deepEqual((await store.repo(C.alertAccess).findOne({ person_id: 'mdrrmo1' }))!.office_ids, [other.id, mdrrmo.id].sort(), 'added, the other office kept');
+    assert.deepEqual(
+      (await store.repo(C.alertAccess).findOne({ person_id: 'mdrrmo1' }))!.office_ids,
+      [other.id, mdrrmo.id].sort(),
+      'added, the other office kept',
+    );
     assert.equal(await store.repo(C.alertAccess).findOne({ person_id: offId }), null);
     const audits = (await store.repo(C.auditLog).all()).filter((a) => a.actor_name === 'system');
-    assert.deepEqual(audits.filter((a) => a.action === 'staff_user.grants.ruling' && !!a.entity_id?.startsWith('mdrrmo')).map((a) => a.entity_id).sort(), ['mdrrmo-head', 'mdrrmo1']);
+    assert.deepEqual(
+      audits
+        .filter((a) => a.action === 'staff_user.grants.ruling' && !!a.entity_id?.startsWith('mdrrmo'))
+        .map((a) => a.entity_id)
+        .sort(),
+      ['mdrrmo-head', 'mdrrmo1'],
+    );
     for (const kind of ['alert', 'command']) {
       const ids = audits.filter((a) => a.action === `${kind}.office_access.ruling`).map((a) => a.entity_id);
       assert.ok(ids.includes('mdrrmo-head') && ids.includes('mdrrmo1'), kind);

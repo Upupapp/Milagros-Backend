@@ -75,19 +75,28 @@ export async function importFileStore(pool: pg.Pool, options: ImportOptions): Pr
   }
 
   // 1. The data dir must be at rest.
-  if (existsSync(join(dir, '.lock'))) report.problems.push(`${dir}/.lock exists: stop the server using this data dir first (a stale lock from a crash is removed by starting and stopping it once)`);
+  if (existsSync(join(dir, '.lock')))
+    report.problems.push(
+      `${dir}/.lock exists: stop the server using this data dir first (a stale lock from a crash is removed by starting and stopping it once)`,
+    );
   for (const marker of ['.transaction.pending', '.arrival-persist-incomplete']) {
-    if (existsSync(join(dir, marker))) report.problems.push(`${dir}/${marker} exists: an interrupted commit must be recovered by the file adapter before importing`);
+    if (existsSync(join(dir, marker)))
+      report.problems.push(`${dir}/${marker} exists: an interrupted commit must be recovered by the file adapter before importing`);
   }
   for (const [file, env] of Object.entries(KEY_FILES)) {
-    if (existsSync(join(dir, file))) report.warnings.push(`${file} exists: set ${env} to its value on the Postgres server, or data that depends on it will not verify or decrypt`);
+    if (existsSync(join(dir, file)))
+      report.warnings.push(
+        `${file} exists: set ${env} to its value on the Postgres server, or data that depends on it will not verify or decrypt`,
+      );
   }
   report.warnings.push('uploaded files (UPLOADS_DIR or the bucket) are not copied by this tool; rows that reference them keep their keys');
 
   // 2. Parse and validate every file and row before touching the database.
   const specs = new Map(options.specs.map((s) => [s.name, s]));
   const parsed: Parsed[] = [];
-  for (const name of readdirSync(dir).filter((n) => n.endsWith('.json')).sort()) {
+  for (const name of readdirSync(dir)
+    .filter((n) => n.endsWith('.json'))
+    .sort()) {
     const stem = name.slice(0, -'.json'.length);
     const rep: CollectionReport = { collection: stem, rows: 0, imported: 0, skipped: 0, failed: 0, errors: [] };
     report.collections.push(rep);
@@ -115,14 +124,21 @@ export async function importFileStore(pool: pg.Pool, options: ImportOptions): Pr
       const why = rowProblem(row, ids);
       if (why) {
         rep.failed++;
-        if (rep.errors.length < 20) rep.errors.push(`row ${i}${isRecord(row) && typeof row['id'] === 'string' ? ` (id ${row['id']})` : ''}: ${why}`);
+        if (rep.errors.length < 20)
+          rep.errors.push(`row ${i}${isRecord(row) && typeof row['id'] === 'string' ? ` (id ${row['id']})` : ''}: ${why}`);
         return;
       }
       const r = row as Record<string, unknown>;
       ids.add(r['id'] as string);
       const data: Record<string, unknown> = {};
       for (const [k, v] of Object.entries(r)) if (!SYSTEM.has(k)) data[k] = v;
-      rows.push({ id: r['id'] as string, version: r['version'] as number, created_at: r['created_at'] as string, updated_at: r['updated_at'] as string, data: JSON.stringify(data) });
+      rows.push({
+        id: r['id'] as string,
+        version: r['version'] as number,
+        created_at: r['created_at'] as string,
+        updated_at: r['updated_at'] as string,
+        data: JSON.stringify(data),
+      });
     });
     parsed.push({ collection: stem, rows, report: rep });
   }
@@ -132,7 +148,9 @@ export async function importFileStore(pool: pg.Pool, options: ImportOptions): Pr
   // 3. The target: migrated, and empty unless told to skip existing rows.
   const status = await migrationStatus(pool, schema);
   if (!status.tracked || status.pending.length || status.problems.length) {
-    report.problems.push(`schema ${schema} is not fully migrated (run npm run db:migrate first)${status.problems.length ? `: ${status.problems.join('; ')}` : ''}`);
+    report.problems.push(
+      `schema ${schema} is not fully migrated (run npm run db:migrate first)${status.problems.length ? `: ${status.problems.join('; ')}` : ''}`,
+    );
   }
   if (report.problems.length) return report;
 
@@ -142,14 +160,23 @@ export async function importFileStore(pool: pg.Pool, options: ImportOptions): Pr
     await client.query('BEGIN');
     await client.query('SELECT pg_advisory_xact_lock($1, $2)', [WRITE_LOCK, schemaLockKey(schema)]);
     if (onExisting === 'refuse') {
-      const tables = (await client.query<{ t: string }>('SELECT tablename AS t FROM pg_tables WHERE schemaname = $1 AND tablename <> $2', [schema, MIGRATIONS_TABLE])).rows.map((r) => r.t);
+      const tables = (
+        await client.query<{ t: string }>('SELECT tablename AS t FROM pg_tables WHERE schemaname = $1 AND tablename <> $2', [
+          schema,
+          MIGRATIONS_TABLE,
+        ])
+      ).rows.map((r) => r.t);
       const used: string[] = [];
       for (const t of tables) if ((await client.query(`SELECT 1 FROM "${schema}"."${t}" LIMIT 1`)).rowCount) used.push(t);
-      if (used.length) report.problems.push(`schema ${schema} already has rows (${used.slice(0, 5).join(', ')}${used.length > 5 ? ', …' : ''}); import into an empty schema, or pass --skip-existing to keep existing rows and skip their ids`);
+      if (used.length)
+        report.problems.push(
+          `schema ${schema} already has rows (${used.slice(0, 5).join(', ')}${used.length > 5 ? ', …' : ''}); import into an empty schema, or pass --skip-existing to keep existing rows and skip their ids`,
+        );
     }
     if (!report.problems.length) {
       for (const p of parsed) await copyCollection(client, schema, p, onExisting);
-      if (report.collections.some((c) => c.failed)) report.problems.push('some rows could not be inserted (see errors); nothing was imported');
+      if (report.collections.some((c) => c.failed))
+        report.problems.push('some rows could not be inserted (see errors); nothing was imported');
     }
     if (dryRun || report.problems.length) {
       await client.query('ROLLBACK');
@@ -177,7 +204,13 @@ async function copyCollection(client: pg.PoolClient, schema: string, p: Parsed, 
   const insert = (rows: Parsed['rows']) =>
     client.query<{ id: string }>(
       `INSERT INTO ${t} (id, version, created_at, updated_at, data) SELECT * FROM unnest($1::text[], $2::int[], $3::text[], $4::text[], $5::jsonb[])${conflict} RETURNING id`,
-      [rows.map((r) => r.id), rows.map((r) => r.version), rows.map((r) => r.created_at), rows.map((r) => r.updated_at), rows.map((r) => r.data)],
+      [
+        rows.map((r) => r.id),
+        rows.map((r) => r.version),
+        rows.map((r) => r.created_at),
+        rows.map((r) => r.updated_at),
+        rows.map((r) => r.data),
+      ],
     );
   for (let i = 0; i < p.rows.length; i += BATCH) {
     const batch = p.rows.slice(i, i + BATCH);
@@ -203,7 +236,10 @@ async function copyCollection(client: pg.PoolClient, schema: string, p: Parsed, 
         await client.query('ROLLBACK TO SAVEPOINT one');
         p.report.failed++;
         const e = err as { code?: string; constraint?: string; message?: string };
-        const why = e.code === '23505' ? `duplicate ${e.constraint?.endsWith('_pkey') ? 'id' : `unique key (${e.constraint})`}` : (e.message ?? String(err));
+        const why =
+          e.code === '23505'
+            ? `duplicate ${e.constraint?.endsWith('_pkey') ? 'id' : `unique key (${e.constraint})`}`
+            : (e.message ?? String(err));
         if (p.report.errors.length < 20) p.report.errors.push(`id ${row.id}: ${why}`);
       }
     }
@@ -215,8 +251,12 @@ function rowProblem(row: unknown, seen: ReadonlySet<string>): string | null {
   const { id, version, created_at, updated_at } = row;
   if (typeof id !== 'string' || !id.length) return 'id must be a non-empty string';
   if (seen.has(id)) return 'id appears twice in the file';
-  if (!Number.isSafeInteger(version) || (version as number) < 1 || (version as number) > 2_147_483_647) return 'version must be a positive integer';
-  for (const [k, v] of [['created_at', created_at], ['updated_at', updated_at]] as const) {
+  if (!Number.isSafeInteger(version) || (version as number) < 1 || (version as number) > 2_147_483_647)
+    return 'version must be a positive integer';
+  for (const [k, v] of [
+    ['created_at', created_at],
+    ['updated_at', updated_at],
+  ] as const) {
     if (typeof v !== 'string' || !Number.isFinite(Date.parse(v))) return `${k} must be an ISO timestamp string`;
   }
   if (hasNul(row)) return 'contains the NUL character (U+0000), which Postgres cannot store';

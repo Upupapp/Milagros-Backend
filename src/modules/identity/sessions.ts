@@ -24,7 +24,13 @@ export async function isSessionRevoked(store: RepositoryFactory, key: string): P
 
 const FALLBACK_KEEP_MS = 31 * 86_400_000;
 
-export async function revokeSession(deps: { store: DataStore; auth: AuthProvider; clock: Clock }, key: string, authUid: string | null, reason: 'sign_out' | 'refresh_reuse', keepUntil?: Date): Promise<{ devices_removed: number }> {
+export async function revokeSession(
+  deps: { store: DataStore; auth: AuthProvider; clock: Clock },
+  key: string,
+  authUid: string | null,
+  reason: 'sign_out' | 'refresh_reuse',
+  keepUntil?: Date,
+): Promise<{ devices_removed: number }> {
   const expires_at = (keepUntil ?? new Date(deps.clock.now().getTime() + FALLBACK_KEEP_MS)).toISOString();
   const removed = await deps.store.run(async (tx) => {
     const list = tx.repo(C.authRevocations);
@@ -58,7 +64,11 @@ export function tokenVersionLookup(store: RepositoryFactory) {
 /** Spent or revoked refresh tokens are kept this long so a replay still answers REFRESH_REUSED / REFRESH_REVOKED. */
 export const SPENT_REFRESH_KEEP_MS = 7 * 86_400_000;
 
-export interface SessionSweepResult { at: string; revocations_pruned: number; refresh_tokens_pruned: number }
+export interface SessionSweepResult {
+  at: string;
+  revocations_pruned: number;
+  refresh_tokens_pruned: number;
+}
 
 /**
  * v1.1.1: daily job `auth.sessions.sweep`. A revocation row can go once no token of that session can still be
@@ -66,7 +76,10 @@ export interface SessionSweepResult { at: string; revocations_pruned: number; re
  * was minted before the revocation, and refresh is refused for a revoked session). Refresh tokens: see
  * AuthProvider.pruneRefreshTokens. The last run is kept in system setting `auth_sessions_sweep`.
  */
-export async function sweepSessions(deps: { store: DataStore; auth: AuthProvider; clock: Clock }, accessTtlSeconds: number): Promise<SessionSweepResult> {
+export async function sweepSessions(
+  deps: { store: DataStore; auth: AuthProvider; clock: Clock },
+  accessTtlSeconds: number,
+): Promise<SessionSweepResult> {
   const now = deps.clock.now();
   const nowMs = now.getTime();
   const revocations_pruned = await deps.store.run(async (tx) => {
@@ -74,7 +87,10 @@ export async function sweepSessions(deps: { store: DataStore; auth: AuthProvider
     let n = 0;
     for (const r of await list.all()) {
       const until = Math.max(Date.parse(r.expires_at), Date.parse(r.created_at) + accessTtlSeconds * 1000);
-      if (until <= nowMs) { await list.delete(r.id); n++; }
+      if (until <= nowMs) {
+        await list.delete(r.id);
+        n++;
+      }
     }
     return n;
   });

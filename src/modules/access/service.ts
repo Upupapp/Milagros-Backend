@@ -110,7 +110,13 @@ export function assertAudienceInScope(p: Person, tab: string, barangays: readonl
 }
 
 /** Narrows a list to the person's barangays (and, on Dokyu/Tulong/Digital ID, to items they can View). */
-export function scopeList<T>(p: Person, tab: string, rows: T[], barangayOf: (r: T) => string | null, itemOf?: (r: T) => string | null): T[] {
+export function scopeList<T>(
+  p: Person,
+  tab: string,
+  rows: T[],
+  barangayOf: (r: T) => string | null,
+  itemOf?: (r: T) => string | null,
+): T[] {
   const brgys = visibleBarangays(p, tabByKey(tab));
   const items = itemOf ? visibleItems(p, tab) : null;
   return rows.filter((r) => {
@@ -130,7 +136,11 @@ export function scopeList<T>(p: Person, tab: string, rows: T[], barangayOf: (r: 
  * The same scope as `scopeList`, pushed down to the repository as an `IN` filter (so an indexed adapter reads only
  * the person's barangays and items). Returns `undefined` when the person sees everything.
  */
-export function scopeIn<T extends Row>(p: Person, tab: string, fields: { barangay?: keyof T & string; item?: keyof T & string } = { barangay: 'barangay' as keyof T & string }): FindQuery<T>['in'] {
+export function scopeIn<T extends Row>(
+  p: Person,
+  tab: string,
+  fields: { barangay?: keyof T & string; item?: keyof T & string } = { barangay: 'barangay' as keyof T & string },
+): FindQuery<T>['in'] {
   const out: Record<string, string[]> = {};
   const brgys = fields.barangay ? visibleBarangays(p, tabByKey(tab)) : null;
   if (brgys !== null && fields.barangay) out[fields.barangay] = brgys;

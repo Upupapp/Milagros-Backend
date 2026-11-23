@@ -5,7 +5,10 @@ export const DAY_MS = 86_400_000;
 /** The Manila calendar date (YYYY-MM-DD) of an instant. */
 export const manilaDate = (d: Date) => new Date(d.getTime() + MANILA_OFFSET_MS).toISOString().slice(0, 10);
 /** Minutes since Manila midnight. */
-export const manilaMinutes = (d: Date) => { const m = new Date(d.getTime() + MANILA_OFFSET_MS); return m.getUTCHours() * 60 + m.getUTCMinutes(); };
+export const manilaMinutes = (d: Date) => {
+  const m = new Date(d.getTime() + MANILA_OFFSET_MS);
+  return m.getUTCHours() * 60 + m.getUTCMinutes();
+};
 
 /** UTC ISO instant at which a Manila date (YYYY-MM-DD) starts. */
 const manilaDayStart = (day: string) => new Date(Date.parse(`${day}T00:00:00.000Z`) - MANILA_OFFSET_MS).toISOString();

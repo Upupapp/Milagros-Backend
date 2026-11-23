@@ -17,11 +17,17 @@ describe('Balita BL-23, BL-25, BL-33, BL-34, BL-30', () => {
   let perlitaBarangay = '';
   const resign = async () => {
     // BE-13: the Publish holder is the Information office head (mio1); the sample editor1 holds no Publish since portal FE-21.
-    editor = bearer(await signIn(app, staff('mio1'))); viewer = bearer(await signIn(app, staff('viewer')));
-    perlita = bearer(await signIn(app, PERLITA)); writer = bearer(await signIn(app, staff('mswdo2')));
+    editor = bearer(await signIn(app, staff('mio1')));
+    viewer = bearer(await signIn(app, staff('viewer')));
+    perlita = bearer(await signIn(app, PERLITA));
+    writer = bearer(await signIn(app, staff('mswdo2')));
   };
   const draft = async (extra: Record<string, unknown> = {}) => {
-    const r = await call('POST', '/staff/posts', editor, { title: 'Synthetic Balita post', body: 'Synthetic text for the Balita tests, long enough to cut at ninety characters for the notification body line.', ...extra });
+    const r = await call('POST', '/staff/posts', editor, {
+      title: 'Synthetic Balita post',
+      body: 'Synthetic text for the Balita tests, long enough to cut at ninety characters for the notification body line.',
+      ...extra,
+    });
     assert.equal(r.statusCode, 201, r.body);
     return r.json() as { id: string; version: number; allow_comments: boolean; scheduled_at: string | null };
   };
@@ -31,7 +37,14 @@ describe('Balita BL-23, BL-25, BL-33, BL-34, BL-30', () => {
     call = caller(app);
     const sa = bearer(await signIn(app, staff('sa')));
     const cur = (await call('GET', '/staff/users/mswdo2', sa)).json().person;
-    assert.equal((await call('PUT', '/staff/users/mswdo2/grants', sa, { tabs: { ...cur.tabs, balita: { subs: ['balita-posts'], items: { 'Balita posts': ['View', 'Write'] } } } })).statusCode, 200);
+    assert.equal(
+      (
+        await call('PUT', '/staff/users/mswdo2/grants', sa, {
+          tabs: { ...cur.tabs, balita: { subs: ['balita-posts'], items: { 'Balita posts': ['View', 'Write'] } } },
+        })
+      ).statusCode,
+      200,
+    );
     await resign();
     perlitaBarangay = (await app.deps.store.repo(C.residentAccounts).all()).find((a) => a.email === PERLITA)!.barangay;
   });
@@ -46,7 +59,10 @@ describe('Balita BL-23, BL-25, BL-33, BL-34, BL-30', () => {
     assert.equal(off.statusCode, 200, off.body);
     assert.equal(off.json().allow_comments, false);
     const refused = await call('POST', `/posts/${p.id}/comments`, perlita, { body: 'Too late' });
-    assert.deepEqual([refused.statusCode, refused.json().error.code, refused.json().error.message], [409, 'COMMENTS_OFF', 'Comments are turned off for this post.']);
+    assert.deepEqual(
+      [refused.statusCode, refused.json().error.code, refused.json().error.message],
+      [409, 'COMMENTS_OFF', 'Comments are turned off for this post.'],
+    );
     const pub = (await call('GET', `/posts/${p.id}`, perlita)).json();
     assert.equal(pub.commentsAllowed, false);
     assert.equal((await call('GET', `/posts/${p.id}/comments`, perlita)).json().items.length, 1, 'earlier comments are still readable');
@@ -77,7 +93,10 @@ describe('Balita BL-23, BL-25, BL-33, BL-34, BL-30', () => {
     clock.advance(31 * 60_000);
     assert.equal(await publishDuePosts(app.deps), 1);
     const row = (await app.deps.store.repo(C.posts).get(p.id))!;
-    assert.deepEqual([row.status, row.published_at, row.published_by, row.scheduled_at], ['Published', new Date(when).toISOString(), s.json().scheduled_by, null]);
+    assert.deepEqual(
+      [row.status, row.published_at, row.published_by, row.scheduled_at],
+      ['Published', new Date(when).toISOString(), s.json().scheduled_by, null],
+    );
     const audit = (await app.deps.store.repo(C.auditLog).all()).filter((a) => a.entity_id === p.id).map((a) => a.action);
     assert.ok(audit.includes('post.schedule') && audit.includes('post.publish_scheduled'));
     const ev = (await app.deps.store.repo(C.outboxEvents).all()).filter((e) => e.type === 'post.published' && e.entity_id === p.id);
@@ -102,7 +121,18 @@ describe('Balita BL-23, BL-25, BL-33, BL-34, BL-30', () => {
     const mine = await draft({ kind: 'Barangay', barangay: perlitaBarangay });
     const theirs = await draft({ kind: 'Barangay', barangay: other });
     for (const id of [mine.id, theirs.id]) assert.equal((await call('POST', `/staff/posts/${id}/publish`, editor)).statusCode, 200);
-    const feed = async (h: H = {}) => { const ids: string[] = []; let cursor: string | null = null; do { const r: { items: Array<{ id: string }>; next_cursor: string | null } = (await call('GET', `/posts?limit=50${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`, h)).json(); ids.push(...r.items.map((x: { id: string }) => x.id)); cursor = r.next_cursor; } while (cursor); return ids; };
+    const feed = async (h: H = {}) => {
+      const ids: string[] = [];
+      let cursor: string | null = null;
+      do {
+        const r: { items: Array<{ id: string }>; next_cursor: string | null } = (
+          await call('GET', `/posts?limit=50${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`, h)
+        ).json();
+        ids.push(...r.items.map((x: { id: string }) => x.id));
+        cursor = r.next_cursor;
+      } while (cursor);
+      return ids;
+    };
     const asResident = await feed(perlita);
     assert.ok(asResident.includes(mine.id) && !asResident.includes(theirs.id));
     const asGuest = await feed();
@@ -112,7 +142,10 @@ describe('Balita BL-23, BL-25, BL-33, BL-34, BL-30', () => {
     assert.equal((await call('POST', `/posts/${theirs.id}/comments`, perlita, { body: 'x' })).statusCode, 404);
     // Hidden comment placeholder.
     const c = await call('POST', `/posts/${mine.id}/comments`, perlita, { body: 'Synthetic comment to be hidden' });
-    assert.equal((await call('POST', `/staff/comments/${c.json().id}/moderate`, editor, { action: 'hide', reason: 'Synthetic reason' })).statusCode, 200);
+    assert.equal(
+      (await call('POST', `/staff/comments/${c.json().id}/moderate`, editor, { action: 'hide', reason: 'Synthetic reason' })).statusCode,
+      200,
+    );
     const list = (await call('GET', `/posts/${mine.id}/comments`, perlita)).json();
     const hidden = list.items.find((x: { id: string }) => x.id === c.json().id);
     assert.deepEqual([hidden.hidden, hidden.body, hidden.author, hidden.mine], [true, '', '', true]); // BE-13: the author is told it was theirs

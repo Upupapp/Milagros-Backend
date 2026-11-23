@@ -25,7 +25,7 @@ const client = new pg.Client({ connectionString: url });
 await client.connect();
 try {
   await client.query('SET client_min_messages = warning');
-  const { rows } = await client.query("SELECT nspname FROM pg_namespace WHERE nspname LIKE $1", [`routes_pg_${run}_%`]);
+  const { rows } = await client.query('SELECT nspname FROM pg_namespace WHERE nspname LIKE $1', [`routes_pg_${run}_%`]);
   for (const { nspname } of rows) await client.query(`DROP SCHEMA IF EXISTS "${nspname}" CASCADE`);
   console.log(`test:pg-routes run ${run}: dropped ${rows.length} leftover schema(s)`);
 } finally {

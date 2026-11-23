@@ -7,8 +7,19 @@ import { seedDemoRequests } from '../../src/seed/demo-requests.ts';
 import { PERLITA, bearer, buildDemoApp, signIn } from '../helpers.ts';
 import { caller } from '../request-helpers.ts';
 
-interface Notice { kind: string; title: string; body: string; data: Record<string, string> }
-interface PublicEvent { title: string; date: string; startsOn: string; endsOn: string | null; upcoming: boolean }
+interface Notice {
+  kind: string;
+  title: string;
+  body: string;
+  data: Record<string, string>;
+}
+interface PublicEvent {
+  title: string;
+  date: string;
+  startsOn: string;
+  endsOn: string | null;
+  upcoming: boolean;
+}
 
 /** What each seeded request's inbox holds: the filing notice and the notice for the status it is in. */
 const EXPECTED: Record<string, string[]> = {
@@ -49,13 +60,19 @@ describe('BE-09 demo seed: upcoming events and the notices of seeded requests', 
 
   it('seeds upcoming events dated from the seed day, and keeps the dated occasions past', async () => {
     const up = (await call('GET', '/events?when=upcoming')).json().items as PublicEvent[];
-    assert.deepEqual(up.map((e) => [e.title, e.startsOn, e.endsOn, e.date]), [
-      ['Eye & Hearing Screening', '2026-11-15', null, 'Nov 15, 2026'],
-      ['Milagros Fiesta Bazaar', '2026-11-22', '2026-11-23', 'Nov 22–23, 2026'],
-      ['Palit Basura, Balyo Bugas at Pagkain', '2026-11-29', null, 'Nov 29, 2026'],
-    ]);
+    assert.deepEqual(
+      up.map((e) => [e.title, e.startsOn, e.endsOn, e.date]),
+      [
+        ['Eye & Hearing Screening', '2026-11-15', null, 'Nov 15, 2026'],
+        ['Milagros Fiesta Bazaar', '2026-11-22', '2026-11-23', 'Nov 22–23, 2026'],
+        ['Palit Basura, Balyo Bugas at Pagkain', '2026-11-29', null, 'Nov 29, 2026'],
+      ],
+    );
     const past = (await call('GET', '/events?when=past')).json().items as PublicEvent[];
-    assert.deepEqual(past.map((e) => e.startsOn), ['2026-09-19', '2026-05-19', '2026-05-17']);
+    assert.deepEqual(
+      past.map((e) => e.startsOn),
+      ['2026-09-19', '2026-05-19', '2026-05-17'],
+    );
   });
 
   it('gives the resident the notices her seeded requests would have sent, through the request handlers', async () => {
@@ -65,7 +82,11 @@ describe('BE-09 demo seed: upcoming events and the notices of seeded requests', 
     assert.deepEqual(byReference(box.items), EXPECTED);
     const perlita = (await app.deps.store.repo(C.users).findOne({ email: PERLITA }))!;
     const requests = await app.deps.store.repo(C.requests).all({ applicant_user_id: perlita.id });
-    for (const n of box.items) assert.ok(requests.some((r) => r.id === n.data['request_id'] && r.reference_no === n.data['reference']), n.data['reference']);
+    for (const n of box.items)
+      assert.ok(
+        requests.some((r) => r.id === n.data['request_id'] && r.reference_no === n.data['reference']),
+        n.data['reference'],
+      );
     const find = (ref: string, kind: string) => box.items.find((n) => n.data['reference'] === ref && n.kind === kind)!;
     assert.equal(find('SAMPLE-TUL-0006', 'request.submitted').title, 'Application received');
     assert.equal(find('SAMPLE-DOK-0014', 'request.submitted').title, 'Request received');
@@ -83,11 +104,18 @@ describe('BE-09 demo seed: upcoming events and the notices of seeded requests', 
     await reboot.deps.background.drain();
     assert.equal(await events.count(), 6);
     const at = async (title: string) => (await events.findOne({ title }))!;
-    assert.deepEqual([(await at('Eye & Hearing Screening')).starts_on, (await at('Eye & Hearing Screening')).date_label], ['2026-12-25', 'Dec 25, 2026']);
+    assert.deepEqual(
+      [(await at('Eye & Hearing Screening')).starts_on, (await at('Eye & Hearing Screening')).date_label],
+      ['2026-12-25', 'Dec 25, 2026'],
+    );
     const bazaar = await at('Milagros Fiesta Bazaar');
     assert.deepEqual([bazaar.starts_on, bazaar.ends_on, bazaar.date_label], ['2027-01-01', '2027-01-02', 'Jan 1–2, 2027']);
     assert.equal((await at('Palit Basura, Balyo Bugas at Pagkain')).starts_on, '2026-11-29', 'edited by staff: left alone');
-    assert.equal((await at('Pagdangan Festival free concert · 160th founding anniversary')).starts_on, '2026-05-17', 'a dated occasion keeps its date');
+    assert.equal(
+      (await at('Pagdangan Festival free concert · 160th founding anniversary')).starts_on,
+      '2026-05-17',
+      'a dated occasion keeps its date',
+    );
     const box = await inbox(reboot);
     assert.equal(box.items.length, 12);
     assert.deepEqual(byReference(box.items), EXPECTED);
@@ -110,7 +138,13 @@ describe('BE-09 demo seed: requests seeded without the event bus get their notic
     const notices = () => store.repo(C.notifications).all({ user_id: perlita.id, category: 'requests' });
     assert.equal((await notices()).length, 0);
     const moved = (await store.repo(C.requests).findOne({ reference_no: 'SAMPLE-DOK-0015' }))!;
-    await store.repo(C.requests).update(moved.id, { status: 'Approved', status_history: [...moved.status_history, { status: 'Approved', at: clock.now().toISOString(), remarks: null, actor: 'Sample officer', by_user_id: null }] });
+    await store.repo(C.requests).update(moved.id, {
+      status: 'Approved',
+      status_history: [
+        ...moved.status_history,
+        { status: 'Approved', at: clock.now().toISOString(), remarks: null, actor: 'Sample officer', by_user_id: null },
+      ],
+    });
     assert.equal(await seedDemoRequests(store, clock, events), 0, 'no request is added again');
     await background.drain();
     const first = await notices();

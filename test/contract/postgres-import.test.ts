@@ -42,10 +42,20 @@ describe('import a JSON file store into Postgres', { skip: PG_SKIP }, () => {
   };
   /** A key the file store generated into its data dir (the import tells the operator to carry these into env). */
   const key = (name: string) => readFileSync(join(source, name), 'utf8').trim();
-  const run = (schema: string, dir: string, extra: { dryRun?: boolean; onExisting?: 'refuse' | 'skip' } = {}) => importFileStore(pool, { dir, schema, specs, dryRun: extra.dryRun ?? false, onExisting: extra.onExisting });
-  const totals = (r: ImportReport) => r.collections.reduce((t, c) => ({ rows: t.rows + c.rows, imported: t.imported + c.imported, skipped: t.skipped + c.skipped, failed: t.failed + c.failed }), { rows: 0, imported: 0, skipped: 0, failed: 0 });
+  const run = (schema: string, dir: string, extra: { dryRun?: boolean; onExisting?: 'refuse' | 'skip' } = {}) =>
+    importFileStore(pool, { dir, schema, specs, dryRun: extra.dryRun ?? false, onExisting: extra.onExisting });
+  const totals = (r: ImportReport) =>
+    r.collections.reduce(
+      (t, c) => ({ rows: t.rows + c.rows, imported: t.imported + c.imported, skipped: t.skipped + c.skipped, failed: t.failed + c.failed }),
+      { rows: 0, imported: 0, skipped: 0, failed: 0 },
+    );
   const rowCount = async (schema: string) => {
-    const tables = (await pool.query<{ t: string }>('SELECT tablename AS t FROM pg_tables WHERE schemaname = $1 AND tablename <> $2', [schema, 'schema_migrations'])).rows;
+    const tables = (
+      await pool.query<{ t: string }>('SELECT tablename AS t FROM pg_tables WHERE schemaname = $1 AND tablename <> $2', [
+        schema,
+        'schema_migrations',
+      ])
+    ).rows;
     if (!tables.length) return 0;
     const counts = tables.map(({ t }) => `(SELECT count(*) FROM "${schema}"."${t}")`).join(' + ');
     return Number((await pool.query<{ n: string }>(`SELECT ${counts} AS n`)).rows[0]!.n);
@@ -66,10 +76,14 @@ describe('import a JSON file store into Postgres', { skip: PG_SKIP }, () => {
     source = tempDir();
     const app = await buildDemoApp({ DATA_ADAPTER: 'file', DATA_DIR: source, SEED_DEMO_REQUESTS: 'true', AUTH_MOCK_SECRET: SECRET });
     await app.close();
-    files = new Map(readdirSync(source).filter((n) => n.endsWith('.json')).map((n) => {
-      const body = JSON.parse(readFileSync(join(source, n), 'utf8')) as { collection: string; rows: Row[] };
-      return [body.collection, body.rows];
-    }));
+    files = new Map(
+      readdirSync(source)
+        .filter((n) => n.endsWith('.json'))
+        .map((n) => {
+          const body = JSON.parse(readFileSync(join(source, n), 'utf8')) as { collection: string; rows: Row[] };
+          return [body.collection, body.rows];
+        }),
+    );
   });
   after(async () => {
     await pool.end();
@@ -93,9 +107,19 @@ describe('import a JSON file store into Postgres', { skip: PG_SKIP }, () => {
     const report = await run(schema, source);
     assert.deepEqual(report.problems, []);
     assert.equal(report.committed, true);
-    assert.equal(totals(report).imported, [...files.values()].reduce((n, r) => n + r.length, 0));
-    assert.ok(report.warnings.some((w) => w.startsWith('.wallet-key exists: set WALLET_ENC_KEY')), 'the generated wallet key must move with the data');
-    const store = new PgStore({ connectionString: PG_URL!, schema, migrations: 'check', max: 2 }, new ManualClock('2026-11-09T00:00:00.000Z'), new SequentialIdGen());
+    assert.equal(
+      totals(report).imported,
+      [...files.values()].reduce((n, r) => n + r.length, 0),
+    );
+    assert.ok(
+      report.warnings.some((w) => w.startsWith('.wallet-key exists: set WALLET_ENC_KEY')),
+      'the generated wallet key must move with the data',
+    );
+    const store = new PgStore(
+      { connectionString: PG_URL!, schema, migrations: 'check', max: 2 },
+      new ManualClock('2026-11-09T00:00:00.000Z'),
+      new SequentialIdGen(),
+    );
     try {
       for (const spec of specs) {
         const expected = files.get(spec.name) ?? [];
@@ -106,7 +130,16 @@ describe('import a JSON file store into Postgres', { skip: PG_SKIP }, () => {
     } finally {
       await store.close();
     }
-    const app = await buildTestApp({ DATA_ADAPTER: 'postgres', DATABASE_URL: PG_URL, DATABASE_SCHEMA: schema, DATABASE_MIGRATIONS: 'check', AUTH_MOCK_SECRET: SECRET, WALLET_ENC_KEY: key('.wallet-key'), PAYMENTS_WEBHOOK_SECRET: key('.payments-secret'), ID_SIGNING_KEY: Buffer.from(key('.id-signing-key.pem')).toString('base64') });
+    const app = await buildTestApp({
+      DATA_ADAPTER: 'postgres',
+      DATABASE_URL: PG_URL,
+      DATABASE_SCHEMA: schema,
+      DATABASE_MIGRATIONS: 'check',
+      AUTH_MOCK_SECRET: SECRET,
+      WALLET_ENC_KEY: key('.wallet-key'),
+      PAYMENTS_WEBHOOK_SECRET: key('.payments-secret'),
+      ID_SIGNING_KEY: Buffer.from(key('.id-signing-key.pem')).toString('base64'),
+    });
     try {
       const me = await app.inject({ method: 'GET', url: '/api/v1/citizen/profile', headers: bearer(await signIn(app, PERLITA)) });
       assert.equal(me.statusCode, 200, me.body);
@@ -118,7 +151,11 @@ describe('import a JSON file store into Postgres', { skip: PG_SKIP }, () => {
   it('refuses a non-empty schema; --skip-existing skips existing ids and a re-run changes nothing', async () => {
     const schema = await migrated();
     const half = variant((f) => {
-      for (const [k, rows] of f) f.set(k, rows.filter((_, i) => i % 2 === 0));
+      for (const [k, rows] of f)
+        f.set(
+          k,
+          rows.filter((_, i) => i % 2 === 0),
+        );
     });
     const first = await run(schema, half);
     assert.equal(first.committed, true);
@@ -138,14 +175,24 @@ describe('import a JSON file store into Postgres', { skip: PG_SKIP }, () => {
 
   it('invalid rows or files stop the whole import and are reported per collection', async () => {
     const schema = await migrated();
-    const dir = variant((f) => {
-      const users = f.get('users')!;
-      users[0] = { ...users[0]!, version: 0 };
-      users.push({ ...users[1]! });
-      const settings = f.get('system_settings')!;
-      settings[0] = { ...settings[0]!, created_at: 'yesterday' };
-      (settings[1] as unknown as Record<string, unknown>)['note'] = `bad${String.fromCharCode(0)}text`;
-    }, { 'not_a_collection.json': JSON.stringify({ format: 1, collection: 'not_a_collection', rows: [{ id: 'x', version: 1, created_at: '2026-01-01T00:00:00.000Z', updated_at: '2026-01-01T00:00:00.000Z' }] }), 'broken.json': '{' });
+    const dir = variant(
+      (f) => {
+        const users = f.get('users')!;
+        users[0] = { ...users[0]!, version: 0 };
+        users.push({ ...users[1]! });
+        const settings = f.get('system_settings')!;
+        settings[0] = { ...settings[0]!, created_at: 'yesterday' };
+        (settings[1] as unknown as Record<string, unknown>)['note'] = `bad${String.fromCharCode(0)}text`;
+      },
+      {
+        'not_a_collection.json': JSON.stringify({
+          format: 1,
+          collection: 'not_a_collection',
+          rows: [{ id: 'x', version: 1, created_at: '2026-01-01T00:00:00.000Z', updated_at: '2026-01-01T00:00:00.000Z' }],
+        }),
+        'broken.json': '{',
+      },
+    );
     const report = await run(schema, dir);
     assert.equal(report.committed, false);
     assert.match(report.problems.join(), /invalid data/);

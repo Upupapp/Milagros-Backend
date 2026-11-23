@@ -1,7 +1,16 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { undoOnRerun } from '../../lib/unit-objects.ts';
 import { appendAudit } from './audit.ts';
-import { AUDITED_READS, AUDITED_WRITES, BOOKKEEPING_FIELDS, FREE_TEXT_FILTERS, responseAt, WITHHELD, type ReadRule, type WriteRule } from './policy.ts';
+import {
+  AUDITED_READS,
+  AUDITED_WRITES,
+  BOOKKEEPING_FIELDS,
+  FREE_TEXT_FILTERS,
+  responseAt,
+  WITHHELD,
+  type ReadRule,
+  type WriteRule,
+} from './policy.ts';
 
 type Entry = Parameters<typeof appendAudit>[2];
 
@@ -54,7 +63,7 @@ function readEntry(route: string, rule: ReadRule, req: FastifyRequest): Entry {
   return {
     action: rule.action,
     entity: rule.entity,
-    entity_id: rule.id ? params[rule.id] ?? null : null,
+    entity_id: rule.id ? (params[rule.id] ?? null) : null,
     after: { route, ...(Object.keys(others).length ? { params: others } : {}), ...(rule.list ? { filter: filterOf(req.query) } : {}) },
   };
 }
@@ -80,7 +89,11 @@ function writeEntry(route: string, rule: WriteRule, req: FastifyRequest, res: un
     entity: rule.entity,
     entity_id: typeof raw === 'string' || typeof raw === 'number' ? String(raw) : null,
     after: { route, fields: fieldNames(req.body), ...(rule.detail?.(req.body, res) ?? {}) },
-    ...(rule.actorFrom ? { resident: { user_id: typeof actor === 'string' ? actor : null } } : user?.kind === 'citizen' ? { resident: { user_id: user.id } } : {}),
+    ...(rule.actorFrom
+      ? { resident: { user_id: typeof actor === 'string' ? actor : null } }
+      : user?.kind === 'citizen'
+        ? { resident: { user_id: user.id } }
+        : {}),
   };
 }
 

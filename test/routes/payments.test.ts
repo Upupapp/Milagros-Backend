@@ -23,15 +23,22 @@ describe('payments (Sprint 17)', () => {
   let viewer: H;
   const file = async (body: Record<string, unknown>) => {
     clock.advance(60_000);
-    const r = await call('POST', '/citizen/requests', perlita, await withRequiredFiles(app, perlita, { client_uuid: randomUUID(), ...CLEARANCE, ...body }));
+    const r = await call(
+      'POST',
+      '/citizen/requests',
+      perlita,
+      await withRequiredFiles(app, perlita, { client_uuid: randomUUID(), ...CLEARANCE, ...body }),
+    );
     assert.equal(r.statusCode, 201, r.body);
     return r.json() as { id: string; referenceNumber: string; receipt: unknown };
   };
-  const webhook = (body: string, headers: Record<string, string>) => app.inject({ method: 'POST', url: '/api/v1/webhooks/payments/mock', headers, payload: body });
+  const webhook = (body: string, headers: Record<string, string>) =>
+    app.inject({ method: 'POST', url: '/api/v1/webhooks/payments/mock', headers, payload: body });
 
   before(async () => {
     // Checkout mode: GCash/Maya wait for the gateway webhook instead of settling at filing.
-    app = await buildDemoApp({ PAYMENT_CONFIRM_ON_SUBMIT: 'false' }, { clock, payments: gateway }); await reopenDokyu(app);
+    app = await buildDemoApp({ PAYMENT_CONFIRM_ON_SUBMIT: 'false' }, { clock, payments: gateway });
+    await reopenDokyu(app);
     call = caller(app);
     perlita = bearer(await signIn(app, PERLITA));
     sa = bearer(await signIn(app, staff('sa')));
@@ -77,7 +84,10 @@ describe('payments (Sprint 17)', () => {
     assert.equal(mine.json().receipt.type, 'gcash');
     const receipt = await call('GET', `/citizen/receipts/${p.ref}`, perlita);
     assert.equal(receipt.statusCode, 200, receipt.body);
-    assert.deepEqual([receipt.json().amount, receipt.json().requestReferenceNumber, receipt.json().status], ['₱50.00', req.referenceNumber, 'paid']);
+    assert.deepEqual(
+      [receipt.json().amount, receipt.json().requestReferenceNumber, receipt.json().status],
+      ['₱50.00', req.referenceNumber, 'paid'],
+    );
     const paidAgain = await call('POST', `/citizen/payments/${req.id}/intent`, perlita, { method: 'Maya' });
     assert.equal(paidAgain.json().error.code, 'ALREADY_PAID');
     await app.deps.background.drain();
@@ -122,14 +132,19 @@ describe('payments (Sprint 17)', () => {
 
   it('Mark to Release waits for the payment; the counter route records it through the ledger', async () => {
     const req = await file({ payment_method: 'Onsite' });
-    for (const requirement of CLEARANCE_REQS) await call('POST', `/staff/requests/${req.id}/requirements`, sa, { requirement, received: true });
-    for (const to of ['Under Verification', 'Approved']) assert.equal((await call('POST', `/staff/requests/${req.id}/transition`, sa, { to })).statusCode, 200);
+    for (const requirement of CLEARANCE_REQS)
+      await call('POST', `/staff/requests/${req.id}/requirements`, sa, { requirement, received: true });
+    for (const to of ['Under Verification', 'Approved'])
+      assert.equal((await call('POST', `/staff/requests/${req.id}/transition`, sa, { to })).statusCode, 200);
     const blocked = await call('POST', `/staff/requests/${req.id}/transition`, sa, { to: 'Mark to Release' });
     assert.equal(blocked.statusCode, 409, blocked.body);
     const rec = await call('POST', `/staff/requests/${req.id}/payment`, sa, { method: 'Onsite' });
     assert.equal(rec.statusCode, 200, rec.body);
     const rows = await app.deps.store.repo(C.payments).all({ request_id: req.id });
-    assert.deepEqual(rows.map((p) => p.status), ['paid']); // the pending counter payment was settled, not duplicated
+    assert.deepEqual(
+      rows.map((p) => p.status),
+      ['paid'],
+    ); // the pending counter payment was settled, not duplicated
     assert.equal((await call('POST', `/staff/requests/${req.id}/transition`, sa, { to: 'Mark to Release' })).statusCode, 200);
   });
 
@@ -147,7 +162,10 @@ describe('payments (Sprint 17)', () => {
     const full = await call('POST', `/staff/payments/${p!.id}/refund`, sa, { reason: 'Filed by mistake' });
     assert.deepEqual([full.json().status, full.json().refunded_centavos, full.json().refunds.length], ['refunded', 5000, 2]);
     assert.equal((await call('GET', `/citizen/requests/${req.id}`, perlita)).json().receipt, null);
-    assert.equal((await call('POST', `/staff/payments/${p!.id}/refund`, sa, { reason: 'Again please' })).json().error.code, 'NOT_REFUNDABLE');
+    assert.equal(
+      (await call('POST', `/staff/payments/${p!.id}/refund`, sa, { reason: 'Again please' })).json().error.code,
+      'NOT_REFUNDABLE',
+    );
     // Gateway payments are refunded through the provider.
     const online = await file({ payment_method: 'GCash' });
     const op = (await call('POST', `/citizen/payments/${online.id}/intent`, perlita, { method: 'GCash' })).json().payment;
@@ -163,7 +181,11 @@ describe('payments (Sprint 17)', () => {
     const preview = await call('GET', `/staff/reconciliation?date=${today}`, sa);
     assert.equal(preview.statusCode, 200, preview.body);
     assert.ok(preview.json().matched >= 1);
-    assert.ok(preview.json().discrepancies.some((d: { kind: string; provider_ref: string }) => d.kind === 'missing_here' && d.provider_ref === 'mock_ghost'));
+    assert.ok(
+      preview
+        .json()
+        .discrepancies.some((d: { kind: string; provider_ref: string }) => d.kind === 'missing_here' && d.provider_ref === 'mock_ghost'),
+    );
     assert.ok(preview.json().totals.every((t: { amount_centavos: number }) => Number.isInteger(t.amount_centavos)));
     assert.equal((await call('POST', '/staff/reconciliation', sa, { date: today })).json().error.code, 'DAY_NOT_OVER');
     assert.equal((await call('GET', '/staff/reconciliation', tawad1)).statusCode, 403);
@@ -179,10 +201,16 @@ describe('payments (Sprint 17)', () => {
   });
 
   it('the app default settles at filing with an instant payment row', async () => {
-    const app2 = await buildDemoApp({}, { clock: new ManualClock('2026-10-04T01:00:00.000Z') }); await reopenDokyu(app2);
+    const app2 = await buildDemoApp({}, { clock: new ManualClock('2026-10-04T01:00:00.000Z') });
+    await reopenDokyu(app2);
     try {
       const h = bearer(await signIn(app2, PERLITA));
-      const r = await caller(app2)('POST', '/citizen/requests', h, await withRequiredFiles(app2, h, { client_uuid: randomUUID(), ...CLEARANCE, payment_method: 'GCash' }));
+      const r = await caller(app2)(
+        'POST',
+        '/citizen/requests',
+        h,
+        await withRequiredFiles(app2, h, { client_uuid: randomUUID(), ...CLEARANCE, payment_method: 'GCash' }),
+      );
       assert.equal(r.statusCode, 201, r.body);
       const p = await app2.deps.store.repo(C.payments).findOne({ request_id: r.json().id });
       assert.deepEqual([p!.status, p!.provider, p!.ref], ['paid', 'instant', r.json().receipt.referenceNumber]);

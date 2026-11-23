@@ -1,118 +1,474 @@
 import assert from 'node:assert/strict';
-import {randomUUID} from 'node:crypto';
-import {beforeEach,afterEach,describe,it} from 'node:test';
-import type {FastifyInstance} from 'fastify';
-import {C} from '../../src/data/collections.ts';
-import {buildDemoApp,bearer,signIn,PERLITA} from '../helpers.ts';
-import {readinessFixture} from '../readiness-fixtures.ts';
-import {actions} from '../../src/modules/centre-readiness/basis.ts';
-import {ManualClock} from '../../src/ports/clock.ts';
-import {AppError} from '../../src/lib/errors.ts';
-import type {RepositoryFactory} from '../../src/ports/repository.ts';
-import {evacuationFixture} from '../evacuation-fixtures.ts';
-import {centreFixture} from '../centre-fixtures.ts';
-import {indexEvacuationCentres} from '../../src/modules/evacuees/centre-index.ts';
-import {ensureVulnerability} from '../../src/modules/residents/vulnerability.ts';
-describe('S05 normal sourced readiness/opening boundaries',()=>{
- let app:FastifyInstance,f:Awaited<ReturnType<typeof readinessFixture>>,clock:ManualClock;
- beforeEach(async()=>{clock=new ManualClock('2026-10-17T12:00:00Z');app=await buildDemoApp({}, {clock});f=await readinessFixture(app);});afterEach(()=>app.close());
- const count=async()=>Promise.all([app.deps.store.repo(C.readinessDeclarations).count(),app.deps.store.repo(C.readinessHistory).count(),app.deps.store.repo(C.readinessCommands).count(),app.deps.store.repo(C.readinessCounters).count(),app.deps.store.repo(C.auditLog).count()]);
- // Isolated persisted-state test fixture, never an integration preparer or source of runtime authority.
- async function canonicalPopulation(){
-  const e=await evacuationFixture(app),other=await centreFixture(app),room2=randomUUID(),room=f.inventory.rooms[0]!;
-  const inventory={...f.inventory,rooms:[room,{...room,id:room2,name:'SYNTHETIC second room'}]};assert.equal((await f.call('POST',f.configPath+'/inventory',f.sa,{client_uuid:randomUUID(),expected_version:3,profile_revision:1,inventory})).statusCode,200);
-  const evidence=await f.call('POST',f.configPath+'/evidence',f.sa,{client_uuid:randomUUID(),expected_version:4,profile_revision:1,fields:f.fields});assert.equal(evidence.statusCode,200,evidence.body);f.material.evidence=[{id:evidence.json().resource_id,version:1}];f.material.rooms.push({...f.material.rooms[0]!,room_id:room2});
-  assert.equal(e.identity.member_ids.length,3);const [a,b,c]=e.identity.member_ids as [string,string,string],source={centre_id:other.id,room_id:randomUUID()},destination={centre_id:f.id,room_id:room.id};
-  await app.deps.store.run(async tx=>{
-   const row=await tx.repo(C.evacuationFamilies).require(e.id),state={stays:[{member_id:a,family_id:row.family_id,state:'present' as const,placement:destination},{member_id:b,family_id:row.family_id,state:'present' as const,placement:{centre_id:f.id,room_id:room2}},{member_id:c,family_id:row.family_id,state:'present' as const,placement:source}],transfers:[{id:randomUUID(),family_id:row.family_id,member_ids:[c],source,destination,state:'reserved' as const,receiver_user_id:null}]};
-   const updated=await tx.repo(C.evacuationFamilies).update(row.id,{state},row.version);await indexEvacuationCentres(tx,updated);
-   for(const s of state.stays)await tx.repo(C.evacuationMembers).insert({member_id:s.member_id,identity_key:e.identity.member_keys[s.member_id]!,aggregate_id:e.id,family_id:row.family_id,state:s.state,centre_id:s.placement.centre_id,room_id:s.placement.room_id});
-   const family=await tx.repo(C.families).require(row.family_id),needs=await ensureVulnerability(tx,family);await tx.repo(C.vulnerability).update(needs.id,{dependency_revision:needs.dependency_revision+1,members:needs.members.map(m=>({...m,mobility:{status:'none' as const,help:''},medical:{status:'none' as const,help:''},assisted:{status:'none' as const,help:''}}))},needs.version);
-   for(const person_id of ['viewer','mswdo2','editor1'])await tx.repo(C.evacuationAccess).insert({person_id,office_ids:[e.office.id],receiving_centre_ids:[]});
-  });return{e,other,room2,a,b,c};
- }
- it('manager prepares/submits; explicit designated MDRRMO approves; approval writes no placement or physical authority',async()=>{
-  const v=await f.read();assert.equal(v.counter,null);assert.equal(v.applicability.available,false);assert.equal(v.capabilities.approve,false);assert.deepEqual(v.basis?.counts,{present:0,present_families:0,reserved:0,reserved_families:0,rooms:[{room_id:f.inventory.rooms[0]!.id,present:0,present_families:0,reserved:0,reserved_families:0}]});
-  await f.save();await f.submit();const before=await app.deps.store.repo(C.evacuationMembers).count(),approved=await f.decide();assert.equal(approved.outcome.current.applicability.source_authority,'approved_current');assert.equal(approved.outcome.current.applicability.physical_execution,'arrival_only');assert.equal(approved.outcome.current.counter.generation,1);assert.equal(approved.outcome.current.counter.version,1);assert.equal(await app.deps.store.repo(C.evacuationMembers).count(),before);assert.equal(app.deps.evacuationAuthority.kind,'unavailable');
-  const history=await f.call('GET',f.root+'/history',f.manager);assert.equal(history.statusCode,200,history.body);assert.equal(history.json().items.length,3);assert.equal(history.json().items[0].snapshot.decision.acting_person_id,'mswdo2');assert.equal((await f.raw()).current_occupancy,0);
- });
- it('MDRRMO may prepare/submit and same explicitly assigned actor may approve without invented separation',async()=>{await f.save(f.material,f.mdrrmo);await f.submit(f.mdrrmo);await f.decide('approved',f.mdrrmo);assert.equal((await f.read()).applicability.available,true);});
- it('role text and SA have no assignment fallback; manager cannot approve, self-assignment and view-as writes fail',async()=>{
-  const b=await f.saveBody();assert.equal((await f.call('POST',f.root+'/material',f.sa,b)).statusCode,403);
-  await f.save();await f.submit();const decision=await f.decideBody();assert.equal((await f.call('POST',f.root+'/decisions',f.manager,decision)).statusCode,403);
-  assert.equal((await f.call('POST',f.root+'/assignments/sa',f.sa,{client_uuid:randomUUID(),expected_version:0,manager:true,mdrrmo:false,mdrrmo_office_id:null})).statusCode,403);
-  assert.equal((await f.call('POST',f.root+'/material',{...f.sa,'x-view-as':'viewer'},b)).statusCode,403);
-  assert.equal((await f.call('GET',f.root,bearer(await signIn(app,PERLITA)))).statusCode,403);assert.equal((await f.call('GET',f.root)).statusCode,401);
- });
- it('unknown facts and incomplete/nonoverlap opening stay drafts; explicit zero/known facts required',async()=>{
-  for(const material of [{...f.material,centre_limit:null},{...f.material,ready:'unknown' as const},{...f.material,opening:{...f.material.opening,remaining_present:null}},{...f.material,opening:{...f.material.opening,non_overlap:false}},{...f.material,rooms:[{...f.material.rooms[0]!,medical:'unknown' as const}]}]){
-   await f.save(material);const before=await count(),r=await f.call('POST',f.root+'/submit',f.manager,await f.submitBody());assert.equal(r.statusCode,409,r.body);assert.equal(r.json().error.code,'READINESS_NOT_APPLICABLE');assert.deepEqual(await count(),before);
+import { randomUUID } from 'node:crypto';
+import { beforeEach, afterEach, describe, it } from 'node:test';
+import type { FastifyInstance } from 'fastify';
+import { C } from '../../src/data/collections.ts';
+import { buildDemoApp, bearer, signIn, PERLITA } from '../helpers.ts';
+import { readinessFixture } from '../readiness-fixtures.ts';
+import { actions } from '../../src/modules/centre-readiness/basis.ts';
+import { ManualClock } from '../../src/ports/clock.ts';
+import { AppError } from '../../src/lib/errors.ts';
+import type { RepositoryFactory } from '../../src/ports/repository.ts';
+import { evacuationFixture } from '../evacuation-fixtures.ts';
+import { centreFixture } from '../centre-fixtures.ts';
+import { indexEvacuationCentres } from '../../src/modules/evacuees/centre-index.ts';
+import { ensureVulnerability } from '../../src/modules/residents/vulnerability.ts';
+describe('S05 normal sourced readiness/opening boundaries', () => {
+  let app: FastifyInstance, f: Awaited<ReturnType<typeof readinessFixture>>, clock: ManualClock;
+  beforeEach(async () => {
+    clock = new ManualClock('2026-10-17T12:00:00Z');
+    app = await buildDemoApp({}, { clock });
+    f = await readinessFixture(app);
+  });
+  afterEach(() => app.close());
+  const count = async () =>
+    Promise.all([
+      app.deps.store.repo(C.readinessDeclarations).count(),
+      app.deps.store.repo(C.readinessHistory).count(),
+      app.deps.store.repo(C.readinessCommands).count(),
+      app.deps.store.repo(C.readinessCounters).count(),
+      app.deps.store.repo(C.auditLog).count(),
+    ]);
+  // Isolated persisted-state test fixture, never an integration preparer or source of runtime authority.
+  async function canonicalPopulation() {
+    const e = await evacuationFixture(app),
+      other = await centreFixture(app),
+      room2 = randomUUID(),
+      room = f.inventory.rooms[0]!;
+    const inventory = { ...f.inventory, rooms: [room, { ...room, id: room2, name: 'SYNTHETIC second room' }] };
+    assert.equal(
+      (
+        await f.call('POST', f.configPath + '/inventory', f.sa, {
+          client_uuid: randomUUID(),
+          expected_version: 3,
+          profile_revision: 1,
+          inventory,
+        })
+      ).statusCode,
+      200,
+    );
+    const evidence = await f.call('POST', f.configPath + '/evidence', f.sa, {
+      client_uuid: randomUUID(),
+      expected_version: 4,
+      profile_revision: 1,
+      fields: f.fields,
+    });
+    assert.equal(evidence.statusCode, 200, evidence.body);
+    f.material.evidence = [{ id: evidence.json().resource_id, version: 1 }];
+    f.material.rooms.push({ ...f.material.rooms[0]!, room_id: room2 });
+    assert.equal(e.identity.member_ids.length, 3);
+    const [a, b, c] = e.identity.member_ids as [string, string, string],
+      source = { centre_id: other.id, room_id: randomUUID() },
+      destination = { centre_id: f.id, room_id: room.id };
+    await app.deps.store.run(async (tx) => {
+      const row = await tx.repo(C.evacuationFamilies).require(e.id),
+        state = {
+          stays: [
+            { member_id: a, family_id: row.family_id, state: 'present' as const, placement: destination },
+            { member_id: b, family_id: row.family_id, state: 'present' as const, placement: { centre_id: f.id, room_id: room2 } },
+            { member_id: c, family_id: row.family_id, state: 'present' as const, placement: source },
+          ],
+          transfers: [
+            {
+              id: randomUUID(),
+              family_id: row.family_id,
+              member_ids: [c],
+              source,
+              destination,
+              state: 'reserved' as const,
+              receiver_user_id: null,
+            },
+          ],
+        };
+      const updated = await tx.repo(C.evacuationFamilies).update(row.id, { state }, row.version);
+      await indexEvacuationCentres(tx, updated);
+      for (const s of state.stays)
+        await tx.repo(C.evacuationMembers).insert({
+          member_id: s.member_id,
+          identity_key: e.identity.member_keys[s.member_id]!,
+          aggregate_id: e.id,
+          family_id: row.family_id,
+          state: s.state,
+          centre_id: s.placement.centre_id,
+          room_id: s.placement.room_id,
+        });
+      const family = await tx.repo(C.families).require(row.family_id),
+        needs = await ensureVulnerability(tx, family);
+      await tx.repo(C.vulnerability).update(
+        needs.id,
+        {
+          dependency_revision: needs.dependency_revision + 1,
+          members: needs.members.map((m) => ({
+            ...m,
+            mobility: { status: 'none' as const, help: '' },
+            medical: { status: 'none' as const, help: '' },
+            assisted: { status: 'none' as const, help: '' },
+          })),
+        },
+        needs.version,
+      );
+      for (const person_id of ['viewer', 'mswdo2', 'editor1'])
+        await tx.repo(C.evacuationAccess).insert({ person_id, office_ids: [e.office.id], receiving_centre_ids: [] });
+    });
+    return { e, other, room2, a, b, c };
   }
- });
- it('changes requested requires deliberate new material/resubmission; immutable prior decision survives draft',async()=>{
-  await f.save();await f.submit();const rejected=await f.decide('changes_requested');assert.equal(rejected.outcome.current.counter,null);assert.equal((await f.call('POST',f.root+'/submit',f.manager,await f.submitBody())).statusCode,409);
-  await f.save({...f.material,source_revision:'SYNTHETIC-2'});const v=await f.read();assert.equal(v.declaration?.decision?.kind,'changes_requested');assert.equal(v.declaration?.material_version,2);await f.submit();await f.decide();assert.equal((await f.read()).applicability.available,true);
- });
- it('source edits and reverts invalidate bindings; approval cannot silently activate a newer configuration',async()=>{
-  await f.save();await f.submit();const b=await f.decideBody();const inv={...f.inventory,rooms:[{...f.inventory.rooms[0]!,people:7}]};const changed=await f.call('POST',f.configPath+'/inventory',f.sa,{client_uuid:randomUUID(),expected_version:3,profile_revision:1,inventory:inv});assert.equal(changed.statusCode,200,changed.body);
-  const before=await count(),r=await f.call('POST',f.root+'/decisions',f.mdrrmo,b);assert.equal(r.statusCode,409,r.body);assert.deepEqual(await count(),before);assert.equal((await f.read()).applicability.available,false);
- });
- it('lost response GET and identical replay retain original receipt, fresh current projection and no duplicate audit/history',async()=>{
-  const saved=await f.save(),before=await count(),replay=await f.call('POST',f.root+'/material',f.manager,saved.body);assert.equal(replay.statusCode,200,replay.body);assert.deepEqual(replay.json().original,saved.outcome.original);assert.deepEqual(await count(),before);
-  await f.submit();const recovered=await f.call('GET','/staff/centre-readiness-commands/'+saved.body.client_uuid,f.manager);assert.equal(recovered.statusCode,200,recovered.body);assert.deepEqual(recovered.json().original,saved.outcome.original);assert.equal(recovered.json().current.declaration.state,'submitted');
-  assert.equal((await f.call('POST',f.root+'/material',f.manager,{...saved.body,material:{...saved.body.material,source_revision:'DIFFERENT'}})).statusCode,409);assert.equal((await f.call('GET','/staff/centre-readiness-commands/'+saved.body.client_uuid,f.mdrrmo)).statusCode,404);assert.equal((await f.call('GET','/staff/centre-readiness-commands/'+randomUUID(),f.manager)).statusCode,404);
- });
- it('current fine action/assignment loss blocks recovery and approval of an old submission',async()=>{
-  const saved=await f.save();await f.submit();await f.grant('viewer',actions.filter(a=>a!=='Submit centre readiness'));
-  const r=await f.call('POST',f.root+'/decisions',f.mdrrmo,await f.decideBody());assert.equal(r.statusCode,403,r.body);
-  await f.grant('viewer');await f.assign('viewer',false,false,1);assert.equal((await f.call('GET','/staff/centre-readiness-commands/'+saved.body.client_uuid,f.manager)).statusCode,403);assert.equal((await f.call('POST',f.root+'/decisions',f.mdrrmo,await f.decideBody())).statusCode,409);
- });
- it('private projection withholds sourced material, people and decision notes; current/historical scope applies before history paging',async()=>{
-  await f.save();await f.submit();await f.decide();await f.grant('viewer',['View','View readiness history']);const v=await f.read();assert.equal(v.basis,null);assert.equal(v.counter,null);assert.equal(v.declaration?.material,null);assert.equal(v.declaration?.decision,null);
-  const h=await f.call('GET',f.root+'/history?limit=1',f.manager);assert.equal(h.statusCode,200,h.body);assert.equal(h.json().items[0].snapshot.material,null);assert.equal(h.body.includes(f.material.source),false);
-  const moved=await f.call('PATCH',f.path,f.sa,{client_uuid:randomUUID(),expected_version:1,profile:{...f.profile,barangay_id:f.bars[1]!.id}});assert.equal(moved.statusCode,200,moved.body);await f.grant('viewer',actions,[f.bars[1]!.name]);assert.equal((await f.call('GET',f.root,f.manager)).statusCode,403);assert.equal((await f.call('GET',f.root+'/history?limit=1',f.manager)).statusCode,403);
- });
- it('source start/end checked on every read; optional sourced end stays optional',async()=>{await f.save({...f.material,expires:'2026-10-17T12:01:00Z'});await f.submit();await f.decide();assert.equal((await f.read()).applicability.available,true);clock.advance(61000);assert.ok((await f.read()).applicability.reasons.includes('SOURCE_ENDED'));});
- it('concurrent expected versions choose one complete material command; foreign evidence references rollback',async()=>{
-  const b=await f.saveBody(),before=await count(),bad=await f.call('POST',f.root+'/material',f.manager,{...b,material:{...b.material,evidence:[{id:randomUUID(),version:1}]}});assert.equal(bad.statusCode,422,bad.body);assert.deepEqual(await count(),before);
-  const results=await Promise.all([b,{...b,client_uuid:randomUUID()}].map(body=>f.call('POST',f.root+'/material',f.manager,body)));assert.deepEqual(results.map(r=>r.statusCode).sort(),[200,409]);assert.equal(await app.deps.store.repo(C.readinessDeclarations).count(),1);assert.equal(await app.deps.store.repo(C.readinessHistory).count(),1);
- });
- it('preserve leaves generation/counter unchanged; explicit reconciliation advances opening generation without physical writes',async()=>{
-  await f.save();await f.submit();await f.decide();const original=(await f.read()).counter!;
-  await f.save({...f.material,opening:{...f.material.opening,intent:'preserve'}});await f.submit();await f.decide();assert.deepEqual((await f.read()).counter,original);
-  await f.save({...f.material,opening:{...f.material.opening,intent:'reconcile'}});await f.submit();await f.decide();const current=(await f.read()).counter!;assert.equal(current.generation,2);assert.equal(current.version,2);assert.deepEqual(current.counts,original.counts);assert.equal(await app.deps.store.repo(C.evacuationMembers).count(),0);
- });
- it('failure after counter/declaration/history writes rolls back command, audit and all opening changes together',async()=>{
-  await f.save();await f.submit();const body=await f.decideBody(),before=await count(),store=app.deps.store,original=store.run.bind(store);
-  store.run=fn=>original(async tx=>{const wrapped:RepositoryFactory={repo:spec=>{const repo=tx.repo(spec);return spec.name===C.readinessCommands.name?new Proxy(repo,{get(target,key){if(key==='insert')return async()=>{throw new AppError(409,'TEST_READINESS_FAULT','Synthetic fault after opening/history/audit writes');};const value=Reflect.get(target,key);return typeof value==='function'?value.bind(target):value;}}):repo;}};return fn(wrapped);});
-  try{const r=await f.call('POST',f.root+'/decisions',f.mdrrmo,body);assert.equal(r.statusCode,409,r.body);assert.equal(r.json().error.code,'TEST_READINESS_FAULT');}finally{store.run=original;}
-  assert.deepEqual(await count(),before);assert.equal((await f.read()).declaration?.state,'submitted');assert.equal((await f.read()).counter,null);
- });
- it('canonical people across rooms and active incoming reservations derive distinct families, with no raw external totals',async()=>{
-  await canonicalPopulation();const v=await f.read();assert.equal(v.basis?.present.length,2);assert.equal(v.basis?.reservations.length,1);assert.equal(v.basis?.counts.present_families,1);assert.equal(v.basis?.counts.reserved_families,1);assert.deepEqual(v.basis?.counts.rooms.map(r=>r.present_families),[1,1]);assert.ok(v.basis?.present.every(p=>p.label.length));
-  await f.save();await f.submit();await f.decide();assert.equal((await f.read()).applicability.available,true);
-  const pub=await f.publish(),publicView=await f.call('GET','/centre-profiles/'+f.id);assert.ok(pub.receipt);assert.equal(publicView.statusCode,200,publicView.body);for(const word of [f.material.source,'identity_key','material_basis','decision','"medical":'])assert.equal(publicView.body.includes(word),false);assert.equal(publicView.json().reported_services.medical_support,'unknown');
- });
- it('unknown needs, missing office scope and canonical projection drift never become usable zero/opening',async()=>{
-  const p=await canonicalPopulation(),needs=(await app.deps.store.repo(C.vulnerability).findOne({family_id:p.e.identity.family_id}))!;
-  await app.deps.store.repo(C.vulnerability).update(needs.id,{dependency_revision:needs.dependency_revision+1,members:needs.members.map(m=>({...m,medical:{status:'unknown',help:''}}))},needs.version);await f.save();const blocked=await f.call('POST',f.root+'/submit',f.manager,await f.submitBody());assert.equal(blocked.statusCode,409,blocked.body);assert.ok(blocked.json().error.details.reasons.includes('PERSON_NEEDS_UNKNOWN'));
-  const acl=(await app.deps.store.repo(C.evacuationAccess).findOne({person_id:'viewer'}))!;await app.deps.store.repo(C.evacuationAccess).update(acl.id,{office_ids:[]},acl.version);assert.equal((await f.call('GET',f.root,f.manager)).statusCode,403);
-  const projection=(await app.deps.store.repo(C.evacuationMembers).findOne({member_id:p.a}))!;await app.deps.store.repo(C.evacuationMembers).update(projection.id,{room_id:randomUUID()},projection.version);const v=await f.read(f.mdrrmo);assert.equal(v.basis,null);assert.ok(v.applicability.reasons.includes('READINESS_PROJECTION_MISMATCH'));
- });
- it('legacy registered population without derived index is unavailable rather than presumed empty; GET never backfills it',async()=>{
-  const e=await evacuationFixture(app),index=(await app.deps.store.repo(C.evacuationStateIndex).findOne({aggregate_id:e.id}))!;await app.deps.store.repo(C.evacuationStateIndex).delete(index.id);const v=await f.read();assert.equal(v.basis,null);assert.ok(v.applicability.reasons.includes('READINESS_INDEX_INCOMPLETE'));assert.equal(await app.deps.store.repo(C.evacuationStateIndex).count(),0);
- });
- it('fresh normal private readiness discovers selectable canonical evidence without granting configuration access',async()=>{
-  const v=await f.read();assert.equal(v.declaration,null);const evidence=v.basis!.evidence[0]!;assert.equal(evidence.id,f.evidenceId);assert.equal(evidence.version,1);assert.equal(evidence.source,f.fields.source);assert.equal(evidence.subject,f.fields.subject);assert.equal(evidence.authorization,'unverified');assert.equal(evidence.current,true);assert.equal((await f.call('GET',f.configPath,f.manager)).statusCode,403);
-  await f.grant('viewer',['View']);const redacted=await f.call('GET',f.root,f.manager);assert.equal(redacted.statusCode,200,redacted.body);assert.equal(redacted.json().basis,null);assert.equal(redacted.body.includes(f.fields.source),false);
-  await f.grant('viewer');const inv={...f.inventory,rooms:[{...f.inventory.rooms[0]!,people:5}]};assert.equal((await f.call('POST',f.configPath+'/inventory',f.sa,{client_uuid:randomUUID(),expected_version:3,profile_revision:1,inventory:inv})).statusCode,200);assert.equal((await f.read()).basis?.evidence[0]?.current,false);assert.ok((await f.read()).basis?.evidence[0]?.reasons.includes('EVIDENCE_BINDING_CHANGED'));
- });
- it('household drift and wrong-family projection are unavailable canonical identity, never a new approved opening',async()=>{
-  const p=await canonicalPopulation(),row=await app.deps.store.repo(C.evacuationFamilies).require(p.e.id);await app.deps.store.repo(C.evacuationFamilies).update(row.id,{household_id:randomUUID()},row.version);assert.ok((await f.read()).applicability.reasons.includes('READINESS_IDENTITY_CHANGED'));
-  const changed=await app.deps.store.repo(C.evacuationFamilies).require(row.id);await app.deps.store.repo(C.evacuationFamilies).update(row.id,{household_id:row.household_id},changed.version);const projection=(await app.deps.store.repo(C.evacuationMembers).findOne({member_id:p.a}))!;await app.deps.store.repo(C.evacuationMembers).update(projection.id,{family_id:randomUUID()},projection.version);assert.ok((await f.read()).applicability.reasons.includes('READINESS_PROJECTION_MISMATCH'));
- });
- it('rolling counter row version alone preserves approval; an unapproved opening generation does not',async()=>{
-  await f.save();await f.submit();await f.decide();const original=(await f.read()).counter!;await app.deps.store.repo(C.readinessCounters).update(original.id,{counts:original.counts},original.version);assert.equal((await f.read()).applicability.available,true);
-  const current=(await f.read()).counter!;await app.deps.store.repo(C.readinessCounters).update(current.id,{generation:current.generation+1},current.version);assert.ok((await f.read()).applicability.reasons.includes('OPENING_GENERATION_CHANGED'));
- });
+  it('manager prepares/submits; explicit designated MDRRMO approves; approval writes no placement or physical authority', async () => {
+    const v = await f.read();
+    assert.equal(v.counter, null);
+    assert.equal(v.applicability.available, false);
+    assert.equal(v.capabilities.approve, false);
+    assert.deepEqual(v.basis?.counts, {
+      present: 0,
+      present_families: 0,
+      reserved: 0,
+      reserved_families: 0,
+      rooms: [{ room_id: f.inventory.rooms[0]!.id, present: 0, present_families: 0, reserved: 0, reserved_families: 0 }],
+    });
+    await f.save();
+    await f.submit();
+    const before = await app.deps.store.repo(C.evacuationMembers).count(),
+      approved = await f.decide();
+    assert.equal(approved.outcome.current.applicability.source_authority, 'approved_current');
+    assert.equal(approved.outcome.current.applicability.physical_execution, 'arrival_only');
+    assert.equal(approved.outcome.current.counter.generation, 1);
+    assert.equal(approved.outcome.current.counter.version, 1);
+    assert.equal(await app.deps.store.repo(C.evacuationMembers).count(), before);
+    assert.equal(app.deps.evacuationAuthority.kind, 'unavailable');
+    const history = await f.call('GET', f.root + '/history', f.manager);
+    assert.equal(history.statusCode, 200, history.body);
+    assert.equal(history.json().items.length, 3);
+    assert.equal(history.json().items[0].snapshot.decision.acting_person_id, 'mswdo2');
+    assert.equal((await f.raw()).current_occupancy, 0);
+  });
+  it('MDRRMO may prepare/submit and same explicitly assigned actor may approve without invented separation', async () => {
+    await f.save(f.material, f.mdrrmo);
+    await f.submit(f.mdrrmo);
+    await f.decide('approved', f.mdrrmo);
+    assert.equal((await f.read()).applicability.available, true);
+  });
+  it('role text and SA have no assignment fallback; manager cannot approve, self-assignment and view-as writes fail', async () => {
+    const b = await f.saveBody();
+    assert.equal((await f.call('POST', f.root + '/material', f.sa, b)).statusCode, 403);
+    await f.save();
+    await f.submit();
+    const decision = await f.decideBody();
+    assert.equal((await f.call('POST', f.root + '/decisions', f.manager, decision)).statusCode, 403);
+    assert.equal(
+      (
+        await f.call('POST', f.root + '/assignments/sa', f.sa, {
+          client_uuid: randomUUID(),
+          expected_version: 0,
+          manager: true,
+          mdrrmo: false,
+          mdrrmo_office_id: null,
+        })
+      ).statusCode,
+      403,
+    );
+    assert.equal((await f.call('POST', f.root + '/material', { ...f.sa, 'x-view-as': 'viewer' }, b)).statusCode, 403);
+    assert.equal((await f.call('GET', f.root, bearer(await signIn(app, PERLITA)))).statusCode, 403);
+    assert.equal((await f.call('GET', f.root)).statusCode, 401);
+  });
+  it('unknown facts and incomplete/nonoverlap opening stay drafts; explicit zero/known facts required', async () => {
+    for (const material of [
+      { ...f.material, centre_limit: null },
+      { ...f.material, ready: 'unknown' as const },
+      { ...f.material, opening: { ...f.material.opening, remaining_present: null } },
+      { ...f.material, opening: { ...f.material.opening, non_overlap: false } },
+      { ...f.material, rooms: [{ ...f.material.rooms[0]!, medical: 'unknown' as const }] },
+    ]) {
+      await f.save(material);
+      const before = await count(),
+        r = await f.call('POST', f.root + '/submit', f.manager, await f.submitBody());
+      assert.equal(r.statusCode, 409, r.body);
+      assert.equal(r.json().error.code, 'READINESS_NOT_APPLICABLE');
+      assert.deepEqual(await count(), before);
+    }
+  });
+  it('changes requested requires deliberate new material/resubmission; immutable prior decision survives draft', async () => {
+    await f.save();
+    await f.submit();
+    const rejected = await f.decide('changes_requested');
+    assert.equal(rejected.outcome.current.counter, null);
+    assert.equal((await f.call('POST', f.root + '/submit', f.manager, await f.submitBody())).statusCode, 409);
+    await f.save({ ...f.material, source_revision: 'SYNTHETIC-2' });
+    const v = await f.read();
+    assert.equal(v.declaration?.decision?.kind, 'changes_requested');
+    assert.equal(v.declaration?.material_version, 2);
+    await f.submit();
+    await f.decide();
+    assert.equal((await f.read()).applicability.available, true);
+  });
+  it('source edits and reverts invalidate bindings; approval cannot silently activate a newer configuration', async () => {
+    await f.save();
+    await f.submit();
+    const b = await f.decideBody();
+    const inv = { ...f.inventory, rooms: [{ ...f.inventory.rooms[0]!, people: 7 }] };
+    const changed = await f.call('POST', f.configPath + '/inventory', f.sa, {
+      client_uuid: randomUUID(),
+      expected_version: 3,
+      profile_revision: 1,
+      inventory: inv,
+    });
+    assert.equal(changed.statusCode, 200, changed.body);
+    const before = await count(),
+      r = await f.call('POST', f.root + '/decisions', f.mdrrmo, b);
+    assert.equal(r.statusCode, 409, r.body);
+    assert.deepEqual(await count(), before);
+    assert.equal((await f.read()).applicability.available, false);
+  });
+  it('lost response GET and identical replay retain original receipt, fresh current projection and no duplicate audit/history', async () => {
+    const saved = await f.save(),
+      before = await count(),
+      replay = await f.call('POST', f.root + '/material', f.manager, saved.body);
+    assert.equal(replay.statusCode, 200, replay.body);
+    assert.deepEqual(replay.json().original, saved.outcome.original);
+    assert.deepEqual(await count(), before);
+    await f.submit();
+    const recovered = await f.call('GET', '/staff/centre-readiness-commands/' + saved.body.client_uuid, f.manager);
+    assert.equal(recovered.statusCode, 200, recovered.body);
+    assert.deepEqual(recovered.json().original, saved.outcome.original);
+    assert.equal(recovered.json().current.declaration.state, 'submitted');
+    assert.equal(
+      (
+        await f.call('POST', f.root + '/material', f.manager, {
+          ...saved.body,
+          material: { ...saved.body.material, source_revision: 'DIFFERENT' },
+        })
+      ).statusCode,
+      409,
+    );
+    assert.equal((await f.call('GET', '/staff/centre-readiness-commands/' + saved.body.client_uuid, f.mdrrmo)).statusCode, 404);
+    assert.equal((await f.call('GET', '/staff/centre-readiness-commands/' + randomUUID(), f.manager)).statusCode, 404);
+  });
+  it('current fine action/assignment loss blocks recovery and approval of an old submission', async () => {
+    const saved = await f.save();
+    await f.submit();
+    await f.grant(
+      'viewer',
+      actions.filter((a) => a !== 'Submit centre readiness'),
+    );
+    const r = await f.call('POST', f.root + '/decisions', f.mdrrmo, await f.decideBody());
+    assert.equal(r.statusCode, 403, r.body);
+    await f.grant('viewer');
+    await f.assign('viewer', false, false, 1);
+    assert.equal((await f.call('GET', '/staff/centre-readiness-commands/' + saved.body.client_uuid, f.manager)).statusCode, 403);
+    assert.equal((await f.call('POST', f.root + '/decisions', f.mdrrmo, await f.decideBody())).statusCode, 409);
+  });
+  it('private projection withholds sourced material, people and decision notes; current/historical scope applies before history paging', async () => {
+    await f.save();
+    await f.submit();
+    await f.decide();
+    await f.grant('viewer', ['View', 'View readiness history']);
+    const v = await f.read();
+    assert.equal(v.basis, null);
+    assert.equal(v.counter, null);
+    assert.equal(v.declaration?.material, null);
+    assert.equal(v.declaration?.decision, null);
+    const h = await f.call('GET', f.root + '/history?limit=1', f.manager);
+    assert.equal(h.statusCode, 200, h.body);
+    assert.equal(h.json().items[0].snapshot.material, null);
+    assert.equal(h.body.includes(f.material.source), false);
+    const moved = await f.call('PATCH', f.path, f.sa, {
+      client_uuid: randomUUID(),
+      expected_version: 1,
+      profile: { ...f.profile, barangay_id: f.bars[1]!.id },
+    });
+    assert.equal(moved.statusCode, 200, moved.body);
+    await f.grant('viewer', actions, [f.bars[1]!.name]);
+    assert.equal((await f.call('GET', f.root, f.manager)).statusCode, 403);
+    assert.equal((await f.call('GET', f.root + '/history?limit=1', f.manager)).statusCode, 403);
+  });
+  it('source start/end checked on every read; optional sourced end stays optional', async () => {
+    await f.save({ ...f.material, expires: '2026-10-17T12:01:00Z' });
+    await f.submit();
+    await f.decide();
+    assert.equal((await f.read()).applicability.available, true);
+    clock.advance(61000);
+    assert.ok((await f.read()).applicability.reasons.includes('SOURCE_ENDED'));
+  });
+  it('concurrent expected versions choose one complete material command; foreign evidence references rollback', async () => {
+    const b = await f.saveBody(),
+      before = await count(),
+      bad = await f.call('POST', f.root + '/material', f.manager, {
+        ...b,
+        material: { ...b.material, evidence: [{ id: randomUUID(), version: 1 }] },
+      });
+    assert.equal(bad.statusCode, 422, bad.body);
+    assert.deepEqual(await count(), before);
+    const results = await Promise.all(
+      [b, { ...b, client_uuid: randomUUID() }].map((body) => f.call('POST', f.root + '/material', f.manager, body)),
+    );
+    assert.deepEqual(results.map((r) => r.statusCode).sort(), [200, 409]);
+    assert.equal(await app.deps.store.repo(C.readinessDeclarations).count(), 1);
+    assert.equal(await app.deps.store.repo(C.readinessHistory).count(), 1);
+  });
+  it('preserve leaves generation/counter unchanged; explicit reconciliation advances opening generation without physical writes', async () => {
+    await f.save();
+    await f.submit();
+    await f.decide();
+    const original = (await f.read()).counter!;
+    await f.save({ ...f.material, opening: { ...f.material.opening, intent: 'preserve' } });
+    await f.submit();
+    await f.decide();
+    assert.deepEqual((await f.read()).counter, original);
+    await f.save({ ...f.material, opening: { ...f.material.opening, intent: 'reconcile' } });
+    await f.submit();
+    await f.decide();
+    const current = (await f.read()).counter!;
+    assert.equal(current.generation, 2);
+    assert.equal(current.version, 2);
+    assert.deepEqual(current.counts, original.counts);
+    assert.equal(await app.deps.store.repo(C.evacuationMembers).count(), 0);
+  });
+  it('failure after counter/declaration/history writes rolls back command, audit and all opening changes together', async () => {
+    await f.save();
+    await f.submit();
+    const body = await f.decideBody(),
+      before = await count(),
+      store = app.deps.store,
+      original = store.run.bind(store);
+    store.run = (fn) =>
+      original(async (tx) => {
+        const wrapped: RepositoryFactory = {
+          repo: (spec) => {
+            const repo = tx.repo(spec);
+            return spec.name === C.readinessCommands.name
+              ? new Proxy(repo, {
+                  get(target, key) {
+                    if (key === 'insert')
+                      return async () => {
+                        throw new AppError(409, 'TEST_READINESS_FAULT', 'Synthetic fault after opening/history/audit writes');
+                      };
+                    const value = Reflect.get(target, key);
+                    return typeof value === 'function' ? value.bind(target) : value;
+                  },
+                })
+              : repo;
+          },
+        };
+        return fn(wrapped);
+      });
+    try {
+      const r = await f.call('POST', f.root + '/decisions', f.mdrrmo, body);
+      assert.equal(r.statusCode, 409, r.body);
+      assert.equal(r.json().error.code, 'TEST_READINESS_FAULT');
+    } finally {
+      store.run = original;
+    }
+    assert.deepEqual(await count(), before);
+    assert.equal((await f.read()).declaration?.state, 'submitted');
+    assert.equal((await f.read()).counter, null);
+  });
+  it('canonical people across rooms and active incoming reservations derive distinct families, with no raw external totals', async () => {
+    await canonicalPopulation();
+    const v = await f.read();
+    assert.equal(v.basis?.present.length, 2);
+    assert.equal(v.basis?.reservations.length, 1);
+    assert.equal(v.basis?.counts.present_families, 1);
+    assert.equal(v.basis?.counts.reserved_families, 1);
+    assert.deepEqual(
+      v.basis?.counts.rooms.map((r) => r.present_families),
+      [1, 1],
+    );
+    assert.ok(v.basis?.present.every((p) => p.label.length));
+    await f.save();
+    await f.submit();
+    await f.decide();
+    assert.equal((await f.read()).applicability.available, true);
+    const pub = await f.publish(),
+      publicView = await f.call('GET', '/centre-profiles/' + f.id);
+    assert.ok(pub.receipt);
+    assert.equal(publicView.statusCode, 200, publicView.body);
+    for (const word of [f.material.source, 'identity_key', 'material_basis', 'decision', '"medical":'])
+      assert.equal(publicView.body.includes(word), false);
+    assert.equal(publicView.json().reported_services.medical_support, 'unknown');
+  });
+  it('unknown needs, missing office scope and canonical projection drift never become usable zero/opening', async () => {
+    const p = await canonicalPopulation(),
+      needs = (await app.deps.store.repo(C.vulnerability).findOne({ family_id: p.e.identity.family_id }))!;
+    await app.deps.store.repo(C.vulnerability).update(
+      needs.id,
+      {
+        dependency_revision: needs.dependency_revision + 1,
+        members: needs.members.map((m) => ({ ...m, medical: { status: 'unknown', help: '' } })),
+      },
+      needs.version,
+    );
+    await f.save();
+    const blocked = await f.call('POST', f.root + '/submit', f.manager, await f.submitBody());
+    assert.equal(blocked.statusCode, 409, blocked.body);
+    assert.ok(blocked.json().error.details.reasons.includes('PERSON_NEEDS_UNKNOWN'));
+    const acl = (await app.deps.store.repo(C.evacuationAccess).findOne({ person_id: 'viewer' }))!;
+    await app.deps.store.repo(C.evacuationAccess).update(acl.id, { office_ids: [] }, acl.version);
+    assert.equal((await f.call('GET', f.root, f.manager)).statusCode, 403);
+    const projection = (await app.deps.store.repo(C.evacuationMembers).findOne({ member_id: p.a }))!;
+    await app.deps.store.repo(C.evacuationMembers).update(projection.id, { room_id: randomUUID() }, projection.version);
+    const v = await f.read(f.mdrrmo);
+    assert.equal(v.basis, null);
+    assert.ok(v.applicability.reasons.includes('READINESS_PROJECTION_MISMATCH'));
+  });
+  it('legacy registered population without derived index is unavailable rather than presumed empty; GET never backfills it', async () => {
+    const e = await evacuationFixture(app),
+      index = (await app.deps.store.repo(C.evacuationStateIndex).findOne({ aggregate_id: e.id }))!;
+    await app.deps.store.repo(C.evacuationStateIndex).delete(index.id);
+    const v = await f.read();
+    assert.equal(v.basis, null);
+    assert.ok(v.applicability.reasons.includes('READINESS_INDEX_INCOMPLETE'));
+    assert.equal(await app.deps.store.repo(C.evacuationStateIndex).count(), 0);
+  });
+  it('fresh normal private readiness discovers selectable canonical evidence without granting configuration access', async () => {
+    const v = await f.read();
+    assert.equal(v.declaration, null);
+    const evidence = v.basis!.evidence[0]!;
+    assert.equal(evidence.id, f.evidenceId);
+    assert.equal(evidence.version, 1);
+    assert.equal(evidence.source, f.fields.source);
+    assert.equal(evidence.subject, f.fields.subject);
+    assert.equal(evidence.authorization, 'unverified');
+    assert.equal(evidence.current, true);
+    assert.equal((await f.call('GET', f.configPath, f.manager)).statusCode, 403);
+    await f.grant('viewer', ['View']);
+    const redacted = await f.call('GET', f.root, f.manager);
+    assert.equal(redacted.statusCode, 200, redacted.body);
+    assert.equal(redacted.json().basis, null);
+    assert.equal(redacted.body.includes(f.fields.source), false);
+    await f.grant('viewer');
+    const inv = { ...f.inventory, rooms: [{ ...f.inventory.rooms[0]!, people: 5 }] };
+    assert.equal(
+      (
+        await f.call('POST', f.configPath + '/inventory', f.sa, {
+          client_uuid: randomUUID(),
+          expected_version: 3,
+          profile_revision: 1,
+          inventory: inv,
+        })
+      ).statusCode,
+      200,
+    );
+    assert.equal((await f.read()).basis?.evidence[0]?.current, false);
+    assert.ok((await f.read()).basis?.evidence[0]?.reasons.includes('EVIDENCE_BINDING_CHANGED'));
+  });
+  it('household drift and wrong-family projection are unavailable canonical identity, never a new approved opening', async () => {
+    const p = await canonicalPopulation(),
+      row = await app.deps.store.repo(C.evacuationFamilies).require(p.e.id);
+    await app.deps.store.repo(C.evacuationFamilies).update(row.id, { household_id: randomUUID() }, row.version);
+    assert.ok((await f.read()).applicability.reasons.includes('READINESS_IDENTITY_CHANGED'));
+    const changed = await app.deps.store.repo(C.evacuationFamilies).require(row.id);
+    await app.deps.store.repo(C.evacuationFamilies).update(row.id, { household_id: row.household_id }, changed.version);
+    const projection = (await app.deps.store.repo(C.evacuationMembers).findOne({ member_id: p.a }))!;
+    await app.deps.store.repo(C.evacuationMembers).update(projection.id, { family_id: randomUUID() }, projection.version);
+    assert.ok((await f.read()).applicability.reasons.includes('READINESS_PROJECTION_MISMATCH'));
+  });
+  it('rolling counter row version alone preserves approval; an unapproved opening generation does not', async () => {
+    await f.save();
+    await f.submit();
+    await f.decide();
+    const original = (await f.read()).counter!;
+    await app.deps.store.repo(C.readinessCounters).update(original.id, { counts: original.counts }, original.version);
+    assert.equal((await f.read()).applicability.available, true);
+    const current = (await f.read()).counter!;
+    await app.deps.store.repo(C.readinessCounters).update(current.id, { generation: current.generation + 1 }, current.version);
+    assert.ok((await f.read()).applicability.reasons.includes('OPENING_GENERATION_CHANGED'));
+  });
 });

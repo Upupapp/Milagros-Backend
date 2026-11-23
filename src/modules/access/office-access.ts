@@ -28,11 +28,12 @@ export const OfficeAccessItem = z.object({
 });
 
 /** Current rows, paged; a person with no row has none (send `expected_version: 0`). `offices` is the full catalogue. */
-export const officeAccessList = <T extends z.ZodTypeAny>(item: T) => z.object({
-  items: z.array(item),
-  offices: z.array(z.object({ id: z.uuid(), name: z.string() })),
-  next_cursor: z.string().nullable(),
-});
+export const officeAccessList = <T extends z.ZodTypeAny>(item: T) =>
+  z.object({
+    items: z.array(item),
+    offices: z.array(z.object({ id: z.uuid(), name: z.string() })),
+    next_cursor: z.string().nullable(),
+  });
 
 type AccessRow = Row & { person_id: string; office_ids: string[] };
 
@@ -46,7 +47,13 @@ export async function listOfficeAccess<T extends AccessRow, X extends object>(
   const page = await tx.repo(spec).list({ limit: query.limit, cursor: query.cursor ?? null });
   const offices = await tx.repo(C.offices).all();
   return {
-    items: page.items.map((r) => ({ person_id: r.person_id, office_ids: [...r.office_ids].sort(), ...extra(r), version: r.version, updated_at: r.updated_at })),
+    items: page.items.map((r) => ({
+      person_id: r.person_id,
+      office_ids: [...r.office_ids].sort(),
+      ...extra(r),
+      version: r.version,
+      updated_at: r.updated_at,
+    })),
     offices: offices.map((o) => ({ id: o.id, name: o.name })).sort((a, b) => a.name.localeCompare(b.name)),
     next_cursor: page.next_cursor,
   };
@@ -61,12 +68,14 @@ export interface AssignmentTarget {
 
 /** The staff member an assignment write is for, after the access-control rules. */
 export async function assignmentTarget(tx: RepositoryFactory, ctx: StaffContext, personId: string): Promise<AssignmentTarget> {
-  if (ctx.viewingAs) throw new AppError(403, 'OFFICE_ACCESS_ACTUAL_ACTOR_REQUIRED', 'Return to your own account to change office assignments');
+  if (ctx.viewingAs)
+    throw new AppError(403, 'OFFICE_ACCESS_ACTUAL_ACTOR_REQUIRED', 'Return to your own account to change office assignments');
   const profile = await tx.repo(C.staffProfiles).findOne({ person_id: personId });
   const user = profile ? await tx.repo(C.users).get(profile.user_id) : null;
   if (!profile || !user || user.kind !== 'staff') throw new AppError(404, 'NOT_FOUND', 'Registered staff required');
   if (profile.super_admin) throw new AppError(403, 'SUPER_ADMIN_IMMUTABLE', 'The Super Admin sees every office and takes no assignment');
-  if (profile.person_id === ctx.actor.id || profile.person_id === ctx.person.id) throw new AppError(403, 'SELF_EDIT', 'Nobody changes their own office assignments');
+  if (profile.person_id === ctx.actor.id || profile.person_id === ctx.person.id)
+    throw new AppError(403, 'SELF_EDIT', 'Nobody changes their own office assignments');
   return { profile, user, disabled: !!user.disabled_at };
 }
 
@@ -83,7 +92,8 @@ export async function scopeTarget(tx: RepositoryFactory, profile: StaffProfileRo
 
 /** Refuses a change that gives a turned-off account anything; taking offices away stays allowed. */
 export function assertNoGrantToDisabled(target: AssignmentTarget, gives: boolean) {
-  if (target.disabled && gives) throw new AppError(409, 'ASSIGNMENT_TARGET_DISABLED', 'A turned-off staff account can only have offices taken away');
+  if (target.disabled && gives)
+    throw new AppError(409, 'ASSIGNMENT_TARGET_DISABLED', 'A turned-off staff account can only have offices taken away');
 }
 
 /** Whether `after` adds an office that `before` did not have. */

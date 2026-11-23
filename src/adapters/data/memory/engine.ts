@@ -32,10 +32,14 @@ function vk(v: unknown): string {
   if (v === undefined) return '\u0001u';
   if (v === null) return '\u0001n';
   switch (typeof v) {
-    case 'string': return `s${v}`;
-    case 'number': return `n${v}`;
-    case 'boolean': return v ? 'b1' : 'b0';
-    default: return `j${JSON.stringify(v)}`;
+    case 'string':
+      return `s${v}`;
+    case 'number':
+      return `n${v}`;
+    case 'boolean':
+      return v ? 'b1' : 'b0';
+    default:
+      return `j${JSON.stringify(v)}`;
   }
 }
 const keyOf = (row: Row, fields: readonly string[]) => fields.map((f) => vk((row as unknown as Record<string, unknown>)[f])).join('\u0000');
@@ -178,7 +182,10 @@ class Tx {
   readonly deltas = new Map<string, Delta>();
   readonly factory: RepositoryFactory;
   /** `store.read`: a write throws ReadOnlyUnitError. */
-  constructor(engine: MemoryEngine, readonly readOnly = false) {
+  constructor(
+    engine: MemoryEngine,
+    readonly readOnly = false,
+  ) {
     this.factory = { repo: (spec) => engine.repo(spec) };
   }
   delta(name: string): Delta {
@@ -264,7 +271,11 @@ export class MemoryEngine implements DataStore {
       if (changed.length > 0) {
         if (this.beforeProjectionCommit && !this.projecting.getStore()) {
           const changes: CommitChanges = new Map();
-          for (const [name, delta] of changed) changes.set(name, new Map([...delta.changes].map(([id, after]) => [id, { before: this.coll(name).rows.get(id) ?? null, after }])));
+          for (const [name, delta] of changed)
+            changes.set(
+              name,
+              new Map([...delta.changes].map(([id, after]) => [id, { before: this.coll(name).rows.get(id) ?? null, after }])),
+            );
           await this.beforeProjectionCommit(changes);
         }
         if (this.persistsRows) {
@@ -306,15 +317,18 @@ export class MemoryEngine implements DataStore {
 
   /** Import only externally verified authoritative rows, preserving versions and IDs. */
   async projectAuthority(rows: Map<string, Row[]>, validate?: () => void, insertOnly: ReadonlySet<string> = new Set()): Promise<void> {
-    await this.projecting.run(true, () => this.run(async () => {
-      validate?.();
-      const tx = this.currentTx()!;
-      for (const [name, values] of rows) for (const row of values) {
-        // Registration event hydration must not rewind an existing local dispatch state.
-        if (insertOnly.has(name) && this.coll(name).rows.has(row.id)) continue;
-        tx.delta(name).changes.set(row.id, clone(row));
-      }
-    }));
+    await this.projecting.run(true, () =>
+      this.run(async () => {
+        validate?.();
+        const tx = this.currentTx()!;
+        for (const [name, values] of rows)
+          for (const row of values) {
+            // Registration event hydration must not rewind an existing local dispatch state.
+            if (insertOnly.has(name) && this.coll(name).rows.has(row.id)) continue;
+            tx.delta(name).changes.set(row.id, clone(row));
+          }
+      }),
+    );
   }
 
   async ready(): Promise<boolean> {
@@ -401,7 +415,14 @@ class EngineRepository<T extends Row> implements Repository<T> {
       const vs = ins[f];
       if (!vs || !this.hashIndexes.some((fs) => fs.length === 1 && fs[0] === f)) continue;
       const sets = vs.map((v) => base.lookup([f], vk(v)));
-      options.push({ size: sets.reduce((n, x) => n + x.size, 0), ids: () => { const u = new Set<string>(); for (const x of sets) for (const id of x) u.add(id); return u; } });
+      options.push({
+        size: sets.reduce((n, x) => n + x.size, 0),
+        ids: () => {
+          const u = new Set<string>();
+          for (const x of sets) for (const id of x) u.add(id);
+          return u;
+        },
+      });
     }
     if (q.range && (this.spec.sorted ?? []).includes(q.range.field)) {
       const r = q.range;
@@ -425,11 +446,21 @@ class EngineRepository<T extends Row> implements Repository<T> {
     // 4. scan in (created_at, id) order; this unit's new rows are merged afterwards
     for (const k of base.order) take(this.rowOf(k.i, d));
     let ordered = true;
-    if (d) for (const [id, row] of d.changes) if (row && !base.rows.has(id)) { take(row); ordered = false; }
+    if (d)
+      for (const [id, row] of d.changes)
+        if (row && !base.rows.has(id)) {
+          take(row);
+          ordered = false;
+        }
     return { rows: out, ordered };
   }
 
-  private matchesQuery(row: Row, where: Record<string, unknown>, ins: Record<string, ReadonlyArray<unknown> | undefined>, range: FindQuery<T>['range']): boolean {
+  private matchesQuery(
+    row: Row,
+    where: Record<string, unknown>,
+    ins: Record<string, ReadonlyArray<unknown> | undefined>,
+    range: FindQuery<T>['range'],
+  ): boolean {
     const r = row as unknown as Record<string, unknown>;
     for (const k in where) {
       const v = where[k];

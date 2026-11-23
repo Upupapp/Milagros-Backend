@@ -1,144 +1,552 @@
 import assert from 'node:assert/strict';
-import {it} from 'node:test';
-import {buildDemoApp,bearer,signIn,NICANOR} from '../helpers.ts';
-import {physicalFixture} from '../relief-physical-fixtures.ts';
-import {ManualClock} from '../../src/ports/clock.ts';
-import {PHYSICAL} from '../../src/modules/relief-physical/schemas.ts';
-import {C} from '../../src/data/collections.ts';
-import {bodyHash} from '../../src/modules/relief-intake/service.ts';
-import {MemoryEngine} from '../../src/adapters/data/memory/engine.ts';
-import {randomIdGen} from '../../src/ports/idgen.ts';
+import { it } from 'node:test';
+import { buildDemoApp, bearer, signIn, NICANOR } from '../helpers.ts';
+import { physicalFixture } from '../relief-physical-fixtures.ts';
+import { ManualClock } from '../../src/ports/clock.ts';
+import { PHYSICAL } from '../../src/modules/relief-physical/schemas.ts';
+import { C } from '../../src/data/collections.ts';
+import { bodyHash } from '../../src/modules/relief-intake/service.ts';
+import { MemoryEngine } from '../../src/adapters/data/memory/engine.ts';
+import { randomIdGen } from '../../src/ports/idgen.ts';
 
-it('normal full physical journey preserves allocation, exact stock ledger, safe receipts and variance-only tracking',async()=>{
- const app=await buildDemoApp({}, {clock:new ManualClock('2026-10-19T00:00:00.250Z')});try{
-  const f=await physicalFixture(app,{delivery:true}),{id,decision}=await f.approved(),root='/staff/relief-operations/'+id;
-  const originals=[];const rb=await f.reserveBody(id),held=await f.okay('POST',root+'/reservations',f.reviewer,rb);originals.push(held.original);assert.equal(held.original.request_hash,bodyHash(rb));assert.equal(held.current.reservation.lot.balance.reserved,'1.250');assert.equal(held.current.reservation.lot.balance.on_hand,'5.000');
-  const releaseBody=await f.releaseBody(id);releaseBody.occurred_at='2026-10-19T00:00:00.000Z';const released=await f.okay('POST',root+'/releases',f.reviewer,releaseBody);originals.push(released.original);assert.equal(released.current.reservation.lot.balance.on_hand,'3.750');assert.equal(released.current.reservation.lot.balance.reserved,'0.000');assert.equal(released.current.capabilities.receive.allowed,false);
-  let c=await f.context(id);const delivery=await f.okay('POST',root+'/deliveries',f.reviewer,{...f.expected(c),...f.attest(),expected_release:{id:c.release.id,version:c.release.version},unit:c.release.unit,quantity:c.release.quantity});originals.push(delivery.original);
-  const issue=await app.deps.store.repo(C.reliefStockMovements).findOne({command_uuid:released.original.client_uuid});assert(issue);assert.equal(issue.occurred_at,releaseBody.occurred_at);assert.equal(issue.recorded_at,'2026-10-19T00:00:00.250Z');
-  const received=await f.okay('POST',root+'/receipts',f.reviewer,await f.receiveBody(id));originals.push(received.original);assert.equal(received.current.receipt.missing_quantity,'0.125');assert.equal(received.current.variance.state,'follow_up_pending');
-  const ownBefore=await f.okay('GET','/citizen/relief-tracking/'+id+'?contract=S07-OWN-RELIEF-2',f.citizen);assert.equal(ownBefore.received_quantity,'1.125');assert.equal(ownBefore.reserved_quantity,'0.000');assert.equal(ownBefore.receipt_breakdown.issued_quantity,'1.250');
-  c=await f.context(id);const resolved=await f.okay('POST',root+'/variance-resolutions',f.reviewer,{...f.expected(c),expected_receipt:{id:c.receipt.id,version:c.receipt.version},expected_variance:{id:c.variance.id,version:c.variance.version},resolution:{kind:'acknowledged_no_stock_change',source:'SYNTHETIC variance evidence',citizen_reason:'SYNTHETIC follow-up acknowledged without stock return'}});originals.push(resolved.original);
-  assert.equal(resolved.current.intake.version,c.intake.version);assert.equal(resolved.current.current_claim.version,c.current_claim.version);assert(resolved.current.operation.version>c.operation.version);assert.equal(resolved.original.stock_effect,null);
-  const own=await f.okay('GET','/citizen/relief-tracking/'+id+'?contract=S07-OWN-RELIEF-2',f.citizen);assert(own.tracking_version>ownBefore.tracking_version);assert.equal(own.variance.state,'resolved');assert.equal(own.history.at(-1).kind,'variance_resolved');assert.equal(own.received_quantity,'1.125');for(const bad of ['actor_user_id','warehouse_id','claim_id','SYNTHETIC variance evidence'])assert(!JSON.stringify(own).includes(bad));
-  const v1=await f.okay('GET','/citizen/relief-intakes/'+id+'?contract=S07-OWN-RELIEF-1',f.citizen);assert.equal(v1.stage,'received');assert.equal(v1.received_quantity,'1.125');assert.equal(v1.variance.follow_up_pending,false);
-  assert.deepEqual(resolved.current.manual_decision,decision.current.manual_decision);assert.equal(resolved.current.current_claim.recorded_at,decision.current.manual_decision.claim.recorded_at);assert.equal(resolved.current.manual_decision.claim.state,'approved');assert.equal(resolved.current.current_claim.state,'received');
-  assert.equal(await app.deps.store.repo(C.reliefStockMovements).count(),3);const ledger=await f.okay('GET','/staff/relief-items/'+f.item.id+'/ledger?warehouse_id='+f.warehouse.id,f.reviewer);assert.deepEqual(new Set(ledger.items.map((r:{kind:string})=>r.kind)),new Set(['stock_opening','stock_reserve','stock_release']));
-  for(const original of originals){const recovered=await f.okay('GET','/staff/relief-physical-commands/'+original.client_uuid+'?contract='+PHYSICAL,f.reviewer);assert.deepEqual(recovered.original,original);assert.equal(recovered.current.intake.stage,'received');}
-  const replay=await f.okay('POST',root+'/reservations',f.reviewer,rb);assert.deepEqual(replay.original,held.original);assert.equal(replay.current.intake.stage,'received');
- }finally{await app.close();}
-});
-
-it('due expiry is explicit, returns approved allocation, and whole cancellation retains its own provenance',async()=>{
- const clock=new ManualClock('2026-10-19T00:00:00Z'),app=await buildDemoApp({}, {clock});try{
-  const f=await physicalFixture(app,{duration:60}),a=await f.approved();await f.reserve(a.id);const before=await app.deps.store.repo(C.reliefLots).require(f.lot.id);clock.advance(60000);
-  let c=await f.context(a.id);assert.equal(c.reservation.due,true);assert.equal(c.capabilities.release.allowed,false);assert.equal(c.reservation.lot.balance.reserved,'1.250');assert.deepEqual(await app.deps.store.repo(C.reliefLots).require(f.lot.id),before,'GET cannot expire stock');
-  const expired=await f.okay('POST',a.root+'/reservation-expiries',f.reviewer,{...f.expected(c),expected_reservation:{id:c.reservation.id,version:c.reservation.version},expected_lot_version:c.reservation.lot.lot_version,source:'SYNTHETIC explicit due cleanup'});assert.equal(expired.current.intake.stage,'approved');assert.equal(expired.current.current_claim.state,'approved');assert.equal(expired.current.reservation.lot.balance.on_hand,'5.000');assert.equal(expired.current.reservation.lot.balance.reserved,'0.000');assert.equal(expired.current.current_claim.recorded_at,a.decision.current.manual_decision.claim.recorded_at);
-  const own=await f.okay('GET','/citizen/relief-tracking/'+a.id+'?contract=S07-OWN-RELIEF-2',f.citizen);assert.equal(own.history.at(-1).kind,'reservation_expired');assert.equal(own.history.at(-1).quantity,'1.250');assert.equal(own.reserved_quantity,'0.000');assert.equal(own.history.filter((r:{kind:string})=>r.kind==='approved').length,1);
-  c=await f.context(a.id);const cancelled=await f.okay('POST',a.root+'/pre-release-cancellations',f.reviewer,{...f.expected(c),expected_reservation:{id:c.reservation.id,version:c.reservation.version},expected_lot_version:c.reservation.lot.lot_version,reason:'SYNTHETIC cancellation evidence',citizen_reason:'SYNTHETIC your approved assistance was cancelled'});assert.equal(cancelled.original.stock_effect,null);assert.equal(cancelled.current.cancellation.reason,'SYNTHETIC cancellation evidence');assert.equal(cancelled.current.current_claim.state,'cancelled');assert.equal(cancelled.current.reservation.state,'expired');
-  const b=await f.approved(),bc=await f.context(b.id),noHold=await f.okay('POST',b.root+'/pre-release-cancellations',f.reviewer,{...f.expected(bc),expected_reservation:null,expected_lot_version:null,reason:'SYNTHETIC direct cancellation',citizen_reason:'SYNTHETIC safe direct cancellation'});assert.equal(noHold.current.reservation,null);assert.equal(noHold.original.cancellation.citizen_reason,'SYNTHETIC safe direct cancellation');assert.equal(noHold.original.stock_effect,null);
- }finally{await app.close();}
-});
-
-it('concurrent full holds cannot overdraw a lot and exact retries recover one immutable original',async()=>{
- const app=await buildDemoApp({}, {clock:new ManualClock('2026-10-19T00:00:00Z')});try{
-  const f=await physicalFixture(app,{stock:'1.250'}),a=await f.approved(),b=await f.approved(),ba=await f.reserveBody(a.id),bb=await f.reserveBody(b.id);
-  const replies=await Promise.all([f.call('POST',a.root+'/reservations',f.reviewer,ba),f.call('POST',b.root+'/reservations',f.reviewer,bb)]);assert.deepEqual(replies.map(r=>r.statusCode).sort(),[200,409]);assert.equal(await app.deps.store.repo(C.reliefPhysicalCommands).count(),1);assert.equal((await app.deps.store.repo(C.reliefLots).require(f.lot.id)).reserved_atoms,'1250');
-  const win=replies[0]!.statusCode===200?{a,body:ba,response:replies[0]!}:{a:b,body:bb,response:replies[1]!};const replay=await f.okay('POST',win.a.root+'/reservations',f.reviewer,win.body);assert.deepEqual(replay.original,win.response.json().original);
-  const conflict=await f.call('POST',win.a.root+'/reservations',f.reviewer,{...win.body,source:'SYNTHETIC different body'});assert.equal(conflict.statusCode,409);assert(!conflict.json().error.details?.rejection);
-  const collision=await f.call('PUT',f.path+'/draft',f.reviewer,{...f.saveBody(await f.okay('GET',f.path+'?contract=S07-PROGRAM-RULES-2',f.reviewer)),client_uuid:win.body.client_uuid});assert.equal(collision.statusCode,409);assert(!collision.json().error.details?.rejection);
- }finally{await app.close();}
-});
-
-it('first-dispatch schema/version rejection is exact and unknown GET is never non-commit proof',async()=>{
- const app=await buildDemoApp({}, {clock:new ManualClock('2026-10-19T00:00:00Z')});try{
-  const f=await physicalFixture(app),a=await f.approved(),body=await f.reserveBody(a.id),before=await app.deps.store.repo(C.reliefLots).require(f.lot.id);
-  for(const invalid of [{...body,expected_operation_version:0},{...body,expected_lot_version:1}]){
-   const response=await f.call('POST',a.root+'/reservations',f.reviewer,invalid);assert([400,409].includes(response.statusCode),response.body);const proof=response.json().error.details.rejection;assert.equal(proof.request_hash,bodyHash(invalid));assert.equal(proof.client_uuid,body.client_uuid);assert.deepEqual(proof.target,{intake_id:a.id,claim_id:body.expected_claim_id});
+it('normal full physical journey preserves allocation, exact stock ledger, safe receipts and variance-only tracking', async () => {
+  const app = await buildDemoApp({}, { clock: new ManualClock('2026-10-19T00:00:00.250Z') });
+  try {
+    const f = await physicalFixture(app, { delivery: true }),
+      { id, decision } = await f.approved(),
+      root = '/staff/relief-operations/' + id;
+    const originals = [];
+    const rb = await f.reserveBody(id),
+      held = await f.okay('POST', root + '/reservations', f.reviewer, rb);
+    originals.push(held.original);
+    assert.equal(held.original.request_hash, bodyHash(rb));
+    assert.equal(held.current.reservation.lot.balance.reserved, '1.250');
+    assert.equal(held.current.reservation.lot.balance.on_hand, '5.000');
+    const releaseBody = await f.releaseBody(id);
+    releaseBody.occurred_at = '2026-10-19T00:00:00.000Z';
+    const released = await f.okay('POST', root + '/releases', f.reviewer, releaseBody);
+    originals.push(released.original);
+    assert.equal(released.current.reservation.lot.balance.on_hand, '3.750');
+    assert.equal(released.current.reservation.lot.balance.reserved, '0.000');
+    assert.equal(released.current.capabilities.receive.allowed, false);
+    let c = await f.context(id);
+    const delivery = await f.okay('POST', root + '/deliveries', f.reviewer, {
+      ...f.expected(c),
+      ...f.attest(),
+      expected_release: { id: c.release.id, version: c.release.version },
+      unit: c.release.unit,
+      quantity: c.release.quantity,
+    });
+    originals.push(delivery.original);
+    const issue = await app.deps.store.repo(C.reliefStockMovements).findOne({ command_uuid: released.original.client_uuid });
+    assert(issue);
+    assert.equal(issue.occurred_at, releaseBody.occurred_at);
+    assert.equal(issue.recorded_at, '2026-10-19T00:00:00.250Z');
+    const received = await f.okay('POST', root + '/receipts', f.reviewer, await f.receiveBody(id));
+    originals.push(received.original);
+    assert.equal(received.current.receipt.missing_quantity, '0.125');
+    assert.equal(received.current.variance.state, 'follow_up_pending');
+    const ownBefore = await f.okay('GET', '/citizen/relief-tracking/' + id + '?contract=S07-OWN-RELIEF-2', f.citizen);
+    assert.equal(ownBefore.received_quantity, '1.125');
+    assert.equal(ownBefore.reserved_quantity, '0.000');
+    assert.equal(ownBefore.receipt_breakdown.issued_quantity, '1.250');
+    c = await f.context(id);
+    const resolved = await f.okay('POST', root + '/variance-resolutions', f.reviewer, {
+      ...f.expected(c),
+      expected_receipt: { id: c.receipt.id, version: c.receipt.version },
+      expected_variance: { id: c.variance.id, version: c.variance.version },
+      resolution: {
+        kind: 'acknowledged_no_stock_change',
+        source: 'SYNTHETIC variance evidence',
+        citizen_reason: 'SYNTHETIC follow-up acknowledged without stock return',
+      },
+    });
+    originals.push(resolved.original);
+    assert.equal(resolved.current.intake.version, c.intake.version);
+    assert.equal(resolved.current.current_claim.version, c.current_claim.version);
+    assert(resolved.current.operation.version > c.operation.version);
+    assert.equal(resolved.original.stock_effect, null);
+    const own = await f.okay('GET', '/citizen/relief-tracking/' + id + '?contract=S07-OWN-RELIEF-2', f.citizen);
+    assert(own.tracking_version > ownBefore.tracking_version);
+    assert.equal(own.variance.state, 'resolved');
+    assert.equal(own.history.at(-1).kind, 'variance_resolved');
+    assert.equal(own.received_quantity, '1.125');
+    for (const bad of ['actor_user_id', 'warehouse_id', 'claim_id', 'SYNTHETIC variance evidence'])
+      assert(!JSON.stringify(own).includes(bad));
+    const v1 = await f.okay('GET', '/citizen/relief-intakes/' + id + '?contract=S07-OWN-RELIEF-1', f.citizen);
+    assert.equal(v1.stage, 'received');
+    assert.equal(v1.received_quantity, '1.125');
+    assert.equal(v1.variance.follow_up_pending, false);
+    assert.deepEqual(resolved.current.manual_decision, decision.current.manual_decision);
+    assert.equal(resolved.current.current_claim.recorded_at, decision.current.manual_decision.claim.recorded_at);
+    assert.equal(resolved.current.manual_decision.claim.state, 'approved');
+    assert.equal(resolved.current.current_claim.state, 'received');
+    assert.equal(await app.deps.store.repo(C.reliefStockMovements).count(), 3);
+    const ledger = await f.okay('GET', '/staff/relief-items/' + f.item.id + '/ledger?warehouse_id=' + f.warehouse.id, f.reviewer);
+    assert.deepEqual(
+      new Set(ledger.items.map((r: { kind: string }) => r.kind)),
+      new Set(['stock_opening', 'stock_reserve', 'stock_release']),
+    );
+    for (const original of originals) {
+      const recovered = await f.okay(
+        'GET',
+        '/staff/relief-physical-commands/' + original.client_uuid + '?contract=' + PHYSICAL,
+        f.reviewer,
+      );
+      assert.deepEqual(recovered.original, original);
+      assert.equal(recovered.current.intake.stage, 'received');
+    }
+    const replay = await f.okay('POST', root + '/reservations', f.reviewer, rb);
+    assert.deepEqual(replay.original, held.original);
+    assert.equal(replay.current.intake.stage, 'received');
+  } finally {
+    await app.close();
   }
-  assert.deepEqual(await app.deps.store.repo(C.reliefLots).require(f.lot.id),before);assert.equal(await app.deps.store.repo(C.reliefPhysicalCommands).count(),0);
-  const missing=await f.call('GET','/staff/relief-physical-commands/'+body.client_uuid+'?contract='+PHYSICAL,f.reviewer);assert.equal(missing.statusCode,404);assert.equal(missing.json().error.code,'PHYSICAL_COMMAND_UNRESOLVED');assert(!missing.json().error.details?.rejection);
-  assert.equal((await f.call('POST',a.root+'/reservations',f.citizen,body)).statusCode,403);
-  const viewing=await f.call('POST',a.root+'/reservations',{...f.sa,'x-view-as':'viewer'},{...body,expected_operation_version:0});assert(!viewing.json().error.details?.rejection,'view-as is never actual-actor noncommit proof');
- }finally{await app.close();}
 });
 
-class FaultStore extends MemoryEngine {protected override readonly persistsRows=true;fail=false;protected override async persist(){if(this.fail)throw Error('SYNTHETIC physical persist failure');}}
-it('active whole cancellation frees its hold exactly once and preserves original approval',async()=>{
- const app=await buildDemoApp({}, {clock:new ManualClock('2026-10-19T00:00:00Z')});try{
-  const f=await physicalFixture(app),a=await f.approved();await f.reserve(a.id);const c=await f.context(a.id),body={...f.expected(c),expected_reservation:{id:c.reservation.id,version:c.reservation.version},expected_lot_version:c.reservation.lot.lot_version,reason:'SYNTHETIC held cancellation evidence',citizen_reason:'SYNTHETIC your assistance was cancelled'};
-  const done=await f.okay('POST',a.root+'/pre-release-cancellations',f.reviewer,body);assert.equal(done.current.intake.stage,'cancelled');assert.equal(done.current.reservation.state,'cancelled');assert.equal(done.current.reservation.lot.balance.on_hand,'5.000');assert.equal(done.current.reservation.lot.balance.reserved,'0.000');assert.deepEqual(done.current.manual_decision,a.decision.current.manual_decision);
-  const replay=await f.okay('POST',a.root+'/pre-release-cancellations',f.reviewer,body);assert.deepEqual(replay.original,done.original);assert.equal(await app.deps.store.repo(C.reliefStockMovements).count(),3);
-  const own=await f.okay('GET','/citizen/relief-tracking/'+a.id+'?contract=S07-OWN-RELIEF-2',f.citizen);assert.equal(own.history.at(-1).citizen_reason,body.citizen_reason);assert.equal(own.reserved_quantity,'0.000');
- }finally{await app.close();}
-});
-it('failed persistence rolls back full lot/claim/intake/event/original/audit transaction without false proof',async()=>{
- const clock=new ManualClock('2026-10-19T00:00:00Z'),store=new FaultStore(clock,randomIdGen),app=await buildDemoApp({}, {clock,store});try{
-  const f=await physicalFixture(app),a=await f.approved(),body=await f.reserveBody(a.id),lot=await store.repo(C.reliefLots).require(f.lot.id),claim=await store.repo(C.reliefCoverageClaims).findOne({intake_id:a.id}),before={intake:await store.repo(C.reliefIntakes).require(a.id),op:await store.repo(C.reliefOperations).findOne({intake_id:a.id}),audits:await store.repo(C.auditLog).count(),history:await store.repo(C.reliefIntakeHistory).count(),stock:await store.repo(C.reliefStockMovements).count(),tracking:await store.repo(C.reliefTrackingRevisions).findOne({intake_id:a.id})};
-  store.fail=true;const response=await f.call('POST',a.root+'/reservations',f.reviewer,body);store.fail=false;assert.equal(response.statusCode,500);assert(!response.json().error.details?.rejection);assert.deepEqual(await store.repo(C.reliefLots).require(f.lot.id),lot);assert.deepEqual(await store.repo(C.reliefCoverageClaims).findOne({intake_id:a.id}),claim);assert.equal(await store.repo(C.reliefPhysicalStates).count(),0);assert.equal(await store.repo(C.reliefPhysicalCommands).count(),0);assert.deepEqual({intake:await store.repo(C.reliefIntakes).require(a.id),op:await store.repo(C.reliefOperations).findOne({intake_id:a.id}),audits:await store.repo(C.auditLog).count(),history:await store.repo(C.reliefIntakeHistory).count(),stock:await store.repo(C.reliefStockMovements).count(),tracking:await store.repo(C.reliefTrackingRevisions).findOne({intake_id:a.id})},before);
- }finally{store.fail=false;await app.close();}
-});
-
-it('receipt recipient, quantity conservation, actor separation and post-release cancellation fail closed',async()=>{
- const app=await buildDemoApp({}, {clock:new ManualClock('2026-10-19T00:00:00Z')});try{
-  const f=await physicalFixture(app),a=await f.approved();await f.reserve(a.id);await f.release(a.id);const body=await f.receiveBody(a.id),before=await app.deps.store.repo(C.reliefPhysicalCommands).count();
-  for(const bad of [{...body,recipient:{...body.recipient,member_id:crypto.randomUUID()}},{...body,missing_quantity:'0.000'},{...body,occurred_at:'2030-01-01T00:00:00Z'}]){const r=await f.call('POST',a.root+'/receipts',f.reviewer,bad);assert.equal(r.statusCode,422,r.body);}
-  const c=await f.context(a.id);assert.equal(c.capabilities.cancel.allowed,false);const cancelled=await f.call('POST',a.root+'/pre-release-cancellations',f.reviewer,{...f.expected(c),expected_reservation:{id:c.reservation.id,version:c.reservation.version},expected_lot_version:c.reservation.lot.lot_version,reason:'SYNTHETIC forbidden return',citizen_reason:'SYNTHETIC'});assert.equal(cancelled.statusCode,403);assert.equal(await app.deps.store.repo(C.reliefPhysicalCommands).count(),before);
- }finally{await app.close();}
- const separate=await buildDemoApp({}, {clock:new ManualClock('2026-10-19T00:00:00Z')});try{const f=await physicalFixture(separate,{separate:true}),a=await f.approved();await f.reserve(a.id);const c=await f.context(a.id);assert.equal(c.capabilities.release.allowed,false);assert.equal((await f.call('POST',a.root+'/releases',f.reviewer,await f.releaseBody(a.id))).statusCode,403);}finally{await separate.close();}
-});
-
-it('stock pages keep a stable complete generation and changed stock invalidates an earlier cursor',async()=>{
- const app=await buildDemoApp({}, {clock:new ManualClock('2026-10-19T00:00:00Z')});try{
-  const f=await physicalFixture(app),a=await f.approved();await f.okay('POST','/staff/relief-lots',f.sa,{client_uuid:crypto.randomUUID(),data:{warehouse_id:f.warehouse.id,item_id:f.item.id,lot_code:'SYNTHETIC unknown opening',expiry_kind:'unknown',expires_on:null}});
-  const path=a.root+'/stock-options?contract=S07-RELIEF-STOCK-OPTIONS-1&program_key='+f.svc.key+'&item_id='+f.item.id+'&limit=1',first=await f.okay('GET',path,f.reviewer);assert(first.next_cursor);
-  const next=await f.okay('GET',path+'&cursor='+encodeURIComponent(first.next_cursor),f.reviewer);assert.equal(next.binding,first.binding);assert.equal(next.valid_until,first.valid_until);assert.equal(next.next_cursor,null);const unknown=[...first.items,...next.items].find((r:{opening:string})=>r.opening==='unknown');assert(unknown);assert.equal(unknown.recorded_available,null);assert.equal(unknown.physical_operation.allowed,false);
-  await f.reserve(a.id);const stale=await f.call('GET',path+'&cursor='+encodeURIComponent(first.next_cursor),f.reviewer);assert.equal(stale.statusCode,409,stale.body);assert.equal(stale.json().error.code,'PHYSICAL_CURSOR_CHANGED');assert(!stale.json().error.details?.rejection);
- }finally{await app.close();}
-});
-
-it('current stock differs from immutable original and revoked warehouse/foreign actor/other citizen cannot recover private state',async()=>{
- const app=await buildDemoApp({}, {clock:new ManualClock('2026-10-19T00:00:00Z')});try{
-  const f=await physicalFixture(app),a=await f.approved(),held=await f.reserve(a.id),uuid=held.original.client_uuid;
-  await f.okay('POST','/staff/relief-lots/'+f.lot.id+'/receive',f.sa,{client_uuid:crypto.randomUUID(),expected_version:held.current.reservation.lot.lot_version,expected_item_version:f.item.version,fields:{quantity:'1.000',damaged:'0',occurred_at:app.deps.clock.now().toISOString(),source:'SYNTHETIC subsequent stock receive',provider:'SYNTHETIC staff',reason:'SYNTHETIC additional normal stock',follow_up:'',condition:'usable'}});
-  const recovered=await f.okay('GET','/staff/relief-physical-commands/'+uuid+'?contract='+PHYSICAL,f.reviewer);assert.deepEqual(recovered.original,held.original);assert(recovered.current.reservation.lot.lot_version>held.original.reservation.lot.lot_version);assert.equal(recovered.current.reservation.lot.balance.on_hand,'6.000');
-  assert.equal((await f.call('GET','/staff/relief-physical-commands/'+uuid+'?contract='+PHYSICAL,f.sa)).statusCode,404);
-  const other=bearer(await signIn(app,NICANOR,'demo'));const hidden=await f.call('GET','/citizen/relief-tracking/'+a.id+'?contract=S07-OWN-RELIEF-2',other);assert.equal(hidden.statusCode,404,hidden.body);
-  const access=await f.okay('GET','/staff/relief-access-targets/viewer',f.sa);await f.okay('PUT','/staff/relief-access/'+access.target.profile_id,f.sa,{expected_version:access.access.version,office_ids:access.access.office_ids,warehouse_ids:[]});
-  const denied=await f.call('GET','/staff/relief-physical-commands/'+uuid+'?contract='+PHYSICAL,f.reviewer);assert.equal(denied.statusCode,403);assert(!('original' in denied.json()));assert(!denied.json().error.details?.rejection);
- }finally{await app.close();}
-});
-
-it('source changes prevent issue but cannot silently strand an authorized due hold',async()=>{
- const clock=new ManualClock('2026-10-19T00:00:00Z'),app=await buildDemoApp({}, {clock});try{
-  const f=await physicalFixture(app,{duration:60}),a=await f.approved();await f.reserve(a.id);
-  // Synthetic source edit simulates a new catalogue revision. Allocation units and lot atoms remain immutable.
-  await app.deps.store.repo(C.reliefItems).update(f.item.id,{name:'SYNTHETIC renamed current item'},f.item.version);clock.advance(60000);
-  const c=await f.context(a.id);assert.equal(c.approved.source_status,'changed');assert.equal(c.capabilities.release.allowed,false);assert.equal(c.capabilities.expire.allowed,true);
-  const expired=await f.okay('POST',a.root+'/reservation-expiries',f.reviewer,{...f.expected(c),expected_reservation:{id:c.reservation.id,version:c.reservation.version},expected_lot_version:c.reservation.lot.lot_version,source:'SYNTHETIC due hold release despite later item metadata'});assert.equal(expired.current.current_claim.state,'approved');assert.equal(expired.current.capabilities.reserve.allowed,false);assert.equal(expired.current.reservation.lot.balance.reserved,'0.000');assert.equal(expired.original.stock_effect.unit.item_version,1);assert.equal(expired.current.reservation.lot.unit.item_version,2);
- }finally{await app.close();}
-});
-
-it('full usable receipt policy rejects variance and accepts an exact complete receipt without invented follow-up',async()=>{
- const app=await buildDemoApp({}, {clock:new ManualClock('2026-10-19T00:00:00Z')});try{
-  const f=await physicalFixture(app,{full:true}),a=await f.approved();await f.reserve(a.id);await f.release(a.id);
-  assert.equal((await f.call('POST',a.root+'/receipts',f.reviewer,await f.receiveBody(a.id))).statusCode,422);
-  const done=await f.okay('POST',a.root+'/receipts',f.reviewer,await f.receiveBody(a.id,{usable:'1.250',damaged:'0.000',missing:'0.000'}));assert.equal(done.current.variance,null);assert.equal(done.current.capabilities.resolve_variance.allowed,false);
-  const own=await f.okay('GET','/citizen/relief-tracking/'+a.id+'?contract=S07-OWN-RELIEF-2',f.citizen);assert.equal(own.received_quantity,'1.250');assert.equal(own.variance,null);assert.equal(own.delivery,null);
- }finally{await app.close();}
+it('due expiry is explicit, returns approved allocation, and whole cancellation retains its own provenance', async () => {
+  const clock = new ManualClock('2026-10-19T00:00:00Z'),
+    app = await buildDemoApp({}, { clock });
+  try {
+    const f = await physicalFixture(app, { duration: 60 }),
+      a = await f.approved();
+    await f.reserve(a.id);
+    const before = await app.deps.store.repo(C.reliefLots).require(f.lot.id);
+    clock.advance(60000);
+    let c = await f.context(a.id);
+    assert.equal(c.reservation.due, true);
+    assert.equal(c.capabilities.release.allowed, false);
+    assert.equal(c.reservation.lot.balance.reserved, '1.250');
+    assert.deepEqual(await app.deps.store.repo(C.reliefLots).require(f.lot.id), before, 'GET cannot expire stock');
+    const expired = await f.okay('POST', a.root + '/reservation-expiries', f.reviewer, {
+      ...f.expected(c),
+      expected_reservation: { id: c.reservation.id, version: c.reservation.version },
+      expected_lot_version: c.reservation.lot.lot_version,
+      source: 'SYNTHETIC explicit due cleanup',
+    });
+    assert.equal(expired.current.intake.stage, 'approved');
+    assert.equal(expired.current.current_claim.state, 'approved');
+    assert.equal(expired.current.reservation.lot.balance.on_hand, '5.000');
+    assert.equal(expired.current.reservation.lot.balance.reserved, '0.000');
+    assert.equal(expired.current.current_claim.recorded_at, a.decision.current.manual_decision.claim.recorded_at);
+    const own = await f.okay('GET', '/citizen/relief-tracking/' + a.id + '?contract=S07-OWN-RELIEF-2', f.citizen);
+    assert.equal(own.history.at(-1).kind, 'reservation_expired');
+    assert.equal(own.history.at(-1).quantity, '1.250');
+    assert.equal(own.reserved_quantity, '0.000');
+    assert.equal(own.history.filter((r: { kind: string }) => r.kind === 'approved').length, 1);
+    c = await f.context(a.id);
+    const cancelled = await f.okay('POST', a.root + '/pre-release-cancellations', f.reviewer, {
+      ...f.expected(c),
+      expected_reservation: { id: c.reservation.id, version: c.reservation.version },
+      expected_lot_version: c.reservation.lot.lot_version,
+      reason: 'SYNTHETIC cancellation evidence',
+      citizen_reason: 'SYNTHETIC your approved assistance was cancelled',
+    });
+    assert.equal(cancelled.original.stock_effect, null);
+    assert.equal(cancelled.current.cancellation.reason, 'SYNTHETIC cancellation evidence');
+    assert.equal(cancelled.current.current_claim.state, 'cancelled');
+    assert.equal(cancelled.current.reservation.state, 'expired');
+    const b = await f.approved(),
+      bc = await f.context(b.id),
+      noHold = await f.okay('POST', b.root + '/pre-release-cancellations', f.reviewer, {
+        ...f.expected(bc),
+        expected_reservation: null,
+        expected_lot_version: null,
+        reason: 'SYNTHETIC direct cancellation',
+        citizen_reason: 'SYNTHETIC safe direct cancellation',
+      });
+    assert.equal(noHold.current.reservation, null);
+    assert.equal(noHold.original.cancellation.citizen_reason, 'SYNTHETIC safe direct cancellation');
+    assert.equal(noHold.original.stock_effect, null);
+  } finally {
+    await app.close();
+  }
 });
 
-it('explicit separate issuer and receiver complete through their own current grants and assignment',async()=>{
- const app=await buildDemoApp({}, {clock:new ManualClock('2026-10-19T00:00:00Z')});try{
-  const f=await physicalFixture(app,{separate:true}),a=await f.approved();await f.reserve(a.id);
-  await f.okay('PUT','/staff/users/editor1/grants',f.sa,{scope:'lgu',tabs:{sakuna:{subs:['relief-and-logistics'],items:{'Relief & logistics':['View','Release relief','Receive relief']}},tulong:{subs:['programs','applications'],items:{[f.svc.item]:['View','Approve']}}}});
-  const acl=await f.okay('GET','/staff/relief-access-targets/editor1',f.sa);await f.okay('PUT','/staff/relief-access/'+acl.target.profile_id,f.sa,{expected_version:acl.access.version,office_ids:[f.office.id],warehouse_ids:[f.warehouse.id]});
-  await f.okay('PUT','/staff/relief-intake-assignments/editor1',f.sa,{contract:'S07-INTAKE-ASSIGNMENTS-1',client_uuid:crypto.randomUUID(),attempt_id:crypto.randomUUID(),expected_version:0,scope:{kind:'tulong_overall'},active:true});
-  const issuer=bearer(await signIn(app,'editor1@milagros-admin.test')),c=await f.context(a.id,issuer);assert.equal(c.capabilities.release.allowed,true);
-  const released=await f.okay('POST',a.root+'/releases',issuer,{...await f.releaseBody(a.id),...f.expected(c)});assert.equal(released.current.capabilities.receive.allowed,false);assert.equal((await f.context(a.id)).capabilities.receive.allowed,true);
-  const forbidden=await f.call('POST',a.root+'/receipts',issuer,{...await f.receiveBody(a.id),...f.expected(released.current)});assert.equal(forbidden.statusCode,403);
-  const received=await f.okay('POST',a.root+'/receipts',f.reviewer,await f.receiveBody(a.id));assert.equal(received.current.intake.stage,'received');
-  assert.equal((await f.call('GET','/staff/relief-physical-commands/'+released.original.client_uuid+'?contract='+PHYSICAL,f.reviewer)).statusCode,404);
-  const recovered=await f.okay('GET','/staff/relief-physical-commands/'+released.original.client_uuid+'?contract='+PHYSICAL,issuer);assert.deepEqual(recovered.original,released.original);assert.equal(recovered.current.intake.stage,'received');
- }finally{await app.close();}
+it('concurrent full holds cannot overdraw a lot and exact retries recover one immutable original', async () => {
+  const app = await buildDemoApp({}, { clock: new ManualClock('2026-10-19T00:00:00Z') });
+  try {
+    const f = await physicalFixture(app, { stock: '1.250' }),
+      a = await f.approved(),
+      b = await f.approved(),
+      ba = await f.reserveBody(a.id),
+      bb = await f.reserveBody(b.id);
+    const replies = await Promise.all([
+      f.call('POST', a.root + '/reservations', f.reviewer, ba),
+      f.call('POST', b.root + '/reservations', f.reviewer, bb),
+    ]);
+    assert.deepEqual(replies.map((r) => r.statusCode).sort(), [200, 409]);
+    assert.equal(await app.deps.store.repo(C.reliefPhysicalCommands).count(), 1);
+    assert.equal((await app.deps.store.repo(C.reliefLots).require(f.lot.id)).reserved_atoms, '1250');
+    const win = replies[0]!.statusCode === 200 ? { a, body: ba, response: replies[0]! } : { a: b, body: bb, response: replies[1]! };
+    const replay = await f.okay('POST', win.a.root + '/reservations', f.reviewer, win.body);
+    assert.deepEqual(replay.original, win.response.json().original);
+    const conflict = await f.call('POST', win.a.root + '/reservations', f.reviewer, { ...win.body, source: 'SYNTHETIC different body' });
+    assert.equal(conflict.statusCode, 409);
+    assert(!conflict.json().error.details?.rejection);
+    const collision = await f.call('PUT', f.path + '/draft', f.reviewer, {
+      ...f.saveBody(await f.okay('GET', f.path + '?contract=S07-PROGRAM-RULES-2', f.reviewer)),
+      client_uuid: win.body.client_uuid,
+    });
+    assert.equal(collision.statusCode, 409);
+    assert(!collision.json().error.details?.rejection);
+  } finally {
+    await app.close();
+  }
+});
+
+it('first-dispatch schema/version rejection is exact and unknown GET is never non-commit proof', async () => {
+  const app = await buildDemoApp({}, { clock: new ManualClock('2026-10-19T00:00:00Z') });
+  try {
+    const f = await physicalFixture(app),
+      a = await f.approved(),
+      body = await f.reserveBody(a.id),
+      before = await app.deps.store.repo(C.reliefLots).require(f.lot.id);
+    for (const invalid of [
+      { ...body, expected_operation_version: 0 },
+      { ...body, expected_lot_version: 1 },
+    ]) {
+      const response = await f.call('POST', a.root + '/reservations', f.reviewer, invalid);
+      assert([400, 409].includes(response.statusCode), response.body);
+      const proof = response.json().error.details.rejection;
+      assert.equal(proof.request_hash, bodyHash(invalid));
+      assert.equal(proof.client_uuid, body.client_uuid);
+      assert.deepEqual(proof.target, { intake_id: a.id, claim_id: body.expected_claim_id });
+    }
+    assert.deepEqual(await app.deps.store.repo(C.reliefLots).require(f.lot.id), before);
+    assert.equal(await app.deps.store.repo(C.reliefPhysicalCommands).count(), 0);
+    const missing = await f.call('GET', '/staff/relief-physical-commands/' + body.client_uuid + '?contract=' + PHYSICAL, f.reviewer);
+    assert.equal(missing.statusCode, 404);
+    assert.equal(missing.json().error.code, 'PHYSICAL_COMMAND_UNRESOLVED');
+    assert(!missing.json().error.details?.rejection);
+    assert.equal((await f.call('POST', a.root + '/reservations', f.citizen, body)).statusCode, 403);
+    const viewing = await f.call(
+      'POST',
+      a.root + '/reservations',
+      { ...f.sa, 'x-view-as': 'viewer' },
+      { ...body, expected_operation_version: 0 },
+    );
+    assert(!viewing.json().error.details?.rejection, 'view-as is never actual-actor noncommit proof');
+  } finally {
+    await app.close();
+  }
+});
+
+class FaultStore extends MemoryEngine {
+  protected override readonly persistsRows = true;
+  fail = false;
+  protected override async persist() {
+    if (this.fail) throw Error('SYNTHETIC physical persist failure');
+  }
+}
+it('active whole cancellation frees its hold exactly once and preserves original approval', async () => {
+  const app = await buildDemoApp({}, { clock: new ManualClock('2026-10-19T00:00:00Z') });
+  try {
+    const f = await physicalFixture(app),
+      a = await f.approved();
+    await f.reserve(a.id);
+    const c = await f.context(a.id),
+      body = {
+        ...f.expected(c),
+        expected_reservation: { id: c.reservation.id, version: c.reservation.version },
+        expected_lot_version: c.reservation.lot.lot_version,
+        reason: 'SYNTHETIC held cancellation evidence',
+        citizen_reason: 'SYNTHETIC your assistance was cancelled',
+      };
+    const done = await f.okay('POST', a.root + '/pre-release-cancellations', f.reviewer, body);
+    assert.equal(done.current.intake.stage, 'cancelled');
+    assert.equal(done.current.reservation.state, 'cancelled');
+    assert.equal(done.current.reservation.lot.balance.on_hand, '5.000');
+    assert.equal(done.current.reservation.lot.balance.reserved, '0.000');
+    assert.deepEqual(done.current.manual_decision, a.decision.current.manual_decision);
+    const replay = await f.okay('POST', a.root + '/pre-release-cancellations', f.reviewer, body);
+    assert.deepEqual(replay.original, done.original);
+    assert.equal(await app.deps.store.repo(C.reliefStockMovements).count(), 3);
+    const own = await f.okay('GET', '/citizen/relief-tracking/' + a.id + '?contract=S07-OWN-RELIEF-2', f.citizen);
+    assert.equal(own.history.at(-1).citizen_reason, body.citizen_reason);
+    assert.equal(own.reserved_quantity, '0.000');
+  } finally {
+    await app.close();
+  }
+});
+it('failed persistence rolls back full lot/claim/intake/event/original/audit transaction without false proof', async () => {
+  const clock = new ManualClock('2026-10-19T00:00:00Z'),
+    store = new FaultStore(clock, randomIdGen),
+    app = await buildDemoApp({}, { clock, store });
+  try {
+    const f = await physicalFixture(app),
+      a = await f.approved(),
+      body = await f.reserveBody(a.id),
+      lot = await store.repo(C.reliefLots).require(f.lot.id),
+      claim = await store.repo(C.reliefCoverageClaims).findOne({ intake_id: a.id }),
+      before = {
+        intake: await store.repo(C.reliefIntakes).require(a.id),
+        op: await store.repo(C.reliefOperations).findOne({ intake_id: a.id }),
+        audits: await store.repo(C.auditLog).count(),
+        history: await store.repo(C.reliefIntakeHistory).count(),
+        stock: await store.repo(C.reliefStockMovements).count(),
+        tracking: await store.repo(C.reliefTrackingRevisions).findOne({ intake_id: a.id }),
+      };
+    store.fail = true;
+    const response = await f.call('POST', a.root + '/reservations', f.reviewer, body);
+    store.fail = false;
+    assert.equal(response.statusCode, 500);
+    assert(!response.json().error.details?.rejection);
+    assert.deepEqual(await store.repo(C.reliefLots).require(f.lot.id), lot);
+    assert.deepEqual(await store.repo(C.reliefCoverageClaims).findOne({ intake_id: a.id }), claim);
+    assert.equal(await store.repo(C.reliefPhysicalStates).count(), 0);
+    assert.equal(await store.repo(C.reliefPhysicalCommands).count(), 0);
+    assert.deepEqual(
+      {
+        intake: await store.repo(C.reliefIntakes).require(a.id),
+        op: await store.repo(C.reliefOperations).findOne({ intake_id: a.id }),
+        audits: await store.repo(C.auditLog).count(),
+        history: await store.repo(C.reliefIntakeHistory).count(),
+        stock: await store.repo(C.reliefStockMovements).count(),
+        tracking: await store.repo(C.reliefTrackingRevisions).findOne({ intake_id: a.id }),
+      },
+      before,
+    );
+  } finally {
+    store.fail = false;
+    await app.close();
+  }
+});
+
+it('receipt recipient, quantity conservation, actor separation and post-release cancellation fail closed', async () => {
+  const app = await buildDemoApp({}, { clock: new ManualClock('2026-10-19T00:00:00Z') });
+  try {
+    const f = await physicalFixture(app),
+      a = await f.approved();
+    await f.reserve(a.id);
+    await f.release(a.id);
+    const body = await f.receiveBody(a.id),
+      before = await app.deps.store.repo(C.reliefPhysicalCommands).count();
+    for (const bad of [
+      { ...body, recipient: { ...body.recipient, member_id: crypto.randomUUID() } },
+      { ...body, missing_quantity: '0.000' },
+      { ...body, occurred_at: '2030-01-01T00:00:00Z' },
+    ]) {
+      const r = await f.call('POST', a.root + '/receipts', f.reviewer, bad);
+      assert.equal(r.statusCode, 422, r.body);
+    }
+    const c = await f.context(a.id);
+    assert.equal(c.capabilities.cancel.allowed, false);
+    const cancelled = await f.call('POST', a.root + '/pre-release-cancellations', f.reviewer, {
+      ...f.expected(c),
+      expected_reservation: { id: c.reservation.id, version: c.reservation.version },
+      expected_lot_version: c.reservation.lot.lot_version,
+      reason: 'SYNTHETIC forbidden return',
+      citizen_reason: 'SYNTHETIC',
+    });
+    assert.equal(cancelled.statusCode, 403);
+    assert.equal(await app.deps.store.repo(C.reliefPhysicalCommands).count(), before);
+  } finally {
+    await app.close();
+  }
+  const separate = await buildDemoApp({}, { clock: new ManualClock('2026-10-19T00:00:00Z') });
+  try {
+    const f = await physicalFixture(separate, { separate: true }),
+      a = await f.approved();
+    await f.reserve(a.id);
+    const c = await f.context(a.id);
+    assert.equal(c.capabilities.release.allowed, false);
+    assert.equal((await f.call('POST', a.root + '/releases', f.reviewer, await f.releaseBody(a.id))).statusCode, 403);
+  } finally {
+    await separate.close();
+  }
+});
+
+it('stock pages keep a stable complete generation and changed stock invalidates an earlier cursor', async () => {
+  const app = await buildDemoApp({}, { clock: new ManualClock('2026-10-19T00:00:00Z') });
+  try {
+    const f = await physicalFixture(app),
+      a = await f.approved();
+    await f.okay('POST', '/staff/relief-lots', f.sa, {
+      client_uuid: crypto.randomUUID(),
+      data: {
+        warehouse_id: f.warehouse.id,
+        item_id: f.item.id,
+        lot_code: 'SYNTHETIC unknown opening',
+        expiry_kind: 'unknown',
+        expires_on: null,
+      },
+    });
+    const path =
+        a.root + '/stock-options?contract=S07-RELIEF-STOCK-OPTIONS-1&program_key=' + f.svc.key + '&item_id=' + f.item.id + '&limit=1',
+      first = await f.okay('GET', path, f.reviewer);
+    assert(first.next_cursor);
+    const next = await f.okay('GET', path + '&cursor=' + encodeURIComponent(first.next_cursor), f.reviewer);
+    assert.equal(next.binding, first.binding);
+    assert.equal(next.valid_until, first.valid_until);
+    assert.equal(next.next_cursor, null);
+    const unknown = [...first.items, ...next.items].find((r: { opening: string }) => r.opening === 'unknown');
+    assert(unknown);
+    assert.equal(unknown.recorded_available, null);
+    assert.equal(unknown.physical_operation.allowed, false);
+    await f.reserve(a.id);
+    const stale = await f.call('GET', path + '&cursor=' + encodeURIComponent(first.next_cursor), f.reviewer);
+    assert.equal(stale.statusCode, 409, stale.body);
+    assert.equal(stale.json().error.code, 'PHYSICAL_CURSOR_CHANGED');
+    assert(!stale.json().error.details?.rejection);
+  } finally {
+    await app.close();
+  }
+});
+
+it('current stock differs from immutable original and revoked warehouse/foreign actor/other citizen cannot recover private state', async () => {
+  const app = await buildDemoApp({}, { clock: new ManualClock('2026-10-19T00:00:00Z') });
+  try {
+    const f = await physicalFixture(app),
+      a = await f.approved(),
+      held = await f.reserve(a.id),
+      uuid = held.original.client_uuid;
+    await f.okay('POST', '/staff/relief-lots/' + f.lot.id + '/receive', f.sa, {
+      client_uuid: crypto.randomUUID(),
+      expected_version: held.current.reservation.lot.lot_version,
+      expected_item_version: f.item.version,
+      fields: {
+        quantity: '1.000',
+        damaged: '0',
+        occurred_at: app.deps.clock.now().toISOString(),
+        source: 'SYNTHETIC subsequent stock receive',
+        provider: 'SYNTHETIC staff',
+        reason: 'SYNTHETIC additional normal stock',
+        follow_up: '',
+        condition: 'usable',
+      },
+    });
+    const recovered = await f.okay('GET', '/staff/relief-physical-commands/' + uuid + '?contract=' + PHYSICAL, f.reviewer);
+    assert.deepEqual(recovered.original, held.original);
+    assert(recovered.current.reservation.lot.lot_version > held.original.reservation.lot.lot_version);
+    assert.equal(recovered.current.reservation.lot.balance.on_hand, '6.000');
+    assert.equal((await f.call('GET', '/staff/relief-physical-commands/' + uuid + '?contract=' + PHYSICAL, f.sa)).statusCode, 404);
+    const other = bearer(await signIn(app, NICANOR, 'demo'));
+    const hidden = await f.call('GET', '/citizen/relief-tracking/' + a.id + '?contract=S07-OWN-RELIEF-2', other);
+    assert.equal(hidden.statusCode, 404, hidden.body);
+    const access = await f.okay('GET', '/staff/relief-access-targets/viewer', f.sa);
+    await f.okay('PUT', '/staff/relief-access/' + access.target.profile_id, f.sa, {
+      expected_version: access.access.version,
+      office_ids: access.access.office_ids,
+      warehouse_ids: [],
+    });
+    const denied = await f.call('GET', '/staff/relief-physical-commands/' + uuid + '?contract=' + PHYSICAL, f.reviewer);
+    assert.equal(denied.statusCode, 403);
+    assert(!('original' in denied.json()));
+    assert(!denied.json().error.details?.rejection);
+  } finally {
+    await app.close();
+  }
+});
+
+it('source changes prevent issue but cannot silently strand an authorized due hold', async () => {
+  const clock = new ManualClock('2026-10-19T00:00:00Z'),
+    app = await buildDemoApp({}, { clock });
+  try {
+    const f = await physicalFixture(app, { duration: 60 }),
+      a = await f.approved();
+    await f.reserve(a.id);
+    // Synthetic source edit simulates a new catalogue revision. Allocation units and lot atoms remain immutable.
+    await app.deps.store.repo(C.reliefItems).update(f.item.id, { name: 'SYNTHETIC renamed current item' }, f.item.version);
+    clock.advance(60000);
+    const c = await f.context(a.id);
+    assert.equal(c.approved.source_status, 'changed');
+    assert.equal(c.capabilities.release.allowed, false);
+    assert.equal(c.capabilities.expire.allowed, true);
+    const expired = await f.okay('POST', a.root + '/reservation-expiries', f.reviewer, {
+      ...f.expected(c),
+      expected_reservation: { id: c.reservation.id, version: c.reservation.version },
+      expected_lot_version: c.reservation.lot.lot_version,
+      source: 'SYNTHETIC due hold release despite later item metadata',
+    });
+    assert.equal(expired.current.current_claim.state, 'approved');
+    assert.equal(expired.current.capabilities.reserve.allowed, false);
+    assert.equal(expired.current.reservation.lot.balance.reserved, '0.000');
+    assert.equal(expired.original.stock_effect.unit.item_version, 1);
+    assert.equal(expired.current.reservation.lot.unit.item_version, 2);
+  } finally {
+    await app.close();
+  }
+});
+
+it('full usable receipt policy rejects variance and accepts an exact complete receipt without invented follow-up', async () => {
+  const app = await buildDemoApp({}, { clock: new ManualClock('2026-10-19T00:00:00Z') });
+  try {
+    const f = await physicalFixture(app, { full: true }),
+      a = await f.approved();
+    await f.reserve(a.id);
+    await f.release(a.id);
+    assert.equal((await f.call('POST', a.root + '/receipts', f.reviewer, await f.receiveBody(a.id))).statusCode, 422);
+    const done = await f.okay(
+      'POST',
+      a.root + '/receipts',
+      f.reviewer,
+      await f.receiveBody(a.id, { usable: '1.250', damaged: '0.000', missing: '0.000' }),
+    );
+    assert.equal(done.current.variance, null);
+    assert.equal(done.current.capabilities.resolve_variance.allowed, false);
+    const own = await f.okay('GET', '/citizen/relief-tracking/' + a.id + '?contract=S07-OWN-RELIEF-2', f.citizen);
+    assert.equal(own.received_quantity, '1.250');
+    assert.equal(own.variance, null);
+    assert.equal(own.delivery, null);
+  } finally {
+    await app.close();
+  }
+});
+
+it('explicit separate issuer and receiver complete through their own current grants and assignment', async () => {
+  const app = await buildDemoApp({}, { clock: new ManualClock('2026-10-19T00:00:00Z') });
+  try {
+    const f = await physicalFixture(app, { separate: true }),
+      a = await f.approved();
+    await f.reserve(a.id);
+    await f.okay('PUT', '/staff/users/editor1/grants', f.sa, {
+      scope: 'lgu',
+      tabs: {
+        sakuna: { subs: ['relief-and-logistics'], items: { 'Relief & logistics': ['View', 'Release relief', 'Receive relief'] } },
+        tulong: { subs: ['programs', 'applications'], items: { [f.svc.item]: ['View', 'Approve'] } },
+      },
+    });
+    const acl = await f.okay('GET', '/staff/relief-access-targets/editor1', f.sa);
+    await f.okay('PUT', '/staff/relief-access/' + acl.target.profile_id, f.sa, {
+      expected_version: acl.access.version,
+      office_ids: [f.office.id],
+      warehouse_ids: [f.warehouse.id],
+    });
+    await f.okay('PUT', '/staff/relief-intake-assignments/editor1', f.sa, {
+      contract: 'S07-INTAKE-ASSIGNMENTS-1',
+      client_uuid: crypto.randomUUID(),
+      attempt_id: crypto.randomUUID(),
+      expected_version: 0,
+      scope: { kind: 'tulong_overall' },
+      active: true,
+    });
+    const issuer = bearer(await signIn(app, 'editor1@milagros-admin.test')),
+      c = await f.context(a.id, issuer);
+    assert.equal(c.capabilities.release.allowed, true);
+    const released = await f.okay('POST', a.root + '/releases', issuer, { ...(await f.releaseBody(a.id)), ...f.expected(c) });
+    assert.equal(released.current.capabilities.receive.allowed, false);
+    assert.equal((await f.context(a.id)).capabilities.receive.allowed, true);
+    const forbidden = await f.call('POST', a.root + '/receipts', issuer, {
+      ...(await f.receiveBody(a.id)),
+      ...f.expected(released.current),
+    });
+    assert.equal(forbidden.statusCode, 403);
+    const received = await f.okay('POST', a.root + '/receipts', f.reviewer, await f.receiveBody(a.id));
+    assert.equal(received.current.intake.stage, 'received');
+    assert.equal(
+      (await f.call('GET', '/staff/relief-physical-commands/' + released.original.client_uuid + '?contract=' + PHYSICAL, f.reviewer))
+        .statusCode,
+      404,
+    );
+    const recovered = await f.okay(
+      'GET',
+      '/staff/relief-physical-commands/' + released.original.client_uuid + '?contract=' + PHYSICAL,
+      issuer,
+    );
+    assert.deepEqual(recovered.original, released.original);
+    assert.equal(recovered.current.intake.stage, 'received');
+  } finally {
+    await app.close();
+  }
 });

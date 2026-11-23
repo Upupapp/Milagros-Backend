@@ -24,8 +24,14 @@ const S3_MAX_ATTEMPTS = 2;
 
 /** Content-Type stored with each object, from the server-generated key's extension (the bytes were sniffed at upload). */
 const CONTENT_TYPES: Record<string, string> = {
-  jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp', pdf: 'application/pdf', mp4: 'video/mp4',
-  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', zip: 'application/zip', csv: 'text/csv; charset=utf-8',
+  jpg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
+  pdf: 'application/pdf',
+  mp4: 'video/mp4',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  zip: 'application/zip',
+  csv: 'text/csv; charset=utf-8',
 };
 
 /**
@@ -63,7 +69,10 @@ export class S3Storage implements StorageProvider {
   private readonly client: S3Client;
   private readonly prefix: string;
 
-  constructor(private readonly options: S3StorageOptions, client?: S3Client) {
+  constructor(
+    private readonly options: S3StorageOptions,
+    client?: S3Client,
+  ) {
     this.prefix = normalisePrefix(options.prefix);
     const config: S3ClientConfig = {
       region: options.region,
@@ -74,7 +83,11 @@ export class S3Storage implements StorageProvider {
         : {}),
       maxAttempts: options.timeouts?.maxAttempts ?? S3_MAX_ATTEMPTS,
       // throwOnRequestTimeout: without it this SDK only logs a warning and the request keeps waiting.
-      requestHandler: { connectionTimeout: options.timeouts?.connectMs ?? S3_CONNECT_TIMEOUT_MS, requestTimeout: options.timeouts?.requestMs ?? S3_REQUEST_TIMEOUT_MS, throwOnRequestTimeout: true },
+      requestHandler: {
+        connectionTimeout: options.timeouts?.connectMs ?? S3_CONNECT_TIMEOUT_MS,
+        requestTimeout: options.timeouts?.requestMs ?? S3_REQUEST_TIMEOUT_MS,
+        throwOnRequestTimeout: true,
+      },
     };
     this.client = client ?? new S3Client(config);
   }
@@ -87,14 +100,18 @@ export class S3Storage implements StorageProvider {
   async put(key: string, data: Buffer): Promise<void> {
     const Key = this.objectKey(key);
     const type = CONTENT_TYPES[key.slice(key.lastIndexOf('.') + 1)];
-    await this.call('put', () => this.client.send(new PutObjectCommand({
-      Bucket: this.options.bucket,
-      Key,
-      Body: data,
-      ContentLength: data.length,
-      ...(type ? { ContentType: type } : {}),
-      ...(this.options.serverSideEncryption ? { ServerSideEncryption: this.options.serverSideEncryption } : {}),
-    })));
+    await this.call('put', () =>
+      this.client.send(
+        new PutObjectCommand({
+          Bucket: this.options.bucket,
+          Key,
+          Body: data,
+          ContentLength: data.length,
+          ...(type ? { ContentType: type } : {}),
+          ...(this.options.serverSideEncryption ? { ServerSideEncryption: this.options.serverSideEncryption } : {}),
+        }),
+      ),
+    );
   }
 
   async get(key: string): Promise<Buffer | null> {
@@ -121,11 +138,15 @@ export class S3Storage implements StorageProvider {
     let token: string | undefined;
     do {
       const page = token;
-      const res = await this.call('list', () => this.client.send(new ListObjectsV2Command({
-        Bucket: this.options.bucket,
-        ...(this.prefix ? { Prefix: this.prefix } : {}),
-        ...(page ? { ContinuationToken: page } : {}),
-      })));
+      const res = await this.call('list', () =>
+        this.client.send(
+          new ListObjectsV2Command({
+            Bucket: this.options.bucket,
+            ...(this.prefix ? { Prefix: this.prefix } : {}),
+            ...(page ? { ContinuationToken: page } : {}),
+          }),
+        ),
+      );
       for (const o of res.Contents ?? []) {
         if (!o.Key || !o.Key.startsWith(this.prefix)) continue;
         const key = o.Key.slice(this.prefix.length);

@@ -22,7 +22,9 @@ import { dropSchemas, PG_SKIP, PG_URL, schemaName } from '../pg-schemas.ts';
 async function fill(store: DataStore, clock: ManualClock) {
   const q = new InProcessJobQueue(store, clock);
   q.register('demo.ok', async () => {});
-  q.register('demo.fail', async () => { throw new Error('synthetic failure'); });
+  q.register('demo.fail', async () => {
+    throw new Error('synthetic failure');
+  });
   await q.enqueue('demo.ok', { resident: 'MM-RES-2024-9001' });
   await q.enqueue('demo.fail', {}, { maxAttempts: 1 });
   await q.runDue();
@@ -39,10 +41,20 @@ function assertReport(rows: ReturnType<typeof readFileStoreJobs>, now: Date) {
   assert.equal(r.overdue.oldest_age_s, 300);
   assert.equal(r.lease_expired, 1);
   assert.equal(r.dead_last_24h, 1);
-  assert.deepEqual(r.recent_dead.map((d) => [d.name, d.attempts, d.max_attempts, d.last_error]), [['demo.fail', 1, 1, 'synthetic failure']]);
-  assert.deepEqual(r.by_name.map((n) => n.name), ['demo.fail', 'demo.later', 'demo.lost', 'demo.ok']);
+  assert.deepEqual(
+    r.recent_dead.map((d) => [d.name, d.attempts, d.max_attempts, d.last_error]),
+    [['demo.fail', 1, 1, 'synthetic failure']],
+  );
+  assert.deepEqual(
+    r.by_name.map((n) => n.name),
+    ['demo.fail', 'demo.later', 'demo.lost', 'demo.ok'],
+  );
   assert.ok(!JSON.stringify(r).includes('MM-RES'), 'payloads are never reported');
-  assert.equal(summarizeJobs(rows.rows, new Date(now.getTime() + 2 * 86_400_000), rows.doneByName).dead_last_24h, 0, 'old dead jobs stop counting for alerts');
+  assert.equal(
+    summarizeJobs(rows.rows, new Date(now.getTime() + 2 * 86_400_000), rows.doneByName).dead_last_24h,
+    0,
+    'old dead jobs stop counting for alerts',
+  );
 }
 
 describe('job status report', () => {
@@ -55,7 +67,9 @@ describe('job status report', () => {
       assertReport(readFileStoreJobs(dir), clock.now());
       // The CLI, with the store still open (locked): read-only, exit 1 under --check for the dead and overdue jobs.
       const res = spawnSync(process.execPath, ['--import', 'tsx', 'scripts/jobs-status.ts', '--check'], {
-        env: { ...process.env, ENV_FILE: '/nonexistent', DATA_ADAPTER: 'file', DATA_DIR: dir }, encoding: 'utf8', timeout: 60_000,
+        env: { ...process.env, ENV_FILE: '/nonexistent', DATA_ADAPTER: 'file', DATA_DIR: dir },
+        encoding: 'utf8',
+        timeout: 60_000,
       });
       assert.equal(res.status, 1, res.stderr);
       assert.match(res.stdout, /DEAD .* demo\.fail .* attempts 1\/1 {2}synthetic failure/);

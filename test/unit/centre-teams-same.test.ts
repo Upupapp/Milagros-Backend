@@ -7,7 +7,10 @@ import { sameTeam } from '../../src/modules/disasters/teams.ts';
 
 const m = (person_id: string, role: 'leader' | 'member'): CentreTeamMember => ({ kind: 'staff', person_id, role });
 /** A member as jsonb gives it back: keys shortest first, then by name ({"kind","role","person_id"}). */
-const asJsonb = (x: CentreTeamMember) => JSON.parse(`{"kind":${JSON.stringify(x.kind)},"role":${JSON.stringify(x.role)},"person_id":${JSON.stringify(x.person_id)}}`) as CentreTeamMember;
+const asJsonb = (x: CentreTeamMember) =>
+  JSON.parse(
+    `{"kind":${JSON.stringify(x.kind)},"role":${JSON.stringify(x.role)},"person_id":${JSON.stringify(x.person_id)}}`,
+  ) as CentreTeamMember;
 
 describe('centre teams: the same team', () => {
   const sent = [m('mswdo2', 'member'), m('mdrrmo1', 'leader')];

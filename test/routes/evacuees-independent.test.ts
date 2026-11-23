@@ -9,96 +9,192 @@ import { evacuationFixture } from '../evacuation-fixtures.ts';
 describe('S06-I independent display and reload reconciliation with unavailable authority', () => {
   let app: FastifyInstance;
   let f: Awaited<ReturnType<typeof evacuationFixture>>;
-  beforeEach(async () => { app = await buildDemoApp(); f = await evacuationFixture(app); });
+  beforeEach(async () => {
+    app = await buildDemoApp();
+    f = await evacuationFixture(app);
+  });
   afterEach(() => app.close());
   it('returns canonical minimal family/member and office names under evacuation grants only', async () => {
     const family = await app.deps.store.repo(C.families).require(f.identity.family_id);
     const head = await app.deps.store.repo(C.individuals).require(family.head_individual_id);
     const result = await f.call('GET', `/staff/evacuation-family-identities/${family.id}?office_id=${f.office.id}`, f.sa);
     assert.equal(result.statusCode, 200, result.body);
-    assert.equal(result.json().display.members[0].name, [head.first_name, head.middle_name, head.last_name, head.suffix].filter(Boolean).join(' '));
-    assert.deepEqual(result.json().display.members.map((m: {member_id:string}) => m.member_id), result.json().member_ids);
-    assert.equal(result.body.includes('birthdate'), false); assert.equal(result.body.includes('owner_user_id'), false);
+    assert.equal(
+      result.json().display.members[0].name,
+      [head.first_name, head.middle_name, head.last_name, head.suffix].filter(Boolean).join(' '),
+    );
+    assert.deepEqual(
+      result.json().display.members.map((m: { member_id: string }) => m.member_id),
+      result.json().member_ids,
+    );
+    assert.equal(result.body.includes('birthdate'), false);
+    assert.equal(result.body.includes('owner_user_id'), false);
     const bundle = await f.call('GET', f.path, f.sa);
     assert.deepEqual(bundle.json().display, result.json().display);
     assert.deepEqual(bundle.json().office, { id: f.office.id, name: f.office.name });
     assert.equal(bundle.json().dependencies.admission, 'unavailable');
     const viewer = bearer(await signIn(app, 'viewer@milagros-admin.test'));
     assert.equal((await f.call('GET', '/staff/evacuation-offices', viewer)).statusCode, 403);
-    await f.call('PUT', '/staff/users/viewer/grants', f.sa, { scope:'lgu', tabs:{sakuna:{subs:['evacuee-monitoring'],items:{'Evacuee monitoring':['View','Register evacuees']}}} });
+    await f.call('PUT', '/staff/users/viewer/grants', f.sa, {
+      scope: 'lgu',
+      tabs: { sakuna: { subs: ['evacuee-monitoring'], items: { 'Evacuee monitoring': ['View', 'Register evacuees'] } } },
+    });
     assert.deepEqual((await f.call('GET', '/staff/evacuation-offices', viewer)).json().items, []);
-    const profile = (await app.deps.store.repo(C.staffProfiles).findOne({ person_id:'viewer' }))!;
-    await f.call('PUT', '/staff/evacuation-office-access/'+profile.id, f.sa, { expected_version:0,office_ids:[f.office.id],receiving_centre_ids:[] });
+    const profile = (await app.deps.store.repo(C.staffProfiles).findOne({ person_id: 'viewer' }))!;
+    await f.call('PUT', '/staff/evacuation-office-access/' + profile.id, f.sa, {
+      expected_version: 0,
+      office_ids: [f.office.id],
+      receiving_centre_ids: [],
+    });
     const offices = await f.call('GET', '/staff/evacuation-offices?limit=1', viewer);
-    assert.deepEqual(offices.json().items, [{ id:f.office.id,name:f.office.name }]);
-    assert.equal((await f.call('GET', `/staff/evacuation-family-identities/${family.id}?office_id=${f.office.id}`, viewer)).statusCode,200);
-    const picker = await f.call('GET',`/staff/evacuation-family-identities?office_id=${f.office.id}&limit=1`,viewer);
-    assert.equal(picker.statusCode,200,picker.body);assert.equal(picker.json().items.length,1);
-    assert.equal(picker.json().items[0].admission_authorized,false);
-    assert.equal((await f.call('GET',`/staff/evacuation-family-identities?office_id=${randomUUID()}`,viewer)).statusCode,403);
-    const changed = await app.deps.store.repo(C.individuals).update(head.id,{first_name:'Synthetic revised'});
+    assert.deepEqual(offices.json().items, [{ id: f.office.id, name: f.office.name }]);
+    assert.equal(
+      (await f.call('GET', `/staff/evacuation-family-identities/${family.id}?office_id=${f.office.id}`, viewer)).statusCode,
+      200,
+    );
+    const picker = await f.call('GET', `/staff/evacuation-family-identities?office_id=${f.office.id}&limit=1`, viewer);
+    assert.equal(picker.statusCode, 200, picker.body);
+    assert.equal(picker.json().items.length, 1);
+    assert.equal(picker.json().items[0].admission_authorized, false);
+    assert.equal((await f.call('GET', `/staff/evacuation-family-identities?office_id=${randomUUID()}`, viewer)).statusCode, 403);
+    const changed = await app.deps.store.repo(C.individuals).update(head.id, { first_name: 'Synthetic revised' });
     const fresh = await f.call('GET', f.path, viewer);
     assert.ok(fresh.json().display.members[0].name.startsWith(changed.first_name));
-    assert.equal(fresh.json().private_needs,null);
+    assert.equal(fresh.json().private_needs, null);
   });
   it('recovers staff receipt without retaining private payload and returns immutable version beside current follow-up', async () => {
     const uuid = randomUUID();
-    const response = await f.call('POST', f.path+'/assistance', f.sa, {client_uuid:uuid,expected_version:1,fields:{kind:'Synthetic assistance',provider:'Synthetic provider',occurred_at:app.deps.clock.now().toISOString(),follow_up:'Synthetic follow-up',citizen_summary:'Synthetic safe summary',private_note:'Synthetic private note'}});
-    assert.equal(response.statusCode,200,response.body); const saved = response.json();
+    const response = await f.call('POST', f.path + '/assistance', f.sa, {
+      client_uuid: uuid,
+      expected_version: 1,
+      fields: {
+        kind: 'Synthetic assistance',
+        provider: 'Synthetic provider',
+        occurred_at: app.deps.clock.now().toISOString(),
+        follow_up: 'Synthetic follow-up',
+        citizen_summary: 'Synthetic safe summary',
+        private_note: 'Synthetic private note',
+      },
+    });
+    assert.equal(response.statusCode, 200, response.body);
+    const saved = response.json();
     const completeUuid = randomUUID();
-    const completed = await f.call('POST',`/staff/evacuation-assistance/${saved.id}/complete`,f.sa,{client_uuid:completeUuid,expected_version:1,source:'Synthetic completion'});
-    assert.equal(completed.statusCode,200,completed.body);
+    const completed = await f.call('POST', `/staff/evacuation-assistance/${saved.id}/complete`, f.sa, {
+      client_uuid: completeUuid,
+      expected_version: 1,
+      source: 'Synthetic completion',
+    });
+    assert.equal(completed.statusCode, 200, completed.body);
     const before = await app.deps.store.repo(C.evacuationCommands).count();
-    const receipt = await f.call('GET','/staff/evacuation-assistance-commands/'+uuid,f.sa);
-    assert.equal(receipt.statusCode,200,receipt.body); assert.equal(receipt.json().result_id,saved.id); assert.equal(receipt.json().result_version,1);
-    assert.deepEqual(Object.keys(receipt.json()).sort(),['aggregate_id','client_uuid','kind','result_id','result_version','server_time']);
-    assert.equal((await f.call('GET','/staff/evacuation-assistance-commands/'+completeUuid,f.sa)).json().result_version,2);
-    assert.equal((await f.call('GET',f.path+'/assistance',f.sa)).json().items[0].version,2);
-    assert.equal(await app.deps.store.repo(C.evacuationCommands).count(),before);
-    const other = bearer(await signIn(app,'viewer@milagros-admin.test'));
-    await f.call('PUT','/staff/users/viewer/grants',f.sa,{scope:'lgu',tabs:{sakuna:{subs:['evacuee-monitoring'],items:{'Evacuee monitoring':['View','Record evacuee assistance']}}}});
-    assert.equal((await f.call('GET','/staff/evacuation-assistance-commands/'+uuid,other)).statusCode,404);
-    assert.equal((await f.call('GET','/staff/evacuation-assistance-commands/'+randomUUID(),f.sa)).statusCode,404);
+    const receipt = await f.call('GET', '/staff/evacuation-assistance-commands/' + uuid, f.sa);
+    assert.equal(receipt.statusCode, 200, receipt.body);
+    assert.equal(receipt.json().result_id, saved.id);
+    assert.equal(receipt.json().result_version, 1);
+    assert.deepEqual(Object.keys(receipt.json()).sort(), [
+      'aggregate_id',
+      'client_uuid',
+      'kind',
+      'result_id',
+      'result_version',
+      'server_time',
+    ]);
+    assert.equal((await f.call('GET', '/staff/evacuation-assistance-commands/' + completeUuid, f.sa)).json().result_version, 2);
+    assert.equal((await f.call('GET', f.path + '/assistance', f.sa)).json().items[0].version, 2);
+    assert.equal(await app.deps.store.repo(C.evacuationCommands).count(), before);
+    const other = bearer(await signIn(app, 'viewer@milagros-admin.test'));
+    await f.call('PUT', '/staff/users/viewer/grants', f.sa, {
+      scope: 'lgu',
+      tabs: { sakuna: { subs: ['evacuee-monitoring'], items: { 'Evacuee monitoring': ['View', 'Record evacuee assistance'] } } },
+    });
+    assert.equal((await f.call('GET', '/staff/evacuation-assistance-commands/' + uuid, other)).statusCode, 404);
+    assert.equal((await f.call('GET', '/staff/evacuation-assistance-commands/' + randomUUID(), f.sa)).statusCode, 404);
     // Even an owned receipt cannot bypass current and historical placement scope.
-    const row=await app.deps.store.repo(C.evacuationFamilies).require(f.id);
-    await app.deps.store.repo(C.evacuationFamilies).update(row.id,{state:{stays:[{member_id:f.identity.member_ids[0]!,family_id:f.identity.family_id,state:'present',placement:f.place(f.a)}],transfers:[]}});
-    assert.equal((await f.call('GET','/staff/evacuation-assistance-commands/'+uuid,f.sa)).statusCode,503);
+    const row = await app.deps.store.repo(C.evacuationFamilies).require(f.id);
+    await app.deps.store.repo(C.evacuationFamilies).update(row.id, {
+      state: {
+        stays: [{ member_id: f.identity.member_ids[0]!, family_id: f.identity.family_id, state: 'present', placement: f.place(f.a) }],
+        transfers: [],
+      },
+    });
+    assert.equal((await f.call('GET', '/staff/evacuation-assistance-commands/' + uuid, f.sa)).statusCode, 503);
   });
-  it('persists each preparatory draft purpose with null placement without physical effects or confirmation',async()=>{
-    for(const purpose of ['arrival','departure','receipt'] as const) {
-      const fields={purpose,member_ids:f.identity.member_ids,placement:null,transfer_id:null,destination:'Synthetic preparation only',follow_up:'Synthetic preparation'};
-      const body={client_uuid:randomUUID(),expected_version:1,fields};
-      const created=await f.call('POST',f.path+'/drafts',f.sa,body);assert.equal(created.statusCode,200,created.body);
-      assert.equal(created.json().confirmation,null);assert.equal(created.json().placement,null);
-      assert.deepEqual((await f.call('POST',f.path+'/drafts',f.sa,body)).json(),created.json());
-      const read=await f.call('GET','/staff/evacuation-drafts/'+created.json().id,f.sa);assert.equal(read.statusCode,200,read.body);
-      const edited=await f.call('PUT','/staff/evacuation-drafts/'+created.json().id,f.sa,{client_uuid:randomUUID(),expected_version:1,fields:{...fields,follow_up:'Synthetic edited preparation'}});
-      assert.equal(edited.statusCode,200,edited.body);assert.equal(edited.json().selection_revision,2);assert.equal(edited.json().confirmation,null);
+  it('persists each preparatory draft purpose with null placement without physical effects or confirmation', async () => {
+    for (const purpose of ['arrival', 'departure', 'receipt'] as const) {
+      const fields = {
+        purpose,
+        member_ids: f.identity.member_ids,
+        placement: null,
+        transfer_id: null,
+        destination: 'Synthetic preparation only',
+        follow_up: 'Synthetic preparation',
+      };
+      const body = { client_uuid: randomUUID(), expected_version: 1, fields };
+      const created = await f.call('POST', f.path + '/drafts', f.sa, body);
+      assert.equal(created.statusCode, 200, created.body);
+      assert.equal(created.json().confirmation, null);
+      assert.equal(created.json().placement, null);
+      assert.deepEqual((await f.call('POST', f.path + '/drafts', f.sa, body)).json(), created.json());
+      const read = await f.call('GET', '/staff/evacuation-drafts/' + created.json().id, f.sa);
+      assert.equal(read.statusCode, 200, read.body);
+      const edited = await f.call('PUT', '/staff/evacuation-drafts/' + created.json().id, f.sa, {
+        client_uuid: randomUUID(),
+        expected_version: 1,
+        fields: { ...fields, follow_up: 'Synthetic edited preparation' },
+      });
+      assert.equal(edited.statusCode, 200, edited.body);
+      assert.equal(edited.json().selection_revision, 2);
+      assert.equal(edited.json().confirmation, null);
     }
-    assert.equal((await f.current()).version,1);assert.deepEqual((await f.current()).state,{stays:[],transfers:[]});
-    assert.equal(await app.deps.store.repo(C.evacuationMembers).count(),0);
-    assert.equal(await app.deps.store.repo(C.evacuationDrafts).count(),3);
-    assert.equal(app.deps.evacuationAuthority.kind,'unavailable');
+    assert.equal((await f.current()).version, 1);
+    assert.deepEqual((await f.current()).state, { stays: [], transfers: [] });
+    assert.equal(await app.deps.store.repo(C.evacuationMembers).count(), 0);
+    assert.equal(await app.deps.store.repo(C.evacuationDrafts).count(), 3);
+    assert.equal(app.deps.evacuationAuthority.kind, 'unavailable');
   });
-  it('paginates own persisted requests and UUID receipts without exposing another family or staff fields',async()=>{
-    const uuids = [randomUUID(),randomUUID(),randomUUID()]; const ids=[];
-    for (const client_uuid of uuids) { const r=await f.call('POST','/citizen/own-evacuation/assistance-requests',f.citizen,{client_uuid,request:'Synthetic request'}); assert.equal(r.statusCode,200,r.body);ids.push(r.json().id); }
-    const page=await f.call('GET','/citizen/own-evacuation/assistance-requests?limit=2',f.citizen);
-    assert.equal(page.statusCode,200,page.body);assert.equal(page.json().items.length,2);assert.ok(page.json().next_cursor);
-    const next=await f.call('GET','/citizen/own-evacuation/assistance-requests?limit=2&cursor='+encodeURIComponent(page.json().next_cursor),f.citizen);
-    assert.deepEqual([...page.json().items,...next.json().items].map((r:{id:string})=>r.id).sort(),ids.sort());
-    assert.deepEqual(Object.keys(page.json().items[0]).sort(),['created_at','id','request','state','version']);
-    assert.equal((await f.call('GET','/citizen/own-evacuation/assistance-requests?cursor=bad',f.citizen)).statusCode,400);
-    const receipt=await f.call('GET','/citizen/own-evacuation/assistance-commands/'+uuids[0],f.citizen);
-    assert.equal(receipt.statusCode,200,receipt.body);assert.equal(receipt.json().kind,'assistance_request');
-    assert.equal((await f.call('POST','/citizen/own-evacuation/assistance-requests',f.citizen,{client_uuid:randomUUID(),request:'Synthetic fourth'})).statusCode,429);
-    const other=bearer(await signIn(app,NICANOR));
-    await f.call('GET','/citizen/household',other);
-    assert.equal((await f.call('GET','/citizen/own-evacuation/assistance-commands/'+uuids[0],other)).statusCode,404);
-    assert.deepEqual((await f.call('GET','/citizen/own-evacuation/assistance-requests',other)).json().items,[]);
-    const account=await app.deps.store.repo(C.residentAccounts).require((await app.deps.store.repo(C.families).require(f.identity.family_id)).owner_account_id);
-    await app.deps.store.repo(C.residentAccounts).update(account.id,{blocked:true});
-    assert.equal((await f.call('GET','/citizen/own-evacuation/assistance-commands/'+uuids[0],f.citizen)).statusCode,403);
-    assert.equal((await f.call('GET','/citizen/own-evacuation/assistance-requests',f.citizen)).statusCode,403);
+  it('paginates own persisted requests and UUID receipts without exposing another family or staff fields', async () => {
+    const uuids = [randomUUID(), randomUUID(), randomUUID()];
+    const ids = [];
+    for (const client_uuid of uuids) {
+      const r = await f.call('POST', '/citizen/own-evacuation/assistance-requests', f.citizen, {
+        client_uuid,
+        request: 'Synthetic request',
+      });
+      assert.equal(r.statusCode, 200, r.body);
+      ids.push(r.json().id);
+    }
+    const page = await f.call('GET', '/citizen/own-evacuation/assistance-requests?limit=2', f.citizen);
+    assert.equal(page.statusCode, 200, page.body);
+    assert.equal(page.json().items.length, 2);
+    assert.ok(page.json().next_cursor);
+    const next = await f.call(
+      'GET',
+      '/citizen/own-evacuation/assistance-requests?limit=2&cursor=' + encodeURIComponent(page.json().next_cursor),
+      f.citizen,
+    );
+    assert.deepEqual([...page.json().items, ...next.json().items].map((r: { id: string }) => r.id).sort(), ids.sort());
+    assert.deepEqual(Object.keys(page.json().items[0]).sort(), ['created_at', 'id', 'request', 'state', 'version']);
+    assert.equal((await f.call('GET', '/citizen/own-evacuation/assistance-requests?cursor=bad', f.citizen)).statusCode, 400);
+    const receipt = await f.call('GET', '/citizen/own-evacuation/assistance-commands/' + uuids[0], f.citizen);
+    assert.equal(receipt.statusCode, 200, receipt.body);
+    assert.equal(receipt.json().kind, 'assistance_request');
+    assert.equal(
+      (
+        await f.call('POST', '/citizen/own-evacuation/assistance-requests', f.citizen, {
+          client_uuid: randomUUID(),
+          request: 'Synthetic fourth',
+        })
+      ).statusCode,
+      429,
+    );
+    const other = bearer(await signIn(app, NICANOR));
+    await f.call('GET', '/citizen/household', other);
+    assert.equal((await f.call('GET', '/citizen/own-evacuation/assistance-commands/' + uuids[0], other)).statusCode, 404);
+    assert.deepEqual((await f.call('GET', '/citizen/own-evacuation/assistance-requests', other)).json().items, []);
+    const account = await app.deps.store
+      .repo(C.residentAccounts)
+      .require((await app.deps.store.repo(C.families).require(f.identity.family_id)).owner_account_id);
+    await app.deps.store.repo(C.residentAccounts).update(account.id, { blocked: true });
+    assert.equal((await f.call('GET', '/citizen/own-evacuation/assistance-commands/' + uuids[0], f.citizen)).statusCode, 403);
+    assert.equal((await f.call('GET', '/citizen/own-evacuation/assistance-requests', f.citizen)).statusCode, 403);
   });
 });

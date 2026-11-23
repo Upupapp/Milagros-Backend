@@ -20,11 +20,17 @@ describe('v1.1.2 (A3 portal)', () => {
   let tawad1: H;
   let mswdo2: H;
   const call = (method: string, url: string, headers: H, payload?: unknown) =>
-    app.inject({ method: method as 'GET', url: `/api/v1${url}`, headers, ...(payload === undefined ? {} : { payload: payload as object }) });
+    app.inject({
+      method: method as 'GET',
+      url: `/api/v1${url}`,
+      headers,
+      ...(payload === undefined ? {} : { payload: payload as object }),
+    });
   const audits = async (rid: string) => (await app.deps.store.repo(C.auditLog).all({ request_id: rid })).length;
 
   before(async () => {
-    app = await buildDemoApp(); await reopenDokyu(app);
+    app = await buildDemoApp();
+    await reopenDokyu(app);
     sa = bearer(await signIn(app, staff('sa')));
     tawad1 = bearer(await signIn(app, staff('tawad1')));
     mswdo2 = bearer(await signIn(app, staff('mswdo2')));
@@ -70,7 +76,12 @@ describe('v1.1.2 (A3 portal)', () => {
       const before = (await call('GET', `/staff/households/${h.id}`, sa)).json();
       const m = before.families[0].members[0];
       for (const body of [{}, { full_name: m.fullName ?? m.full_name }, { expected_version: m.version }]) {
-        const r = await call('PATCH', `/staff/households/${h.id}/members/${m.id}`, { ...sa, 'x-request-id': `noop-${Math.random()}` }, body);
+        const r = await call(
+          'PATCH',
+          `/staff/households/${h.id}/members/${m.id}`,
+          { ...sa, 'x-request-id': `noop-${Math.random()}` },
+          body,
+        );
         assert.equal(r.statusCode, 200, r.body);
         const after = r.json();
         assert.equal(after.version, before.version);
@@ -100,7 +111,11 @@ describe('v1.1.2 (A3 portal)', () => {
       const danilo = (await call('GET', '/staff/residents/MM-RES-2024-9102', sa)).json();
       assert.equal(danilo.info_request, null);
       assert.equal(danilo.duplicate_status, null);
-      const dec = await call('POST', `/staff/verification/${danilo.latest_verification_id}/decision`, sa, { decision: 'request_info', reason: 'Blurry ID photo', message: 'Please send a clearer photo of your ID.' });
+      const dec = await call('POST', `/staff/verification/${danilo.latest_verification_id}/decision`, sa, {
+        decision: 'request_info',
+        reason: 'Blurry ID photo',
+        message: 'Please send a clearer photo of your ID.',
+      });
       assert.equal(dec.statusCode, 200, dec.body);
       const after = (await call('GET', '/staff/residents/MM-RES-2024-9102', sa)).json();
       assert.equal(after.info_requested, true);
@@ -117,19 +132,35 @@ describe('v1.1.2 (A3 portal)', () => {
 
   describe('4. appeal filter on /staff/requests', () => {
     it('appeal=open|decided|any|none (all statuses unless status is given)', async () => {
-      const resident = (await verifiedCitizen(app, { first: 'Appeal', last: 'Filter', mobile: '09171230101', barangay: 'Tawad' })).residentNo;
+      const resident = (await verifiedCitizen(app, { first: 'Appeal', last: 'Filter', mobile: '09171230101', barangay: 'Tawad' }))
+        .residentNo;
       for (let i = 0; i < 3; i++) {
-        const w = await call('POST', '/staff/requests/walk-in', sa, { resident_id: resident, service_key: 'dokyu_indigency', form_fields: { purpose: ['Medical Assistance', 'Financial Assistance', 'Burial Assistance'][i] } });
+        const w = await call('POST', '/staff/requests/walk-in', sa, {
+          resident_id: resident,
+          service_key: 'dokyu_indigency',
+          form_fields: { purpose: ['Medical Assistance', 'Financial Assistance', 'Burial Assistance'][i] },
+        });
         assert.equal(w.statusCode, 201, w.body);
       }
       const reqs = (await app.deps.store.repo(C.requests).all({ kind: 'dokyu' })).slice(0, 3);
       assert.equal(reqs.length, 3);
-      const appeal = (state: 'open' | 'denied'): RequestRow['appeal'] => ({ grounds: 'Audit grounds for appeal', filed_at: '2026-10-01T00:00:00.000Z', state, decision: state === 'open' ? null : 'No', decided_at: state === 'open' ? null : '2026-10-02T00:00:00.000Z', decided_by: state === 'open' ? null : 'X', filed_by: 'Citizen', rejected_by: 'Y', rejected_by_user_id: null });
+      const appeal = (state: 'open' | 'denied'): RequestRow['appeal'] => ({
+        grounds: 'Audit grounds for appeal',
+        filed_at: '2026-10-01T00:00:00.000Z',
+        state,
+        decision: state === 'open' ? null : 'No',
+        decided_at: state === 'open' ? null : '2026-10-02T00:00:00.000Z',
+        decided_by: state === 'open' ? null : 'X',
+        filed_by: 'Citizen',
+        rejected_by: 'Y',
+        rejected_by_user_id: null,
+      });
       await app.deps.store.run(async (tx) => {
         await tx.repo(C.requests).update(reqs[0]!.id, { appeal: appeal('open'), status: 'Under Review' });
         await tx.repo(C.requests).update(reqs[1]!.id, { appeal: appeal('denied'), status: 'Rejected' });
       });
-      const ids = async (q: string) => (await call('GET', `/staff/requests?kind=dokyu&limit=200${q}`, sa)).json().items.map((r: { id: string }) => r.id) as string[];
+      const ids = async (q: string) =>
+        (await call('GET', `/staff/requests?kind=dokyu&limit=200${q}`, sa)).json().items.map((r: { id: string }) => r.id) as string[];
       assert.deepEqual(await ids('&appeal=open'), [reqs[0]!.id]);
       assert.deepEqual(await ids('&appeal=decided'), [reqs[1]!.id]);
       assert.deepEqual((await ids('&appeal=any')).sort(), [reqs[0]!.id, reqs[1]!.id].sort());
@@ -143,11 +174,21 @@ describe('v1.1.2 (A3 portal)', () => {
   describe('5. catalogue writes take expected_version', () => {
     it('saves, publishes, pauses and deletes only at the version read (409 otherwise; 0 is checked too)', async () => {
       const s0 = (await call('GET', '/staff/services/dokyu_cedula', sa)).json();
-      const stale = await call('PUT', '/staff/services/dokyu_cedula/draft', sa, { definition: { days: '3 working days' }, expected_version: s0.version + 1 });
+      const stale = await call('PUT', '/staff/services/dokyu_cedula/draft', sa, {
+        definition: { days: '3 working days' },
+        expected_version: s0.version + 1,
+      });
       assert.equal(stale.statusCode, 409);
       assert.equal(stale.json().error.code, 'VERSION_CONFLICT');
-      assert.equal((await call('PUT', '/staff/services/dokyu_cedula/draft', sa, { definition: { days: '3 working days' }, expected_version: 0 })).statusCode, 409);
-      const s1 = await call('PUT', '/staff/services/dokyu_cedula/draft', sa, { definition: { days: '3 working days' }, expected_version: s0.version });
+      assert.equal(
+        (await call('PUT', '/staff/services/dokyu_cedula/draft', sa, { definition: { days: '3 working days' }, expected_version: 0 }))
+          .statusCode,
+        409,
+      );
+      const s1 = await call('PUT', '/staff/services/dokyu_cedula/draft', sa, {
+        definition: { days: '3 working days' },
+        expected_version: s0.version,
+      });
       assert.equal(s1.statusCode, 200, s1.body);
       assert.ok(s1.json().version > s0.version);
       assert.equal((await call('POST', `/staff/services/dokyu_cedula/publish?expected_version=${s0.version}`, sa)).statusCode, 409);
@@ -186,10 +227,18 @@ describe('v1.1.2 (A3 portal)', () => {
       assert.equal(zero.json().error.code, 'VERSION_CONFLICT'); // v1.1.4: was STALE
       // expected_version is an alias.
       assert.equal((await call('PUT', '/staff/programs/tulong_burial/window', sa, { open: true, expected_version: 0 })).statusCode, 409);
-      assert.equal((await call('PUT', '/staff/programs/tulong_burial/window', sa, { open: true, expected_version: first.json().version })).statusCode, 200);
+      assert.equal(
+        (await call('PUT', '/staff/programs/tulong_burial/window', sa, { open: true, expected_version: first.json().version })).statusCode,
+        200,
+      );
       // A no-change edit on a program with no window row creates nothing.
       const before = await app.deps.store.repo(C.programWindows).findOne({ service_key: 'tulong_solo_parent' });
-      const noop = await call('PUT', '/staff/programs/tulong_solo_parent/window', { ...sa, 'x-request-id': 'noop-window' }, { open: true, version: 0 });
+      const noop = await call(
+        'PUT',
+        '/staff/programs/tulong_solo_parent/window',
+        { ...sa, 'x-request-id': 'noop-window' },
+        { open: true, version: 0 },
+      );
       if (!before && noop.statusCode === 200) {
         assert.equal(noop.json().version, 0);
         assert.equal(await app.deps.store.repo(C.programWindows).findOne({ service_key: 'tulong_solo_parent' }), null);
@@ -209,12 +258,35 @@ describe('v1.1.2 (A3 portal)', () => {
       const at = app.deps.clock.now().toISOString();
       const other = { barangay: 'Matanglad' };
       await app.deps.store.run(async (tx) => {
-        for (const [ref, barangay] of [['PAY-A3-T', 'Tawad'], ['PAY-A3-O', 'Matanglad'], ['PAY-A3-B', 'Bacolod']] as const) {
+        for (const [ref, barangay] of [
+          ['PAY-A3-T', 'Tawad'],
+          ['PAY-A3-O', 'Matanglad'],
+          ['PAY-A3-B', 'Bacolod'],
+        ] as const) {
           const b = (await tx.repo(C.barangays).findOne({ name: barangay }))!;
           await tx.repo(C.payments).insert({
-            ref, request_id: `req-${ref}`, request_ref: `DOK-${ref}`, user_id: 'u', account_id: 'a', barangay, barangay_id: b.id, item: 'Indigency', amount_centavos: 5000, currency: 'PHP',
-            method: 'Onsite', provider: 'counter', provider_ref: null, checkout_url: null, expires_at: null, status: 'pending', paid_at: null, recorded_by_user_id: null,
-            refunded_centavos: 0, refunds: [], reconciliation_id: null, events: [{ type: 'created', at, provider_event_id: null }],
+            ref,
+            request_id: `req-${ref}`,
+            request_ref: `DOK-${ref}`,
+            user_id: 'u',
+            account_id: 'a',
+            barangay,
+            barangay_id: b.id,
+            item: 'Indigency',
+            amount_centavos: 5000,
+            currency: 'PHP',
+            method: 'Onsite',
+            provider: 'counter',
+            provider_ref: null,
+            checkout_url: null,
+            expires_at: null,
+            status: 'pending',
+            paid_at: null,
+            recorded_by_user_id: null,
+            refunded_centavos: 0,
+            refunds: [],
+            reconciliation_id: null,
+            events: [{ type: 'created', at, provider_event_id: null }],
           });
         }
       });
@@ -248,7 +320,12 @@ describe('v1.1.2 (A3 portal)', () => {
         assert.equal(p1.items.length, 1);
         assert.equal(p1.next_cursor === null, all.items.length === 1);
       }
-      await grantMswdo({ tulong: { subs: [subSlug('Applications'), subSlug('Windows & eligibility'), subSlug('Payouts')], items: { 'Medical AICS': ['View', 'Process', 'Approve', 'Release'], 'Burial AICS': ['View', 'Process', 'Approve'] } } });
+      await grantMswdo({
+        tulong: {
+          subs: [subSlug('Applications'), subSlug('Windows & eligibility'), subSlug('Payouts')],
+          items: { 'Medical AICS': ['View', 'Process', 'Approve', 'Release'], 'Burial AICS': ['View', 'Process', 'Approve'] },
+        },
+      });
       assert.equal((await call('GET', '/staff/payouts?barangay=Tawad', mswdo2)).statusCode, 200);
       assert.equal((await call('GET', '/staff/payouts?barangay=Matanglad', mswdo2)).json().error.code, 'OUT_OF_SCOPE');
       const pk = (await call('GET', '/staff/pickup?kind=dokyu&status=all', sa)).json();
@@ -261,19 +338,58 @@ describe('v1.1.2 (A3 portal)', () => {
       }
     });
     it('reconciliation: record what an unmatched payment was (reconciled days only; same text is a no-op)', async () => {
-      await app.deps.store.run((tx) => tx.repo(C.reconciliations).insert({ date: '2019-11-30', by_user_id: 'u', by: 'Test', totals: [], matched: 0, discrepancies: [{ provider_ref: 'prov-a3', payment_ref: null, kind: 'missing_here', ours: null, theirs: 1000 }] }));
-      assert.equal((await call('POST', '/staff/reconciliation/notes', sa, { date: '2019-11-29', provider_ref: 'prov-a3', note: 'Unknown payment' })).json().error.code, 'NOT_RECONCILED');
-      assert.equal((await call('POST', '/staff/reconciliation/notes', sa, { date: '2019-11-30', provider_ref: 'nope', note: 'Unknown payment' })).statusCode, 404);
-      assert.equal((await call('POST', '/staff/reconciliation/notes', sa, { date: '2019-11-30', note: 'Unknown payment' })).statusCode, 400);
-      const r = await call('POST', '/staff/reconciliation/notes', sa, { date: '2019-11-30', provider_ref: 'prov-a3', note: 'Paid twice at the counter; refunded' });
+      await app.deps.store.run((tx) =>
+        tx.repo(C.reconciliations).insert({
+          date: '2019-11-30',
+          by_user_id: 'u',
+          by: 'Test',
+          totals: [],
+          matched: 0,
+          discrepancies: [{ provider_ref: 'prov-a3', payment_ref: null, kind: 'missing_here', ours: null, theirs: 1000 }],
+        }),
+      );
+      assert.equal(
+        (
+          await call('POST', '/staff/reconciliation/notes', sa, { date: '2019-11-29', provider_ref: 'prov-a3', note: 'Unknown payment' })
+        ).json().error.code,
+        'NOT_RECONCILED',
+      );
+      assert.equal(
+        (await call('POST', '/staff/reconciliation/notes', sa, { date: '2019-11-30', provider_ref: 'nope', note: 'Unknown payment' }))
+          .statusCode,
+        404,
+      );
+      assert.equal(
+        (await call('POST', '/staff/reconciliation/notes', sa, { date: '2019-11-30', note: 'Unknown payment' })).statusCode,
+        400,
+      );
+      const r = await call('POST', '/staff/reconciliation/notes', sa, {
+        date: '2019-11-30',
+        provider_ref: 'prov-a3',
+        note: 'Paid twice at the counter; refunded',
+      });
       assert.equal(r.statusCode, 200, r.body);
       assert.equal(r.json().reconciled !== null, true);
-      const again = await call('POST', '/staff/reconciliation/notes', { ...sa, 'x-request-id': 'noop-note' }, { date: '2019-11-30', provider_ref: 'prov-a3', note: 'Paid twice at the counter; refunded' });
+      const again = await call(
+        'POST',
+        '/staff/reconciliation/notes',
+        { ...sa, 'x-request-id': 'noop-note' },
+        { date: '2019-11-30', provider_ref: 'prov-a3', note: 'Paid twice at the counter; refunded' },
+      );
       assert.equal(again.statusCode, 200);
       assert.equal(await audits('noop-note'), 0);
       const row = await app.deps.store.repo(C.reconciliations).findOne({ date: '2019-11-30' });
       assert.equal(row!.notes![0]!.note, 'Paid twice at the counter; refunded');
-      assert.equal((await call('POST', '/staff/reconciliation/notes', tawad1, { date: '2019-11-30', provider_ref: 'prov-a3', note: 'Not mine to say' })).statusCode, 403);
+      assert.equal(
+        (
+          await call('POST', '/staff/reconciliation/notes', tawad1, {
+            date: '2019-11-30',
+            provider_ref: 'prov-a3',
+            note: 'Not mine to say',
+          })
+        ).statusCode,
+        403,
+      );
     });
   });
 });

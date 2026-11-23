@@ -46,8 +46,15 @@ export class InProcessJobQueue implements JobQueue {
     if (opts.key && (await repo.findOne({ key: opts.key }))) return null;
     try {
       return await repo.insert({
-        name, payload, run_at: (opts.runAt ?? this.clock.now()).toISOString(), status: 'pending', attempts: 0,
-        max_attempts: opts.maxAttempts ?? 5, last_error: null, key: opts.key ?? null, finished_at: null,
+        name,
+        payload,
+        run_at: (opts.runAt ?? this.clock.now()).toISOString(),
+        status: 'pending',
+        attempts: 0,
+        max_attempts: opts.maxAttempts ?? 5,
+        last_error: null,
+        key: opts.key ?? null,
+        finished_at: null,
       });
     } catch (err) {
       if (err instanceof UniqueViolationError) return null;
@@ -108,7 +115,9 @@ export class InProcessJobQueue implements JobQueue {
         const dead = attempt >= job.max_attempts;
         this.log.error({ job: job.name, id: job.id, attempt, err: message }, dead ? 'job failed permanently' : 'job failed; will retry');
         outcome = {
-          status: dead ? 'dead' : 'pending', attempts: attempt, last_error: message.slice(0, 500),
+          status: dead ? 'dead' : 'pending',
+          attempts: attempt,
+          last_error: message.slice(0, 500),
           run_at: new Date(this.clock.now().getTime() + 1000 * 2 ** (attempt - 1)).toISOString(),
           finished_at: dead ? this.clock.now().toISOString() : null,
         };
@@ -141,7 +150,11 @@ export class InProcessJobQueue implements JobQueue {
         throw err;
       }
     });
-    if (released) this.log.error({ job: job.name, id: job.id, attempt: job.attempts + 1 }, 'job released at shutdown before it finished; it runs again (attempt not counted)');
+    if (released)
+      this.log.error(
+        { job: job.name, id: job.id, attempt: job.attempts + 1 },
+        'job released at shutdown before it finished; it runs again (attempt not counted)',
+      );
     return released;
   }
 
@@ -162,13 +175,19 @@ export class InProcessJobQueue implements JobQueue {
     if (row && row.status === 'pending' && row.last_error === RELEASED_ERROR && row.version === job.version + 1) {
       try {
         await jobs.update(job.id, outcome, row.version);
-        this.log.error({ job: job.name, id: job.id, outcome: outcome.status }, 'job finished after it was released at shutdown; its outcome is recorded over the release');
+        this.log.error(
+          { job: job.name, id: job.id, outcome: outcome.status },
+          'job finished after it was released at shutdown; its outcome is recorded over the release',
+        );
         return;
       } catch (err) {
         if (!(err instanceof VersionConflictError)) throw err;
       }
     }
-    this.log.error({ job: job.name, id: job.id, outcome: outcome.status }, 'job outlived its lease and was reclaimed; outcome not recorded');
+    this.log.error(
+      { job: job.name, id: job.id, outcome: outcome.status },
+      'job outlived its lease and was reclaimed; outcome not recorded',
+    );
   }
 
   /**
@@ -185,10 +204,22 @@ export class InProcessJobQueue implements JobQueue {
       const attempts = lost ? cur.attempts + 1 : cur.attempts;
       try {
         if (lost && attempts >= cur.max_attempts) {
-          return { dead: await jobs.update(id, { status: 'dead', attempts, last_error: LEASE_EXPIRED_ERROR, finished_at: now.toISOString() }, cur.version) };
+          return {
+            dead: await jobs.update(
+              id,
+              { status: 'dead', attempts, last_error: LEASE_EXPIRED_ERROR, finished_at: now.toISOString() },
+              cur.version,
+            ),
+          };
         }
         const lease = new Date(now.getTime() + JOB_LEASE_MS).toISOString();
-        return { job: await jobs.update(id, { status: 'running', run_at: lease, ...(lost ? { attempts, last_error: LEASE_EXPIRED_ERROR } : {}) }, cur.version) };
+        return {
+          job: await jobs.update(
+            id,
+            { status: 'running', run_at: lease, ...(lost ? { attempts, last_error: LEASE_EXPIRED_ERROR } : {}) },
+            cur.version,
+          ),
+        };
       } catch (err) {
         if (err instanceof VersionConflictError) return null;
         throw err;

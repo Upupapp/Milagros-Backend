@@ -17,7 +17,13 @@ export const TOO_MANY_RECORDS = 'TOO_MANY_RECORDS';
  * The older codes a client reads (Admin Portal: overview and Sakuna analytics, the incident register, command overview
  * and centre readiness copy). They stay as they were; new bounds never use them.
  */
-type LegacyCode = 'ANALYTICS_LOCAL_LIMIT' | 'REGISTER_LOCAL_LIMIT' | 'READINESS_LOCAL_LIMIT' | 'COMMAND_ACTIVE_LOCAL_LIMIT' | 'OVERVIEW_STOCK_LOCAL_LIMIT' | 'RELIEF_LOCAL_LIMIT';
+type LegacyCode =
+  | 'ANALYTICS_LOCAL_LIMIT'
+  | 'REGISTER_LOCAL_LIMIT'
+  | 'READINESS_LOCAL_LIMIT'
+  | 'COMMAND_ACTIVE_LOCAL_LIMIT'
+  | 'OVERVIEW_STOCK_LOCAL_LIMIT'
+  | 'RELIEF_LOCAL_LIMIT';
 
 interface LimitOptions {
   /** A code a client already reads (with the status it always had); default `TOO_MANY_RECORDS` (409). */
@@ -48,11 +54,24 @@ export function within<T>(rows: T[], max: number, what: string, opts?: LimitOpti
 }
 
 /** Every row the query matches, or `tooManyRecords` when more than `max` do (one read of `max + 1` rows). */
-export async function findWithin<T extends Row>(repo: Repository<T>, query: Omit<FindQuery<T>, 'limit'>, max: number, what: string, opts?: LimitOptions): Promise<T[]> {
+export async function findWithin<T extends Row>(
+  repo: Repository<T>,
+  query: Omit<FindQuery<T>, 'limit'>,
+  max: number,
+  what: string,
+  opts?: LimitOptions,
+): Promise<T[]> {
   return within(await repo.find({ ...query, limit: max + 1 }), max, what, opts);
 }
 
 /** `findWithin` for a projection: only `fields` of every matching row, or `tooManyRecords` past `max`. */
-export async function projectWithin<T extends Row, K extends keyof T & string>(repo: Repository<T>, query: Omit<FindQuery<T>, 'limit'>, fields: readonly K[], max: number, what: string, opts?: LimitOptions): Promise<Array<Pick<T, K>>> {
+export async function projectWithin<T extends Row, K extends keyof T & string>(
+  repo: Repository<T>,
+  query: Omit<FindQuery<T>, 'limit'>,
+  fields: readonly K[],
+  max: number,
+  what: string,
+  opts?: LimitOptions,
+): Promise<Array<Pick<T, K>>> {
   return within(await repo.project({ ...query, limit: max + 1 }, fields), max, what, opts);
 }

@@ -26,7 +26,12 @@ export const identityRoutes: FastifyPluginAsyncZod = async (app) => {
             example: {
               registered: true,
               kind: 'citizen',
-              user: { id: '00000000-0000-4000-8000-000000000001', email: 'perlita.quiambao@example.com', mobile: '09190009002', display_name: 'Perlita Quiambao' },
+              user: {
+                id: '00000000-0000-4000-8000-000000000001',
+                email: 'perlita.quiambao@example.com',
+                mobile: '09190009002',
+                display_name: 'Perlita Quiambao',
+              },
               status: 'Approved',
               access_level: 'Verified',
               capabilities: { dokyu: true, tulong: true, sakuna_incident: true, satisfaction_survey: true, community_post: true },
@@ -64,14 +69,23 @@ export const identityRoutes: FastifyPluginAsyncZod = async (app) => {
     },
     async (req, reply) => {
       if (app.deps.onboarding) {
-        const result = await app.deps.onboarding.register(app.deps, req.body).catch(error => {
+        const result = await app.deps.onboarding.register(app.deps, req.body).catch((error) => {
           if (error instanceof AppError) throw error;
           throw new AppError(503, 'REGISTRATION_PENDING', 'Registration is not finished. Retry with the same details.');
         });
         return reply.code(result.created ? 201 : 200).send({ ...sessionDto(result.issued), me: result.me });
       }
       const { me, issued } = await service.register(req.body, req.auth);
-      if (!issued) return reply.code(201).send({ token: null, token_type: 'Bearer' as const, expires_at: null, refresh_token: null, refresh_expires_at: null, session_id: req.auth?.session?.key ?? null, me });
+      if (!issued)
+        return reply.code(201).send({
+          token: null,
+          token_type: 'Bearer' as const,
+          expires_at: null,
+          refresh_token: null,
+          refresh_expires_at: null,
+          session_id: req.auth?.session?.key ?? null,
+          me,
+        });
       return reply.code(201).send({ ...sessionDto(issued), me });
     },
   );

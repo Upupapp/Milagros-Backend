@@ -11,7 +11,9 @@ function find(dir) {
   });
 }
 const filter = process.argv.slice(2);
-const files = find('test').filter((f) => filter.length === 0 || filter.some((x) => f.includes(x))).sort();
+const files = find('test')
+  .filter((f) => filter.length === 0 || filter.some((x) => f.includes(x)))
+  .sort();
 if (files.length === 0) {
   console.error('no test files found');
   process.exit(1);
@@ -19,10 +21,14 @@ if (files.length === 0) {
 // Bound parallel workers on shared developer hosts; callers can intentionally override.
 const concurrency = process.env.TEST_CONCURRENCY ?? '2';
 if (!/^[1-9]\d*$/.test(concurrency)) throw new Error('TEST_CONCURRENCY must be a positive integer');
-const r = spawnSync(process.execPath, ['--import', 'tsx', '--test', `--test-concurrency=${concurrency}`, '--test-reporter=spec', ...files], {
-  stdio: 'inherit',
-  env: { ...process.env, NODE_ENV: 'test', ENV_FILE: '/nonexistent' },
-});
+const r = spawnSync(
+  process.execPath,
+  ['--import', 'tsx', '--test', `--test-concurrency=${concurrency}`, '--test-reporter=spec', ...files],
+  {
+    stdio: 'inherit',
+    env: { ...process.env, NODE_ENV: 'test', ENV_FILE: '/nonexistent' },
+  },
+);
 
 // Client parity (test/parity.ts): the vendored copies are always checked against the recorded snapshot; the live
 // clients only when they are here. Say which, after the run, where it cannot be missed.

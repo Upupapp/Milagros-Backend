@@ -19,7 +19,22 @@ describe('duplicate accounts (Sprint 11)', () => {
   /** A second sign-up with the same name, birthdate and barangay but its own mobile and email. */
   async function secondSignUp(first: string, last: string, mobile: string, barangay: string, birthdate = '1988-03-15') {
     const email = `${first}.${last}.2@example.com`.toLowerCase();
-    const reg = await call('POST', '/citizen/register', {}, { first_name: first, last_name: last, birthdate, sex: 'Female', mobile, email, barangay, password: 'password-2', terms_accepted: true });
+    const reg = await call(
+      'POST',
+      '/citizen/register',
+      {},
+      {
+        first_name: first,
+        last_name: last,
+        birthdate,
+        sex: 'Female',
+        mobile,
+        email,
+        barangay,
+        password: 'password-2',
+        terms_accepted: true,
+      },
+    );
     assert.equal(reg.statusCode, 201, reg.body);
     await app.deps.background.drain();
     const h = bearer(await signIn(app, email, 'password-2'));
@@ -36,7 +51,13 @@ describe('duplicate accounts (Sprint 11)', () => {
     // No sample role holds "Duplicate accounts" yet: the Super Admin adds it to the Tawad secretary (Verify).
     const cur = (await call('GET', '/staff/users/tawad1', sa)).json().person;
     const res = await call('PUT', '/staff/users/tawad1/grants', sa, {
-      tabs: { ...cur.tabs, residents: { subs: [...cur.tabs.residents.subs, 'duplicate-accounts'], items: { ...cur.tabs.residents.items, 'Duplicate accounts': ['View', 'Verify'] } } },
+      tabs: {
+        ...cur.tabs,
+        residents: {
+          subs: [...cur.tabs.residents.subs, 'duplicate-accounts'],
+          items: { ...cur.tabs.residents.items, 'Duplicate accounts': ['View', 'Verify'] },
+        },
+      },
     });
     assert.equal(res.statusCode, 200, res.body);
     tawad1 = bearer(await signIn(app, staff('tawad1')));
@@ -45,7 +66,14 @@ describe('duplicate accounts (Sprint 11)', () => {
   after(() => app.close());
 
   it('the matcher rules: name + birthdate + barangay, shared mobile / email, name + birthdate elsewhere', () => {
-    const base = { first_name: 'José', last_name: 'Rizal', birthdate: '1990-01-01', barangay_id: 'b1', mobile: '09170000001', email: 'a@x.ph' } as never;
+    const base = {
+      first_name: 'José',
+      last_name: 'Rizal',
+      birthdate: '1990-01-01',
+      barangay_id: 'b1',
+      mobile: '09170000001',
+      email: 'a@x.ph',
+    } as never;
     const m = (o: object) => matchOf(base, { ...(base as object), mobile: '09170000002', email: 'b@x.ph', ...o } as never);
     assert.equal(m({})?.rule, 'name_birthdate_barangay');
     assert.equal(m({ first_name: 'Jose' })?.score, 100, 'accents and case are ignored');
@@ -55,7 +83,7 @@ describe('duplicate accounts (Sprint 11)', () => {
     assert.equal(m({ birthdate: '1991-01-01', barangay_id: 'b2' }), null);
   });
 
-  it("the demo second sign-up of Perlita is flagged on boot; the nightly scan does not flag a pair twice", async () => {
+  it('the demo second sign-up of Perlita is flagged on boot; the nightly scan does not flag a pair twice', async () => {
     const perlitaDup = await app.deps.store.repo(C.residentAccounts).findOne({ resident_no: 'MM-RES-2024-9002-DUP' });
     const d = await pairOf(perlitaDup!.id);
     assert.equal(d.match.rule, 'name_birthdate_barangay');
@@ -85,10 +113,18 @@ describe('duplicate accounts (Sprint 11)', () => {
     assert.equal(res.statusCode, 200, res.body);
     assert.equal(res.json().resolution, 'same');
     assert.equal(res.json().can_respond, false);
-    assert.equal((await call('POST', `/citizen/duplicates/${d.id}/resolve`, carmen.h, { response: 'reported' })).json().error.code, 'ALREADY_ANSWERED');
+    assert.equal(
+      (await call('POST', `/citizen/duplicates/${d.id}/resolve`, carmen.h, { response: 'reported' })).json().error.code,
+      'ALREADY_ANSWERED',
+    );
     const b = await app.deps.store.repo(C.residentAccounts).require(second.account.id);
     assert.equal(b.blocked, true);
-    const v = await call('POST', '/citizen/verification', second.h, { id_type: 'PhilSys', id_scan_file_id: await uploadAs(app, second.h, 'id_scan'), selfie_file_id: await uploadAs(app, second.h, 'selfie'), terms_accepted: true });
+    const v = await call('POST', '/citizen/verification', second.h, {
+      id_type: 'PhilSys',
+      id_scan_file_id: await uploadAs(app, second.h, 'id_scan'),
+      selfie_file_id: await uploadAs(app, second.h, 'selfie'),
+      terms_accepted: true,
+    });
     assert.equal(v.json().error.code, 'ACCOUNT_BLOCKED');
     await app.deps.background.drain();
     assert.ok((await app.deps.store.repo(C.notifications).all({ user_id: second.userId })).some((n) => n.kind === 'duplicate.blocked'));
@@ -102,27 +138,43 @@ describe('duplicate accounts (Sprint 11)', () => {
     const rep = await call('POST', `/citizen/duplicates/${d.id}/resolve`, lina.h, { response: 'reported' });
     assert.equal(rep.json().status, 'open');
     assert.equal(rep.json().citizen_response, 'reported');
-    assert.equal((await app.deps.store.repo(C.residentAccounts).require(second.account.id)).blocked, false, 'nothing is suspended automatically');
+    assert.equal(
+      (await app.deps.store.repo(C.residentAccounts).require(second.account.id)).blocked,
+      false,
+      'nothing is suspended automatically',
+    );
 
     const list = (await call('GET', '/staff/duplicates?status=open', tawad1)).json();
     assert.equal(list.items[0].id, d.id, 'reported pairs come first');
     assert.ok(!list.items.some((x: { barangay: string }) => x.barangay === 'Matanglad'), 'scoped to Tawad');
     const one = list.items[0];
-    assert.deepEqual(one.sides.map((s: { verified: boolean }) => s.verified), [true, false]);
+    assert.deepEqual(
+      one.sides.map((s: { verified: boolean }) => s.verified),
+      [true, false],
+    );
     assert.deepEqual(one.same, [true, true, false, false]);
     assert.ok(!JSON.stringify(one).includes('09171232002'), 'mobile numbers are masked');
     assert.equal((await call('GET', `/staff/duplicates/${d.ref}`, tawad1)).json().id, d.id);
 
     assert.equal((await call('POST', `/staff/duplicates/${d.id}/resolve`, viewer, { decision: 'different' })).statusCode, 403, 'View only');
-    const perlitaPair = (await call('GET', '/staff/duplicates', sa)).json().items.find((x: { barangay: string }) => x.barangay === 'Matanglad');
-    assert.equal((await call('POST', `/staff/duplicates/${perlitaPair.id}/resolve`, tawad1, { decision: 'different' })).statusCode, 403, 'out of scope');
+    const perlitaPair = (await call('GET', '/staff/duplicates', sa))
+      .json()
+      .items.find((x: { barangay: string }) => x.barangay === 'Matanglad');
+    assert.equal(
+      (await call('POST', `/staff/duplicates/${perlitaPair.id}/resolve`, tawad1, { decision: 'different' })).statusCode,
+      403,
+      'out of scope',
+    );
     const res = await call('POST', `/staff/duplicates/${d.id}/resolve`, tawad1, { decision: 'different', merge_requests: true });
     assert.equal(res.json().error.code, 'MERGE_NEEDS_SAME');
     const ok = await call('POST', `/staff/duplicates/${d.id}/resolve`, tawad1, { decision: 'different' });
     assert.equal(ok.statusCode, 200, ok.body);
     assert.equal(ok.json().outcome, 'Different people');
     assert.equal(ok.json().can_reopen, true);
-    assert.equal((await call('POST', `/staff/duplicates/${d.id}/resolve`, tawad1, { decision: 'same' })).json().error.code, 'ALREADY_SETTLED');
+    assert.equal(
+      (await call('POST', `/staff/duplicates/${d.id}/resolve`, tawad1, { decision: 'same' })).json().error.code,
+      'ALREADY_SETTLED',
+    );
     const audit = await app.deps.store.repo(C.auditLog).all({ entity_id: d.id });
     // Item 16: the resident's answer is audited too (by user id, as "Resident"); staff reads are audited under the id they used.
     // Both rows carry the test clock's one time, so their stored order is by id: compare without order.
@@ -135,9 +187,16 @@ describe('duplicate accounts (Sprint 11)', () => {
     const rosa = await verifiedCitizen(app, { first: 'Rosa', last: 'Lim', mobile: '09171233001', barangay: 'Tawad' });
     const second = await secondSignUp('Rosa', 'Lim', '09171233002', 'Tawad');
     // The second account has a request on file (filed before it was flagged, e.g. a Sakuna report later): synthesised here.
-    const r = await call('POST', '/citizen/requests', rosa.h, await withRequiredFiles(app, rosa.h, { client_uuid: randomUUID(), service_key: 'tulong_medical' }));
+    const r = await call(
+      'POST',
+      '/citizen/requests',
+      rosa.h,
+      await withRequiredFiles(app, rosa.h, { client_uuid: randomUUID(), service_key: 'tulong_medical' }),
+    );
     assert.equal(r.statusCode, 201, r.body);
-    await app.deps.store.run((tx) => tx.repo(C.requests).update(r.json().id, { applicant_user_id: second.userId, applicant_account_id: second.account.id }));
+    await app.deps.store.run((tx) =>
+      tx.repo(C.requests).update(r.json().id, { applicant_user_id: second.userId, applicant_account_id: second.account.id }),
+    );
     const d = await pairOf(second.account.id);
     const res = await call('POST', `/staff/duplicates/${d.id}/resolve`, sa, { decision: 'same', merge_requests: true });
     assert.equal(res.statusCode, 200, res.body);
@@ -157,6 +216,9 @@ describe('duplicate accounts (Sprint 11)', () => {
     assert.equal(re.json().status, 'open');
     assert.equal((await app.deps.store.repo(C.residentAccounts).require(second.account.id)).blocked, false);
     assert.equal((await app.deps.store.repo(C.requests).require(r.json().id)).applicant_user_id, rosa.userId, 'moved requests stay moved');
-    assert.equal((await call('POST', `/staff/duplicates/${d.id}/reopen`, sa, { reason: 'Again, for no reason at all.' })).json().error.code, 'NOT_SETTLED');
+    assert.equal(
+      (await call('POST', `/staff/duplicates/${d.id}/reopen`, sa, { reason: 'Again, for no reason at all.' })).json().error.code,
+      'NOT_SETTLED',
+    );
   });
 });

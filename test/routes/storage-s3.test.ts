@@ -35,22 +35,47 @@ class FlakyStorage implements StorageProvider {
   private check(op: string) {
     if (this.down) throw new StorageUnavailableError(op, { cause: new Error('synthetic outage') });
   }
-  async put(key: string, data: Buffer) { this.check('put'); return this.inner.put(key, data); }
-  async get(key: string) { this.check('get'); return this.inner.get(key); }
-  async delete(key: string) { this.check('delete'); return this.inner.delete(key); }
-  async list() { this.check('list'); return this.inner.list(); }
+  async put(key: string, data: Buffer) {
+    this.check('put');
+    return this.inner.put(key, data);
+  }
+  async get(key: string) {
+    this.check('get');
+    return this.inner.get(key);
+  }
+  async delete(key: string) {
+    this.check('delete');
+    return this.inner.delete(key);
+  }
+  async list() {
+    this.check('list');
+    return this.inner.list();
+  }
 }
 
 describe('object storage outages', () => {
   it('an unreachable S3 endpoint fails every operation with StorageUnavailableError (cause kept)', async () => {
     const port = await closedPort();
-    const s3 = new S3Storage({ bucket: 'milagros-test', region: 'us-east-1', endpoint: `http://127.0.0.1:${port}`, forcePathStyle: true, accessKeyId: 'S3RVER', secretAccessKey: 'S3RVER' });
+    const s3 = new S3Storage({
+      bucket: 'milagros-test',
+      region: 'us-east-1',
+      endpoint: `http://127.0.0.1:${port}`,
+      forcePathStyle: true,
+      accessKeyId: 'S3RVER',
+      secretAccessKey: 'S3RVER',
+    });
     try {
       for (const op of [() => s3.put(KEY, Buffer.from('%PDF-')), () => s3.get(KEY), () => s3.delete(KEY), () => s3.list()]) {
         await assert.rejects(op(), (err: unknown) => err instanceof StorageUnavailableError && (err as Error).cause !== undefined);
       }
-      await assert.rejects(s3.put('../escape.pdf', Buffer.from('x')), /invalid storage key/, 'a bad key is still a programming error, not an outage');
-    } finally { s3.close(); }
+      await assert.rejects(
+        s3.put('../escape.pdf', Buffer.from('x')),
+        /invalid storage key/,
+        'a bad key is still a programming error, not an outage',
+      );
+    } finally {
+      s3.close();
+    }
   });
 
   it('a server that accepts but never answers times out instead of hanging the request', async () => {
@@ -58,7 +83,15 @@ describe('object storage outages', () => {
     const silent: Server = createServer((sock) => void sockets.push(sock));
     await new Promise<void>((r) => silent.listen(0, '127.0.0.1', r));
     const port = (silent.address() as { port: number }).port;
-    const s3 = new S3Storage({ bucket: 'milagros-test', region: 'us-east-1', endpoint: `http://127.0.0.1:${port}`, forcePathStyle: true, accessKeyId: 'S3RVER', secretAccessKey: 'S3RVER', timeouts: { connectMs: 500, requestMs: 300 } });
+    const s3 = new S3Storage({
+      bucket: 'milagros-test',
+      region: 'us-east-1',
+      endpoint: `http://127.0.0.1:${port}`,
+      forcePathStyle: true,
+      accessKeyId: 'S3RVER',
+      secretAccessKey: 'S3RVER',
+      timeouts: { connectMs: 500, requestMs: 300 },
+    });
     const started = Date.now();
     try {
       await assert.rejects(s3.get(KEY), StorageUnavailableError);
@@ -79,10 +112,18 @@ describe('object storage outages', () => {
       const files = () => app.deps.store.repo(C.files).count();
       const before = await files();
       storage.down = true;
-      const mp = '--b\r\ncontent-disposition: form-data; name="purpose"\r\n\r\nrequirement\r\n--b\r\ncontent-disposition: form-data; name="file"; filename="x.pdf"\r\ncontent-type: application/pdf\r\n\r\n%PDF-1.4 synthetic\r\n--b--\r\n';
-      const failed = await app.inject({ method: 'POST', url: '/api/v1/files', headers: { ...h, 'content-type': 'multipart/form-data; boundary=b' }, payload: mp });
+      const mp =
+        '--b\r\ncontent-disposition: form-data; name="purpose"\r\n\r\nrequirement\r\n--b\r\ncontent-disposition: form-data; name="file"; filename="x.pdf"\r\ncontent-type: application/pdf\r\n\r\n%PDF-1.4 synthetic\r\n--b--\r\n';
+      const failed = await app.inject({
+        method: 'POST',
+        url: '/api/v1/files',
+        headers: { ...h, 'content-type': 'multipart/form-data; boundary=b' },
+        payload: mp,
+      });
       assert.equal(failed.statusCode, 503, failed.body);
-      assert.deepEqual(failed.json(), { error: { code: 'STORAGE_UNAVAILABLE', message: 'File storage is unavailable; try again shortly' } });
+      assert.deepEqual(failed.json(), {
+        error: { code: 'STORAGE_UNAVAILABLE', message: 'File storage is unavailable; try again shortly' },
+      });
       assert.equal(await files(), before, 'no file row: the object is stored before the row, and that failed');
 
       storage.down = false;
@@ -104,7 +145,9 @@ describe('object storage outages', () => {
       const swept = await cleanupOrphans(app.deps, 24);
       assert.ok(swept.strays >= 1);
       assert.equal(await storage.inner.get(row.key), null, 'the orphan sweep removed it once storage was back');
-    } finally { await app.close(); }
+    } finally {
+      await app.close();
+    }
   });
 });
 
@@ -117,25 +160,52 @@ describe('STORAGE=s3 end to end (local S3-compatible server)', { skip: ENDPOINT 
   const run = `${process.pid}-${Date.now().toString(36)}`;
   const prefix = `phase2b-app-${run}/`;
   const otherPrefix = `phase2b-other-${run}/`;
-  const raw = () => new S3Client({ region: 'us-east-1', endpoint: ENDPOINT, forcePathStyle: true, credentials: { accessKeyId: ACCESS, secretAccessKey: SECRET } });
+  const raw = () =>
+    new S3Client({
+      region: 'us-east-1',
+      endpoint: ENDPOINT,
+      forcePathStyle: true,
+      credentials: { accessKeyId: ACCESS, secretAccessKey: SECRET },
+    });
   async function keysUnder(p: string): Promise<string[]> {
     const c = raw();
     try {
       return ((await c.send(new ListObjectsV2Command({ Bucket: BUCKET, Prefix: p }))).Contents ?? []).map((o) => o.Key!);
-    } finally { c.destroy(); }
+    } finally {
+      c.destroy();
+    }
   }
   after(async () => {
     // Remove everything this file wrote, then prove its prefixes are empty.
     const c = raw();
     try {
-      for (const p of [prefix, otherPrefix]) for (const k of await keysUnder(p)) await c.send(new DeleteObjectCommand({ Bucket: BUCKET, Key: k }));
-    } finally { c.destroy(); }
+      for (const p of [prefix, otherPrefix])
+        for (const k of await keysUnder(p)) await c.send(new DeleteObjectCommand({ Bucket: BUCKET, Key: k }));
+    } finally {
+      c.destroy();
+    }
     assert.deepEqual([...(await keysUnder(prefix)), ...(await keysUnder(otherPrefix))], []);
   });
 
   it('uploads under the prefix with a Content-Type, serves the bytes via the signed link, deletes, and stays inside its prefix', async () => {
-    const app = await buildDemoApp({ STORAGE: 's3', S3_BUCKET: BUCKET, S3_ENDPOINT: ENDPOINT, S3_FORCE_PATH_STYLE: 'true', S3_PREFIX: prefix, S3_ACCESS_KEY_ID: ACCESS, S3_SECRET_ACCESS_KEY: SECRET });
-    const other = new S3Storage({ bucket: BUCKET, region: 'us-east-1', endpoint: ENDPOINT!, forcePathStyle: true, prefix: otherPrefix, accessKeyId: ACCESS, secretAccessKey: SECRET });
+    const app = await buildDemoApp({
+      STORAGE: 's3',
+      S3_BUCKET: BUCKET,
+      S3_ENDPOINT: ENDPOINT,
+      S3_FORCE_PATH_STYLE: 'true',
+      S3_PREFIX: prefix,
+      S3_ACCESS_KEY_ID: ACCESS,
+      S3_SECRET_ACCESS_KEY: SECRET,
+    });
+    const other = new S3Storage({
+      bucket: BUCKET,
+      region: 'us-east-1',
+      endpoint: ENDPOINT!,
+      forcePathStyle: true,
+      prefix: otherPrefix,
+      accessKeyId: ACCESS,
+      secretAccessKey: SECRET,
+    });
     try {
       assert.equal(app.deps.storage.kind, 's3');
       const h = bearer(await signIn(app, PERLITA));
@@ -147,10 +217,16 @@ describe('STORAGE=s3 end to end (local S3-compatible server)', { skip: ENDPOINT 
         const head = await c.send(new HeadObjectCommand({ Bucket: BUCKET, Key: prefix + row.key }));
         assert.equal(head.ContentType, 'image/png');
         assert.equal(head.ContentLength, row.size);
-      } finally { c.destroy(); }
+      } finally {
+        c.destroy();
+      }
 
       await other.put(KEY, Buffer.from('%PDF- other prefix'));
-      assert.deepEqual((await app.deps.storage.list()).map((o) => o.key), [row.key], 'another prefix is invisible to this app');
+      assert.deepEqual(
+        (await app.deps.storage.list()).map((o) => o.key),
+        [row.key],
+        'another prefix is invisible to this app',
+      );
 
       const signed = (await app.inject({ method: 'GET', url: `/api/v1/files/${id}/url`, headers: h })).json();
       const bytes = await app.inject({ method: 'GET', url: signed.path });

@@ -12,7 +12,10 @@ export interface PushMessage {
     notification: { title: string; body: string };
     data: Record<string, string>;
     /** Quiet hours add `default_sound: false` and `notification_priority: 'PRIORITY_LOW'`. */
-    android: { priority: 'high' | 'normal'; notification: { channel_id: string; default_sound?: boolean; notification_priority?: 'PRIORITY_LOW' } };
+    android: {
+      priority: 'high' | 'normal';
+      notification: { channel_id: string; default_sound?: boolean; notification_priority?: 'PRIORITY_LOW' };
+    };
     /** Urgent (emergency) adds `interruption-level: time-sensitive`; quiet hours leave out `sound`. */
     apns: { payload: { aps: { sound?: string; 'thread-id': string; 'interruption-level'?: 'time-sensitive' } } };
   };

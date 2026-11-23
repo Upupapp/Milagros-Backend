@@ -20,7 +20,12 @@ describe('personal-data audit (item 16)', () => {
 
   const call = async (method: string, url: string, headers: H, payload?: unknown) => {
     const rid = `pd-${randomUUID()}`;
-    const res = await app.inject({ method: method as 'GET', url: `/api/v1${url}`, headers: { ...headers, 'x-request-id': rid }, ...(payload === undefined ? {} : { payload: payload as object }) });
+    const res = await app.inject({
+      method: method as 'GET',
+      url: `/api/v1${url}`,
+      headers: { ...headers, 'x-request-id': rid },
+      ...(payload === undefined ? {} : { payload: payload as object }),
+    });
     const rows = await app.deps.store.repo(C.auditLog).all({ request_id: rid });
     return { res, rows };
   };
@@ -78,10 +83,26 @@ describe('personal-data audit (item 16)', () => {
       assert.equal(one(v.rows, 'verification_submission.read', ['Anatalia']).entity_id, s.id);
       one((await call('GET', '/staff/verification-queue', sa)).rows, 'verification_submission.list');
       const other = (await app.deps.store.repo(C.residentAccounts).findOne({ resident_no: 'MM-RES-2024-9001' }))!;
-      const dup = await app.deps.store.run((tx) => tx.repo(C.duplicateCandidates).insert({
-        ref: 'DUP-PD-1', a_account_id: other.id, b_account_id: ana.accountId, barangay: 'Matanglad', barangay_id: a.barangay_id, match: { rule: 'name_birthdate', fields: ['name', 'birthdate'], score: 80 },
-        detected_by: 'scan', status: 'open', resolution: null, citizen_response: null, citizen_responded_at: null, merged_request_ids: [], decided_by_user_id: null, decided_by: null, decided_at: null, history: [],
-      }));
+      const dup = await app.deps.store.run((tx) =>
+        tx.repo(C.duplicateCandidates).insert({
+          ref: 'DUP-PD-1',
+          a_account_id: other.id,
+          b_account_id: ana.accountId,
+          barangay: 'Matanglad',
+          barangay_id: a.barangay_id,
+          match: { rule: 'name_birthdate', fields: ['name', 'birthdate'], score: 80 },
+          detected_by: 'scan',
+          status: 'open',
+          resolution: null,
+          citizen_response: null,
+          citizen_responded_at: null,
+          merged_request_ids: [],
+          decided_by_user_id: null,
+          decided_by: null,
+          decided_at: null,
+          history: [],
+        }),
+      );
       const d = await call('GET', `/staff/duplicates/${dup.id}`, sa);
       assert.equal(d.res.statusCode, 200, d.res.body);
       assert.equal(one(d.rows, 'duplicate_candidate.read', ['Anatalia']).entity_id, dup.id);
@@ -107,7 +128,12 @@ describe('personal-data audit (item 16)', () => {
     });
 
     it('request detail and chat reads are audited (Dokyu/Tulong)', async () => {
-      const r = await app.inject({ method: 'POST', url: '/api/v1/citizen/requests', headers: ana.h, payload: await withRequiredFiles(app, ana.h, { client_uuid: randomUUID(), service_key: 'tulong_medical' }) });
+      const r = await app.inject({
+        method: 'POST',
+        url: '/api/v1/citizen/requests',
+        headers: ana.h,
+        payload: await withRequiredFiles(app, ana.h, { client_uuid: randomUUID(), service_key: 'tulong_medical' }),
+      });
       assert.ok(r.statusCode < 300, r.body);
       const id = r.json().id as string;
       const d = await call('GET', `/staff/requests/${id}`, sa);
@@ -122,16 +148,31 @@ describe('personal-data audit (item 16)', () => {
     });
 
     it('privacy request, problem report and incident report reads are audited', async () => {
-      const p = await app.inject({ method: 'POST', url: '/api/v1/citizen/privacy-requests', headers: ana.h, payload: { type: 'correct', details: 'My birthdate is wrong' } });
+      const p = await app.inject({
+        method: 'POST',
+        url: '/api/v1/citizen/privacy-requests',
+        headers: ana.h,
+        payload: { type: 'correct', details: 'My birthdate is wrong' },
+      });
       assert.equal(p.statusCode, 201, p.body);
       const pr = await call('GET', `/staff/privacy-requests/${p.json().id}`, sa);
       assert.equal(pr.res.statusCode, 200, pr.res.body);
       one(pr.rows, 'privacy_request.read', ['My birthdate is wrong']);
-      const b = await app.inject({ method: 'POST', url: '/api/v1/citizen/problem-reports', headers: ana.h, payload: { client_uuid: randomUUID(), category: 'Account', text: 'Cannot change my photo please help' } });
+      const b = await app.inject({
+        method: 'POST',
+        url: '/api/v1/citizen/problem-reports',
+        headers: ana.h,
+        payload: { client_uuid: randomUUID(), category: 'Account', text: 'Cannot change my photo please help' },
+      });
       assert.ok(b.statusCode < 300, b.body);
       one((await call('GET', `/staff/problem-reports/${b.json().id}`, sa)).rows, 'problem_report.read', ['Cannot change']);
       const nh = bearer(await signIn(app, NICANOR));
-      const inc = await app.inject({ method: 'POST', url: '/api/v1/citizen/incidents', headers: nh, payload: { client_uuid: randomUUID(), type: 'flood', description: 'Water at the house of my neighbour' } });
+      const inc = await app.inject({
+        method: 'POST',
+        url: '/api/v1/citizen/incidents',
+        headers: nh,
+        payload: { client_uuid: randomUUID(), type: 'flood', description: 'Water at the house of my neighbour' },
+      });
       assert.ok(inc.statusCode < 300, inc.body);
       const i = await call('GET', `/staff/incidents/${inc.json().id}`, sa);
       assert.equal(i.res.statusCode, 200, i.res.body);
@@ -174,28 +215,59 @@ describe('personal-data audit (item 16)', () => {
 
   describe("residents' own writes", () => {
     it('registration, profile and household edits record the resident by user id and field names only', async () => {
-      const reg = await call('POST', '/citizen/register', {}, { first_name: 'Rosalinda', last_name: 'Tagaytay', birthdate: '1990-01-02', sex: 'Female', mobile: '09175550456', email: 'rosalinda.tagaytay@example.com', barangay: 'Matanglad', password: 'password-1', terms_accepted: true });
+      const reg = await call(
+        'POST',
+        '/citizen/register',
+        {},
+        {
+          first_name: 'Rosalinda',
+          last_name: 'Tagaytay',
+          birthdate: '1990-01-02',
+          sex: 'Female',
+          mobile: '09175550456',
+          email: 'rosalinda.tagaytay@example.com',
+          barangay: 'Matanglad',
+          password: 'password-1',
+          terms_accepted: true,
+        },
+      );
       assert.equal(reg.res.statusCode, 201, reg.res.body);
       const userId = reg.res.json().me.user.id as string;
-      const r = one(reg.rows, 'resident.register', ['Rosalinda', 'Tagaytay', '09175550456', 'rosalinda.tagaytay', '1990-01-02', 'password-1']);
+      const r = one(reg.rows, 'resident.register', [
+        'Rosalinda',
+        'Tagaytay',
+        '09175550456',
+        'rosalinda.tagaytay',
+        '1990-01-02',
+        'password-1',
+      ]);
       assert.equal(r.actor_user_id, userId);
       assert.equal(r.actor_name, 'Resident');
       assert.equal(r.entity_id, reg.res.json().me.account.id);
       assert.ok((r.after as { fields: string[] }).fields.includes('first_name'));
       const h = bearer(await signIn(app, 'rosalinda.tagaytay@example.com', 'password-1'));
-      const p = await call('PATCH', '/citizen/profile', h, { personal: { occupation: 'Seamstress', complete_address: 'Purok 3, near the chapel' } });
+      const p = await call('PATCH', '/citizen/profile', h, {
+        personal: { occupation: 'Seamstress', complete_address: 'Purok 3, near the chapel' },
+      });
       assert.equal(p.res.statusCode, 200, p.res.body);
       const pr = one(p.rows, 'resident.profile_update', ['Seamstress', 'chapel', 'Rosalinda']);
       assert.equal(pr.actor_user_id, userId);
       assert.equal(pr.actor_person_id, null);
       assert.deepEqual((pr.after as { fields: string[] }).fields.sort(), ['personal.complete_address', 'personal.occupation']);
-      const add = await call('POST', '/citizen/family-members', h, { full_name: 'Juanito Tagaytay', relationship_to_head: 'Son', birthdate: '2015-05-05' });
+      const add = await call('POST', '/citizen/family-members', h, {
+        full_name: 'Juanito Tagaytay',
+        relationship_to_head: 'Son',
+        birthdate: '2015-05-05',
+      });
       assert.equal(add.res.statusCode, 201, add.res.body);
       const memberId = add.res.json().individualId as string;
       assert.equal(one(add.rows, 'household.member_add', ['Juanito', '2015-05-05']).entity_id, memberId);
       const upd = await call('PATCH', `/citizen/family-members/${memberId}`, h, { occupation: 'Student' });
       assert.equal(upd.res.statusCode, 200, upd.res.body);
-      assert.deepEqual(one(upd.rows, 'household.member_update', ['Student']).after, { route: 'PATCH /citizen/family-members/:id', fields: ['occupation'] });
+      assert.deepEqual(one(upd.rows, 'household.member_update', ['Student']).after, {
+        route: 'PATCH /citizen/family-members/:id',
+        fields: ['occupation'],
+      });
       const del = await call('DELETE', `/citizen/family-members/${memberId}`, h);
       assert.equal(del.res.statusCode, 200, del.res.body);
       assert.equal(one(del.rows, 'household.member_remove').entity_id, memberId);
@@ -208,12 +280,24 @@ describe('personal-data audit (item 16)', () => {
       assert.equal(id.rows.length, 0);
       const before = await app.deps.store.repo(C.auditLog).count({ actor_user_id: ana.userId });
       const fileId = await uploadAs(app, ana.h, 'id_scan');
-      const up = (await app.deps.store.repo(C.auditLog).find({ where: { actor_user_id: ana.userId }, limit: 500 })).filter((a) => a.entity_id === fileId);
+      const up = (await app.deps.store.repo(C.auditLog).find({ where: { actor_user_id: ana.userId }, limit: 500 })).filter(
+        (a) => a.entity_id === fileId,
+      );
       assert.equal(up.length, 1);
       assert.equal(up[0]!.action, 'file.upload');
       assert.deepEqual(up[0]!.after, { route: 'POST /files', fields: [], purpose: 'id_scan' });
       assert.equal(await app.deps.store.repo(C.auditLog).count({ actor_user_id: ana.userId }), before + 1);
-      const r = await call('POST', '/citizen/requests', ana.h, await withRequiredFiles(app, ana.h, { client_uuid: randomUUID(), service_key: 'dokyu_indigency', form_fields: { purpose: 'Medical Assistance' }, citizen_remarks: 'For my mother in Masbate' }));
+      const r = await call(
+        'POST',
+        '/citizen/requests',
+        ana.h,
+        await withRequiredFiles(app, ana.h, {
+          client_uuid: randomUUID(),
+          service_key: 'dokyu_indigency',
+          form_fields: { purpose: 'Medical Assistance' },
+          citizen_remarks: 'For my mother in Masbate',
+        }),
+      );
       assert.ok(r.res.statusCode < 300, r.res.body);
       const created = one(r.rows, 'request.create', ['my mother']);
       assert.equal((created.after as { service_key: string }).service_key, 'dokyu_indigency');
@@ -232,7 +316,11 @@ describe('personal-data audit (item 16)', () => {
 
     it('incident reports and account deletion requests are audited', async () => {
       const nh = bearer(await signIn(app, NICANOR));
-      const inc = await call('POST', '/citizen/incidents', nh, { client_uuid: randomUUID(), type: 'flood', description: 'Flood beside the Sarmiento house' });
+      const inc = await call('POST', '/citizen/incidents', nh, {
+        client_uuid: randomUUID(),
+        type: 'flood',
+        description: 'Flood beside the Sarmiento house',
+      });
       assert.ok(inc.res.statusCode < 300, inc.res.body);
       assert.equal(one(inc.rows, 'incident.report', ['Sarmiento']).entity_id, inc.res.json().id);
       const who = await verifiedCitizen(app, { first: 'Leaving', last: 'Resident', mobile: '09175550789', barangay: 'Matanglad' });
@@ -247,10 +335,15 @@ describe('personal-data audit (item 16)', () => {
   describe('minimised before/after (new rows)', () => {
     it('a staff edit of a resident keeps the changed field names and the version, not the values', async () => {
       const cur = (await app.inject({ method: 'GET', url: `/api/v1/staff/residents/${ana.accountId}`, headers: sa })).json();
-      const { res, rows } = await call('PATCH', `/staff/residents/${ana.accountId}`, sa, { occupation: 'Fish vendor', address: 'Sitio Lagundi, near the pier', expected_version: cur.version });
+      const { res, rows } = await call('PATCH', `/staff/residents/${ana.accountId}`, sa, {
+        occupation: 'Fish vendor',
+        address: 'Sitio Lagundi, near the pier',
+        expected_version: cur.version,
+      });
       assert.equal(res.statusCode, 200, res.body);
       const row = one(rows, 'resident.update', ['Fish vendor', 'Lagundi', 'Anatalia', '09175550123']);
-      const a = row.after as Record<string, unknown>, b = row.before as Record<string, unknown>;
+      const a = row.after as Record<string, unknown>,
+        b = row.before as Record<string, unknown>;
       assert.equal(a['occupation'], WITHHELD);
       assert.equal(a['name'], WITHHELD);
       assert.equal(a['id'], ana.accountId);
@@ -264,16 +357,31 @@ describe('personal-data audit (item 16)', () => {
       const a = (await app.deps.store.repo(C.residentAccounts).findOne({ resident_no: 'MM-RES-2024-9101' }))!;
       const h = (await app.deps.store.repo(C.households).findOne({ owner_account_id: a.id }))!;
       const m = (await app.deps.store.repo(C.familyMembers).find({ where: { household_id: h.id }, limit: 50 }))[0]!;
-      const { res, rows } = await call('PATCH', `/staff/households/${h.id}/members/${m.id}`, sa, { occupation: 'Boat builder', expected_version: m.version });
+      const { res, rows } = await call('PATCH', `/staff/households/${h.id}/members/${m.id}`, sa, {
+        occupation: 'Boat builder',
+        expected_version: m.version,
+      });
       assert.equal(res.statusCode, 200, res.body);
       const row = one(rows, 'household.member_update', ['Boat builder']);
       assert.deepEqual(row.after, { id: m.id, occupation: WITHHELD });
     });
 
     it('only personal fields are withheld, and LGU contact data on non-resident records is kept', () => {
-      assert.deepEqual(minimise('directory_office', { name: 'MDRRMO', phone: '0917 000 0000', head_name: 'Sample Head', status: 'Live' }), { name: 'MDRRMO', phone: '0917 000 0000', head_name: 'Sample Head', status: 'Live' });
-      assert.deepEqual(minimise('staff_user', { first_name: 'X', birthdate: '2000-01-01', email: 'sa@milagros-admin.test' }), { first_name: WITHHELD, birthdate: WITHHELD, email: 'sa@milagros-admin.test' });
-      assert.deepEqual(minimise('resident', { name: 'X', mobile: null, members: [{ id: 'm1', full_name: 'Y', sex: 'Male' }], changed: ['sex'] }), { name: WITHHELD, mobile: null, members: [{ id: 'm1', full_name: WITHHELD, sex: WITHHELD }], changed: ['sex'] });
+      assert.deepEqual(minimise('directory_office', { name: 'MDRRMO', phone: '0917 000 0000', head_name: 'Sample Head', status: 'Live' }), {
+        name: 'MDRRMO',
+        phone: '0917 000 0000',
+        head_name: 'Sample Head',
+        status: 'Live',
+      });
+      assert.deepEqual(minimise('staff_user', { first_name: 'X', birthdate: '2000-01-01', email: 'sa@milagros-admin.test' }), {
+        first_name: WITHHELD,
+        birthdate: WITHHELD,
+        email: 'sa@milagros-admin.test',
+      });
+      assert.deepEqual(
+        minimise('resident', { name: 'X', mobile: null, members: [{ id: 'm1', full_name: 'Y', sex: 'Male' }], changed: ['sex'] }),
+        { name: WITHHELD, mobile: null, members: [{ id: 'm1', full_name: WITHHELD, sex: WITHHELD }], changed: ['sex'] },
+      );
     });
   });
 });

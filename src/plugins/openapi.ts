@@ -48,7 +48,13 @@ export function registerOptionalBody(operationId: string) {
 }
 
 function markOptionalBodies<T extends OpenApiDoc>(doc: T): T {
-  const paths = (doc.paths ?? {}) as Record<string, Record<string, { operationId?: string; requestBody?: { required?: boolean; content?: Record<string, { schema?: { anyOf?: unknown[] } }> } }>>;
+  const paths = (doc.paths ?? {}) as Record<
+    string,
+    Record<
+      string,
+      { operationId?: string; requestBody?: { required?: boolean; content?: Record<string, { schema?: { anyOf?: unknown[] } }> } }
+    >
+  >;
   for (const ops of Object.values(paths)) {
     for (const op of Object.values(ops)) {
       if (!op.operationId || !OPTIONAL_BODIES.has(op.operationId) || !op.requestBody) continue;
@@ -56,7 +62,8 @@ function markOptionalBodies<T extends OpenApiDoc>(doc: T): T {
       const json = op.requestBody.content?.['application/json'];
       // `nullish()` renders as anyOf [object, null]; with an optional body the plain object reads better.
       const anyOf = json?.schema?.anyOf;
-      if (json && anyOf?.length === 2 && anyOf.some((s) => (s as { type?: string }).type === 'null')) json.schema = anyOf.find((s) => (s as { type?: string }).type !== 'null') as typeof json.schema;
+      if (json && anyOf?.length === 2 && anyOf.some((s) => (s as { type?: string }).type === 'null'))
+        json.schema = anyOf.find((s) => (s as { type?: string }).type !== 'null') as typeof json.schema;
     }
   }
   return doc;
@@ -76,10 +83,20 @@ function addMultipartBodies<T extends OpenApiDoc>(doc: T): T {
 /** Zod's empty tuple emits prefixItems: [], which 2020-12 forbids; items:false already enforces []. */
 function normalizeEmptyTuples<T extends OpenApiDoc>(doc: T): T {
   const visit = (value: unknown): void => {
-    if (Array.isArray(value)) { value.forEach(visit); return; }
+    if (Array.isArray(value)) {
+      value.forEach(visit);
+      return;
+    }
     if (value === null || typeof value !== 'object') return;
     const node = value as Record<string, unknown>;
-    if (node.type === 'array' && node.items === false && node.maxItems === 0 && Array.isArray(node.prefixItems) && node.prefixItems.length === 0) delete node.prefixItems;
+    if (
+      node.type === 'array' &&
+      node.items === false &&
+      node.maxItems === 0 &&
+      Array.isArray(node.prefixItems) &&
+      node.prefixItems.length === 0
+    )
+      delete node.prefixItems;
     for (const [key, child] of Object.entries(node)) {
       if (!['example', 'examples', 'default', 'const', 'enum'].includes(key)) visit(child);
     }
@@ -111,33 +128,77 @@ export async function registerOpenApi(app: FastifyInstance): Promise<void> {
         { name: 'residents', description: 'Resident master profile (citizen) and registry (staff)' },
         { name: 'verification', description: 'Registration verification: submit, queue, review, decision, revoke' },
         { name: 'catalog', description: 'Dokyu and Tulong service catalogue (public) and service management (staff)' },
-        { name: 'requests', description: 'Dokyu requests and Tulong applications: citizen filing (S13), staff workflow (S14), appeals and release (S15)' },
-        { name: 'request-chat', description: 'Request chat (BE-10): one chat per request between the resident and the office staff who can open it, and one per Sakuna incident report (owner, 23 Nov 2026); quick replies and the after-hours automatic reply' },
+        {
+          name: 'requests',
+          description: 'Dokyu requests and Tulong applications: citizen filing (S13), staff workflow (S14), appeals and release (S15)',
+        },
+        {
+          name: 'request-chat',
+          description:
+            'Request chat (BE-10): one chat per request between the resident and the office staff who can open it, and one per Sakuna incident report (owner, 23 Nov 2026); quick replies and the after-hours automatic reply',
+        },
         { name: 'digital-id', description: 'Resident ID (S19): auto-issue, reissue, suspend, signed QR (JWS), scan log, card template' },
         { name: 'tulong', description: 'Tulong windows, slots, eligibility (S18) and payouts' },
-        { name: 'imports', description: 'Historical imports: existing records brought in from a spreadsheet (citizen registry, MSWDO Tulong history): template, read, check, save in batches, failed rows, undo' },
-        { name: 'payments', description: 'Payments (S17): online checkout via the mock gateway, signed webhooks, receipts, counter payments, refunds, reconciliation' },
+        {
+          name: 'imports',
+          description:
+            'Historical imports: existing records brought in from a spreadsheet (citizen registry, MSWDO Tulong history): template, read, check, save in batches, failed rows, undo',
+        },
+        {
+          name: 'payments',
+          description:
+            'Payments (S17): online checkout via the mock gateway, signed webhooks, receipts, counter payments, refunds, reconciliation',
+        },
         { name: 'sakuna', description: 'Sakuna (S21): incident reports (IR refs), hotlines, evacuation centres, advisories' },
-        { name: 'balita', description: 'Balita and Events (S22): posts, categories, events, likes, comments (moderation), saves, views, interests' },
-        { name: 'app-content', description: 'App content CMS (S23): home banners, tab posters, welcome screens, app texts; Edit vs Publish; GET /app-content with ETag' },
+        {
+          name: 'balita',
+          description: 'Balita and Events (S22): posts, categories, events, likes, comments (moderation), saves, views, interests',
+        },
+        {
+          name: 'app-content',
+          description:
+            'App content CMS (S23): home banners, tab posters, welcome screens, app texts; Edit vs Publish; GET /app-content with ETag',
+        },
         { name: 'directory', description: 'Directory (S24): offices and heads, elected officials, office hours, barangay halls' },
         { name: 'settings', description: 'System settings (S24): barangays and status labels (read-only), branding, data retention' },
-        { name: 'reports', description: 'Reports (S27): scoped dashboard counts, My work queue, search over openable records, CSV exports via jobs' },
-        { name: 'overview', description: 'Dashboards: section overview figures (service, resident and payment analytics), the staff inputs behind them (processing days, programme budgets) and overview exports' },
-        { name: 'support', description: 'Support and privacy (S26): problem reports, Help & FAQ, RA 10173 privacy requests (data copy zip, retention-aware deletion)' },
-        { name: 'notifications', description: 'Notifications (S25): inbox, preferences (Emergency always on), quiet hours, templates, scoped broadcasts, delivery log (mock channel)' },
+        {
+          name: 'reports',
+          description: 'Reports (S27): scoped dashboard counts, My work queue, search over openable records, CSV exports via jobs',
+        },
+        {
+          name: 'overview',
+          description:
+            'Dashboards: section overview figures (service, resident and payment analytics), the staff inputs behind them (processing days, programme budgets) and overview exports',
+        },
+        {
+          name: 'support',
+          description:
+            'Support and privacy (S26): problem reports, Help & FAQ, RA 10173 privacy requests (data copy zip, retention-aware deletion)',
+        },
+        {
+          name: 'notifications',
+          description:
+            'Notifications (S25): inbox, preferences (Emergency always on), quiet hours, templates, scoped broadcasts, delivery log (mock channel)',
+        },
         { name: 'files', description: 'Uploads (local disk now), signed short-lived URLs' },
         { name: 'dev', description: 'Local-only helpers (mock auth). Absent outside AUTH_PROVIDER=mock / production.' },
       ],
       components: {
         securitySchemes: {
-          bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT', description: 'Mock-provider token now, Firebase ID token later' },
+          bearerAuth: {
+            type: 'http',
+            scheme: 'bearer',
+            bearerFormat: 'JWT',
+            description: 'Mock-provider token now, Firebase ID token later',
+          },
         },
       },
     },
     transform: jsonSchemaTransform,
     transformObject: (doc) =>
-      normalizeEmptyTuples(markOptionalBodies(addMultipartBodies(pruneUnusedComponents(jsonSchemaTransformObject(doc) as unknown as OpenApiDoc)))) as unknown as ReturnType<typeof jsonSchemaTransformObject>,
+      normalizeEmptyTuples(
+        markOptionalBodies(addMultipartBodies(pruneUnusedComponents(jsonSchemaTransformObject(doc) as unknown as OpenApiDoc))),
+      ) as unknown as ReturnType<typeof jsonSchemaTransformObject>,
   });
 
   await app.register(fastifySwaggerUi, { routePrefix: '/docs', uiConfig: { docExpansion: 'list', deepLinking: true } });

@@ -29,15 +29,38 @@ describe('v1.1.1 (M2 mobile + A2 portal)', () => {
   let perlita: H;
   let nicanor: H;
   const call = (method: string, url: string, headers: H, payload?: unknown) =>
-    app.inject({ method: method as 'GET', url: `/api/v1${url}`, headers, ...(payload === undefined ? {} : { payload: payload as object }) });
-  const png = (w = 64, h = 64) => sharp({ create: { width: w, height: h, channels: 3, background: '#c93' } }).png().toBuffer();
+    app.inject({
+      method: method as 'GET',
+      url: `/api/v1${url}`,
+      headers,
+      ...(payload === undefined ? {} : { payload: payload as object }),
+    });
+  const png = (w = 64, h = 64) =>
+    sharp({ create: { width: w, height: h, channels: 3, background: '#c93' } })
+      .png()
+      .toBuffer();
   async function upload(h: H, purpose: string, data?: Buffer) {
     const mp = multipart({ purpose }, { data: data ?? (await png()), contentType: 'image/png' });
     return app.inject({ method: 'POST', url: '/api/v1/files', headers: { ...h, ...mp.headers }, payload: mp.payload });
   }
   async function register(first: string, last: string, mobile: string, barangay: string) {
     const email = `${first}.${last}@example.com`.toLowerCase();
-    const r = await call('POST', '/citizen/register', {}, { first_name: first, last_name: last, birthdate: '1991-02-03', sex: 'Prefer not', mobile, email, barangay, password: 'password-1', terms_accepted: true });
+    const r = await call(
+      'POST',
+      '/citizen/register',
+      {},
+      {
+        first_name: first,
+        last_name: last,
+        birthdate: '1991-02-03',
+        sex: 'Prefer not',
+        mobile,
+        email,
+        barangay,
+        password: 'password-1',
+        terms_accepted: true,
+      },
+    );
     assert.equal(r.statusCode, 201, r.body);
     return bearer(await signIn(app, email, 'password-1'));
   }
@@ -52,7 +75,9 @@ describe('v1.1.1 (M2 mobile + A2 portal)', () => {
   before(async () => {
     app = await buildDemoApp({}, { clock }, (a) => {
       // A multipart file over the server-wide limit surfaces as this Fastify error outside a route's own handling.
-      a.get('/api/v1/__test/too-large', async () => { throw Object.assign(new Error('too large'), { code: 'FST_REQ_FILE_TOO_LARGE', statusCode: 413 }); });
+      a.get('/api/v1/__test/too-large', async () => {
+        throw Object.assign(new Error('too large'), { code: 'FST_REQ_FILE_TOO_LARGE', statusCode: 413 });
+      });
     });
     sa = bearer(await signIn(app, staff('sa')));
     tawad1 = bearer(await signIn(app, staff('tawad1')));
@@ -64,20 +89,30 @@ describe('v1.1.1 (M2 mobile + A2 portal)', () => {
 
   // ---------------------------------------------------------------- 1. profile casing
   it('1. profile PATCH: snake_case is the standard, camelCase is accepted, and snake_case wins when both are sent', async () => {
-    const snake = await call('PATCH', '/citizen/profile', nicanor, { personal: { occupation: 'Boat builder', sitio_purok: 'Purok 5' }, household: { number_of_rooms: 3 } });
+    const snake = await call('PATCH', '/citizen/profile', nicanor, {
+      personal: { occupation: 'Boat builder', sitio_purok: 'Purok 5' },
+      household: { number_of_rooms: 3 },
+    });
     assert.equal(snake.statusCode, 200, snake.body);
     assert.equal(snake.json().profile.personal.occupation, 'Boat builder');
     assert.equal(snake.json().profile.personal.sitioPurok, 'Purok 5');
     assert.equal(snake.json().profile.household.numberOfRooms, 3);
-    const camel = await call('PATCH', '/citizen/profile', nicanor, { personal: { occupation: 'Fisherman', isPWD: true }, familyName: 'Sarmiento-Cruz' });
+    const camel = await call('PATCH', '/citizen/profile', nicanor, {
+      personal: { occupation: 'Fisherman', isPWD: true },
+      familyName: 'Sarmiento-Cruz',
+    });
     assert.equal(camel.statusCode, 200, camel.body);
     assert.equal(camel.json().profile.personal.isPWD, true);
     assert.equal(camel.json().profile.familyName, 'Sarmiento-Cruz');
     const both = await call('PATCH', '/citizen/profile', nicanor, {
-      personal: { occupation: 'camel loses', middleName: 'Camel' }, familyName: 'Camel', family_name: 'Snake',
+      personal: { occupation: 'camel loses', middleName: 'Camel' },
+      familyName: 'Camel',
+      family_name: 'Snake',
     });
     assert.equal(both.statusCode, 200, both.body);
-    const both2 = await call('PATCH', '/citizen/profile', nicanor, { personal: { occupation: 'Snake wins', middleName: 'Camel', middle_name: 'Snake' } });
+    const both2 = await call('PATCH', '/citizen/profile', nicanor, {
+      personal: { occupation: 'Snake wins', middleName: 'Camel', middle_name: 'Snake' },
+    });
     assert.equal(both2.json().profile.personal.middleName, 'Snake');
     assert.equal(both2.json().profile.personal.occupation, 'Snake wins');
     assert.equal(both.json().profile.familyName, 'Snake');
@@ -94,7 +129,12 @@ describe('v1.1.1 (M2 mobile + A2 portal)', () => {
     const big = Buffer.concat([await png(), Buffer.alloc(1024 * 1024 + 10)]);
     for (const inQuery of [true, false]) {
       const mp = multipart(inQuery ? {} : { purpose: 'signature' }, { data: big, contentType: 'image/png' });
-      const res = await app.inject({ method: 'POST', url: `/api/v1/files${inQuery ? '?purpose=signature' : ''}`, headers: { ...perlita, ...mp.headers }, payload: mp.payload });
+      const res = await app.inject({
+        method: 'POST',
+        url: `/api/v1/files${inQuery ? '?purpose=signature' : ''}`,
+        headers: { ...perlita, ...mp.headers },
+        payload: mp.payload,
+      });
       assert.equal(res.statusCode, 413, `inQuery=${inQuery}`);
       assert.equal(res.json().error.code, 'FILE_TOO_LARGE');
       assert.equal(res.json().error.details.max_bytes, 1024 * 1024);
@@ -153,7 +193,10 @@ describe('v1.1.1 (M2 mobile + A2 portal)', () => {
     const before = await call('GET', '/citizen/profile', perlita);
     const v0 = before.json().version as number;
     assert.equal(before.headers.etag, `"v${v0}"`);
-    const r = await call('PATCH', '/citizen/profile', perlita, { emergency_contact: { name: 'Rogelio Escano', relationship: 'Brother', number: '09190009099' }, expected_version: v0 });
+    const r = await call('PATCH', '/citizen/profile', perlita, {
+      emergency_contact: { name: 'Rogelio Escano', relationship: 'Brother', number: '09190009099' },
+      expected_version: v0,
+    });
     assert.equal(r.statusCode, 200, r.body);
     assert.equal(r.json().version, v0 + 1);
     assert.equal(r.headers.etag, `"v${v0 + 1}"`);
@@ -161,7 +204,9 @@ describe('v1.1.1 (M2 mobile + A2 portal)', () => {
     const stale = await call('PATCH', '/citizen/profile', perlita, { emergencyContact: null, expected_version: v0 });
     assert.equal(stale.statusCode, 409);
     assert.equal(stale.json().error.code, 'VERSION_CONFLICT');
-    const same = await call('PATCH', '/citizen/profile', perlita, { emergency_contact: { name: 'Rogelio Escano', relationship: 'Brother', number: '09190009099' } });
+    const same = await call('PATCH', '/citizen/profile', perlita, {
+      emergency_contact: { name: 'Rogelio Escano', relationship: 'Brother', number: '09190009099' },
+    });
     assert.equal(same.json().version, v0 + 1, 'no change, no bump');
     assert.equal((await call('GET', '/citizen/profile', perlita)).headers.etag, `"v${v0 + 1}"`);
   });
@@ -174,8 +219,16 @@ describe('v1.1.1 (M2 mobile + A2 portal)', () => {
     assert.ok(rb.content['application/json'].schema.$ref, 'plain object schema');
     for (const variant of ['none', 'empty-json', 'object'] as const) {
       const token = await signIn(app, PERLITA);
-      const headers: H = { ...bearer(token), ...(variant === 'empty-json' ? { 'content-type': 'application/json', 'content-length': '0' } : {}) };
-      const res = await app.inject({ method: 'POST', url: '/api/v1/auth/sign-out', headers, ...(variant === 'object' ? { payload: {} } : {}) });
+      const headers: H = {
+        ...bearer(token),
+        ...(variant === 'empty-json' ? { 'content-type': 'application/json', 'content-length': '0' } : {}),
+      };
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/v1/auth/sign-out',
+        headers,
+        ...(variant === 'object' ? { payload: {} } : {}),
+      });
       assert.equal(res.statusCode, 200, `${variant}: ${res.body}`);
       assert.equal(res.json().signed_out, 'session');
     }
@@ -205,7 +258,10 @@ describe('v1.1.1 (M2 mobile + A2 portal)', () => {
     // Give Tawad's secretary the Duplicate accounts page: scope still limits it to Tawad.
     const profile = (await app.deps.store.repo(C.staffProfiles).findOne({ person_id: 'tawad1' }))!;
     const grant = (await app.deps.store.repo(C.staffGrants).findOne({ staff_id: profile.id, tab: 'residents' }))!;
-    await app.deps.store.repo(C.staffGrants).update(grant.id, { subs: [...grant.subs, subSlug('Duplicate accounts')], items: { ...grant.items, 'Duplicate accounts': ['View', 'Verify'] } });
+    await app.deps.store.repo(C.staffGrants).update(grant.id, {
+      subs: [...grant.subs, subSlug('Duplicate accounts')],
+      items: { ...grant.items, 'Duplicate accounts': ['View', 'Verify'] },
+    });
     const mine = (await call('GET', '/staff/duplicates', tawad1)).json();
     assert.ok(mine.items.length >= 1 && mine.items.every((d: { barangay: string }) => d.barangay === 'Tawad'));
     const out = await call('GET', '/staff/duplicates?barangay=Bacolod', tawad1);
@@ -229,7 +285,11 @@ describe('v1.1.1 (M2 mobile + A2 portal)', () => {
 
   // ---------------------------------------------------------------- 10. staff household writes
   it('10. staff create/edit households and add/edit/link/unlink/remove members, with the citizen-side rules', async () => {
-    const created = await call('POST', '/staff/households', sa, { head: 'MM-RES-2024-9103', family_name: 'Ramos', household: { housingType: 'Concrete', number_of_rooms: 2 } });
+    const created = await call('POST', '/staff/households', sa, {
+      head: 'MM-RES-2024-9103',
+      family_name: 'Ramos',
+      household: { housingType: 'Concrete', number_of_rooms: 2 },
+    });
     assert.equal(created.statusCode, 201, created.body);
     const h = created.json();
     assert.equal(h.barangay, 'Tawad');
@@ -239,41 +299,103 @@ describe('v1.1.1 (M2 mobile + A2 portal)', () => {
     assert.equal((await call('POST', '/staff/households', sa, { head: 'MM-RES-2024-9102' })).json().error.code, 'ALREADY_LINKED');
     // View-only staff (MSWDO) and out-of-scope staff cannot write.
     assert.equal((await call('PATCH', `/staff/households/${h.id}`, mswdo2, { household: { number_of_rooms: 4 } })).statusCode, 403);
-    const edited = await call('PATCH', `/staff/households/${h.id}`, sa, { household: { number_of_rooms: 4, water_source: 'Deep Well' }, expected_version: h.version });
+    const edited = await call('PATCH', `/staff/households/${h.id}`, sa, {
+      household: { number_of_rooms: 4, water_source: 'Deep Well' },
+      expected_version: h.version,
+    });
     assert.equal(edited.statusCode, 200, edited.body);
     assert.equal(edited.json().info.number_of_rooms, 4);
     assert.ok(edited.json().version > h.version);
     const stale = await call('PATCH', `/staff/households/${h.id}`, sa, { household: { number_of_rooms: 5 }, expected_version: h.version });
     assert.equal(stale.statusCode, 409);
     // Members.
-    const linked = await call('POST', `/staff/households/${h.id}/members`, sa, { relationship_to_head: 'Sibling', linked_account_id: 'MM-RES-2024-9103-DUP', expected_version: edited.json().version });
+    const linked = await call('POST', `/staff/households/${h.id}/members`, sa, {
+      relationship_to_head: 'Sibling',
+      linked_account_id: 'MM-RES-2024-9103-DUP',
+      expected_version: edited.json().version,
+    });
     assert.equal(linked.statusCode, 201, linked.body);
     const member = linked.json().families[0].members.find((x: { linked_account_id: string | null }) => x.linked_account_id !== null);
     assert.equal(member.full_name, 'Jocelyn Ramos');
     assert.equal(member.birthdate, '1995-07-21');
-    assert.equal((await call('POST', `/staff/households/${h.id}/members`, sa, { relationship_to_head: 'Spouse', linked_account_id: 'MM-RES-2024-9102' })).json().error.code, 'ALREADY_LINKED');
-    assert.equal((await call('POST', `/staff/households/${h.id}/members`, sa, { relationship_to_head: 'Spouse', linked_account_id: 'MM-RES-2024-9103' })).json().error.code, 'HEAD_CANNOT_BE_MEMBER');
-    assert.equal((await call('POST', `/staff/households/${h.id}/members`, sa, { relationship_to_head: 'Head', full_name: 'X' })).statusCode, 400);
+    assert.equal(
+      (
+        await call('POST', `/staff/households/${h.id}/members`, sa, {
+          relationship_to_head: 'Spouse',
+          linked_account_id: 'MM-RES-2024-9102',
+        })
+      ).json().error.code,
+      'ALREADY_LINKED',
+    );
+    assert.equal(
+      (
+        await call('POST', `/staff/households/${h.id}/members`, sa, {
+          relationship_to_head: 'Spouse',
+          linked_account_id: 'MM-RES-2024-9103',
+        })
+      ).json().error.code,
+      'HEAD_CANNOT_BE_MEMBER',
+    );
+    assert.equal(
+      (await call('POST', `/staff/households/${h.id}/members`, sa, { relationship_to_head: 'Head', full_name: 'X' })).statusCode,
+      400,
+    );
     assert.equal((await call('POST', `/staff/households/${h.id}/members`, sa, { relationship_to_head: 'Son' })).statusCode, 400);
-    const kid = await call('POST', `/staff/households/${h.id}/members`, sa, { relationship_to_head: 'Daughter', full_name: 'Bea Ramos', birthdate: '2015-01-01' });
+    const kid = await call('POST', `/staff/households/${h.id}/members`, sa, {
+      relationship_to_head: 'Daughter',
+      full_name: 'Bea Ramos',
+      birthdate: '2015-01-01',
+    });
     assert.equal(kid.statusCode, 201);
-    assert.equal((await call('POST', `/staff/households/${h.id}/members`, sa, { relationship_to_head: 'Daughter', full_name: 'bea  ramos', birthdate: '2015-01-01' })).json().error.code, 'MEMBER_EXISTS');
-    assert.equal((await call('POST', `/staff/households/${h.id}/members`, sa, { relationship_to_head: 'Son', full_name: 'Future', birthdate: '2999-01-01' })).json().error.code, 'INVALID_BIRTHDATE');
-    const unlink = await call('PATCH', `/staff/households/${h.id}/members/${member.id}`, sa, { linked_account_id: null, occupation: 'Vendor', expected_version: member.version });
+    assert.equal(
+      (
+        await call('POST', `/staff/households/${h.id}/members`, sa, {
+          relationship_to_head: 'Daughter',
+          full_name: 'bea  ramos',
+          birthdate: '2015-01-01',
+        })
+      ).json().error.code,
+      'MEMBER_EXISTS',
+    );
+    assert.equal(
+      (
+        await call('POST', `/staff/households/${h.id}/members`, sa, {
+          relationship_to_head: 'Son',
+          full_name: 'Future',
+          birthdate: '2999-01-01',
+        })
+      ).json().error.code,
+      'INVALID_BIRTHDATE',
+    );
+    const unlink = await call('PATCH', `/staff/households/${h.id}/members/${member.id}`, sa, {
+      linked_account_id: null,
+      occupation: 'Vendor',
+      expected_version: member.version,
+    });
     assert.equal(unlink.statusCode, 200, unlink.body);
     const after = unlink.json().families[0].members.find((x: { id: string }) => x.id === member.id);
     assert.equal(after.linked_account_id, null);
     assert.equal(after.occupation, 'Vendor');
-    assert.equal((await call('PATCH', `/staff/households/${h.id}/members/${member.id}`, sa, { occupation: 'X', expected_version: member.version })).statusCode, 409);
+    assert.equal(
+      (await call('PATCH', `/staff/households/${h.id}/members/${member.id}`, sa, { occupation: 'X', expected_version: member.version }))
+        .statusCode,
+      409,
+    );
     const relink = await call('PATCH', `/staff/households/${h.id}/members/${member.id}`, sa, { linked_account_id: 'MM-RES-2024-9103-DUP' });
     assert.equal(relink.statusCode, 200, relink.body);
     const removed = await call('DELETE', `/staff/households/${h.id}/members/${member.id}`, sa);
     assert.equal(removed.statusCode, 200, removed.body);
-    assert.equal(removed.json().families[0].members.some((x: { id: string }) => x.id === member.id), false);
+    assert.equal(
+      removed.json().families[0].members.some((x: { id: string }) => x.id === member.id),
+      false,
+    );
     assert.equal((await call('DELETE', `/staff/households/${h.id}/members/${member.id}`, sa)).statusCode, 404);
     // Audited, and in the head's profile history.
     const actions = (await app.deps.store.repo(C.auditLog).all({ entity: 'household', entity_id: h.id })).map((a) => a.action).sort();
-    assert.deepEqual([...new Set(actions)], ['household.create', 'household.member_add', 'household.member_remove', 'household.member_update', 'household.update']);
+    assert.deepEqual(
+      [...new Set(actions)],
+      ['household.create', 'household.member_add', 'household.member_remove', 'household.member_update', 'household.update'],
+    );
     const detail = (await call('GET', '/staff/residents/MM-RES-2024-9103', sa)).json();
     assert.ok(detail.history.some((e: { field: string }) => e.field === 'family_member.added'));
     assert.equal(detail.householdId, h.id);
@@ -284,7 +406,11 @@ describe('v1.1.1 (M2 mobile + A2 portal)', () => {
     const ben = await register('Ben', 'Tolentino', '09171239002', 'Tawad');
     const benId = (await call('GET', '/auth/me', ben)).json().user.id as string;
     const { submission, id_scan_file_id } = await submit(ben);
-    const asked = await call('POST', `/staff/verification/${submission}/decision`, tawad1, { decision: 'request_info', reason: 'The address could not be confirmed.', message: 'Please add your Sitio / Purok and a landmark.' });
+    const asked = await call('POST', `/staff/verification/${submission}/decision`, tawad1, {
+      decision: 'request_info',
+      reason: 'The address could not be confirmed.',
+      message: 'Please add your Sitio / Purok and a landmark.',
+    });
     assert.equal(asked.statusCode, 200, asked.body);
     assert.equal(asked.json().submission.status, 'Rejected');
     assert.equal(asked.json().submission.info_request.message, 'Please add your Sitio / Purok and a landmark.');
@@ -309,7 +435,16 @@ describe('v1.1.1 (M2 mobile + A2 portal)', () => {
     const audit = await app.deps.store.repo(C.auditLog).all({ entity: 'verification_submission', entity_id: submission });
     assert.ok(audit.some((a) => a.action === 'verification.request_info'));
     // A View-only staff user cannot ask.
-    assert.equal((await call('POST', `/staff/verification/${answered.json().current.id}/decision`, mswdo2, { decision: 'request_info', reason: 'abc', message: 'abc' })).statusCode, 403);
+    assert.equal(
+      (
+        await call('POST', `/staff/verification/${answered.json().current.id}/decision`, mswdo2, {
+          decision: 'request_info',
+          reason: 'abc',
+          message: 'abc',
+        })
+      ).statusCode,
+      403,
+    );
   });
 
   // ---------------------------------------------------------------- 12/13. detail + save reply
@@ -331,19 +466,39 @@ describe('v1.1.1 (M2 mobile + A2 portal)', () => {
   // ---------------------------------------------------------------- 14. demo residents
   it('14. demo residents for portal E2E in Tawad and Bacolod (verified, pending, duplicate pair, household)', async () => {
     for (const brgy of ['Tawad', 'Bacolod']) {
-      const rows = (await call('GET', `/staff/residents?barangay=${brgy}&limit=200`, sa)).json().items as Array<{ status: string; queue: string; residentNo: string }>;
-      assert.ok(rows.some((r) => r.status === 'Verified'), `${brgy} verified`);
-      assert.ok(rows.some((r) => r.queue === 'Pending Review'), `${brgy} pending`);
+      const rows = (await call('GET', `/staff/residents?barangay=${brgy}&limit=200`, sa)).json().items as Array<{
+        status: string;
+        queue: string;
+        residentNo: string;
+      }>;
+      assert.ok(
+        rows.some((r) => r.status === 'Verified'),
+        `${brgy} verified`,
+      );
+      assert.ok(
+        rows.some((r) => r.queue === 'Pending Review'),
+        `${brgy} pending`,
+      );
       const dups = (await call('GET', `/staff/duplicates?barangay=${brgy}`, sa)).json();
       assert.ok(dups.total >= 1, `${brgy} duplicate pair`);
       const hh = (await call('GET', `/staff/households?barangay=${brgy}`, sa)).json();
-      assert.ok(hh.items.some((x: { members: number }) => x.members >= 3), `${brgy} household`);
+      assert.ok(
+        hh.items.some((x: { members: number }) => x.members >= 3),
+        `${brgy} household`,
+      );
     }
     const villanueva = (await call('GET', '/staff/households/MM-RES-2024-9101', mswdo2)).json();
     assert.ok(villanueva.families[0].members.some((m: { linked_account_id: string | null }) => m.linked_account_id !== null));
-    assert.ok((await call('GET', '/staff/verification-queue', tawad1)).json().items.some((r: { resident_no: string }) => r.resident_no === 'MM-RES-2024-9102'));
+    assert.ok(
+      (await call('GET', '/staff/verification-queue', tawad1))
+        .json()
+        .items.some((r: { resident_no: string }) => r.resident_no === 'MM-RES-2024-9102'),
+    );
     const emails = (await app.deps.store.repo(C.users).all({ kind: 'citizen' })).map((u) => u.email ?? '');
-    assert.ok(emails.every((e) => e.endsWith('@example.com')), 'synthetic emails only');
+    assert.ok(
+      emails.every((e) => e.endsWith('@example.com')),
+      'synthetic emails only',
+    );
   });
 
   // ---------------------------------------------------------------- 7. sweep (last: moves the clock)
@@ -374,7 +529,12 @@ describe('v1.1.1 (M2 mobile + A2 portal)', () => {
     assert.equal((await app.deps.store.repo(C.mockRefreshTokens).all({ session_id: s.session_id })).length, 0);
     // The daily job runs it too and records the run.
     await app.deps.store.run(async (tx) => {
-      await tx.repo(C.authRevocations).insert({ id: 'jti:sweep-test', auth_uid: null, reason: 'sign_out', expires_at: new Date(clock.now().getTime() - DAY).toISOString() });
+      await tx.repo(C.authRevocations).insert({
+        id: 'jti:sweep-test',
+        auth_uid: null,
+        reason: 'sign_out',
+        expires_at: new Date(clock.now().getTime() - DAY).toISOString(),
+      });
     });
     clock.advance(DAY + 60_000);
     await app.deps.background.drain();
@@ -387,10 +547,20 @@ describe('v1.1.1 (M2 mobile + A2 portal)', () => {
 });
 
 describe('v1.1.1 nested camelCase → snake_case (plugins/input-keys.ts)', () => {
-  const schema = z.object({ family_name: z.string().optional(), personal: z.object({ first_name: z.string().optional(), is_pwd: z.boolean().optional() }).optional(), keepCamel: z.string().optional() });
+  const schema = z.object({
+    family_name: z.string().optional(),
+    personal: z.object({ first_name: z.string().optional(), is_pwd: z.boolean().optional() }).optional(),
+    keepCamel: z.string().optional(),
+  });
   it('renames nested keys the schema declares in snake_case; snake_case wins; camelCase-on-purpose keys stay', () => {
-    assert.deepEqual(normalizeInputKeysDeep({ familyName: 'A', personal: { firstName: 'B', isPWD: true }, keepCamel: 'x' }, schema), { family_name: 'A', personal: { first_name: 'B', is_pwd: true }, keepCamel: 'x' });
-    const both = normalizeInputKeysDeep({ personal: { firstName: 'camel', first_name: 'snake' } }, schema) as { personal: Record<string, unknown> };
+    assert.deepEqual(normalizeInputKeysDeep({ familyName: 'A', personal: { firstName: 'B', isPWD: true }, keepCamel: 'x' }, schema), {
+      family_name: 'A',
+      personal: { first_name: 'B', is_pwd: true },
+      keepCamel: 'x',
+    });
+    const both = normalizeInputKeysDeep({ personal: { firstName: 'camel', first_name: 'snake' } }, schema) as {
+      personal: Record<string, unknown>;
+    };
     assert.equal(schema.parse(both).personal?.first_name, 'snake');
     const reversed = normalizeInputKeysDeep({ personal: { first_name: 'snake', firstName: 'camel' } }, schema);
     assert.equal(schema.parse(reversed).personal?.first_name, 'snake');

@@ -6,7 +6,12 @@ import { deleteRequestChat } from '../request-chat/service.ts';
 import { retentionRules, type RetentionRule } from '../directory/service.ts';
 import { retentionDecision } from '../support/service.ts';
 
-interface SweepResult { at: string; files_expired: number; deleted: Record<string, number>; skipped: string[] }
+interface SweepResult {
+  at: string;
+  files_expired: number;
+  deleted: Record<string, number>;
+  skipped: string[];
+}
 
 /** Rows handled per unit of work. Each batch is its own short transaction, so the write lock is never held for long. */
 const BATCH = 200;
@@ -14,7 +19,11 @@ const DAY = 86_400_000;
 
 /** The finished statuses, spelled out so each is an indexed equality read. Keyed by the type: a new status fails to compile here. */
 const PAYMENT_SETTLED: Record<Exclude<PaymentStatus, 'pending'>, true> = { paid: true, failed: true, expired: true, refunded: true };
-const VERIFICATION_DECIDED: Record<Exclude<VerificationStatus, 'Pending Review' | 'Resubmitted'>, true> = { Approved: true, Rejected: true, Revoked: true };
+const VERIFICATION_DECIDED: Record<Exclude<VerificationStatus, 'Pending Review' | 'Resubmitted'>, true> = {
+  Approved: true,
+  Rejected: true,
+  Revoked: true,
+};
 
 /** One indexed read: at most `limit` candidate rows created before `lt`, oldest first. */
 type Candidates<T> = (tx: RepositoryFactory, lt: string, limit: number) => Promise<T[]>;
@@ -41,7 +50,11 @@ export async function retentionSweep(deps: Deps, opts: { batch?: number } = {}):
   const result: SweepResult = { at, files_expired: 0, deleted: {}, skipped: [] };
 
   /** Runs batches of `read`, each its own unit of work, until one comes back short; `done` gets what each batch took. */
-  const inBatches = async <T>(read: (tx: RepositoryFactory) => Promise<T[]>, handle: (tx: RepositoryFactory, r: T) => Promise<boolean>, done: (n: number) => void) => {
+  const inBatches = async <T>(
+    read: (tx: RepositoryFactory) => Promise<T[]>,
+    handle: (tx: RepositoryFactory, r: T) => Promise<boolean>,
+    done: (n: number) => void,
+  ) => {
     for (;;) {
       const { seen, taken } = await store.run(async (tx) => {
         const rows = await read(tx);
@@ -56,19 +69,33 @@ export async function retentionSweep(deps: Deps, opts: { batch?: number } = {}):
     }
   };
 
-  const sweep = async <T extends Row>(record: string, reads: Array<Candidates<T>>, finished: (r: T) => boolean, remove: (tx: RepositoryFactory, r: T) => Promise<void>) => {
+  const sweep = async <T extends Row>(
+    record: string,
+    reads: Array<Candidates<T>>,
+    finished: (r: T) => boolean,
+    remove: (tx: RepositoryFactory, r: T) => Promise<void>,
+  ) => {
     const rule: RetentionRule | undefined = rules[record];
-    if (!rule || rule.status !== 'Set' || rule.action !== 'delete') { result.skipped.push(record); return; }
+    if (!rule || rule.status !== 'Set' || rule.action !== 'delete') {
+      result.skipped.push(record);
+      return;
+    }
     result.deleted[record] = 0;
     if (rule.keep_days === null) return; // retentionDecision erases nothing without a period
     // retentionDecision erases a row once now >= created_at + keep_days, i.e. created_at <= now - keep_days.
     const lt = new Date(now.getTime() - rule.keep_days * DAY + 1).toISOString();
     for (const read of reads) {
-      await inBatches((tx) => read(tx, lt, batch), async (tx, r) => {
-        if (!finished(r) || !retentionDecision(rule, r.created_at, now).erase) return false;
-        await remove(tx, r);
-        return true;
-      }, (n) => { result.deleted[record]! += n; });
+      await inBatches(
+        (tx) => read(tx, lt, batch),
+        async (tx, r) => {
+          if (!finished(r) || !retentionDecision(rule, r.created_at, now).erase) return false;
+          await remove(tx, r);
+          return true;
+        },
+        (n) => {
+          result.deleted[record]! += n;
+        },
+      );
     }
   };
   const before = (lt: string) => ({ field: 'created_at' as const, lt });
@@ -81,24 +108,73 @@ export async function retentionSweep(deps: Deps, opts: { batch?: number } = {}):
         await tx.repo(C.files).update(f.id, { deleted_at: at });
         return true;
       },
-      (n) => { result.files_expired += n; },
+      (n) => {
+        result.files_expired += n;
+      },
     );
-    await sweep('incident_reports', [(tx, lt, limit) => tx.repo(C.incidents).find({ where: { status: 'Closed' }, in: { command_managed: [false, undefined] }, range: before(lt), limit })],
-      (r) => !r.command_managed && r.status === 'Closed', (tx, r) => tx.repo(C.incidents).delete(r.id));
+    await sweep(
+      'incident_reports',
+      [
+        (tx, lt, limit) =>
+          tx.repo(C.incidents).find({ where: { status: 'Closed' }, in: { command_managed: [false, undefined] }, range: before(lt), limit }),
+      ],
+      (r) => !r.command_managed && r.status === 'Closed',
+      (tx, r) => tx.repo(C.incidents).delete(r.id),
+    );
     // BE-10: a request's chat follows the request's retention (it goes with it).
-    const dropRequest = async (tx: RepositoryFactory, id: string) => { await deleteRequestChat(tx, id, at); await tx.repo(C.requests).delete(id); };
-    const doneRequests = (kind: 'dokyu' | 'tulong') => [...DONE_STATUSES].map((status): Candidates<RequestRow> =>
-      (tx, lt, limit) => tx.repo(C.requests).find({ where: { kind, status }, range: before(lt), limit }));
-    await sweep('document_requests', doneRequests('dokyu'), (r) => DONE_STATUSES.has(r.status), (tx, r) => dropRequest(tx, r.id));
-    await sweep('assistance_applications', doneRequests('tulong'), (r) => DONE_STATUSES.has(r.status), (tx, r) => dropRequest(tx, r.id));
-    await sweep('payments', (Object.keys(PAYMENT_SETTLED) as PaymentStatus[]).map((status) => (tx: RepositoryFactory, lt: string, limit: number) =>
-      tx.repo(C.payments).find({ where: { status }, range: before(lt), limit })), (r) => r.status !== 'pending', (tx, r) => tx.repo(C.payments).delete(r.id));
-    await sweep('verification_documents', (Object.keys(VERIFICATION_DECIDED) as VerificationStatus[]).map((status) => (tx: RepositoryFactory, lt: string, limit: number) =>
-      tx.repo(C.verificationSubmissions).find({ where: { status }, range: before(lt), limit })), (r) => r.status !== 'Pending Review' && r.status !== 'Resubmitted', async (tx, r) => {
-      for (const fid of [r.id_scan_file_id, r.selfie_file_id]) if (fid) { const f = await tx.repo(C.files).get(fid); if (f && !f.deleted_at) await tx.repo(C.files).update(fid, { deleted_at: at }); }
-      await tx.repo(C.verificationSubmissions).delete(r.id);
-    });
-    await sweep('audit_log', [(tx, lt, limit) => tx.repo(C.auditLog).find({ range: before(lt), limit })], () => true, (tx, r) => tx.repo(C.auditLog).delete(r.id));
+    const dropRequest = async (tx: RepositoryFactory, id: string) => {
+      await deleteRequestChat(tx, id, at);
+      await tx.repo(C.requests).delete(id);
+    };
+    const doneRequests = (kind: 'dokyu' | 'tulong') =>
+      [...DONE_STATUSES].map(
+        (status): Candidates<RequestRow> =>
+          (tx, lt, limit) =>
+            tx.repo(C.requests).find({ where: { kind, status }, range: before(lt), limit }),
+      );
+    await sweep(
+      'document_requests',
+      doneRequests('dokyu'),
+      (r) => DONE_STATUSES.has(r.status),
+      (tx, r) => dropRequest(tx, r.id),
+    );
+    await sweep(
+      'assistance_applications',
+      doneRequests('tulong'),
+      (r) => DONE_STATUSES.has(r.status),
+      (tx, r) => dropRequest(tx, r.id),
+    );
+    await sweep(
+      'payments',
+      (Object.keys(PAYMENT_SETTLED) as PaymentStatus[]).map(
+        (status) => (tx: RepositoryFactory, lt: string, limit: number) =>
+          tx.repo(C.payments).find({ where: { status }, range: before(lt), limit }),
+      ),
+      (r) => r.status !== 'pending',
+      (tx, r) => tx.repo(C.payments).delete(r.id),
+    );
+    await sweep(
+      'verification_documents',
+      (Object.keys(VERIFICATION_DECIDED) as VerificationStatus[]).map(
+        (status) => (tx: RepositoryFactory, lt: string, limit: number) =>
+          tx.repo(C.verificationSubmissions).find({ where: { status }, range: before(lt), limit }),
+      ),
+      (r) => r.status !== 'Pending Review' && r.status !== 'Resubmitted',
+      async (tx, r) => {
+        for (const fid of [r.id_scan_file_id, r.selfie_file_id])
+          if (fid) {
+            const f = await tx.repo(C.files).get(fid);
+            if (f && !f.deleted_at) await tx.repo(C.files).update(fid, { deleted_at: at });
+          }
+        await tx.repo(C.verificationSubmissions).delete(r.id);
+      },
+    );
+    await sweep(
+      'audit_log',
+      [(tx, lt, limit) => tx.repo(C.auditLog).find({ range: before(lt), limit })],
+      () => true,
+      (tx, r) => tx.repo(C.auditLog).delete(r.id),
+    );
     result.skipped.push('resident_profiles');
   } catch (err) {
     // The batches before the failure are committed: record them, then fail the job (the next run resumes).

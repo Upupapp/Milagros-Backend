@@ -16,15 +16,26 @@ import { resolveBarangayRef } from '../reference/barangay-ref.ts';
 import { CLASSES, type ClassLabel } from './options.ts';
 import { syncHousehold } from './households.ts';
 import {
-  accountMirror, addMonths, ageOn, classesOf, completeness, emergencyDto, ensureIndividual, photoState, PHOTO_COOLDOWN_MONTHS,
-  toMobileHousehold, toMobileIndividual,
+  accountMirror,
+  addMonths,
+  ageOn,
+  classesOf,
+  completeness,
+  emergencyDto,
+  ensureIndividual,
+  photoState,
+  PHOTO_COOLDOWN_MONTHS,
+  toMobileHousehold,
+  toMobileIndividual,
 } from './profile.ts';
 
 const NAME_FIELDS = ['first_name', 'middle_name', 'last_name', 'suffix'] as const;
 /** BE-23: bookkeeping that moves with `mobile`; the history shows the number change, not these. */
 const UNLOGGED = new Set<string>(['mobile_source', 'mobile_verified_at']);
 
-type IndividualPatch = Partial<Omit<IndividualRow, 'id' | 'version' | 'created_at' | 'updated_at' | 'account_id' | 'user_id' | 'household'>> & {
+type IndividualPatch = Partial<
+  Omit<IndividualRow, 'id' | 'version' | 'created_at' | 'updated_at' | 'account_id' | 'user_id' | 'household'>
+> & {
   household?: Partial<IndividualRow['household']>;
 };
 
@@ -65,10 +76,20 @@ export async function applyIndividualPatch(
   // Households (Sprint 10): the household/family rows follow the head's profile.
   await syncHousehold(tx, updated);
   const get = (row: IndividualRow, f: string) =>
-    f.startsWith('household.') ? (row.household as unknown as Record<string, unknown>)[f.slice(10)] ?? null : (row as unknown as Record<string, unknown>)[f] ?? null;
+    f.startsWith('household.')
+      ? ((row.household as unknown as Record<string, unknown>)[f.slice(10)] ?? null)
+      : ((row as unknown as Record<string, unknown>)[f] ?? null);
   for (const f of changed) {
     if (UNLOGGED.has(f)) continue;
-    await tx.repo(C.profileChanges).insert({ account_id: account.id, field: f, old_value: get(ind, f), new_value: get(updated, f), source: by.source, by_user_id: by.user_id, by_label: by.label });
+    await tx.repo(C.profileChanges).insert({
+      account_id: account.id,
+      field: f,
+      old_value: get(ind, f),
+      new_value: get(updated, f),
+      source: by.source,
+      by_user_id: by.user_id,
+      by_label: by.label,
+    });
   }
   return { ind: updated, changed };
 }
@@ -85,15 +106,27 @@ export async function citizenProfile(req: FastifyRequest) {
 
 /** BE-23: the mobile number and how it reached the server (citizen profile). */
 function mobileDto(ind: IndividualRow) {
-  const source = ind.mobile ? ind.mobile_source ?? null : null;
-  return { number: ind.mobile ?? null, verified: source === 'verified', source, verified_at: source === 'verified' ? ind.mobile_verified_at ?? null : null };
+  const source = ind.mobile ? (ind.mobile_source ?? null) : null;
+  return {
+    number: ind.mobile ?? null,
+    verified: source === 'verified',
+    source,
+    verified_at: source === 'verified' ? (ind.mobile_verified_at ?? null) : null,
+  };
 }
 
 function profileDto(account: ResidentAccountRow, ind: IndividualRow, emergency: Parameters<typeof emergencyDto>[0], now: Date) {
   const verified = accessLevelOf(account.status) === 'Verified';
   const e = emergencyDto(emergency);
   return {
-    account: { id: account.id, resident_no: account.resident_no, status: account.status, access_level: accessLevelOf(account.status), barangay: account.barangay, barangay_id: account.barangay_id },
+    account: {
+      id: account.id,
+      resident_no: account.resident_no,
+      status: account.status,
+      access_level: accessLevelOf(account.status),
+      barangay: account.barangay,
+      barangay_id: account.barangay_id,
+    },
     profile: {
       citizenAccountId: account.id,
       personal: toMobileIndividual(ind),
@@ -126,12 +159,19 @@ export async function patchCitizenProfile(req: FastifyRequest, body: CitizenProf
   return store.run(async (tx) => {
     const ind = await ensureIndividual(tx, account);
     const verified = accessLevelOf(account.status) === 'Verified';
-    if (req.server.deps.onboarding && body.personal?.birthdate && body.personal.birthdate > clock.now().toISOString().slice(0, 10)) throw new AppError(400, 'INVALID_BIRTHDATE', 'Birthdate cannot be in the future');
+    if (req.server.deps.onboarding && body.personal?.birthdate && body.personal.birthdate > clock.now().toISOString().slice(0, 10))
+      throw new AppError(400, 'INVALID_BIRTHDATE', 'Birthdate cannot be in the future');
     const personal = { ...(body.personal ?? {}) };
     // Name fields are locked once the account is verified (mobile and portal: a name change means registering again with an ID).
     if (verified) {
       const touched = NAME_FIELDS.filter((f) => personal[f] !== undefined && (personal[f] ?? null) !== (ind[f] ?? null));
-      if (touched.length) throw new AppError(409, 'NAME_LOCKED', 'Your name is locked after verification. To change it, visit your barangay hall with a valid ID.', { fields: touched });
+      if (touched.length)
+        throw new AppError(
+          409,
+          'NAME_LOCKED',
+          'Your name is locked after verification. To change it, visit your barangay hall with a valid ID.',
+          { fields: touched },
+        );
     }
     const wantsBarangay = personal.barangay !== undefined || personal.barangay_id !== undefined;
     let patch: IndividualPatch = { ...personal };
@@ -139,7 +179,10 @@ export async function patchCitizenProfile(req: FastifyRequest, body: CitizenProf
     if (wantsBarangay) {
       const b = await resolveBarangayRef(tx, { barangay: personal.barangay, barangay_id: personal.barangay_id });
       if (b.name !== ind.barangay) {
-        if (verified) throw new AppError(409, 'BARANGAY_LOCKED', 'A verified resident moves barangay through the LGU (transfer).', { field: 'barangay' });
+        if (verified)
+          throw new AppError(409, 'BARANGAY_LOCKED', 'A verified resident moves barangay through the LGU (transfer).', {
+            field: 'barangay',
+          });
         patch = { ...patch, barangay: b.name, barangay_id: b.id };
       } else {
         delete patch.barangay;
@@ -161,7 +204,15 @@ export async function patchCitizenProfile(req: FastifyRequest, body: CitizenProf
       } else if (emergency) emergency = await tx.repo(C.emergencyContacts).update(emergency.id, body.emergencyContact);
       else emergency = await tx.repo(C.emergencyContacts).insert({ account_id: account.id, ...body.emergencyContact });
       if (!isDeepStrictEqual(before, emergencyDto(emergency))) {
-        await tx.repo(C.profileChanges).insert({ account_id: account.id, field: 'emergency_contact', old_value: before, new_value: emergencyDto(emergency), source: by.source, by_user_id: by.user_id, by_label: by.label });
+        await tx.repo(C.profileChanges).insert({
+          account_id: account.id,
+          field: 'emergency_contact',
+          old_value: before,
+          new_value: emergencyDto(emergency),
+          source: by.source,
+          by_user_id: by.user_id,
+          by_label: by.label,
+        });
         changed.push('emergency_contact');
         // v1.1.1: the emergency contact is part of the profile, so changing it moves the profile version (and ETag) on.
         if (updated.version === ind.version) updated = await tx.repo(C.individuals).update(updated.id, {});
@@ -187,20 +238,35 @@ export async function saveVerifiedMobile(req: FastifyRequest, phoneToken: string
     if (!(err instanceof AuthError)) throw err;
     if (err.code === 'NOT_SUPPORTED') throw new AppError(501, 'NOT_SUPPORTED', 'Phone verification is not available on this server.');
     // 400, not 401: the resident's own session is fine; only the proof is not.
-    throw new AppError(400, 'PHONE_TOKEN_INVALID', err.code === 'TOKEN_EXPIRED' ? 'The code was confirmed too long ago. Verify the number again.' : 'The phone verification could not be checked. Verify the number again.');
+    throw new AppError(
+      400,
+      'PHONE_TOKEN_INVALID',
+      err.code === 'TOKEN_EXPIRED'
+        ? 'The code was confirmed too long ago. Verify the number again.'
+        : 'The phone verification could not be checked. Verify the number again.',
+    );
   }
-  if (!phone) throw new AppError(400, 'MOBILE_NOT_IN_TOKEN', 'This sign-in did not verify a phone number. Verify the number with a code first.');
+  if (!phone)
+    throw new AppError(400, 'MOBILE_NOT_IN_TOKEN', 'This sign-in did not verify a phone number. Verify the number with a code first.');
   const mobile = normalizeMobile(phone);
   if (!mobile) throw new AppError(400, 'MOBILE_NOT_PH', 'Use a Philippine mobile number (09XX XXX XXXX or +63 9XX XXX XXXX).');
   return store.run(async (tx) => {
     const holders = await tx.repo(C.residentAccounts).all({ mobile });
     if (holders.some((h) => h.id !== account.id && !h.blocked && h.mobile_source === 'verified')) {
-      throw new AppError(409, 'MOBILE_IN_USE', 'This number is already verified on another account. Use a different number, or ask your barangay hall for help.');
+      throw new AppError(
+        409,
+        'MOBILE_IN_USE',
+        'This number is already verified on another account. Use a different number, or ask your barangay hall for help.',
+      );
     }
     const ind = await ensureIndividual(tx, account);
-    const { ind: updated } = await applyIndividualPatch(tx, account, ind,
+    const { ind: updated } = await applyIndividualPatch(
+      tx,
+      account,
+      ind,
       { mobile, mobile_source: 'verified', mobile_verified_at: clock.now().toISOString() },
-      { source: 'citizen', user_id: user.id, label: fullName(account) });
+      { source: 'citizen', user_id: user.id, label: fullName(account) },
+    );
     const fresh = await tx.repo(C.residentAccounts).require(account.id);
     return profileDto(fresh, updated, await tx.repo(C.emergencyContacts).findOne({ account_id: account.id }), clock.now());
   });
@@ -209,10 +275,12 @@ export async function saveVerifiedMobile(req: FastifyRequest, phoneToken: string
 /** Staff and citizens see a resident's files under the resident's current barangay. */
 async function moveFiles(tx: RepositoryFactory, userId: string | null, barangay: string, barangayId: string) {
   if (!userId) return;
-  for (const f of await tx.repo(C.files).all({ subject_user_id: userId })) await tx.repo(C.files).update(f.id, { barangay, barangay_id: barangayId });
+  for (const f of await tx.repo(C.files).all({ subject_user_id: userId }))
+    await tx.repo(C.files).update(f.id, { barangay, barangay_id: barangayId });
   // An open verification follows the resident to the new barangay's queue (Sprint 9).
   for (const v of await tx.repo(C.verificationSubmissions).all({ user_id: userId })) {
-    if (v.status === 'Pending Review' || v.status === 'Resubmitted') await tx.repo(C.verificationSubmissions).update(v.id, { barangay, barangay_id: barangayId });
+    if (v.status === 'Pending Review' || v.status === 'Resubmitted')
+      await tx.repo(C.verificationSubmissions).update(v.id, { barangay, barangay_id: barangayId });
   }
 }
 
@@ -229,13 +297,32 @@ export async function setCitizenPhoto(req: FastifyRequest, fileId: string | null
     } else {
       const state = photoState(ind, now);
       if (state.on_cooldown) {
-        throw new AppError(409, 'PHOTO_COOLDOWN', `You can change your profile photo again on ${state.next_change_allowed_at!.slice(0, 10)}.`, { next_change_allowed_at: state.next_change_allowed_at, cooldown_months: PHOTO_COOLDOWN_MONTHS });
+        throw new AppError(
+          409,
+          'PHOTO_COOLDOWN',
+          `You can change your profile photo again on ${state.next_change_allowed_at!.slice(0, 10)}.`,
+          { next_change_allowed_at: state.next_change_allowed_at, cooldown_months: PHOTO_COOLDOWN_MONTHS },
+        );
       }
-      await attachFile(tx, fileId, { entity: 'individual_photo', entity_id: ind.id }, { purposes: ['profile_photo'], ownerUserId: user.id });
+      await attachFile(
+        tx,
+        fileId,
+        { entity: 'individual_photo', entity_id: ind.id },
+        { purposes: ['profile_photo'], ownerUserId: user.id },
+      );
       patch = { photo_file_id: fileId, last_photo_change_at: now.toISOString() };
     }
-    const { ind: updated } = await applyIndividualPatch(tx, account, ind, patch, { source: 'citizen', user_id: user.id, label: fullName(account) });
-    return { photo: photoState(updated, now), next_change_allowed_at: updated.last_photo_change_at ? addMonths(updated.last_photo_change_at, PHOTO_COOLDOWN_MONTHS).toISOString() : null };
+    const { ind: updated } = await applyIndividualPatch(tx, account, ind, patch, {
+      source: 'citizen',
+      user_id: user.id,
+      label: fullName(account),
+    });
+    return {
+      photo: photoState(updated, now),
+      next_change_allowed_at: updated.last_photo_change_at
+        ? addMonths(updated.last_photo_change_at, PHOTO_COOLDOWN_MONTHS).toISOString()
+        : null,
+    };
   });
 }
 
@@ -250,11 +337,35 @@ export function portalStatus(status: string): 'Verified' | 'Unverified' | 'Rejec
 /** The portal's ResidentRecord shape (core/resident-store.ts), from live data. */
 export function residentRecord(a: ResidentAccountRow, ind: IndividualRow, now: Date) {
   return {
-    id: a.id, residentNo: a.resident_no, name: fullName(a), barangay: a.barangay, barangayId: a.barangay_id,
-    purok: ind.sitio_purok ?? '', address: ind.complete_address ?? '', birthdate: ind.birthdate ?? '', age: ageOn(ind.birthdate, now),
-    sex: ind.sex ?? '', civilStatus: ind.civil_status ?? '', mobile: ind.mobile ?? '', mobileSource: mobileDto(ind).source, email: ind.email ?? '', occupation: ind.occupation ?? '',
-    education: ind.educational_attainment ?? '', classes: classesOf(ind), rsbsaNo: ind.rsbsa_no ?? null, fishrNo: ind.fishr_no ?? null, deceasedOn: ind.deceased_on ?? null, movedOutOn: ind.moved_out_on ?? null, movedTo: ind.moved_to ?? null, joined: a.created_at, completeness: completeness(ind).overall,
-    status: portalStatus(a.status), queue: a.status, blocked: a.blocked, source: ind.source, version: ind.version,
+    id: a.id,
+    residentNo: a.resident_no,
+    name: fullName(a),
+    barangay: a.barangay,
+    barangayId: a.barangay_id,
+    purok: ind.sitio_purok ?? '',
+    address: ind.complete_address ?? '',
+    birthdate: ind.birthdate ?? '',
+    age: ageOn(ind.birthdate, now),
+    sex: ind.sex ?? '',
+    civilStatus: ind.civil_status ?? '',
+    mobile: ind.mobile ?? '',
+    mobileSource: mobileDto(ind).source,
+    email: ind.email ?? '',
+    occupation: ind.occupation ?? '',
+    education: ind.educational_attainment ?? '',
+    classes: classesOf(ind),
+    rsbsaNo: ind.rsbsa_no ?? null,
+    fishrNo: ind.fishr_no ?? null,
+    deceasedOn: ind.deceased_on ?? null,
+    movedOutOn: ind.moved_out_on ?? null,
+    movedTo: ind.moved_to ?? null,
+    joined: a.created_at,
+    completeness: completeness(ind).overall,
+    status: portalStatus(a.status),
+    queue: a.status,
+    blocked: a.blocked,
+    source: ind.source,
+    version: ind.version,
   };
 }
 
@@ -300,7 +411,11 @@ export async function staffPatchResident(req: FastifyRequest, id: string, body: 
       // BE-24 (owner, 19 Nov 2026): staff never overwrite or clear a number the resident verified; they remove it with
       // POST /staff/residents/{id}/mobile/remove and a reason, and the resident verifies a new one in the app.
       if (ind.mobile && ind.mobile_source === 'verified') {
-        throw new AppError(409, 'MOBILE_VERIFIED_BY_RESIDENT', 'The resident verified this mobile number, so it cannot be changed here. Remove it with a reason; the resident then verifies a new number in the app.');
+        throw new AppError(
+          409,
+          'MOBILE_VERIFIED_BY_RESIDENT',
+          'The resident verified this mobile number, so it cannot be changed here. Remove it with a reason; the resident then verifies a new number in the app.',
+        );
       }
       patch.mobile = body.mobile;
       patch.mobile_source = body.mobile ? 'staff' : null;
@@ -313,18 +428,33 @@ export async function staffPatchResident(req: FastifyRequest, id: string, body: 
     if (body.address !== undefined) patch.complete_address = body.address;
     // Sakuna step 5: only a flag or number that really changes is written, so an unset flag going to "no" (or an empty
     // number staying empty) adds no history line.
-    if (body.classes !== undefined) for (const [label, flag] of Object.entries(CLASSES)) {
-      const want = body.classes.includes(label as ClassLabel);
-      if ((ind[flag] ?? false) !== want) patch[flag] = want;
-    }
+    if (body.classes !== undefined)
+      for (const [label, flag] of Object.entries(CLASSES)) {
+        const want = body.classes.includes(label as ClassLabel);
+        if ((ind[flag] ?? false) !== want) patch[flag] = want;
+      }
     if (body.rsbsa_no !== undefined && (ind.rsbsa_no ?? null) !== (body.rsbsa_no || null)) patch.rsbsa_no = body.rsbsa_no || null;
     if (body.fishr_no !== undefined && (ind.fishr_no ?? null) !== (body.fishr_no || null)) patch.fishr_no = body.fishr_no || null;
     const before = residentRecord(account, ind, clock.now());
-    const { ind: updated, changed } = await applyIndividualPatch(tx, account, ind, patch, { source: 'staff', user_id: ctx.user.id, label: ctx.actor.name }, body.expected_version);
+    const { ind: updated, changed } = await applyIndividualPatch(
+      tx,
+      account,
+      ind,
+      patch,
+      { source: 'staff', user_id: ctx.user.id, label: ctx.actor.name },
+      body.expected_version,
+    );
     const fresh = await tx.repo(C.residentAccounts).require(account.id);
     const after = residentRecord(fresh, updated, clock.now());
     // v1.1.2: nothing changed → no-op (applyIndividualPatch kept the version; no audit row).
-    if (changed.length) await appendAudit(tx, req, { action: 'resident.update', entity: 'resident', entity_id: account.id, before, after: { ...after, changed } });
+    if (changed.length)
+      await appendAudit(tx, req, {
+        action: 'resident.update',
+        entity: 'resident',
+        entity_id: account.id,
+        before,
+        after: { ...after, changed },
+      });
     else markNoChange(req);
     return after;
   });
@@ -345,11 +475,23 @@ export async function removeResidentMobile(req: FastifyRequest, id: string, body
     const ind = await ensureIndividual(tx, account);
     if (!ind.mobile) throw new AppError(409, 'NO_MOBILE', 'This resident has no mobile number to remove.');
     const before = residentRecord(account, ind, clock.now());
-    const { ind: updated } = await applyIndividualPatch(tx, account, ind, { mobile: null, mobile_source: null, mobile_verified_at: null },
-      { source: 'staff', user_id: ctx.user.id, label: ctx.actor.name }, body.expected_version);
+    const { ind: updated } = await applyIndividualPatch(
+      tx,
+      account,
+      ind,
+      { mobile: null, mobile_source: null, mobile_verified_at: null },
+      { source: 'staff', user_id: ctx.user.id, label: ctx.actor.name },
+      body.expected_version,
+    );
     const fresh = await tx.repo(C.residentAccounts).require(account.id);
     const after = residentRecord(fresh, updated, clock.now());
-    await appendAudit(tx, req, { action: 'resident.mobile_remove', entity: 'resident', entity_id: account.id, before, after: { ...after, reason: body.reason, removed_source: before.mobileSource } });
+    await appendAudit(tx, req, {
+      action: 'resident.mobile_remove',
+      entity: 'resident',
+      entity_id: account.id,
+      before,
+      after: { ...after, reason: body.reason, removed_source: before.mobileSource },
+    });
     return after;
   });
 }
@@ -361,17 +503,39 @@ export async function transferResident(req: FastifyRequest, id: string, body: { 
     const account = await findResident(tx, id);
     assertCan(ctx.person, 'residents', 'Resident registry', 'Edit');
     // Moving a resident between barangays needs LGU-wide scope on Residents (portal resident-page canMove).
-    if (visibleBarangays(ctx.person, tabByKey('residents')) !== null) throw new AppError(403, 'LGU_SCOPE_REQUIRED', 'Only staff with whole-LGU scope can transfer a resident between barangays');
+    if (visibleBarangays(ctx.person, tabByKey('residents')) !== null)
+      throw new AppError(403, 'LGU_SCOPE_REQUIRED', 'Only staff with whole-LGU scope can transfer a resident between barangays');
     const to = await resolveBarangayRef(tx, { barangay: body.barangay, barangay_id: body.barangay_id });
     if (to.name === account.barangay) throw new AppError(409, 'SAME_BARANGAY', `The resident already lives in ${to.name}`);
     const ind = await ensureIndividual(tx, account);
     const before = residentRecord(account, ind, clock.now());
-    const { ind: updated } = await applyIndividualPatch(tx, account, ind, { barangay: to.name, barangay_id: to.id }, { source: 'staff', user_id: ctx.user.id, label: ctx.actor.name });
+    const { ind: updated } = await applyIndividualPatch(
+      tx,
+      account,
+      ind,
+      { barangay: to.name, barangay_id: to.id },
+      { source: 'staff', user_id: ctx.user.id, label: ctx.actor.name },
+    );
     await moveFiles(tx, account.user_id, to.name, to.id);
     const fresh = await tx.repo(C.residentAccounts).require(account.id);
     const after = residentRecord(fresh, updated, clock.now());
-    await events.emit(tx, { type: 'resident.transferred', entity: 'resident', entity_id: account.id, payload: { user_id: account.user_id, from: account.barangay, to: to.name, reason: body.reason } }, { actor_user_id: ctx.user.id, request_id: req.id });
-    await appendAudit(tx, req, { action: 'resident.transfer', entity: 'resident', entity_id: account.id, before, after: { ...after, reason: body.reason } });
+    await events.emit(
+      tx,
+      {
+        type: 'resident.transferred',
+        entity: 'resident',
+        entity_id: account.id,
+        payload: { user_id: account.user_id, from: account.barangay, to: to.name, reason: body.reason },
+      },
+      { actor_user_id: ctx.user.id, request_id: req.id },
+    );
+    await appendAudit(tx, req, {
+      action: 'resident.transfer',
+      entity: 'resident',
+      entity_id: account.id,
+      before,
+      after: { ...after, reason: body.reason },
+    });
     return after;
   });
 }

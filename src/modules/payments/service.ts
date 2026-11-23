@@ -27,10 +27,21 @@ const assessed = (r: RequestRow) => r.fee === 'Assessed by the office' || !/\d/.
 function paymentDto(p: PaymentRow, req?: FastifyRequest) {
   const url = p.status === 'pending' ? p.checkout_url : null;
   return {
-    id: p.id, ref: p.ref, request_id: p.request_id, request_reference: p.request_ref, method: p.method, provider: p.provider,
-    amount_centavos: p.amount_centavos, amount: pesos(p.amount_centavos), currency: p.currency, status: p.status,
-    checkout_url: req ? absoluteUrl(req, url) : url, expires_at: p.expires_at, paid_at: p.paid_at,
-    refunded_centavos: p.refunded_centavos, created_at: p.created_at,
+    id: p.id,
+    ref: p.ref,
+    request_id: p.request_id,
+    request_reference: p.request_ref,
+    method: p.method,
+    provider: p.provider,
+    amount_centavos: p.amount_centavos,
+    amount: pesos(p.amount_centavos),
+    currency: p.currency,
+    status: p.status,
+    checkout_url: req ? absoluteUrl(req, url) : url,
+    expires_at: p.expires_at,
+    paid_at: p.paid_at,
+    refunded_centavos: p.refunded_centavos,
+    created_at: p.created_at,
   };
 }
 
@@ -44,27 +55,69 @@ type RequestOf = Pick<RequestRow, 'handled_by' | 'status'> | null;
  */
 function staffPaymentDto(p: PaymentRow, r: RequestOf, req?: FastifyRequest) {
   return {
-    ...paymentDto(p, req), barangay: p.barangay, handled_by: r?.handled_by ?? null, item: p.item,
+    ...paymentDto(p, req),
+    barangay: p.barangay,
+    handled_by: r?.handled_by ?? null,
+    item: p.item,
     // BE-11: paid for a request that then closed undelivered (Cancelled or Rejected): refund it (POST …/refund).
-    refund_due: refundDue(p, r?.status), request_status: r?.status ?? null, provider_ref: p.provider_ref, recorded_by_user_id: p.recorded_by_user_id,
-    refunds: p.refunds, reconciliation_id: p.reconciliation_id, events: p.events, version: p.version,
+    refund_due: refundDue(p, r?.status),
+    request_status: r?.status ?? null,
+    provider_ref: p.provider_ref,
+    recorded_by_user_id: p.recorded_by_user_id,
+    refunds: p.refunds,
+    reconciliation_id: p.reconciliation_id,
+    events: p.events,
+    version: p.version,
   };
 }
 
 /** Marks a payment paid and gives the request its receipt (the receipt's reference is the payment ref). */
-async function settle(tx: RepositoryFactory, deps: Deps, p: PaymentRow, at: string, by: { actor: string; user_id: string | null }, providerEventId: string | null) {
-  const paid = await tx.repo(C.payments).update(p.id, {
-    status: 'paid', paid_at: at, recorded_by_user_id: by.user_id, events: [...p.events, { type: 'paid', at, provider_event_id: providerEventId }],
-  }, p.version);
+async function settle(
+  tx: RepositoryFactory,
+  deps: Deps,
+  p: PaymentRow,
+  at: string,
+  by: { actor: string; user_id: string | null },
+  providerEventId: string | null,
+) {
+  const paid = await tx.repo(C.payments).update(
+    p.id,
+    {
+      status: 'paid',
+      paid_at: at,
+      recorded_by_user_id: by.user_id,
+      events: [...p.events, { type: 'paid', at, provider_event_id: providerEventId }],
+    },
+    p.version,
+  );
   const r = await tx.repo(C.requests).require(p.request_id);
   if (!r.receipt) {
-    const note = isOpenRequest(r) ? `Payment ${p.ref} received (${p.method}).` : `Payment ${p.ref} received after the request closed (${r.status}): refund it.`;
-    await tx.repo(C.requests).update(r.id, {
-      payment_method: p.method, receipt: isOpenRequest(r) ? receiptFor(r, p.method, p.ref, at) : null,
-      status_history: [...r.status_history, { status: r.status, at, remarks: note, actor: by.actor, by_user_id: by.user_id ?? r.applicant_user_id, kind: 'note' }],
-    }, r.version);
+    const note = isOpenRequest(r)
+      ? `Payment ${p.ref} received (${p.method}).`
+      : `Payment ${p.ref} received after the request closed (${r.status}): refund it.`;
+    await tx.repo(C.requests).update(
+      r.id,
+      {
+        payment_method: p.method,
+        receipt: isOpenRequest(r) ? receiptFor(r, p.method, p.ref, at) : null,
+        status_history: [
+          ...r.status_history,
+          { status: r.status, at, remarks: note, actor: by.actor, by_user_id: by.user_id ?? r.applicant_user_id, kind: 'note' },
+        ],
+      },
+      r.version,
+    );
   }
-  await deps.events.emit(tx, { type: 'payment.paid', entity: 'payment', entity_id: p.id, payload: { user_id: p.user_id, ref: p.ref, request_ref: p.request_ref, amount: pesos(p.amount_centavos), method: p.method } }, { actor_user_id: by.user_id, request_id: null });
+  await deps.events.emit(
+    tx,
+    {
+      type: 'payment.paid',
+      entity: 'payment',
+      entity_id: p.id,
+      payload: { user_id: p.user_id, ref: p.ref, request_ref: p.request_ref, amount: pesos(p.amount_centavos), method: p.method },
+    },
+    { actor_user_id: by.user_id, request_id: null },
+  );
   return paid;
 }
 
@@ -89,20 +142,48 @@ export async function createIntent(req: FastifyRequest, requestId: string, metho
     if (!isOpenRequest(r)) throw new AppError(409, 'REQUEST_CLOSED', `The request is ${r.status}`);
     if (assessed(r) && !r.fee_assessed) throw new AppError(409, 'FEE_NOT_SET', 'The office has not set the fee yet');
     const def = await definitionAt(tx, r.service_key, r.service_version);
-    if (!def.payment.methods.includes(method)) throw new AppError(400, 'PAYMENT_METHOD_INVALID', `Choose one of: ${def.payment.methods.filter(isOnline).join(', ')}`, { methods: def.payment.methods });
+    if (!def.payment.methods.includes(method))
+      throw new AppError(400, 'PAYMENT_METHOD_INVALID', `Choose one of: ${def.payment.methods.filter(isOnline).join(', ')}`, {
+        methods: def.payment.methods,
+      });
     const now = clock.now();
     const open = (await tx.repo(C.payments).all({ request_id: r.id })).filter((p) => p.status === 'pending');
     const reusable = open.find((p) => p.method === method && p.provider !== 'counter' && p.expires_at && p.expires_at > now.toISOString());
     if (reusable) return { replay: true, payment: paymentDto(reusable, req) };
     // Only one live checkout per request: a new method supersedes the old one.
     for (const p of open.filter((x) => x.provider !== 'counter')) {
-      await tx.repo(C.payments).update(p.id, { status: 'expired', events: [...p.events, { type: 'superseded', at: now.toISOString(), provider_event_id: null }] }, p.version);
+      await tx
+        .repo(C.payments)
+        .update(
+          p.id,
+          { status: 'expired', events: [...p.events, { type: 'superseded', at: now.toISOString(), provider_event_id: null }] },
+          p.version,
+        );
     }
     const ref = await refs.next('PAY');
     const expires_at = new Date(now.getTime() + minutes * 60_000).toISOString();
     const amount = feeCentavos(r.fee);
-    const checkout = await payments.createCheckout({ payment_ref: ref, amount_centavos: amount, method, description: `${r.type_name} ${r.reference_no}`, expires_at });
-    const row = await insertPayment(tx, r, { ref, method, provider: payments.name, status: 'pending', provider_ref: checkout.provider_ref, checkout_url: checkout.checkout_url, expires_at: checkout.expires_at }, now.toISOString());
+    const checkout = await payments.createCheckout({
+      payment_ref: ref,
+      amount_centavos: amount,
+      method,
+      description: `${r.type_name} ${r.reference_no}`,
+      expires_at,
+    });
+    const row = await insertPayment(
+      tx,
+      r,
+      {
+        ref,
+        method,
+        provider: payments.name,
+        status: 'pending',
+        provider_ref: checkout.provider_ref,
+        checkout_url: checkout.checkout_url,
+        expires_at: checkout.expires_at,
+      },
+      now.toISOString(),
+    );
     if (r.payment_method !== method) await tx.repo(C.requests).update(r.id, { payment_method: method }, r.version);
     return { replay: false, payment: paymentDto(row, req) };
   });
@@ -126,8 +207,15 @@ export async function myReceipt(req: FastifyRequest, id: string) {
   const r = await store.repo(C.requests).require(p.request_id);
   const rc = receiptFor(r, p.method, p.ref, p.paid_at ?? p.created_at);
   return {
-    type: rc.type, amount: pesos(p.amount_centavos), referenceNumber: rc.reference_number, dateTime: rc.date_time, residentName: rc.resident_name,
-    serviceName: rc.service_name, requestReferenceNumber: rc.request_reference_number, status: p.status, refundedCentavos: p.refunded_centavos,
+    type: rc.type,
+    amount: pesos(p.amount_centavos),
+    referenceNumber: rc.reference_number,
+    dateTime: rc.date_time,
+    residentName: rc.resident_name,
+    serviceName: rc.service_name,
+    requestReferenceNumber: rc.request_reference_number,
+    status: p.status,
+    refundedCentavos: p.refunded_centavos,
   };
 }
 
@@ -162,11 +250,16 @@ export async function handleWebhook(deps: Deps, provider: string, rawBody: strin
     if (!p) outcome = 'unknown_payment';
     else if (e.type === 'payment.failed') {
       outcome = p.status === 'pending' ? 'failed' : `ignored_${p.status}`;
-      if (p.status === 'pending') await tx.repo(C.payments).update(p.id, { status: 'failed', events: [...p.events, { type: 'failed', at, provider_event_id: e.id }] }, p.version);
+      if (p.status === 'pending')
+        await tx
+          .repo(C.payments)
+          .update(p.id, { status: 'failed', events: [...p.events, { type: 'failed', at, provider_event_id: e.id }] }, p.version);
     } else if (p.status === 'paid' || p.status === 'refunded') outcome = 'already_paid';
     else if (e.amount_centavos !== p.amount_centavos) {
       outcome = 'amount_mismatch';
-      await tx.repo(C.payments).update(p.id, { events: [...p.events, { type: 'amount_mismatch', at, provider_event_id: e.id }] }, p.version);
+      await tx
+        .repo(C.payments)
+        .update(p.id, { events: [...p.events, { type: 'amount_mismatch', at, provider_event_id: e.id }] }, p.version);
     } else {
       // A late payment for an expired/failed checkout still counts: the money moved.
       await settle(tx, deps, p, e.occurred_at, { actor: 'Payment gateway', user_id: null }, e.id);
@@ -186,12 +279,22 @@ export async function expireStale(deps: Deps): Promise<number> {
   return deps.store.run(async (tx) => {
     const pending = await tx.repo(C.payments).all({ status: 'pending' });
     const ids = [...new Set(pending.map((p) => p.request_id))];
-    const closed = new Set((ids.length ? await tx.repo(C.requests).project({ in: { id: ids } }, ['id', 'status']) : []).filter((r) => !isOpenRequest(r)).map((r) => r.id));
+    const closed = new Set(
+      (ids.length ? await tx.repo(C.requests).project({ in: { id: ids } }, ['id', 'status']) : [])
+        .filter((r) => !isOpenRequest(r))
+        .map((r) => r.id),
+    );
     let n = 0;
     for (const p of pending) {
-      const type = closed.has(p.request_id) ? 'voided' : p.provider !== 'counter' && p.expires_at !== null && p.expires_at <= now ? 'expired' : null;
+      const type = closed.has(p.request_id)
+        ? 'voided'
+        : p.provider !== 'counter' && p.expires_at !== null && p.expires_at <= now
+          ? 'expired'
+          : null;
       if (!type) continue;
-      await tx.repo(C.payments).update(p.id, { status: 'expired', events: [...p.events, { type, at: now, provider_event_id: null }] }, p.version);
+      await tx
+        .repo(C.payments)
+        .update(p.id, { status: 'expired', events: [...p.events, { type, at: now, provider_event_id: null }] }, p.version);
       n++;
     }
     return n;
@@ -210,12 +313,28 @@ async function paymentForStaff(tx: RepositoryFactory, ctx: StaffContext, id: str
   return p;
 }
 
-export async function staffPayments(req: FastifyRequest, q: { status?: string | undefined; method?: string | undefined; date?: string | undefined; request?: string | undefined; barangay?: string | undefined; cursor?: string | undefined; limit?: number | undefined }) {
+export async function staffPayments(
+  req: FastifyRequest,
+  q: {
+    status?: string | undefined;
+    method?: string | undefined;
+    date?: string | undefined;
+    request?: string | undefined;
+    barangay?: string | undefined;
+    cursor?: string | undefined;
+    limit?: number | undefined;
+  },
+) {
   const ctx = await requireStaff(req);
   assertSub(ctx.person, 'payments', 'Transactions');
   // v1.1.2: one barangay (resolved by the route); outside your scope → 403 OUT_OF_SCOPE.
   if (q.barangay) assertInScope(ctx.person, 'payments', q.barangay);
-  let rows = scopeList(ctx.person, 'payments', await req.server.deps.store.repo(C.payments).all(q.barangay ? { barangay: q.barangay } : {}), (p) => p.barangay);
+  let rows = scopeList(
+    ctx.person,
+    'payments',
+    await req.server.deps.store.repo(C.payments).all(q.barangay ? { barangay: q.barangay } : {}),
+    (p) => p.barangay,
+  );
   if (q.status) rows = rows.filter((p) => p.status === q.status);
   if (q.method) rows = rows.filter((p) => p.method === q.method);
   if (q.date) rows = rows.filter((p) => manilaDate(new Date(p.paid_at ?? p.created_at)) === q.date);
@@ -223,8 +342,16 @@ export async function staffPayments(req: FastifyRequest, q: { status?: string | 
   rows.sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id));
   const page = optionalPageAfterId(rows, q.cursor, q.limit);
   const ids = [...new Set(page.items.map((p) => p.request_id))];
-  const requests = new Map((ids.length ? await req.server.deps.store.repo(C.requests).project({ in: { id: ids } }, ['id', 'handled_by', 'status']) : []).map((r) => [r.id, r]));
-  return { items: page.items.map((p) => staffPaymentDto(p, requests.get(p.request_id) ?? null, req)), total: rows.length, next_cursor: page.next_cursor };
+  const requests = new Map(
+    (ids.length ? await req.server.deps.store.repo(C.requests).project({ in: { id: ids } }, ['id', 'handled_by', 'status']) : []).map(
+      (r) => [r.id, r],
+    ),
+  );
+  return {
+    items: page.items.map((p) => staffPaymentDto(p, requests.get(p.request_id) ?? null, req)),
+    total: rows.length,
+    next_cursor: page.next_cursor,
+  };
 }
 
 export async function staffPayment(req: FastifyRequest, id: string) {
@@ -238,14 +365,32 @@ export async function staffPayment(req: FastifyRequest, id: string) {
  * Cash taken at the counter for a request (used by POST /staff/requests/:id/payment): settles the pending counter payment,
  * or records a new paid one. The caller has checked Process on the item and writes the audit row.
  */
-export async function recordCounterPayment(tx: RepositoryFactory, deps: Deps, ctx: StaffContext, r: RequestRow, method: string): Promise<PaymentRow> {
+export async function recordCounterPayment(
+  tx: RepositoryFactory,
+  deps: Deps,
+  ctx: StaffContext,
+  r: RequestRow,
+  method: string,
+): Promise<PaymentRow> {
   const at = deps.clock.now().toISOString();
   const pending = (await tx.repo(C.payments).all({ request_id: r.id })).find((p) => p.status === 'pending' && p.provider === 'counter');
   if (pending && pending.method === method && pending.amount_centavos === feeCentavos(r.fee)) {
     return settle(tx, deps, pending, at, { actor: actor(ctx), user_id: ctx.user.id }, null);
   }
-  if (pending) await tx.repo(C.payments).update(pending.id, { status: 'expired', events: [...pending.events, { type: 'superseded', at, provider_event_id: null }] }, pending.version);
-  const row = await insertPayment(tx, r, { ref: await deps.refs.next('PAY'), method: method as 'Onsite', provider: 'counter', status: 'pending' }, at);
+  if (pending)
+    await tx
+      .repo(C.payments)
+      .update(
+        pending.id,
+        { status: 'expired', events: [...pending.events, { type: 'superseded', at, provider_event_id: null }] },
+        pending.version,
+      );
+  const row = await insertPayment(
+    tx,
+    r,
+    { ref: await deps.refs.next('PAY'), method: method as 'Onsite', provider: 'counter', status: 'pending' },
+    at,
+  );
   return settle(tx, deps, row, at, { actor: actor(ctx), user_id: ctx.user.id }, null);
 }
 
@@ -263,7 +408,13 @@ export async function markPaid(req: FastifyRequest, id: string) {
     if (p.provider !== 'counter') throw new AppError(409, 'ONLINE_PAYMENT', 'Online payments are confirmed by the gateway, not by staff');
     if (r.receipt) throw new AppError(409, 'ALREADY_PAID', 'This request is already paid');
     const paid = await settle(tx, deps, p, deps.clock.now().toISOString(), { actor: actor(ctx), user_id: ctx.user.id }, null);
-    await appendAudit(tx, req, { action: 'payment.mark_paid', entity: 'payment', entity_id: p.id, before: { status: p.status }, after: { status: 'paid', ref: p.ref, request: r.reference_no } });
+    await appendAudit(tx, req, {
+      action: 'payment.mark_paid',
+      entity: 'payment',
+      entity_id: p.id,
+      before: { status: p.status },
+      after: { status: 'paid', ref: p.ref, request: r.reference_no },
+    });
     return staffPaymentDto(paid, r, req);
   });
 }
@@ -287,23 +438,58 @@ export async function refund(req: FastifyRequest, id: string, body: { reason: st
     if (amount > left) throw new AppError(400, 'REFUND_TOO_LARGE', `At most ${pesos(left)} can be refunded`, { max_centavos: left });
     const at = deps.clock.now().toISOString();
     // Cash and the app's instant mock payment are refunded at the counter; the gateway refunds its own payments.
-    const refund_ref = p.provider === deps.payments.name && p.provider_ref
-      ? (await deps.payments.refund({ provider_ref: p.provider_ref, amount_centavos: amount, reason: body.reason })).refund_ref
-      : `${p.ref}-R${p.refunds.length + 1}`;
+    const refund_ref =
+      p.provider === deps.payments.name && p.provider_ref
+        ? (await deps.payments.refund({ provider_ref: p.provider_ref, amount_centavos: amount, reason: body.reason })).refund_ref
+        : `${p.ref}-R${p.refunds.length + 1}`;
     const refunded = p.refunded_centavos + amount;
     const full = refunded === p.amount_centavos;
-    const updated = await tx.repo(C.payments).update(p.id, {
-      refunded_centavos: refunded, status: full ? 'refunded' : 'paid',
-      refunds: [...p.refunds, { refund_ref, amount_centavos: amount, reason: body.reason, by: actor(ctx), at }],
-      events: [...p.events, { type: full ? 'refunded' : 'partially_refunded', at, provider_event_id: null }],
-    }, p.version);
+    const updated = await tx.repo(C.payments).update(
+      p.id,
+      {
+        refunded_centavos: refunded,
+        status: full ? 'refunded' : 'paid',
+        refunds: [...p.refunds, { refund_ref, amount_centavos: amount, reason: body.reason, by: actor(ctx), at }],
+        events: [...p.events, { type: full ? 'refunded' : 'partially_refunded', at, provider_event_id: null }],
+      },
+      p.version,
+    );
     const takeBack = full && r.receipt?.reference_number === p.ref && r.status !== 'Released';
-    await tx.repo(C.requests).update(r.id, {
-      ...(takeBack ? { receipt: null } : {}),
-      status_history: [...r.status_history, { status: r.status, at, remarks: `${full ? 'Refunded' : 'Partly refunded'} ${pesos(amount)} of payment ${p.ref}: ${body.reason}`, actor: actor(ctx), by_user_id: ctx.user.id, kind: 'note' }],
-    }, r.version);
-    await appendAudit(tx, req, { action: 'payment.refund', entity: 'payment', entity_id: p.id, before: { status: p.status, refunded_centavos: p.refunded_centavos }, after: { status: updated.status, refunded_centavos: refunded, refund_ref, reason: body.reason } });
-    await deps.events.emit(tx, { type: 'payment.refunded', entity: 'payment', entity_id: p.id, payload: { user_id: p.user_id, ref: p.ref, amount: pesos(amount), request_ref: p.request_ref } }, { actor_user_id: ctx.user.id, request_id: req.id });
+    await tx.repo(C.requests).update(
+      r.id,
+      {
+        ...(takeBack ? { receipt: null } : {}),
+        status_history: [
+          ...r.status_history,
+          {
+            status: r.status,
+            at,
+            remarks: `${full ? 'Refunded' : 'Partly refunded'} ${pesos(amount)} of payment ${p.ref}: ${body.reason}`,
+            actor: actor(ctx),
+            by_user_id: ctx.user.id,
+            kind: 'note',
+          },
+        ],
+      },
+      r.version,
+    );
+    await appendAudit(tx, req, {
+      action: 'payment.refund',
+      entity: 'payment',
+      entity_id: p.id,
+      before: { status: p.status, refunded_centavos: p.refunded_centavos },
+      after: { status: updated.status, refunded_centavos: refunded, refund_ref, reason: body.reason },
+    });
+    await deps.events.emit(
+      tx,
+      {
+        type: 'payment.refunded',
+        entity: 'payment',
+        entity_id: p.id,
+        payload: { user_id: p.user_id, ref: p.ref, amount: pesos(amount), request_ref: p.request_ref },
+      },
+      { actor_user_id: ctx.user.id, request_id: req.id },
+    );
     return staffPaymentDto(updated, r, req);
   });
 }
@@ -311,11 +497,14 @@ export async function refund(req: FastifyRequest, id: string, body: { reason: st
 // ---- Reconciliation (LGU-wide: the Treasurer/Accountant compare our books with the gateway's settlement report)
 
 function assertLguWide(ctx: StaffContext) {
-  if (visibleBarangays(ctx.person, tabByKey('payments')) !== null) throw new AppError(403, 'LGU_SCOPE_REQUIRED', 'Reconciliation covers the whole LGU');
+  if (visibleBarangays(ctx.person, tabByKey('payments')) !== null)
+    throw new AppError(403, 'LGU_SCOPE_REQUIRED', 'Reconciliation covers the whole LGU');
 }
 
 async function compare(tx: RepositoryFactory, deps: Deps, date: string) {
-  const paidThatDay = (await tx.repo(C.payments).all()).filter((p) => p.paid_at && manilaDate(new Date(p.paid_at)) === date && (p.status === 'paid' || p.status === 'refunded'));
+  const paidThatDay = (await tx.repo(C.payments).all()).filter(
+    (p) => p.paid_at && manilaDate(new Date(p.paid_at)) === date && (p.status === 'paid' || p.status === 'refunded'),
+  );
   const totals = new Map<string, { method: string; count: number; amount_centavos: number }>();
   for (const p of paidThatDay) {
     const t = totals.get(p.method) ?? { method: p.method, count: 0, amount_centavos: 0 };
@@ -330,14 +519,37 @@ async function compare(tx: RepositoryFactory, deps: Deps, date: string) {
   const matchedIds: string[] = [];
   for (const p of ours) {
     const line = theirs.find((l) => l.provider_ref === p.provider_ref);
-    if (!line) discrepancies.push({ provider_ref: p.provider_ref, payment_ref: p.ref, kind: 'missing_at_provider', ours: p.amount_centavos, theirs: null });
-    else if (line.amount_centavos !== p.amount_centavos) discrepancies.push({ provider_ref: p.provider_ref, payment_ref: p.ref, kind: 'amount_mismatch', ours: p.amount_centavos, theirs: line.amount_centavos });
-    else { matched += 1; matchedIds.push(p.id); }
+    if (!line)
+      discrepancies.push({
+        provider_ref: p.provider_ref,
+        payment_ref: p.ref,
+        kind: 'missing_at_provider',
+        ours: p.amount_centavos,
+        theirs: null,
+      });
+    else if (line.amount_centavos !== p.amount_centavos)
+      discrepancies.push({
+        provider_ref: p.provider_ref,
+        payment_ref: p.ref,
+        kind: 'amount_mismatch',
+        ours: p.amount_centavos,
+        theirs: line.amount_centavos,
+      });
+    else {
+      matched += 1;
+      matchedIds.push(p.id);
+    }
   }
   for (const l of theirs) {
     if (!ours.some((p) => p.provider_ref === l.provider_ref)) {
       const elsewhere = await tx.repo(C.payments).findOne({ provider_ref: l.provider_ref });
-      discrepancies.push({ provider_ref: l.provider_ref, payment_ref: elsewhere?.ref ?? null, kind: 'missing_here', ours: null, theirs: l.amount_centavos });
+      discrepancies.push({
+        provider_ref: l.provider_ref,
+        payment_ref: elsewhere?.ref ?? null,
+        kind: 'missing_here',
+        ours: null,
+        theirs: l.amount_centavos,
+      });
     }
   }
   return { totals: [...totals.values()].sort((a, b) => a.method.localeCompare(b.method)), matched, matchedIds, discrepancies };
@@ -345,12 +557,16 @@ async function compare(tx: RepositoryFactory, deps: Deps, date: string) {
 
 const discrepancyKey = (d: { provider_ref: string | null; payment_ref: string | null }) => d.provider_ref ?? d.payment_ref ?? '';
 const reconDto = (date: string, c: Awaited<ReturnType<typeof compare>>, saved: ReconciliationRow | null) => ({
-  date, totals: c.totals, matched: c.matched,
+  date,
+  totals: c.totals,
+  matched: c.matched,
   discrepancies: c.discrepancies.map((d) => {
     const n = saved?.notes?.find((x) => x.key === discrepancyKey(d));
     return { ...d, note: n ? { text: n.note, by: n.by, at: n.at } : null };
   }),
-  reconciled: saved ? { id: saved.id, by: saved.by, at: saved.created_at, matched: saved.matched, discrepancies: saved.discrepancies.length } : null,
+  reconciled: saved
+    ? { id: saved.id, by: saved.by, at: saved.created_at, matched: saved.matched, discrepancies: saved.discrepancies.length }
+    : null,
 });
 
 export async function reconciliationPreview(req: FastifyRequest, date: string | undefined) {
@@ -373,9 +589,17 @@ export async function reconcile(req: FastifyRequest, date: string) {
   return deps.store.run(async (tx) => {
     if (await tx.repo(C.reconciliations).findOne({ date })) throw new AppError(409, 'ALREADY_RECONCILED', `${date} is already reconciled`);
     const c = await compare(tx, deps, date);
-    const saved = await tx.repo(C.reconciliations).insert({ date, by_user_id: ctx.user.id, by: actor(ctx), totals: c.totals, matched: c.matched, discrepancies: c.discrepancies });
+    const saved = await tx
+      .repo(C.reconciliations)
+      .insert({ date, by_user_id: ctx.user.id, by: actor(ctx), totals: c.totals, matched: c.matched, discrepancies: c.discrepancies });
     for (const id of c.matchedIds) await tx.repo(C.payments).update(id, { reconciliation_id: saved.id });
-    await appendAudit(tx, req, { action: 'payment.reconcile', entity: 'reconciliation', entity_id: saved.id, before: null, after: { date, matched: c.matched, discrepancies: c.discrepancies.length } });
+    await appendAudit(tx, req, {
+      action: 'payment.reconcile',
+      entity: 'reconciliation',
+      entity_id: saved.id,
+      before: null,
+      after: { date, matched: c.matched, discrepancies: c.discrepancies.length },
+    });
     return reconDto(date, c, saved);
   });
 }
@@ -384,19 +608,27 @@ export async function reconcile(req: FastifyRequest, date: string) {
  * v1.1.2: records what an unmatched payment of a reconciled day was (portal Reconciliation record page, Reconcile).
  * One note per discrepancy (provider_ref, else payment_ref); writing again replaces it, the same text is a no-op.
  */
-export async function noteDiscrepancy(req: FastifyRequest, body: { date: string; provider_ref?: string | undefined; payment_ref?: string | undefined; note: string }) {
+export async function noteDiscrepancy(
+  req: FastifyRequest,
+  body: { date: string; provider_ref?: string | undefined; payment_ref?: string | undefined; note: string },
+) {
   const ctx = await requireStaff(req);
   assertSub(ctx.person, 'payments', 'Reconciliation');
   assertCan(ctx.person, 'payments', 'Reconciliation', 'Reconcile');
   assertLguWide(ctx);
   const deps = req.server.deps;
   const key = body.provider_ref ?? body.payment_ref;
-  if (!key) throw new AppError(400, 'VALIDATION_FAILED', 'Say which payment the note is for: its provider reference or its payment reference.', { field: 'provider_ref' });
+  if (!key)
+    throw new AppError(400, 'VALIDATION_FAILED', 'Say which payment the note is for: its provider reference or its payment reference.', {
+      field: 'provider_ref',
+    });
   const note = body.note.trim();
   return deps.store.run(async (tx) => {
     const saved = await tx.repo(C.reconciliations).findOne({ date: body.date });
     if (!saved) throw new AppError(409, 'NOT_RECONCILED', `Reconcile ${body.date} first`);
-    const d = saved.discrepancies.find((x) => (body.provider_ref ? x.provider_ref === body.provider_ref : x.payment_ref === body.payment_ref));
+    const d = saved.discrepancies.find((x) =>
+      body.provider_ref ? x.provider_ref === body.provider_ref : x.payment_ref === body.payment_ref,
+    );
     if (!d) throw new AppError(404, 'NOT_FOUND', `No discrepancy ${key} on ${body.date}`);
     const k = discrepancyKey(d);
     const notes = saved.notes ?? [];
@@ -406,7 +638,13 @@ export async function noteDiscrepancy(req: FastifyRequest, body: { date: string;
     else {
       const entry = { key: k, note, by: actor(ctx), by_user_id: ctx.user.id, at: deps.clock.now().toISOString() };
       row = await tx.repo(C.reconciliations).update(saved.id, { notes: [...notes.filter((n) => n.key !== k), entry] }, saved.version);
-      await appendAudit(tx, req, { action: 'payment.reconcile_note', entity: 'reconciliation', entity_id: saved.id, before: prev ?? null, after: entry });
+      await appendAudit(tx, req, {
+        action: 'payment.reconcile_note',
+        entity: 'reconciliation',
+        entity_id: saved.id,
+        before: prev ?? null,
+        after: entry,
+      });
     }
     return reconDto(body.date, await compare(tx, deps, body.date), row);
   });

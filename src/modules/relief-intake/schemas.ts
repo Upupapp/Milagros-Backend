@@ -1,38 +1,253 @@
-import {z} from 'zod';
+import { z } from 'zod';
 
-export const INTAKE='S07-INTAKE-1', OWN='S07-OWN-RELIEF-1', ASSESS='S07-ASSESSMENT-1', ASSIGN='S07-INTAKE-ASSIGNMENTS-1';
-const uuid=z.uuid(), version=z.number().int().min(1), text=z.string();
-export const Paging=z.object({limit:z.coerce.number().int().min(1).max(20).default(10),cursor:text.optional()});
-export const IntakeQuery=Paging.extend({contract:z.literal(INTAKE)});
-export const OwnQuery=Paging.extend({contract:z.literal(OWN)});
-export const QueueQuery=Paging.extend({contract:z.literal(ASSESS),stage:z.enum(['requested','under_review']).optional(),program_key:text.min(1).optional(),unassigned_only:z.enum(['true']).transform(()=>true as const).optional(),q:text.max(100).optional()}).refine(q=>!(q.program_key&&q.unassigned_only),{message:'Choose program_key or unassigned_only'});
-export const Key=z.object({contract:z.literal(INTAKE),client_uuid:uuid,attempt_id:uuid});
-export const Create=Key.extend({need:text.trim().min(1).max(2000),program_key:text.min(1).nullable(),catalogue_choice:z.object({catalogue_version:version,choice_id:uuid,quantity:text.nullable()}).strict().nullable()}).strict();
-export const Edit=Key.extend({expected_version:version,need:text.trim().min(1).max(2000)}).strict();
-export const Submit=Key.extend({expected_version:version}).strict();
-export const Start=Submit.extend({contract:z.literal(ASSESS)}).strict();
-export const Scope=z.discriminatedUnion('kind',[z.object({kind:z.literal('tulong_overall')}).strict(),z.object({kind:z.literal('program'),program_key:text.min(1)}).strict()]);
-export const AssignBody=Start.extend({contract:z.literal(ASSIGN),expected_version:z.number().int().nonnegative(),scope:Scope,active:z.boolean()}).strict();
-export const Actor=z.object({user_id:uuid,person_id:text});
-export const Program=z.object({key:text,label:text,label_source:z.enum(['current_lookup','recorded_snapshot'])});
-export const Capability=z.object({allowed:z.boolean(),reasons:z.array(z.object({code:text,detail:text}))});
-export const Assignment=z.object({id:uuid,version,scope:z.discriminatedUnion('kind',[z.object({kind:z.literal('program'),program:Program}),z.object({kind:z.literal('tulong_overall')})])});
-export const AssignmentRecord=Assignment.extend({person_id:text,active:z.boolean(),recorded_at:text});
-export const Assessment=z.object({started_at:text,actor_user_id:uuid,acting_person_id:text,assignment_id:uuid,assignment_version:version});
-export const OwnIntake=z.object({contract:z.literal(OWN),id:uuid,version,need:text,program:z.object({key:text,label:text}).nullable(),stage:z.enum(['draft','requested','under_review','approved','reserved','released','delivery_recorded','received','declined','cancelled']),capabilities:z.object({edit:z.boolean(),submit:z.boolean()}),item:z.object({label:text,unit_code:text,precision:z.number().int()}).nullable(),requested_quantity:text.nullable(),approved_quantity:text.nullable(),released_quantity:text.nullable(),received_quantity:text.nullable(),variance:z.object({recorded:text,follow_up_pending:z.boolean()}).nullable(),decision:z.object({kind:z.enum(['approve','decline']),recorded_at:text,citizen_reason:text.nullable()}).nullable(),dependency:z.object({status:z.enum(['available','needs_configuration','needs_verification']),reasons:z.array(text)}),history_complete:z.boolean(),history:z.array(z.object({id:uuid,version,kind:z.enum(['draft','requested','under_review','approved','reserved','released','delivery_recorded','received','declined','cancelled']),recorded_at:text})),server_time:text});
-export const IntakeOriginal=z.object({namespace:z.literal(INTAKE),client_uuid:uuid,attempt_id:uuid,actor_user_id:uuid,kind:z.enum(['create','edit','submit']),intake_id:uuid,intake_version:version,recorded_at:text});
-export const IntakeOutcome=z.object({original:IntakeOriginal,current:OwnIntake});
-export const OwnContext=z.object({contract:z.literal(INTAKE),actor:Actor.pick({user_id:true}),availability:z.enum(['available','family_unavailable']),family:z.object({id:uuid,label:text}).nullable(),can_create:z.boolean(),reasons:Capability.shape.reasons,server_time:text});
-export const OwnList=z.object({contract:z.literal(OWN),items:z.array(OwnIntake),next_cursor:text.nullable(),complete_page:z.literal(true),server_time:text});
-export const Catalogue=z.object({contract:z.literal(INTAKE),items:z.array(z.object({key:text,label:text,catalogue_version:version,choices:z.array(z.object({choice_id:uuid,item_label:text,unit_code:text,precision:z.number().int(),quantity_choices:z.array(text).nullable()}))})),next_cursor:text.nullable(),complete_page:z.literal(true),server_time:text});
-export const StaffContext=z.object({contract:z.literal(ASSESS),actor:Actor,assignments:z.array(Assignment),capabilities:z.object({view_queue:Capability,start_assessment:Capability}),server_time:text});
-export const StaffItem=z.object({intake:OwnIntake,family:z.object({family_id:uuid,family_name:text,members:z.array(z.object({member_id:uuid,name:text,is_head:z.boolean()}))}),program:Program.nullable(),applicable_assignment:Assignment,assessment:Assessment.nullable(),capabilities:z.object({start_assessment:Capability})});
-export const StaffDetail=StaffItem.extend({contract:z.literal(ASSESS),actor:Actor,rules_evaluated:z.literal(false),stock_effect:z.literal('none'),server_time:text});
-export const StaffQueue=z.object({contract:z.literal(ASSESS),actor:Actor,items:z.array(StaffItem),next_cursor:text.nullable(),complete_page:z.literal(true),server_time:text});
-export const AssessmentOriginal=z.object({namespace:z.literal(ASSESS),client_uuid:uuid,attempt_id:uuid,kind:z.literal('start_assessment'),actor_user_id:uuid,acting_person_id:text,intake_id:uuid,before_version:version,intake_version:version,program_key:text.nullable(),assignment_id:uuid,assignment_version:version,stage:z.literal('under_review'),rule_revision:z.null(),stock_effect:z.literal('none'),recorded_at:text});
-export const AssessmentOutcome=z.object({original:AssessmentOriginal,current:StaffDetail});
-export const AssignmentControl=z.object({contract:z.literal(ASSIGN),actor:Actor,target:z.object({user_id:uuid,person_id:text,label:text,active:z.boolean()}),capabilities:z.object({grant:Capability,revoke:Capability}),assignments:z.array(AssignmentRecord),programs:z.array(Program),server_time:text});
-export const AssignmentOriginal=z.object({namespace:z.literal(ASSIGN),client_uuid:uuid,attempt_id:uuid,kind:z.enum(['assign','revoke']),actor_user_id:uuid,acting_person_id:text,target_person_id:text,before_version:z.number().int().nonnegative(),assignment:AssignmentRecord,recorded_at:text});
-export const AssignmentOutcome=z.object({original:AssignmentOriginal,current:AssignmentControl});
-export type IntakeData={owner_user_id:string;owner_account_id:string;family_id:string;barangay_id:string;need:string;program_key:string|null;program_label:string|null;stage:z.infer<typeof OwnIntake>['stage'];catalogue_choice:z.infer<typeof Create>['catalogue_choice'];assessment:z.infer<typeof Assessment>|null};
-export type AssignmentData={person_id:string;scope_key:string;program_key:string|null;program_label:string|null;active:boolean;recorded_at:string};
+export const INTAKE = 'S07-INTAKE-1',
+  OWN = 'S07-OWN-RELIEF-1',
+  ASSESS = 'S07-ASSESSMENT-1',
+  ASSIGN = 'S07-INTAKE-ASSIGNMENTS-1';
+const uuid = z.uuid(),
+  version = z.number().int().min(1),
+  text = z.string();
+export const Paging = z.object({ limit: z.coerce.number().int().min(1).max(20).default(10), cursor: text.optional() });
+export const IntakeQuery = Paging.extend({ contract: z.literal(INTAKE) });
+export const OwnQuery = Paging.extend({ contract: z.literal(OWN) });
+export const QueueQuery = Paging.extend({
+  contract: z.literal(ASSESS),
+  stage: z.enum(['requested', 'under_review']).optional(),
+  program_key: text.min(1).optional(),
+  unassigned_only: z
+    .enum(['true'])
+    .transform(() => true as const)
+    .optional(),
+  q: text.max(100).optional(),
+}).refine((q) => !(q.program_key && q.unassigned_only), { message: 'Choose program_key or unassigned_only' });
+export const Key = z.object({ contract: z.literal(INTAKE), client_uuid: uuid, attempt_id: uuid });
+export const Create = Key.extend({
+  need: text.trim().min(1).max(2000),
+  program_key: text.min(1).nullable(),
+  catalogue_choice: z.object({ catalogue_version: version, choice_id: uuid, quantity: text.nullable() }).strict().nullable(),
+}).strict();
+export const Edit = Key.extend({ expected_version: version, need: text.trim().min(1).max(2000) }).strict();
+export const Submit = Key.extend({ expected_version: version }).strict();
+export const Start = Submit.extend({ contract: z.literal(ASSESS) }).strict();
+export const Scope = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('tulong_overall') }).strict(),
+  z.object({ kind: z.literal('program'), program_key: text.min(1) }).strict(),
+]);
+export const AssignBody = Start.extend({
+  contract: z.literal(ASSIGN),
+  expected_version: z.number().int().nonnegative(),
+  scope: Scope,
+  active: z.boolean(),
+}).strict();
+export const Actor = z.object({ user_id: uuid, person_id: text });
+export const Program = z.object({ key: text, label: text, label_source: z.enum(['current_lookup', 'recorded_snapshot']) });
+export const Capability = z.object({ allowed: z.boolean(), reasons: z.array(z.object({ code: text, detail: text })) });
+export const Assignment = z.object({
+  id: uuid,
+  version,
+  scope: z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('program'), program: Program }),
+    z.object({ kind: z.literal('tulong_overall') }),
+  ]),
+});
+export const AssignmentRecord = Assignment.extend({ person_id: text, active: z.boolean(), recorded_at: text });
+export const Assessment = z.object({
+  started_at: text,
+  actor_user_id: uuid,
+  acting_person_id: text,
+  assignment_id: uuid,
+  assignment_version: version,
+});
+export const OwnIntake = z.object({
+  contract: z.literal(OWN),
+  id: uuid,
+  version,
+  need: text,
+  program: z.object({ key: text, label: text }).nullable(),
+  stage: z.enum([
+    'draft',
+    'requested',
+    'under_review',
+    'approved',
+    'reserved',
+    'released',
+    'delivery_recorded',
+    'received',
+    'declined',
+    'cancelled',
+  ]),
+  capabilities: z.object({ edit: z.boolean(), submit: z.boolean() }),
+  item: z.object({ label: text, unit_code: text, precision: z.number().int() }).nullable(),
+  requested_quantity: text.nullable(),
+  approved_quantity: text.nullable(),
+  released_quantity: text.nullable(),
+  received_quantity: text.nullable(),
+  variance: z.object({ recorded: text, follow_up_pending: z.boolean() }).nullable(),
+  decision: z.object({ kind: z.enum(['approve', 'decline']), recorded_at: text, citizen_reason: text.nullable() }).nullable(),
+  dependency: z.object({ status: z.enum(['available', 'needs_configuration', 'needs_verification']), reasons: z.array(text) }),
+  history_complete: z.boolean(),
+  history: z.array(
+    z.object({
+      id: uuid,
+      version,
+      kind: z.enum([
+        'draft',
+        'requested',
+        'under_review',
+        'approved',
+        'reserved',
+        'released',
+        'delivery_recorded',
+        'received',
+        'declined',
+        'cancelled',
+      ]),
+      recorded_at: text,
+    }),
+  ),
+  server_time: text,
+});
+export const IntakeOriginal = z.object({
+  namespace: z.literal(INTAKE),
+  client_uuid: uuid,
+  attempt_id: uuid,
+  actor_user_id: uuid,
+  kind: z.enum(['create', 'edit', 'submit']),
+  intake_id: uuid,
+  intake_version: version,
+  recorded_at: text,
+});
+export const IntakeOutcome = z.object({ original: IntakeOriginal, current: OwnIntake });
+export const OwnContext = z.object({
+  contract: z.literal(INTAKE),
+  actor: Actor.pick({ user_id: true }),
+  availability: z.enum(['available', 'family_unavailable']),
+  family: z.object({ id: uuid, label: text }).nullable(),
+  can_create: z.boolean(),
+  reasons: Capability.shape.reasons,
+  server_time: text,
+});
+export const OwnList = z.object({
+  contract: z.literal(OWN),
+  items: z.array(OwnIntake),
+  next_cursor: text.nullable(),
+  complete_page: z.literal(true),
+  server_time: text,
+});
+export const Catalogue = z.object({
+  contract: z.literal(INTAKE),
+  items: z.array(
+    z.object({
+      key: text,
+      label: text,
+      catalogue_version: version,
+      choices: z.array(
+        z.object({
+          choice_id: uuid,
+          item_label: text,
+          unit_code: text,
+          precision: z.number().int(),
+          quantity_choices: z.array(text).nullable(),
+        }),
+      ),
+    }),
+  ),
+  next_cursor: text.nullable(),
+  complete_page: z.literal(true),
+  server_time: text,
+});
+export const StaffContext = z.object({
+  contract: z.literal(ASSESS),
+  actor: Actor,
+  assignments: z.array(Assignment),
+  capabilities: z.object({ view_queue: Capability, start_assessment: Capability }),
+  server_time: text,
+});
+export const StaffItem = z.object({
+  intake: OwnIntake,
+  family: z.object({
+    family_id: uuid,
+    family_name: text,
+    members: z.array(z.object({ member_id: uuid, name: text, is_head: z.boolean() })),
+  }),
+  program: Program.nullable(),
+  applicable_assignment: Assignment,
+  assessment: Assessment.nullable(),
+  capabilities: z.object({ start_assessment: Capability }),
+});
+export const StaffDetail = StaffItem.extend({
+  contract: z.literal(ASSESS),
+  actor: Actor,
+  rules_evaluated: z.literal(false),
+  stock_effect: z.literal('none'),
+  server_time: text,
+});
+export const StaffQueue = z.object({
+  contract: z.literal(ASSESS),
+  actor: Actor,
+  items: z.array(StaffItem),
+  next_cursor: text.nullable(),
+  complete_page: z.literal(true),
+  server_time: text,
+});
+export const AssessmentOriginal = z.object({
+  namespace: z.literal(ASSESS),
+  client_uuid: uuid,
+  attempt_id: uuid,
+  kind: z.literal('start_assessment'),
+  actor_user_id: uuid,
+  acting_person_id: text,
+  intake_id: uuid,
+  before_version: version,
+  intake_version: version,
+  program_key: text.nullable(),
+  assignment_id: uuid,
+  assignment_version: version,
+  stage: z.literal('under_review'),
+  rule_revision: z.null(),
+  stock_effect: z.literal('none'),
+  recorded_at: text,
+});
+export const AssessmentOutcome = z.object({ original: AssessmentOriginal, current: StaffDetail });
+export const AssignmentControl = z.object({
+  contract: z.literal(ASSIGN),
+  actor: Actor,
+  target: z.object({ user_id: uuid, person_id: text, label: text, active: z.boolean() }),
+  capabilities: z.object({ grant: Capability, revoke: Capability }),
+  assignments: z.array(AssignmentRecord),
+  programs: z.array(Program),
+  server_time: text,
+});
+export const AssignmentOriginal = z.object({
+  namespace: z.literal(ASSIGN),
+  client_uuid: uuid,
+  attempt_id: uuid,
+  kind: z.enum(['assign', 'revoke']),
+  actor_user_id: uuid,
+  acting_person_id: text,
+  target_person_id: text,
+  before_version: z.number().int().nonnegative(),
+  assignment: AssignmentRecord,
+  recorded_at: text,
+});
+export const AssignmentOutcome = z.object({ original: AssignmentOriginal, current: AssignmentControl });
+export type IntakeData = {
+  owner_user_id: string;
+  owner_account_id: string;
+  family_id: string;
+  barangay_id: string;
+  need: string;
+  program_key: string | null;
+  program_label: string | null;
+  stage: z.infer<typeof OwnIntake>['stage'];
+  catalogue_choice: z.infer<typeof Create>['catalogue_choice'];
+  assessment: z.infer<typeof Assessment> | null;
+};
+export type AssignmentData = {
+  person_id: string;
+  scope_key: string;
+  program_key: string | null;
+  program_label: string | null;
+  active: boolean;
+  recorded_at: string;
+};

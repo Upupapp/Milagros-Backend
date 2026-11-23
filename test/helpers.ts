@@ -12,12 +12,34 @@ const TEST_SECRET = 'synthetic-test-zqDHNHwLIPaFShQdQmE6Vs4glQQnjV54';
 const TEST_WALLET_KEY = 'synthetic-wallet-8xe6Pv0tsr3eTXd-9LgxT6SsECHCx5db';
 const TEST_WEBHOOK_SECRET = 'synthetic-webhook-Rq4vN8yT2kW7mZ5bX1cJ9hL3dF6g';
 let testSigningKey: string | undefined;
-const ed25519TestKey = () => (testSigningKey ??= Buffer.from(generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }).toString()).toString('base64'));
+const ed25519TestKey = () =>
+  (testSigningKey ??= Buffer.from(generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }).toString()).toString(
+    'base64',
+  ));
 
 function testConfig(overrides: ConfigInput = {}) {
   // A production app needs every signing key set (no generated fallback) and https origins; tests that pass their own keep them.
-  const production = overrides.NODE_ENV === 'production' ? { CORS_ORIGINS: 'https://portal.example.test', WALLET_ENC_KEY: TEST_WALLET_KEY, PAYMENTS_WEBHOOK_SECRET: TEST_WEBHOOK_SECRET, ID_SIGNING_KEY: ed25519TestKey() } : {};
-  return parseConfig({ NODE_ENV: 'test', DATA_ADAPTER: 'memory', LOG_LEVEL: 'silent', AUTH_MOCK_SECRET: TEST_SECRET, STORAGE: 'memory', FILES_URL_SECRET: TEST_SECRET, SEED_DEMO_REQUESTS: 'false', SEED_DEMO_CENTRES: 'false', ...production, ...overrides });
+  const production =
+    overrides.NODE_ENV === 'production'
+      ? {
+          CORS_ORIGINS: 'https://portal.example.test',
+          WALLET_ENC_KEY: TEST_WALLET_KEY,
+          PAYMENTS_WEBHOOK_SECRET: TEST_WEBHOOK_SECRET,
+          ID_SIGNING_KEY: ed25519TestKey(),
+        }
+      : {};
+  return parseConfig({
+    NODE_ENV: 'test',
+    DATA_ADAPTER: 'memory',
+    LOG_LEVEL: 'silent',
+    AUTH_MOCK_SECRET: TEST_SECRET,
+    STORAGE: 'memory',
+    FILES_URL_SECRET: TEST_SECRET,
+    SEED_DEMO_REQUESTS: 'false',
+    SEED_DEMO_CENTRES: 'false',
+    ...production,
+    ...overrides,
+  });
 }
 
 /**
@@ -30,7 +52,8 @@ function testConfig(overrides: ConfigInput = {}) {
  * adapter (file persistence tests) or pass their own store keep it.
  */
 const PG_ROUTES = process.env['MILAGROS_TEST_DATA_ADAPTER'] === 'postgres' ? process.env['MILAGROS_PG_TEST_URL'] : undefined;
-if (process.env['MILAGROS_TEST_DATA_ADAPTER'] === 'postgres' && !PG_ROUTES) throw new Error('MILAGROS_TEST_DATA_ADAPTER=postgres needs MILAGROS_PG_TEST_URL');
+if (process.env['MILAGROS_TEST_DATA_ADAPTER'] === 'postgres' && !PG_ROUTES)
+  throw new Error('MILAGROS_TEST_DATA_ADAPTER=postgres needs MILAGROS_PG_TEST_URL');
 let pgSchemas = 0;
 
 function postgresOverrides(production: boolean): { overrides: ConfigInput; schema: string } {
@@ -39,7 +62,16 @@ function postgresOverrides(production: boolean): { overrides: ConfigInput; schem
   // Postgres refuses generated keys (they would change per restart): fixed per test process, like the file adapter's.
   return {
     schema,
-    overrides: { DATA_ADAPTER: 'postgres', DATABASE_URL: PG_ROUTES, DATABASE_SCHEMA: schema, DATABASE_POOL_MAX: 4, DATABASE_MIGRATIONS: production ? 'check' : 'off', WALLET_ENC_KEY: TEST_WALLET_KEY, PAYMENTS_WEBHOOK_SECRET: TEST_WEBHOOK_SECRET, ID_SIGNING_KEY: ed25519TestKey() },
+    overrides: {
+      DATA_ADAPTER: 'postgres',
+      DATABASE_URL: PG_ROUTES,
+      DATABASE_SCHEMA: schema,
+      DATABASE_POOL_MAX: 4,
+      DATABASE_MIGRATIONS: production ? 'check' : 'off',
+      WALLET_ENC_KEY: TEST_WALLET_KEY,
+      PAYMENTS_WEBHOOK_SECRET: TEST_WEBHOOK_SECRET,
+      ID_SIGNING_KEY: ed25519TestKey(),
+    },
   };
 }
 
@@ -62,20 +94,29 @@ async function dropTestSchema(schema: string): Promise<void> {
 function dropSchemaAfterClose(app: FastifyInstance, schema: string): void {
   const close = app.close.bind(app) as () => Promise<undefined>;
   let closed: Promise<undefined> | undefined;
-  const closeThenDrop = () => (closed ??= close().then(async () => {
-    await dropTestSchema(schema);
-    return undefined;
-  }));
+  const closeThenDrop = () =>
+    (closed ??= close().then(async () => {
+      await dropTestSchema(schema);
+      return undefined;
+    }));
   app.close = ((listener?: () => void) => {
     const done = closeThenDrop();
     if (!listener) return done;
-    done.then(() => listener(), () => listener());
+    done.then(
+      () => listener(),
+      () => listener(),
+    );
     return app;
   }) as typeof app.close;
 }
 
-export async function buildTestApp(overrides: ConfigInput = {}, deps: DepOverrides = {}, extend?: (app: FastifyInstance) => void | Promise<void>) {
-  const onPostgres = PG_ROUTES && overrides.DATA_ADAPTER === undefined && !deps.store ? postgresOverrides(overrides.NODE_ENV === 'production') : null;
+export async function buildTestApp(
+  overrides: ConfigInput = {},
+  deps: DepOverrides = {},
+  extend?: (app: FastifyInstance) => void | Promise<void>,
+) {
+  const onPostgres =
+    PG_ROUTES && overrides.DATA_ADAPTER === undefined && !deps.store ? postgresOverrides(overrides.NODE_ENV === 'production') : null;
   const config = testConfig(onPostgres ? { ...onPostgres.overrides, ...overrides } : overrides);
   if (onPostgres && process.env['MILAGROS_TEST_PG_MIGRATIONS'] !== 'off') {
     const pool = new pg.Pool({ connectionString: PG_ROUTES, max: 1 });
@@ -109,7 +150,11 @@ export async function reopenDokyu(app: FastifyInstance, keys?: string[]): Promis
 }
 
 /** App with the demo citizens and staff loaded. */
-export function buildDemoApp(overrides: ConfigInput = {}, deps: DepOverrides = {}, extend?: (app: FastifyInstance) => void | Promise<void>) {
+export function buildDemoApp(
+  overrides: ConfigInput = {},
+  deps: DepOverrides = {},
+  extend?: (app: FastifyInstance) => void | Promise<void>,
+) {
   return buildTestApp({ SEED_DEMO_ON_BOOT: 'true', ...overrides }, deps, extend);
 }
 
@@ -125,14 +170,21 @@ export const PERLITA = 'perlita.quiambao@example.com'; // verified demo citizen
 export const NICANOR = 'nicanor.sarmiento@example.com'; // pending (unverified) demo citizen
 
 /** Builds a multipart/form-data body for app.inject (fields first, then one file part). */
-export function multipart(fields: Record<string, string>, file?: { data: Buffer; filename?: string; contentType?: string; field?: string }) {
+export function multipart(
+  fields: Record<string, string>,
+  file?: { data: Buffer; filename?: string; contentType?: string; field?: string },
+) {
   const boundary = '----milagros' + Math.random().toString(16).slice(2);
   const chunks: Buffer[] = [];
   for (const [k, v] of Object.entries(fields)) {
     chunks.push(Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${k}"\r\n\r\n${v}\r\n`));
   }
   if (file) {
-    chunks.push(Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${file.field ?? 'file'}"; filename="${file.filename ?? 'upload.bin'}"\r\nContent-Type: ${file.contentType ?? 'application/octet-stream'}\r\n\r\n`));
+    chunks.push(
+      Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="${file.field ?? 'file'}"; filename="${file.filename ?? 'upload.bin'}"\r\nContent-Type: ${file.contentType ?? 'application/octet-stream'}\r\n\r\n`,
+      ),
+    );
     chunks.push(file.data, Buffer.from('\r\n'));
   }
   chunks.push(Buffer.from(`--${boundary}--\r\n`));

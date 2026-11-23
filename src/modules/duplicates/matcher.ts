@@ -8,7 +8,12 @@ import { accessLevelOf } from '../identity/access-level.ts';
  * another barangay, or a shared mobile / email. Runs when an account registers and nightly over every account.
  * A pair is flagged once; a settled pair is not flagged again (reopen it instead).
  */
-const norm = (s: string | null | undefined) => (s ?? '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]/g, '');
+const norm = (s: string | null | undefined) =>
+  (s ?? '')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z]/g, '');
 /** The name the rules compare: first and last name, letters only (historical imports match file rows with it too). */
 export const personNameKey = (first: string | null | undefined, last: string | null | undefined) => `${norm(first)}|${norm(last)}`;
 const nameKey = (a: ResidentAccountRow) => personNameKey(a.first_name, a.last_name);
@@ -20,7 +25,13 @@ export function matchOf(x: ResidentAccountRow, y: ResidentAccountRow): { rule: D
   const sameBrgy = x.barangay_id === y.barangay_id;
   const sameMobile = digits(x.mobile).length === 10 && digits(x.mobile) === digits(y.mobile);
   const sameEmail = !!x.email && x.email.toLowerCase() === (y.email ?? '').toLowerCase();
-  const fields = [sameName && 'name', sameBirth && 'birthdate', sameBrgy && 'barangay', sameMobile && 'mobile', sameEmail && 'email'].filter(Boolean) as string[];
+  const fields = [
+    sameName && 'name',
+    sameBirth && 'birthdate',
+    sameBrgy && 'barangay',
+    sameMobile && 'mobile',
+    sameEmail && 'email',
+  ].filter(Boolean) as string[];
   if (sameName && sameBirth && sameBrgy) return { rule: 'name_birthdate_barangay', fields, score: 100 };
   if (sameMobile) return { rule: 'mobile', fields, score: 90 };
   if (sameEmail) return { rule: 'email', fields, score: 90 };
@@ -95,26 +106,53 @@ async function candidatesFor(tx: RepositoryFactory, account: ResidentAccountRow)
   const pool = new Map<string, ResidentAccountRow>();
   for (const where of lookups) for (const r of await repo.find({ where })) if (r.id !== account.id) pool.set(r.id, r);
   const keys = new Set(blockingKeys(account));
-  return [...pool.values()].filter((o) => blockingKeys(o).some((k) => keys.has(k))).sort((x, y) => x.created_at.localeCompare(y.created_at) || x.id.localeCompare(y.id));
+  return [...pool.values()]
+    .filter((o) => blockingKeys(o).some((k) => keys.has(k)))
+    .sort((x, y) => x.created_at.localeCompare(y.created_at) || x.id.localeCompare(y.id));
 }
 
 /** Flags the pair once (in either order); null when it no longer matches or is already flagged or settled. */
-async function flagPair(tx: RepositoryFactory, clock: Clock, account: ResidentAccountRow, o: ResidentAccountRow, by: 'register' | 'scan'): Promise<DuplicateCandidateRow | null> {
+async function flagPair(
+  tx: RepositoryFactory,
+  clock: Clock,
+  account: ResidentAccountRow,
+  o: ResidentAccountRow,
+  by: 'register' | 'scan',
+): Promise<DuplicateCandidateRow | null> {
   const m = matchOf(account, o);
   if (!m) return null;
   const [a, b] = orderPair(account, o);
   const repo = tx.repo(C.duplicateCandidates);
-  if ((await repo.findOne({ a_account_id: a.id, b_account_id: b.id })) || (await repo.findOne({ a_account_id: b.id, b_account_id: a.id }))) return null;
+  if ((await repo.findOne({ a_account_id: a.id, b_account_id: b.id })) || (await repo.findOne({ a_account_id: b.id, b_account_id: a.id })))
+    return null;
   const at = clock.now().toISOString();
   return repo.insert({
-    ref: await nextRef(tx), a_account_id: a.id, b_account_id: b.id, barangay: b.barangay, barangay_id: b.barangay_id, match: m, detected_by: by,
-    status: 'open', resolution: null, citizen_response: null, citizen_responded_at: null, merged_request_ids: [], decided_by_user_id: null, decided_by: null,
-    decided_at: null, history: [{ what: `Flagged as a possible duplicate (${m.fields.join(', ')} match).`, by: 'System', at }],
+    ref: await nextRef(tx),
+    a_account_id: a.id,
+    b_account_id: b.id,
+    barangay: b.barangay,
+    barangay_id: b.barangay_id,
+    match: m,
+    detected_by: by,
+    status: 'open',
+    resolution: null,
+    citizen_response: null,
+    citizen_responded_at: null,
+    merged_request_ids: [],
+    decided_by_user_id: null,
+    decided_by: null,
+    decided_at: null,
+    history: [{ what: `Flagged as a possible duplicate (${m.fields.join(', ')} match).`, by: 'System', at }],
   });
 }
 
 /** Flags every new pair the account forms with another account. Returns the new candidates. */
-export async function matchAccount(tx: RepositoryFactory, clock: Clock, account: ResidentAccountRow, by: 'register' | 'scan'): Promise<DuplicateCandidateRow[]> {
+export async function matchAccount(
+  tx: RepositoryFactory,
+  clock: Clock,
+  account: ResidentAccountRow,
+  by: 'register' | 'scan',
+): Promise<DuplicateCandidateRow[]> {
   const out: DuplicateCandidateRow[] = [];
   for (const o of await candidatesFor(tx, account)) {
     const made = await flagPair(tx, clock, account, o, by);

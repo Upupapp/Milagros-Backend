@@ -7,9 +7,32 @@ import type { FastifyRequest } from 'fastify';
  * a resident's name), `identifier`, `number`, `user_id`.
  */
 const LOGGED_QUERY_KEYS = new Set([
-  'status', 'limit', 'cursor', 'barangay', 'barangays', 'kind', 'category', 'when', 'type', 'purpose', 'unread',
-  'unresolved', 'saved', 'interested', 'level', 'group', 'channel', 'domain', 'date', 'risk', 'result', 'validation',
-  'exp', 'post_id', 'office_id', 'expected_version',
+  'status',
+  'limit',
+  'cursor',
+  'barangay',
+  'barangays',
+  'kind',
+  'category',
+  'when',
+  'type',
+  'purpose',
+  'unread',
+  'unresolved',
+  'saved',
+  'interested',
+  'level',
+  'group',
+  'channel',
+  'domain',
+  'date',
+  'risk',
+  'result',
+  'validation',
+  'exp',
+  'post_id',
+  'office_id',
+  'expected_version',
 ]);
 
 const REDACTED = '[redacted]';
@@ -18,17 +41,21 @@ const REDACTED = '[redacted]';
 export function redactUrl(url: string): string {
   const q = url.indexOf('?');
   if (q < 0) return url;
-  const parts = url.slice(q + 1).split('&').filter(Boolean).map((pair) => {
-    const eq = pair.indexOf('=');
-    const rawKey = eq < 0 ? pair : pair.slice(0, eq);
-    let key: string;
-    try {
-      key = decodeURIComponent(rawKey.replace(/\+/g, ' '));
-    } catch {
-      return REDACTED; // a malformed key could itself carry the data; log neither
-    }
-    return LOGGED_QUERY_KEYS.has(key) ? pair : `${rawKey}=${REDACTED}`;
-  });
+  const parts = url
+    .slice(q + 1)
+    .split('&')
+    .filter(Boolean)
+    .map((pair) => {
+      const eq = pair.indexOf('=');
+      const rawKey = eq < 0 ? pair : pair.slice(0, eq);
+      let key: string;
+      try {
+        key = decodeURIComponent(rawKey.replace(/\+/g, ' '));
+      } catch {
+        return REDACTED; // a malformed key could itself carry the data; log neither
+      }
+      return LOGGED_QUERY_KEYS.has(key) ? pair : `${rawKey}=${REDACTED}`;
+    });
   return `${url.slice(0, q)}?${parts.join('&')}`;
 }
 
@@ -48,7 +75,17 @@ export function serializeRequest(req: FastifyRequest) {
 
 /** Paths pino removes from any logged object (defence in depth: request headers and common token fields). */
 export const LOG_REDACT_PATHS = [
-  'req.headers.authorization', 'req.headers.cookie', 'req.headers["x-view-as"]',
-  'headers.authorization', 'headers.cookie',
-  'password', '*.password', 'token', '*.token', 'refresh_token', '*.refresh_token', 'push_token', '*.push_token',
+  'req.headers.authorization',
+  'req.headers.cookie',
+  'req.headers["x-view-as"]',
+  'headers.authorization',
+  'headers.cookie',
+  'password',
+  '*.password',
+  'token',
+  '*.token',
+  'refresh_token',
+  '*.refresh_token',
+  'push_token',
+  '*.push_token',
 ];

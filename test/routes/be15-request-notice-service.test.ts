@@ -20,11 +20,15 @@ describe('BE-15 request notices carry their service', () => {
 
   it('Tulong request notices say tulong and Dokyu ones dokyu, matching the request', async () => {
     const user = (await app.deps.store.repo(C.users).findOne({ email: PERLITA }))!;
-    const notes = (await app.deps.store.repo(C.notifications).all({ user_id: user.id })).filter((n) => n.kind.startsWith('request.') || n.kind.startsWith('payment.'));
+    const notes = (await app.deps.store.repo(C.notifications).all({ user_id: user.id })).filter(
+      (n) => n.kind.startsWith('request.') || n.kind.startsWith('payment.'),
+    );
     const services = new Set<string>();
     for (const n of notes) {
       const id = n.data['request_id'];
-      const row = id ? await app.deps.store.repo(C.requests).get(id) : await app.deps.store.repo(C.requests).findOne({ reference_no: n.deep_link!.replace('milagros://requests/', '') });
+      const row = id
+        ? await app.deps.store.repo(C.requests).get(id)
+        : await app.deps.store.repo(C.requests).findOne({ reference_no: n.deep_link!.replace('milagros://requests/', '') });
       assert.ok(row, `${n.kind}: its request`);
       assert.equal(n.data['service'], row.kind, `${n.kind} ${row.reference_no}`);
       services.add(row.kind);

@@ -12,14 +12,22 @@ import { bearer, buildDemoApp, signIn, reopenDokyu } from '../helpers.ts';
 import { caller, staff, uploadAs, verifiedCitizen, type H, withRequiredFiles } from '../request-helpers.ts';
 
 const ID = 'One (1) valid government-issued ID';
-const INDIGENCY = [ID, 'Barangay Certification of Indigency', 'Brief interview / case assessment with the Municipal Social Welfare and Development Office'];
+const INDIGENCY = [
+  ID,
+  'Barangay Certification of Indigency',
+  'Brief interview / case assessment with the Municipal Social Welfare and Development Office',
+];
 const SAMPLE_HEX = Buffer.from('SAMPLE').toString('hex').toUpperCase();
 /** The page text, with content streams inflated (pdf-lib flate-compresses them). */
 function pageText(pdf: Buffer | Uint8Array): string {
   const raw = Buffer.from(pdf).toString('latin1');
   let out = raw;
   for (const m of raw.matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)) {
-    try { out += inflateSync(Buffer.from(m[1]!, 'latin1')).toString('latin1'); } catch { /* not flate */ }
+    try {
+      out += inflateSync(Buffer.from(m[1]!, 'latin1')).toString('latin1');
+    } catch {
+      /* not flate */
+    }
   }
   return out;
 }
@@ -33,10 +41,23 @@ describe('master file and output documents (Sprint 16)', () => {
   let sa: H;
   let tawad1: H;
   const tick = () => clock.advance(60_000);
-  const move = (h: H, id: string, body: Record<string, unknown>) => { tick(); return call('POST', `/staff/requests/${id}/transition`, h, body); };
+  const move = (h: H, id: string, body: Record<string, unknown>) => {
+    tick();
+    return call('POST', `/staff/requests/${id}/transition`, h, body);
+  };
   async function released(h: H, attachments: unknown[] = []) {
     tick();
-    const r = await call('POST', '/citizen/requests', h, await withRequiredFiles(app, h, { client_uuid: randomUUID(), service_key: 'dokyu_indigency', form_fields: { purpose: 'Medical Assistance' }, attachments }));
+    const r = await call(
+      'POST',
+      '/citizen/requests',
+      h,
+      await withRequiredFiles(app, h, {
+        client_uuid: randomUUID(),
+        service_key: 'dokyu_indigency',
+        form_fields: { purpose: 'Medical Assistance' },
+        attachments,
+      }),
+    );
     assert.equal(r.statusCode, 201, r.body);
     const id = r.json().id as string;
     for (const requirement of INDIGENCY) await call('POST', `/staff/requests/${id}/requirements`, tawad1, { requirement, received: true });
@@ -47,7 +68,8 @@ describe('master file and output documents (Sprint 16)', () => {
   }
 
   before(async () => {
-    app = await buildDemoApp({}, { clock }); await reopenDokyu(app);
+    app = await buildDemoApp({}, { clock });
+    await reopenDokyu(app);
     call = caller(app);
     rita = await verifiedCitizen(app, { first: 'Rita', last: 'Gomez', mobile: '09171234001', barangay: 'Tawad' });
     other = await verifiedCitizen(app, { first: 'Olga', last: 'Perez', mobile: '09171234002', barangay: 'Tawad' });
@@ -70,9 +92,15 @@ describe('master file and output documents (Sprint 16)', () => {
     await app.deps.background.drain();
     let mf = (await call('GET', '/citizen/master-file', rita.h)).json();
     // BE-11: the request also carries its other mandatory file (the barangay certification), as the app sends it.
-    assert.deepEqual(mf.items.map((d: { documentType: string }) => d.documentType).sort(), ['barangay_certification', 'valid_government_id']);
+    assert.deepEqual(mf.items.map((d: { documentType: string }) => d.documentType).sort(), [
+      'barangay_certification',
+      'valid_government_id',
+    ]);
     const idDoc = mf.items.find((d: { documentType: string }) => d.documentType === 'valid_government_id');
-    assert.deepEqual([idDoc.documentType, idDoc.origin, idDoc.serviceName, idDoc.attachment.id], ['valid_government_id', 'Dokyu', 'Certificate of Indigency', fileId]);
+    assert.deepEqual(
+      [idDoc.documentType, idDoc.origin, idDoc.serviceName, idDoc.attachment.id],
+      ['valid_government_id', 'Dokyu', 'Certificate of Indigency', fileId],
+    );
     assert.equal(idDoc.attachment.remoteUrl, null);
 
     // A manual upload of the same type replaces it; a new type is added.
@@ -83,12 +111,27 @@ describe('master file and output documents (Sprint 16)', () => {
     const clearance = await uploadAs(app, rita.h);
     await call('POST', '/citizen/master-file', rita.h, { file_id: clearance, label: 'Barangay Clearance', origin: 'Personal Information' });
     mf = (await call('GET', '/citizen/master-file', rita.h)).json();
-    assert.deepEqual(mf.items.map((d: { documentType: string }) => d.documentType).sort(), ['barangay_certification', 'barangay_clearance', 'valid_government_id']);
+    assert.deepEqual(mf.items.map((d: { documentType: string }) => d.documentType).sort(), [
+      'barangay_certification',
+      'barangay_clearance',
+      'valid_government_id',
+    ]);
     assert.equal(mf.items.find((d: { documentType: string }) => d.documentType === 'valid_government_id').attachment.id, newer);
 
     // Reuse the master-file copy on a new request.
     tick();
-    const reuse = await call('POST', '/citizen/requests', rita.h, await withRequiredFiles(app, rita.h, { client_uuid: randomUUID(), service_key: 'dokyu_barangay_certification', form_fields: { purpose: 'Others' }, payment_method: 'Onsite', attachments: [{ requirement: ID, file_id: newer, reuse: true }] }));
+    const reuse = await call(
+      'POST',
+      '/citizen/requests',
+      rita.h,
+      await withRequiredFiles(app, rita.h, {
+        client_uuid: randomUUID(),
+        service_key: 'dokyu_barangay_certification',
+        form_fields: { purpose: 'Others' },
+        payment_method: 'Onsite',
+        attachments: [{ requirement: ID, file_id: newer, reuse: true }],
+      }),
+    );
     assert.equal(reuse.statusCode, 201, reuse.body);
     // Removing it from the master file does not orphan a file a request still uses.
     const doc = mf.items.find((d: { documentType: string }) => d.documentType === 'valid_government_id');
@@ -98,9 +141,15 @@ describe('master file and output documents (Sprint 16)', () => {
     assert.equal((await call('DELETE', `/citizen/master-file/${doc.id}`, rita.h)).statusCode, 404);
 
     // Not someone else's file, not a selfie.
-    assert.equal((await call('POST', '/citizen/master-file', other.h, { file_id: clearance, label: 'Barangay Clearance' })).json().error.code, 'FILE_INVALID');
+    assert.equal(
+      (await call('POST', '/citizen/master-file', other.h, { file_id: clearance, label: 'Barangay Clearance' })).json().error.code,
+      'FILE_INVALID',
+    );
     const selfie = await uploadAs(app, rita.h, 'selfie');
-    assert.equal((await call('POST', '/citizen/master-file', rita.h, { file_id: selfie, label: 'Selfie' })).json().error.code, 'FILE_INVALID');
+    assert.equal(
+      (await call('POST', '/citizen/master-file', rita.h, { file_id: selfie, label: 'Selfie' })).json().error.code,
+      'FILE_INVALID',
+    );
     assert.ok(id);
   });
 
@@ -127,19 +176,30 @@ describe('master file and output documents (Sprint 16)', () => {
 
     assert.equal((await call('GET', `/citizen/requests/${id}/output`, other.h)).statusCode, 404);
     tick();
-    const aid = await call('POST', '/citizen/requests', other.h, await withRequiredFiles(app, other.h, { client_uuid: randomUUID(), service_key: 'tulong_medical' }));
+    const aid = await call(
+      'POST',
+      '/citizen/requests',
+      other.h,
+      await withRequiredFiles(app, other.h, { client_uuid: randomUUID(), service_key: 'tulong_medical' }),
+    );
     assert.equal((await call('GET', `/citizen/requests/${aid.json().id}/output`, other.h)).json().error.code, 'NO_OUTPUT');
   });
 
   it('once the LGU approves the seal (OUTPUT_SEAL_APPROVED), the watermark goes', async () => {
-    const sealed = await buildDemoApp({ OUTPUT_SEAL_APPROVED: 'true' }, { clock }); await reopenDokyu(sealed);
+    const sealed = await buildDemoApp({ OUTPUT_SEAL_APPROVED: 'true' }, { clock });
+    await reopenDokyu(sealed);
     try {
       const r = await sealed.deps.store.repo(C.requests).findOne({ status: 'Released' });
       assert.equal(r, null);
       // Render directly through the port with the same inputs.
       const row = await app.deps.store.repo(C.requests).findOne({ status: 'Released' });
       const def = (await import('../../src/modules/catalog/service.ts')).definitionAt;
-      const bytes = await sealed.deps.outputs.render({ request: row!, definition: await def(app.deps.store, row!.service_key, row!.service_version), resident: { name: row!.applicant_name, purok: null, barangay: row!.barangay }, sealApproved: true });
+      const bytes = await sealed.deps.outputs.render({
+        request: row!,
+        definition: await def(app.deps.store, row!.service_key, row!.service_version),
+        resident: { name: row!.applicant_name, purok: null, barangay: row!.barangay },
+        sealApproved: true,
+      });
       assert.ok(!pageText(bytes).includes(SAMPLE_HEX));
     } finally {
       await sealed.close();

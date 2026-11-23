@@ -1,10 +1,28 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { type Entry, alternatives, didYouMean, distance, highlight, index, normalize, search, tokens, wordScore } from '../../src/modules/reports/search-text.ts';
+import {
+  type Entry,
+  alternatives,
+  didYouMean,
+  distance,
+  highlight,
+  index,
+  normalize,
+  search,
+  tokens,
+  wordScore,
+} from '../../src/modules/reports/search-text.ts';
 
 // Ported from the Admin Portal's src/app/core/search.spec.ts (Jasmine expect → node:assert).
 
-const e = (type: Entry['type'], title: string, text = '', subtitle = ''): Entry => ({ type, title, subtitle, text, icon: 'doc', link: ['/'] });
+const e = (type: Entry['type'], title: string, text = '', subtitle = ''): Entry => ({
+  type,
+  title,
+  subtitle,
+  text,
+  icon: 'doc',
+  link: ['/'],
+});
 const IDX = index([
   e('page', 'Request queue', 'Every document request from the app', 'Services › Dokyu'),
   e('page', 'Fees', 'What each service costs', 'Services › Dokyu'),
@@ -63,7 +81,11 @@ describe('search text matching', () => {
   });
 
   it('marks the matching parts for highlighting', () => {
-    assert.deepEqual(highlight('Barangay Clearance', 'clear'), [{ text: 'Barangay ', hit: false }, { text: 'Clear', hit: true }, { text: 'ance', hit: false }]);
+    assert.deepEqual(highlight('Barangay Clearance', 'clear'), [
+      { text: 'Barangay ', hit: false },
+      { text: 'Clear', hit: true },
+      { text: 'ance', hit: false },
+    ]);
     assert.deepEqual(highlight('No match', ''), [{ text: 'No match', hit: false }]);
   });
 });

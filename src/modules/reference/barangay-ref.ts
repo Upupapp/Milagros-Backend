@@ -8,7 +8,9 @@ const NAMESPACE = 'a7c5e1f2-3b4d-5e6f-8a9b-0c1d2e3f4a5b';
 
 export function uuidV5(name: string, namespace = NAMESPACE): string {
   const ns = Buffer.from(namespace.replace(/-/g, ''), 'hex');
-  const h = createHash('sha1').update(Buffer.concat([ns, Buffer.from(name, 'utf8')])).digest();
+  const h = createHash('sha1')
+    .update(Buffer.concat([ns, Buffer.from(name, 'utf8')]))
+    .digest();
   h[6] = (h[6]! & 0x0f) | 0x50;
   h[8] = (h[8]! & 0x3f) | 0x80;
   const x = h.subarray(0, 16).toString('hex');
@@ -40,7 +42,10 @@ export async function resolveBarangayRef(tx: RepositoryFactory, input: BarangayI
   if (input.barangay !== undefined) {
     const needle = input.barangay.trim().toLowerCase();
     byName = all.find((b) => b.name.toLowerCase() === needle || b.code === needle || b.alt_name?.toLowerCase() === needle);
-    if (!byName) throw new AppError(400, 'VALIDATION_FAILED', `Unknown barangay "${input.barangay}"; use one of the 27 (GET /api/v1/barangays)`, { field });
+    if (!byName)
+      throw new AppError(400, 'VALIDATION_FAILED', `Unknown barangay "${input.barangay}"; use one of the 27 (GET /api/v1/barangays)`, {
+        field,
+      });
   }
   if (byId && byName && byId.id !== byName.id) {
     throw new AppError(400, 'VALIDATION_FAILED', `${field} and ${field}_id name different barangays`, { field });

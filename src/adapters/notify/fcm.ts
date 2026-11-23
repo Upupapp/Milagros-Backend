@@ -1,6 +1,12 @@
 import { applicationDefault, getApps, initializeApp } from 'firebase-admin/app';
 import { getMessaging, type TokenMessage } from 'firebase-admin/messaging';
-import { DeadPushTokenError, type NotificationChannel, type OutboundMessage, type PushMessage, type SendResult } from '../../ports/notify.ts';
+import {
+  DeadPushTokenError,
+  type NotificationChannel,
+  type OutboundMessage,
+  type PushMessage,
+  type SendResult,
+} from '../../ports/notify.ts';
 
 /** The one Firebase Messaging call this adapter makes; tests pass a fake. */
 export interface FcmSender {

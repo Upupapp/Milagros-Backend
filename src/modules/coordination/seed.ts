@@ -24,12 +24,24 @@ const CHECKED = '2026-10-02T00:00:00+08:00';
 /** The source is treated as current for a year from the check; staff re-verify before then. */
 const EXPIRES = '2027-10-02T00:00:00+08:00';
 export const LGU_HOTLINES: { name: string; organization: string; group: ContactDataType['group']; office: string; phone: string }[] = [
-  { name: 'MDRRMO Milagros, Masbate', organization: 'Municipal Disaster Risk Reduction and Management Office', group: 'MDRRMO', office: 'mdrrmo', phone: '+639632260916' },
+  {
+    name: 'MDRRMO Milagros, Masbate',
+    organization: 'Municipal Disaster Risk Reduction and Management Office',
+    group: 'MDRRMO',
+    office: 'mdrrmo',
+    phone: '+639632260916',
+  },
   { name: 'Municipal Health Office', organization: 'Municipal Health Office', group: 'Agency', office: 'health', phone: '+639319990458' },
   { name: 'Bureau of Fire Protection', organization: 'Bureau of Fire Protection', group: 'BFP', office: 'mdrrmo', phone: '+639213571676' },
   { name: 'PNP Milagros, Masbate', organization: 'Philippine National Police', group: 'PNP', office: 'mdrrmo', phone: '+639985986045' },
   { name: 'Philippine Coast Guard', organization: 'Philippine Coast Guard', group: 'Agency', office: 'mdrrmo', phone: '+639466324458' },
-  { name: 'LGU main line (Office of the Mayor)', organization: 'Office of the Mayor', group: 'Agency', office: 'mayor', phone: '+63565782035' },
+  {
+    name: 'LGU main line (Office of the Mayor)',
+    organization: 'Office of the Mayor',
+    group: 'Agency',
+    office: 'mayor',
+    phone: '+63565782035',
+  },
 ];
 
 export async function seedLguHotlines(store: DataStore) {
@@ -40,17 +52,55 @@ export async function seedLguHotlines(store: DataStore) {
       const office = await tx.repo(C.offices).findOne({ key: h.office });
       if (!office) continue;
       const data: ContactDataType = {
-        name: h.name, organization: h.organization, group: h.group, office_id: office.id, barangay_ids: [], event_ids: [], centre_ids: [],
-        phone: h.phone, website: null, visibility: 'public', public_location: null, private_location: '', public_source_label: SOURCE,
-        source_evidence: `${SOURCE}; seeded from the LGU's published list, not dialled`, source_checked_at: CHECKED, source_expires_at: EXPIRES,
-        fallback: 'If this line does not answer, call 911.', private_note: '',
+        name: h.name,
+        organization: h.organization,
+        group: h.group,
+        office_id: office.id,
+        barangay_ids: [],
+        event_ids: [],
+        centre_ids: [],
+        phone: h.phone,
+        website: null,
+        visibility: 'public',
+        public_location: null,
+        private_location: '',
+        public_source_label: SOURCE,
+        source_evidence: `${SOURCE}; seeded from the LGU's published list, not dialled`,
+        source_checked_at: CHECKED,
+        source_expires_at: EXPIRES,
+        fallback: 'If this line does not answer, call 911.',
+        private_note: '',
       };
-      const verification = { id: randomUUID(), content_revision: 1, verified_by: null, recorded_at: CHECKED, checked_at: CHECKED, expires_at: EXPIRES, evidence: `Checked against ${SOURCE}` };
+      const verification = {
+        id: randomUUID(),
+        content_revision: 1,
+        verified_by: null,
+        recorded_at: CHECKED,
+        checked_at: CHECKED,
+        expires_at: EXPIRES,
+        evidence: `Checked against ${SOURCE}`,
+      };
       const state: ContactState = {
-        data, content_revision: 1, verification, publication: { content_revision: 1, verification_id: verification.id, published_by: null, at: CHECKED },
-        revoked_at: null, revoked_reason: null, availability: { value: 'unknown', source_evidence: '', checked_at: null, expires_at: null }, order: i + 1,
+        data,
+        content_revision: 1,
+        verification,
+        publication: { content_revision: 1, verification_id: verification.id, published_by: null, at: CHECKED },
+        revoked_at: null,
+        revoked_reason: null,
+        availability: { value: 'unknown', source_evidence: '', checked_at: null, expires_at: null },
+        order: i + 1,
       };
-      await tx.repo(C.hotlines).insert({ name: h.name, office: h.organization, number: h.phone, kind: 'emergency', source: SOURCE, shown: false, sort: 100, managed_directory: true, coordination: state });
+      await tx.repo(C.hotlines).insert({
+        name: h.name,
+        office: h.organization,
+        number: h.phone,
+        kind: 'emergency',
+        source: SOURCE,
+        shown: false,
+        sort: 100,
+        managed_directory: true,
+        coordination: state,
+      });
       added++;
     }
     return { added };

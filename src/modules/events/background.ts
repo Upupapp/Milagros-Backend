@@ -22,7 +22,7 @@ export class Background {
 
   /** Dispatches events and runs due jobs until nothing is left (bounded). Serialised. */
   drain(): Promise<{ events: number; jobs: number }> {
-    if(this.disabled) return Promise.reject(new Error('Recovery background execution disabled'));
+    if (this.disabled) return Promise.reject(new Error('Recovery background execution disabled'));
     const run = this.chain.then(async () => {
       let events = 0;
       let jobs = 0;
@@ -46,7 +46,7 @@ export class Background {
   }
 
   start(intervalMs = 1000): void {
-    if(this.disabled) throw new Error('Recovery background execution disabled');
+    if (this.disabled) throw new Error('Recovery background execution disabled');
     if (this.timer) return;
     this.timer = setInterval(() => this.nudge(), intervalMs);
     this.timer.unref();

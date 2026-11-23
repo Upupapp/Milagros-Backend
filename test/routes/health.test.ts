@@ -53,17 +53,26 @@ describe('health and platform', () => {
 describe('BE-07 the build a server runs', () => {
   const live = async (env: Record<string, string>) => {
     const app = await buildTestApp(env);
-    try { const r = await app.inject({ method: 'GET', url: '/api/v1/health/live' }); assert.equal(r.statusCode, 200, r.body); return r.json().build; } finally { await app.close(); }
+    try {
+      const r = await app.inject({ method: 'GET', url: '/api/v1/health/live' });
+      assert.equal(r.statusCode, 200, r.body);
+      return r.json().build;
+    } finally {
+      await app.close();
+    }
   };
   it('reports unknown (null) when BUILD_COMMIT and BUILT_AT are unset or empty', async () => {
     assert.deepEqual(await live({}), { commit: null, built_at: null });
     assert.deepEqual(await live({ BUILD_COMMIT: '', BUILT_AT: '' }), { commit: null, built_at: null });
   });
   it('echoes them when the deployment sets them', async () => {
-    assert.deepEqual(await live({ BUILD_COMMIT: '5caece7', BUILT_AT: '2026-11-12T05:00:00Z' }), { commit: '5caece7', built_at: '2026-11-12T05:00:00Z' });
+    assert.deepEqual(await live({ BUILD_COMMIT: '5caece7', BUILT_AT: '2026-11-12T05:00:00Z' }), {
+      commit: '5caece7',
+      built_at: '2026-11-12T05:00:00Z',
+    });
   });
   it('refuses a malformed value at startup instead of reporting it', () => {
-    for (const bad of [{ BUILD_COMMIT: 'main' }, { BUILD_COMMIT: '5CAECE7' }, { BUILD_COMMIT: 'abc' }, { BUILT_AT: 'yesterday' }]) assert.throws(() => parseConfig(bad), Error, JSON.stringify(bad));
+    for (const bad of [{ BUILD_COMMIT: 'main' }, { BUILD_COMMIT: '5CAECE7' }, { BUILD_COMMIT: 'abc' }, { BUILT_AT: 'yesterday' }])
+      assert.throws(() => parseConfig(bad), Error, JSON.stringify(bad));
   });
 });
-

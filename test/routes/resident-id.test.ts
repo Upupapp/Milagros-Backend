@@ -30,13 +30,22 @@ describe('Resident ID and signed QR (Sprint 19)', () => {
 
   it('verification issues the card (number = resident no, 3 years); the demo citizen has one; unverified get 409', async () => {
     const me = await myQr(rosa.h);
-    assert.deepEqual([me.number, me.status, me.valid_until, me.qr_notice], [rosa.residentNo, 'Active', '2029-10-04', 'DEMO ONLY - NOT A VALID GOVERNMENT ID']);
+    assert.deepEqual(
+      [me.number, me.status, me.valid_until, me.qr_notice],
+      [rosa.residentNo, 'Active', '2029-10-04', 'DEMO ONLY - NOT A VALID GOVERNMENT ID'],
+    );
     assert.equal(me.qr.split('.').length, 3);
     const perlita = await myQr(bearer(await signIn(app, PERLITA)));
     assert.equal(perlita.number, 'MM-RES-2024-9002');
     const nic = await call('GET', '/citizen/resident-id', bearer(await signIn(app, 'nicanor.sarmiento@example.com')));
     assert.equal(nic.json().error.code, 'NOT_ISSUED');
-    assert.deepEqual([cardStatus({ status: 'Active', valid_until: '2026-10-03' }, '2026-10-04'), cardStatus({ status: 'Suspended', valid_until: '2099-01-01' }, '2026-10-04')], ['Expired', 'Suspended']);
+    assert.deepEqual(
+      [
+        cardStatus({ status: 'Active', valid_until: '2026-10-03' }, '2026-10-04'),
+        cardStatus({ status: 'Suspended', valid_until: '2099-01-01' }, '2026-10-04'),
+      ],
+      ['Expired', 'Suspended'],
+    );
   });
 
   it('a valid QR scans Valid; an edited QR fails; the public JWKS verifies offline; the scan is logged', async () => {
@@ -66,7 +75,11 @@ describe('Resident ID and signed QR (Sprint 19)', () => {
     const { qr } = await myQr(rosa.h);
     const id = rosa.residentNo;
     assert.equal((await call('POST', `/staff/resident-ids/${id}/suspend`, sa, { reason: 'short' })).json().error.code, 'REASON_REQUIRED');
-    assert.equal((await call('POST', `/staff/resident-ids/${id}/suspend`, viewer, { reason: 'Shown by someone other than the holder' })).json().error.code, 'MISSING_ACTION');
+    assert.equal(
+      (await call('POST', `/staff/resident-ids/${id}/suspend`, viewer, { reason: 'Shown by someone other than the holder' })).json().error
+        .code,
+      'MISSING_ACTION',
+    );
     const sus = await call('POST', `/staff/resident-ids/${id}/suspend`, sa, { reason: 'Shown by someone other than the holder' });
     assert.equal(sus.json().status, 'Suspended');
     assert.equal((await scan(qr)).json().result, 'Suspended');
@@ -82,7 +95,10 @@ describe('Resident ID and signed QR (Sprint 19)', () => {
   it('reissue (1/3/5 years) replaces the old QR; expiry is derived; Expired cards renew with "The ID expired"', async () => {
     const id = rosa.residentNo;
     const old = (await myQr(rosa.h)).qr;
-    assert.equal((await call('POST', `/staff/resident-ids/${id}/reissue`, sa, { years: 1, reason: 'The ID expired' })).json().error.code, 'REASON_INVALID');
+    assert.equal(
+      (await call('POST', `/staff/resident-ids/${id}/reissue`, sa, { years: 1, reason: 'The ID expired' })).json().error.code,
+      'REASON_INVALID',
+    );
     const re = await call('POST', `/staff/resident-ids/${id}/reissue`, sa, { years: 1, reason: 'A detail on the card was corrected' });
     assert.equal(re.statusCode, 200, re.body);
     assert.deepEqual([re.json().valid_until, re.json().generation], ['2027-10-04', 2]);
@@ -92,14 +108,19 @@ describe('Resident ID and signed QR (Sprint 19)', () => {
     clock.advance(400 * 24 * 3600_000);
     sa = bearer(await signIn(app, staff('sa')));
     assert.equal((await scan(fresh)).json().result, 'Expired');
-    assert.equal((await call('GET', '/staff/resident-ids?status=Expired', sa)).json().items.some((x: { number: string }) => x.number === id), true);
+    assert.equal(
+      (await call('GET', '/staff/resident-ids?status=Expired', sa)).json().items.some((x: { number: string }) => x.number === id),
+      true,
+    );
     const renew = await call('POST', `/staff/resident-ids/${id}/reissue`, sa, { years: 3, reason: 'The ID expired' });
     assert.equal(renew.json().status, 'Active');
   });
 
   it('revoking verification suspends the card; approval again lifts only that system suspension; template toggles', async () => {
     sa = bearer(await signIn(app, staff('sa')));
-    const r = await call('POST', `/staff/residents/${rosa.residentNo}/verification/revoke`, sa, { reason: 'ID photo did not match the holder' });
+    const r = await call('POST', `/staff/residents/${rosa.residentNo}/verification/revoke`, sa, {
+      reason: 'ID photo did not match the holder',
+    });
     assert.equal(r.statusCode, 200, r.body);
     const row = await app.deps.store.repo(C.residentIds).findOne({ number: rosa.residentNo });
     assert.deepEqual([row!.status, row!.suspended_by_system], ['Suspended', true]);

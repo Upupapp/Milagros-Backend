@@ -11,9 +11,14 @@ import { caller, staff } from '../request-helpers.ts';
 import { damageFixture } from '../damage-fixtures.ts';
 
 describe('Sakuna step 5b: affected people by sector and the disaster SitRep', () => {
-  let app: FastifyInstance; let call: ReturnType<typeof caller>; let sa: Record<string, string>; let eventId: string; let members: number;
+  let app: FastifyInstance;
+  let call: ReturnType<typeof caller>;
+  let sa: Record<string, string>;
+  let eventId: string;
+  let members: number;
   beforeEach(async () => {
-    app = await buildDemoApp({}, { clock: new ManualClock('2026-11-19T02:00:00.000Z') }); call = caller(app);
+    app = await buildDemoApp({}, { clock: new ManualClock('2026-11-19T02:00:00.000Z') });
+    call = caller(app);
     sa = bearer(await signIn(app, staff('sa')));
     const store = app.deps.store;
     // A demo family, moved to Tawad (the damage fixture's barangay) for this test, with sample sector flags.
@@ -36,33 +41,62 @@ describe('Sakuna step 5b: affected people by sector and the disaster SitRep', ()
     const r = await call('GET', `/staff/disasters/${eventId}/affected`, sa);
     assert.equal(r.statusCode, 200, r.body);
     const a = r.json();
-    assert.deepEqual(a.coverage, { assessments_validated: 1, families_named: 1, people_named: 1 + members, families_reported: 3, people_reported: 12 });
+    assert.deepEqual(a.coverage, {
+      assessments_validated: 1,
+      families_named: 1,
+      people_named: 1 + members,
+      families_reported: 3,
+      people_reported: 12,
+    });
     assert.equal(a.by_barangay[0].barangay, 'Tawad');
     assert.equal(a.totals.farmers, '<5');
     assert.equal(a.totals.pwd, 0);
     const named = a.farmers_fisherfolk.find((p: { rsbsa_no: string | null }) => p.rsbsa_no === 'SAMPLE-RSBSA-001');
     assert.ok(named && named.farmer && named.barangay === 'Tawad');
-    if (members) assert.ok(a.farmers_fisherfolk.some((p: { fishr_no: string | null; fisherfolk: boolean }) => p.fisherfolk && p.fishr_no === 'SAMPLE-FISHR-002'));
+    if (members)
+      assert.ok(
+        a.farmers_fisherfolk.some(
+          (p: { fishr_no: string | null; fisherfolk: boolean }) => p.fisherfolk && p.fishr_no === 'SAMPLE-FISHR-002',
+        ),
+      );
   });
 
   it('keeps names to municipal staff who consolidate or manage disasters; exports and logs a names download', async () => {
     const viewer = bearer(await signIn(app, staff('viewer')));
-    const g = await call('PUT', '/staff/users/viewer/grants', sa, { scope: 'lgu', tabs: { sakuna: { subs: ['damage-and-needs'], items: { 'Damage & needs': ['View'] } } } });
+    const g = await call('PUT', '/staff/users/viewer/grants', sa, {
+      scope: 'lgu',
+      tabs: { sakuna: { subs: ['damage-and-needs'], items: { 'Damage & needs': ['View'] } } },
+    });
     assert.equal(g.statusCode, 200, g.body);
     const office = (await app.deps.store.repo(C.offices).find({ limit: 1 }))[0]!;
     const old = await app.deps.store.repo(C.damageAccess).findOne({ person_id: 'viewer' });
-    assert.equal((await call('PUT', '/staff/damage-office-access/viewer', sa, { expected_version: old?.version ?? 0, office_ids: [office.id] })).statusCode, 200);
+    assert.equal(
+      (await call('PUT', '/staff/damage-office-access/viewer', sa, { expected_version: old?.version ?? 0, office_ids: [office.id] }))
+        .statusCode,
+      200,
+    );
     const v = (await call('GET', `/staff/disasters/${eventId}/affected`, viewer)).json();
-    assert.equal(v.farmers_fisherfolk, null); assert.equal(v.totals.farmers, '<5');
-    const sectors = await app.inject({ method: 'GET', url: `/api/v1/staff/disasters/${eventId}/affected/export?part=sectors`, headers: viewer });
+    assert.equal(v.farmers_fisherfolk, null);
+    assert.equal(v.totals.farmers, '<5');
+    const sectors = await app.inject({
+      method: 'GET',
+      url: `/api/v1/staff/disasters/${eventId}/affected/export?part=sectors`,
+      headers: viewer,
+    });
     assert.equal(sectors.statusCode, 200, sectors.body);
     assert.ok(sectors.body.includes('Barangay,Families,People,Senior citizens,PWD,Solo parents,4Ps,Farmers,Fisherfolk'));
     assert.ok(sectors.body.includes('Tawad,') && sectors.body.includes('<5'));
-    assert.equal((await app.inject({ method: 'GET', url: `/api/v1/staff/disasters/${eventId}/affected/export?part=farmers`, headers: viewer })).statusCode, 403);
+    assert.equal(
+      (await app.inject({ method: 'GET', url: `/api/v1/staff/disasters/${eventId}/affected/export?part=farmers`, headers: viewer }))
+        .statusCode,
+      403,
+    );
     const names = await app.inject({ method: 'GET', url: `/api/v1/staff/disasters/${eventId}/affected/export?part=farmers`, headers: sa });
-    assert.equal(names.statusCode, 200, names.body); assert.ok(names.body.includes('SAMPLE-RSBSA-001'));
+    assert.equal(names.statusCode, 200, names.body);
+    assert.ok(names.body.includes('SAMPLE-RSBSA-001'));
     const logged = await app.deps.store.repo(C.auditLog).find({ where: { action: 'disaster.affected_export' } });
-    assert.equal(logged.length, 1); assert.ok(!JSON.stringify(logged[0]).includes('SAMPLE-RSBSA-001'), 'the log keeps counts, never names');
+    assert.equal(logged.length, 1);
+    assert.ok(!JSON.stringify(logged[0]).includes('SAMPLE-RSBSA-001'), 'the log keeps counts, never names');
   });
 
   it('a SitRep freezes the disaster’s own figures, is numbered, counts towards the schedule and downloads', async () => {
@@ -71,20 +105,31 @@ describe('Sakuna step 5b: affected people by sector and the disaster SitRep', ()
     assert.equal(r.statusCode, 201, r.body);
     const s = r.json();
     assert.equal(s.number, 1);
-    assert.equal(s.content.damage.families, 3); assert.equal(s.content.affected.sectors.farmers, '<5');
-    assert.equal((await call('POST', `/staff/disasters/${eventId}/sitreps`, sa, { client_uuid: id })).json().id, s.id, 'the same request again returns the same SitRep');
+    assert.equal(s.content.damage.families, 3);
+    assert.equal(s.content.affected.sectors.farmers, '<5');
+    assert.equal(
+      (await call('POST', `/staff/disasters/${eventId}/sitreps`, sa, { client_uuid: id })).json().id,
+      s.id,
+      'the same request again returns the same SitRep',
+    );
     const d = (await call('GET', `/staff/disasters/${eventId}`, sa)).json();
-    assert.equal(d.sitrep.count, 1); assert.deepEqual(d.sitrep.reports.map((x: { kind: string; number: number }) => [x.kind, x.number]), [['sitrep', 1]]);
+    assert.equal(d.sitrep.count, 1);
+    assert.deepEqual(
+      d.sitrep.reports.map((x: { kind: string; number: number }) => [x.kind, x.number]),
+      [['sitrep', 1]],
+    );
     assert.equal(d.sitrep.last_at, s.cutoff_at);
     const csv = await app.inject({ method: 'GET', url: `/api/v1/staff/disaster-sitreps/${s.id}/export`, headers: sa });
-    assert.equal(csv.statusCode, 200, csv.body); assert.ok(csv.body.includes('Affected people (named),All,Farmers,<5'));
+    assert.equal(csv.statusCode, 200, csv.body);
+    assert.ok(csv.body.includes('Affected people (named),All,Farmers,<5'));
     const worker = bearer(await signIn(app, staff('mdrrmo1')));
     assert.equal((await call('POST', `/staff/disasters/${eventId}/sitreps`, worker, { client_uuid: randomUUID() })).statusCode, 403);
     const head = bearer(await signIn(app, staff('mdrrmo-head')));
     const second = await call('POST', `/staff/disasters/${eventId}/sitreps`, head, { client_uuid: randomUUID() });
-    assert.equal(second.statusCode, 201, second.body); assert.equal(second.json().number, 2);
+    assert.equal(second.statusCode, 201, second.body);
+    assert.equal(second.json().number, 2);
     // Owner, 21 Nov 2026: the head opens Damage & needs (with every office for damage assessments), so the SitRep carries them.
-    assert.equal(second.json().content.damage.families, 3, 'the head\'s SitRep carries the damage figures');
+    assert.equal(second.json().content.damage.families, 3, "the head's SitRep carries the damage figures");
     assert.equal(second.json().content.affected.sectors.farmers, '<5');
     assert.equal((await call('GET', `/staff/disaster-sitreps/${s.id}`, head)).statusCode, 200);
   });

@@ -16,13 +16,32 @@ import { caller, staff, type H } from '../request-helpers.ts';
 
 type Clock = { set(iso: string): void };
 const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-const sheetText = (b: Buffer) => [...readZip(b)].filter(([k]) => k.startsWith('xl/worksheets/')).map(([, v]) => v.toString('utf8')).join('\n');
+const sheetText = (b: Buffer) =>
+  [...readZip(b)]
+    .filter(([k]) => k.startsWith('xl/worksheets/'))
+    .map(([, v]) => v.toString('utf8'))
+    .join('\n');
 
 describe('Dashboards: overview exports (Q-50, Q-56)', () => {
   it('docx is a valid package with escaped text and a footer on every page; prepared_for is trimmed, capped in code points, without bidi controls', () => {
-    const b = docx({ title: 'T <x> & "y"', meta: ['Prepared for: A & B'], sections: [{ heading: 'Block', columns: [{ header: 'H', width: 1 }], rows: [['=1+1'], ['line\u0001']] }], footer: 'Test data' }, new Date('2026-11-11T00:00:00Z'));
+    const b = docx(
+      {
+        title: 'T <x> & "y"',
+        meta: ['Prepared for: A & B'],
+        sections: [{ heading: 'Block', columns: [{ header: 'H', width: 1 }], rows: [['=1+1'], ['line\u0001']] }],
+        footer: 'Test data',
+      },
+      new Date('2026-11-11T00:00:00Z'),
+    );
     const parts = readZip(b);
-    assert.deepEqual([...parts.keys()].sort(), ['[Content_Types].xml', '_rels/.rels', 'docProps/core.xml', 'word/_rels/document.xml.rels', 'word/document.xml', 'word/footer1.xml']);
+    assert.deepEqual([...parts.keys()].sort(), [
+      '[Content_Types].xml',
+      '_rels/.rels',
+      'docProps/core.xml',
+      'word/_rels/document.xml.rels',
+      'word/document.xml',
+      'word/footer1.xml',
+    ]);
     const doc = parts.get('word/document.xml')!.toString('utf8');
     assert.ok(doc.includes('T &lt;x&gt; &amp; &quot;y&quot;'));
     assert.ok(doc.includes('<w:t xml:space="preserve">=1+1</w:t>'), 'plain text, never a field');
@@ -36,11 +55,17 @@ describe('Dashboards: overview exports (Q-50, Q-56)', () => {
   });
 
   describe('over HTTP', () => {
-    let app: FastifyInstance; let call: ReturnType<typeof caller>; let sa: H;
+    let app: FastifyInstance;
+    let call: ReturnType<typeof caller>;
+    let sa: H;
     beforeEach(async () => {
       // A test-only route returns the figures the export would write, so they can be compared with the JSON endpoints.
       app = await buildDemoApp({ SEED_DEMO_REQUESTS: 'true' }, {}, (a) => {
-        a.get('/api/v1/staff/test-export-parts/:page', { schema: { hide: true } }, async (req) => { await requireStaff(req); const p = req.params as { page: OverviewPage }; return exportParts(req, p.page, req.query as Record<string, string>); });
+        a.get('/api/v1/staff/test-export-parts/:page', { schema: { hide: true } }, async (req) => {
+          await requireStaff(req);
+          const p = req.params as { page: OverviewPage };
+          return exportParts(req, p.page, req.query as Record<string, string>);
+        });
       });
       (app.deps.clock as unknown as Clock).set('2026-11-11T02:00:00.000Z');
       call = caller(app);
@@ -48,24 +73,107 @@ describe('Dashboards: overview exports (Q-50, Q-56)', () => {
     });
     afterEach(() => app.close());
     const audits = (action: string) => app.deps.store.repo(C.auditLog).find({ where: { action } });
-    const get = async (path: string, h: H = sa) => { const r = await call('GET', path, h); assert.equal(r.statusCode, 200, r.body); return r.json(); };
+    const get = async (path: string, h: H = sa) => {
+      const r = await call('GET', path, h);
+      assert.equal(r.statusCode, 200, r.body);
+      return r.json();
+    };
 
     it('QA2-02: on every page the file holds the same figures as the JSON endpoints, under the same filters', async () => {
       const citizen = bearer(await signIn(app, 'perlita.quiambao@example.com'));
-      assert.equal((await call('POST', '/citizen/incidents', citizen, { client_uuid: randomUUID(), type: 'flood', description: 'Synthetic flood report for the export check' })).statusCode, 201);
+      assert.equal(
+        (
+          await call('POST', '/citizen/incidents', citizen, {
+            client_uuid: randomUUID(),
+            type: 'flood',
+            description: 'Synthetic flood report for the export check',
+          })
+        ).statusCode,
+        201,
+      );
       const b = (await app.deps.store.repo(C.barangays).findOne({ name: 'Matanglad' }))!;
       const svc = (await app.deps.store.repo(C.services).find({ where: { kind: 'dokyu' } }))[0]!;
       const prog = (await app.deps.store.repo(C.services).find({ where: { kind: 'tulong' } }))[0]!;
       const range = 'from=2026-10-13&to=2026-11-11';
       const cases: Array<[OverviewPage, string, Array<[string, string, Array<[string, string]>]>]> = [
-        ['sakuna', `${range}&type=sos`, [
-          [`/staff/sakuna-analytics/incidents?${range}&type=sos`, 'incident-analytics', [['command', 'App and staff reports (Command & response)'], ['legacy', 'Older app reports']]],
-          [`/staff/sakuna-analytics/advisories?${range}`, 'advisory-analytics', [['managed', 'Advisories (S04)'], ['legacy', 'Older advisories']]],
-        ]],
-        ['dokyu', `${range}&service_key=${svc.key}`, [[`/staff/service-analytics?kind=dokyu&${range}&service_key=${svc.key}`, 'dokyu', [['queue', 'Requests'], ['pickup', 'Ready for pickup']]]]],
-        ['tulong', `${range}&service_key=${prog.key}`, [[`/staff/service-analytics?kind=tulong&${range}&service_key=${prog.key}`, 'tulong', [['queue', 'Applications'], ['budgets', 'Programme budgets']]]]],
-        ['residents', `${range}&barangay_id=${b.id}`, [[`/staff/resident-analytics?${range}&barangay_id=${b.id}`, 'residents', [['registrations', 'Registered residents'], ['verification', 'Verification']]]]],
-        ['payments', `${range}&method=GCash`, [[`/staff/payment-analytics?${range}&method=GCash`, 'payments', [['collections', 'Collected'], ['states', 'Payments by state']]]]],
+        [
+          'sakuna',
+          `${range}&type=sos`,
+          [
+            [
+              `/staff/sakuna-analytics/incidents?${range}&type=sos`,
+              'incident-analytics',
+              [
+                ['command', 'App and staff reports (Command & response)'],
+                ['legacy', 'Older app reports'],
+              ],
+            ],
+            [
+              `/staff/sakuna-analytics/advisories?${range}`,
+              'advisory-analytics',
+              [
+                ['managed', 'Advisories (S04)'],
+                ['legacy', 'Older advisories'],
+              ],
+            ],
+          ],
+        ],
+        [
+          'dokyu',
+          `${range}&service_key=${svc.key}`,
+          [
+            [
+              `/staff/service-analytics?kind=dokyu&${range}&service_key=${svc.key}`,
+              'dokyu',
+              [
+                ['queue', 'Requests'],
+                ['pickup', 'Ready for pickup'],
+              ],
+            ],
+          ],
+        ],
+        [
+          'tulong',
+          `${range}&service_key=${prog.key}`,
+          [
+            [
+              `/staff/service-analytics?kind=tulong&${range}&service_key=${prog.key}`,
+              'tulong',
+              [
+                ['queue', 'Applications'],
+                ['budgets', 'Programme budgets'],
+              ],
+            ],
+          ],
+        ],
+        [
+          'residents',
+          `${range}&barangay_id=${b.id}`,
+          [
+            [
+              `/staff/resident-analytics?${range}&barangay_id=${b.id}`,
+              'residents',
+              [
+                ['registrations', 'Registered residents'],
+                ['verification', 'Verification'],
+              ],
+            ],
+          ],
+        ],
+        [
+          'payments',
+          `${range}&method=GCash`,
+          [
+            [
+              `/staff/payment-analytics?${range}&method=GCash`,
+              'payments',
+              [
+                ['collections', 'Collected'],
+                ['states', 'Payments by state'],
+              ],
+            ],
+          ],
+        ],
       ];
       for (const [page, query, sources] of cases) {
         const file = await get(`/staff/test-export-parts/${page}?${query}`);
@@ -82,7 +190,8 @@ describe('Dashboards: overview exports (Q-50, Q-56)', () => {
       }
       // The incident type changes the figures: the flood report is in the unfiltered file only.
       const all = await get(`/staff/test-export-parts/sakuna?${range}`);
-      const total = (f: { parts: Array<{ name: string; rows: Array<[string, unknown]> }> }) => f.parts.find((p) => p.name === 'Older app reports')!.rows.find(([k]) => k === 'Total')![1];
+      const total = (f: { parts: Array<{ name: string; rows: Array<[string, unknown]> }> }) =>
+        f.parts.find((p) => p.name === 'Older app reports')!.rows.find(([k]) => k === 'Total')![1];
       assert.equal(total(all), 1);
       assert.equal(total(await get(`/staff/test-export-parts/sakuna?${range}&type=sos`)), 0);
     });
@@ -90,9 +199,16 @@ describe('Dashboards: overview exports (Q-50, Q-56)', () => {
     it('sakuna in all three formats: the spec file name, header, data flag on every page, "Prepared for" printed and audited', async () => {
       const who = 'Provincial DRRMO & <MDRRMO>';
       for (const format of ['pdf', 'xlsx', 'docx'] as const) {
-        const r = await call('GET', `/staff/overview-exports/sakuna?format=${format}&prepared_for=${encodeURIComponent(who)}&from=2026-10-01&to=2026-10-31&type=flood`, sa);
+        const r = await call(
+          'GET',
+          `/staff/overview-exports/sakuna?format=${format}&prepared_for=${encodeURIComponent(who)}&from=2026-10-01&to=2026-10-31&type=flood`,
+          sa,
+        );
         assert.equal(r.statusCode, 200, r.body);
-        assert.equal(r.headers['content-disposition'], `attachment; filename="milagros-sakuna-overview-2026-10-01-to-2026-10-31.${format}"`);
+        assert.equal(
+          r.headers['content-disposition'],
+          `attachment; filename="milagros-sakuna-overview-2026-10-01-to-2026-10-31.${format}"`,
+        );
         const bytes = r.rawPayload;
         if (format === 'pdf') assert.ok((await PDFDocument.load(bytes)).getPageCount() >= 1);
         if (format === 'xlsx') {
@@ -101,7 +217,10 @@ describe('Dashboards: overview exports (Q-50, Q-56)', () => {
           assert.ok(workbook.includes('name="About"'), 'an About sheet');
           assert.ok(workbook.includes('name="Older app reports"'), 'one sheet per block');
           const about = zip.get('xl/worksheets/sheet1.xml')!.toString('utf8');
-          assert.ok(about.includes('Sakuna overview · 1 Oct 2026 to 31 Oct 2026 · All barangays · Incident type Flooding'), 'the spec header, with the portal label (QA3-P10)');
+          assert.ok(
+            about.includes('Sakuna overview · 1 Oct 2026 to 31 Oct 2026 · All barangays · Incident type Flooding'),
+            'the spec header, with the portal label (QA3-P10)',
+          );
           assert.ok(!/>flood</.test(sheetText(bytes)), 'no raw enum key');
           assert.ok(about.includes('Prepared for: Provincial DRRMO &amp; &lt;MDRRMO&gt;'));
           assert.ok(about.includes('Exported by Super Admin on'));
@@ -126,7 +245,15 @@ describe('Dashboards: overview exports (Q-50, Q-56)', () => {
     });
 
     it('QA1-06: each Sakuna block needs Export reports on its own data; the rest is listed as not included', async () => {
-      await call('PUT', '/staff/users/viewer/grants', sa, { scope: 'lgu', tabs: { sakuna: { subs: ['incident-reports', 'evacuation-centres', 'relief-and-logistics'], items: { 'Incident reports': ['View', 'Export reports'], 'Evacuation centres': ['View'], 'Relief & logistics': ['View'] } } } });
+      await call('PUT', '/staff/users/viewer/grants', sa, {
+        scope: 'lgu',
+        tabs: {
+          sakuna: {
+            subs: ['incident-reports', 'evacuation-centres', 'relief-and-logistics'],
+            items: { 'Incident reports': ['View', 'Export reports'], 'Evacuation centres': ['View'], 'Relief & logistics': ['View'] },
+          },
+        },
+      });
       const r = await call('GET', '/staff/overview-exports/sakuna?format=xlsx', bearer(await signIn(app, staff('viewer'))));
       assert.equal(r.statusCode, 200, r.body);
       const wb = readZip(r.rawPayload).get('xl/workbook.xml')!.toString('utf8');
@@ -139,23 +266,50 @@ describe('Dashboards: overview exports (Q-50, Q-56)', () => {
     });
 
     it('Q-56 (Kim): Dokyu, Tulong and Payments for the Super Admin and the heads; QA1-09: every refusal audited', async () => {
-      for (const page of ['dokyu', 'tulong', 'payments']) assert.equal((await call('GET', `/staff/overview-exports/${page}?format=xlsx`, sa)).statusCode, 200, page);
+      for (const page of ['dokyu', 'tulong', 'payments'])
+        assert.equal((await call('GET', `/staff/overview-exports/${page}?format=xlsx`, sa)).statusCode, 200, page);
       // treasurer1 holds the Municipal Treasurer head role: Payments yes; Tulong no; Dokyu no (the Treasurer's services are switched off).
       const treasurer = bearer(await signIn(app, staff('treasurer1')));
       assert.equal((await call('GET', '/staff/overview-exports/payments?format=pdf', treasurer)).statusCode, 200);
       const dk = await call('GET', '/staff/overview-exports/dokyu?format=xlsx&prepared_for=Synthetic', treasurer);
       assert.deepEqual([dk.statusCode, dk.json().error.code], [403, 'EXPORT_NOT_GRANTED']);
-      assert.equal((await call('GET', '/staff/overview-exports/tulong?format=xlsx', treasurer)).json().error.code, 'NO_ACCESS', 'no Tulong tab at all');
+      assert.equal(
+        (await call('GET', '/staff/overview-exports/tulong?format=xlsx', treasurer)).json().error.code,
+        'NO_ACCESS',
+        'no Tulong tab at all',
+      );
       const staffRole = await call('GET', '/staff/overview-exports/tulong?format=xlsx', bearer(await signIn(app, staff('mswdo2'))));
-      assert.deepEqual([staffRole.statusCode, staffRole.json().error.message], [403, 'Exporting the Tulong overview is for the Super Admin and the Municipal Social Welfare and Development Officer']);
+      assert.deepEqual(
+        [staffRole.statusCode, staffRole.json().error.message],
+        [403, 'Exporting the Tulong overview is for the Super Admin and the Municipal Social Welfare and Development Officer'],
+      );
       const viewer = async () => bearer(await signIn(app, staff('viewer')));
-      assert.equal((await call('GET', '/staff/overview-exports/sakuna?format=xlsx', await viewer())).json().error.code, 'EXPORT_NOT_GRANTED');
+      assert.equal(
+        (await call('GET', '/staff/overview-exports/sakuna?format=xlsx', await viewer())).json().error.code,
+        'EXPORT_NOT_GRANTED',
+      );
       // No tab, and viewing as someone: refused and audited too.
-      assert.equal((await call('GET', '/staff/overview-exports/sakuna?format=pdf', bearer(await signIn(app, staff('editor1'))))).json().error.code, 'NO_ACCESS');
-      assert.equal((await call('GET', '/staff/overview-exports/sakuna?format=pdf', { ...sa, 'x-view-as': 'tawad1' })).json().error.code, 'ACTUAL_ACTOR_REQUIRED');
+      assert.equal(
+        (await call('GET', '/staff/overview-exports/sakuna?format=pdf', bearer(await signIn(app, staff('editor1'))))).json().error.code,
+        'NO_ACCESS',
+      );
+      assert.equal(
+        (await call('GET', '/staff/overview-exports/sakuna?format=pdf', { ...sa, 'x-view-as': 'tawad1' })).json().error.code,
+        'ACTUAL_ACTOR_REQUIRED',
+      );
       const reasons = (await audits('overview.export_refused')).map((a) => (a.after as { reason: string }).reason).sort();
-      assert.deepEqual(reasons, ['ACTUAL_ACTOR_REQUIRED', 'EXPORT_NOT_GRANTED', 'EXPORT_NOT_GRANTED', 'EXPORT_NOT_GRANTED', 'NO_ACCESS', 'NO_ACCESS']);
-      assert.ok((await audits('overview.export_refused')).some((a) => (a.after as { prepared_for: string | null }).prepared_for === 'Synthetic'), 'Prepared for is in the refusal audit');
+      assert.deepEqual(reasons, [
+        'ACTUAL_ACTOR_REQUIRED',
+        'EXPORT_NOT_GRANTED',
+        'EXPORT_NOT_GRANTED',
+        'EXPORT_NOT_GRANTED',
+        'NO_ACCESS',
+        'NO_ACCESS',
+      ]);
+      assert.ok(
+        (await audits('overview.export_refused')).some((a) => (a.after as { prepared_for: string | null }).prepared_for === 'Synthetic'),
+        'Prepared for is in the refusal audit',
+      );
     });
 
     it('residents: the export keeps the age × sex suppression, writes words not codes, and no population figure', async () => {
@@ -167,7 +321,10 @@ describe('Dashboards: overview exports (Q-50, Q-56)', () => {
       assert.ok(!text.includes('registered_residents_age_today') && !text.includes('under_1_day'), 'codes are written as words (QA1-21)');
       const t = page.demographics.data.age_by_sex;
       if (t.hidden_table) assert.ok(text.includes('Too few residents in this selection to show safely'));
-      else for (const [i, row] of t.rows.entries()) for (const [j, col] of t.columns.entries()) assert.ok(text.includes(`${row} · ${col}`), `${row} · ${col} ${t.cells[i][j].display}`);
+      else
+        for (const [i, row] of t.rows.entries())
+          for (const [j, col] of t.columns.entries())
+            assert.ok(text.includes(`${row} · ${col}`), `${row} · ${col} ${t.cells[i][j].display}`);
       assert.ok(page.summary.length >= 1 && text.includes(page.summary[0].replace(/&/g, '&amp;')), 'the same summary sentences');
     });
   });

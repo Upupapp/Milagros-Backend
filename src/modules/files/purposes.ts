@@ -30,25 +30,58 @@ interface PurposeRule {
 
 /** Per-purpose allowlist (plan S6). Images are downscaled to 1200 px and stripped of EXIF/metadata on upload. */
 export const PURPOSES: Record<FilePurpose, PurposeRule> = {
-  centre_configuration_evidence:{mimes:[...IMAGES,MIME.pdf],maxBytes:10*MB,uploaders:['staff'],staffTabs:[],public:false},
-  command_citizen_evidence: {mimes:[...IMAGES,MIME.mp4],maxBytes:10*MB,uploaders:['citizen'],staffTabs:[],public:false},
-  command_staff_evidence: {mimes:[...IMAGES,MIME.mp4,MIME.pdf],maxBytes:10*MB,uploaders:['staff'],staffTabs:[],public:false},
+  centre_configuration_evidence: { mimes: [...IMAGES, MIME.pdf], maxBytes: 10 * MB, uploaders: ['staff'], staffTabs: [], public: false },
+  command_citizen_evidence: { mimes: [...IMAGES, MIME.mp4], maxBytes: 10 * MB, uploaders: ['citizen'], staffTabs: [], public: false },
+  command_staff_evidence: { mimes: [...IMAGES, MIME.mp4, MIME.pdf], maxBytes: 10 * MB, uploaders: ['staff'], staffTabs: [], public: false },
   damage_evidence: { mimes: [...IMAGES, MIME.pdf], maxBytes: 10 * MB, uploaders: ['staff'], staffTabs: [], public: false },
   /** Sakuna step 7: proof sent with a barangay update. Opened only through the update (GET /staff/barangay-updates/{id}/proof/{fileId}), never by a signed link. */
   barangay_update_proof: { mimes: [...IMAGES, MIME.pdf], maxBytes: 10 * MB, uploaders: ['staff'], staffTabs: ['residents'], public: false },
   id_scan: { mimes: IMAGES, maxBytes: 8 * MB, uploaders: ['citizen'], staffTabs: ['residents'], public: false },
   selfie: { mimes: IMAGES, maxBytes: 8 * MB, uploaders: ['citizen'], staffTabs: ['residents'], public: false },
   profile_photo: { mimes: IMAGES, maxBytes: 5 * MB, uploaders: ['citizen', 'staff'], staffTabs: ['residents'], public: false },
-  requirement: { mimes: [...IMAGES, MIME.pdf], maxBytes: 10 * MB, uploaders: ['citizen', 'staff'], staffTabs: ['dokyu', 'tulong'], public: false },
+  requirement: {
+    mimes: [...IMAGES, MIME.pdf],
+    maxBytes: 10 * MB,
+    uploaders: ['citizen', 'staff'],
+    staffTabs: ['dokyu', 'tulong'],
+    public: false,
+  },
   wallet_front: { mimes: IMAGES, maxBytes: 8 * MB, uploaders: ['citizen'], staffTabs: ['digital-id'], public: false },
   wallet_back: { mimes: IMAGES, maxBytes: 8 * MB, uploaders: ['citizen'], staffTabs: ['digital-id'], public: false },
-  signature: { mimes: [MIME.png, MIME.jpeg], maxBytes: 1 * MB, uploaders: ['citizen'], staffTabs: ['digital-id', 'residents'], public: false },
+  signature: {
+    mimes: [MIME.png, MIME.jpeg],
+    maxBytes: 1 * MB,
+    uploaders: ['citizen'],
+    staffTabs: ['digital-id', 'residents'],
+    public: false,
+  },
   incident_photo: { mimes: IMAGES, maxBytes: 10 * MB, uploaders: ['citizen'], staffTabs: ['sakuna'], public: false },
   post_media: { mimes: [...IMAGES, MIME.mp4], maxBytes: 50 * MB, uploaders: ['staff'], staffTabs: ['balita'], public: true },
-  banner: { mimes: IMAGES, maxBytes: 10 * MB, uploaders: ['staff'], staffTabs: ['app-content'], public: true, aspect: { w: 16, h: 9, label: '16:9' } },
-  poster: { mimes: IMAGES, maxBytes: 10 * MB, uploaders: ['staff'], staffTabs: ['app-content'], public: true, aspect: { w: 3, h: 4, label: '3:4' } },
+  banner: {
+    mimes: IMAGES,
+    maxBytes: 10 * MB,
+    uploaders: ['staff'],
+    staffTabs: ['app-content'],
+    public: true,
+    aspect: { w: 16, h: 9, label: '16:9' },
+  },
+  poster: {
+    mimes: IMAGES,
+    maxBytes: 10 * MB,
+    uploaders: ['staff'],
+    staffTabs: ['app-content'],
+    public: true,
+    aspect: { w: 3, h: 4, label: '3:4' },
+  },
   /** v1.1.3: welcome screen pictures (they used the banner purpose, which is still accepted). v1.1.4: `welcome` is an upload alias. */
-  welcome_screen: { mimes: IMAGES, maxBytes: 10 * MB, uploaders: ['staff'], staffTabs: ['app-content'], public: true, aspect: { w: 9, h: 19.5, label: '9:19.5' } },
+  welcome_screen: {
+    mimes: IMAGES,
+    maxBytes: 10 * MB,
+    uploaders: ['staff'],
+    staffTabs: ['app-content'],
+    public: true,
+    aspect: { w: 9, h: 19.5, label: '9:19.5' },
+  },
   portrait: { mimes: IMAGES, maxBytes: 10 * MB, uploaders: ['staff'], staffTabs: ['directory'], public: true },
   service_source: { mimes: [MIME.pdf, MIME.docx], maxBytes: 10 * MB, uploaders: ['staff'], staffTabs: ['dokyu', 'tulong'], public: false },
   output_document: { mimes: [MIME.pdf], maxBytes: 10 * MB, uploaders: ['staff'], staffTabs: ['dokyu', 'tulong'], public: false },
@@ -71,7 +104,14 @@ export const MAX_UPLOAD_BYTES = Math.max(...Object.values(PURPOSES).map((p) => p
 export const IMAGE_MAX_EDGE = 1200;
 
 export const EXT: Record<string, string> = {
-  [MIME.jpeg]: 'jpg', [MIME.png]: 'png', [MIME.webp]: 'webp', [MIME.pdf]: 'pdf', [MIME.mp4]: 'mp4', [MIME.docx]: 'docx', [MIME.zip]: 'zip', [MIME.csv]: 'csv',
+  [MIME.jpeg]: 'jpg',
+  [MIME.png]: 'png',
+  [MIME.webp]: 'webp',
+  [MIME.pdf]: 'pdf',
+  [MIME.mp4]: 'mp4',
+  [MIME.docx]: 'docx',
+  [MIME.zip]: 'zip',
+  [MIME.csv]: 'csv',
 };
 
 /** Sniffs the real type from magic bytes. Returns null for anything not on any allowlist. */
@@ -92,13 +132,30 @@ export function sniffMime(b: Buffer): string | null {
  * v1.1.4: 422 IMAGE_ASPECT_RATIO when `width`×`height` is off `aspect` by more than `tolerance` (relative, e.g. 0.03 =
  * ±3%). Used at upload (against the purpose) and when app content attaches a file to another kind (against the target).
  */
-export function checkAspect(aspect: { w: number; h: number; label: string }, width: number | null, height: number | null, tolerance: number, details: Record<string, unknown> = {}): void {
+export function checkAspect(
+  aspect: { w: number; h: number; label: string },
+  width: number | null,
+  height: number | null,
+  tolerance: number,
+  details: Record<string, unknown> = {},
+): void {
   if (!width || !height) return;
   const expected = aspect.w / aspect.h;
   const actual = width / height;
   if (Math.abs(actual / expected - 1) <= tolerance) return;
   const r = (x: number) => Math.round(x * 1000) / 1000;
-  throw new AppError(422, 'IMAGE_ASPECT_RATIO', `This picture must be ${aspect.label} (width:height, within ±${r(tolerance * 100)}%); it is ${width}×${height}`, {
-    ...details, expected: aspect.label, expected_ratio: r(expected), actual_ratio: r(actual), width, height, tolerance,
-  });
+  throw new AppError(
+    422,
+    'IMAGE_ASPECT_RATIO',
+    `This picture must be ${aspect.label} (width:height, within ±${r(tolerance * 100)}%); it is ${width}×${height}`,
+    {
+      ...details,
+      expected: aspect.label,
+      expected_ratio: r(expected),
+      actual_ratio: r(actual),
+      width,
+      height,
+      tolerance,
+    },
+  );
 }

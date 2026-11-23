@@ -49,7 +49,15 @@ const noBang = (s: string) => s.replace(/!(\.|\[|\])/g, '$1');
 /** Key-sorted, indented JSON, so equal data gives equal text and a mismatch diffs line by line. */
 function canonical(value: unknown): string {
   const sort = (v: unknown): unknown =>
-    Array.isArray(v) ? v.map(sort) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sort((v as Record<string, unknown>)[k])])) : v;
+    Array.isArray(v)
+      ? v.map(sort)
+      : v && typeof v === 'object'
+        ? Object.fromEntries(
+            Object.keys(v)
+              .sort()
+              .map((k) => [k, sort((v as Record<string, unknown>)[k])]),
+          )
+        : v;
   return JSON.stringify(sort(value), null, 2);
 }
 export const sha256 = (s: string) => createHash('sha256').update(s, 'utf8').digest('hex');

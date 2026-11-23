@@ -8,7 +8,15 @@
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import pg from 'pg';
-import { loadMigrations, migrate, MigrationError, migrationStatus, MIGRATIONS_DIR, planCollections, renderMigration } from '../src/adapters/data/postgres/migrations.ts';
+import {
+  loadMigrations,
+  migrate,
+  MigrationError,
+  migrationStatus,
+  MIGRATIONS_DIR,
+  planCollections,
+  renderMigration,
+} from '../src/adapters/data/postgres/migrations.ts';
 import { C } from '../src/data/collections.ts';
 
 const args = process.argv.slice(2);
@@ -33,7 +41,8 @@ if (args[0] === 'new') {
     refuse(err);
   }
   const plan = planCollections(Object.values(C), migrations);
-  for (const t of plan.orphanTables) console.warn(`note: table ${t} is no longer in collections.ts; it is kept (drop it by hand in a migration if its data can go)`);
+  for (const t of plan.orphanTables)
+    console.warn(`note: table ${t} is no longer in collections.ts; it is kept (drop it by hand in a migration if its data can go)`);
   if (!plan.statements.length) {
     console.log('collections.ts and the migrations already agree: nothing to write');
     process.exit(0);
@@ -65,7 +74,11 @@ try {
     process.exitCode = s.pending.length || s.problems.length ? 1 : 0;
   } else {
     const r = await migrate(pool, schema, loadMigrations(), (line) => console.log(line));
-    console.log(r.applied.length ? `schema ${schema}: applied ${r.applied.length} migration(s)` : `schema ${schema}: up to date (${r.alreadyApplied} applied)`);
+    console.log(
+      r.applied.length
+        ? `schema ${schema}: applied ${r.applied.length} migration(s)`
+        : `schema ${schema}: up to date (${r.alreadyApplied} applied)`,
+    );
   }
 } catch (err) {
   failure = err;

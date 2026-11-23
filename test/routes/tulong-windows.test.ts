@@ -19,27 +19,43 @@ describe('Tulong windows, slots and payouts (Sprint 18)', () => {
   let tawad1: H;
   let viewer: H;
   const people: Awaited<ReturnType<typeof verifiedCitizen>>[] = [];
-  const apply = async (h: H, key = MED) => { clock.advance(1000); return call('POST', '/citizen/requests', h, await withRequiredFiles(app, h, { client_uuid: randomUUID(), service_key: key })); };
+  const apply = async (h: H, key = MED) => {
+    clock.advance(1000);
+    return call('POST', '/citizen/requests', h, await withRequiredFiles(app, h, { client_uuid: randomUUID(), service_key: key }));
+  };
   const win = (h: H, body: Record<string, unknown>, key = MED) => call('PUT', `/staff/programs/${key}/window`, h, body);
-  const move = (h: H, id: string, body: Record<string, unknown>) => { clock.advance(1000); return call('POST', `/staff/requests/${id}/transition`, h, body); };
+  const move = (h: H, id: string, body: Record<string, unknown>) => {
+    clock.advance(1000);
+    return call('POST', `/staff/requests/${id}/transition`, h, body);
+  };
   async function approvedAndMarked(h: H, key = MED) {
     const r = await apply(h, key);
     assert.equal(r.statusCode, 201, r.body);
     const id = r.json().id as string;
     await move(sa, id, { to: 'Under Verification' });
-    for (const q of (await call('GET', `/staff/requests/${id}`, sa)).json().requirements) await call('POST', `/staff/requests/${id}/requirements`, sa, { requirement: q.label, received: true });
+    for (const q of (await call('GET', `/staff/requests/${id}`, sa)).json().requirements)
+      await call('POST', `/staff/requests/${id}/requirements`, sa, { requirement: q.label, received: true });
     for (const to of ['Approved', 'Mark to Release']) assert.equal((await move(sa, id, { to })).statusCode, 200);
     return id;
   }
 
   before(async () => {
-    app = await buildDemoApp({}, { clock }); await reopenDokyu(app);
+    app = await buildDemoApp({}, { clock });
+    await reopenDokyu(app);
     call = caller(app);
     sa = bearer(await signIn(app, staff('sa')));
     mswdo2 = bearer(await signIn(app, staff('mswdo2')));
     tawad1 = bearer(await signIn(app, staff('tawad1')));
     viewer = bearer(await signIn(app, staff('viewer')));
-    for (let i = 0; i < 7; i++) people.push(await verifiedCitizen(app, { first: `Slot${'ABCDEFG'[i]}`, last: 'Tester', mobile: `0917555000${i}`, barangay: i % 2 ? 'Tawad' : 'Bacolod' }));
+    for (let i = 0; i < 7; i++)
+      people.push(
+        await verifiedCitizen(app, {
+          first: `Slot${'ABCDEFG'[i]}`,
+          last: 'Tester',
+          mobile: `0917555000${i}`,
+          barangay: i % 2 ? 'Tawad' : 'Bacolod',
+        }),
+      );
   });
   after(() => app.close());
 
@@ -62,7 +78,10 @@ describe('Tulong windows, slots and payouts (Sprint 18)', () => {
     assert.equal(med.accepting_requests, false);
     // A cancelled filing gives its slot back.
     clock.advance(1000);
-    assert.equal((await call('POST', `/citizen/requests/${first.json().id}/cancel`, people[0]!.h, { reason: 'No longer needed' })).statusCode, 200);
+    assert.equal(
+      (await call('POST', `/citizen/requests/${first.json().id}/cancel`, people[0]!.h, { reason: 'No longer needed' })).statusCode,
+      200,
+    );
     assert.equal((await call('GET', `/staff/programs/${MED}/window`, sa)).json().window_status, 'Open');
     assert.equal((await apply(people[3]!.h)).statusCode, 201);
     assert.equal((await apply(people[4]!.h)).json().error.code, 'SERVICE_CLOSED');
@@ -76,7 +95,10 @@ describe('Tulong windows, slots and payouts (Sprint 18)', () => {
     const r = await apply(people[5]!.h, 'tulong_burial');
     assert.deepEqual([r.statusCode, r.json().error.code], [409, 'SERVICE_CLOSED']);
     assert.match(r.json().error.message, /opens on 2026-11-01/);
-    assert.equal((await win(sa, { window: { mode: 'dates', from: '2026-12-01', to: '2026-11-30', slots: null } }, 'tulong_burial')).json().error.code, 'WINDOW_INVALID');
+    assert.equal(
+      (await win(sa, { window: { mode: 'dates', from: '2026-12-01', to: '2026-11-30', slots: null } }, 'tulong_burial')).json().error.code,
+      'WINDOW_INVALID',
+    );
     await win(sa, { window: { mode: 'dates', from: '2026-09-01', to: '2026-10-03', slots: null } }, 'tulong_burial');
     assert.deepEqual(await autoCloseWindows(app.deps), ['tulong_burial']);
     assert.deepEqual(await autoCloseWindows(app.deps), []);
@@ -106,22 +128,70 @@ describe('Tulong windows, slots and payouts (Sprint 18)', () => {
     const id = await approvedAndMarked(people[5]!.h);
     const listed = (await call('GET', '/staff/payouts?status=Mark%20to%20Release', sa)).json();
     assert.ok(listed.items.some((x: { request_id: string; payout: unknown }) => x.request_id === id && x.payout === null));
-    assert.equal((await call('POST', '/staff/payouts', sa, { request_id: id, released_to: 'Slot F Tester' })).json().error.code, 'AMOUNT_REQUIRED');
-    assert.equal((await call('POST', '/staff/payouts', sa, { request_id: id, released_to: 'Slot F Tester', amount_centavos: 500000, claim_code: 'AAAA-AAAA' })).json().error.code, 'CLAIM_CODE_MISMATCH');
-    assert.equal((await call('POST', '/staff/payouts', mswdo2, { request_id: id, released_to: 'Slot F Tester', amount_centavos: 500000, id_checked: true, remarks: 'PhilSys ID checked at the desk' })).json().error.code, 'NO_ACCESS'); // no Payouts sub
+    assert.equal(
+      (await call('POST', '/staff/payouts', sa, { request_id: id, released_to: 'Slot F Tester' })).json().error.code,
+      'AMOUNT_REQUIRED',
+    );
+    assert.equal(
+      (
+        await call('POST', '/staff/payouts', sa, {
+          request_id: id,
+          released_to: 'Slot F Tester',
+          amount_centavos: 500000,
+          claim_code: 'AAAA-AAAA',
+        })
+      ).json().error.code,
+      'CLAIM_CODE_MISMATCH',
+    );
+    assert.equal(
+      (
+        await call('POST', '/staff/payouts', mswdo2, {
+          request_id: id,
+          released_to: 'Slot F Tester',
+          amount_centavos: 500000,
+          id_checked: true,
+          remarks: 'PhilSys ID checked at the desk',
+        })
+      ).json().error.code,
+      'NO_ACCESS',
+    ); // no Payouts sub
     const before = (await app.deps.store.repo(C.auditLog).all({ entity_id: id })).length;
-    const ok = await call('POST', '/staff/payouts', sa, { request_id: id, released_to: 'Slot F Tester', amount_centavos: 500000, id_checked: true, remarks: 'PhilSys ID checked at the desk' });
+    const ok = await call('POST', '/staff/payouts', sa, {
+      request_id: id,
+      released_to: 'Slot F Tester',
+      amount_centavos: 500000,
+      id_checked: true,
+      remarks: 'PhilSys ID checked at the desk',
+    });
     assert.equal(ok.statusCode, 201, ok.body);
-    assert.deepEqual([ok.json().payout.form, ok.json().payout.amount, ok.json().payout.method, ok.json().request.status], ['Cash', '₱5,000.00', 'id_checked', 'Released']);
+    assert.deepEqual(
+      [ok.json().payout.form, ok.json().payout.amount, ok.json().payout.method, ok.json().request.status],
+      ['Cash', '₱5,000.00', 'id_checked', 'Released'],
+    );
     const audits = await app.deps.store.repo(C.auditLog).all({ entity_id: id });
     assert.equal(audits.length, before + 1);
     const payoutAudit = audits.find((x) => x.action === 'request.transition' && (x.after as { payout?: unknown }).payout);
     assert.equal((payoutAudit!.after as { payout: { amount_centavos: number } }).payout.amount_centavos, 500000);
-    assert.equal((await call('POST', '/staff/payouts', sa, { request_id: id, released_to: 'Again', amount_centavos: 1 })).json().error.code, 'NOT_MARKED');
+    assert.equal(
+      (await call('POST', '/staff/payouts', sa, { request_id: id, released_to: 'Again', amount_centavos: 1 })).json().error.code,
+      'NOT_MARKED',
+    );
     const released = (await call('GET', '/staff/payouts?status=Released', sa)).json();
     assert.equal(released.items.find((x: { request_id: string }) => x.request_id === id).payout.amount_centavos, 500000);
-    const dok = await call('POST', '/citizen/requests', people[6]!.h, await withRequiredFiles(app, people[6]!.h, { client_uuid: randomUUID(), service_key: 'dokyu_indigency', form_fields: { purpose: 'Medical Assistance' } }));
-    assert.equal((await call('POST', '/staff/payouts', sa, { request_id: dok.json().id, released_to: 'Someone' })).json().error.code, 'NOT_TULONG');
+    const dok = await call(
+      'POST',
+      '/citizen/requests',
+      people[6]!.h,
+      await withRequiredFiles(app, people[6]!.h, {
+        client_uuid: randomUUID(),
+        service_key: 'dokyu_indigency',
+        form_fields: { purpose: 'Medical Assistance' },
+      }),
+    );
+    assert.equal(
+      (await call('POST', '/staff/payouts', sa, { request_id: dok.json().id, released_to: 'Someone' })).json().error.code,
+      'NOT_TULONG',
+    );
   });
 
   it('a Tulong release through the transition route still leaves a payout (program default form, no amount)', async () => {

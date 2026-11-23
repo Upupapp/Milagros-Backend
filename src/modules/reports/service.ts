@@ -1,6 +1,19 @@
 import { createHash } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
-import { C, type DuplicateCandidateRow, type ExportDataset, type IncidentRow, type PaymentRow, type PrivacyRequestRow, type ProblemReportRow, type RequestRow, type ResidentAccountRow, type StaffExportRow, type VerificationStatus, type VerificationSubmissionRow } from '../../data/collections.ts';
+import {
+  C,
+  type DuplicateCandidateRow,
+  type ExportDataset,
+  type IncidentRow,
+  type PaymentRow,
+  type PrivacyRequestRow,
+  type ProblemReportRow,
+  type RequestRow,
+  type ResidentAccountRow,
+  type StaffExportRow,
+  type VerificationStatus,
+  type VerificationSubmissionRow,
+} from '../../data/collections.ts';
 import type { FindQuery, Row } from '../../ports/repository.ts';
 import type { Deps } from '../../container.ts';
 import { AppError } from '../../lib/errors.ts';
@@ -27,15 +40,38 @@ const canQueue = (p: Person, kind: 'dokyu' | 'tulong') => canOpenSub(p, kind, su
 const total = (counts: Record<string, number>) => Object.values(counts).reduce((s, n) => s + n, 0);
 
 /** Request columns the dashboard, queue and search read (a projection, so big queues are not deep-copied). */
-const REQUEST_FIELDS = ['id', 'kind', 'item', 'status', 'handled_by', 'claimed_by_user_id', 'barangay', 'reference_no', 'type_name', 'applicant_name', 'updated_at'] as const;
+const REQUEST_FIELDS = [
+  'id',
+  'kind',
+  'item',
+  'status',
+  'handled_by',
+  'claimed_by_user_id',
+  'barangay',
+  'reference_no',
+  'type_name',
+  'applicant_name',
+  'updated_at',
+] as const;
 type RequestView = Pick<RequestRow, (typeof REQUEST_FIELDS)[number]>;
 
 /** Requests of one kind the person may open (scope and items pushed down to the repository, then the View check). */
-async function requestsFor(store: Deps['store'], p: Person, kind: 'dokyu' | 'tulong', q: FindQuery<RequestRow> = {}): Promise<RequestView[]> {
-  const rows = await store.repo(C.requests).project({ ...q, where: { ...q.where, kind }, in: { ...q.in, ...scopeIn<RequestRow>(p, kind, { barangay: 'barangay', item: 'item' }) } }, REQUEST_FIELDS);
+async function requestsFor(
+  store: Deps['store'],
+  p: Person,
+  kind: 'dokyu' | 'tulong',
+  q: FindQuery<RequestRow> = {},
+): Promise<RequestView[]> {
+  const rows = await store
+    .repo(C.requests)
+    .project(
+      { ...q, where: { ...q.where, kind }, in: { ...q.in, ...scopeIn<RequestRow>(p, kind, { barangay: 'barangay', item: 'item' }) } },
+      REQUEST_FIELDS,
+    );
   return rows.filter((r) => can(p, kind, r.item, 'View'));
 }
-const openRequests = (store: Deps['store'], p: Person, kind: 'dokyu' | 'tulong') => requestsFor(store, p, kind, { in: { status: OPEN_REQUEST_STATUSES } });
+const openRequests = (store: Deps['store'], p: Person, kind: 'dokyu' | 'tulong') =>
+  requestsFor(store, p, kind, { in: { status: OPEN_REQUEST_STATUSES } });
 
 // ================================================================ dashboard (Overview)
 /**
@@ -50,31 +86,86 @@ export async function dashboard(req: FastifyRequest) {
   const now = clock.now();
   const today = manilaDate(now);
   const cards: Array<{ tab: string; key: string; label: string; value: number; oldest_waiting_days: number | null }> = [];
-  const card = (tab: string, key: string, label: string, value: number, oldest: number | null = null) => cards.push({ tab, key, label, value, oldest_waiting_days: oldest });
+  const card = (tab: string, key: string, label: string, value: number, oldest: number | null = null) =>
+    cards.push({ tab, key, label, value, oldest_waiting_days: oldest });
   // Dashboards DB-40 / Q-47: oldest waiting, Mark to Release, overdue and the urgent-task candidates, from the same sources.
   const extra = await dashboardExtras(store, person, now);
   if (canOpenTab(person, 'residents')) {
     const scope = scopeIn<ResidentAccountRow>(person, 'residents');
     const byStatus = await store.repo(C.residentAccounts).countBy('status', { in: scope });
-    const pending = await store.repo(C.verificationSubmissions).countBy('status', { in: { status: PENDING_VERIFICATION, ...scopeIn<VerificationSubmissionRow>(person, 'residents') } });
+    const pending = await store
+      .repo(C.verificationSubmissions)
+      .countBy('status', { in: { status: PENDING_VERIFICATION, ...scopeIn<VerificationSubmissionRow>(person, 'residents') } });
     const dups = await store.repo(C.duplicateCandidates).count({ status: 'open' });
     card('residents', 'registered', 'Registered residents', total(byStatus));
     card('residents', 'verified', 'Verified', byStatus['Approved'] ?? 0);
-    card('residents', 'pending_verification', 'Waiting for verification', total(pending), extra.verification.oldest_waiting?.days_waiting ?? null);
-    card('residents', 'open_duplicates', 'Possible duplicates', visibleBarangays(person, tabByKey('residents')) === null ? dups : (await store.repo(C.duplicateCandidates).find({ where: { status: 'open' }, in: scopeIn<DuplicateCandidateRow>(person, 'residents') })).length);
+    card(
+      'residents',
+      'pending_verification',
+      'Waiting for verification',
+      total(pending),
+      extra.verification.oldest_waiting?.days_waiting ?? null,
+    );
+    card(
+      'residents',
+      'open_duplicates',
+      'Possible duplicates',
+      visibleBarangays(person, tabByKey('residents')) === null
+        ? dups
+        : (
+            await store
+              .repo(C.duplicateCandidates)
+              .find({ where: { status: 'open' }, in: scopeIn<DuplicateCandidateRow>(person, 'residents') })
+          ).length,
+    );
   }
   for (const kind of kinds) {
     if (!canOpenTab(person, kind)) continue;
     const open = await openRequests(store, person, kind);
-    card(kind, 'open', kind === 'dokyu' ? 'Open requests' : 'Open applications', open.length, extra.requests[kind]?.oldest_open?.days_waiting ?? null);
+    card(
+      kind,
+      'open',
+      kind === 'dokyu' ? 'Open requests' : 'Open applications',
+      open.length,
+      extra.requests[kind]?.oldest_open?.days_waiting ?? null,
+    );
     const marked = extra.requests[kind]?.mark_to_release;
-    if (marked !== null && marked !== undefined) card(kind, 'mark_to_release', kind === 'dokyu' ? 'Ready for pickup' : 'Waiting for payout', marked, extra.requests[kind]?.oldest_mark_to_release?.days_waiting ?? null);
-    card(kind, 'needs_attention', 'Waiting on staff', open.filter((r) => nextSteps(kind, r.status).some((s) => can(person, kind, r.item, s.action)) && !wrongLevel(person, r)).length);
-    card(kind, 'submitted_today', 'Filed today', (await requestsFor(store, person, kind, { range: { field: 'submitted_at', ...manilaDays(today, today) } })).length);
-    card(kind, 'released_this_month', kind === 'dokyu' ? 'Released this month' : 'Completed this month', (await requestsFor(store, person, kind, { in: { status: ['Released', 'Completed'] }, range: { field: 'updated_at', ...manilaMonth(today.slice(0, 7)) } })).length);
+    if (marked !== null && marked !== undefined)
+      card(
+        kind,
+        'mark_to_release',
+        kind === 'dokyu' ? 'Ready for pickup' : 'Waiting for payout',
+        marked,
+        extra.requests[kind]?.oldest_mark_to_release?.days_waiting ?? null,
+      );
+    card(
+      kind,
+      'needs_attention',
+      'Waiting on staff',
+      open.filter((r) => nextSteps(kind, r.status).some((s) => can(person, kind, r.item, s.action)) && !wrongLevel(person, r)).length,
+    );
+    card(
+      kind,
+      'submitted_today',
+      'Filed today',
+      (await requestsFor(store, person, kind, { range: { field: 'submitted_at', ...manilaDays(today, today) } })).length,
+    );
+    card(
+      kind,
+      'released_this_month',
+      kind === 'dokyu' ? 'Released this month' : 'Completed this month',
+      (
+        await requestsFor(store, person, kind, {
+          in: { status: ['Released', 'Completed'] },
+          range: { field: 'updated_at', ...manilaMonth(today.slice(0, 7)) },
+        })
+      ).length,
+    );
   }
   if (canOpenTab(person, 'sakuna')) {
-    const inc = await store.repo(C.incidents).countBy('status', { in: {...scopeIn<IncidentRow>(person, 'sakuna'),command_managed:[false,undefined]} });
+    const inc = await store
+      .repo(C.incidents)
+      .countBy('status', { in: { ...scopeIn<IncidentRow>(person, 'sakuna'), command_managed: [false, undefined] } });
     card('sakuna', 'new_incidents', 'New incident reports', inc['New'] ?? 0);
     card('sakuna', 'open_incidents', 'Open incident reports', total(inc) - (inc['Closed'] ?? 0));
     // App-submitted reports are command cases (Command & response), counted only for people who may view them.
@@ -86,25 +177,63 @@ export async function dashboard(req: FastifyRequest) {
   }
   if (canOpenTab(person, 'payments')) {
     const scope = scopeIn<PaymentRow>(person, 'payments');
-    card('payments', 'pending', 'Pending payments', (await store.repo(C.payments).countBy('status', { where: { status: 'pending' }, in: scope }))['pending'] ?? 0);
-    const paidToday = await store.repo(C.payments).find({ where: { status: 'paid' }, in: scope, range: { field: 'paid_at', ...manilaDays(today, today) } });
-    card('payments', 'paid_today_centavos', 'Collected today (centavos)', paidToday.reduce((s, p) => s + p.amount_centavos, 0));
+    card(
+      'payments',
+      'pending',
+      'Pending payments',
+      (await store.repo(C.payments).countBy('status', { where: { status: 'pending' }, in: scope }))['pending'] ?? 0,
+    );
+    const paidToday = await store
+      .repo(C.payments)
+      .find({ where: { status: 'paid' }, in: scope, range: { field: 'paid_at', ...manilaDays(today, today) } });
+    card(
+      'payments',
+      'paid_today_centavos',
+      'Collected today (centavos)',
+      paidToday.reduce((s, p) => s + p.amount_centavos, 0),
+    );
   }
   if (canOpenTab(person, 'support')) {
     const reports = await store.repo(C.problemReports).countBy('status', { in: scopeIn<ProblemReportRow>(person, 'support') });
     card('support', 'open_problem_reports', 'Open problem reports', total(reports) - (reports['Closed'] ?? 0));
-    card('support', 'open_privacy_requests', 'Open privacy requests', total(await store.repo(C.privacyRequests).countBy('status', { where: { completed_at: null }, in: scopeIn<PrivacyRequestRow>(person, 'support') })));
+    card(
+      'support',
+      'open_privacy_requests',
+      'Open privacy requests',
+      total(
+        await store
+          .repo(C.privacyRequests)
+          .countBy('status', { where: { completed_at: null }, in: scopeIn<PrivacyRequestRow>(person, 'support') }),
+      ),
+    );
   }
   return {
-    generated_at: now.toISOString(), figures: 'live' as const,
+    generated_at: now.toISOString(),
+    figures: 'live' as const,
     note: 'Counts of the records you can open, in your barangays. Computed from local data; the portal may still show illustrative figures until that is decided.',
-    scope: visibleBarangays(person, tabByKey(TAB)), cards,
-    incidents: extra.incidents, requests: extra.requests, verification: extra.verification, urgent: extra.urgent, ...testData(req, canOpenTab(person, 'payments') ? ['MOCK_PAYMENTS'] : []),
+    scope: visibleBarangays(person, tabByKey(TAB)),
+    cards,
+    incidents: extra.incidents,
+    requests: extra.requests,
+    verification: extra.verification,
+    urgent: extra.urgent,
+    ...testData(req, canOpenTab(person, 'payments') ? ['MOCK_PAYMENTS'] : []),
   };
 }
 
 // ================================================================ My work queue
-interface WorkItem { kind: string; id: string; ref: string; title: string; who: string | null; barangay: string | null; status: string; since: string; action: string; link: string }
+interface WorkItem {
+  kind: string;
+  id: string;
+  ref: string;
+  title: string;
+  who: string | null;
+  barangay: string | null;
+  status: string;
+  since: string;
+  action: string;
+  link: string;
+}
 /** Records waiting on an action this person holds, oldest first. Reads only open records (indexed by status). */
 export async function workQueue(req: FastifyRequest, q: { limit?: number | undefined }) {
   const { person, user } = await requireStaff(req);
@@ -112,14 +241,40 @@ export async function workQueue(req: FastifyRequest, q: { limit?: number | undef
   const { store } = req.server.deps;
   const items: WorkItem[] = [];
   if (canOpenSub(person, 'residents', subSlug('Verification queue')) && can(person, 'residents', 'Verification queue', 'Verify')) {
-    for (const s of await store.repo(C.verificationSubmissions).find({ in: { status: PENDING_VERIFICATION, ...scopeIn<VerificationSubmissionRow>(person, 'residents') } })) {
+    for (const s of await store
+      .repo(C.verificationSubmissions)
+      .find({ in: { status: PENDING_VERIFICATION, ...scopeIn<VerificationSubmissionRow>(person, 'residents') } })) {
       const a = await store.repo(C.residentAccounts).get(s.account_id);
-      items.push({ kind: 'verification', id: s.id, ref: a?.resident_no ?? s.id, title: 'Verify a resident', who: a ? fullName(a) : null, barangay: s.barangay, status: s.status, since: s.created_at, action: 'Verify', link: `/residents/verification-queue?open=${s.id}` });
+      items.push({
+        kind: 'verification',
+        id: s.id,
+        ref: a?.resident_no ?? s.id,
+        title: 'Verify a resident',
+        who: a ? fullName(a) : null,
+        barangay: s.barangay,
+        status: s.status,
+        since: s.created_at,
+        action: 'Verify',
+        link: `/residents/verification-queue?open=${s.id}`,
+      });
     }
   }
   if (canOpenSub(person, 'residents', subSlug('Duplicate accounts')) && can(person, 'residents', 'Duplicate accounts', 'Verify')) {
-    for (const d of await store.repo(C.duplicateCandidates).find({ where: { status: 'open' }, in: scopeIn<DuplicateCandidateRow>(person, 'residents') })) {
-      items.push({ kind: 'duplicate', id: d.id, ref: d.ref, title: 'Settle a possible duplicate', who: null, barangay: d.barangay, status: 'Open', since: d.created_at, action: 'Verify', link: `/residents/duplicate-accounts?open=${d.ref}` });
+    for (const d of await store
+      .repo(C.duplicateCandidates)
+      .find({ where: { status: 'open' }, in: scopeIn<DuplicateCandidateRow>(person, 'residents') })) {
+      items.push({
+        kind: 'duplicate',
+        id: d.id,
+        ref: d.ref,
+        title: 'Settle a possible duplicate',
+        who: null,
+        barangay: d.barangay,
+        status: 'Open',
+        since: d.created_at,
+        action: 'Verify',
+        link: `/residents/duplicate-accounts?open=${d.ref}`,
+      });
     }
   }
   for (const kind of kinds) {
@@ -129,25 +284,78 @@ export async function workQueue(req: FastifyRequest, q: { limit?: number | undef
       if (r.claimed_by_user_id && r.claimed_by_user_id !== user.id) continue;
       const step = nextSteps(kind, r.status).find((s) => can(person, kind, r.item, s.action));
       if (!step) continue;
-      items.push({ kind, id: r.id, ref: r.reference_no, title: r.type_name, who: r.applicant_name, barangay: r.barangay, status: r.status, since: r.updated_at, action: step.action, link: `/${kind}/${subSlug(kind === 'dokyu' ? 'Request queue' : 'Applications')}?open=${r.reference_no}` });
+      items.push({
+        kind,
+        id: r.id,
+        ref: r.reference_no,
+        title: r.type_name,
+        who: r.applicant_name,
+        barangay: r.barangay,
+        status: r.status,
+        since: r.updated_at,
+        action: step.action,
+        link: `/${kind}/${subSlug(kind === 'dokyu' ? 'Request queue' : 'Applications')}?open=${r.reference_no}`,
+      });
     }
   }
-  if (canOpenSub(person, 'sakuna', subSlug('Incident reports')) && (person.superAdmin || can(person, 'sakuna', 'Incident reports', 'Respond'))) {
-    for (const i of await store.repo(C.incidents).find({ in: { status: ['New', 'Acknowledged'], ...scopeIn<IncidentRow>(person, 'sakuna'),command_managed:[false,undefined] } })) {
-      items.push({ kind: 'incident', id: i.id, ref: i.ref, title: i.title, who: i.reporter_name, barangay: i.barangay, status: i.status, since: i.updated_at, action: 'Respond', link: `/sakuna/incident-reports?open=${i.ref}` });
+  if (
+    canOpenSub(person, 'sakuna', subSlug('Incident reports')) &&
+    (person.superAdmin || can(person, 'sakuna', 'Incident reports', 'Respond'))
+  ) {
+    for (const i of await store
+      .repo(C.incidents)
+      .find({ in: { status: ['New', 'Acknowledged'], ...scopeIn<IncidentRow>(person, 'sakuna'), command_managed: [false, undefined] } })) {
+      items.push({
+        kind: 'incident',
+        id: i.id,
+        ref: i.ref,
+        title: i.title,
+        who: i.reporter_name,
+        barangay: i.barangay,
+        status: i.status,
+        since: i.updated_at,
+        action: 'Respond',
+        link: `/sakuna/incident-reports?open=${i.ref}`,
+      });
     }
   }
-  items.push(...await commandWorkItems(person, store));
+  items.push(...(await commandWorkItems(person, store)));
   if (canOpenSub(person, 'support', subSlug('Problem reports')) && can(person, 'support', 'Problem reports', 'Reply')) {
-    for (const r of await store.repo(C.problemReports).find({ where: { status: 'New' }, in: scopeIn<ProblemReportRow>(person, 'support') })) {
-      items.push({ kind: 'problem_report', id: r.id, ref: r.ref, title: r.screen ? `${r.category} · ${r.screen}` : r.category, who: r.name, barangay: r.barangay, status: r.status, since: r.created_at, action: 'Reply', link: `/support/problem-reports?open=${r.ref}` });
+    for (const r of await store
+      .repo(C.problemReports)
+      .find({ where: { status: 'New' }, in: scopeIn<ProblemReportRow>(person, 'support') })) {
+      items.push({
+        kind: 'problem_report',
+        id: r.id,
+        ref: r.ref,
+        title: r.screen ? `${r.category} · ${r.screen}` : r.category,
+        who: r.name,
+        barangay: r.barangay,
+        status: r.status,
+        since: r.created_at,
+        action: 'Reply',
+        link: `/support/problem-reports?open=${r.ref}`,
+      });
     }
   }
   if (canOpenSub(person, 'support', subSlug('Privacy requests'))) {
-    for (const r of await store.repo(C.privacyRequests).find({ where: { completed_at: null }, in: scopeIn<PrivacyRequestRow>(person, 'support') })) {
+    for (const r of await store
+      .repo(C.privacyRequests)
+      .find({ where: { completed_at: null }, in: scopeIn<PrivacyRequestRow>(person, 'support') })) {
       const action = r.status === 'Pending Review' ? 'Reply' : 'Close';
       if (!can(person, 'support', 'Privacy requests', action)) continue;
-      items.push({ kind: 'privacy_request', id: r.id, ref: r.ref, title: r.type === 'access' ? 'Copy of my data' : r.type === 'correct' ? 'Correct my data' : 'Delete my account and data', who: r.name, barangay: r.barangay, status: r.status, since: r.created_at, action, link: `/support/privacy-requests?open=${r.ref}` });
+      items.push({
+        kind: 'privacy_request',
+        id: r.id,
+        ref: r.ref,
+        title: r.type === 'access' ? 'Copy of my data' : r.type === 'correct' ? 'Correct my data' : 'Delete my account and data',
+        who: r.name,
+        barangay: r.barangay,
+        status: r.status,
+        since: r.created_at,
+        action,
+        link: `/support/privacy-requests?open=${r.ref}`,
+      });
     }
   }
   items.sort((a, b) => a.since.localeCompare(b.since) || a.ref.localeCompare(b.ref));
@@ -163,18 +371,53 @@ async function entriesFor(deps: Deps, p: Person): Promise<Entry[]> {
   const out: Entry[] = [];
   for (const t of TABS) {
     if (!canOpenTab(p, t.key)) continue;
-    for (const sub of t.subs) if (canOpenSub(p, t.key, sub.slug)) out.push({ type: 'page', title: sub.label, subtitle: `${t.cluster} › ${t.label}`, text: t.label, icon: t.icon, link: [`/${t.key}/${sub.slug}`] });
+    for (const sub of t.subs)
+      if (canOpenSub(p, t.key, sub.slug))
+        out.push({
+          type: 'page',
+          title: sub.label,
+          subtitle: `${t.cluster} › ${t.label}`,
+          text: t.label,
+          icon: t.icon,
+          link: [`/${t.key}/${sub.slug}`],
+        });
   }
   if (canOpenSub(p, 'residents', subSlug('Resident registry'))) {
-    for (const a of await store.repo(C.residentAccounts).project({ in: scopeIn<ResidentAccountRow>(p, 'residents') }, ['resident_no', 'barangay', 'status', 'first_name', 'middle_name', 'last_name', 'suffix'])) {
-      out.push({ type: 'record', title: fullName(a), subtitle: 'Residents › Resident registry', text: `${a.resident_no} ${a.barangay} ${a.status}`, icon: 'users', link: ['/residents/resident-registry'], params: { open: a.resident_no } });
+    for (const a of await store
+      .repo(C.residentAccounts)
+      .project({ in: scopeIn<ResidentAccountRow>(p, 'residents') }, [
+        'resident_no',
+        'barangay',
+        'status',
+        'first_name',
+        'middle_name',
+        'last_name',
+        'suffix',
+      ])) {
+      out.push({
+        type: 'record',
+        title: fullName(a),
+        subtitle: 'Residents › Resident registry',
+        text: `${a.resident_no} ${a.barangay} ${a.status}`,
+        icon: 'users',
+        link: ['/residents/resident-registry'],
+        params: { open: a.resident_no },
+      });
     }
   }
   for (const kind of kinds) {
     if (!canQueue(p, kind)) continue;
     const sub = kind === 'dokyu' ? 'Request queue' : 'Applications';
     for (const r of await requestsFor(store, p, kind)) {
-      out.push({ type: 'record', title: r.type_name, subtitle: `${kind === 'dokyu' ? 'Dokyu' : 'Tulong'} › ${sub}`, text: `${r.reference_no} ${r.applicant_name} ${r.barangay} ${r.status}`, icon: kind === 'dokyu' ? 'doc' : 'heart', link: [`/${kind}/${subSlug(sub)}`], params: { open: r.reference_no } });
+      out.push({
+        type: 'record',
+        title: r.type_name,
+        subtitle: `${kind === 'dokyu' ? 'Dokyu' : 'Tulong'} › ${sub}`,
+        text: `${r.reference_no} ${r.applicant_name} ${r.barangay} ${r.status}`,
+        icon: kind === 'dokyu' ? 'doc' : 'heart',
+        link: [`/${kind}/${subSlug(sub)}`],
+        params: { open: r.reference_no },
+      });
     }
   }
   for (const kind of kinds) {
@@ -182,12 +425,28 @@ async function entriesFor(deps: Deps, p: Person): Promise<Entry[]> {
     if (!canOpenSub(p, kind, subSlug(sub))) continue;
     const items = visibleItems(p, kind);
     for (const s of (await store.repo(C.services).all({ kind })).filter((x) => items === null || items.includes(x.item))) {
-      out.push({ type: 'service', title: s.item, subtitle: `${kind === 'dokyu' ? 'Dokyu' : 'Tulong'} › ${sub}`, text: `${kind} ${s.status}`, icon: s.icon ?? 'doc', link: [`/${kind}/${subSlug(sub)}`], params: { open: s.key } });
+      out.push({
+        type: 'service',
+        title: s.item,
+        subtitle: `${kind === 'dokyu' ? 'Dokyu' : 'Tulong'} › ${sub}`,
+        text: `${kind} ${s.status}`,
+        icon: s.icon ?? 'doc',
+        link: [`/${kind}/${subSlug(sub)}`],
+        params: { open: s.key },
+      });
     }
   }
   if (canOpenSub(p, 'balita', subSlug('Balita posts'))) {
     for (const post of await store.repo(C.posts).all()) {
-      out.push({ type: 'record', title: post.title, subtitle: 'Balita & Events › Balita posts', text: `${post.kind} ${post.status} ${post.barangay ?? ''}`, icon: 'news', link: ['/balita/balita-posts'], params: { open: post.id } });
+      out.push({
+        type: 'record',
+        title: post.title,
+        subtitle: 'Balita & Events › Balita posts',
+        text: `${post.kind} ${post.status} ${post.barangay ?? ''}`,
+        icon: 'news',
+        link: ['/balita/balita-posts'],
+        params: { open: post.id },
+      });
     }
   }
   return out;
@@ -223,31 +482,79 @@ export async function staffSearch(req: FastifyRequest, q: { q: string; limit?: n
   const idx = await searchIndexFor(req.server.deps, person);
   const hits = search(idx, q.q);
   return {
-    query: q.q, total: hits.length, did_you_mean: hits.length ? '' : didYouMean(idx, q.q),
-    items: hits.slice(0, q.limit ?? 20).map((h) => ({ type: h.type, title: h.title, subtitle: h.subtitle, icon: h.icon, link: h.link.join('/').replace(/\/+/g, '/'), open: h.params?.['open'] ?? null, score: Math.round(h.score * 100) / 100, highlight: highlight(h.title, q.q) })),
+    query: q.q,
+    total: hits.length,
+    did_you_mean: hits.length ? '' : didYouMean(idx, q.q),
+    items: hits.slice(0, q.limit ?? 20).map((h) => ({
+      type: h.type,
+      title: h.title,
+      subtitle: h.subtitle,
+      icon: h.icon,
+      link: h.link.join('/').replace(/\/+/g, '/'),
+      open: h.params?.['open'] ?? null,
+      score: Math.round(h.score * 100) / 100,
+      highlight: highlight(h.title, q.q),
+    })),
   };
 }
 
 // ================================================================ CSV exports (Reports & exports, Export action)
-const SOURCE_TAB: Record<ExportDataset, string[]> = { residents: ['residents'], requests: ['dokyu', 'tulong'], payments: ['payments'], incidents: ['sakuna'], problem_reports: ['support'] };
-const exportDto = (e: StaffExportRow) => ({ id: e.id, dataset: e.dataset, filters: e.filters, status: e.status, rows: e.rows, file_id: e.file_id, error: e.error, requested_by: e.requested_by, created_at: e.created_at, updated_at: e.updated_at });
+const SOURCE_TAB: Record<ExportDataset, string[]> = {
+  residents: ['residents'],
+  requests: ['dokyu', 'tulong'],
+  payments: ['payments'],
+  incidents: ['sakuna'],
+  problem_reports: ['support'],
+};
+const exportDto = (e: StaffExportRow) => ({
+  id: e.id,
+  dataset: e.dataset,
+  filters: e.filters,
+  status: e.status,
+  rows: e.rows,
+  file_id: e.file_id,
+  error: e.error,
+  requested_by: e.requested_by,
+  created_at: e.created_at,
+  updated_at: e.updated_at,
+});
 
-export async function createExport(req: FastifyRequest, body: { dataset: ExportDataset; status?: string | undefined; barangay?: string | undefined; from?: string | undefined; to?: string | undefined }) {
+export async function createExport(
+  req: FastifyRequest,
+  body: {
+    dataset: ExportDataset;
+    status?: string | undefined;
+    barangay?: string | undefined;
+    from?: string | undefined;
+    to?: string | undefined;
+  },
+) {
   const ctx = await requireStaff(req);
   const p = ctx.person;
   assertSub(p, TAB, 'Reports & exports');
   assertCan(p, TAB, 'Reports & exports', 'Export');
   const tabs = SOURCE_TAB[body.dataset].filter((t) => canOpenTab(p, t));
-  if (!tabs.length) throw new AppError(403, 'NO_ACCESS', `You cannot open the ${body.dataset.replace('_', ' ')} this export reads`, { dataset: body.dataset });
-  if (body.barangay && !tabs.some((t) => inScope(p, t, body.barangay))) throw new AppError(403, 'OUT_OF_SCOPE', 'This barangay is outside your scope', { barangay: body.barangay });
+  if (!tabs.length)
+    throw new AppError(403, 'NO_ACCESS', `You cannot open the ${body.dataset.replace('_', ' ')} this export reads`, {
+      dataset: body.dataset,
+    });
+  if (body.barangay && !tabs.some((t) => inScope(p, t, body.barangay)))
+    throw new AppError(403, 'OUT_OF_SCOPE', 'This barangay is outside your scope', { barangay: body.barangay });
   if (body.from && body.to && body.from > body.to) throw new AppError(400, 'VALIDATION_FAILED', '`from` is after `to`', { field: 'from' });
   const { store, jobs } = req.server.deps;
   return store.run(async (tx) => {
     const items: Record<string, string[] | null> = {};
     for (const t of tabs) items[t] = visibleItems(p, t);
     const row = await tx.repo(C.staffExports).insert({
-      dataset: body.dataset, filters: { status: body.status ?? null, barangay: body.barangay ?? null, from: body.from ?? null, to: body.to ?? null },
-      scope: { barangays: visibleBarangays(p, tabByKey(tabs[0]!)), items }, status: 'Queued', rows: 0, file_id: null, error: null, requested_by: ctx.actor.name, requested_by_user_id: ctx.user.id,
+      dataset: body.dataset,
+      filters: { status: body.status ?? null, barangay: body.barangay ?? null, from: body.from ?? null, to: body.to ?? null },
+      scope: { barangays: visibleBarangays(p, tabByKey(tabs[0]!)), items },
+      status: 'Queued',
+      rows: 0,
+      file_id: null,
+      error: null,
+      requested_by: ctx.actor.name,
+      requested_by_user_id: ctx.user.id,
     });
     await jobs.enqueue('export.csv', { export_id: row.id }, { key: `export:${row.id}`, tx });
     await appendAudit(tx, req, { action: 'export.create', entity: 'staff_export', entity_id: row.id, before: null, after: exportDto(row) });
@@ -257,7 +564,11 @@ export async function createExport(req: FastifyRequest, body: { dataset: ExportD
 export async function myExports(req: FastifyRequest) {
   const ctx = await requireStaff(req);
   assertSub(ctx.person, TAB, 'Reports & exports');
-  return { items: (await req.server.deps.store.repo(C.staffExports).all({ requested_by_user_id: ctx.user.id })).sort((a, b) => b.created_at.localeCompare(a.created_at)).map(exportDto) };
+  return {
+    items: (await req.server.deps.store.repo(C.staffExports).all({ requested_by_user_id: ctx.user.id }))
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))
+      .map(exportDto),
+  };
 }
 export async function getExport(req: FastifyRequest, id: string) {
   const ctx = await requireStaff(req);
@@ -283,34 +594,71 @@ async function datasetRows(deps: Deps, e: StaffExportRow): Promise<{ head: strin
   // The frozen scope and the filters are pushed down as IN / equality / range reads; the date filter stays exact
   // (Manila calendar days) on collections without a sorted index.
   const brgys = f.barangay ? (e.scope.barangays === null || e.scope.barangays.includes(f.barangay) ? [f.barangay] : []) : e.scope.barangays;
-  const scoped = <T extends { barangay: string | null }>(): FindQuery<T & Row> => ({ ...(brgys ? { in: { barangay: brgys } as unknown as FindQuery<T & Row>['in'] } : {}), ...(f.status ? { where: { status: f.status } as unknown as Partial<T & Row> } : {}) });
-  const inDates = (at: string) => { const d = manilaDate(new Date(at)); return (!f.from || d >= f.from) && (!f.to || d <= f.to); };
+  const scoped = <T extends { barangay: string | null }>(): FindQuery<T & Row> => ({
+    ...(brgys ? { in: { barangay: brgys } as unknown as FindQuery<T & Row>['in'] } : {}),
+    ...(f.status ? { where: { status: f.status } as unknown as Partial<T & Row> } : {}),
+  });
+  const inDates = (at: string) => {
+    const d = manilaDate(new Date(at));
+    return (!f.from || d >= f.from) && (!f.to || d <= f.to);
+  };
   switch (e.dataset) {
     case 'residents': {
       const rows = (await store.repo(C.residentAccounts).find(scoped<ResidentAccountRow>())).filter((a) => inDates(a.created_at));
-      return { head: ['resident_no', 'name', 'barangay', 'status', 'sex', 'registered_at'], rows: rows.map((a) => [a.resident_no, fullName(a), a.barangay, a.status, a.sex, a.created_at]) };
+      return {
+        head: ['resident_no', 'name', 'barangay', 'status', 'sex', 'registered_at'],
+        rows: rows.map((a) => [a.resident_no, fullName(a), a.barangay, a.status, a.sex, a.created_at]),
+      };
     }
     case 'requests': {
       const kinds = Object.keys(e.scope.items) as RequestRow['kind'][];
       const q = scoped<RequestRow>();
-      const rows = (await store.repo(C.requests).find({ ...q, in: { ...q.in, kind: kinds }, range: { field: 'submitted_at', ...manilaDays(f.from, f.to) } })).filter((r) => {
+      const rows = (
+        await store
+          .repo(C.requests)
+          .find({ ...q, in: { ...q.in, kind: kinds }, range: { field: 'submitted_at', ...manilaDays(f.from, f.to) } })
+      ).filter((r) => {
         const items = e.scope.items[r.kind];
         return items === null || items === undefined || items.includes(r.item);
       });
-      return { head: ['reference_no', 'kind', 'service', 'applicant', 'barangay', 'status', 'source', 'submitted_at', 'updated_at'], rows: rows.map((r) => [r.reference_no, r.kind, r.type_name, r.applicant_name, r.barangay, r.status, r.source, r.submitted_at, r.updated_at]) };
+      return {
+        head: ['reference_no', 'kind', 'service', 'applicant', 'barangay', 'status', 'source', 'submitted_at', 'updated_at'],
+        rows: rows.map((r) => [
+          r.reference_no,
+          r.kind,
+          r.type_name,
+          r.applicant_name,
+          r.barangay,
+          r.status,
+          r.source,
+          r.submitted_at,
+          r.updated_at,
+        ]),
+      };
     }
     case 'payments': {
       const rows = (await store.repo(C.payments).find(scoped<PaymentRow>())).filter((p) => inDates(p.created_at));
-      return { head: ['ref', 'request_ref', 'barangay', 'method', 'amount_php', 'status', 'paid_at'], rows: rows.map((p) => [p.ref, p.request_ref, p.barangay, p.method, (p.amount_centavos / 100).toFixed(2), p.status, p.paid_at]) };
+      return {
+        head: ['ref', 'request_ref', 'barangay', 'method', 'amount_php', 'status', 'paid_at'],
+        rows: rows.map((p) => [p.ref, p.request_ref, p.barangay, p.method, (p.amount_centavos / 100).toFixed(2), p.status, p.paid_at]),
+      };
     }
     case 'incidents': {
-      const q=scoped<IncidentRow>();
-      const rows = (await store.repo(C.incidents).find({...q,in:{...q.in,command_managed:[false,undefined]}})).filter((i) => inDates(i.created_at));
-      return { head: ['ref', 'type', 'title', 'barangay', 'sitio', 'severity', 'status', 'reported_at'], rows: rows.map((i) => [i.ref, i.type, i.title, i.barangay, i.sitio, i.severity, i.status, i.created_at]) };
+      const q = scoped<IncidentRow>();
+      const rows = (await store.repo(C.incidents).find({ ...q, in: { ...q.in, command_managed: [false, undefined] } })).filter((i) =>
+        inDates(i.created_at),
+      );
+      return {
+        head: ['ref', 'type', 'title', 'barangay', 'sitio', 'severity', 'status', 'reported_at'],
+        rows: rows.map((i) => [i.ref, i.type, i.title, i.barangay, i.sitio, i.severity, i.status, i.created_at]),
+      };
     }
     case 'problem_reports': {
       const rows = (await store.repo(C.problemReports).find(scoped<ProblemReportRow>())).filter((r) => inDates(r.created_at));
-      return { head: ['ref', 'barangay', 'category', 'screen', 'status', 'text', 'reported_at'], rows: rows.map((r) => [r.ref, r.barangay, r.category, r.screen, r.status, r.text, r.created_at]) };
+      return {
+        head: ['ref', 'barangay', 'category', 'screen', 'status', 'text', 'reported_at'],
+        rows: rows.map((r) => [r.ref, r.barangay, r.category, r.screen, r.status, r.text, r.created_at]),
+      };
     }
   }
 }
@@ -328,9 +676,23 @@ export async function runExport(deps: Deps, id: string) {
     // The CSV is stored before the unit of work that records it (never storage I/O inside one).
     await storeThenRecord(deps, key, bytes, async (tx) => {
       await tx.repo(C.files).insert({
-        id: fileId, owner_user_id: e.requested_by_user_id, subject_user_id: null, barangay: null, barangay_id: null, purpose: 'staff_export', key, mime: 'text/csv', size: bytes.length,
-        sha256: createHash('sha256').update(bytes).digest('hex'), width: null, height: null, original_name: `milagros-${e.dataset}-${manilaDate(now)}.csv`, scan_status: 'skipped',
-        attached_to: { entity: 'staff_export', entity_id: e.id }, retention_until: new Date(now.getTime() + 7 * DAY_MS).toISOString(), deleted_at: null,
+        id: fileId,
+        owner_user_id: e.requested_by_user_id,
+        subject_user_id: null,
+        barangay: null,
+        barangay_id: null,
+        purpose: 'staff_export',
+        key,
+        mime: 'text/csv',
+        size: bytes.length,
+        sha256: createHash('sha256').update(bytes).digest('hex'),
+        width: null,
+        height: null,
+        original_name: `milagros-${e.dataset}-${manilaDate(now)}.csv`,
+        scan_status: 'skipped',
+        attached_to: { entity: 'staff_export', entity_id: e.id },
+        retention_until: new Date(now.getTime() + 7 * DAY_MS).toISOString(),
+        deleted_at: null,
       });
       await tx.repo(C.staffExports).update(e.id, { status: 'Ready', rows: rows.length, file_id: fileId });
     });

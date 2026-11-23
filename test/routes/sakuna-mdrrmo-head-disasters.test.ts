@@ -20,11 +20,14 @@ const HEAD_RE = ['View', 'Manage disasters', 'Import records'];
 describe('Sakuna step 2: the MDRRMO head manages disasters (owner, 19 Nov 2026)', () => {
   let app: FastifyInstance;
   const clock = new ManualClock('2026-11-19T01:00:00.000Z');
-  beforeEach(async () => { app = await buildDemoApp({}, { clock }); });
+  beforeEach(async () => {
+    app = await buildDemoApp({}, { clock });
+  });
   afterEach(() => app.close());
 
   it('the vendored head role and sample head hold Reports & executive with View and Manage disasters; the staff hold neither', () => {
-    const head = roleByKey('mdrrmo')!.grant['sakuna']!, staffRole = roleByKey('mdrrmo-staff')!.grant['sakuna']!;
+    const head = roleByKey('mdrrmo')!.grant['sakuna']!,
+      staffRole = roleByKey('mdrrmo-staff')!.grant['sakuna']!;
     assert.ok(head.subs.includes('reports-and-executive'));
     assert.deepEqual(head.items['Reports & executive'], HEAD_RE);
     assert.ok(!staffRole.subs.includes('reports-and-executive'));
@@ -36,21 +39,37 @@ describe('Sakuna step 2: the MDRRMO head manages disasters (owner, 19 Nov 2026)'
 
   it('the demo MDRRMO head starts and changes a disaster; MDRRMO staff can read disasters but not change them', async () => {
     const call = caller(app);
-    const head = bearer(await signIn(app, staff('mdrrmo-head'))), worker = bearer(await signIn(app, staff('mdrrmo1')));
-    const body = { client_uuid: randomUUID(), name: 'Sample typhoon', hazard: 'typhoon', level: 'signal_2', state: 'active', started_on: '2026-11-19', source: 'Sample bulletin' };
+    const head = bearer(await signIn(app, staff('mdrrmo-head'))),
+      worker = bearer(await signIn(app, staff('mdrrmo1')));
+    const body = {
+      client_uuid: randomUUID(),
+      name: 'Sample typhoon',
+      hazard: 'typhoon',
+      level: 'signal_2',
+      state: 'active',
+      started_on: '2026-11-19',
+      source: 'Sample bulletin',
+    };
     const made = await call('POST', '/staff/disasters', head, body);
     assert.equal(made.statusCode, 201, made.body);
-    const up = await call('PATCH', `/staff/disasters/${made.json().id}`, head, { expected_version: made.json().version, level: 'signal_3' });
+    const up = await call('PATCH', `/staff/disasters/${made.json().id}`, head, {
+      expected_version: made.json().version,
+      level: 'signal_3',
+    });
     assert.equal(up.statusCode, 200, up.body);
     assert.equal((await call('GET', '/staff/disasters', worker)).statusCode, 200);
-    assert.equal((await call('POST', '/staff/disasters', worker, { ...body, client_uuid: randomUUID(), name: 'Staff typhoon' })).statusCode, 403);
+    assert.equal(
+      (await call('POST', '/staff/disasters', worker, { ...body, client_uuid: randomUUID(), name: 'Staff typhoon' })).statusCode,
+      403,
+    );
   });
 
   it('existing holders of the head role get it once; the staff are left as they are', async () => {
     const store = app.deps.store;
     const p = (await store.repo(C.staffProfiles).findOne({ person_id: 'mdrrmo-head' }))!;
     const row = (await store.repo(C.staffGrants).findOne({ staff_id: p.id, tab: 'sakuna' }))!;
-    const items = { ...row.items }; delete items['Reports & executive'];
+    const items = { ...row.items };
+    delete items['Reports & executive'];
     await store.repo(C.staffGrants).update(row.id, { subs: row.subs.filter((s) => s !== 'reports-and-executive'), items });
     const setting = (await store.repo(C.systemSettings).findOne({ key: rulingSetting(RULING) }))!;
     assert.ok(setting, 'the boot ran it already');

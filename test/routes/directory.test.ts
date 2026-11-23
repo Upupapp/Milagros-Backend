@@ -26,7 +26,8 @@ describe('directory and settings (Sprint 24)', () => {
     const d = r.json();
     assert.equal(d.offices.length, 7);
     const mswdo = d.offices.find((o: { id: string }) => o.id === 'mswdo');
-    for (const k of ['id', 'name', 'subtitle', 'headName', 'headTitle', 'headPhoto', 'handlesHeading', 'handles', 'fiveDays']) assert.ok(k in mswdo, k);
+    for (const k of ['id', 'name', 'subtitle', 'headName', 'headTitle', 'headPhoto', 'handlesHeading', 'handles', 'fiveDays'])
+      assert.ok(k in mswdo, k);
     assert.equal(mswdo.hours, 'Mon–Fri · 8:00 AM – 5:00 PM');
     assert.equal(d.offices[0].hours, 'Mon–Thu · 7:00 AM – 6:00 PM');
     assert.equal(d.officials.length, 12);
@@ -40,27 +41,68 @@ describe('directory and settings (Sprint 24)', () => {
     assert.equal((await call('PATCH', '/staff/directory/offices/treasurer', viewer, { phone: '0917 000 0000' })).statusCode, 403);
     assert.equal((await call('GET', '/staff/directory/offices', editor)).statusCode, 403);
     const photo = await uploadAs(app, sa, 'portrait');
-    const t = await call('PATCH', '/staff/directory/offices/treasurer', sa, { head_name: 'Juan Dela Cruz', head_title: 'Municipal Treasurer', head_photo_file_id: photo });
+    const t = await call('PATCH', '/staff/directory/offices/treasurer', sa, {
+      head_name: 'Juan Dela Cruz',
+      head_title: 'Municipal Treasurer',
+      head_photo_file_id: photo,
+    });
     assert.equal(t.statusCode, 200, t.body);
     const pub = (await call('GET', '/directory')).json().offices.find((o: { id: string }) => o.id === 'treasurer');
     assert.equal(pub.headName, 'Juan Dela Cruz');
     assert.equal((await app.inject({ method: 'GET', url: pub.headPhoto })).statusCode, 200);
     assert.equal((await call('POST', '/staff/directory/offices', sa, { key: 'treasurer', name: 'Dup' })).statusCode, 409);
-    const n = await call('POST', '/staff/directory/offices', sa, { key: 'mpdo', name: 'Municipal Planning and Development Office', five_days: false });
+    const n = await call('POST', '/staff/directory/offices', sa, {
+      key: 'mpdo',
+      name: 'Municipal Planning and Development Office',
+      five_days: false,
+    });
     assert.equal(n.statusCode, 201, n.body);
     assert.equal((await call('DELETE', `/staff/directory/offices/${n.json().id}`, sa)).statusCode, 200);
-    assert.equal((await call('POST', '/staff/directory/officials', sa, { name: 'Hon. New Member', position: 'Sangguniang Bayan Member', kind: 'sb_member', source: '' })).statusCode, 400);
-    const o = await call('POST', '/staff/directory/officials', sa, { name: 'Hon. New Member', position: 'Sangguniang Bayan Member', kind: 'sb_member', source: 'COMELEC proclamation 2025' });
+    assert.equal(
+      (
+        await call('POST', '/staff/directory/officials', sa, {
+          name: 'Hon. New Member',
+          position: 'Sangguniang Bayan Member',
+          kind: 'sb_member',
+          source: '',
+        })
+      ).statusCode,
+      400,
+    );
+    const o = await call('POST', '/staff/directory/officials', sa, {
+      name: 'Hon. New Member',
+      position: 'Sangguniang Bayan Member',
+      kind: 'sb_member',
+      source: 'COMELEC proclamation 2025',
+    });
     assert.equal(o.statusCode, 201, o.body);
     assert.equal((await call('PATCH', `/staff/directory/officials/${o.json().id}`, sa, { shown: false })).json().shown, false);
     assert.equal((await call('GET', '/directory')).json().officials.length, 12);
-    const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].map((day, i) => ({ day, open: i < 5 ? '08:00' : null, close: i < 5 ? '17:00' : null }));
-    assert.equal((await call('PUT', '/staff/directory/hours/standard', sa, { days: days.map((d) => (d.day === 'Monday' ? { ...d, close: '07:00' } : d)) })).statusCode, 400);
+    const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].map((day, i) => ({
+      day,
+      open: i < 5 ? '08:00' : null,
+      close: i < 5 ? '17:00' : null,
+    }));
+    assert.equal(
+      (
+        await call('PUT', '/staff/directory/hours/standard', sa, {
+          days: days.map((d) => (d.day === 'Monday' ? { ...d, close: '07:00' } : d)),
+        })
+      ).statusCode,
+      400,
+    );
     assert.equal((await call('PUT', '/staff/directory/hours/standard', sa, { days })).statusCode, 200);
     assert.equal((await call('GET', '/directory')).json().offices[0].hours, 'Mon–Fri · 8:00 AM – 5:00 PM');
-    const h = await call('PATCH', '/staff/directory/halls/Tawad', sa, { address: 'Purok 1, Tawad', captain: 'Hon. Brgy. Captain', contact: '0917 000 1111' });
+    const h = await call('PATCH', '/staff/directory/halls/Tawad', sa, {
+      address: 'Purok 1, Tawad',
+      captain: 'Hon. Brgy. Captain',
+      contact: '0917 000 1111',
+    });
     assert.equal(h.statusCode, 200, h.body);
-    assert.equal((await call('GET', '/directory')).json().barangay_halls.find((x: { barangay: string }) => x.barangay === 'Tawad').address, 'Purok 1, Tawad');
+    assert.equal(
+      (await call('GET', '/directory')).json().barangay_halls.find((x: { barangay: string }) => x.barangay === 'Tawad').address,
+      'Purok 1, Tawad',
+    );
     assert.equal((await call('PATCH', '/staff/directory/halls/Atlantis', sa, { address: 'x' })).statusCode, 404);
   });
 
@@ -81,12 +123,29 @@ describe('directory and settings (Sprint 24)', () => {
     const ret = (await call('GET', '/staff/settings/retention', viewer)).json();
     assert.equal(ret.items.length, 7);
     assert.ok(ret.items.every((r: { status: string }) => r.status === 'To be set'));
-    assert.equal((await call('PUT', '/staff/settings/retention/payments', sa, { keep_days: 3650, action: 'archive', basis: '' })).json().error.code, 'BASIS_REQUIRED');
-    assert.equal((await call('PUT', '/staff/settings/retention/audit_log', sa, { keep_days: 3650, action: 'delete', basis: 'LGU memo 2026-20' })).statusCode, 400);
-    assert.equal((await call('PUT', '/staff/settings/retention/payments', sa, { keep_days: null, action: 'archive', basis: 'COA rules' })).statusCode, 400);
-    const ok = await call('PUT', '/staff/settings/retention/payments', sa, { keep_days: 3650, action: 'archive', basis: 'COA: 10 years for financial records' });
+    assert.equal(
+      (await call('PUT', '/staff/settings/retention/payments', sa, { keep_days: 3650, action: 'archive', basis: '' })).json().error.code,
+      'BASIS_REQUIRED',
+    );
+    assert.equal(
+      (await call('PUT', '/staff/settings/retention/audit_log', sa, { keep_days: 3650, action: 'delete', basis: 'LGU memo 2026-20' }))
+        .statusCode,
+      400,
+    );
+    assert.equal(
+      (await call('PUT', '/staff/settings/retention/payments', sa, { keep_days: null, action: 'archive', basis: 'COA rules' })).statusCode,
+      400,
+    );
+    const ok = await call('PUT', '/staff/settings/retention/payments', sa, {
+      keep_days: 3650,
+      action: 'archive',
+      basis: 'COA: 10 years for financial records',
+    });
     assert.equal(ok.statusCode, 200, ok.body);
     assert.equal(ok.json().status, 'Set');
-    assert.equal((await call('PUT', '/staff/settings/retention/selfies', sa, { keep_days: 1, action: 'delete', basis: 'whatever' })).statusCode, 404);
+    assert.equal(
+      (await call('PUT', '/staff/settings/retention/selfies', sa, { keep_days: 1, action: 'delete', basis: 'whatever' })).statusCode,
+      404,
+    );
   });
 });

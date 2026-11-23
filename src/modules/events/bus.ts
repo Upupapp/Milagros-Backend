@@ -33,22 +33,34 @@ export class EventBus {
     this.subs.set(type, [...(this.subs.get(type) ?? []), handlerName]);
   }
 
-  async emit(tx: RepositoryFactory, e: DomainEvent, ctx: { actor_user_id?: string | null; request_id?: string | null } = {}): Promise<OutboxEventRow> {
+  async emit(
+    tx: RepositoryFactory,
+    e: DomainEvent,
+    ctx: { actor_user_id?: string | null; request_id?: string | null } = {},
+  ): Promise<OutboxEventRow> {
     return tx.repo(C.outboxEvents).insert({
-      type: e.type, entity: e.entity, entity_id: e.entity_id, payload: e.payload ?? {},
-      actor_user_id: ctx.actor_user_id ?? null, request_id: ctx.request_id ?? null, dispatched_at: null,
+      type: e.type,
+      entity: e.entity,
+      entity_id: e.entity_id,
+      payload: e.payload ?? {},
+      actor_user_id: ctx.actor_user_id ?? null,
+      request_id: ctx.request_id ?? null,
+      dispatched_at: null,
     });
   }
 
   /** Moves committed events to handler jobs. Returns how many events were dispatched. `shouldStop` ends it early (shutdown). */
   async dispatch(now: Date, shouldStop: () => boolean = () => false): Promise<number> {
-    const pending = (await this.store.repo(C.outboxEvents).all({ dispatched_at: null })).sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
+    const pending = (await this.store.repo(C.outboxEvents).all({ dispatched_at: null })).sort(
+      (a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id),
+    );
     let n = 0;
     for (const ev of pending) {
       if (shouldStop()) break;
       n++;
       await this.store.run(async (tx) => {
-        for (const h of this.subs.get(ev.type) ?? []) await this.jobs.enqueue(`event:${h}`, { event_id: ev.id }, { key: `${ev.id}:${h}`, tx });
+        for (const h of this.subs.get(ev.type) ?? [])
+          await this.jobs.enqueue(`event:${h}`, { event_id: ev.id }, { key: `${ev.id}:${h}`, tx });
         await tx.repo(C.outboxEvents).update(ev.id, { dispatched_at: now.toISOString() });
       });
     }

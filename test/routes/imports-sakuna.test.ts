@@ -25,17 +25,46 @@ const DISASTERS = [
   'Sample Volcano,volcano,,2022-01-01,,,',
   'sample  typhoon uno,typhoon,,2024-10-20,,,',
 ].join('\r\n');
-const INCIDENTS = (disaster: string) => [
-  'Ref No,Date,Brgy,Type of Incident,Description,Sitio,Severity,Persons Affected,Action Taken,Status,Typhoon',
-  `SAMPLE-IR-0001,2024-10-21,Tawad,baha,Sample flooded road near the school,Sample sitio,medium,12,Moved to higher ground,Resolved,${disaster}`,
-  ',2024-03-02,Tawad,sunog,Sample grass fire,,low,,Put out by volunteers,,',
-  ',2026-12-01,Tawad,fire,Sample future report,,,,,,',
-  ',2024-05-05,Tawad,flood,Sample still open,,,,,Ongoing,',
-].join('\r\n');
+const INCIDENTS = (disaster: string) =>
+  [
+    'Ref No,Date,Brgy,Type of Incident,Description,Sitio,Severity,Persons Affected,Action Taken,Status,Typhoon',
+    `SAMPLE-IR-0001,2024-10-21,Tawad,baha,Sample flooded road near the school,Sample sitio,medium,12,Moved to higher ground,Resolved,${disaster}`,
+    ',2024-03-02,Tawad,sunog,Sample grass fire,,low,,Put out by volunteers,,',
+    ',2026-12-01,Tawad,fire,Sample future report,,,,,,',
+    ',2024-05-05,Tawad,flood,Sample still open,,,,,Ongoing,',
+  ].join('\r\n');
 
-const person = (o: Partial<PersonRow>): PersonRow => ({ A: null, C: null, D: null, E: null, F: null, G: null, H: null, J: null, K: null, L: null, O: null, P: null, T: null, V: null, pwd: false, solo_parent: false, four_ps: false, ...o });
+const person = (o: Partial<PersonRow>): PersonRow => ({
+  A: null,
+  C: null,
+  D: null,
+  E: null,
+  F: null,
+  G: null,
+  H: null,
+  J: null,
+  K: null,
+  L: null,
+  O: null,
+  P: null,
+  T: null,
+  V: null,
+  pwd: false,
+  solo_parent: false,
+  four_ps: false,
+  ...o,
+});
 const FORM_PEOPLE: PersonRow[] = [
-  person({ A: 'Sample Centre A', C: 'Sampleton', D: 'Ana', G: 'Head', H: '1985-02-03', K: 'FEMALE', pwd: true, V: 'Sample address (synthetic)' }),
+  person({
+    A: 'Sample Centre A',
+    C: 'Sampleton',
+    D: 'Ana',
+    G: 'Head',
+    H: '1985-02-03',
+    K: 'FEMALE',
+    pwd: true,
+    V: 'Sample address (synthetic)',
+  }),
   person({ A: 'Sample Centre A', C: 'Sampleton', D: 'Ben', G: 'Son', H: '2015-06-07', K: 'MALE' }),
   person({ A: 'Sample Centre A', C: 'Sampleton', D: 'Lola', G: 'Mother', H: '1950-01-01', K: 'FEMALE', four_ps: true }),
   person({ A: 'Sample Centre B', C: 'Pruebason', D: 'Carlo', G: 'Head', H: '1988-03-15', K: 'MALE', solo_parent: true }),
@@ -48,22 +77,37 @@ const FORM_PEOPLE: PersonRow[] = [
  */
 function savedWithoutResults(book: Buffer, numbered: number[]): Buffer {
   const parts = readZip(book);
-  const xml = parts.get('xl/worksheets/sheet1.xml')!.toString('utf8').replace(/<row r="(\d+)"[\s\S]*?<\/row>/g, (row, n: string) => {
-    const r = Number(n);
-    if (r < 12 || r > 36) return row;
-    const out = row.replace(/ t="str"/g, '').replace(/<v>-<\/v>|<v\/>/g, '<v></v>');
-    return numbered.includes(r) ? out.replace(new RegExp(`<c r="B${r}"([^>]*?)/>`), `<c r="B${r}"$1><v>${r - 6}</v></c>`) : out;
-  });
+  const xml = parts
+    .get('xl/worksheets/sheet1.xml')!
+    .toString('utf8')
+    .replace(/<row r="(\d+)"[\s\S]*?<\/row>/g, (row, n: string) => {
+      const r = Number(n);
+      if (r < 12 || r > 36) return row;
+      const out = row.replace(/ t="str"/g, '').replace(/<v>-<\/v>|<v\/>/g, '<v></v>');
+      return numbered.includes(r) ? out.replace(new RegExp(`<c r="B${r}"([^>]*?)/>`), `<c r="B${r}"$1><v>${r - 6}</v></c>`) : out;
+    });
   parts.set('xl/worksheets/sheet1.xml', Buffer.from(xml, 'utf8'));
-  return zip([...parts].map(([name, data]) => ({ name, data })), new Date('2024-10-21T00:00:00Z'));
+  return zip(
+    [...parts].map(([name, data]) => ({ name, data })),
+    new Date('2024-10-21T00:00:00Z'),
+  );
 }
 
 describe('Sakuna history imports: past disasters, incident reports and evacuee lists', () => {
-  let app: FastifyInstance; let call: ReturnType<typeof caller>; let sa: H;
+  let app: FastifyInstance;
+  let call: ReturnType<typeof caller>;
+  let sa: H;
   const imports: Record<string, string> = {};
-  let uno: { id: string }; let dos: { id: string };
+  let uno: { id: string };
+  let dos: { id: string };
 
-  type Parsed = { columns: string[]; rows: string[][]; row_numbers: number[]; header_row: number; suggested_mapping: { fields: Record<string, number | null> } };
+  type Parsed = {
+    columns: string[];
+    rows: string[][];
+    row_numbers: number[];
+    header_row: number;
+    suggested_mapping: { fields: Record<string, number | null> };
+  };
   const parse = async (kind: string, filename: string, content: string | Buffer) => {
     const r = await call('POST', `/staff/imports/${kind}/parse`, sa, { filename, content_base64: b64(content) });
     assert.equal(r.statusCode, 200, r.body);
@@ -71,13 +115,27 @@ describe('Sakuna history imports: past disasters, incident reports and evacuee l
   };
   const rowsOf = (p: Parsed) => p.rows.map((values, i) => ({ row_no: p.row_numbers[i]!, values }));
   const check = async (kind: string, p: Parsed, context?: object) => {
-    const r = await call('POST', `/staff/imports/${kind}/check`, sa, { mapping: { fields: p.suggested_mapping.fields }, rows: rowsOf(p), ...(context ? { context } : {}) });
+    const r = await call('POST', `/staff/imports/${kind}/check`, sa, {
+      mapping: { fields: p.suggested_mapping.fields },
+      rows: rowsOf(p),
+      ...(context ? { context } : {}),
+    });
     assert.equal(r.statusCode, 200, r.body);
-    return Object.fromEntries(r.json().items.map((i: { row_no: number }) => [i.row_no, i])) as Record<number, { outcome: string; messages: string[] }>;
+    return Object.fromEntries(r.json().items.map((i: { row_no: number }) => [i.row_no, i])) as Record<
+      number,
+      { outcome: string; messages: string[] }
+    >;
   };
   /** Starts, sends (in the batches given, else all at once) and finishes an import; returns the rows' outcomes. */
   const run = async (kind: string, p: Parsed, context?: object, batches?: number[][]) => {
-    const s = await call('POST', '/staff/imports', sa, { client_uuid: randomUUID(), kind, filename: `${kind}-sample.csv`, columns: p.columns, mapping: { fields: p.suggested_mapping.fields }, ...(context ? { context } : {}) });
+    const s = await call('POST', '/staff/imports', sa, {
+      client_uuid: randomUUID(),
+      kind,
+      filename: `${kind}-sample.csv`,
+      columns: p.columns,
+      mapping: { fields: p.suggested_mapping.fields },
+      ...(context ? { context } : {}),
+    });
     assert.equal(s.statusCode, 201, s.body);
     const id = s.json().id as string;
     const all = rowsOf(p);
@@ -92,7 +150,8 @@ describe('Sakuna history imports: past disasters, incident reports and evacuee l
   };
 
   before(async () => {
-    app = await buildDemoApp({}, { clock: new ManualClock('2026-11-20T02:00:00.000Z') }); call = caller(app);
+    app = await buildDemoApp({}, { clock: new ManualClock('2026-11-20T02:00:00.000Z') });
+    call = caller(app);
     sa = bearer(await signIn(app, staff('sa')));
   });
   after(() => app.close());
@@ -127,12 +186,18 @@ describe('Sakuna history imports: past disasters, incident reports and evacuee l
     const { id, out } = await run('disasters', p);
     imports['disasters'] = id;
     assert.deepEqual([out[2]!.outcome, out[3]!.outcome, out[4]!.outcome, out[5]!.outcome], ['created', 'created', 'failed', 'duplicate']);
-    const list = (await call('GET', '/staff/disasters', sa)).json().items as Array<{ disaster: { id: string; name: string; state: string; hazard: string; level: string; started_on: string; ended_on: string } }>;
+    const list = (await call('GET', '/staff/disasters', sa)).json().items as Array<{
+      disaster: { id: string; name: string; state: string; hazard: string; level: string; started_on: string; ended_on: string };
+    }>;
     const u = list.find((i) => i.disaster.name === 'Sample Typhoon Uno')!.disaster;
     const d = list.find((i) => i.disaster.name === 'Sample Flood Dos')!.disaster;
-    assert.deepEqual([u.state, u.hazard, u.level, u.started_on, u.ended_on], ['completed', 'typhoon', 'signal_2', '2024-10-20', '2024-10-23']);
+    assert.deepEqual(
+      [u.state, u.hazard, u.level, u.started_on, u.ended_on],
+      ['completed', 'typhoon', 'signal_2', '2024-10-20', '2024-10-23'],
+    );
     assert.deepEqual([d.state, d.hazard, d.level, d.ended_on], ['completed', 'flood', 'none', '2023-07-02'], 'no end date: the same day');
-    uno = u; dos = d;
+    uno = u;
+    dos = d;
     // The same file again: nothing new.
     const again = await run('disasters', await parse('disasters', 'past-disasters-sample.csv', DISASTERS));
     assert.deepEqual([again.out[2]!.outcome, again.out[3]!.outcome], ['duplicate', 'duplicate']);
@@ -142,7 +207,22 @@ describe('Sakuna history imports: past disasters, incident reports and evacuee l
   it('past incident reports: closed on their own date, channel imported, linked to the disaster and counted in its figures', async () => {
     const p = await parse('incidents', 'mdrrmo-logbook-sample.csv', INCIDENTS('Sample Typhoon Uno'));
     const f = p.suggested_mapping.fields;
-    assert.deepEqual([f['reference_no'], f['date'], f['barangay'], f['type'], f['title'], f['location'], f['urgency'], f['people'], f['outcome'], f['status'], f['disaster']], [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    assert.deepEqual(
+      [
+        f['reference_no'],
+        f['date'],
+        f['barangay'],
+        f['type'],
+        f['title'],
+        f['location'],
+        f['urgency'],
+        f['people'],
+        f['outcome'],
+        f['status'],
+        f['disaster'],
+      ],
+      [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+    );
     const by = await check('incidents', p);
     assert.equal(by[2]!.outcome, 'ok');
     assert.match(by[2]!.messages[0]!, /linked to Sample Typhoon Uno \(2024-10-20\)/);
@@ -165,7 +245,10 @@ describe('Sakuna history imports: past disasters, incident reports and evacuee l
     assert.equal(item.adopted_at, null);
     const imported = await call('GET', '/staff/incident-register?from=2024-01-01&to=2024-12-31&source=imported', sa);
     assert.equal(imported.json().items.length, 2);
-    assert.ok(!(await call('GET', '/staff/incident-register', sa)).json().items.some((i: { ref: string }) => i.ref === 'SAMPLE-IR-0001'), 'not in the last 90 days');
+    assert.ok(
+      !(await call('GET', '/staff/incident-register', sa)).json().items.some((i: { ref: string }) => i.ref === 'SAMPLE-IR-0001'),
+      'not in the last 90 days',
+    );
 
     const kase = (await app.deps.store.repo(C.commandCases).get(out[2]!.record_id!))!;
     assert.equal(kase.intake_source, `import:${(await call('GET', `/staff/imports/${id}`, sa)).json().ref}`);
@@ -183,7 +266,11 @@ describe('Sakuna history imports: past disasters, incident reports and evacuee l
 
   it('analytics count imported reports by source, follow the Disaster filter (event_id none too), and leave them out of timings', async () => {
     await commandFixture(app, sa, 'received'); // a live report today, linked to no disaster
-    const get = async (q: string) => { const r = await call('GET', `/staff/sakuna-analytics/incidents?${q}`, sa); assert.equal(r.statusCode, 200, r.body); return r.json().command.data; };
+    const get = async (q: string) => {
+      const r = await call('GET', `/staff/sakuna-analytics/incidents?${q}`, sa);
+      assert.equal(r.statusCode, 200, r.body);
+      return r.json().command.data;
+    };
     const year = await get('from=2024-01-01&to=2024-12-31');
     assert.equal(year.total, 2);
     assert.equal(year.by_source.imported, 2);
@@ -204,13 +291,36 @@ describe('Sakuna history imports: past disasters, incident reports and evacuee l
     assert.deepEqual(p.row_numbers, [7, 8, 9, 10, 11], 'the filled rows only: the form’s empty rows and TOTAL row are left out');
     assert.equal(p.columns[40], 'PERSON WITH DISABILITY · Male');
     const f = p.suggested_mapping.fields;
-    assert.deepEqual([f['centre'], f['family_no'], f['last_name'], f['first_name'], f['middle_name'], f['suffix'], f['relationship'], f['birthdate'], f['sex']], [0, 1, 2, 3, 4, 5, 6, 7, 10]);
+    assert.deepEqual(
+      [
+        f['centre'],
+        f['family_no'],
+        f['last_name'],
+        f['first_name'],
+        f['middle_name'],
+        f['suffix'],
+        f['relationship'],
+        f['birthdate'],
+        f['sex'],
+      ],
+      [0, 1, 2, 3, 4, 5, 6, 7, 10],
+    );
     assert.deepEqual([f['pwd'], f['pwd_female'], f['solo_parent'], f['solo_parent_female'], f['four_ps']], [40, 41, 44, 45, 53]);
     assert.equal(p.rows[0]![7], '1985-02-03');
 
     const noContext = await call('POST', '/staff/imports/evacuees/check', sa, { mapping: { fields: f }, rows: rowsOf(p) });
     assert.equal(noContext.json().error.code, 'CONTEXT_REQUIRED');
-    assert.equal((await call('POST', '/staff/imports/disasters/check', sa, { mapping: { fields: {} }, rows: rowsOf(p).slice(0, 1), context: { event_id: uno.id } })).statusCode, 400, 'other kinds take no context');
+    assert.equal(
+      (
+        await call('POST', '/staff/imports/disasters/check', sa, {
+          mapping: { fields: {} },
+          rows: rowsOf(p).slice(0, 1),
+          context: { event_id: uno.id },
+        })
+      ).statusCode,
+      400,
+      'other kinds take no context',
+    );
     const ctx = { event_id: uno.id };
     const by = await check('evacuees', p, ctx);
     assert.match(by[7]!.messages[0]!, /^Family 1 \(3 people, head Ana Sampleton\): head\./);
@@ -219,9 +329,15 @@ describe('Sakuna history imports: past disasters, incident reports and evacuee l
     assert.match(by[10]!.messages[0]!, /^Family 2 \(2 people, head Carlo Pruebason\): head\. Same person as Carlo Pruebason/);
 
     // Family 1 split across two batches: its third member still joins it.
-    const { id, out } = await run('evacuees', p, ctx, [[7, 8], [9, 10, 11]]);
+    const { id, out } = await run('evacuees', p, ctx, [
+      [7, 8],
+      [9, 10, 11],
+    ]);
     imports['evacuees'] = id;
-    assert.deepEqual([7, 8, 9, 10, 11].map((n) => out[n]!.outcome), ['created', 'created', 'created', 'linked', 'created']);
+    assert.deepEqual(
+      [7, 8, 9, 10, 11].map((n) => out[n]!.outcome),
+      ['created', 'created', 'created', 'linked', 'created'],
+    );
     const recs = await app.deps.store.repo(C.evacueeRecords).find({ where: { import_id: id } });
     const of = (first: string) => recs.find((r) => r.first_name === first)!;
     assert.equal(of('Lola').family_key, of('Ana').family_key);
@@ -235,12 +351,31 @@ describe('Sakuna history imports: past disasters, incident reports and evacuee l
     assert.equal(list.statusCode, 200, list.body);
     const t = list.json().totals;
     assert.deepEqual([t.families, t.people], [2, 5]);
-    assert.deepEqual(t.by_centre, [{ centre: 'Sample Centre A', families: 1, people: 3 }, { centre: 'Sample Centre B', families: 1, people: 2 }]);
+    assert.deepEqual(t.by_centre, [
+      { centre: 'Sample Centre A', families: 1, people: 3 },
+      { centre: 'Sample Centre B', families: 1, people: 2 },
+    ]);
     assert.deepEqual(t.sectors, { pwd: 1, solo_parents: 1, four_ps: 1, pregnant: 0, lactating: 0, seniors: 1 });
-    assert.deepEqual(list.json().items.map((i: { first_name: string; is_head: boolean }) => [i.first_name, i.is_head]), [['Ana', true], ['Ben', false], ['Lola', false], ['Carlo', true], ['Dina', false]]);
+    assert.deepEqual(
+      list.json().items.map((i: { first_name: string; is_head: boolean }) => [i.first_name, i.is_head]),
+      [
+        ['Ana', true],
+        ['Ben', false],
+        ['Lola', false],
+        ['Carlo', true],
+        ['Dina', false],
+      ],
+    );
     const narrowed = await call('GET', `/staff/disasters/${uno.id}/evacuee-records?centre=Sample%20Centre%20B&q=dina`, sa);
-    assert.deepEqual(narrowed.json().items.map((i: { name: string }) => i.name), ['Dina Pruebason']);
-    assert.equal((await call('GET', `/staff/disasters/${uno.id}/evacuee-records`, bearer(await signIn(app, staff('mdrrmo-head'))))).statusCode, 200, 'the MDRRMO head can open Reports & executive');
+    assert.deepEqual(
+      narrowed.json().items.map((i: { name: string }) => i.name),
+      ['Dina Pruebason'],
+    );
+    assert.equal(
+      (await call('GET', `/staff/disasters/${uno.id}/evacuee-records`, bearer(await signIn(app, staff('mdrrmo-head'))))).statusCode,
+      200,
+      'the MDRRMO head can open Reports & executive',
+    );
 
     assert.deepEqual((await call('GET', `/staff/disasters/${uno.id}`, sa)).json().figures.evacuees_recorded, { families: 2, people: 5 });
     assert.equal((await call('GET', `/staff/disasters/${dos.id}`, sa)).json().figures.evacuees_recorded.people, 0);
@@ -256,36 +391,84 @@ describe('Sakuna history imports: past disasters, incident reports and evacuee l
   });
 
   it('evacuee lists: the form’s empty numbered lines are blank lines, skipped and counted; a real row without a name still fails', async () => {
-    const form = savedWithoutResults(buildWorkbook(templateBytes(), FORM_PEOPLE, { today: '2024-10-21', partial: null }, new Date('2024-10-21T00:00:00Z')), [12, 13, 20]);
+    const form = savedWithoutResults(
+      buildWorkbook(templateBytes(), FORM_PEOPLE, { today: '2024-10-21', partial: null }, new Date('2024-10-21T00:00:00Z')),
+      [12, 13, 20],
+    );
     const table = readTable(form);
     assert.equal(table[12]![1], '7', 'the test file has numbering in Family #');
-    assert.ok(table[12]!.slice(8).every((c) => c === '' || c === 'Please choose'), 'and its formulas read as empty, not 0');
+    assert.ok(
+      table[12]!.slice(8).every((c) => c === '' || c === 'Please choose'),
+      'and its formulas read as empty, not 0',
+    );
     const p = await parse('evacuees', 'Pre-DisasterProfile-saved.xlsx', form);
     assert.deepEqual(p.row_numbers, [7, 8, 9, 10, 11], 'the families only');
     assert.equal((p as Parsed & { blank_lines: number }).blank_lines, 25, 'rows 12 to 36 of the form');
 
     // A client that sends the blank lines anyway (as the QA file read before this fix: formula results as 0).
-    const blank = (n: number) => { const c = Array<string>(56).fill(''); c[1] = String(n - 6); c[8] = '0'; for (let i = 22; i <= 35; i++) c[i] = '0'; c[55] = 'Please choose'; return { row_no: n, values: c }; };
-    const nameless = Array<string>(56).fill(''); nameless[6] = 'Son'; nameless[7] = '2015-06-07'; nameless[8] = '0'; nameless[55] = 'Please choose';
+    const blank = (n: number) => {
+      const c = Array<string>(56).fill('');
+      c[1] = String(n - 6);
+      c[8] = '0';
+      for (let i = 22; i <= 35; i++) c[i] = '0';
+      c[55] = 'Please choose';
+      return { row_no: n, values: c };
+    };
+    const nameless = Array<string>(56).fill('');
+    nameless[6] = 'Son';
+    nameless[7] = '2015-06-07';
+    nameless[8] = '0';
+    nameless[55] = 'Please choose';
     const rows = [blank(13), blank(14), blank(36), { row_no: 15, values: nameless }];
     const ctx = { event_id: uno.id };
-    const c = await call('POST', '/staff/imports/evacuees/check', sa, { mapping: { fields: p.suggested_mapping.fields }, rows, context: ctx });
+    const c = await call('POST', '/staff/imports/evacuees/check', sa, {
+      mapping: { fields: p.suggested_mapping.fields },
+      rows,
+      context: ctx,
+    });
     assert.equal(c.statusCode, 200, c.body);
     assert.deepEqual(c.json().summary, { ok: 0, error: 1, duplicate: 0, linked: 0, possible: 0, blank: 3 });
-    assert.deepEqual(c.json().items.map((i: { row_no: number }) => i.row_no), [15], 'no item for a blank line');
+    assert.deepEqual(
+      c.json().items.map((i: { row_no: number }) => i.row_no),
+      [15],
+      'no item for a blank line',
+    );
     assert.match(c.json().items[0].messages.join(' '), /Last name is missing\. First name is missing\./);
 
-    const s = await call('POST', '/staff/imports', sa, { client_uuid: randomUUID(), kind: 'evacuees', filename: 'saved.xlsx', columns: p.columns, mapping: { fields: p.suggested_mapping.fields }, context: ctx });
+    const s = await call('POST', '/staff/imports', sa, {
+      client_uuid: randomUUID(),
+      kind: 'evacuees',
+      filename: 'saved.xlsx',
+      columns: p.columns,
+      mapping: { fields: p.suggested_mapping.fields },
+      context: ctx,
+    });
     assert.equal(s.statusCode, 201, s.body);
     const r = await call('POST', `/staff/imports/${s.json().id}/rows`, sa, { rows });
     assert.equal(r.statusCode, 200, r.body);
-    assert.deepEqual(r.json().items.map((i: { row_no: number; outcome: string; message: string }) => [i.row_no, i.outcome, i.outcome === 'skipped' ? i.message : '']),
-      [[13, 'skipped', 'Blank line: skipped.'], [14, 'skipped', 'Blank line: skipped.'], [36, 'skipped', 'Blank line: skipped.'], [15, 'failed', '']]);
+    assert.deepEqual(
+      r
+        .json()
+        .items.map((i: { row_no: number; outcome: string; message: string }) => [
+          i.row_no,
+          i.outcome,
+          i.outcome === 'skipped' ? i.message : '',
+        ]),
+      [
+        [13, 'skipped', 'Blank line: skipped.'],
+        [14, 'skipped', 'Blank line: skipped.'],
+        [36, 'skipped', 'Blank line: skipped.'],
+        [15, 'failed', ''],
+      ],
+    );
     assert.equal(r.json().import.counts.failed, 1);
     assert.equal((await app.deps.store.repo(C.evacueeRecords).find({ where: { import_id: s.json().id } })).length, 0);
 
     // Other kinds keep a 0 as a value: a residents row of zeros still needs fixing.
-    const res = await call('POST', '/staff/imports/residents/check', sa, { mapping: { fields: { last_name: 0, first_name: 1, birthdate: 2, barangay: 3 } }, rows: [{ row_no: 2, values: ['0', '0', '', '0'] }] });
+    const res = await call('POST', '/staff/imports/residents/check', sa, {
+      mapping: { fields: { last_name: 0, first_name: 1, birthdate: 2, barangay: 3 } },
+      rows: [{ row_no: 2, values: ['0', '0', '', '0'] }],
+    });
     assert.equal(res.statusCode, 200, res.body);
     assert.deepEqual([res.json().summary.blank, res.json().summary.error], [0, 1]);
   });

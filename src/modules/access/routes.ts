@@ -4,7 +4,9 @@ import { errorResponses } from '../../lib/errors.ts';
 import { sidebar, type Person } from './engine.ts';
 import { requireStaff } from './service.ts';
 
-export const TabGrantSchema = z.object({ subs: z.array(z.string()), items: z.record(z.string(), z.array(z.string())) }).meta({ id: 'TabGrant' });
+export const TabGrantSchema = z
+  .object({ subs: z.array(z.string()), items: z.record(z.string(), z.array(z.string())) })
+  .meta({ id: 'TabGrant' });
 export const ScopeSchema = z.union([z.literal('lgu'), z.array(z.string())]).meta({ id: 'Scope', description: "'lgu' or barangay names" });
 export const PersonSchema = z
   .object({
@@ -49,7 +51,8 @@ export const accessRoutes: FastifyPluginAsyncZod = async (app) => {
         tags: ['access'],
         operationId: 'getStaffMe',
         summary: 'My staff access: Person (grants tree, scope) and sidebar',
-        description: 'Super Admins may send `X-View-As: <person id>` to see the portal as someone else (start it with `POST /staff/view-as/{id}`; every write while viewing as is audited under the real actor).',
+        description:
+          'Super Admins may send `X-View-As: <person id>` to see the portal as someone else (start it with `POST /staff/view-as/{id}`; every write while viewing as is audited under the real actor).',
         security: [{ bearerAuth: [] }],
         headers: z.object({ 'x-view-as': z.string().optional() }),
         response: { 200: StaffMe, ...errorResponses(401, 403, 404) },
@@ -57,7 +60,11 @@ export const accessRoutes: FastifyPluginAsyncZod = async (app) => {
     },
     async (req) => {
       const ctx = await requireStaff(req);
-      return staffMeDto(ctx.person, ctx.viewingAs ? { person_id: ctx.viewingAs.person_id, name: ctx.viewingAs.display_name } : null, ctx.actor);
+      return staffMeDto(
+        ctx.person,
+        ctx.viewingAs ? { person_id: ctx.viewingAs.person_id, name: ctx.viewingAs.display_name } : null,
+        ctx.actor,
+      );
     },
   );
 };

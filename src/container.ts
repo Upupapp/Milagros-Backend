@@ -30,20 +30,20 @@ import type { FieldCipher } from './ports/field-cipher.ts';
 import { AesGcmCipher } from './adapters/crypto/aes-gcm.ts';
 import { LocalFfmpegInspector } from './adapters/media/local-ffmpeg.ts';
 import type { MediaInspector } from './ports/media.ts';
-import type {AlertTransport} from './ports/alerts.ts';
-import {UnavailableAlertTransport} from './adapters/alerts/unavailable.ts';
-import {SemaphoreSmsTransport} from './adapters/alerts/semaphore.ts';
-import {createFirebaseTwilioTransport} from './adapters/alerts/firebase-twilio.ts';
+import type { AlertTransport } from './ports/alerts.ts';
+import { UnavailableAlertTransport } from './adapters/alerts/unavailable.ts';
+import { SemaphoreSmsTransport } from './adapters/alerts/semaphore.ts';
+import { createFirebaseTwilioTransport } from './adapters/alerts/firebase-twilio.ts';
 import { type EvacuationAuthority } from './ports/evacuation-authority.ts';
-import {NormalRecordedScope} from './modules/normal-arrival/authority.ts';
-import {UnavailableReliefAuthority,type ReliefAuthority} from './ports/relief.ts';
+import { NormalRecordedScope } from './modules/normal-arrival/authority.ts';
+import { UnavailableReliefAuthority, type ReliefAuthority } from './ports/relief.ts';
 
 /** Everything routes depend on, as ports. Real adapters (Postgres, Firebase, …) are swapped in here later. */
 export interface Deps {
   onboarding?: CitizenOnboarding;
-  reliefAuthority:ReliefAuthority;
+  reliefAuthority: ReliefAuthority;
   evacuationAuthority: EvacuationAuthority;
-  alertTransport:AlertTransport;
+  alertTransport: AlertTransport;
   media: MediaInspector;
   clock: Clock;
   ids: IdGen;
@@ -68,58 +68,144 @@ export interface Deps {
   cipher: FieldCipher;
 }
 
-export type DepOverrides = Partial<Pick<Deps, 'clock' | 'ids' | 'store' | 'auth' | 'storage' | 'channel' | 'outputs' | 'payments' | 'idSigner' | 'media' | 'alertTransport' | 'evacuationAuthority' | 'reliefAuthority'>>;
+export type DepOverrides = Partial<
+  Pick<
+    Deps,
+    | 'clock'
+    | 'ids'
+    | 'store'
+    | 'auth'
+    | 'storage'
+    | 'channel'
+    | 'outputs'
+    | 'payments'
+    | 'idSigner'
+    | 'media'
+    | 'alertTransport'
+    | 'evacuationAuthority'
+    | 'reliefAuthority'
+  >
+>;
 
 interface DepHooks {
   onOtp?: (phone: string, code: string) => void;
   log?: { error: (o: object, m: string) => void };
 }
 
-export function createDeps(config: Config, overrides: DepOverrides = {}, hooks: DepHooks = {}): { deps: Deps; owned: { store: boolean; storage: boolean } } {
-  if(config.RECOVERY_EXISTING_STORE){
-    if(Object.keys(overrides).length)throw new Error('Recovery dependency overrides forbidden');
+export function createDeps(
+  config: Config,
+  overrides: DepOverrides = {},
+  hooks: DepHooks = {},
+): { deps: Deps; owned: { store: boolean; storage: boolean } } {
+  if (config.RECOVERY_EXISTING_STORE) {
+    if (Object.keys(overrides).length) throw new Error('Recovery dependency overrides forbidden');
     validateRecoveryConfig(config);
   }
-  if(config.EVAC_PLANNING_SYNTHETIC && (config.NODE_ENV==='production'||config.AUTH_PROVIDER!=='mock'))throw new Error('Synthetic planning requires non-production mock authentication');
-  if(config.CENTRE_REVIEW_SYNTHETIC && (config.NODE_ENV==='production'||config.AUTH_PROVIDER!=='mock'))throw new Error('Synthetic review requires non-production mock authentication');
-  if (overrides.evacuationAuthority && config.NODE_ENV !== 'test') throw new Error('Synthetic evacuation authority is test-only; no operational S05 adapter is approved');
-  if(config.SYNTHETIC_CHECKOUT&&!config.SYNTHETIC_ARRIVAL)throw new Error('Synthetic checkout requires isolated synthetic arrival baseline');
-  if(config.SYNTHETIC_ARRIVAL&&(config.NODE_ENV==='production'||config.AUTH_PROVIDER!=='mock'||overrides.evacuationAuthority))throw new Error('Synthetic arrival requires nonproduction mock auth and unavailable general authority');
-  if(config.SYNTHETIC_ARRIVAL&&config.NODE_ENV!=='test'&&(config.DATA_ADAPTER!=='file'||overrides.store||overrides.clock))throw new Error('Synthetic arrival requires owned integrity-guarded file persistence and normal server clock outside tests');
-  if(overrides.reliefAuthority&&config.NODE_ENV!=='test')throw new Error('Synthetic relief policy is test-only; no operational LGU policy adapter is approved');
+  if (config.EVAC_PLANNING_SYNTHETIC && (config.NODE_ENV === 'production' || config.AUTH_PROVIDER !== 'mock'))
+    throw new Error('Synthetic planning requires non-production mock authentication');
+  if (config.CENTRE_REVIEW_SYNTHETIC && (config.NODE_ENV === 'production' || config.AUTH_PROVIDER !== 'mock'))
+    throw new Error('Synthetic review requires non-production mock authentication');
+  if (overrides.evacuationAuthority && config.NODE_ENV !== 'test')
+    throw new Error('Synthetic evacuation authority is test-only; no operational S05 adapter is approved');
+  if (config.SYNTHETIC_CHECKOUT && !config.SYNTHETIC_ARRIVAL)
+    throw new Error('Synthetic checkout requires isolated synthetic arrival baseline');
+  if (config.SYNTHETIC_ARRIVAL && (config.NODE_ENV === 'production' || config.AUTH_PROVIDER !== 'mock' || overrides.evacuationAuthority))
+    throw new Error('Synthetic arrival requires nonproduction mock auth and unavailable general authority');
+  if (config.SYNTHETIC_ARRIVAL && config.NODE_ENV !== 'test' && (config.DATA_ADAPTER !== 'file' || overrides.store || overrides.clock))
+    throw new Error('Synthetic arrival requires owned integrity-guarded file persistence and normal server clock outside tests');
+  if (overrides.reliefAuthority && config.NODE_ENV !== 'test')
+    throw new Error('Synthetic relief policy is test-only; no operational LGU policy adapter is approved');
   // Real time plus an offset, so POST /dev/clock can time-travel (tests pass a ManualClock).
   const clock = overrides.clock ?? new OffsetClock();
   const ids = overrides.ids ?? randomIdGen;
   const rawStore = overrides.store ?? createDataStore(config, clock, ids);
-  if (config.FIREBASE_CITIZEN_ONBOARDING && (config.AUTH_PROVIDER !== 'firebase' || config.NODE_ENV === 'production' || !(rawStore instanceof MemoryEngine))) throw new Error('Onboarding requires isolated Firebase staging store');
-  const onboarding = config.FIREBASE_CITIZEN_ONBOARDING ? new CitizenOnboarding(rawStore as MemoryEngine, config.FIREBASE_PROJECT_ID!, config.FIREBASE_USER_MAPPING_COLLECTION, new Set(config.FIREBASE_ONBOARDING_EMAIL_ALLOWLIST.split(',').map(v => v.trim().toLowerCase()).filter(Boolean))) : undefined;
+  if (
+    config.FIREBASE_CITIZEN_ONBOARDING &&
+    (config.AUTH_PROVIDER !== 'firebase' || config.NODE_ENV === 'production' || !(rawStore instanceof MemoryEngine))
+  )
+    throw new Error('Onboarding requires isolated Firebase staging store');
+  const onboarding = config.FIREBASE_CITIZEN_ONBOARDING
+    ? new CitizenOnboarding(
+        rawStore as MemoryEngine,
+        config.FIREBASE_PROJECT_ID!,
+        config.FIREBASE_USER_MAPPING_COLLECTION,
+        new Set(
+          config.FIREBASE_ONBOARDING_EMAIL_ALLOWLIST.split(',')
+            .map((v) => v.trim().toLowerCase())
+            .filter(Boolean),
+        ),
+      )
+    : undefined;
   // Object storage never runs inside a unit of work (it would hold the Postgres write lock for as long as the bucket
   // takes): units read objects before they run again, and a direct call inside one fails the tests (src/lib/unit-objects.ts).
-  const { store, storage } = withUnitObjects(withVulnerabilityInvalidation(rawStore), overrides.storage ?? createStorage(config, () => clock.now()), (operation) => {
-    if (config.NODE_ENV === 'test') throw new Error(`object storage ${operation} inside a unit of work: store the object before the unit, or read it with readObject/objectIntact`);
-    hooks.log?.error({ operation }, 'object storage called inside a unit of work; it holds the write lock while it waits');
-  });
-  const auth = overrides.auth ?? createAuthProvider(config, store, clock, ids, hooks.onOtp, onboarding ? uid => onboarding.refresh(uid) : undefined);
+  const { store, storage } = withUnitObjects(
+    withVulnerabilityInvalidation(rawStore),
+    overrides.storage ?? createStorage(config, () => clock.now()),
+    (operation) => {
+      if (config.NODE_ENV === 'test')
+        throw new Error(
+          `object storage ${operation} inside a unit of work: store the object before the unit, or read it with readObject/objectIntact`,
+        );
+      hooks.log?.error({ operation }, 'object storage called inside a unit of work; it holds the write lock while it waits');
+    },
+  );
+  const auth =
+    overrides.auth ?? createAuthProvider(config, store, clock, ids, hooks.onOtp, onboarding ? (uid) => onboarding.refresh(uid) : undefined);
   const secrets = { filesUrl: localSecret(config, config.FILES_URL_SECRET, '.files-secret') };
   const jobs = new InProcessJobQueue(store, clock, hooks.log);
   const events = new EventBus(store, jobs);
   const channel = overrides.channel ?? createChannel(config);
   const notifier = new Notifier(store, jobs, channel, clock);
   const background = new Background(events, jobs, clock, hooks.log, config.RECOVERY_EXISTING_STORE);
-  const payments = overrides.payments ?? new MockPaymentProvider(localSecret(config, config.PAYMENTS_WEBHOOK_SECRET, '.payments-secret'), '/api/v1');
+  const payments =
+    overrides.payments ?? new MockPaymentProvider(localSecret(config, config.PAYMENTS_WEBHOOK_SECRET, '.payments-secret'), '/api/v1');
   return {
-    deps: {...(onboarding ? { onboarding } : {}),reliefAuthority:overrides.reliefAuthority??new UnavailableReliefAuthority(), evacuationAuthority: overrides.evacuationAuthority ?? new NormalRecordedScope(),alertTransport:overrides.alertTransport??createAlertTransport(config),media:overrides.media??new LocalFfmpegInspector(),clock, ids, store, refs: new ReferenceSequences(store, clock, referenceFormats(config)), auth, storage, secrets, jobs, events, channel, notifier, background, outputs: overrides.outputs ?? pdfLibRenderer, payments, idSigner: overrides.idSigner ?? createIdSigner(config), cipher: new AesGcmCipher(localSecret(config, config.WALLET_ENC_KEY, '.wallet-key')) },
+    deps: {
+      ...(onboarding ? { onboarding } : {}),
+      reliefAuthority: overrides.reliefAuthority ?? new UnavailableReliefAuthority(),
+      evacuationAuthority: overrides.evacuationAuthority ?? new NormalRecordedScope(),
+      alertTransport: overrides.alertTransport ?? createAlertTransport(config),
+      media: overrides.media ?? new LocalFfmpegInspector(),
+      clock,
+      ids,
+      store,
+      refs: new ReferenceSequences(store, clock, referenceFormats(config)),
+      auth,
+      storage,
+      secrets,
+      jobs,
+      events,
+      channel,
+      notifier,
+      background,
+      outputs: overrides.outputs ?? pdfLibRenderer,
+      payments,
+      idSigner: overrides.idSigner ?? createIdSigner(config),
+      cipher: new AesGcmCipher(localSecret(config, config.WALLET_ENC_KEY, '.wallet-key')),
+    },
     owned: { store: !overrides.store, storage: !overrides.storage },
   };
 }
 
 /** BE-17: the advisory SMS provider SMS_PROVIDER picks (the config already requires its settings), else unavailable. */
 function createAlertTransport(config: Config): AlertTransport {
-  if (config.SMS_PROVIDER === 'semaphore') return new SemaphoreSmsTransport({ apiKey: config.SEMAPHORE_API_KEY!, senderName: config.SEMAPHORE_SENDER_NAME ?? null, dailyPartCap: config.SMS_DAILY_CAP });
-  if (config.SMS_PROVIDER === 'firebase-twilio') return createFirebaseTwilioTransport(config.FIREBASE_PROJECT_ID!, config.SMS_FIRESTORE_COLLECTION, config.SMS_DAILY_CAP);
+  if (config.SMS_PROVIDER === 'semaphore')
+    return new SemaphoreSmsTransport({
+      apiKey: config.SEMAPHORE_API_KEY!,
+      senderName: config.SEMAPHORE_SENDER_NAME ?? null,
+      dailyPartCap: config.SMS_DAILY_CAP,
+    });
+  if (config.SMS_PROVIDER === 'firebase-twilio')
+    return createFirebaseTwilioTransport(config.FIREBASE_PROJECT_ID!, config.SMS_FIRESTORE_COLLECTION, config.SMS_DAILY_CAP);
   return new UnavailableAlertTransport();
 }
 
 function referenceFormats(config: Config) {
-  return { DR: config.REF_FORMAT_DR, AR: config.REF_FORMAT_AR, IR: config.REF_FORMAT_IR, PAY: config.REF_FORMAT_PAY, 'MM-RES': config.REF_FORMAT_RESIDENT };
+  return {
+    DR: config.REF_FORMAT_DR,
+    AR: config.REF_FORMAT_AR,
+    IR: config.REF_FORMAT_IR,
+    PAY: config.REF_FORMAT_PAY,
+    'MM-RES': config.REF_FORMAT_RESIDENT,
+  };
 }

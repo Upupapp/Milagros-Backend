@@ -15,15 +15,23 @@ export interface OutputInput {
   resident: { name: string; purok: string | null; barangay: string };
   sealApproved: boolean;
 }
-export interface OutputRenderer { render(input: OutputInput): Promise<Uint8Array> }
+export interface OutputRenderer {
+  render(input: OutputInput): Promise<Uint8Array>;
+}
 
 /** Helvetica (WinAnsi) cannot draw ₱ or some punctuation: map them so the PDF always renders. */
 export function winAnsi(s: string): string {
-  return s.replace(/₱/g, 'PHP ').replace(/[–—]/g, '-').replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/…/g, '...')
+  return s
+    .replace(/₱/g, 'PHP ')
+    .replace(/[–—]/g, '-')
+    .replace(/[‘’]/g, "'")
+    .replace(/[“”]/g, '"')
+    .replace(/…/g, '...')
     .replace(/[^\x20-\x7E\xA0-\xFF]/g, '?');
 }
 
-const manilaLongDate = (iso: string) => new Date(iso).toLocaleDateString('en-PH', { timeZone: 'Asia/Manila', year: 'numeric', month: 'long', day: 'numeric' });
+const manilaLongDate = (iso: string) =>
+  new Date(iso).toLocaleDateString('en-PH', { timeZone: 'Asia/Manila', year: 'numeric', month: 'long', day: 'numeric' });
 
 function wrap(text: string, font: PDFFont, size: number, width: number): string[] {
   const out: string[] = [];
@@ -73,7 +81,13 @@ export const pdfLibRenderer: OutputRenderer = {
       page.drawText('SAMPLE', { x: 120, y: 260, size: 130, font: bold, color: rgb(0.85, 0.2, 0.2), opacity: 0.15, rotate: degrees(40) });
       page.drawRectangle({ x: 0, y: height - 28, width, height: 28, color: rgb(0.98, 0.9, 0.9) });
       const banner = 'SAMPLE - not an official document until the LGU approves its seal and signatory.';
-      page.drawText(banner, { x: (width - font.widthOfTextAtSize(banner, 9)) / 2, y: height - 18, size: 9, font, color: rgb(0.6, 0.1, 0.1) });
+      page.drawText(banner, {
+        x: (width - font.widthOfTextAtSize(banner, 9)) / 2,
+        y: height - 18,
+        size: 9,
+        font,
+        color: rgb(0.6, 0.1, 0.1),
+      });
     }
 
     center('Republic of the Philippines', 10);
@@ -87,7 +101,9 @@ export const pdfLibRenderer: OutputRenderer = {
     y -= 18;
     para('TO WHOM IT MAY CONCERN:', 11, bold);
     const where = [resident.purok, `Barangay ${resident.barangay}`].filter(Boolean).join(', ');
-    para(`This is to certify that ${resident.name.toUpperCase()}, a resident of ${where}, Milagros, Masbate, applied for this ${r.type_name} through the Milagros Masbate app (reference ${r.reference_no}).`);
+    para(
+      `This is to certify that ${resident.name.toUpperCase()}, a resident of ${where}, Milagros, Masbate, applied for this ${r.type_name} through the Milagros Masbate app (reference ${r.reference_no}).`,
+    );
     if (r.purpose) para(`This document is issued upon the request of the above-named person for the purpose of: ${r.purpose}.`);
     para(`Issued on ${manilaLongDate(released)} at ${r.release?.pickup ?? def.output?.pickup ?? r.office}.`);
     y -= 10;
@@ -109,7 +125,13 @@ export const pdfLibRenderer: OutputRenderer = {
     y -= 14;
     const sig = sealApproved ? 'Authorized signatory' : 'Signatory and seal pending LGU approval';
     page.drawText(winAnsi(sig), { x: width - margin - 200, y, size: 9, font, color: ink });
-    page.drawText(winAnsi(`Verify this document with reference ${r.reference_no} at the issuing office.`), { x: margin, y: 50, size: 8, font, color: rgb(0.4, 0.4, 0.4) });
+    page.drawText(winAnsi(`Verify this document with reference ${r.reference_no} at the issuing office.`), {
+      x: margin,
+      y: 50,
+      size: 8,
+      font,
+      color: rgb(0.4, 0.4, 0.4),
+    });
     return doc.save({ useObjectStreams: false });
   },
 };

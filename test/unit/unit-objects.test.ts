@@ -32,7 +32,10 @@ describe('object storage and units of work', () => {
     const { store, storage, misuse } = setup();
     await storage.put(KEY, BYTES);
     for (const call of [() => storage.put(KEY, BYTES), () => storage.get(KEY), () => storage.delete(KEY), () => storage.list()]) {
-      await assert.rejects(store.run(async () => call()), /inside a unit of work/);
+      await assert.rejects(
+        store.run(async () => call()),
+        /inside a unit of work/,
+      );
     }
     assert.deepEqual(misuse, ['put', 'get', 'delete', 'list']);
     assert.deepEqual(await storage.get(KEY), BYTES);
@@ -55,7 +58,17 @@ describe('object storage and units of work', () => {
     const out = await store.run(async (tx) => {
       const ok = await objectIntact(storage, FILE);
       seen.push(ok);
-      await tx.repo(C.jobs).insert({ name: 'probe', payload: {}, run_at: '2026-11-09T00:00:00.000Z', status: 'pending', attempts: 0, max_attempts: 1, last_error: null, key: null, finished_at: null });
+      await tx.repo(C.jobs).insert({
+        name: 'probe',
+        payload: {},
+        run_at: '2026-11-09T00:00:00.000Z',
+        status: 'pending',
+        attempts: 0,
+        max_attempts: 1,
+        last_error: null,
+        key: null,
+        finished_at: null,
+      });
       return ok;
     });
     assert.equal(out, true);
@@ -78,12 +91,20 @@ describe('object storage and units of work', () => {
     const { store, storage } = setup({
       kind: 'memory',
       put: async () => undefined,
-      get: async () => { throw new StorageUnavailableError('get'); },
+      get: async () => {
+        throw new StorageUnavailableError('get');
+      },
       delete: async () => undefined,
       list: async () => [],
     });
-    await assert.rejects(store.run(() => objectIntact(storage, FILE)), StorageUnavailableError);
-    await assert.rejects(store.run(() => readObject(storage, KEY)), StorageUnavailableError);
+    await assert.rejects(
+      store.run(() => objectIntact(storage, FILE)),
+      StorageUnavailableError,
+    );
+    await assert.rejects(
+      store.run(() => readObject(storage, KEY)),
+      StorageUnavailableError,
+    );
   });
 
   it('request state a provisional run changed is undone before the unit runs again', async () => {
@@ -158,7 +179,8 @@ describe('object storage and units of work', () => {
     await storage.delete(files[37]!.key);
     await assert.rejects(
       store.run(async () => {
-        for (const file of files) if (!(await objectIntact(storage, file)) && !answersPending()) throw new Error(`unavailable: ${file.key}`);
+        for (const file of files)
+          if (!(await objectIntact(storage, file)) && !answersPending()) throw new Error(`unavailable: ${file.key}`);
       }),
       new RegExp(`unavailable: ${files[37]!.key}`),
     );
@@ -167,7 +189,13 @@ describe('object storage and units of work', () => {
   it('an object checked and read in the same unit is read once (QA3 M6)', async () => {
     const inner = new MemoryStorage();
     let gets = 0;
-    const counting: StorageProvider = { kind: 'memory', put: (k, d) => inner.put(k, d), delete: (k) => inner.delete(k), list: () => inner.list(), get: (k) => (gets++, inner.get(k)) };
+    const counting: StorageProvider = {
+      kind: 'memory',
+      put: (k, d) => inner.put(k, d),
+      delete: (k) => inner.delete(k),
+      list: () => inner.list(),
+      get: (k) => (gets++, inner.get(k)),
+    };
     const { store, storage } = setup(counting);
     await storage.put(KEY, BYTES);
     // Checked, then read: one rerun reads the key once for both.

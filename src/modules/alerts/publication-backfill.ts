@@ -41,13 +41,34 @@ async function recordOne(tx: RepositoryFactory, a: AlertRow, publishedAt: string
     const held = a.content.community_ids.length
       ? await tx.repo(C.alertMemberships).find({ where: { user_id: userId }, in: { community_id: a.content.community_ids } })
       : [];
-    await repo.insert({ advisory_id: a.id, content_revision: a.content_revision, user_id: userId, community_ids: held.map((m) => m.community_id).sort(), published_at: publishedAt });
+    await repo.insert({
+      advisory_id: a.id,
+      content_revision: a.content_revision,
+      user_id: userId,
+      community_ids: held.map((m) => m.community_id).sort(),
+      published_at: publishedAt,
+    });
     known.add(userId);
   }
-  const publication = { audience_fingerprint: a.approval?.audience_fingerprint ?? '', recipient_count: known.size, captured_at: publishedAt, source: 'migrated' as const };
+  const publication = {
+    audience_fingerprint: a.approval?.audience_fingerprint ?? '',
+    recipient_count: known.size,
+    captured_at: publishedAt,
+    source: 'migrated' as const,
+  };
   await tx.repo(C.alertAdvisories).update(a.id, { publication });
   await tx.repo(C.auditLog).insert({
-    actor_user_id: null, actor_person_id: null, actor_name: 'system (BE-24 publication snapshot)', viewing_as_person_id: null, viewing_as_name: null,
-    action: 'alert.publication_recorded', entity: 'alert_advisory', entity_id: a.id, before: null, after: { recipient_count: known.size, at }, request_id: null, ip: null,
+    actor_user_id: null,
+    actor_person_id: null,
+    actor_name: 'system (BE-24 publication snapshot)',
+    viewing_as_person_id: null,
+    viewing_as_name: null,
+    action: 'alert.publication_recorded',
+    entity: 'alert_advisory',
+    entity_id: a.id,
+    before: null,
+    after: { recipient_count: known.size, at },
+    request_id: null,
+    ip: null,
   });
 }

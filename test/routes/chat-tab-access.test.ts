@@ -27,11 +27,17 @@ describe('chat access follows the tab (owner, 23 Nov 2026)', () => {
   /** Per kind: the chat's id, a resident message id, a resident photo, a staff route prefix. */
   const chat = {} as Record<Kind, { id: string; message: string; photo: string; base: string; citizen: string }>;
   const tick = () => clock.advance(1000);
-  const post = (h: H, url: string, body: Record<string, unknown>) => { tick(); return call('POST', url, h, { client_uuid: randomUUID(), ...body }); };
+  const post = (h: H, url: string, body: Record<string, unknown>) => {
+    tick();
+    return call('POST', url, h, { client_uuid: randomUUID(), ...body });
+  };
   /** The staff chat list; its unread total counts only the rows it shows (no chat the person cannot open adds to the badge). */
   const list = async (h: H) => {
     const l = (await call('GET', '/staff/request-chats', h)).json() as { items: Item[]; unread_total: number };
-    assert.equal(l.unread_total, l.items.reduce((n, i) => n + i.unread_count, 0));
+    assert.equal(
+      l.unread_total,
+      l.items.reduce((n, i) => n + i.unread_count, 0),
+    );
     return l;
   };
 
@@ -49,7 +55,8 @@ describe('chat access follows the tab (owner, 23 Nov 2026)', () => {
   }
   const none = { listed: false, thread: 403, read: 403, photo: 403 };
   const all = { listed: true, thread: 200, read: 204, photo: 200 };
-  const sendStatus = async (h: H, kind: Kind) => (await post(h, `${chat[kind].base}/chat/messages`, { body: 'Hello (sample).' })).statusCode;
+  const sendStatus = async (h: H, kind: Kind) =>
+    (await post(h, `${chat[kind].base}/chat/messages`, { body: 'Hello (sample).' })).statusCode;
   const offices = async (h: H) => ((await call('GET', '/staff/chat-quick-replies', h)).json().offices ?? []) as Array<{ office: string }>;
   const tools = async (h: H, office: string) => [
     (await call('GET', `/staff/chat-quick-replies?office=${encodeURIComponent(office)}`, h)).statusCode,
@@ -84,7 +91,9 @@ describe('chat access follows the tab (owner, 23 Nov 2026)', () => {
     const ids: Record<Kind, string> = {
       tulong: await file({ service_key: 'tulong_medical' }),
       dokyu: await file({ service_key: 'dokyu_indigency', form_fields: { purpose: 'Medical Assistance' } }),
-      incident: (await call('POST', '/citizen/command-reports', perlita, { client_uuid: randomUUID(), event_id: null, data: commandData() })).json().id,
+      incident: (
+        await call('POST', '/citizen/command-reports', perlita, { client_uuid: randomUUID(), event_id: null, data: commandData() })
+      ).json().id,
     };
     for (const kind of ['tulong', 'dokyu', 'incident'] as const) {
       const who = kind === 'incident' ? perlita : ben.h;
@@ -115,7 +124,15 @@ describe('chat access follows the tab (owner, 23 Nov 2026)', () => {
     // (Command & response is its own sub function: a grant of the item brings the sub function with it.)
     await grantViewer({ sakuna: { subs: ['incident-reports'], items: { 'Incident reports': ['View', 'Respond'] } } });
     const acl = await app.deps.store.repo(C.commandAccess).findOne({ person_id: 'viewer' });
-    assert.equal((await call('PUT', '/staff/command-office-access/viewer', sa, { expected_version: acl?.version ?? 0, office_ids: [(await app.deps.store.repo(C.offices).findOne({ key: 'mdrrmo' }))!.id] })).statusCode, 200);
+    assert.equal(
+      (
+        await call('PUT', '/staff/command-office-access/viewer', sa, {
+          expected_version: acl?.version ?? 0,
+          office_ids: [(await app.deps.store.repo(C.offices).findOne({ key: 'mdrrmo' }))!.id],
+        })
+      ).statusCode,
+      200,
+    );
     assert.deepEqual(await seen(viewer, 'incident'), none);
     assert.equal(await sendStatus(viewer, 'incident'), 403);
     assert.deepEqual(await offices(viewer), []);
@@ -140,14 +157,14 @@ describe('chat access follows the tab (owner, 23 Nov 2026)', () => {
   });
 
   it('Dokyu: the item without the queue or pickup sub function opens nothing; another barangay neither', async () => {
-    await grantViewer({ dokyu: { subs: ['fees'], items: { 'Indigency': ['View', 'Process'] } } });
+    await grantViewer({ dokyu: { subs: ['fees'], items: { Indigency: ['View', 'Process'] } } });
     assert.deepEqual(await seen(viewer, 'dokyu'), none);
     assert.equal(await sendStatus(viewer, 'dokyu'), 403);
     assert.ok(!(await offices(viewer)).some((o) => o.office === MSWDO));
     assert.deepEqual(await tools(viewer, MSWDO), [403, 403, 403]);
-    await grantViewer({ dokyu: { subs: ['request-queue'], items: { 'Indigency': ['View', 'Process'] } } }, ['Bacolod']);
+    await grantViewer({ dokyu: { subs: ['request-queue'], items: { Indigency: ['View', 'Process'] } } }, ['Bacolod']);
     assert.deepEqual(await seen(viewer, 'dokyu'), none, 'another barangay');
-    await grantViewer({ dokyu: { subs: ['request-queue'], items: { 'Indigency': ['View', 'Process'] } } }, ['Tawad']);
+    await grantViewer({ dokyu: { subs: ['request-queue'], items: { Indigency: ['View', 'Process'] } } }, ['Tawad']);
     assert.deepEqual(await seen(viewer, 'dokyu'), all);
   });
 
@@ -166,7 +183,7 @@ describe('chat access follows the tab (owner, 23 Nov 2026)', () => {
     assert.equal((await call('GET', `/files/${chat.tulong.photo}/url`, viewer)).statusCode, 200);
     await grantViewer({ tulong: { subs: ['applications'], items: { 'Burial AICS': ['View'] } } });
     assert.equal((await call('GET', `/files/${chat.tulong.photo}/url`, viewer)).statusCode, 403);
-    await grantViewer({ dokyu: { subs: ['request-queue'], items: { 'Cedula': ['View'] } } });
+    await grantViewer({ dokyu: { subs: ['request-queue'], items: { Cedula: ['View'] } } });
     assert.equal((await call('GET', `/files/${chat.dokyu.photo}/url`, viewer)).statusCode, 403);
   });
 
@@ -176,7 +193,11 @@ describe('chat access follows the tab (owner, 23 Nov 2026)', () => {
       assert.deepEqual([s.listed, s.thread, s.read, s.photo], [true, 200, 204, 200], kind);
     }
     const as = (person: string) => ({ ...sa, 'x-view-as': person });
-    for (const [person, kinds] of [['mdrrmo1', { incident: true, dokyu: false, tulong: false }], ['mswdo2', { incident: false, dokyu: false, tulong: true }], ['tawad1', { incident: false, dokyu: true, tulong: false }]] as const) {
+    for (const [person, kinds] of [
+      ['mdrrmo1', { incident: true, dokyu: false, tulong: false }],
+      ['mswdo2', { incident: false, dokyu: false, tulong: true }],
+      ['tawad1', { incident: false, dokyu: true, tulong: false }],
+    ] as const) {
       for (const kind of ['dokyu', 'tulong', 'incident'] as const) {
         const s = await seen(as(person), kind);
         assert.equal(s.listed, kinds[kind], `${person} ${kind} listed`);
@@ -189,7 +210,9 @@ describe('chat access follows the tab (owner, 23 Nov 2026)', () => {
   it('staff get no inbox notice about chat messages (only the resident does)', async () => {
     await app.deps.background.drain();
     const staffUsers = new Set((await app.deps.store.repo(C.users).all({ kind: 'staff' })).map((u) => u.id));
-    const chatNotices = (await app.deps.store.repo(C.notifications).all()).filter((n) => n.kind === 'request.chat_message' || n.kind === 'command.chat_message');
+    const chatNotices = (await app.deps.store.repo(C.notifications).all()).filter(
+      (n) => n.kind === 'request.chat_message' || n.kind === 'command.chat_message',
+    );
     assert.ok(chatNotices.length > 0);
     assert.ok(chatNotices.every((n) => !staffUsers.has(n.user_id)));
   });

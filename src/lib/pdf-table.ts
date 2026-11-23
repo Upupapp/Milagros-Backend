@@ -5,12 +5,27 @@ import { PDFDocument, rgb, StandardFonts, type PDFFont } from 'pdf-lib';
  * a header block on the first page, the column header repeated on every page, wrapped cells, and "Page x of y".
  * Helvetica is WinAnsi: characters outside it print as "?" (ñ and other Latin-1 letters are fine).
  */
-export interface PdfColumn { header: string; width: number }
-export interface PdfTable { title: string; meta: string[]; columns: PdfColumn[]; rows: string[][]; footer: string }
+export interface PdfColumn {
+  header: string;
+  width: number;
+}
+export interface PdfTable {
+  title: string;
+  meta: string[];
+  columns: PdfColumn[];
+  rows: string[][];
+  footer: string;
+}
 
 export function winAnsiText(s: string): string {
-  return s.replace(/₱/g, 'PHP ').replace(/[–—]/g, '-').replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/…/g, '...')
-    .replace(/[\r\n\t]+/g, ' ').replace(/[^\x20-\x7E\xA0-\xFF]/g, '?');
+  return s
+    .replace(/₱/g, 'PHP ')
+    .replace(/[–—]/g, '-')
+    .replace(/[‘’]/g, "'")
+    .replace(/[“”]/g, '"')
+    .replace(/…/g, '...')
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/[^\x20-\x7E\xA0-\xFF]/g, '?');
 }
 
 function wrap(text: string, font: PDFFont, size: number, width: number): string[] {
@@ -23,12 +38,18 @@ function wrap(text: string, font: PDFFont, size: number, width: number): string[
       while (font.widthOfTextAtSize(w, size) > width && w.length > 1) {
         let cut = w.length - 1;
         while (cut > 1 && font.widthOfTextAtSize(w.slice(0, cut), size) > width) cut--;
-        if (line) { out.push(line); line = ''; }
+        if (line) {
+          out.push(line);
+          line = '';
+        }
         out.push(w.slice(0, cut));
         w = w.slice(cut);
       }
       const next = line ? `${line} ${w}` : w;
-      if (font.widthOfTextAtSize(next, size) > width && line) { out.push(line); line = w; } else line = next;
+      if (font.widthOfTextAtSize(next, size) > width && line) {
+        out.push(line);
+        line = w;
+      } else line = next;
     }
     out.push(line);
   }
@@ -37,28 +58,60 @@ function wrap(text: string, font: PDFFont, size: number, width: number): string[
 
 export async function pdfTable(t: PdfTable, at: Date): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
-  doc.setTitle(winAnsiText(t.title)); doc.setAuthor('Municipality of Milagros, Masbate'); doc.setProducer('Milagros Backend'); doc.setCreator('Milagros Backend');
-  doc.setCreationDate(at); doc.setModificationDate(at);
-  const font = await doc.embedFont(StandardFonts.Helvetica), bold = await doc.embedFont(StandardFonts.HelveticaBold);
-  const W = 841.89, H = 595.28, M = 32, size = 7.5, lh = 9.5, pad = 3;
+  doc.setTitle(winAnsiText(t.title));
+  doc.setAuthor('Municipality of Milagros, Masbate');
+  doc.setProducer('Milagros Backend');
+  doc.setCreator('Milagros Backend');
+  doc.setCreationDate(at);
+  doc.setModificationDate(at);
+  const font = await doc.embedFont(StandardFonts.Helvetica),
+    bold = await doc.embedFont(StandardFonts.HelveticaBold);
+  const W = 841.89,
+    H = 595.28,
+    M = 32,
+    size = 7.5,
+    lh = 9.5,
+    pad = 3;
   const usable = W - 2 * M;
   // Each column first gets room for its longest word (header bold, cells regular; capped at a quarter of the page), so
   // refs, dates and words are not broken; the rest of the width is shared by the columns' relative widths.
-  const longest = t.columns.map((c, i) => Math.min(usable / 4, 2 * pad + Math.max(
-    ...winAnsiText(c.header).split(' ').map((w) => bold.widthOfTextAtSize(w, size)),
-    ...t.rows.map((r) => Math.max(0, ...winAnsiText(r[i] ?? '').split(' ').map((w) => font.widthOfTextAtSize(w, size)))),
-  )));
+  const longest = t.columns.map((c, i) =>
+    Math.min(
+      usable / 4,
+      2 * pad +
+        Math.max(
+          ...winAnsiText(c.header)
+            .split(' ')
+            .map((w) => bold.widthOfTextAtSize(w, size)),
+          ...t.rows.map((r) =>
+            Math.max(
+              0,
+              ...winAnsiText(r[i] ?? '')
+                .split(' ')
+                .map((w) => font.widthOfTextAtSize(w, size)),
+            ),
+          ),
+        ),
+    ),
+  );
   const need = longest.reduce((s, w) => s + w, 0);
   const total = t.columns.reduce((s, c) => s + c.width, 0) || 1;
-  const widths = need >= usable
-    ? longest.map((w) => (w / need) * usable)
-    : longest.map((w, i) => w + ((usable - need) * t.columns[i]!.width) / total);
-  const ink = rgb(0.1, 0.1, 0.12), line = rgb(0.75, 0.78, 0.82), fill = rgb(0.91, 0.93, 0.95);
+  const widths =
+    need >= usable ? longest.map((w) => (w / need) * usable) : longest.map((w, i) => w + ((usable - need) * t.columns[i]!.width) / total);
+  const ink = rgb(0.1, 0.1, 0.12),
+    line = rgb(0.75, 0.78, 0.82),
+    fill = rgb(0.91, 0.93, 0.95);
   let page = doc.addPage([W, H]);
   let y = H - M;
   const drawHeaderBlock = () => {
-    page.drawText(winAnsiText(t.title), { x: M, y: y - 12, size: 13, font: bold, color: ink }); y -= 20;
-    for (const m of t.meta) { for (const l of wrap(m, font, 8, usable)) { page.drawText(l, { x: M, y: y - 8, size: 8, font, color: rgb(0.33, 0.33, 0.36) }); y -= 10.5; } }
+    page.drawText(winAnsiText(t.title), { x: M, y: y - 12, size: 13, font: bold, color: ink });
+    y -= 20;
+    for (const m of t.meta) {
+      for (const l of wrap(m, font, 8, usable)) {
+        page.drawText(l, { x: M, y: y - 8, size: 8, font, color: rgb(0.33, 0.33, 0.36) });
+        y -= 10.5;
+      }
+    }
     y -= 6;
   };
   const drawRow = (cells: string[], f: PDFFont, shade: boolean) => {
@@ -77,10 +130,16 @@ export async function pdfTable(t: PdfTable, at: Date): Promise<Uint8Array> {
   const header = t.columns.map((c) => c.header);
   drawHeaderBlock();
   drawRow(header, bold, true);
-  if (!t.rows.length) { page.drawText('No records match these filters.', { x: M, y: y - 14, size: 9, font, color: ink }); }
+  if (!t.rows.length) {
+    page.drawText('No records match these filters.', { x: M, y: y - 14, size: 9, font, color: ink });
+  }
   for (const row of t.rows) {
     const need = Math.max(1, ...row.map((c, i) => wrap(c ?? '', font, size, widths[i]! - 2 * pad).length)) * lh + 2 * pad;
-    if (y - need < M + 16) { page = doc.addPage([W, H]); y = H - M; drawRow(header, bold, true); }
+    if (y - need < M + 16) {
+      page = doc.addPage([W, H]);
+      y = H - M;
+      drawRow(header, bold, true);
+    }
     drawRow(row, font, false);
   }
   const pages = doc.getPages();

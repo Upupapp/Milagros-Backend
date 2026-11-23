@@ -8,14 +8,31 @@ import { ManualClock } from '../../src/ports/clock.ts';
 import { PERLITA, bearer, buildDemoApp, signIn } from '../helpers.ts';
 import { caller, staff, type H } from '../request-helpers.ts';
 
-type Post = { id: string; status: string; kind: string; barangay: string | null; category: string | null; comment_count: number; like_count: number; view_count: number; allow_comments: boolean; scheduled_at: string | null; scheduled_by: string | null; created_at: string };
+type Post = {
+  id: string;
+  status: string;
+  kind: string;
+  barangay: string | null;
+  category: string | null;
+  comment_count: number;
+  like_count: number;
+  view_count: number;
+  allow_comments: boolean;
+  scheduled_at: string | null;
+  scheduled_by: string | null;
+  created_at: string;
+};
 
 describe('Balita B0: filters, counts, summary, comments, audience', () => {
   let app: FastifyInstance;
   let call: ReturnType<typeof caller>;
   const clock = new ManualClock('2026-11-11T02:00:00.000Z');
   let editor: H, viewer: H, perlita: H, events: H;
-  const get = async (path: string, h: H = editor) => { const r = await call('GET', path, h); assert.equal(r.statusCode, 200, r.body); return r.json(); };
+  const get = async (path: string, h: H = editor) => {
+    const r = await call('GET', path, h);
+    assert.equal(r.statusCode, 200, r.body);
+    return r.json();
+  };
   const all = async (q = '') => (await get(`/staff/posts?limit=50${q}`)).items as Post[];
 
   before(async () => {
@@ -28,11 +45,18 @@ describe('Balita B0: filters, counts, summary, comments, audience', () => {
     // A Balita View holder without Events (for the denied card): Balita posts View only.
     const sa = bearer(await signIn(app, staff('sa')));
     const cur = (await call('GET', '/staff/users/mswdo2', sa)).json().person;
-    const g = await call('PUT', '/staff/users/mswdo2/grants', sa, { tabs: { ...cur.tabs, balita: { subs: ['balita-posts'], items: { 'Balita posts': ['View'] } } } });
+    const g = await call('PUT', '/staff/users/mswdo2/grants', sa, {
+      tabs: { ...cur.tabs, balita: { subs: ['balita-posts'], items: { 'Balita posts': ['View'] } } },
+    });
     assert.equal(g.statusCode, 200, g.body);
     events = bearer(await signIn(app, staff('mswdo2')));
     // Synthetic activity: a barangay draft, a comment and a like on a live post.
-    const d = await call('POST', '/staff/posts', editor, { kind: 'Barangay', title: 'Synthetic barangay notice', body: 'Synthetic text for the B0 tests.', barangay: 'Tawad' });
+    const d = await call('POST', '/staff/posts', editor, {
+      kind: 'Barangay',
+      title: 'Synthetic barangay notice',
+      body: 'Synthetic text for the B0 tests.',
+      barangay: 'Tawad',
+    });
     assert.equal(d.statusCode, 201, d.body);
     const live = (await all('&status=Published'))[0]!;
     clock.advance(60_000);
@@ -61,7 +85,10 @@ describe('Balita B0: filters, counts, summary, comments, audience', () => {
     const none = await get('/staff/posts?limit=50&category=none');
     assert.ok(none.items.every((p: Post) => p.category === null));
     const combined = await get('/staff/posts?limit=50&barangay=Tawad&kind=Barangay&status=Draft');
-    assert.deepEqual(combined.items.map((p: Post) => p.status), ['Draft']);
+    assert.deepEqual(
+      combined.items.map((p: Post) => p.status),
+      ['Draft'],
+    );
     assert.equal(combined.counts.Draft, 1);
     assert.equal(combined.total, 1);
     // The counts on each post.
@@ -90,7 +117,10 @@ describe('Balita B0: filters, counts, summary, comments, audience', () => {
     assert.equal(s.drafts.data.daily.at(-1).value, s.drafts.data.now);
     assert.equal(s.comments.data.last_24h, 2);
     assert.equal(s.comments.data.daily.at(-1).value, 2);
-    assert.equal(s.by_category.data.reduce((t: number, c: { count: number }) => t + c.count, 0), list.counts.Published);
+    assert.equal(
+      s.by_category.data.reduce((t: number, c: { count: number }) => t + c.count, 0),
+      list.counts.Published,
+    );
     // A post archived today was live yesterday: the rebuild keeps it on the earlier days.
     const live = (await all('&status=Published'))[0]!;
     clock.advance(60_000);
@@ -102,8 +132,10 @@ describe('Balita B0: filters, counts, summary, comments, audience', () => {
     const d = await call('POST', '/staff/posts', editor, { title: 'Synthetic short-lived draft', body: 'Synthetic.' });
     clock.advance(86_400_000);
     // A day later the sign-ins have expired: sign in again.
-    editor = bearer(await signIn(app, staff('mio1'))); viewer = bearer(await signIn(app, staff('viewer')));
-    perlita = bearer(await signIn(app, PERLITA)); events = bearer(await signIn(app, staff('mswdo2')));
+    editor = bearer(await signIn(app, staff('mio1')));
+    viewer = bearer(await signIn(app, staff('viewer')));
+    perlita = bearer(await signIn(app, PERLITA));
+    events = bearer(await signIn(app, staff('mswdo2')));
     assert.equal((await call('DELETE', `/staff/posts/${d.json().id}`, editor)).statusCode, 200);
     const later = await get('/staff/balita/summary');
     assert.equal(later.drafts.data.daily.at(-2).value, later.drafts.data.daily.at(-1).value + 1, 'the deleted draft is in yesterday');
@@ -115,7 +147,13 @@ describe('Balita B0: filters, counts, summary, comments, audience', () => {
     assert.deepEqual([noEvents.upcoming_events.status, noEvents.upcoming_events.data], ['denied', null]);
     const ev = await get('/staff/events?limit=50');
     const today = '2026-11-12';
-    assert.equal(later.upcoming_events.data.now, ev.items.filter((e: { status: string; starts_on: string; ends_on: string | null }) => e.status === 'Published' && (e.ends_on ?? e.starts_on) >= today).length);
+    assert.equal(
+      later.upcoming_events.data.now,
+      ev.items.filter(
+        (e: { status: string; starts_on: string; ends_on: string | null }) =>
+          e.status === 'Published' && (e.ends_on ?? e.starts_on) >= today,
+      ).length,
+    );
   });
 
   it('BL-03: comments newest first, paged with a stable cursor, since exact, with the post status', async () => {
@@ -135,7 +173,10 @@ describe('Balita B0: filters, counts, summary, comments, audience', () => {
     const since = full.items[0].created_at as string;
     const s = await get(`/staff/comments?since=${encodeURIComponent(since)}`);
     assert.ok(s.items.every((c: { created_at: string }) => c.created_at >= since));
-    assert.ok(s.items.some((c: { id: string }) => c.id === full.items[0].id), 'since is inclusive');
+    assert.ok(
+      s.items.some((c: { id: string }) => c.id === full.items[0].id),
+      'since is inclusive',
+    );
     assert.equal((await call('GET', '/staff/comments?limit=51', editor)).statusCode, 400);
   });
 

@@ -28,10 +28,10 @@ export function refuseGeneratedKeyInProduction(config: Config, fileName: string)
  * NODE_ENV=production.
  */
 export function localSecret(config: Config, envValue: string | undefined, fileName: string): string {
-  if(config.RECOVERY_EXISTING_STORE){
-    if(envValue || config.DATA_ADAPTER!=='file')throw new Error('Recovery secret override forbidden');
-    const saved=readFileSync(join(resolve(config.DATA_DIR),fileName),'utf8').trim();
-    if(saved.length<32)throw new Error('Recovery key invalid');
+  if (config.RECOVERY_EXISTING_STORE) {
+    if (envValue || config.DATA_ADAPTER !== 'file') throw new Error('Recovery secret override forbidden');
+    const saved = readFileSync(join(resolve(config.DATA_DIR), fileName), 'utf8').trim();
+    if (saved.length < 32) throw new Error('Recovery key invalid');
     return saved;
   }
   if (envValue) return envValue;

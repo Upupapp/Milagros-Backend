@@ -65,11 +65,13 @@ async function normaliseScope(tx: RepositoryFactory, scope: Scope | undefined, f
 }
 
 async function writePerson(tx: RepositoryFactory, t: Target, next: Person, expectedVersion?: number): Promise<StaffProfileRow> {
-  const profile = await tx.repo(C.staffProfiles).update(
-    t.profile.id,
-    { display_name: next.name, role_title: next.role, role_key: next.roleKey ?? null, scope: structuredClone(next.scope) },
-    expectedVersion,
-  );
+  const profile = await tx
+    .repo(C.staffProfiles)
+    .update(
+      t.profile.id,
+      { display_name: next.name, role_title: next.role, role_key: next.roleKey ?? null, scope: structuredClone(next.scope) },
+      expectedVersion,
+    );
   const grants = tx.repo(C.staffGrants);
   const existing = await grants.all({ staff_id: t.profile.id });
   for (const g of existing) if (!next.tabs[g.tab]) await grants.delete(g.id);
@@ -82,14 +84,22 @@ async function writePerson(tx: RepositoryFactory, t: Target, next: Person, expec
 }
 
 /** Applies Grant/Revoke to a proposed change: giving needs Grant, taking away needs Revoke. */
-function assertMayChange(ctx: StaffContext, before: { scope: Scope; tabs: Record<string, TabGrant> }, after: { scope: Scope; tabs: Record<string, TabGrant> }) {
+function assertMayChange(
+  ctx: StaffContext,
+  before: { scope: Scope; tabs: Record<string, TabGrant> },
+  after: { scope: Scope; tabs: Record<string, TabGrant> },
+) {
   const diff = accessDiff(before, after);
   if (diff.added.length) needGrant(ctx);
   if (diff.removed.length) needRevoke(ctx);
   return diff;
 }
 
-export async function setGrants(req: FastifyRequest, id: string, body: { scope?: Scope; tabs: Record<string, TabGrant>; expected_version?: number }) {
+export async function setGrants(
+  req: FastifyRequest,
+  id: string,
+  body: { scope?: Scope; tabs: Record<string, TabGrant>; expected_version?: number },
+) {
   const ctx = await requireStaff(req);
   return req.server.deps.store.run(async (tx) => {
     const t = await findTarget(tx, id);
@@ -103,7 +113,13 @@ export async function setGrants(req: FastifyRequest, id: string, body: { scope?:
       return { profile: t.profile, person: t.person };
     }
     const profile = await writePerson(tx, t, next, body.expected_version);
-    await appendAudit(tx, req, { action: 'staff_user.grants.update', entity: 'staff_user', entity_id: t.profile.person_id, before: t.person, after: { ...next, diff } });
+    await appendAudit(tx, req, {
+      action: 'staff_user.grants.update',
+      entity: 'staff_user',
+      entity_id: t.profile.person_id,
+      before: t.person,
+      after: { ...next, diff },
+    });
     return { profile, person: next };
   });
 }
@@ -126,12 +142,21 @@ export async function applyRole(req: FastifyRequest, id: string, roleKey: string
     // damage assessments for the head and a whole-LGU Coordination directory scope unless one is set). Additive; recorded
     // in the one audit row of this write (`office_access`: kind, row before and after).
     const offices = await assignRoleRulingOffices(tx, profile);
-    await appendAudit(tx, req, { action: 'staff_user.role.apply', entity: 'staff_user', entity_id: t.profile.person_id, before: t.person, after: offices.length ? { ...next, office_access: offices } : next });
+    await appendAudit(tx, req, {
+      action: 'staff_user.role.apply',
+      entity: 'staff_user',
+      entity_id: t.profile.person_id,
+      before: t.person,
+      after: offices.length ? { ...next, office_access: offices } : next,
+    });
     return { profile, person: next };
   });
 }
 
-export async function createStaffUser(req: FastifyRequest, body: { name: string; email: string; role_title?: string; scope?: Scope; password?: string }) {
+export async function createStaffUser(
+  req: FastifyRequest,
+  body: { name: string; email: string; role_title?: string; scope?: Scope; password?: string },
+) {
   const ctx = await requireStaff(req);
   if (ctx.viewingAs) throw new AppError(403, 'VIEW_AS_FORBIDDEN', 'Use your actual staff identity to create a staff account');
   // Inviting creates an account, so it needs Grant (portal admin-users.ts).
@@ -145,31 +170,58 @@ export async function createStaffUser(req: FastifyRequest, body: { name: string;
     try {
       identity = await auth.createIdentity({ email: body.email, phone: null, password: body.password ?? DEMO_PASSWORD, displayName: name });
     } catch (err) {
-      if (err instanceof AuthError && err.code === 'IDENTITY_EXISTS') throw new AppError(409, 'DUPLICATE', 'An account with this email already exists');
-      if (err instanceof AuthError && err.code === 'NOT_SUPPORTED') throw new AppError(501, 'NOT_SUPPORTED', 'This auth provider cannot create identities');
+      if (err instanceof AuthError && err.code === 'IDENTITY_EXISTS')
+        throw new AppError(409, 'DUPLICATE', 'An account with this email already exists');
+      if (err instanceof AuthError && err.code === 'NOT_SUPPORTED')
+        throw new AppError(501, 'NOT_SUPPORTED', 'This auth provider cannot create identities');
       throw err;
     }
     const personId = `invited-${ids.uuid().slice(0, 8)}`;
     const user = await tx.repo(C.users).insert({
-      auth_uid: identity.uid, kind: 'staff', email: identity.email, mobile: null, display_name: name,
-      person_id: personId, disabled_at: null, token_version: 0, demo: false,
+      auth_uid: identity.uid,
+      kind: 'staff',
+      email: identity.email,
+      mobile: null,
+      display_name: name,
+      person_id: personId,
+      disabled_at: null,
+      token_version: 0,
+      demo: false,
     });
     const profile = await tx.repo(C.staffProfiles).insert({
-      user_id: user.id, person_id: personId, display_name: name, role_title: body.role_title?.trim() || 'Custom', role_key: null, super_admin: false, scope,
+      user_id: user.id,
+      person_id: personId,
+      display_name: name,
+      role_title: body.role_title?.trim() || 'Custom',
+      role_key: null,
+      super_admin: false,
+      scope,
     });
     const person = await loadPerson(tx, profile);
-    await appendAudit(tx, req, { action: 'staff_user.create', entity: 'staff_user', entity_id: personId, before: null, after: { ...person, email: user.email } });
+    await appendAudit(tx, req, {
+      action: 'staff_user.create',
+      entity: 'staff_user',
+      entity_id: personId,
+      before: null,
+      after: { ...person, email: user.email },
+    });
     return { profile, user, person };
   });
 }
 
 async function assertNameFree(tx: RepositoryFactory, name: string, exceptId?: string) {
-  const clash = (await tx.repo(C.staffProfiles).all()).find((p) => p.id !== exceptId && p.display_name.toLowerCase() === name.toLowerCase());
+  const clash = (await tx.repo(C.staffProfiles).all()).find(
+    (p) => p.id !== exceptId && p.display_name.toLowerCase() === name.toLowerCase(),
+  );
   // Names must differ so the audit log is clear (portal access-editor.ts).
   if (clash) throw new AppError(409, 'NAME_TAKEN', `Someone is already called ${name}`);
 }
 
-export async function patchStaffUser(req: FastifyRequest, id: string, body: { name?: string; role_title?: string; disabled?: boolean; expected_version?: number }) {
+export async function patchStaffUser(
+  req: FastifyRequest,
+  id: string,
+  body: { name?: string; role_title?: string; disabled?: boolean; expected_version?: number },
+) {
   const ctx = await requireStaff(req);
   const { store, clock } = req.server.deps;
   return store.run(async (tx) => {
@@ -193,7 +245,9 @@ export async function patchStaffUser(req: FastifyRequest, id: string, body: { na
     if (body.name !== undefined || body.role_title !== undefined) {
       const name = body.name?.trim() ?? t.profile.display_name;
       if (body.name !== undefined) await assertNameFree(tx, name, t.profile.id);
-      profile = await tx.repo(C.staffProfiles).update(t.profile.id, { display_name: name, role_title: body.role_title?.trim() || t.profile.role_title }, body.expected_version);
+      profile = await tx
+        .repo(C.staffProfiles)
+        .update(t.profile.id, { display_name: name, role_title: body.role_title?.trim() || t.profile.role_title }, body.expected_version);
       user = await tx.repo(C.users).update(t.user.id, { display_name: name });
     } else if (body.expected_version !== undefined && body.expected_version !== t.profile.version) {
       profile = await tx.repo(C.staffProfiles).update(t.profile.id, {}, body.expected_version);
@@ -218,11 +272,18 @@ export async function removeStaffUser(req: FastifyRequest, id: string, expectedV
   await store.run(async (tx) => {
     const t = await findTarget(tx, id);
     assertEditable(ctx, t);
-    if (expectedVersion !== undefined && expectedVersion !== t.profile.version) throw new VersionConflictError(C.staffProfiles.name, t.profile.id, expectedVersion, t.profile.version);
+    if (expectedVersion !== undefined && expectedVersion !== t.profile.version)
+      throw new VersionConflictError(C.staffProfiles.name, t.profile.id, expectedVersion, t.profile.version);
     for (const g of await tx.repo(C.staffGrants).all({ staff_id: t.profile.id })) await tx.repo(C.staffGrants).delete(g.id);
     await tx.repo(C.staffProfiles).delete(t.profile.id);
     await revokeAllSessions(tx, t.user, { disabled_at: t.user.disabled_at ?? clock.now().toISOString() });
-    await appendAudit(tx, req, { action: 'staff_user.remove', entity: 'staff_user', entity_id: t.profile.person_id, before: t.person, after: null });
+    await appendAudit(tx, req, {
+      action: 'staff_user.remove',
+      entity: 'staff_user',
+      entity_id: t.profile.person_id,
+      before: t.person,
+      after: null,
+    });
   });
 }
 
@@ -245,7 +306,6 @@ export async function resetSampleAccess(req: FastifyRequest) {
   });
 }
 
-
 // ---------------------------------------------------------------- roles (v1.1, portal A5)
 export interface RoleInput {
   key?: string | undefined;
@@ -260,7 +320,13 @@ export interface RoleInput {
   grant?: Record<string, TabGrant> | undefined;
 }
 
-const slug = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+const slug = (s: string) =>
+  s
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60);
 
 async function roleByKey(tx: RepositoryFactory, key: string): Promise<RoleRow> {
   const role = await tx.repo(C.roles).findOne({ key });
@@ -269,16 +335,30 @@ async function roleByKey(tx: RepositoryFactory, key: string): Promise<RoleRow> {
 }
 
 /** A new role (a reusable access preset). Needs Grant. Applying it to people is a separate step (apply-role). */
-export async function createRole(req: FastifyRequest, body: RoleInput & { title: string; scope: RoleRow['scope']; grant: Record<string, TabGrant> }) {
+export async function createRole(
+  req: FastifyRequest,
+  body: RoleInput & { title: string; scope: RoleRow['scope']; grant: Record<string, TabGrant> },
+) {
   const ctx = await requireStaff(req);
   needGrant(ctx);
   return req.server.deps.store.run(async (tx) => {
     const key = slug(body.key ?? body.title);
     if (!key) throw new AppError(400, 'VALIDATION_FAILED', 'The role needs a key or a title with letters or digits', { field: 'key' });
-    if (await tx.repo(C.roles).findOne({ key })) throw new AppError(409, 'DUPLICATE', `A role with key "${key}" already exists`, { field: 'key' });
+    if (await tx.repo(C.roles).findOne({ key }))
+      throw new AppError(409, 'DUPLICATE', `A role with key "${key}" already exists`, { field: 'key' });
     const row = await tx.repo(C.roles).insert({
-      key, title: body.title.trim(), office: body.office ?? '', group: body.group ?? 'Custom', level: body.level ?? 'Staff', basis: body.basis ?? 'Created in the Admin Portal',
-      listed: body.listed ?? true, scope: body.scope, note: body.note ?? null, grant: normaliseGrantTree(body.grant), built_in: false, customized_at: req.server.deps.clock.now().toISOString(),
+      key,
+      title: body.title.trim(),
+      office: body.office ?? '',
+      group: body.group ?? 'Custom',
+      level: body.level ?? 'Staff',
+      basis: body.basis ?? 'Created in the Admin Portal',
+      listed: body.listed ?? true,
+      scope: body.scope,
+      note: body.note ?? null,
+      grant: normaliseGrantTree(body.grant),
+      built_in: false,
+      customized_at: req.server.deps.clock.now().toISOString(),
     });
     await appendAudit(tx, req, { action: 'role.create', entity: 'role', entity_id: key, before: null, after: row });
     return row;
@@ -295,13 +375,17 @@ export async function updateRole(req: FastifyRequest, key: string, body: RoleInp
     const role = await roleByKey(tx, key);
     const grant = body.grant ? normaliseGrantTree(body.grant) : role.grant;
     if (body.grant) assertMayChange(ctx, { scope: 'lgu', tabs: role.grant }, { scope: 'lgu', tabs: grant });
-    const metaChanged = (['title', 'office', 'group', 'level', 'basis', 'listed', 'scope', 'note'] as const).some((k) => body[k] !== undefined && body[k] !== role[k]);
+    const metaChanged = (['title', 'office', 'group', 'level', 'basis', 'listed', 'scope', 'note'] as const).some(
+      (k) => body[k] !== undefined && body[k] !== role[k],
+    );
     if (metaChanged) needGrant(ctx);
     const patch: Partial<RoleRow> = { grant };
-    for (const k of ['office', 'group', 'level', 'basis', 'listed', 'scope', 'note'] as const) if (body[k] !== undefined) (patch as Record<string, unknown>)[k] = body[k];
+    for (const k of ['office', 'group', 'level', 'basis', 'listed', 'scope', 'note'] as const)
+      if (body[k] !== undefined) (patch as Record<string, unknown>)[k] = body[k];
     if (body.title !== undefined) patch.title = body.title.trim();
     const { saved } = await saveChange(tx, req, tx.repo(C.roles), role, patch, {
-      expectedVersion: body.expected_version, meta: { customized_at: req.server.deps.clock.now().toISOString() },
+      expectedVersion: body.expected_version,
+      meta: { customized_at: req.server.deps.clock.now().toISOString() },
       audit: (saved) => ({ action: 'role.update', entity: 'role', entity_id: key, before: role, after: saved }),
     });
     return saved;
@@ -316,8 +400,10 @@ export async function deleteRole(req: FastifyRequest, key: string, expectedVersi
     const role = await roleByKey(tx, key);
     if (role.built_in !== false) throw new AppError(409, 'ROLE_BUILT_IN', 'Built-in roles cannot be deleted (edit them instead)');
     const holders = await tx.repo(C.staffProfiles).all({ role_key: key });
-    if (holders.length) throw new AppError(409, 'ROLE_IN_USE', 'Give these people another role first', { holders: holders.map((h) => h.person_id) });
-    if (expectedVersion !== undefined && expectedVersion !== role.version) throw new VersionConflictError(C.roles.name, role.id, expectedVersion, role.version);
+    if (holders.length)
+      throw new AppError(409, 'ROLE_IN_USE', 'Give these people another role first', { holders: holders.map((h) => h.person_id) });
+    if (expectedVersion !== undefined && expectedVersion !== role.version)
+      throw new VersionConflictError(C.roles.name, role.id, expectedVersion, role.version);
     await tx.repo(C.roles).delete(role.id);
     await appendAudit(tx, req, { action: 'role.delete', entity: 'role', entity_id: key, before: role, after: null });
   });

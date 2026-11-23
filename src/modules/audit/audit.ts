@@ -38,14 +38,17 @@ const RESIDENT_ACTOR = 'Resident';
 export async function appendAudit(tx: RepositoryFactory, req: FastifyRequest, entry: AuditEntry): Promise<AuditLogRow> {
   const ctx = req.staffCtx;
   const user = req.auth?.user ?? null;
-  const viewing = entry.viewingAs !== undefined
-    ? entry.viewingAs
-    : ctx?.viewingAs ? { person_id: ctx.viewingAs.person_id, name: ctx.viewingAs.display_name } : null;
+  const viewing =
+    entry.viewingAs !== undefined
+      ? entry.viewingAs
+      : ctx?.viewingAs
+        ? { person_id: ctx.viewingAs.person_id, name: ctx.viewingAs.display_name }
+        : null;
   const resident = entry.resident ?? (!ctx && user?.kind === 'citizen' ? { user_id: user.id } : null);
   const row: RowData<AuditLogRow> = {
-    actor_user_id: resident ? resident.user_id : user?.id ?? null,
-    actor_person_id: resident ? null : ctx?.actor.id ?? user?.person_id ?? null,
-    actor_name: resident ? RESIDENT_ACTOR : ctx?.actor.name ?? user?.display_name ?? 'system',
+    actor_user_id: resident ? resident.user_id : (user?.id ?? null),
+    actor_person_id: resident ? null : (ctx?.actor.id ?? user?.person_id ?? null),
+    actor_name: resident ? RESIDENT_ACTOR : (ctx?.actor.name ?? user?.display_name ?? 'system'),
     viewing_as_person_id: viewing?.person_id ?? null,
     viewing_as_name: viewing?.name ?? null,
     action: entry.action,
@@ -88,6 +91,8 @@ export function registerAuditInvariant(app: FastifyInstance, prefix: string): vo
     req.log.error({ route: path, auditRows: n }, 'staff write did not leave exactly one audit row');
     if (app.config.NODE_ENV === 'production') return payload;
     reply.code(500).header('content-type', 'application/json; charset=utf-8');
-    return JSON.stringify({ error: { code: 'AUDIT_INVARIANT', message: `Staff write left ${n} audit rows (expected 1)`, details: { route: path } } });
+    return JSON.stringify({
+      error: { code: 'AUDIT_INVARIANT', message: `Staff write left ${n} audit rows (expected 1)`, details: { route: path } },
+    });
   });
 }

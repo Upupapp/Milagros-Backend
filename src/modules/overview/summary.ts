@@ -10,7 +10,10 @@
  * The export prints the same sentences, rebuilt from the blocks it writes.
  */
 type Block = { status: string; data: unknown } | undefined;
-const ok = (...bs: Block[]) => bs.every((b) => b && b.status === 'available' && b.data !== null && !(typeof b.data === 'object' && b.data && 'excluded_by_filter' in b.data));
+const ok = (...bs: Block[]) =>
+  bs.every(
+    (b) => b && b.status === 'available' && b.data !== null && !(typeof b.data === 'object' && b.data && 'excluded_by_filter' in b.data),
+  );
 const d = <T>(b: Block) => b!.data as T;
 const n = (v: number) => v.toLocaleString('en-US');
 /** "1 request" / "2 requests". */
@@ -18,7 +21,8 @@ const count = (v: number, one: string, more: string) => `${n(v)} ${v === 1 ? one
 const many = (v: number, one: string, more: string) => count(v, one, more);
 const be = (v: number) => (v === 1 ? 'is' : 'are');
 const was = (v: number) => (v === 1 ? 'was' : 'were');
-export const peso = (centavos: number) => `₱${(centavos / 100).toLocaleString('en-US', { minimumFractionDigits: centavos % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
+export const peso = (centavos: number) =>
+  `₱${(centavos / 100).toLocaleString('en-US', { minimumFractionDigits: centavos % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
 /** A wait in days as people say it: under a day in hours ("5 hours", "under 1 hour"), else whole days. */
 export function waited(daysWaiting: number): string {
   if (daysWaiting < 1) {
@@ -32,12 +36,19 @@ const and = (parts: string[]) => (parts.length < 2 ? parts.join('') : `${parts.s
 type Out = string[];
 
 /** The filters a reply was read under, as the sentences name them. `other` is a filter no sentence can name plainly. */
-export interface Filters { barangay?: string | null | undefined; level?: string | null | undefined; method?: string | null | undefined; service?: string | null | undefined; other?: boolean }
+export interface Filters {
+  barangay?: string | null | undefined;
+  level?: string | null | undefined;
+  method?: string | null | undefined;
+  service?: string | null | undefined;
+  other?: boolean;
+}
 const inB = (q: Filters) => (q.barangay ? ` in ${q.barangay}` : '');
 
 export function incidentSummary(b: { command?: Block; legacy?: Block }, q: Filters = {}): Out {
   if (q.other || !ok(b.command, b.legacy)) return [];
-  const c = d<{ active_now: number | null }>(b.command).active_now, l = d<{ open_now: number }>(b.legacy).open_now;
+  const c = d<{ active_now: number | null }>(b.command).active_now,
+    l = d<{ open_now: number }>(b.legacy).open_now;
   if (c === null) return [];
   const active = c + l;
   if (active === 0) return [`No incidents are active now${inB(q)}.`];
@@ -50,7 +61,10 @@ export function centreSummary(b: { roster?: Block; listing?: Block }, q: Filters
   // A barangay filter means the family's barangay for people present but the centre's for the listing: not one place.
   if (q.other || q.barangay || !ok(b.roster, b.listing)) return [];
   const present = d<{ present_people: number }>(b.roster).present_people;
-  const m = d<{ manual_occupancy: { items: Array<{ reported_occupancy: number }> } }>(b.listing).manual_occupancy.items.reduce((s, i) => s + i.reported_occupancy, 0);
+  const m = d<{ manual_occupancy: { items: Array<{ reported_occupancy: number }> } }>(b.listing).manual_occupancy.items.reduce(
+    (s, i) => s + i.reported_occupancy,
+    0,
+  );
   const head = `${present === 0 ? 'No people are' : `${count(present, 'person', 'people')} ${be(present)}`} checked in at evacuation centres now`;
   return [m === 0 ? `${head}.` : `${head}, plus ${n(m)} reported by hand.`];
 }
@@ -66,8 +80,19 @@ export function advisorySummary(b: { managed?: Block; legacy?: Block }, q: Filte
   return [v === 0 ? `No ${lv}advisories are in effect now.` : `${count(v, `${lv}advisory`, `${lv}advisories`)} ${be(v)} in effect now.`];
 }
 
-interface Stage { status: string; open: number; oldest: { since: string } | null }
-interface Queue { open: number; decided_in_range: { total: number }; released_in_range: number; turnaround: { median_working_days: number | null }; awaiting_release: { total: number }; stages: Stage[] }
+interface Stage {
+  status: string;
+  open: number;
+  oldest: { since: string } | null;
+}
+interface Queue {
+  open: number;
+  decided_in_range: { total: number };
+  released_in_range: number;
+  turnaround: { median_working_days: number | null };
+  awaiting_release: { total: number };
+  stages: Stage[];
+}
 /** "requests for Barangay Clearance in Tawad". */
 const what = (q: Filters, one: string, more: string, v: number) => `${count(v, one, more)}${q.service ? ` for ${q.service}` : ''}${inB(q)}`;
 const noun = (q: Filters, more: string) => `${more}${q.service ? ` for ${q.service}` : ''}${inB(q)}`;
@@ -79,14 +104,25 @@ export function tulongSummary(b: { queue?: Block; cash?: Block }, q: Filters = {
     const x = d<Queue>(b.queue);
     const t = x.decided_in_range.total;
     const decided = t === 0 ? 'none were decided in this range' : `${n(t)} ${was(t)} decided in this range`;
-    out.push(`${x.open === 0 ? `No ${noun(q, 'applications')} are` : `${what(q, 'application', 'applications', x.open)} ${be(x.open)}`} open now, and ${decided}.`);
+    out.push(
+      `${x.open === 0 ? `No ${noun(q, 'applications')} are` : `${what(q, 'application', 'applications', x.open)} ${be(x.open)}`} open now, and ${decided}.`,
+    );
     const w = x.awaiting_release.total;
-    out.push(w === 0 ? `No approved ${noun(q, 'applications')} are waiting for release now.` : `${what(q, 'approved application', 'approved applications', w)} ${be(w)} waiting for release now.`);
+    out.push(
+      w === 0
+        ? `No approved ${noun(q, 'applications')} are waiting for release now.`
+        : `${what(q, 'approved application', 'approved applications', w)} ${be(w)} waiting for release now.`,
+    );
   }
   if (ok(b.cash)) {
     const c = d<{ cash_released_centavos: number; cash_payouts_without_amount: number }>(b.cash);
     // A peso total that leaves out payouts with no stored amount would read as complete: the sentence is then left out.
-    if (!c.cash_payouts_without_amount) out.push(c.cash_released_centavos === 0 ? `No cash was released${q.service ? ` for ${q.service}` : ''}${inB(q)} in this range.` : `${peso(c.cash_released_centavos)} in cash was released${q.service ? ` for ${q.service}` : ''}${inB(q)} in this range.`);
+    if (!c.cash_payouts_without_amount)
+      out.push(
+        c.cash_released_centavos === 0
+          ? `No cash was released${q.service ? ` for ${q.service}` : ''}${inB(q)} in this range.`
+          : `${peso(c.cash_released_centavos)} in cash was released${q.service ? ` for ${q.service}` : ''}${inB(q)} in this range.`,
+      );
   }
   return out;
 }
@@ -96,22 +132,37 @@ export function dokyuSummary(b: { queue?: Block; pickup?: Block }, q: Filters = 
   if (ok(b.queue)) {
     const x = d<Queue>(b.queue);
     // The largest stage, never Draft (no one can act on it yet, QA3-B05); ties go to the stage with the oldest request.
-    const largest = x.stages.filter((s) => s.status !== 'Draft' && s.open > 0).sort((s, t) => t.open - s.open || (s.oldest?.since ?? '').localeCompare(t.oldest?.since ?? ''))[0];
+    const largest = x.stages
+      .filter((s) => s.status !== 'Draft' && s.open > 0)
+      .sort((s, t) => t.open - s.open || (s.oldest?.since ?? '').localeCompare(t.oldest?.since ?? ''))[0];
     if (x.open === 0) out.push(`No ${noun(q, 'requests')} are open now.`);
     else if (largest) {
-      const where = x.open === 1 ? `it is at ${largest.status}` : largest.open === x.open ? `all of them are at ${largest.status}` : `${n(largest.open)} of them ${be(largest.open)} at ${largest.status}`;
+      const where =
+        x.open === 1
+          ? `it is at ${largest.status}`
+          : largest.open === x.open
+            ? `all of them are at ${largest.status}`
+            : `${n(largest.open)} of them ${be(largest.open)} at ${largest.status}`;
       out.push(`${what(q, 'request', 'requests', x.open)} ${be(x.open)} open now; ${where}.`);
     }
     if (x.released_in_range === 0) out.push(`No ${noun(q, 'requests')} were released in this range.`);
     else if (x.turnaround.median_working_days !== null) {
-      const median = x.turnaround.median_working_days === 0 ? 'less than one working day' : many(x.turnaround.median_working_days, 'working day', 'working days');
-      out.push(`${what(q, 'request', 'requests', x.released_in_range)} ${was(x.released_in_range)} released in this range, with a median of ${median} from request to release.`);
+      const median =
+        x.turnaround.median_working_days === 0
+          ? 'less than one working day'
+          : many(x.turnaround.median_working_days, 'working day', 'working days');
+      out.push(
+        `${what(q, 'request', 'requests', x.released_in_range)} ${was(x.released_in_range)} released in this range, with a median of ${median} from request to release.`,
+      );
     }
   }
   if (ok(b.pickup)) {
     const p = d<{ waiting: number; oldest: Array<{ days_waiting: number }> }>(b.pickup);
-    out.push(p.waiting === 0 ? `No ${noun(q, 'documents')} are waiting for pickup now.`
-      : `${what(q, 'document', 'documents', p.waiting)} ${be(p.waiting)} marked to release and waiting for pickup; ${p.waiting === 1 ? 'it has' : 'the longest has'} waited ${waited(p.oldest[0]!.days_waiting)}.`);
+    out.push(
+      p.waiting === 0
+        ? `No ${noun(q, 'documents')} are waiting for pickup now.`
+        : `${what(q, 'document', 'documents', p.waiting)} ${be(p.waiting)} marked to release and waiting for pickup; ${p.waiting === 1 ? 'it has' : 'the longest has'} waited ${waited(p.oldest[0]!.days_waiting)}.`,
+    );
   }
   return out.slice(0, 3);
 }
@@ -119,12 +170,22 @@ export function dokyuSummary(b: { queue?: Block; pickup?: Block }, q: Filters = 
 export function residentSummary(b: { registrations?: Block; verification?: Block }, q: Filters = {}): Out {
   if (q.other) return [];
   const out: Out = [];
-  if (ok(b.registrations)) { const v = d<{ registered: number }>(b.registrations).registered; out.push(v === 0 ? `No residents are registered${inB(q)}.` : `${count(v, 'resident', 'residents')} ${be(v)} registered${inB(q)}.`); }
+  if (ok(b.registrations)) {
+    const v = d<{ registered: number }>(b.registrations).registered;
+    out.push(v === 0 ? `No residents are registered${inB(q)}.` : `${count(v, 'resident', 'residents')} ${be(v)} registered${inB(q)}.`);
+  }
   if (ok(b.verification)) {
     const v = d<{ waiting: number; oldest_waiting_days: number | null; verified_in_range: number }>(b.verification);
-    out.push(v.waiting === 0 ? `No residents${inB(q)} are waiting for verification now.`
-      : `${count(v.waiting, 'resident', 'residents')}${inB(q)} ${be(v.waiting)} waiting for verification now; ${v.waiting === 1 ? 'it has' : 'the oldest has'} waited ${waited(v.oldest_waiting_days ?? 0)}.`);
-    out.push(v.verified_in_range === 0 ? `No residents${inB(q)} were verified in this range.` : `${count(v.verified_in_range, 'resident', 'residents')}${inB(q)} ${was(v.verified_in_range)} verified in this range.`);
+    out.push(
+      v.waiting === 0
+        ? `No residents${inB(q)} are waiting for verification now.`
+        : `${count(v.waiting, 'resident', 'residents')}${inB(q)} ${be(v.waiting)} waiting for verification now; ${v.waiting === 1 ? 'it has' : 'the oldest has'} waited ${waited(v.oldest_waiting_days ?? 0)}.`,
+    );
+    out.push(
+      v.verified_in_range === 0
+        ? `No residents${inB(q)} were verified in this range.`
+        : `${count(v.verified_in_range, 'resident', 'residents')}${inB(q)} ${was(v.verified_in_range)} verified in this range.`,
+    );
   }
   return out;
 }
@@ -137,15 +198,32 @@ export function paymentSummary(b: { collections?: Block; pending?: Block; states
     const c = d<{ net_centavos: number; payments: number }>(b.collections);
     if (c.payments === 0) out.push(`No test payments${by} were collected in this range.`);
     // Collected and refunded in full: no "₱0" (QA3-B04, UX-43).
-    else if (c.net_centavos === 0) out.push(`${count(c.payments, 'test payment', 'test payments')}${by} ${was(c.payments)} collected and refunded in full in this range.`);
-    else out.push(`${peso(c.net_centavos)} was collected from ${count(c.payments, 'test payment', 'test payments')}${by} in this range, net of refunds.`);
+    else if (c.net_centavos === 0)
+      out.push(
+        `${count(c.payments, 'test payment', 'test payments')}${by} ${was(c.payments)} collected and refunded in full in this range.`,
+      );
+    else
+      out.push(
+        `${peso(c.net_centavos)} was collected from ${count(c.payments, 'test payment', 'test payments')}${by} in this range, net of refunds.`,
+      );
   }
-  if (ok(b.pending)) { const p = d<{ pending: number }>(b.pending).pending; out.push(p === 0 ? `No checkouts${by} are pending now.` : `${count(p, 'checkout', 'checkouts')}${by} ${be(p)} pending now.`); }
+  if (ok(b.pending)) {
+    const p = d<{ pending: number }>(b.pending).pending;
+    out.push(p === 0 ? `No checkouts${by} are pending now.` : `${count(p, 'checkout', 'checkouts')}${by} ${be(p)} pending now.`);
+  }
   if (ok(b.states)) {
     const s = d<{ problems: { failed: number; expired: number; refunded: number } }>(b.states).problems;
     // Only the non-zero parts; the first names the payments ("1 payment by GCash failed and 2 were refunded").
-    const parts: Array<[number, string, string]> = [[s.failed, 'failed', 'failed'], [s.expired, 'expired', 'expired'], [s.refunded, 'was refunded', 'were refunded']];
-    const shown = parts.filter(([v]) => v > 0).map(([v, one, more], i) => (i === 0 ? `${count(v, 'payment', 'payments')}${by} ${v === 1 ? one : more}` : `${n(v)} ${v === 1 ? one : more}`));
+    const parts: Array<[number, string, string]> = [
+      [s.failed, 'failed', 'failed'],
+      [s.expired, 'expired', 'expired'],
+      [s.refunded, 'was refunded', 'were refunded'],
+    ];
+    const shown = parts
+      .filter(([v]) => v > 0)
+      .map(([v, one, more], i) =>
+        i === 0 ? `${count(v, 'payment', 'payments')}${by} ${v === 1 ? one : more}` : `${n(v)} ${v === 1 ? one : more}`,
+      );
     out.push(shown.length ? `${and(shown)} in this range.` : `No payments${by} failed, expired or were refunded in this range.`);
   }
   return out;

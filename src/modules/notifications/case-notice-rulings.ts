@@ -33,19 +33,19 @@ export const CASE_NOTICE_RULINGS: readonly CaseNoticeRuling[] = [
     id: 'command_phase_notices',
     decided: '2026-11-18',
     decision:
-      'Owner, 18 Nov 2026: "Yes, residents should get a notification when their incident report changes status." '
-      + 'The command (incident report) phase notices are on for residents. Relief, family evacuation and Tulong fee '
-      + 'notices are not decided and stay off.',
+      'Owner, 18 Nov 2026: "Yes, residents should get a notification when their incident report changes status." ' +
+      'The command (incident report) phase notices are on for residents. Relief, family evacuation and Tulong fee ' +
+      'notices are not decided and stay off.',
     enables: COMMAND_NOTICE_KEYS,
   },
   {
     id: 'fee_and_relief_notices',
     decided: '2026-11-18',
     decision:
-      'Owner, 18 Nov 2026: turn on the Tulong fee notice and the relief notices too; keep the family evacuation notices off. '
-      + 'The fee notice (request.fee_assessed, a fee an office sets or corrects on a resident\'s request) and every relief '
-      + 'request notice (relief.*) are on for residents. A separate ruling, so an environment where command_phase_notices '
-      + 'already ran gets these once too.',
+      'Owner, 18 Nov 2026: turn on the Tulong fee notice and the relief notices too; keep the family evacuation notices off. ' +
+      "The fee notice (request.fee_assessed, a fee an office sets or corrects on a resident's request) and every relief " +
+      'request notice (relief.*) are on for residents. A separate ruling, so an environment where command_phase_notices ' +
+      'already ran gets these once too.',
     enables: FEE_AND_RELIEF_NOTICE_KEYS,
   },
 ];
@@ -60,20 +60,32 @@ export const caseNoticeRulingSetting = (r: Pick<CaseNoticeRuling, 'id'>) => `cas
 export async function applyCaseNoticeRulings(store: DataStore, clock: Clock): Promise<Array<string[] | null>> {
   const out: Array<string[] | null> = [];
   for (const ruling of CASE_NOTICE_RULINGS) {
-    out.push(await store.run(async (tx) => {
-      const setting = caseNoticeRulingSetting(ruling);
-      if (await tx.repo(C.systemSettings).findOne({ key: setting })) return null;
-      const before = await enabledCaseNotices(tx);
-      const added = ruling.enables.filter((k) => !before.has(k));
-      await setEnabledCaseNotices(tx, [...before, ...ruling.enables], `system (owner ruling ${ruling.decided})`);
-      const value = { applied_at: clock.now().toISOString(), decided: ruling.decided, decision: ruling.decision, added };
-      await tx.repo(C.systemSettings).insert({ key: setting, value });
-      await tx.repo(C.auditLog).insert({
-        actor_user_id: null, actor_person_id: null, actor_name: 'system', viewing_as_person_id: null, viewing_as_name: null,
-        action: `settings.${setting}.apply`, entity: 'system_setting', entity_id: setting, before: null, after: value, request_id: null, ip: null,
-      });
-      return added;
-    }));
+    out.push(
+      await store.run(async (tx) => {
+        const setting = caseNoticeRulingSetting(ruling);
+        if (await tx.repo(C.systemSettings).findOne({ key: setting })) return null;
+        const before = await enabledCaseNotices(tx);
+        const added = ruling.enables.filter((k) => !before.has(k));
+        await setEnabledCaseNotices(tx, [...before, ...ruling.enables], `system (owner ruling ${ruling.decided})`);
+        const value = { applied_at: clock.now().toISOString(), decided: ruling.decided, decision: ruling.decision, added };
+        await tx.repo(C.systemSettings).insert({ key: setting, value });
+        await tx.repo(C.auditLog).insert({
+          actor_user_id: null,
+          actor_person_id: null,
+          actor_name: 'system',
+          viewing_as_person_id: null,
+          viewing_as_name: null,
+          action: `settings.${setting}.apply`,
+          entity: 'system_setting',
+          entity_id: setting,
+          before: null,
+          after: value,
+          request_id: null,
+          ip: null,
+        });
+        return added;
+      }),
+    );
   }
   return out;
 }

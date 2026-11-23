@@ -26,11 +26,26 @@ export async function namesakesIn(tx: RepositoryFactory, barangayId: string, key
 }
 
 /** Links the record to the account, notes it in the record's history, and moves its payout with it. */
-export async function linkRequest(tx: RepositoryFactory, r: RequestRow, account: ResidentAccountRow, note: { remarks: string; actor: string; by_user_id: string | null; at: string }): Promise<RequestRow> {
-  const updated = await tx.repo(C.requests).update(r.id, {
-    applicant_account_id: account.id, applicant_user_id: account.user_id, applicant_name: fullName(account), link_key: null,
-    status_history: [...r.status_history, { status: r.status, at: note.at, remarks: note.remarks, actor: note.actor, by_user_id: note.by_user_id, kind: 'note' }],
-  }, r.version);
+export async function linkRequest(
+  tx: RepositoryFactory,
+  r: RequestRow,
+  account: ResidentAccountRow,
+  note: { remarks: string; actor: string; by_user_id: string | null; at: string },
+): Promise<RequestRow> {
+  const updated = await tx.repo(C.requests).update(
+    r.id,
+    {
+      applicant_account_id: account.id,
+      applicant_user_id: account.user_id,
+      applicant_name: fullName(account),
+      link_key: null,
+      status_history: [
+        ...r.status_history,
+        { status: r.status, at: note.at, remarks: note.remarks, actor: note.actor, by_user_id: note.by_user_id, kind: 'note' },
+      ],
+    },
+    r.version,
+  );
   const payout = await tx.repo(C.tulongPayouts).findOne({ request_id: r.id });
   if (payout) await tx.repo(C.tulongPayouts).update(payout.id, { account_id: account.id, user_id: account.user_id });
   return updated;
@@ -51,7 +66,10 @@ export async function linkImportedRequests(tx: RepositoryFactory, account: Resid
       if (!unique) continue;
     }
     await linkRequest(tx, r, account, {
-      remarks: `Linked to resident ${account.resident_no} (same name and ${byBirthdate ? 'birthdate' : 'barangay'}).`, actor: 'System', by_user_id: null, at,
+      remarks: `Linked to resident ${account.resident_no} (same name and ${byBirthdate ? 'birthdate' : 'barangay'}).`,
+      actor: 'System',
+      by_user_id: null,
+      at,
     });
     n++;
   }
@@ -69,7 +87,8 @@ export async function linkResidentByStaff(req: FastifyRequest, id: string, body:
   const { store, clock } = req.server.deps;
   return store.run(async (tx) => {
     const r = await requestForStaff(tx, ctx.person, id);
-    if (r.source !== 'Imported' || r.kind !== 'tulong') throw new AppError(409, 'NOT_IMPORTED', 'Only an imported past Tulong record can be linked to a resident here.');
+    if (r.source !== 'Imported' || r.kind !== 'tulong')
+      throw new AppError(409, 'NOT_IMPORTED', 'Only an imported past Tulong record can be linked to a resident here.');
     if (!can(ctx.person, r.kind, r.item, LINK_ACTION)) throw denyMissingAction(r.kind, r.item, LINK_ACTION);
     assertVersion('request', r, body.expected_version);
     const account = await tx.repo(C.residentAccounts).get(body.account_id);
@@ -78,8 +97,19 @@ export async function linkResidentByStaff(req: FastifyRequest, id: string, body:
       markNoChange(req);
       return staffDetailDto(tx, ctx, r, clock.now());
     }
-    const updated = await linkRequest(tx, r, account, { remarks: `Linked to resident ${account.resident_no} by ${ctx.actor.name}.`, actor: ctx.actor.name, by_user_id: ctx.user.id, at: clock.now().toISOString() });
-    await appendAudit(tx, req, { action: 'request.link_resident', entity: 'request', entity_id: r.id, before: { applicant_account_id: r.applicant_account_id, applicant_name: r.applicant_name }, after: { applicant_account_id: account.id, resident_no: account.resident_no, applicant_name: updated.applicant_name } });
+    const updated = await linkRequest(tx, r, account, {
+      remarks: `Linked to resident ${account.resident_no} by ${ctx.actor.name}.`,
+      actor: ctx.actor.name,
+      by_user_id: ctx.user.id,
+      at: clock.now().toISOString(),
+    });
+    await appendAudit(tx, req, {
+      action: 'request.link_resident',
+      entity: 'request',
+      entity_id: r.id,
+      before: { applicant_account_id: r.applicant_account_id, applicant_name: r.applicant_name },
+      after: { applicant_account_id: account.id, resident_no: account.resident_no, applicant_name: updated.applicant_name },
+    });
     return staffDetailDto(tx, ctx, updated, clock.now());
   });
 }

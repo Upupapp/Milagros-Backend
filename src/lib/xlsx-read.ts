@@ -21,17 +21,22 @@ export class SheetError extends Error {}
 
 const ENTITY: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 function xmlDecode(s: string): string {
-  return s
-    .replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (_m, e: string) => {
-      if (e[0] === '#') return String.fromCodePoint(e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10));
-      return ENTITY[e.toLowerCase()] ?? _m;
-    })
-    // OOXML escapes characters XML cannot hold as _xHHHH_.
-    .replace(/_x([0-9a-f]{4})_/gi, (_m, h: string) => String.fromCharCode(parseInt(h, 16)));
+  return (
+    s
+      .replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (_m, e: string) => {
+        if (e[0] === '#') return String.fromCodePoint(e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10));
+        return ENTITY[e.toLowerCase()] ?? _m;
+      })
+      // OOXML escapes characters XML cannot hold as _xHHHH_.
+      .replace(/_x([0-9a-f]{4})_/gi, (_m, h: string) => String.fromCharCode(parseInt(h, 16)))
+  );
 }
 const attr = (tag: string, name: string) => new RegExp(`\\s${name}="([^"]*)"`).exec(tag)?.[1] ?? null;
 /** The text of every <t> in a string item, without phonetic runs. */
-const textOf = (xml: string) => [...xml.replace(/<rPh\b[\s\S]*?<\/rPh>/g, '').matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>|<t(?:\s[^>]*)?\/>/g)].map((m) => xmlDecode(m[1] ?? '')).join('');
+const textOf = (xml: string) =>
+  [...xml.replace(/<rPh\b[\s\S]*?<\/rPh>/g, '').matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>|<t(?:\s[^>]*)?\/>/g)]
+    .map((m) => xmlDecode(m[1] ?? ''))
+    .join('');
 
 /** "AB" → 27 (0-based column index). */
 function columnIndex(letters: string): number {
@@ -45,9 +50,15 @@ function cellRef(ref: string): { col: number; row: number } | null {
 }
 
 /** Built-in number formats that show a date or time. */
-const DATE_FORMAT_IDS = new Set([14, 15, 16, 17, 18, 19, 20, 21, 22, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 45, 46, 47, 50, 51, 52, 53, 54, 55, 56, 57, 58]);
+const DATE_FORMAT_IDS = new Set([
+  14, 15, 16, 17, 18, 19, 20, 21, 22, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 45, 46, 47, 50, 51, 52, 53, 54, 55, 56, 57, 58,
+]);
 function isDateCode(code: string): boolean {
-  const bare = code.replace(/"[^"]*"/g, '').replace(/\[[^\]]*\]/g, '').replace(/\\./g, '').toLowerCase();
+  const bare = code
+    .replace(/"[^"]*"/g, '')
+    .replace(/\[[^\]]*\]/g, '')
+    .replace(/\\./g, '')
+    .toLowerCase();
   return /[dy]/.test(bare) || (/m/.test(bare) && !/[#0]/.test(bare));
 }
 /** Style index → shows a date. */
@@ -73,12 +84,18 @@ export function serialToDate(serial: number): string | null {
   return new Date(Math.round((Math.floor(serial) - 25569) * 86_400_000)).toISOString().slice(0, 10);
 }
 /** A stored number as people would read it (no float noise such as 1500.0000000000002). */
-const numberText = (v: string) => { const n = Number(v); return Number.isFinite(n) ? String(Number(n.toPrecision(15))) : v; };
+const numberText = (v: string) => {
+  const n = Number(v);
+  return Number.isFinite(n) ? String(Number(n.toPrecision(15))) : v;
+};
 
 function sheetPath(parts: Map<string, Buffer>, sheetName?: string): string {
   const workbook = parts.get('xl/workbook.xml')?.toString('utf8');
   if (!workbook) throw new SheetError('This file is not an Excel workbook. Save it as .xlsx or .csv and try again.');
-  const sheets = [...workbook.matchAll(/<sheet\b[^>]*>/g)].map((m) => ({ name: xmlDecode(attr(m[0], 'name') ?? ''), rid: attr(m[0], 'r:id') }));
+  const sheets = [...workbook.matchAll(/<sheet\b[^>]*>/g)].map((m) => ({
+    name: xmlDecode(attr(m[0], 'name') ?? ''),
+    rid: attr(m[0], 'r:id'),
+  }));
   const sheet = sheetName ? sheets.find((s) => s.name.toLowerCase() === sheetName.toLowerCase()) : sheets[0];
   if (!sheet) throw new SheetError(sheetName ? `The workbook has no sheet named “${sheetName}”.` : 'The workbook has no sheets.');
   const rels = parts.get('xl/_rels/workbook.xml.rels')?.toString('utf8') ?? '';
@@ -96,7 +113,9 @@ export function readXlsx(bytes: Buffer, sheetName?: string): string[][] {
   } catch {
     throw new SheetError('This file cannot be opened as an Excel workbook. Save it again as .xlsx or .csv and try again.');
   }
-  const shared = [...(parts.get('xl/sharedStrings.xml')?.toString('utf8') ?? '').matchAll(/<si>([\s\S]*?)<\/si>|<si\/>/g)].map((m) => textOf(m[1] ?? ''));
+  const shared = [...(parts.get('xl/sharedStrings.xml')?.toString('utf8') ?? '').matchAll(/<si>([\s\S]*?)<\/si>|<si\/>/g)].map((m) =>
+    textOf(m[1] ?? ''),
+  );
   const dates = dateStyles(parts.get('xl/styles.xml')?.toString('utf8'));
   const xml = parts.get(sheetPath(parts, sheetName))?.toString('utf8');
   if (xml === undefined) throw new SheetError('The workbook’s sheet cannot be read.');
@@ -135,7 +154,8 @@ export function readXlsx(bytes: Buffer, sheetName?: string): string[][] {
   }
   // Merged areas: every cell shows the top-left value.
   for (const mm of xml.matchAll(/<mergeCell\b[^>]*ref="([A-Z]+\d+):([A-Z]+\d+)"/gi)) {
-    const a = cellRef(mm[1]!), b = cellRef(mm[2]!);
+    const a = cellRef(mm[1]!),
+      b = cellRef(mm[2]!);
     if (!a || !b || (b.row - a.row + 1) * (b.col - a.col + 1) > 100_000) continue;
     const value = grid[a.row]?.[a.col] ?? '';
     if (!value) continue;
@@ -174,24 +194,52 @@ export function readCsv(input: string): string[][] {
   let cell = '';
   let quoted = false;
   let i = 0;
-  const endCell = () => { row.push(cell.trim()); cell = ''; };
+  const endCell = () => {
+    row.push(cell.trim());
+    cell = '';
+  };
   const endRow = () => {
     endCell();
     rows.push(trimRow(row));
     row = [];
-    if (rows.length > MAX_IMPORT_ROWS + 50) throw new SheetError(`The file has more than ${MAX_IMPORT_ROWS} rows. Split it into smaller files.`);
+    if (rows.length > MAX_IMPORT_ROWS + 50)
+      throw new SheetError(`The file has more than ${MAX_IMPORT_ROWS} rows. Split it into smaller files.`);
   };
   while (i < text.length) {
     const ch = text[i]!;
     if (quoted) {
-      if (ch === '"' && text[i + 1] === '"') { cell += '"'; i += 2; continue; }
-      if (ch === '"') { quoted = false; i++; continue; }
-      cell += ch; i++; continue;
+      if (ch === '"' && text[i + 1] === '"') {
+        cell += '"';
+        i += 2;
+        continue;
+      }
+      if (ch === '"') {
+        quoted = false;
+        i++;
+        continue;
+      }
+      cell += ch;
+      i++;
+      continue;
     }
-    if (ch === '"' && cell.trim() === '') { cell = ''; quoted = true; i++; continue; }
-    if (ch === sep) { endCell(); i++; continue; }
-    if (ch === '\r' || ch === '\n') { endRow(); i += ch === '\r' && text[i + 1] === '\n' ? 2 : 1; continue; }
-    cell += ch; i++;
+    if (ch === '"' && cell.trim() === '') {
+      cell = '';
+      quoted = true;
+      i++;
+      continue;
+    }
+    if (ch === sep) {
+      endCell();
+      i++;
+      continue;
+    }
+    if (ch === '\r' || ch === '\n') {
+      endRow();
+      i += ch === '\r' && text[i + 1] === '\n' ? 2 : 1;
+      continue;
+    }
+    cell += ch;
+    i++;
   }
   if (cell !== '' || row.length) endRow();
   return rows;
@@ -199,10 +247,12 @@ export function readCsv(input: string): string[][] {
 
 /** The rows of an uploaded file, by its content (an .xlsx is a zip), whatever its name says. */
 export function readTable(bytes: Buffer, sheetName?: string): string[][] {
-  if (bytes.length > MAX_IMPORT_BYTES) throw new SheetError(`The file is larger than ${MAX_IMPORT_BYTES / 1024 / 1024} MB. Split it into smaller files.`);
+  if (bytes.length > MAX_IMPORT_BYTES)
+    throw new SheetError(`The file is larger than ${MAX_IMPORT_BYTES / 1024 / 1024} MB. Split it into smaller files.`);
   if (bytes.length === 0) throw new SheetError('The file is empty.');
   if (bytes.readUInt32LE(0) === 0x04034b50) return readXlsx(bytes, sheetName);
-  if (bytes.length >= 8 && bytes.readUInt32BE(0) === 0xd0cf11e0) throw new SheetError('This is an older Excel file (.xls). Open it in Excel, save it as .xlsx or .csv, and try again.');
+  if (bytes.length >= 8 && bytes.readUInt32BE(0) === 0xd0cf11e0)
+    throw new SheetError('This is an older Excel file (.xls). Open it in Excel, save it as .xlsx or .csv, and try again.');
   let text: string;
   try {
     text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);

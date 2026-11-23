@@ -130,7 +130,11 @@ export function undoOnRerun(undo: () => void): void {
  * Wraps the data store and object storage the app uses (container.ts): units of work run as described above, and a
  * storage call made directly inside a unit of work goes to `onMisuse` first.
  */
-export function withUnitObjects(store: DataStore, storage: StorageProvider, onMisuse: (operation: string) => void): { store: DataStore; storage: StorageProvider } {
+export function withUnitObjects(
+  store: DataStore,
+  storage: StorageProvider,
+  onMisuse: (operation: string) => void,
+): { store: DataStore; storage: StorageProvider } {
   const guard = (operation: string) => {
     if (unit.getStore()) onMisuse(operation);
   };
@@ -193,7 +197,8 @@ export function withUnitObjects(store: DataStore, storage: StorageProvider, onMi
       } catch (err) {
         // Whatever the unit failed with, it may have been because of a provisional answer: run it again with the real one.
         if (!objects.missing.size) throw err;
-        if (round >= MAX_ROUNDS) throw new Error(`a unit of work still needed more stored objects after ${MAX_ROUNDS} runs`, { cause: err });
+        if (round >= MAX_ROUNDS)
+          throw new Error(`a unit of work still needed more stored objects after ${MAX_ROUNDS} runs`, { cause: err });
         for (const undo of objects.undo.reverse()) undo();
         await fetch(objects);
       }

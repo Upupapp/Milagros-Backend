@@ -14,8 +14,14 @@ import { NICANOR, PERLITA, bearer, buildDemoApp, multipart, signIn } from '../he
 
 const staff = (id: string) => `${id}@milagros-admin.test`;
 const jpeg = (w = 3000, h = 2000) =>
-  sharp({ create: { width: w, height: h, channels: 3, background: '#2a6' } }).withExif({ IFD0: { Copyright: 'synthetic' } }).jpeg().toBuffer();
-const png = (w = 40, h = 20) => sharp({ create: { width: w, height: h, channels: 4, background: '#0000' } }).png().toBuffer();
+  sharp({ create: { width: w, height: h, channels: 3, background: '#2a6' } })
+    .withExif({ IFD0: { Copyright: 'synthetic' } })
+    .jpeg()
+    .toBuffer();
+const png = (w = 40, h = 20) =>
+  sharp({ create: { width: w, height: h, channels: 4, background: '#0000' } })
+    .png()
+    .toBuffer();
 
 describe('files (Sprint 6)', () => {
   let app: FastifyInstance;
@@ -23,8 +29,17 @@ describe('files (Sprint 6)', () => {
   let perlita: Record<string, string>;
   let nicanor: Record<string, string>;
 
-  async function upload(h: Record<string, string>, purpose: string | null, data: Buffer, opts: { inQuery?: boolean; filename?: string; contentType?: string } = {}) {
-    const mp = multipart(purpose && !opts.inQuery ? { purpose } : {}, { data, filename: opts.filename ?? 'x.jpg', contentType: opts.contentType ?? 'image/jpeg' });
+  async function upload(
+    h: Record<string, string>,
+    purpose: string | null,
+    data: Buffer,
+    opts: { inQuery?: boolean; filename?: string; contentType?: string } = {},
+  ) {
+    const mp = multipart(purpose && !opts.inQuery ? { purpose } : {}, {
+      data,
+      filename: opts.filename ?? 'x.jpg',
+      contentType: opts.contentType ?? 'image/jpeg',
+    });
     const url = `/api/v1/files${purpose && opts.inQuery ? `?purpose=${purpose}` : ''}`;
     return app.inject({ method: 'POST', url, headers: { ...h, ...mp.headers }, payload: mp.payload });
   }
@@ -61,7 +76,10 @@ describe('files (Sprint 6)', () => {
     const asPdf = await upload(perlita, 'requirement', await png(), { filename: 'scan.pdf', contentType: 'application/pdf' });
     assert.equal(asPdf.statusCode, 201);
     assert.equal(asPdf.json().mime, 'image/png');
-    const pdf = await upload(perlita, 'requirement', Buffer.from('%PDF-1.4\n1 0 obj <<>> endobj\n%%EOF\n'), { filename: 'a.pdf', contentType: 'application/pdf' });
+    const pdf = await upload(perlita, 'requirement', Buffer.from('%PDF-1.4\n1 0 obj <<>> endobj\n%%EOF\n'), {
+      filename: 'a.pdf',
+      contentType: 'application/pdf',
+    });
     assert.equal(pdf.json().mime, 'application/pdf');
     assert.equal(pdf.json().width, null);
   });
@@ -91,13 +109,21 @@ describe('files (Sprint 6)', () => {
     const notMp = await app.inject({ method: 'POST', url: '/api/v1/files', headers: perlita, payload: { a: 1 } });
     assert.equal(notMp.json().error.code, 'NOT_MULTIPART');
     const noFile = multipart({ purpose: 'selfie' });
-    assert.equal((await app.inject({ method: 'POST', url: '/api/v1/files', headers: { ...perlita, ...noFile.headers }, payload: noFile.payload })).json().error.code, 'FILE_MISSING');
+    assert.equal(
+      (
+        await app.inject({ method: 'POST', url: '/api/v1/files', headers: { ...perlita, ...noFile.headers }, payload: noFile.payload })
+      ).json().error.code,
+      'FILE_MISSING',
+    );
     assert.equal((await upload({}, 'selfie', await png())).statusCode, 401);
   });
 
   it('citizens cannot upload staff content and staff cannot upload citizen ID scans', async () => {
     assert.equal((await upload(perlita, 'banner', await png())).json().error.code, 'PURPOSE_NOT_ALLOWED');
-    assert.equal((await upload(bearer(await signIn(app, staff('editor1'))), 'id_scan', await png())).json().error.code, 'PURPOSE_NOT_ALLOWED');
+    assert.equal(
+      (await upload(bearer(await signIn(app, staff('editor1'))), 'id_scan', await png())).json().error.code,
+      'PURPOSE_NOT_ALLOWED',
+    );
   });
 
   it('a citizen cannot fetch another citizen’s file (metadata or URL)', async () => {
@@ -128,7 +154,10 @@ describe('files (Sprint 6)', () => {
     const longer = await app.inject({ method: 'GET', url: `/api/v1/files/${f.id}/raw?exp=${exp + 3600}&sig=${sig}` });
     assert.equal(longer.json().error.code, 'BAD_SIGNATURE', 'extending exp breaks the signature');
     const other = (await upload(perlita, 'profile_photo', await jpeg(100, 100))).json();
-    assert.equal((await app.inject({ method: 'GET', url: `/api/v1/files/${other.id}/raw?exp=${exp}&sig=${sig}` })).json().error.code, 'BAD_SIGNATURE');
+    assert.equal(
+      (await app.inject({ method: 'GET', url: `/api/v1/files/${other.id}/raw?exp=${exp}&sig=${sig}` })).json().error.code,
+      'BAD_SIGNATURE',
+    );
     clock.advance(301_000);
     const expired = await app.inject({ method: 'GET', url: signed.path });
     assert.equal(expired.statusCode, 403);
@@ -138,7 +167,8 @@ describe('files (Sprint 6)', () => {
   it('staff read resident files only within their scope and tabs', async () => {
     perlita = bearer(await signIn(app, PERLITA));
     const f = (await upload(perlita, 'id_scan', await jpeg(200, 200))).json(); // Perlita lives in Matanglad
-    const get = async (id: string) => (await app.inject({ method: 'GET', url: `/api/v1/files/${f.id}/url`, headers: bearer(await signIn(app, staff(id))) })).statusCode;
+    const get = async (id: string) =>
+      (await app.inject({ method: 'GET', url: `/api/v1/files/${f.id}/url`, headers: bearer(await signIn(app, staff(id))) })).statusCode;
     assert.equal(await get('sa'), 200);
     assert.equal(await get('viewer'), 200, 'LGU-wide residents View');
     assert.equal(await get('tawad1'), 403, 'Tawad only');
@@ -153,8 +183,16 @@ describe('files (Sprint 6)', () => {
     const b = await upload(ed, 'banner', await jpeg(2400, 1350));
     assert.equal(b.statusCode, 201, b.body);
     assert.deepEqual([b.json().width, b.json().height], [1200, 675]);
-    assert.equal((await app.inject({ method: 'GET', url: `/api/v1/files/${b.json().id}/url`, headers: nicanor })).statusCode, 403, 'not live yet');
-    assert.equal((await app.inject({ method: 'GET', url: `/api/v1/files/${b.json().id}/url`, headers: ed })).statusCode, 200, 'the uploader');
+    assert.equal(
+      (await app.inject({ method: 'GET', url: `/api/v1/files/${b.json().id}/url`, headers: nicanor })).statusCode,
+      403,
+      'not live yet',
+    );
+    assert.equal(
+      (await app.inject({ method: 'GET', url: `/api/v1/files/${b.json().id}/url`, headers: ed })).statusCode,
+      200,
+      'the uploader',
+    );
     // Live pictures stay public: see test/routes/v113-a4.test.ts (item 7).
   });
 
@@ -172,11 +210,20 @@ describe('files (Sprint 6)', () => {
     const f = (await upload(perlita, 'selfie', await jpeg(100, 100))).json();
     const user = (await app.deps.store.repo(C.files).get(f.id))!.owner_user_id;
     const run = (fn: Parameters<typeof app.deps.store.run>[0]) => app.deps.store.run(fn);
-    await assert.rejects(run((tx) => attachFile(tx, f.id, { entity: 'x', entity_id: '1' }, { purposes: ['id_scan'] })), /Expected a id_scan/);
-    await assert.rejects(run((tx) => attachFile(tx, f.id, { entity: 'x', entity_id: '1' }, { purposes: ['selfie'], ownerUserId: 'someone' })), /not yours/);
+    await assert.rejects(
+      run((tx) => attachFile(tx, f.id, { entity: 'x', entity_id: '1' }, { purposes: ['id_scan'] })),
+      /Expected a id_scan/,
+    );
+    await assert.rejects(
+      run((tx) => attachFile(tx, f.id, { entity: 'x', entity_id: '1' }, { purposes: ['selfie'], ownerUserId: 'someone' })),
+      /not yours/,
+    );
     await run((tx) => attachFile(tx, f.id, { entity: 'x', entity_id: '1' }, { purposes: ['selfie'], ownerUserId: user }));
     await run((tx) => attachFile(tx, f.id, { entity: 'x', entity_id: '1' }, { purposes: ['selfie'] }));
-    await assert.rejects(run((tx) => attachFile(tx, f.id, { entity: 'x', entity_id: '2' }, { purposes: ['selfie'] })), /already attached/);
+    await assert.rejects(
+      run((tx) => attachFile(tx, f.id, { entity: 'x', entity_id: '2' }, { purposes: ['selfie'] })),
+      /already attached/,
+    );
   });
 
   it('orphan cleanup removes unattached uploads after FILES_ORPHAN_HOURS and stray objects; keeps attached ones', async () => {

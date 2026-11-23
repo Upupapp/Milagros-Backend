@@ -2,7 +2,10 @@ import { C } from '../../data/collections.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 
 /** True when a public-purpose file is part of something residents can already see. */
-export async function isPubliclyVisible(tx: RepositoryFactory, file: { id: string; attached_to: { entity: string; entity_id: string } | null }): Promise<boolean> {
+export async function isPubliclyVisible(
+  tx: RepositoryFactory,
+  file: { id: string; attached_to: { entity: string; entity_id: string } | null },
+): Promise<boolean> {
   const a = file.attached_to;
   if (!a) return false;
   if (a.entity === 'app_content') {

@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import { CASE_EVENTS, CASE_NOTICES, COMMAND_NOTICE_BODY, COMMAND_PHASE_LABEL, COMMAND_PHASE_STEP, caseNotice, caseNoticeKey } from '../../src/modules/notifications/case-notices.ts';
+import {
+  CASE_EVENTS,
+  CASE_NOTICES,
+  COMMAND_NOTICE_BODY,
+  COMMAND_PHASE_LABEL,
+  COMMAND_PHASE_STEP,
+  caseNotice,
+  caseNoticeKey,
+} from '../../src/modules/notifications/case-notices.ts';
 import { Phase } from '../../src/modules/command/schemas.ts';
 import { DecisionOriginal } from '../../src/modules/relief-coverage/schemas.ts';
 import { Kind as PhysicalKind } from '../../src/modules/relief-physical/schemas.ts';
@@ -10,9 +18,17 @@ import { Kind as TransferKind } from '../../src/modules/normal-transfer/schemas.
 import { Original as CheckoutOriginal } from '../../src/modules/normal-checkout/schemas.ts';
 
 /** P1-PRE-04: the registry's shape and its wording rules (app_status.dart labels only; none for relief/evacuation, Q-05). */
-const fixture = JSON.parse(readFileSync(new URL('../fixtures/app-status-labels.json', import.meta.url), 'utf8')) as { canonical: { label: string }[]; mobile_only_pending_decision: { label: string }[] };
+const fixture = JSON.parse(readFileSync(new URL('../fixtures/app-status-labels.json', import.meta.url), 'utf8')) as {
+  canonical: { label: string }[];
+  mobile_only_pending_decision: { label: string }[];
+};
 const LABELS = [...fixture.canonical, ...fixture.mobile_only_pending_decision].map((l) => l.label);
-const event = (type: string, payload: Record<string, unknown>, entity_id: string | null = 'case-1') => ({ id: 'ev-1', type, entity_id, payload });
+const event = (type: string, payload: Record<string, unknown>, entity_id: string | null = 'case-1') => ({
+  id: 'ev-1',
+  type,
+  entity_id,
+  payload,
+});
 const render = (key: string) => {
   const p = { ref: 'IR-2026-000001', reference: 'DR-2026-000001', type_name: 'Sample service', intake_id: 'intake-1' };
   const d = CASE_NOTICES[key]!;
@@ -36,41 +52,86 @@ describe('resident case notices registry', () => {
     assert.deepEqual(n, {
       key: 'command.dispatched',
       notice: {
-        user_id: 'u-1', category: 'requests', kind: 'case.command.dispatched', level: 'info', event_id: 'ev-1', title: 'Incident report IR-1 · Assigned',
-        body: 'A response team has been assigned to your report.', deep_link: 'milagros://command-reports/case-1',
+        user_id: 'u-1',
+        category: 'requests',
+        kind: 'case.command.dispatched',
+        level: 'info',
+        event_id: 'ev-1',
+        title: 'Incident report IR-1 · Assigned',
+        body: 'A response team has been assigned to your report.',
+        deep_link: 'milagros://command-reports/case-1',
         data: { notice: 'command.dispatched', case_id: 'case-1', ref: 'IR-1', phase: 'dispatched', status: 'Assigned' },
       },
     });
     assert.equal(caseNotice(event(CASE_EVENTS.command, { phase: 'dispatched' })), null);
     assert.equal(caseNotice(event(CASE_EVENTS.command, { user_id: 'u-1', phase: 'dispatched' }, null)), null);
-    assert.equal(caseNotice(event(CASE_EVENTS.relief, { user_id: 'u-1', intake_id: 'i-9', change: 'approve' }))!.notice.deep_link, 'milagros://relief/i-9');
-    assert.equal(caseNotice(event(CASE_EVENTS.evacuation, { user_id: 'u-1', change: 'checkout' }))!.notice.deep_link, 'milagros://family-evacuation');
-    assert.equal(caseNotice(event(CASE_EVENTS.fee, { user_id: 'u-1', reference: 'DR-1', type_name: 'Sample' }, 'req-1'))!.notice.deep_link, 'milagros://requests/req-1');
+    assert.equal(
+      caseNotice(event(CASE_EVENTS.relief, { user_id: 'u-1', intake_id: 'i-9', change: 'approve' }))!.notice.deep_link,
+      'milagros://relief/i-9',
+    );
+    assert.equal(
+      caseNotice(event(CASE_EVENTS.evacuation, { user_id: 'u-1', change: 'checkout' }))!.notice.deep_link,
+      'milagros://family-evacuation',
+    );
+    assert.equal(
+      caseNotice(event(CASE_EVENTS.fee, { user_id: 'u-1', reference: 'DR-1', type_name: 'Sample' }, 'req-1'))!.notice.deep_link,
+      'milagros://requests/req-1',
+    );
   });
 
   it('command notices use only app_status.dart labels (the shipped commandPhaseStatus mapping)', () => {
     for (const label of Object.values(COMMAND_PHASE_LABEL)) assert.ok(LABELS.includes(label), label);
     // Owner, 18 Nov 2026: closure review is Under Verification, so Under Review shows only after validation.
-    assert.deepEqual(COMMAND_PHASE_LABEL, { received: 'Submitted', validated: 'Under Review', dispatched: 'Assigned', responding: 'Processing', closure_review: 'Under Verification', closed: 'Completed' });
+    assert.deepEqual(COMMAND_PHASE_LABEL, {
+      received: 'Submitted',
+      validated: 'Under Review',
+      dispatched: 'Assigned',
+      responding: 'Processing',
+      closure_review: 'Under Verification',
+      closed: 'Completed',
+    });
     // The stage line the app shows under the chip adds detail and is never a status label itself.
     for (const [phase, step] of Object.entries(COMMAND_PHASE_STEP)) assert.ok(!LABELS.includes(step), phase);
     // BE-22 (owner wording, 18 Nov 2026): title "Incident report <ref> · <label>", body one plain line.
-    const said = (phase: string, p: Record<string, unknown> = { ref: 'IR-2026-0001' }): [string, string] => { const d = CASE_NOTICES[`command.${phase}`]!; return [d.title(p), d.body(p)]; };
-    assert.deepEqual(Object.keys(COMMAND_PHASE_LABEL).map((phase) => said(phase)), [
-      ['Incident report IR-2026-0001 · Submitted', 'Your report is back in the MDRRMO queue for another look.'],
-      ['Incident report IR-2026-0001 · Under Review', 'The MDRRMO has checked your report and is reviewing it.'],
-      ['Incident report IR-2026-0001 · Assigned', 'A response team has been assigned to your report.'],
-      ['Incident report IR-2026-0001 · Processing', 'Responders are working on your report.'],
-      ['Incident report IR-2026-0001 · Under Verification', 'The response is finished and is being verified before your report is closed.'],
-      ['Incident report IR-2026-0001 · Completed', 'Your report is closed. Thank you for reporting.'],
-    ]);
+    const said = (phase: string, p: Record<string, unknown> = { ref: 'IR-2026-0001' }): [string, string] => {
+      const d = CASE_NOTICES[`command.${phase}`]!;
+      return [d.title(p), d.body(p)];
+    };
+    assert.deepEqual(
+      Object.keys(COMMAND_PHASE_LABEL).map((phase) => said(phase)),
+      [
+        ['Incident report IR-2026-0001 · Submitted', 'Your report is back in the MDRRMO queue for another look.'],
+        ['Incident report IR-2026-0001 · Under Review', 'The MDRRMO has checked your report and is reviewing it.'],
+        ['Incident report IR-2026-0001 · Assigned', 'A response team has been assigned to your report.'],
+        ['Incident report IR-2026-0001 · Processing', 'Responders are working on your report.'],
+        [
+          'Incident report IR-2026-0001 · Under Verification',
+          'The response is finished and is being verified before your report is closed.',
+        ],
+        ['Incident report IR-2026-0001 · Completed', 'Your report is closed. Thank you for reporting.'],
+      ],
+    );
     // The body is the app's own line under the chip (commandPhaseStep), so the notice and the screen agree; Submitted is
     // the one exception, since its notice is only sent when a report goes back to it.
-    for (const phase of Object.keys(COMMAND_PHASE_LABEL)) if (phase !== 'received') assert.equal(COMMAND_NOTICE_BODY[phase as keyof typeof COMMAND_NOTICE_BODY], COMMAND_PHASE_STEP[phase as keyof typeof COMMAND_PHASE_STEP]);
+    for (const phase of Object.keys(COMMAND_PHASE_LABEL))
+      if (phase !== 'received')
+        assert.equal(
+          COMMAND_NOTICE_BODY[phase as keyof typeof COMMAND_NOTICE_BODY],
+          COMMAND_PHASE_STEP[phase as keyof typeof COMMAND_PHASE_STEP],
+        );
     // Processing adds the message the staff wrote for the resident on its own line; other phases do not.
-    assert.equal(said('responding', { ref: 'IR-1', message: '  Team is at the bridge.  ' })[1], 'Responders are working on your report.\nTeam is at the bridge.');
-    assert.equal(said('dispatched', { ref: 'IR-1', message: 'Team is at the bridge.' })[1], 'A response team has been assigned to your report.');
-    assert.equal(said('responding', { ref: 'IR-1', message: 'x'.repeat(900) })[1].length, 'Responders are working on your report.\n'.length + 500);
+    assert.equal(
+      said('responding', { ref: 'IR-1', message: '  Team is at the bridge.  ' })[1],
+      'Responders are working on your report.\nTeam is at the bridge.',
+    );
+    assert.equal(
+      said('dispatched', { ref: 'IR-1', message: 'Team is at the bridge.' })[1],
+      'A response team has been assigned to your report.',
+    );
+    assert.equal(
+      said('responding', { ref: 'IR-1', message: 'x'.repeat(900) })[1].length,
+      'Responders are working on your report.\n'.length + 500,
+    );
     // Within the limits: a title fits a notification template's 120 characters, a full body a push (1,500 bytes).
     for (const phase of Object.keys(COMMAND_PHASE_LABEL)) {
       const [title, body] = said(phase, { ref: 'IR-2026-000001', message: 'é'.repeat(500) });
@@ -82,8 +143,14 @@ describe('resident case notices registry', () => {
   it('BE-22: fee and relief notices name the request and what changed, and say what to do next', () => {
     const fee = CASE_NOTICES['request.fee_assessed']!;
     const p = { reference: 'DR-2026-000001', type_name: 'Community Tax Certificate (Cedula)', fee: '₱1,250', corrected: false };
-    assert.deepEqual([fee.title(p), fee.body(p)], ['Fee to pay · DR-2026-000001', 'Community Tax Certificate (Cedula): the fee is ₱1,250. Open the request to see how to pay.']);
-    assert.deepEqual([fee.title({ ...p, corrected: true }), fee.body({ ...p, corrected: true })], ['Fee changed · DR-2026-000001', 'Community Tax Certificate (Cedula): the fee is now ₱1,250. Open the request to see how to pay.']);
+    assert.deepEqual(
+      [fee.title(p), fee.body(p)],
+      ['Fee to pay · DR-2026-000001', 'Community Tax Certificate (Cedula): the fee is ₱1,250. Open the request to see how to pay.'],
+    );
+    assert.deepEqual(
+      [fee.title({ ...p, corrected: true }), fee.body({ ...p, corrected: true })],
+      ['Fee changed · DR-2026-000001', 'Community Tax Certificate (Cedula): the fee is now ₱1,250. Open the request to see how to pay.'],
+    );
     const approve = CASE_NOTICES['relief.approve']!;
     assert.equal(approve.title({ program: 'Sample food packs' }), 'Relief request, Sample food packs: accepted');
     assert.equal(approve.title({}), 'Relief request: accepted');
@@ -121,15 +188,21 @@ describe('resident case notices cannot drift from what the services emit', () =>
   it('every change a service can emit maps to a registered key', () => {
     for (const phase of emitted.command) assert.equal(caseNoticeKey(CASE_EVENTS.command, { phase }), `command.${phase}`, phase);
     for (const change of emitted.relief) assert.equal(caseNoticeKey(CASE_EVENTS.relief, { change }), `relief.${change}`, change);
-    for (const change of emitted.evacuation) assert.equal(caseNoticeKey(CASE_EVENTS.evacuation, { change }), `evacuation.${change}`, change);
+    for (const change of emitted.evacuation)
+      assert.equal(caseNoticeKey(CASE_EVENTS.evacuation, { change }), `evacuation.${change}`, change);
     assert.ok(emitted.relief.includes('resolve_variance'), 'the physical schema names it resolve_variance');
   });
 
   it('every registered key is something a service emits (no dead keys)', () => {
     const live = new Set([
-      ...emitted.command.map((p) => `command.${p}`), ...emitted.relief.map((c) => `relief.${c}`), ...emitted.evacuation.map((c) => `evacuation.${c}`),
+      ...emitted.command.map((p) => `command.${p}`),
+      ...emitted.relief.map((c) => `relief.${c}`),
+      ...emitted.evacuation.map((c) => `evacuation.${c}`),
       'request.fee_assessed', // emitted by requests/staff.ts assessFee (E2E2-07)
     ]);
-    assert.deepEqual(Object.keys(CASE_NOTICES).filter((k) => !live.has(k)), []);
+    assert.deepEqual(
+      Object.keys(CASE_NOTICES).filter((k) => !live.has(k)),
+      [],
+    );
   });
 });

@@ -28,7 +28,12 @@ export type Value = string | number | null;
 export type Normalized = Record<string, Value>;
 
 /** Lower case, letters and digits only, accents dropped: "Brgy. Tawad" → "brgytawad". */
-export const squash = (s: string) => s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+export const squash = (s: string) =>
+  s
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
 
 /** The file's columns matched to the fields: an exact header first, then a header that contains a known name. */
 export function suggestMapping(fields: readonly FieldDef[], columns: readonly string[]): Record<string, number | null> {
@@ -38,14 +43,20 @@ export function suggestMapping(fields: readonly FieldDef[], columns: readonly st
   const names = (f: FieldDef) => [f.label, ...f.headers].map(squash).filter(Boolean);
   for (const f of fields) {
     const i = cols.findIndex((c, i) => !used.has(i) && c !== '' && names(f).includes(c));
-    if (i >= 0) { out[f.key] = i; used.add(i); }
+    if (i >= 0) {
+      out[f.key] = i;
+      used.add(i);
+    }
   }
   // Then containment, longest known name first (so "date applied" is not taken by "date").
   const pairs = fields.flatMap((f) => names(f).map((n) => ({ f, n }))).sort((a, b) => b.n.length - a.n.length);
   for (const { f, n } of pairs) {
     if (out[f.key] !== null || n.length < 3) continue;
     const i = cols.findIndex((c, i) => !used.has(i) && c.includes(n));
-    if (i >= 0) { out[f.key] = i; used.add(i); }
+    if (i >= 0) {
+      out[f.key] = i;
+      used.add(i);
+    }
   }
   return out;
 }
@@ -56,13 +67,20 @@ const looksLikeData = (c: string) => /^[\d\s.,/:₱-]+$/.test(c);
  * least 2 filled cells that are not numbers or dates.
  */
 export function guessHeaderRow(rows: readonly string[][], fields: readonly FieldDef[]): number {
-  let best = -1, bestHits = 1;
+  let best = -1,
+    bestHits = 1;
   for (let r = 0; r < Math.min(rows.length, 30); r++) {
     const hits = Object.values(suggestMapping(fields, rows[r] ?? [])).filter((v) => v !== null).length;
-    if (hits > bestHits) { best = r; bestHits = hits; }
+    if (hits > bestHits) {
+      best = r;
+      bestHits = hits;
+    }
   }
   if (best >= 0) return best;
-  return rows.findIndex((row) => { const filled = row.filter((c) => c !== ''); return filled.length >= 2 && filled.every((c) => !looksLikeData(c)); });
+  return rows.findIndex((row) => {
+    const filled = row.filter((c) => c !== '');
+    return filled.length >= 2 && filled.every((c) => !looksLikeData(c));
+  });
 }
 
 /**
@@ -73,7 +91,10 @@ export function columnNames(table: readonly string[][], header: number, width: n
   const row = table[header] ?? [];
   const tidy = (s: string | undefined) => (s ?? '').replace(/\s+/g, ' ').trim();
   const counts = new Map<string, number>();
-  for (let i = 0; i < width; i++) { const k = squash(tidy(row[i])); if (k) counts.set(k, (counts.get(k) ?? 0) + 1); }
+  for (let i = 0; i < width; i++) {
+    const k = squash(tidy(row[i]));
+    if (k) counts.set(k, (counts.get(k) ?? 0) + 1);
+  }
   return Array.from({ length: width }, (_, i) => {
     const own = tidy(row[i]);
     if (own && counts.get(squash(own)) === 1) return own;
@@ -101,12 +122,51 @@ export const isTotalRow = (row: readonly string[]) => row.some((c) => /^(grand ?
 // ---------------------------------------------------------------- values
 
 const MONTHS: Record<string, number> = {
-  jan: 1, january: 1, enero: 1, ene: 1, feb: 2, february: 2, pebrero: 2, peb: 2, mar: 3, march: 3, marso: 3, apr: 4, april: 4, abril: 4, may: 5, mayo: 5,
-  jun: 6, june: 6, hunyo: 6, jul: 7, july: 7, hulyo: 7, aug: 8, august: 8, agosto: 8, ago: 8, sep: 9, sept: 9, september: 9, setyembre: 9, set: 9,
-  oct: 10, october: 10, oktubre: 10, okt: 10, nov: 11, november: 11, nobyembre: 11, dec: 12, december: 12, disyembre: 12, dis: 12,
+  jan: 1,
+  january: 1,
+  enero: 1,
+  ene: 1,
+  feb: 2,
+  february: 2,
+  pebrero: 2,
+  peb: 2,
+  mar: 3,
+  march: 3,
+  marso: 3,
+  apr: 4,
+  april: 4,
+  abril: 4,
+  may: 5,
+  mayo: 5,
+  jun: 6,
+  june: 6,
+  hunyo: 6,
+  jul: 7,
+  july: 7,
+  hulyo: 7,
+  aug: 8,
+  august: 8,
+  agosto: 8,
+  ago: 8,
+  sep: 9,
+  sept: 9,
+  september: 9,
+  setyembre: 9,
+  set: 9,
+  oct: 10,
+  october: 10,
+  oktubre: 10,
+  okt: 10,
+  nov: 11,
+  november: 11,
+  nobyembre: 11,
+  dec: 12,
+  december: 12,
+  disyembre: 12,
+  dis: 12,
 };
 function ymd(y: number, m: number, d: number): string | null {
-  if (y < 100) y += y <= (new Date().getUTCFullYear() % 100) ? 2000 : 1900;
+  if (y < 100) y += y <= new Date().getUTCFullYear() % 100 ? 2000 : 1900;
   if (y < 1900 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return null;
   const iso = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
   return new Date(`${iso}T00:00:00Z`).toISOString().slice(0, 10) === iso ? iso : null;
@@ -120,7 +180,11 @@ export function parseDate(raw: string): string | null {
   let m = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[ T].*)?$/.exec(s);
   if (m) return ymd(+m[1]!, +m[2]!, +m[3]!);
   m = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2}|\d{4})$/.exec(s);
-  if (m) { const a = +m[1]!, b = +m[2]!; return a > 12 ? ymd(+m[3]!, b, a) : ymd(+m[3]!, a, b); }
+  if (m) {
+    const a = +m[1]!,
+      b = +m[2]!;
+    return a > 12 ? ymd(+m[3]!, b, a) : ymd(+m[3]!, a, b);
+  }
   if (/^\d{4,6}(\.\d+)?$/.test(s)) return serialToDate(Number(s));
   m = /^([a-z]+)\.? (\d{1,2}),? (\d{2}|\d{4})$/i.exec(s);
   if (m && MONTHS[m[1]!.toLowerCase()]) return ymd(+m[3]!, MONTHS[m[1]!.toLowerCase()]!, +m[2]!);
@@ -130,11 +194,30 @@ export function parseDate(raw: string): string | null {
 }
 /** An amount in pesos: "₱1,500.00", "PHP 1500", "1 500" → 1500. */
 export function parseAmount(raw: string): number | null {
-  const s = raw.replace(/₱|php|peso[s]?/gi, '').replace(/[,\s]/g, '').replace(/^p(?=\d)/i, '');
+  const s = raw
+    .replace(/₱|php|peso[s]?/gi, '')
+    .replace(/[,\s]/g, '')
+    .replace(/^p(?=\d)/i, '');
   return /^\d+(\.\d{1,2})?$/.test(s) ? Number(s) : null;
 }
-export const YES = 'Yes', NO = 'No';
-export const YES_NO_ALIASES: Record<string, string> = { y: YES, oo: YES, opo: YES, true: YES, '1': YES, x: YES, '✓': YES, check: YES, n: NO, hindi: NO, false: NO, '0': NO, none: NO, wala: NO };
+export const YES = 'Yes',
+  NO = 'No';
+export const YES_NO_ALIASES: Record<string, string> = {
+  y: YES,
+  oo: YES,
+  opo: YES,
+  true: YES,
+  '1': YES,
+  x: YES,
+  '✓': YES,
+  check: YES,
+  n: NO,
+  hindi: NO,
+  false: NO,
+  '0': NO,
+  none: NO,
+  wala: NO,
+};
 
 /** The option a cell means: staff's own remap for this value first, then the option itself, then a known alias. */
 export function optionOf(f: FieldDef, raw: string, remap: Record<string, string> | undefined): string | null {
@@ -152,7 +235,12 @@ export function optionOf(f: FieldDef, raw: string, remap: Record<string, string>
  * One file row → the fields' values, with a plain message for each problem (missing, not a date, not an amount, not
  * one of the choices). `today` is the Manila date (dates may not be after it).
  */
-export function normalizeRow(fields: readonly FieldDef[], mapping: ImportMapping, cells: readonly string[], today: string): { values: Normalized; errors: string[] } {
+export function normalizeRow(
+  fields: readonly FieldDef[],
+  mapping: ImportMapping,
+  cells: readonly string[],
+  today: string,
+): { values: Normalized; errors: string[] } {
   const values: Normalized = {};
   const errors: string[] = [];
   for (const f of fields) {
@@ -178,7 +266,12 @@ export function normalizeRow(fields: readonly FieldDef[], mapping: ImportMapping
       else values[f.key] = n;
     } else {
       const o = optionOf(f, raw, mapping.values[f.key]);
-      if (o === null) errors.push(f.options && f.options.length <= 12 ? `${f.label} “${raw}” is not one of: ${f.options.join(', ')}.` : `${f.label} “${raw}” is not recognised. Choose what it means in the column settings.`);
+      if (o === null)
+        errors.push(
+          f.options && f.options.length <= 12
+            ? `${f.label} “${raw}” is not one of: ${f.options.join(', ')}.`
+            : `${f.label} “${raw}” is not recognised. Choose what it means in the column settings.`,
+        );
       else values[f.key] = o;
     }
   }
@@ -188,7 +281,25 @@ export function normalizeRow(fields: readonly FieldDef[], mapping: ImportMapping
 // ---------------------------------------------------------------- names
 
 const SUFFIXES = new Set(['jr', 'sr', 'ii', 'iii', 'iv', 'v']);
-const PARTICLES = new Set(['de', 'dela', 'del', 'delos', 'las', 'los', 'la', 'san', 'santa', 'sta', 'sto', 'santo', 'van', 'von', 'di', 'da', 'dos']);
+const PARTICLES = new Set([
+  'de',
+  'dela',
+  'del',
+  'delos',
+  'las',
+  'los',
+  'la',
+  'san',
+  'santa',
+  'sta',
+  'sto',
+  'santo',
+  'van',
+  'von',
+  'di',
+  'da',
+  'dos',
+]);
 const isInitial = (t: string) => /^[a-z]\.?$/i.test(t);
 /**
  * A full name in one cell → its parts: "Dela Cruz, Juan M." (last name first, with a comma) or "Juan M. Dela Cruz"
@@ -199,7 +310,10 @@ export function splitFullName(full: string): { first: string; middle: string | n
   let suffix: string | null = null;
   const takeSuffix = (tokens: string[]) => {
     const t = tokens.at(-1);
-    if (t && tokens.length > 1 && SUFFIXES.has(t.replace(/\./g, '').toLowerCase())) { suffix = t; tokens.pop(); }
+    if (t && tokens.length > 1 && SUFFIXES.has(t.replace(/\./g, '').toLowerCase())) {
+      suffix = t;
+      tokens.pop();
+    }
     return tokens;
   };
   const restOf = (tokens: string[]) => {
@@ -218,4 +332,5 @@ export function splitFullName(full: string): { first: string; middle: string | n
   const last = tokens.slice(start).join(' ');
   return { ...restOf(tokens.slice(0, start)), last, suffix };
 }
-export const displayName = (p: { first: string; middle: string | null; last: string; suffix: string | null }) => [p.first, p.middle, p.last, p.suffix].filter(Boolean).join(' ');
+export const displayName = (p: { first: string; middle: string | null; last: string; suffix: string | null }) =>
+  [p.first, p.middle, p.last, p.suffix].filter(Boolean).join(' ');

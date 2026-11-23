@@ -37,7 +37,13 @@ describe('POST /citizen/register', () => {
     assert.ok(r.token);
     assert.equal(r.me.status, 'Unverified');
     assert.equal(r.me.access_level, 'Unverified');
-    assert.deepEqual(r.me.capabilities, { dokyu: false, tulong: false, sakuna_incident: true, satisfaction_survey: true, community_post: true });
+    assert.deepEqual(r.me.capabilities, {
+      dokyu: false,
+      tulong: false,
+      sakuna_incident: true,
+      satisfaction_survey: true,
+      community_post: true,
+    });
     assert.equal(r.me.account.resident_no, 'MM-RES-2026-0001');
     assert.equal(r.me.account.mobile, '09175550101', 'mobile normalised');
     assert.equal(r.me.account.barangay, 'Tawad');
@@ -51,7 +57,11 @@ describe('POST /citizen/register', () => {
   });
 
   it('accepts a barangay code or alternate name and stores the canonical name', async () => {
-    const res = await app.inject({ method: 'POST', url: '/api/v1/citizen/register', payload: body({ mobile: '09175550102', email: 'b2@example.com', barangay: 'Taisan' }) });
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/v1/citizen/register',
+      payload: body({ mobile: '09175550102', email: 'b2@example.com', barangay: 'Taisan' }),
+    });
     assert.equal(res.statusCode, 201, res.body);
     assert.equal(res.json().me.account.barangay, 'Calumpang');
     assert.equal(res.json().me.account.resident_no, 'MM-RES-2026-0002');
@@ -59,13 +69,25 @@ describe('POST /citizen/register', () => {
 
   it('duplicate mobile or email → 409 ACCOUNT_EXISTS, and nothing is left behind (no orphan identity, no burnt number)', async () => {
     const identitiesBefore = await app.deps.store.repo(C.mockIdentities).count();
-    const dupMobile = await app.inject({ method: 'POST', url: '/api/v1/citizen/register', payload: body({ email: 'new1@example.com', mobile: '0919 000 9002' }) });
+    const dupMobile = await app.inject({
+      method: 'POST',
+      url: '/api/v1/citizen/register',
+      payload: body({ email: 'new1@example.com', mobile: '0919 000 9002' }),
+    });
     assert.equal(dupMobile.statusCode, 409);
     assert.equal(dupMobile.json().error.code, 'ACCOUNT_EXISTS');
-    const dupEmail = await app.inject({ method: 'POST', url: '/api/v1/citizen/register', payload: body({ email: PERLITA.toUpperCase(), mobile: '09175550199' }) });
+    const dupEmail = await app.inject({
+      method: 'POST',
+      url: '/api/v1/citizen/register',
+      payload: body({ email: PERLITA.toUpperCase(), mobile: '09175550199' }),
+    });
     assert.equal(dupEmail.statusCode, 409);
     assert.equal(await app.deps.store.repo(C.mockIdentities).count(), identitiesBefore);
-    const next = await app.inject({ method: 'POST', url: '/api/v1/citizen/register', payload: body({ email: 'b3@example.com', mobile: '09175550103' }) });
+    const next = await app.inject({
+      method: 'POST',
+      url: '/api/v1/citizen/register',
+      payload: body({ email: 'b3@example.com', mobile: '09175550103' }),
+    });
     assert.equal(next.json().me.account.resident_no, 'MM-RES-2026-0003', 'failed attempts did not consume numbers');
   });
 
@@ -80,22 +102,41 @@ describe('POST /citizen/register', () => {
       [{ password: 'short' }, 'short password'],
     ];
     for (const [over, label] of cases) {
-      const res = await app.inject({ method: 'POST', url: '/api/v1/citizen/register', payload: body({ mobile: '09175550150', email: 'v@example.com', ...over }) });
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/v1/citizen/register',
+        payload: body({ mobile: '09175550150', email: 'v@example.com', ...over }),
+      });
       assert.equal(res.statusCode, 400, `${label}: ${res.body}`);
       assert.equal(res.json().error.code, 'VALIDATION_FAILED', label);
     }
   });
 
   it('Firebase-style: an identity with a token but no account registers without a password (token: null)', async () => {
-    const identity = await app.deps.auth.createIdentity({ email: 'ext@example.com', phone: '09175550160', password: 'whatever-123', displayName: 'Ext' });
+    const identity = await app.deps.auth.createIdentity({
+      email: 'ext@example.com',
+      phone: '09175550160',
+      password: 'whatever-123',
+      displayName: 'Ext',
+    });
     const { token } = await app.deps.auth.issueToken(identity, 0);
     const pre = (await app.inject({ method: 'GET', url: '/api/v1/auth/me', headers: bearer(token) })).json();
     assert.equal(pre.registered, false);
-    const res = await app.inject({ method: 'POST', url: '/api/v1/citizen/register', headers: bearer(token), payload: body({ email: 'ext@example.com', mobile: '09175550160', password: undefined }) });
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/v1/citizen/register',
+      headers: bearer(token),
+      payload: body({ email: 'ext@example.com', mobile: '09175550160', password: undefined }),
+    });
     assert.equal(res.statusCode, 201, res.body);
     assert.equal(res.json().token, null);
     assert.equal(res.json().me.registered, true);
-    const again = await app.inject({ method: 'POST', url: '/api/v1/citizen/register', headers: bearer(token), payload: body({ email: 'ext2@example.com', mobile: '09175550161', password: undefined }) });
+    const again = await app.inject({
+      method: 'POST',
+      url: '/api/v1/citizen/register',
+      headers: bearer(token),
+      payload: body({ email: 'ext2@example.com', mobile: '09175550161', password: undefined }),
+    });
     assert.equal(again.statusCode, 409);
     assert.equal(again.json().error.code, 'ALREADY_REGISTERED');
   });
@@ -116,7 +157,12 @@ describe('devices', () => {
     const payload = { push_token: 'tok-perlita-phone-1', platform: 'android', app_version: '1.0.0' };
     const a = await app.inject({ method: 'POST', url: '/api/v1/devices', headers: bearer(perlita), payload });
     assert.equal(a.statusCode, 201);
-    const b = await app.inject({ method: 'POST', url: '/api/v1/devices', headers: bearer(perlita), payload: { ...payload, app_version: '1.0.1' } });
+    const b = await app.inject({
+      method: 'POST',
+      url: '/api/v1/devices',
+      headers: bearer(perlita),
+      payload: { ...payload, app_version: '1.0.1' },
+    });
     assert.equal(b.statusCode, 200);
     assert.equal(b.json().id, a.json().id);
     assert.equal(b.json().app_version, '1.0.1');
@@ -132,7 +178,14 @@ describe('devices', () => {
   });
 
   it('DELETE /devices/:id: own → 204, someone else’s → 404', async () => {
-    const mine = (await app.inject({ method: 'POST', url: '/api/v1/devices', headers: bearer(perlita), payload: { push_token: 'tok-to-delete', platform: 'web' } })).json();
+    const mine = (
+      await app.inject({
+        method: 'POST',
+        url: '/api/v1/devices',
+        headers: bearer(perlita),
+        payload: { push_token: 'tok-to-delete', platform: 'web' },
+      })
+    ).json();
     const other = await app.inject({ method: 'DELETE', url: `/api/v1/devices/${mine.id}`, headers: bearer(nicanor) });
     assert.equal(other.statusCode, 404);
     const own = await app.inject({ method: 'DELETE', url: `/api/v1/devices/${mine.id}`, headers: bearer(perlita) });
@@ -140,8 +193,17 @@ describe('devices', () => {
   });
 
   it('requires auth and validates input', async () => {
-    assert.equal((await app.inject({ method: 'POST', url: '/api/v1/devices', payload: { push_token: 'tok-anon-123', platform: 'android' } })).statusCode, 401);
-    const bad = await app.inject({ method: 'POST', url: '/api/v1/devices', headers: bearer(perlita), payload: { push_token: 'x', platform: 'symbian' } });
+    assert.equal(
+      (await app.inject({ method: 'POST', url: '/api/v1/devices', payload: { push_token: 'tok-anon-123', platform: 'android' } }))
+        .statusCode,
+      401,
+    );
+    const bad = await app.inject({
+      method: 'POST',
+      url: '/api/v1/devices',
+      headers: bearer(perlita),
+      payload: { push_token: 'x', platform: 'symbian' },
+    });
     assert.equal(bad.statusCode, 400);
   });
 });

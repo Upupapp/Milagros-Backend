@@ -11,7 +11,8 @@ import { ConfigError, parseConfig, PRODUCTION_KEYS, type ConfigInput } from '../
 import { localSecret } from '../../src/lib/local-secret.ts';
 import { createIdSigner } from '../../src/adapters/idsign/ed25519.ts';
 
-const pem = (k: { export: (o: { type: 'pkcs8'; format: 'pem' }) => string | Buffer }) => Buffer.from(k.export({ type: 'pkcs8', format: 'pem' }).toString()).toString('base64');
+const pem = (k: { export: (o: { type: 'pkcs8'; format: 'pem' }) => string | Buffer }) =>
+  Buffer.from(k.export({ type: 'pkcs8', format: 'pem' }).toString()).toString('base64');
 const ED25519 = pem(generateKeyPairSync('ed25519').privateKey);
 const KEYS = {
   FILES_URL_SECRET: 'synthetic-files-Q7mZ2xV9pL4kT8wR1nB6cY3',
@@ -19,7 +20,13 @@ const KEYS = {
   PAYMENTS_WEBHOOK_SECRET: 'synthetic-webhook-N3bV6cX9zA2sD5fG8hJ0kL',
   ID_SIGNING_KEY: ED25519,
 };
-const PROD: ConfigInput = { NODE_ENV: 'production', AUTH_PROVIDER: 'none', DATA_ADAPTER: 'memory', STORAGE: 'memory', CORS_ORIGINS: 'https://portal.example.test' };
+const PROD: ConfigInput = {
+  NODE_ENV: 'production',
+  AUTH_PROVIDER: 'none',
+  DATA_ADAPTER: 'memory',
+  STORAGE: 'memory',
+  CORS_ORIGINS: 'https://portal.example.test',
+};
 
 function issues(raw: ConfigInput): Map<string, string> {
   try {
@@ -107,7 +114,12 @@ describe('production keys: no silent dev fallback', () => {
   });
 
   it('a malformed ID_SIGNING_KEY is refused in every environment (it could never sign)', () => {
-    assert.match(issues({ NODE_ENV: 'development', ID_SIGNING_KEY: Buffer.from('synthetic junk, not a PEM key').toString('base64') }).get('ID_SIGNING_KEY') ?? '', /Ed25519/);
+    assert.match(
+      issues({ NODE_ENV: 'development', ID_SIGNING_KEY: Buffer.from('synthetic junk, not a PEM key').toString('base64') }).get(
+        'ID_SIGNING_KEY',
+      ) ?? '',
+      /Ed25519/,
+    );
   });
 
   it('adapters refuse to generate a key with NODE_ENV=production even when the config was built by hand', () => {
@@ -130,7 +142,14 @@ describe('production keys: no silent dev fallback', () => {
   it('the server process exits 1 naming the settings, and never prints a value', () => {
     const weak = 'abababababababababababababababababab';
     const res = spawnSync(process.execPath, ['--import', 'tsx', 'src/server.ts'], {
-      env: { PATH: process.env['PATH'] ?? '', SystemRoot: process.env['SystemRoot'] ?? '', ENV_FILE: '/nonexistent', ...PROD, PORT: '0', WALLET_ENC_KEY: weak } as NodeJS.ProcessEnv,
+      env: {
+        PATH: process.env['PATH'] ?? '',
+        SystemRoot: process.env['SystemRoot'] ?? '',
+        ENV_FILE: '/nonexistent',
+        ...PROD,
+        PORT: '0',
+        WALLET_ENC_KEY: weak,
+      } as NodeJS.ProcessEnv,
       encoding: 'utf8',
       timeout: 60_000,
     });

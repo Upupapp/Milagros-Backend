@@ -68,7 +68,10 @@ const DemoUsers = z
  * auth at config time as well). Tests assert they 404 otherwise.
  */
 export const devRoutes: FastifyPluginAsyncZod = async (app) => {
-  app.addHook('preHandler',async req=>{if(app.config.SYNTHETIC_ARRIVAL&&req.method==='POST'&&req.routeOptions.url==='/api/v1/dev/clock')throw new AppError(503,'ARRIVAL_CLOCK_FIXED','Sample arrival periods cannot be renewed or moved back.');});
+  app.addHook('preHandler', async (req) => {
+    if (app.config.SYNTHETIC_ARRIVAL && req.method === 'POST' && req.routeOptions.url === '/api/v1/dev/clock')
+      throw new AppError(503, 'ARRIVAL_CLOCK_FIXED', 'Sample arrival periods cannot be renewed or moved back.');
+  });
   const { auth, store } = app.deps;
   const tokenVersionOf = tokenVersionLookup(store);
 
@@ -98,7 +101,6 @@ export const devRoutes: FastifyPluginAsyncZod = async (app) => {
     },
   );
 
-
   app.post(
     '/dev/auth/otp/start',
     {
@@ -106,10 +108,13 @@ export const devRoutes: FastifyPluginAsyncZod = async (app) => {
         tags: ['dev'],
         operationId: 'devOtpStart',
         summary: 'Mock phone OTP: request a code',
-        description: 'The mock "sends" the code to the server log and returns it as `dev_code`. Firebase phone auth replaces this on the client later.',
+        description:
+          'The mock "sends" the code to the server log and returns it as `dev_code`. Firebase phone auth replaces this on the client later.',
         body: z.object({ phone: z.string().trim().min(10).max(20).meta({ example: '0919 000 9002' }) }).meta({ id: 'DevOtpStartRequest' }),
         response: {
-          200: z.object({ challenge_id: z.string(), phone: z.string(), expires_at: z.string(), dev_code: z.string().nullable() }).meta({ id: 'DevOtpStartResponse' }),
+          200: z
+            .object({ challenge_id: z.string(), phone: z.string(), expires_at: z.string(), dev_code: z.string().nullable() })
+            .meta({ id: 'DevOtpStartResponse' }),
           ...errorResponses(400),
         },
       },
@@ -133,7 +138,10 @@ export const devRoutes: FastifyPluginAsyncZod = async (app) => {
         summary: 'Mock phone OTP: exchange the code for a Bearer token',
         description: 'First use of a number creates the identity (registered: false until POST /citizen/register with the token).',
         body: z.object({ challenge_id: z.string().min(1), code: z.string().regex(/^\d{6}$/) }).meta({ id: 'DevOtpVerifyRequest' }),
-        response: { 200: SignInResponse.extend({ identity_created: z.boolean() }).meta({ id: 'DevOtpVerifyResponse' }), ...errorResponses(400, 401) },
+        response: {
+          200: SignInResponse.extend({ identity_created: z.boolean() }).meta({ id: 'DevOtpVerifyResponse' }),
+          ...errorResponses(400, 401),
+        },
       },
     },
     async (req) => {
@@ -169,7 +177,18 @@ export const devRoutes: FastifyPluginAsyncZod = async (app) => {
         .flatMap((u) => {
           const a = accounts.find((x) => x.user_id === u.id);
           return a
-            ? [{ resident_no: a.resident_no, name: fullName(a), email: u.email, mobile: u.mobile, barangay: a.barangay, status: a.status, access_level: accessLevelOf(a.status), scenario: a.demo_scenario }]
+            ? [
+                {
+                  resident_no: a.resident_no,
+                  name: fullName(a),
+                  email: u.email,
+                  mobile: u.mobile,
+                  barangay: a.barangay,
+                  status: a.status,
+                  access_level: accessLevelOf(a.status),
+                  scenario: a.demo_scenario,
+                },
+              ]
             : [];
         })
         .sort((a, b) => a.resident_no.localeCompare(b.resident_no));
@@ -178,7 +197,17 @@ export const devRoutes: FastifyPluginAsyncZod = async (app) => {
         .flatMap((u) => {
           const p = DEMO_STAFF.find((x) => x.id === u.person_id);
           return p
-            ? [{ person_id: p.id, name: p.name, role: p.role, email: u.email, super_admin: p.superAdmin, scope: p.scope, tabs: p.superAdmin ? TABS.length : Object.keys(p.tabs).length }]
+            ? [
+                {
+                  person_id: p.id,
+                  name: p.name,
+                  role: p.role,
+                  email: u.email,
+                  super_admin: p.superAdmin,
+                  scope: p.scope,
+                  tabs: p.superAdmin ? TABS.length : Object.keys(p.tabs).length,
+                },
+              ]
             : [];
         })
         .sort((a, b) => DEMO_STAFF.findIndex((p) => p.id === a.person_id) - DEMO_STAFF.findIndex((p) => p.id === b.person_id));
@@ -193,7 +222,8 @@ export const devRoutes: FastifyPluginAsyncZod = async (app) => {
         tags: ['dev'],
         operationId: 'devCleanupFiles',
         summary: 'Run the orphan-file cleanup now',
-        description: 'Deletes uploads never attached to a record after FILES_ORPHAN_HOURS, and stray stored objects. (Scheduled by the job queue from Sprint 7.)',
+        description:
+          'Deletes uploads never attached to a record after FILES_ORPHAN_HOURS, and stray stored objects. (Scheduled by the job queue from Sprint 7.)',
         response: { 200: z.object({ orphans: z.number().int(), strays: z.number().int() }) },
       },
     },
@@ -201,9 +231,17 @@ export const devRoutes: FastifyPluginAsyncZod = async (app) => {
   );
 
   const Sent = z.object({
-    id: z.string(), at: z.string(), notification_id: z.string().nullable(), user_id: z.string().nullable(), device_id: z.string().nullable(),
-    transport: z.enum(['push', 'sms', 'email']), to: z.string().nullable(), status: z.enum(['sent', 'failed', 'no_device', 'muted', 'paused']), error: z.string().nullable(),
-    provider: z.string(), payload: z.unknown().meta({ description: 'The FCM v1 `message` a real push would have carried' }),
+    id: z.string(),
+    at: z.string(),
+    notification_id: z.string().nullable(),
+    user_id: z.string().nullable(),
+    device_id: z.string().nullable(),
+    transport: z.enum(['push', 'sms', 'email']),
+    to: z.string().nullable(),
+    status: z.enum(['sent', 'failed', 'no_device', 'muted', 'paused']),
+    error: z.string().nullable(),
+    provider: z.string(),
+    payload: z.unknown().meta({ description: 'The FCM v1 `message` a real push would have carried' }),
   });
 
   app.get(
@@ -214,7 +252,11 @@ export const devRoutes: FastifyPluginAsyncZod = async (app) => {
         operationId: 'devNotificationsSent',
         summary: 'What the mock channel would have sent (newest first)',
         description: 'Runs pending events/jobs first. Filter by `identifier` (email or mobile) or `user_id`.',
-        querystring: z.object({ identifier: z.string().optional(), user_id: z.string().optional(), limit: z.coerce.number().int().min(1).max(500).default(50) }),
+        querystring: z.object({
+          identifier: z.string().optional(),
+          user_id: z.string().optional(),
+          limit: z.coerce.number().int().min(1).max(500).default(50),
+        }),
         response: { 200: z.object({ items: z.array(Sent) }), ...errorResponses(400) },
       },
     },
@@ -226,20 +268,46 @@ export const devRoutes: FastifyPluginAsyncZod = async (app) => {
         const u = (await store.repo(C.users).all()).find((x) => x.email === id || x.mobile === id);
         userId = u?.id ?? '__none__';
       }
-      const rows = (await store.repo(C.deliveryLog).all(userId ? { user_id: userId } : {})).sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id));
+      const rows = (await store.repo(C.deliveryLog).all(userId ? { user_id: userId } : {})).sort(
+        (a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id),
+      );
       return {
         items: rows.slice(0, req.query.limit).map((r) => ({
-          id: r.id, at: r.created_at, notification_id: r.notification_id, user_id: r.user_id, device_id: r.device_id, transport: r.transport,
-          to: r.to, status: r.status, error: r.error, provider: r.provider, payload: r.payload,
+          id: r.id,
+          at: r.created_at,
+          notification_id: r.notification_id,
+          user_id: r.user_id,
+          device_id: r.device_id,
+          transport: r.transport,
+          to: r.to,
+          status: r.status,
+          error: r.error,
+          provider: r.provider,
+          payload: r.payload,
         })),
       };
     },
   );
 
   const ClockState = z.object({ now: z.string(), offset_ms: z.number(), adjustable: z.boolean() });
-  const clockState = () => ({ now: app.deps.clock.now().toISOString(), offset_ms: isAdjustable(app.deps.clock) ? app.deps.clock.offset() : 0, adjustable: isAdjustable(app.deps.clock) });
+  const clockState = () => ({
+    now: app.deps.clock.now().toISOString(),
+    offset_ms: isAdjustable(app.deps.clock) ? app.deps.clock.offset() : 0,
+    adjustable: isAdjustable(app.deps.clock),
+  });
 
-  app.get('/dev/clock', { schema: { tags: ['dev'], operationId: 'devGetClock', summary: 'Server time (with any time-travel offset)', response: { 200: ClockState } } }, async () => clockState());
+  app.get(
+    '/dev/clock',
+    {
+      schema: {
+        tags: ['dev'],
+        operationId: 'devGetClock',
+        summary: 'Server time (with any time-travel offset)',
+        response: { 200: ClockState },
+      },
+    },
+    async () => clockState(),
+  );
 
   app.post(
     '/dev/clock',
@@ -251,12 +319,23 @@ export const devRoutes: FastifyPluginAsyncZod = async (app) => {
         description:
           'Moves the injected clock (expiry, appeal windows, orphan cleanup, token expiry all follow it), then runs due jobs. ' +
           '`advance` takes a duration like `30d`, `2h`, `15m`, `90s`. Note: advancing past the token TTL expires existing tokens.',
-        body: z.object({
-          set: z.iso.datetime({ offset: true }).optional(),
-          advance: z.string().regex(/^\d+(ms|s|m|h|d)$/).optional().meta({ example: '30d' }),
-          reset: z.boolean().optional(),
-        }).refine((b) => [b.set, b.advance, b.reset].filter((x) => x !== undefined).length === 1, { message: 'send exactly one of set, advance, reset' }),
-        response: { 200: ClockState.extend({ drained: z.object({ events: z.number(), jobs: z.number() }) }), ...errorResponses(400, 409,503) },
+        body: z
+          .object({
+            set: z.iso.datetime({ offset: true }).optional(),
+            advance: z
+              .string()
+              .regex(/^\d+(ms|s|m|h|d)$/)
+              .optional()
+              .meta({ example: '30d' }),
+            reset: z.boolean().optional(),
+          })
+          .refine((b) => [b.set, b.advance, b.reset].filter((x) => x !== undefined).length === 1, {
+            message: 'send exactly one of set, advance, reset',
+          }),
+        response: {
+          200: ClockState.extend({ drained: z.object({ events: z.number(), jobs: z.number() }) }),
+          ...errorResponses(400, 409, 503),
+        },
       },
     },
     async (req) => {
@@ -272,7 +351,14 @@ export const devRoutes: FastifyPluginAsyncZod = async (app) => {
 
   app.post(
     '/dev/jobs/run',
-    { schema: { tags: ['dev'], operationId: 'devRunJobs', summary: 'Dispatch pending events and run due jobs now', response: { 200: z.object({ events: z.number(), jobs: z.number() }) } } },
+    {
+      schema: {
+        tags: ['dev'],
+        operationId: 'devRunJobs',
+        summary: 'Dispatch pending events and run due jobs now',
+        response: { 200: z.object({ events: z.number(), jobs: z.number() }) },
+      },
+    },
     async () => app.deps.background.drain(),
   );
 
@@ -280,8 +366,11 @@ export const devRoutes: FastifyPluginAsyncZod = async (app) => {
     '/dev/jobs/auth-sessions-sweep',
     {
       schema: {
-        tags: ['dev'], operationId: 'devRunSessionsSweep', summary: 'Run the session sweep now (v1.1.1; normally daily)',
-        description: 'Prunes revoked-session rows and refresh tokens that can no longer matter (see the `auth.sessions.sweep` job). Move time with POST /dev/clock first to see it act.',
+        tags: ['dev'],
+        operationId: 'devRunSessionsSweep',
+        summary: 'Run the session sweep now (v1.1.1; normally daily)',
+        description:
+          'Prunes revoked-session rows and refresh tokens that can no longer matter (see the `auth.sessions.sweep` job). Move time with POST /dev/clock first to see it act.',
         response: { 200: z.object({ at: z.string(), revocations_pruned: z.number().int(), refresh_tokens_pruned: z.number().int() }) },
       },
     },

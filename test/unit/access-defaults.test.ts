@@ -49,13 +49,18 @@ after(() => rmSync(dir, { recursive: true, force: true }));
 
 /** A grant tree with the withheld sub functions (slugs, and the items keyed by their labels) taken out. */
 function withoutWithheld(tabs: Record<string, TabGrant>): Record<string, TabGrant> {
-  return Object.fromEntries(Object.entries(tabs).map(([tab, g]) => {
-    const w = withheld.filter((x) => x.tab === tab);
-    return [tab, {
-      subs: g.subs.filter((s) => !w.some((x) => x.slug === s)),
-      items: Object.fromEntries(Object.entries(g.items).filter(([item]) => !w.some((x) => x.label === item))),
-    }];
-  }));
+  return Object.fromEntries(
+    Object.entries(tabs).map(([tab, g]) => {
+      const w = withheld.filter((x) => x.tab === tab);
+      return [
+        tab,
+        {
+          subs: g.subs.filter((s) => !w.some((x) => x.slug === s)),
+          items: Object.fromEntries(Object.entries(g.items).filter(([item]) => !w.some((x) => x.label === item))),
+        },
+      ];
+    }),
+  );
 }
 
 describe('default grants after the P1-PRE-02 re-vendor', () => {
@@ -63,15 +68,33 @@ describe('default grants after the P1-PRE-02 re-vendor', () => {
     // Changing this is an owner decision (P1-PRE-03; Q-01, Q-02, Q-03, Q-15), never a side effect.
     assert.deepEqual(WITHHELD_FROM_DEFAULTS, {
       residents: ['Household vulnerability', 'Barangay updates'],
-      sakuna: ['Barangay preparedness', 'Command & response', 'Evacuee monitoring', 'Relief & logistics', 'Damage & needs', 'Reports & executive'],
+      sakuna: [
+        'Barangay preparedness',
+        'Command & response',
+        'Evacuee monitoring',
+        'Relief & logistics',
+        'Damage & needs',
+        'Reports & executive',
+      ],
     });
   });
 
   it('the vendored nav lists Sakuna’s 10 sub functions and ERPAT, as the portal does', () => {
-    assert.deepEqual(tabByKey('sakuna')!.subs.map((s) => s.label), [
-      'Incident reports', 'Hotlines', 'Evacuation centres', 'Advisories & alerts', 'Barangay preparedness',
-      'Command & response', 'Evacuee monitoring', 'Relief & logistics', 'Damage & needs', 'Reports & executive',
-    ]);
+    assert.deepEqual(
+      tabByKey('sakuna')!.subs.map((s) => s.label),
+      [
+        'Incident reports',
+        'Hotlines',
+        'Evacuation centres',
+        'Advisories & alerts',
+        'Barangay preparedness',
+        'Command & response',
+        'Evacuee monitoring',
+        'Relief & logistics',
+        'Damage & needs',
+        'Reports & executive',
+      ],
+    );
     assert.ok(TAB_ITEMS['tulong']!.some((g) => g.group === 'Social welfare' && g.items.includes('ERPAT')));
     assert.equal(TABS.length, 14);
   });
@@ -82,7 +105,9 @@ describe('default grants after the P1-PRE-02 re-vendor', () => {
 
   it('grants differ from the portal’s only for the four broad defaults, and only by the withheld sub functions', () => {
     assert.deepEqual(Object.keys(vendored).sort(), Object.keys(portal).sort());
-    const differing = Object.keys(portal).filter((who) => JSON.stringify(portal[who]) !== JSON.stringify(vendored[who])).sort();
+    const differing = Object.keys(portal)
+      .filter((who) => JSON.stringify(portal[who]) !== JSON.stringify(vendored[who]))
+      .sort();
     assert.deepEqual(differing, ['role administrator', 'role auditor', 'role mayor', 'sample viewer']);
     for (const who of differing) assert.deepEqual(vendored[who], withoutWithheld(portal[who]!), who);
   });
@@ -94,8 +119,22 @@ describe('default grants after the P1-PRE-02 re-vendor', () => {
     for (const who of proposed) assert.ok(vendored[who]!['sakuna']!.subs.includes('command-and-response'), who);
     // Sakuna step 7 (Kim, 20 Nov 2026): Barangay updates by explicit role lines: the barangay hall sends, the Civil
     // Registrar (head and staff) and the MPDC (head approves moves, staff read) review.
-    const updates = ['role punong-barangay', 'role barangay-secretary', 'role civil-registrar', 'role civil-registrar-staff', 'role mpdc', 'role mpdc-staff', 'sample tawad1'];
-    assert.deepEqual(Object.entries(vendored).filter(([, tabs]) => tabs['residents']?.subs.includes('barangay-updates')).map(([w]) => w).sort(), [...updates].sort());
+    const updates = [
+      'role punong-barangay',
+      'role barangay-secretary',
+      'role civil-registrar',
+      'role civil-registrar-staff',
+      'role mpdc',
+      'role mpdc-staff',
+      'sample tawad1',
+    ];
+    assert.deepEqual(
+      Object.entries(vendored)
+        .filter(([, tabs]) => tabs['residents']?.subs.includes('barangay-updates'))
+        .map(([w]) => w)
+        .sort(),
+      [...updates].sort(),
+    );
     for (const [who, tabs] of Object.entries(vendored).filter(([w]) => !proposed.includes(w))) {
       for (const w of withheld) {
         if (w.label === 'Barangay updates' && updates.includes(who)) continue;
@@ -109,7 +148,11 @@ describe('default grants after the P1-PRE-02 re-vendor', () => {
 
   it('the broad defaults keep the Sakuna access they had: the 4 original sub functions, View only', () => {
     for (const key of ['mayor', 'administrator', 'auditor']) {
-      assert.deepEqual(roleByKey(key)!.grant['sakuna']!.subs, ['incident-reports', 'hotlines', 'evacuation-centres', 'advisories-and-alerts'], key);
+      assert.deepEqual(
+        roleByKey(key)!.grant['sakuna']!.subs,
+        ['incident-reports', 'hotlines', 'evacuation-centres', 'advisories-and-alerts'],
+        key,
+      );
       assert.deepEqual(new Set(Object.values(roleByKey(key)!.grant['sakuna']!.items).flat()), new Set(['View']), key);
     }
     const viewer = PEOPLE.find((p) => p.id === 'viewer')!;
@@ -118,8 +161,19 @@ describe('default grants after the P1-PRE-02 re-vendor', () => {
   });
 
   it('ERPAT joins exactly the grants that hold every Tulong item', () => {
-    const holders = Object.entries(vendored).filter(([, tabs]) => tabs['tulong']?.items['ERPAT']).map(([who]) => who).sort();
-    assert.deepEqual(holders, ['role administrator', 'role auditor', 'role mayor', 'role mswdo', 'role mswdo-staff', 'sample mswdo-head', 'sample viewer']);
+    const holders = Object.entries(vendored)
+      .filter(([, tabs]) => tabs['tulong']?.items['ERPAT'])
+      .map(([who]) => who)
+      .sort();
+    assert.deepEqual(holders, [
+      'role administrator',
+      'role auditor',
+      'role mayor',
+      'role mswdo',
+      'role mswdo-staff',
+      'sample mswdo-head',
+      'sample viewer',
+    ]);
     for (const [who, tabs] of Object.entries(vendored)) {
       const items = tabs['tulong']?.items;
       if (!items?.['ERPAT']) continue;

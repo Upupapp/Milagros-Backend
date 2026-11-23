@@ -158,9 +158,12 @@ export class PgStore implements DataStore {
     const status = await migrationStatus(this.pool, this.schema);
     const problems = [...status.problems];
     if (!status.tracked) problems.push(`schema ${this.schema} has never been migrated`);
-    else if (status.pending.length) problems.push(`schema ${this.schema} is missing migrations ${status.pending.map((m) => m.file).join(', ')}`);
+    else if (status.pending.length)
+      problems.push(`schema ${this.schema} is missing migrations ${status.pending.map((m) => m.file).join(', ')}`);
     if (problems.length) {
-      throw new MigrationError(`${problems.join('; ')}. Run \`npm run db:migrate\` with DATABASE_URL and DATABASE_SCHEMA=${this.schema} (or set DATABASE_MIGRATIONS=apply).`);
+      throw new MigrationError(
+        `${problems.join('; ')}. Run \`npm run db:migrate\` with DATABASE_URL and DATABASE_SCHEMA=${this.schema} (or set DATABASE_MIGRATIONS=apply).`,
+      );
     }
     const r = await this.pool.query<{ t: string }>('SELECT tablename AS t FROM pg_tables WHERE schemaname = $1', [this.schema]);
     for (const { t } of r.rows) this.known.add(t);
@@ -286,7 +289,9 @@ export class PgStore implements DataStore {
   async ensure(db: Queryable, tx: Tx, spec: CollectionSpec<Row>): Promise<void> {
     if (await this.exists(db, tx, spec.name)) return;
     if (this.migrations !== 'off') {
-      throw new MigrationError(`table ${this.schema}.${spec.name} does not exist: add a migration for it (npm run db:migration:new) and run npm run db:migrate`);
+      throw new MigrationError(
+        `table ${this.schema}.${spec.name} does not exist: add a migration for it (npm run db:migration:new) and run npm run db:migrate`,
+      );
     }
     await db.query(`CREATE SCHEMA IF NOT EXISTS "${this.schema}"`);
     for (const st of collectionDdl(spec, this.schema)) await db.query(st.sql);
@@ -322,7 +327,10 @@ export class PgStore implements DataStore {
     }
     await this.run(() =>
       this.onConnection(async (db) => {
-        const r = await db.query<{ t: string }>('SELECT tablename AS t FROM pg_tables WHERE schemaname = $1 AND tablename <> $2', [this.schema, MIGRATIONS_TABLE]);
+        const r = await db.query<{ t: string }>('SELECT tablename AS t FROM pg_tables WHERE schemaname = $1 AND tablename <> $2', [
+          this.schema,
+          MIGRATIONS_TABLE,
+        ]);
         if (r.rows.length) await db.query(`TRUNCATE ${r.rows.map(({ t }) => this.table(t)).join(', ')}`);
       }),
     );
@@ -420,7 +428,13 @@ class PgRepository<T extends Row> implements Repository<T> {
       const limit = query.limit === undefined ? '' : ` LIMIT ${Math.max(0, Math.trunc(query.limit))}`;
       const keys = fields.filter((f) => !SYSTEM.has(f));
       const params = [...q.params, keys];
-      const r = await db.query<{ id: string; version: number; created_at: string; updated_at: string; data: Record<string, unknown> | null }>(
+      const r = await db.query<{
+        id: string;
+        version: number;
+        created_at: string;
+        updated_at: string;
+        data: Record<string, unknown> | null;
+      }>(
         `SELECT id, version, created_at, updated_at, (SELECT jsonb_object_agg(e.k, e.v) FROM jsonb_each(data) AS e(k, v) WHERE e.k = ANY($${params.length}::text[])) AS data ` +
           `FROM ${this.t}${q.sql} ORDER BY created_at ${dir}, id ${dir}${limit}`,
         params,
@@ -536,7 +550,8 @@ class PgRepository<T extends Row> implements Repository<T> {
    */
   private mapError(err: unknown): unknown {
     const e = err as { code?: string; constraint?: string };
-    if (e?.code === '22P05' || e?.code === '22021') return new InvalidValueError(`${this.spec.name}: text must not contain the NUL character (U+0000)`);
+    if (e?.code === '22P05' || e?.code === '22021')
+      return new InvalidValueError(`${this.spec.name}: text must not contain the NUL character (U+0000)`);
     if (e?.code !== '23505') return err;
     if (e.constraint?.endsWith('_pkey')) return new UniqueViolationError(this.spec.name, ['id']);
     const m = /__u(\d+)$/.exec(e.constraint ?? '');
@@ -569,7 +584,13 @@ function dataOf(row: Row): Record<string, unknown> {
   return stripSystem(row as unknown as Record<string, unknown>);
 }
 
-function toRow<T extends Row>(r: { id: string; version: number; created_at: string; updated_at: string; data: Record<string, unknown> }): T {
+function toRow<T extends Row>(r: {
+  id: string;
+  version: number;
+  created_at: string;
+  updated_at: string;
+  data: Record<string, unknown>;
+}): T {
   return { ...r.data, id: r.id, version: r.version, created_at: r.created_at, updated_at: r.updated_at } as unknown as T;
 }
 

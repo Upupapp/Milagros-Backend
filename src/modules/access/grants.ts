@@ -67,7 +67,10 @@ interface AccessDiff {
  * the whole LGU only gives; going from the whole LGU to chosen barangays only takes; between barangay lists, each
  * barangay added gives and each removed takes.
  */
-export function accessDiff(before: { scope: Scope; tabs: Record<string, TabGrant> }, after: { scope: Scope; tabs: Record<string, TabGrant> }): AccessDiff {
+export function accessDiff(
+  before: { scope: Scope; tabs: Record<string, TabGrant> },
+  after: { scope: Scope; tabs: Record<string, TabGrant> },
+): AccessDiff {
   const a = tabAtoms(before.tabs);
   const b = tabAtoms(after.tabs);
   const added = [...b].filter((x) => !a.has(x));
@@ -84,7 +87,10 @@ export function accessDiff(before: { scope: Scope; tabs: Record<string, TabGrant
 }
 
 /** The portal's applyRole: the role's title and access replace what the person had. A barangay role keeps the barangays they already had. */
-export function applyRoleTo(p: Person, role: { key: string; title: string; scope: 'lgu' | 'barangay'; grant: Record<string, TabGrant> }): Person {
+export function applyRoleTo(
+  p: Person,
+  role: { key: string; title: string; scope: 'lgu' | 'barangay'; grant: Record<string, TabGrant> },
+): Person {
   return {
     ...p,
     role: role.title,

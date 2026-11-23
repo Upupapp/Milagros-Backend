@@ -20,24 +20,39 @@ describe('appeals, release and pickup (Sprint 15)', () => {
   let tawad1: H;
   let mswdo2: H;
   const tick = () => clock.advance(60_000);
-  const move = (h: H, id: string, body: Record<string, unknown>) => { tick(); return call('POST', `/staff/requests/${id}/transition`, h, body); };
+  const move = (h: H, id: string, body: Record<string, unknown>) => {
+    tick();
+    return call('POST', `/staff/requests/${id}/transition`, h, body);
+  };
   const fileAid = async () => {
     tick();
-    const r = await call('POST', '/citizen/requests', ben.h, await withRequiredFiles(app, ben.h, { client_uuid: randomUUID(), service_key: 'tulong_medical' }));
+    const r = await call(
+      'POST',
+      '/citizen/requests',
+      ben.h,
+      await withRequiredFiles(app, ben.h, { client_uuid: randomUUID(), service_key: 'tulong_medical' }),
+    );
     assert.equal(r.statusCode, 201, r.body);
     return r.json().id as string;
   };
   /** Files a Medical AICS application and has `who` reject it. */
   const rejected = async (who: H) => {
     const id = await fileAid();
-    const res = await move(who, id, { to: 'Rejected', reason: 'The hospital bill is not in your name.', guidance: 'Ask the hospital for a bill in your name.' });
+    const res = await move(who, id, {
+      to: 'Rejected',
+      reason: 'The hospital bill is not in your name.',
+      guidance: 'Ask the hospital for a bill in your name.',
+    });
     assert.equal(res.statusCode, 200, res.body);
     return id;
   };
   /** The app allows one active application per program: close what a test left open. */
   const cancel = async (id: string) => assert.equal((await call('POST', `/citizen/requests/${id}/cancel`, ben.h, {})).statusCode, 200);
   const mine = async (id: string) => (await call('GET', `/citizen/requests/${id}`, ben.h)).json();
-  const appeal = (id: string, grounds = GROUNDS) => { tick(); return call('POST', `/citizen/requests/${id}/appeal`, ben.h, { grounds }); };
+  const appeal = (id: string, grounds = GROUNDS) => {
+    tick();
+    return call('POST', `/citizen/requests/${id}/appeal`, ben.h, { grounds });
+  };
   async function signInAll() {
     ben.h = bearer(await signIn(app, ben.email, 'password-1'));
     sa = bearer(await signIn(app, staff('sa')));
@@ -46,7 +61,8 @@ describe('appeals, release and pickup (Sprint 15)', () => {
   }
 
   before(async () => {
-    app = await buildDemoApp({}, { clock }); await reopenDokyu(app);
+    app = await buildDemoApp({}, { clock });
+    await reopenDokyu(app);
     call = caller(app);
     ben = await verifiedCitizen(app, { first: 'Carmela', last: 'Apela', mobile: '09171230002', barangay: 'Tawad' });
     await signInAll();
@@ -61,7 +77,10 @@ describe('appeals, release and pickup (Sprint 15)', () => {
     assert.equal(r.appeal_until, '2026-11-03', '30 days from the rejection (Manila date)');
     assert.equal(r.rejectionGuidance, 'Ask the hospital for a bill in your name.');
     const d = (await call('GET', `/staff/requests/${id}`, sa)).json();
-    assert.deepEqual(d.steps.map((s: { label: string }) => s.label), ['Record an appeal']);
+    assert.deepEqual(
+      d.steps.map((s: { label: string }) => s.label),
+      ['Record an appeal'],
+    );
   });
 
   it('the appeal needs a reason, then the request waits Under Review; granted, it goes back to verification', async () => {
@@ -87,14 +106,21 @@ describe('appeals, release and pickup (Sprint 15)', () => {
     const queue = (await call('GET', '/staff/requests?kind=tulong', mswdo2)).json().items.find((x: { id: string }) => x.id === id);
     assert.equal(queue.appeal_state, 'open');
     const d = (await call('GET', `/staff/requests/${id}`, mswdo2)).json();
-    assert.deepEqual(d.steps.map((s: { label: string }) => s.label), ['Grant the appeal', 'Deny the appeal']);
+    assert.deepEqual(
+      d.steps.map((s: { label: string }) => s.label),
+      ['Grant the appeal', 'Deny the appeal'],
+    );
     assert.equal(d.steps[0].blocked, 'The person who rejected it cannot decide its appeal.');
     assert.equal(d.appeal.rejected_by, 'MSWDO Staff 2');
     const same = await move(mswdo2, id, { to: 'Under Verification', reason: 'The documents support the request.' });
     assert.equal(same.statusCode, 409);
     assert.equal(same.json().error.code, 'STEP_BLOCKED');
     assert.equal((await move(sa, id, { to: 'Under Verification', reason: 'short' })).json().error.code, 'REASON_REQUIRED');
-    assert.equal((await move(sa, id, { to: 'Resubmitted' })).json().error.code, 'ILLEGAL_TRANSITION', 'an open appeal has only its own two steps');
+    assert.equal(
+      (await move(sa, id, { to: 'Resubmitted' })).json().error.code,
+      'ILLEGAL_TRANSITION',
+      'an open appeal has only its own two steps',
+    );
     const granted = await move(sa, id, { to: 'Under Verification', reason: 'The documents support the request.' });
     assert.equal(granted.statusCode, 200, granted.body);
     const g = await mine(id);
@@ -102,7 +128,10 @@ describe('appeals, release and pickup (Sprint 15)', () => {
     assert.equal(g.appeal.state, 'granted');
     assert.equal(g.adminRemarks, null);
     assert.equal(g.rejectionGuidance, null);
-    assert.ok(granted.json().steps.some((s: { to: string }) => s.to === 'Approved'), 'the normal flow continues');
+    assert.ok(
+      granted.json().steps.some((s: { to: string }) => s.to === 'Approved'),
+      'the normal flow continues',
+    );
     assert.ok((await notesFor(app, ben.userId)).includes('request.appeal_granted'));
 
     // Rejected again: one appeal per request, already used.
@@ -163,9 +192,24 @@ describe('appeals, release and pickup (Sprint 15)', () => {
 
   it('Mark to Release issues a claim code for the resident only; release needs it (or a checked ID)', async () => {
     tick();
-    const r = (await call('POST', '/citizen/requests', ben.h, await withRequiredFiles(app, ben.h, { client_uuid: randomUUID(), service_key: 'dokyu_indigency', form_fields: { purpose: 'Medical Assistance' } }))).json();
+    const r = (
+      await call(
+        'POST',
+        '/citizen/requests',
+        ben.h,
+        await withRequiredFiles(app, ben.h, {
+          client_uuid: randomUUID(),
+          service_key: 'dokyu_indigency',
+          form_fields: { purpose: 'Medical Assistance' },
+        }),
+      )
+    ).json();
     const id = r.id as string;
-    for (const req of ['One (1) valid government-issued ID', 'Barangay Certification of Indigency', 'Brief interview / case assessment with the Municipal Social Welfare and Development Office']) {
+    for (const req of [
+      'One (1) valid government-issued ID',
+      'Barangay Certification of Indigency',
+      'Brief interview / case assessment with the Municipal Social Welfare and Development Office',
+    ]) {
       await call('POST', `/staff/requests/${id}/requirements`, tawad1, { requirement: req, received: true });
     }
     assert.equal((await move(tawad1, id, { to: 'Under Verification' })).statusCode, 200);
@@ -186,32 +230,64 @@ describe('appeals, release and pickup (Sprint 15)', () => {
     assert.equal(row.can_release, true);
     // MSWDO Staff 2 opens Release & pickup since portal 7799c6d (the two certified copies, BE-12) but not for Indigency.
     assert.ok(!(await call('GET', '/staff/pickup?kind=dokyu', mswdo2)).json().items.some((x: { id: string }) => x.id === id));
-    assert.equal((await call('GET', '/staff/pickup?kind=dokyu', bearer(await signIn(app, staff('editor1'))))).json().error.code, 'NO_ACCESS');
+    assert.equal(
+      (await call('GET', '/staff/pickup?kind=dokyu', bearer(await signIn(app, staff('editor1'))))).json().error.code,
+      'NO_ACCESS',
+    );
 
     assert.equal((await move(tawad1, id, { to: 'Released', claim_code: citizen.claim_code })).json().error.code, 'RELEASED_TO_REQUIRED');
-    assert.equal((await move(tawad1, id, { to: 'Released', released_to: 'Carmela Apela', claim_code: 'AAAA-AAAA' })).json().error.code, 'CLAIM_CODE_MISMATCH');
-    assert.equal((await move(tawad1, id, { to: 'Released', released_to: 'Carmela Apela', id_checked: true })).json().error.code, 'CLAIM_CODE_REQUIRED');
-    const rel = await move(tawad1, id, { to: 'Released', released_to: 'Carmela Apela', claim_code: citizen.claim_code.toLowerCase().replace('-', '') });
+    assert.equal(
+      (await move(tawad1, id, { to: 'Released', released_to: 'Carmela Apela', claim_code: 'AAAA-AAAA' })).json().error.code,
+      'CLAIM_CODE_MISMATCH',
+    );
+    assert.equal(
+      (await move(tawad1, id, { to: 'Released', released_to: 'Carmela Apela', id_checked: true })).json().error.code,
+      'CLAIM_CODE_REQUIRED',
+    );
+    const rel = await move(tawad1, id, {
+      to: 'Released',
+      released_to: 'Carmela Apela',
+      claim_code: citizen.claim_code.toLowerCase().replace('-', ''),
+    });
     assert.equal(rel.statusCode, 200, rel.body);
     assert.equal(rel.json().release.released_to, 'Carmela Apela');
     assert.equal(rel.json().release.released_by, 'Brgy. Tawad Staff 1');
     assert.equal(rel.json().release.method, 'claim_code');
     assert.equal(rel.json().history.at(-1).remarks, 'Released to Carmela Apela.');
-    assert.ok(!(await call('GET', '/staff/pickup?kind=dokyu', tawad1)).json().items.some((x: { id: string }) => x.id === id), 'no longer waiting');
-    assert.ok((await call('GET', '/staff/pickup?kind=dokyu&status=released', tawad1)).json().items.some((x: { id: string }) => x.id === id));
+    assert.ok(
+      !(await call('GET', '/staff/pickup?kind=dokyu', tawad1)).json().items.some((x: { id: string }) => x.id === id),
+      'no longer waiting',
+    );
+    assert.ok(
+      (await call('GET', '/staff/pickup?kind=dokyu&status=released', tawad1)).json().items.some((x: { id: string }) => x.id === id),
+    );
   });
 
   it('Tulong payouts list approved aid; release with a checked ID is recorded as such', async () => {
     const id = await fileAid();
     const d = (await call('GET', `/staff/requests/${id}`, mswdo2)).json();
-    for (const q of d.requirements) await call('POST', `/staff/requests/${id}/requirements`, mswdo2, { requirement: q.label, received: true });
+    for (const q of d.requirements)
+      await call('POST', `/staff/requests/${id}/requirements`, mswdo2, { requirement: q.label, received: true });
     await move(mswdo2, id, { to: 'Under Verification' });
     assert.equal((await move(mswdo2, id, { to: 'Approved' })).statusCode, 200);
-    assert.ok((await call('GET', '/staff/pickup?kind=tulong', sa)).json().items.some((x: { id: string; status: string }) => x.id === id && x.status === 'Approved'));
-    assert.equal((await call('GET', '/staff/pickup?kind=tulong', mswdo2)).json().error.code, 'NO_ACCESS', 'mswdo2 holds Applications, not Payouts');
+    assert.ok(
+      (await call('GET', '/staff/pickup?kind=tulong', sa))
+        .json()
+        .items.some((x: { id: string; status: string }) => x.id === id && x.status === 'Approved'),
+    );
+    assert.equal(
+      (await call('GET', '/staff/pickup?kind=tulong', mswdo2)).json().error.code,
+      'NO_ACCESS',
+      'mswdo2 holds Applications, not Payouts',
+    );
     const m = await move(mswdo2, id, { to: 'Mark to Release' });
     assert.equal(m.json().release.pickup, m.json().request.office, 'a municipal service is collected at its office');
-    const rel = await move(sa, id, { to: 'Released', released_to: 'Carmela Apela', id_checked: true, remarks: 'Checked her PhilSys ID at the counter.' });
+    const rel = await move(sa, id, {
+      to: 'Released',
+      released_to: 'Carmela Apela',
+      id_checked: true,
+      remarks: 'Checked her PhilSys ID at the counter.',
+    });
     assert.equal(rel.statusCode, 200, rel.body);
     assert.equal(rel.json().release.method, 'id_checked');
     const audit = await app.deps.store.repo(C.auditLog).all({ entity_id: id });

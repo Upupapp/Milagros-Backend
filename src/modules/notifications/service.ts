@@ -1,7 +1,16 @@
 import { definedOnly } from '../../lib/objects.ts';
 import { byKeyDesc, keysetPageDesc } from '../../lib/pagination.ts';
 import type { FastifyRequest } from 'fastify';
-import { C, isClaimed, type BroadcastRow, type DeliveryLogRow, type NotificationCategory, type NotificationRow, type NotificationTemplateRow, type PrefChannel } from '../../data/collections.ts';
+import {
+  C,
+  isClaimed,
+  type BroadcastRow,
+  type DeliveryLogRow,
+  type NotificationCategory,
+  type NotificationRow,
+  type NotificationTemplateRow,
+  type PrefChannel,
+} from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
 import type { Deps } from '../../container.ts';
 import type { FindQuery, NewRow, Repository, RepositoryFactory } from '../../ports/repository.ts';
@@ -18,13 +27,35 @@ const TAB = 'notifications';
 
 // ---------------------------------------------------------------- inbox
 const itemDto = (n: NotificationRow) => ({
-  id: n.id, kind: n.kind, channel: n.category, level: n.level, title: n.title, body: n.body, deep_link: n.deep_link, data: n.data, read: n.read_at !== null, read_at: n.read_at, created_at: n.created_at,
+  id: n.id,
+  kind: n.kind,
+  channel: n.category,
+  level: n.level,
+  title: n.title,
+  body: n.body,
+  deep_link: n.deep_link,
+  data: n.data,
+  read: n.read_at !== null,
+  read_at: n.read_at,
+  created_at: n.created_at,
 });
-export async function inbox(req: FastifyRequest, q: { channel?: NotificationCategory | 'all' | undefined; unread?: boolean | undefined; cursor?: string | undefined; limit?: number | undefined }) {
+export async function inbox(
+  req: FastifyRequest,
+  q: {
+    channel?: NotificationCategory | 'all' | undefined;
+    unread?: boolean | undefined;
+    cursor?: string | undefined;
+    limit?: number | undefined;
+  },
+) {
   const user = requireUser(req);
   const all = await req.server.deps.store.repo(C.notifications).all({ user_id: user.id });
   const unread = { all: 0, requests: 0, balita: 0, events: 0, advisories: 0, account: 0 };
-  for (const n of all) if (!n.read_at) { unread.all++; unread[n.category]++; }
+  for (const n of all)
+    if (!n.read_at) {
+      unread.all++;
+      unread[n.category]++;
+    }
   let rows = all;
   if (q.channel && q.channel !== 'all') rows = rows.filter((n) => n.category === q.channel);
   if (q.unread) rows = rows.filter((n) => !n.read_at);
@@ -45,7 +76,9 @@ export async function markAllRead(req: FastifyRequest, channel?: NotificationCat
   const { store, clock } = req.server.deps;
   return store.run(async (tx) => {
     const at = clock.now().toISOString();
-    const rows = (await tx.repo(C.notifications).all({ user_id: user.id })).filter((n) => !n.read_at && (!channel || n.category === channel));
+    const rows = (await tx.repo(C.notifications).all({ user_id: user.id })).filter(
+      (n) => !n.read_at && (!channel || n.category === channel),
+    );
     for (const n of rows) await tx.repo(C.notifications).update(n.id, { read_at: at });
     return { marked: rows.length };
   });
@@ -55,12 +88,24 @@ export async function markAllRead(req: FastifyRequest, channel?: NotificationCat
 export async function getPrefs(req: FastifyRequest) {
   const user = requireUser(req);
   const p = await req.server.deps.store.repo(C.notificationPreferences).findOne({ user_id: user.id });
-  return { channels: { ...DEFAULT_CHANNELS, ...(p?.channels ?? {}), emergency_advisories: true }, quiet_hours: p?.quiet_hours ?? DEFAULT_QUIET, locked: ['emergency_advisories'] };
+  return {
+    channels: { ...DEFAULT_CHANNELS, ...(p?.channels ?? {}), emergency_advisories: true },
+    quiet_hours: p?.quiet_hours ?? DEFAULT_QUIET,
+    locked: ['emergency_advisories'],
+  };
 }
-export async function putPrefs(req: FastifyRequest, body: { channels?: Partial<Record<PrefChannel, boolean>> | undefined; quiet_hours?: { enabled: boolean; start: string; end: string } | undefined }) {
+export async function putPrefs(
+  req: FastifyRequest,
+  body: {
+    channels?: Partial<Record<PrefChannel, boolean>> | undefined;
+    quiet_hours?: { enabled: boolean; start: string; end: string } | undefined;
+  },
+) {
   const user = requireUser(req);
-  if (body.channels?.emergency_advisories === false) throw new AppError(400, 'EMERGENCY_LOCKED', 'Emergency advisories are always on', { field: 'channels.emergency_advisories' });
-  if (body.quiet_hours && body.quiet_hours.start === body.quiet_hours.end) throw new AppError(400, 'VALIDATION_FAILED', 'Quiet hours need different start and end times', { field: 'quiet_hours' });
+  if (body.channels?.emergency_advisories === false)
+    throw new AppError(400, 'EMERGENCY_LOCKED', 'Emergency advisories are always on', { field: 'channels.emergency_advisories' });
+  if (body.quiet_hours && body.quiet_hours.start === body.quiet_hours.end)
+    throw new AppError(400, 'VALIDATION_FAILED', 'Quiet hours need different start and end times', { field: 'quiet_hours' });
   const { store } = req.server.deps;
   await store.run(async (tx) => {
     const repo = tx.repo(C.notificationPreferences);
@@ -74,13 +119,35 @@ export async function putPrefs(req: FastifyRequest, body: { channels?: Partial<R
 }
 
 // ---------------------------------------------------------------- templates
-const tplDto = (t: NotificationTemplateRow) => ({ key: t.key, name: t.name, when: t.when, title: t.title, body: t.body, status: t.status, edited_by: t.edited_by, updated_at: t.updated_at, version: t.version });
+const tplDto = (t: NotificationTemplateRow) => ({
+  key: t.key,
+  name: t.name,
+  when: t.when,
+  title: t.title,
+  body: t.body,
+  status: t.status,
+  edited_by: t.edited_by,
+  updated_at: t.updated_at,
+  version: t.version,
+});
 export async function listTemplates(req: FastifyRequest) {
   const ctx = await requireStaff(req);
   assertSub(ctx.person, TAB, 'Templates');
-  return { placeholders: '{title} and {body} are the built-in wording; data keys such as {reference} or {ref} also work.', items: (await req.server.deps.store.repo(C.notificationTemplates).all()).sort((a, b) => a.name.localeCompare(b.name)).map(tplDto) };
+  return {
+    placeholders: '{title} and {body} are the built-in wording; data keys such as {reference} or {ref} also work.',
+    items: (await req.server.deps.store.repo(C.notificationTemplates).all()).sort((a, b) => a.name.localeCompare(b.name)).map(tplDto),
+  };
 }
-export async function updateTemplate(req: FastifyRequest, key: string, input: { title?: string | undefined; body?: string | undefined; status?: 'Active' | 'Paused' | undefined; expected_version?: number | undefined }) {
+export async function updateTemplate(
+  req: FastifyRequest,
+  key: string,
+  input: {
+    title?: string | undefined;
+    body?: string | undefined;
+    status?: 'Active' | 'Paused' | undefined;
+    expected_version?: number | undefined;
+  },
+) {
   const { expected_version, ...patch } = input;
   const ctx = await requireStaff(req);
   assertSub(ctx.person, TAB, 'Templates');
@@ -92,7 +159,13 @@ export async function updateTemplate(req: FastifyRequest, key: string, input: { 
     const { saved } = await saveChange(tx, req, tx.repo(C.notificationTemplates), t, clean, {
       expectedVersion: expected_version,
       meta: { edited_by: ctx.actor.name },
-      audit: (saved) => ({ action: 'notification_template.update', entity: 'notification_template', entity_id: t.id, before: tplDto(t), after: tplDto(saved) }),
+      audit: (saved) => ({
+        action: 'notification_template.update',
+        entity: 'notification_template',
+        entity_id: t.id,
+        before: tplDto(t),
+        after: tplDto(saved),
+      }),
     });
     return tplDto(saved);
   });
@@ -100,8 +173,19 @@ export async function updateTemplate(req: FastifyRequest, key: string, input: { 
 
 // ---------------------------------------------------------------- broadcasts
 const bcDto = (b: BroadcastRow, stats?: Record<string, number>) => ({
-  id: b.id, title: b.title, body: b.body, category: b.category, level: b.level, audience_barangays: b.audience_barangays, audience: b.audience_barangays.length ? b.audience_barangays.join(', ') : 'Whole LGU',
-  status: b.status, scheduled_at: b.scheduled_at, sent_at: b.sent_at, recipients: b.recipients, created_by: b.created_by, created_at: b.created_at,
+  id: b.id,
+  title: b.title,
+  body: b.body,
+  category: b.category,
+  level: b.level,
+  audience_barangays: b.audience_barangays,
+  audience: b.audience_barangays.length ? b.audience_barangays.join(', ') : 'Whole LGU',
+  status: b.status,
+  scheduled_at: b.scheduled_at,
+  sent_at: b.sent_at,
+  recipients: b.recipients,
+  created_by: b.created_by,
+  created_at: b.created_at,
   delivery: stats ?? { sent: 0, failed: 0, no_device: 0, muted: 0, paused: 0 },
   progress: progressOf(b),
 });
@@ -112,38 +196,63 @@ const bcDto = (b: BroadcastRow, stats?: Record<string, number>) => ({
  */
 export function progressOf(b: BroadcastRow) {
   const split = b.chunks_total !== undefined;
-  const status = b.status === 'Cancelled' ? 'cancelled' as const : b.status === 'Sent' ? 'done' as const : split ? 'sending' as const : 'queued' as const;
+  const status =
+    b.status === 'Cancelled'
+      ? ('cancelled' as const)
+      : b.status === 'Sent'
+        ? ('done' as const)
+        : split
+          ? ('sending' as const)
+          : ('queued' as const);
   const sent = b.recipients;
   const skipped = b.skipped ?? 0;
   const failed = b.failed ?? 0;
   const total = b.audience_total ?? (b.status === 'Sent' ? sent + skipped + failed : 0);
   const processed = Math.min(total, sent + skipped + failed);
   return {
-    status, total, sent, skipped, failed, pending: Math.max(0, total - processed),
-    chunks_total: b.chunks_total ?? 0, chunks_done: b.chunks_done ?? 0, chunks_failed: b.chunks_failed ?? 0,
+    status,
+    total,
+    sent,
+    skipped,
+    failed,
+    pending: Math.max(0, total - processed),
+    chunks_total: b.chunks_total ?? 0,
+    chunks_done: b.chunks_done ?? 0,
+    chunks_failed: b.chunks_failed ?? 0,
     percent: status === 'done' ? 100 : total ? Math.floor((processed / total) * 100) : 0,
   };
 }
 async function audience(tx: RepositoryFactory, ctx: StaffContext, names: string[]): Promise<string[]> {
-  const out = [...new Set(await Promise.all(names.map(async (n) => (await resolveBarangayRef(tx, { barangay: n }, 'audience_barangays')).name)))];
+  const out = [
+    ...new Set(await Promise.all(names.map(async (n) => (await resolveBarangayRef(tx, { barangay: n }, 'audience_barangays')).name))),
+  ];
   assertAudienceInScope(ctx.person, TAB, out, 'Choose your barangays: only LGU-wide staff can send to the whole LGU');
   return out;
 }
-const visible = (ctx: StaffContext, b: BroadcastRow) => b.audience_barangays.length === 0 ? ctx.person.superAdmin || ctx.person.scope === 'lgu' : b.audience_barangays.some((x) => inScope(ctx.person, TAB, x));
+const visible = (ctx: StaffContext, b: BroadcastRow) =>
+  b.audience_barangays.length === 0
+    ? ctx.person.superAdmin || ctx.person.scope === 'lgu'
+    : b.audience_barangays.some((x) => inScope(ctx.person, TAB, x));
 
 const EMPTY_STATS = () => ({ sent: 0, failed: 0, no_device: 0, muted: 0, paused: 0 });
 /** Delivery counts per broadcast: one indexed GROUP BY per broadcast (delivery_log.broadcast_id). */
 async function deliveryStats(tx: RepositoryFactory, broadcastIds: string[]) {
   const out = new Map<string, Record<string, number>>();
-  for (const id of broadcastIds) out.set(id, { ...EMPTY_STATS(), ...(await tx.repo(C.deliveryLog).countBy('status', { where: { broadcast_id: id } })) });
+  for (const id of broadcastIds)
+    out.set(id, { ...EMPTY_STATS(), ...(await tx.repo(C.deliveryLog).countBy('status', { where: { broadcast_id: id } })) });
   return out;
 }
 export async function listBroadcasts(req: FastifyRequest) {
   const ctx = await requireStaff(req);
   assertSub(ctx.person, TAB, 'Broadcasts');
   const { store } = req.server.deps;
-  const rows = (await store.repo(C.broadcasts).all()).filter((b) => visible(ctx, b)).sort((a, b) => b.created_at.localeCompare(a.created_at));
-  const stats = await deliveryStats(store, rows.map((r) => r.id));
+  const rows = (await store.repo(C.broadcasts).all())
+    .filter((b) => visible(ctx, b))
+    .sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const stats = await deliveryStats(
+    store,
+    rows.map((r) => r.id),
+  );
   return { items: rows.map((b) => bcDto(b, stats.get(b.id))) };
 }
 /** v1.1.5: one broadcast with its delivery counts and fan-out progress (the portal polls this while it sends). */
@@ -156,18 +265,38 @@ export async function getBroadcast(req: FastifyRequest, id: string) {
   const stats = await deliveryStats(store, [b.id]);
   return bcDto(b, stats.get(b.id));
 }
-export async function createBroadcast(req: FastifyRequest, body: { title: string; body: string; category?: BroadcastRow['category'] | undefined; level?: BroadcastRow['level'] | undefined; audience_barangays?: string[] | undefined; scheduled_at?: string | undefined }) {
+export async function createBroadcast(
+  req: FastifyRequest,
+  body: {
+    title: string;
+    body: string;
+    category?: BroadcastRow['category'] | undefined;
+    level?: BroadcastRow['level'] | undefined;
+    audience_barangays?: string[] | undefined;
+    scheduled_at?: string | undefined;
+  },
+) {
   const ctx = await requireStaff(req);
   assertSub(ctx.person, TAB, 'Broadcasts');
   assertCan(ctx.person, TAB, 'Broadcasts', 'Send');
   const { store, clock, jobs } = req.server.deps;
   const now = clock.now();
   const when = body.scheduled_at ? new Date(body.scheduled_at) : now;
-  if (when.getTime() < now.getTime() - 60_000) throw new AppError(400, 'VALIDATION_FAILED', 'The scheduled time is in the past. Choose a later time.', { field: 'scheduled_at' });
+  if (when.getTime() < now.getTime() - 60_000)
+    throw new AppError(400, 'VALIDATION_FAILED', 'The scheduled time is in the past. Choose a later time.', { field: 'scheduled_at' });
   return store.run(async (tx) => {
     const row = await tx.repo(C.broadcasts).insert({
-      title: body.title.trim(), body: body.body.trim(), category: body.category ?? 'advisories', level: body.level ?? 'info', audience_barangays: await audience(tx, ctx, body.audience_barangays ?? []),
-      status: 'Scheduled', scheduled_at: when.toISOString(), sent_at: null, recipients: 0, created_by: ctx.actor.name, created_by_user_id: ctx.user.id,
+      title: body.title.trim(),
+      body: body.body.trim(),
+      category: body.category ?? 'advisories',
+      level: body.level ?? 'info',
+      audience_barangays: await audience(tx, ctx, body.audience_barangays ?? []),
+      status: 'Scheduled',
+      scheduled_at: when.toISOString(),
+      sent_at: null,
+      recipients: 0,
+      created_by: ctx.actor.name,
+      created_by_user_id: ctx.user.id,
     });
     await jobs.enqueue('broadcast.send', { broadcast_id: row.id }, { key: `broadcast:${row.id}`, tx, runAt: when });
     await appendAudit(tx, req, { action: 'broadcast.create', entity: 'broadcast', entity_id: row.id, before: null, after: bcDto(row) });
@@ -183,25 +312,41 @@ export async function cancelBroadcast(req: FastifyRequest, id: string) {
     if (!b || !visible(ctx, b)) throw new AppError(404, 'NOT_FOUND', `No broadcast "${id}"`);
     if (b.status !== 'Scheduled') throw new AppError(409, 'NOT_SCHEDULED', `This broadcast is already ${b.status}`);
     const saved = await tx.repo(C.broadcasts).update(b.id, { status: 'Cancelled' }, b.version);
-    await appendAudit(tx, req, { action: 'broadcast.cancel', entity: 'broadcast', entity_id: b.id, before: { status: b.status }, after: { status: 'Cancelled' } });
+    await appendAudit(tx, req, {
+      action: 'broadcast.cancel',
+      entity: 'broadcast',
+      entity_id: b.id,
+      before: { status: b.status },
+      after: { status: 'Cancelled' },
+    });
     return bcDto(saved);
   });
 }
 /** Residents a notice goes to: not blocked, and in one of `barangays` (empty or null = the whole LGU). */
 async function audienceUserIds(tx: RepositoryFactory, barangays: readonly string[] | null): Promise<string[]> {
   const rows = await tx.repo(C.residentAccounts).find(barangays?.length ? { in: { barangay: barangays } } : {});
-  return rows.filter((a) => !a.blocked).filter(isClaimed).map((a) => a.user_id);
+  return rows
+    .filter((a) => !a.blocked)
+    .filter(isClaimed)
+    .map((a) => a.user_id);
 }
 
 /** Recipients per fan-out job: each chunk is its own unit of work, so one broadcast never becomes one huge transaction. */
 export const FANOUT_CHUNK = 200;
-const chunks = <T>(xs: T[], n = FANOUT_CHUNK): T[][] => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, (i + 1) * n));
+const chunks = <T>(xs: T[], n = FANOUT_CHUNK): T[][] =>
+  Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, (i + 1) * n));
 
 /**
  * Queues `notify.fanout` jobs (one per FANOUT_CHUNK recipients) in the caller's unit of work. Each notice must carry an
  * `event_id` or `dedupe_key` so a retried chunk never notifies anyone twice.
  */
-async function queueFanOut(jobs: Deps['jobs'], tx: RepositoryFactory, key: string, userIds: string[], notice: Omit<NewNotification, 'user_id'>): Promise<number> {
+async function queueFanOut(
+  jobs: Deps['jobs'],
+  tx: RepositoryFactory,
+  key: string,
+  userIds: string[],
+  notice: Omit<NewNotification, 'user_id'>,
+): Promise<number> {
   if (!notice.event_id && !notice.dedupe_key) throw new Error('fan-out notices need an event_id or dedupe_key');
   const parts = chunks(userIds);
   for (const [i, user_ids] of parts.entries()) await jobs.enqueue('notify.fanout', { user_ids, notice }, { key: `fanout:${key}:${i}`, tx });
@@ -222,8 +367,17 @@ export async function sendBroadcast(deps: Deps, id: string) {
     if (!b || b.status !== 'Scheduled' || b.chunks_total !== undefined) return;
     const ids = await audienceUserIds(tx, b.audience_barangays);
     const parts = chunks(ids);
-    for (const [i, user_ids] of parts.entries()) await jobs.enqueue('broadcast.chunk', { broadcast_id: b.id, user_ids }, { key: `broadcast:${b.id}:${i}`, tx });
-    const counters = { chunks_total: parts.length, chunks_done: 0, chunks_failed: 0, recipients: 0, audience_total: ids.length, skipped: 0, failed: 0 };
+    for (const [i, user_ids] of parts.entries())
+      await jobs.enqueue('broadcast.chunk', { broadcast_id: b.id, user_ids }, { key: `broadcast:${b.id}:${i}`, tx });
+    const counters = {
+      chunks_total: parts.length,
+      chunks_done: 0,
+      chunks_failed: 0,
+      recipients: 0,
+      audience_total: ids.length,
+      skipped: 0,
+      failed: 0,
+    };
     await tx.repo(C.broadcasts).update(b.id, parts.length ? counters : { ...counters, status: 'Sent', sent_at: clock.now().toISOString() });
   });
 }
@@ -235,12 +389,24 @@ export async function sendBroadcastChunk(deps: Deps, id: string, userIds: string
     if (!b || b.status !== 'Scheduled') return;
     let n = 0;
     for (const user_id of userIds) {
-      const row = await notifier.notify(tx, { user_id, category: b.category, kind: 'broadcast', level: b.level, title: b.title, body: b.body, dedupe_key: `broadcast:${b.id}`, deep_link: 'milagros://inbox', data: { broadcast_id: b.id } });
+      const row = await notifier.notify(tx, {
+        user_id,
+        category: b.category,
+        kind: 'broadcast',
+        level: b.level,
+        title: b.title,
+        body: b.body,
+        dedupe_key: `broadcast:${b.id}`,
+        deep_link: 'milagros://inbox',
+        data: { broadcast_id: b.id },
+      });
       if (row) n++;
     }
     const done = (b.chunks_done ?? 0) + 1;
     await tx.repo(C.broadcasts).update(b.id, {
-      chunks_done: done, recipients: b.recipients + n, skipped: (b.skipped ?? 0) + (userIds.length - n),
+      chunks_done: done,
+      recipients: b.recipients + n,
+      skipped: (b.skipped ?? 0) + (userIds.length - n),
       ...(done >= (b.chunks_total ?? 0) ? { status: 'Sent' as const, sent_at: clock.now().toISOString() } : {}),
     });
   });
@@ -256,7 +422,9 @@ export async function recordFailedBroadcastChunk(deps: Deps, id: string, userIds
     if (!b || b.status !== 'Scheduled') return;
     const done = (b.chunks_done ?? 0) + 1;
     await tx.repo(C.broadcasts).update(b.id, {
-      chunks_done: done, chunks_failed: (b.chunks_failed ?? 0) + 1, failed: (b.failed ?? 0) + userIds.length,
+      chunks_done: done,
+      chunks_failed: (b.chunks_failed ?? 0) + 1,
+      failed: (b.failed ?? 0) + userIds.length,
       ...(done >= (b.chunks_total ?? 0) ? { status: 'Sent' as const, sent_at: clock.now().toISOString() } : {}),
     });
   });
@@ -268,14 +436,20 @@ const encodeLogCursor = (l: DeliveryLogRow) => Buffer.from(`${l.created_at}|${l.
 function decodeLogCursor(cursor: string): { at: string; id: string } {
   const raw = Buffer.from(cursor, 'base64url').toString('utf8');
   const i = raw.lastIndexOf('|');
-  if (i < 1 || i === raw.length - 1) throw new AppError(400, 'INVALID_CURSOR', 'The list changed since it was loaded. Reload it and try again.', { field: 'cursor' });
+  if (i < 1 || i === raw.length - 1)
+    throw new AppError(400, 'INVALID_CURSOR', 'The list changed since it was loaded. Reload it and try again.', { field: 'cursor' });
   return { at: raw.slice(0, i), id: raw.slice(i + 1) };
 }
 /**
  * Newest first by (created_at, id), `limit` rows after `cursor` (keyset: rows added meanwhile never shift a page).
  * Reads at most limit + 1 rows past the cursor's timestamp, more only when many rows share that exact timestamp.
  */
-async function deliveryLogPage(logs: Repository<DeliveryLogRow>, query: FindQuery<DeliveryLogRow>, limit: number, cursor: string | undefined) {
+async function deliveryLogPage(
+  logs: Repository<DeliveryLogRow>,
+  query: FindQuery<DeliveryLogRow>,
+  limit: number,
+  cursor: string | undefined,
+) {
   if (!cursor) {
     const rows = await logs.find({ ...query, order: 'desc', limit: limit + 1 });
     return { rows: rows.slice(0, limit), next_cursor: rows.length > limit ? encodeLogCursor(rows[limit - 1]!) : null };
@@ -290,12 +464,18 @@ async function deliveryLogPage(logs: Repository<DeliveryLogRow>, query: FindQuer
     }
   }
 }
-export async function deliveryLog(req: FastifyRequest, q: { broadcast_id?: string | undefined; status?: string | undefined; limit?: number | undefined; cursor?: string | undefined }) {
+export async function deliveryLog(
+  req: FastifyRequest,
+  q: { broadcast_id?: string | undefined; status?: string | undefined; limit?: number | undefined; cursor?: string | undefined },
+) {
   const ctx = await requireStaff(req);
   assertSub(ctx.person, TAB, 'Delivery log');
   const { store } = req.server.deps;
   // Scope: residents' rows by their barangay; rows with no barangay only for LGU-wide staff (same rule as before, now indexed).
-  const query: FindQuery<DeliveryLogRow> = { where: { broadcast_id: q.broadcast_id, status: q.status as DeliveryLogRow['status'] | undefined }, in: scopeIn<DeliveryLogRow>(ctx.person, TAB) };
+  const query: FindQuery<DeliveryLogRow> = {
+    where: { broadcast_id: q.broadcast_id, status: q.status as DeliveryLogRow['status'] | undefined },
+    in: scopeIn<DeliveryLogRow>(ctx.person, TAB),
+  };
   const summary = { ...EMPTY_STATS(), ...(await store.repo(C.deliveryLog).countBy('status', query)) };
   // v1.1.6: cursor paging; without a cursor the first page is what it always was (newest 100, or `limit`).
   const { rows, next_cursor } = await deliveryLogPage(store.repo(C.deliveryLog), query, q.limit ?? 100, q.cursor);
@@ -309,18 +489,50 @@ export async function deliveryLog(req: FastifyRequest, q: { broadcast_id?: strin
     next_cursor,
     items: rows.map((l) => {
       const n = l.notification_id ? notes.get(l.notification_id) : undefined;
-      return { id: l.id, at: l.created_at, status: l.status, transport: l.transport, provider: l.provider, error: l.error, kind: n?.kind ?? null, title: n?.title ?? null, barangay: l.barangay ?? null, broadcast_id: l.broadcast_id ?? n?.data['broadcast_id'] ?? null };
+      return {
+        id: l.id,
+        at: l.created_at,
+        status: l.status,
+        transport: l.transport,
+        provider: l.provider,
+        error: l.error,
+        kind: n?.kind ?? null,
+        title: n?.title ?? null,
+        barangay: l.barangay ?? null,
+        broadcast_id: l.broadcast_id ?? n?.data['broadcast_id'] ?? null,
+      };
     }),
   };
 }
 
 // ---------------------------------------------------------------- opt-in Balita/Events and reminders
 /** Notifies residents who opted in (the notifier drops everyone else); a barangay item goes only to that barangay. Chunked. */
-export async function fanOut(deps: Deps, input: { category: 'balita' | 'events'; kind: string; title: string; body: string; deep_link: string; barangay: string | null; event_id: string; data: Record<string, string> }) {
+export async function fanOut(
+  deps: Deps,
+  input: {
+    category: 'balita' | 'events';
+    kind: string;
+    title: string;
+    body: string;
+    deep_link: string;
+    barangay: string | null;
+    event_id: string;
+    data: Record<string, string>;
+  },
+) {
   const { store, jobs } = deps;
   await store.run(async (tx) => {
     const users = await audienceUserIds(tx, input.barangay ? [input.barangay] : null);
-    await queueFanOut(jobs, tx, `${input.kind}:${input.event_id}`, users, { category: input.category, kind: input.kind, level: 'info', title: input.title, body: input.body, deep_link: input.deep_link, event_id: input.event_id, data: input.data });
+    await queueFanOut(jobs, tx, `${input.kind}:${input.event_id}`, users, {
+      category: input.category,
+      kind: input.kind,
+      level: 'info',
+      title: input.title,
+      body: input.body,
+      deep_link: input.deep_link,
+      event_id: input.event_id,
+      data: input.data,
+    });
   });
 }
 /** Job: reminds residents who marked an event Interested, the day before it starts (once). */
@@ -332,8 +544,16 @@ export async function remindEvents(deps: Deps) {
     for (const e of events) {
       for (const i of await tx.repo(C.eventInterests).all({ event_id: e.id })) {
         await notifier.notify(tx, {
-          user_id: i.user_id, category: 'events', kind: 'event.reminder', level: 'info', title: 'Your event is coming up', body: `${e.title} is tomorrow (${e.time_label}) at ${e.venue}.`,
-          deep_link: `milagros://events/${e.id}`, dedupe_key: `event-reminder:${e.id}`, data: { event_id: e.id }, requested: true,
+          user_id: i.user_id,
+          category: 'events',
+          kind: 'event.reminder',
+          level: 'info',
+          title: 'Your event is coming up',
+          body: `${e.title} is tomorrow (${e.time_label}) at ${e.venue}.`,
+          deep_link: `milagros://events/${e.id}`,
+          dedupe_key: `event-reminder:${e.id}`,
+          data: { event_id: e.id },
+          requested: true,
         });
       }
     }
@@ -341,7 +561,15 @@ export async function remindEvents(deps: Deps) {
 }
 
 // ---------------------------------------------------------------- seed
-const tpl = (key: string, name: string, when: string): NewRow<NotificationTemplateRow> => ({ key, name, when, title: '{title}', body: '{body}', status: 'Active', edited_by: null });
+const tpl = (key: string, name: string, when: string): NewRow<NotificationTemplateRow> => ({
+  key,
+  name,
+  when,
+  title: '{title}',
+  body: '{body}',
+  status: 'Active',
+  edited_by: null,
+});
 /** The portal's 12 templates (+ verification.info_requested, v1.1.1), mapped to the kinds the server sends. Wording defaults to the built-in text. */
 const TEMPLATE_SEED: NewRow<NotificationTemplateRow>[] = [
   tpl('verification.approved', 'Verification approved', 'A resident is verified'),
@@ -361,7 +589,11 @@ const TEMPLATE_SEED: NewRow<NotificationTemplateRow>[] = [
 export async function seedTemplates(store: Deps['store']) {
   return store.run(async (tx) => {
     let n = 0;
-    for (const t of TEMPLATE_SEED) if (!(await tx.repo(C.notificationTemplates).findOne({ key: t.key }))) { await tx.repo(C.notificationTemplates).insert(structuredClone(t)); n++; }
+    for (const t of TEMPLATE_SEED)
+      if (!(await tx.repo(C.notificationTemplates).findOne({ key: t.key }))) {
+        await tx.repo(C.notificationTemplates).insert(structuredClone(t));
+        n++;
+      }
     return { inserted: n };
   });
 }

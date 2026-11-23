@@ -127,15 +127,22 @@ const RELIEF_WORDING: Record<ReliefChange, [string, string]> = {
   decline: ['not accepted', 'Your relief request was not accepted. Open it to see why, if staff gave a reason.'],
   reserve: ['supplies held for you', 'Supplies are being held for your request. Open it to follow it; this is not yet the handover.'],
   cancel: ['supplies no longer held', 'The supplies held for your request are no longer held for it. Open it to see the latest.'],
-  expire: ['hold on supplies ran out', 'The hold on supplies for your request ran out; your request is still accepted. Open it to see the latest.'],
+  expire: [
+    'hold on supplies ran out',
+    'The hold on supplies for your request ran out; your request is still accepted. Open it to see the latest.',
+  ],
   release: ['supplies sent out', 'Staff recorded supplies for your request leaving the warehouse. Open it to see the quantity.'],
   deliver: ['delivery recorded', 'A delivery for your request was recorded. Open it to check what was delivered.'],
   receive: ['receipt recorded', 'Staff recorded that your family received the supplies. Open it to check the quantity.'],
-  resolve_variance: ['follow-up finished', 'The follow-up on damaged or missing supplies is finished. Open your request to read the result.'],
+  resolve_variance: [
+    'follow-up finished',
+    'The follow-up on damaged or missing supplies is finished. Open your request to read the result.',
+  ],
 };
 const reliefNotice = (change: ReliefChange, when: string): CaseNoticeDef => ({
   when,
-  title: (p) => `${str(p['program']).trim() ? `Relief request, ${str(p['program']).trim()}` : 'Relief request'}: ${RELIEF_WORDING[change][0]}`,
+  title: (p) =>
+    `${str(p['program']).trim() ? `Relief request, ${str(p['program']).trim()}` : 'Relief request'}: ${RELIEF_WORDING[change][0]}`,
   body: () => RELIEF_WORDING[change][1],
   deepLink: (p, id) => `milagros://relief/${str(p['intake_id']) || id}`,
   data: (p, id) => ({ intake_id: str(p['intake_id']) || id }),
@@ -191,8 +198,15 @@ const EVACUATION_WHEN: Record<EvacuationChange, string> = {
 
 /** Every resident case notice the server can send, by key. Each is off unless enabled (see the file comment). */
 export const CASE_NOTICES: Record<string, CaseNoticeDef> = {
-  ...Object.fromEntries(Object.entries(COMMAND_WHEN).map(([phase, when]) => [`command.${phase}`, commandNotice(phase as keyof typeof COMMAND_PHASE_LABEL, when)])),
-  ...Object.fromEntries(Object.entries(RELIEF_WHEN).map(([change, when]) => [`relief.${change}`, reliefNotice(change as ReliefChange, when)])),
+  ...Object.fromEntries(
+    Object.entries(COMMAND_WHEN).map(([phase, when]) => [
+      `command.${phase}`,
+      commandNotice(phase as keyof typeof COMMAND_PHASE_LABEL, when),
+    ]),
+  ),
+  ...Object.fromEntries(
+    Object.entries(RELIEF_WHEN).map(([change, when]) => [`relief.${change}`, reliefNotice(change as ReliefChange, when)]),
+  ),
   ...Object.fromEntries(Object.entries(EVACUATION_WHEN).map(([change, when]) => [`evacuation.${change}`, evacuationNotice(when)])),
   'request.fee_assessed': {
     when: 'An office sets or corrects the assessed fee on a Dokyu or Tulong request',
@@ -201,7 +215,13 @@ export const CASE_NOTICES: Record<string, CaseNoticeDef> = {
     title: (p) => `${p['corrected'] === true ? 'Fee changed' : 'Fee to pay'} · ${str(p['reference'])}`,
     body: (p) => {
       const fee = str(p['fee']).trim();
-      const amount = fee ? (p['corrected'] === true ? `the fee is now ${fee}` : `the fee is ${fee}`) : (p['corrected'] === true ? 'the fee was changed' : 'a fee was added');
+      const amount = fee
+        ? p['corrected'] === true
+          ? `the fee is now ${fee}`
+          : `the fee is ${fee}`
+        : p['corrected'] === true
+          ? 'the fee was changed'
+          : 'a fee was added';
       return `${str(p['type_name'])}: ${amount}. Open the request to see how to pay.`;
     },
     deepLink: (_p, id) => `milagros://requests/${id}`,
@@ -212,16 +232,22 @@ export const CASE_NOTICES: Record<string, CaseNoticeDef> = {
 /** The registry key an emitted event maps to, or null when it is not a case update the registry knows. */
 export function caseNoticeKey(type: string, payload: Payload): string | null {
   const key =
-    type === CASE_EVENTS.command ? `command.${str(payload['phase'])}`
-    : type === CASE_EVENTS.relief ? `relief.${str(payload['change'])}`
-    : type === CASE_EVENTS.evacuation ? `evacuation.${str(payload['change'])}`
-    : type === CASE_EVENTS.fee ? 'request.fee_assessed'
-    : null;
+    type === CASE_EVENTS.command
+      ? `command.${str(payload['phase'])}`
+      : type === CASE_EVENTS.relief
+        ? `relief.${str(payload['change'])}`
+        : type === CASE_EVENTS.evacuation
+          ? `evacuation.${str(payload['change'])}`
+          : type === CASE_EVENTS.fee
+            ? 'request.fee_assessed'
+            : null;
   return key && Object.hasOwn(CASE_NOTICES, key) ? key : null;
 }
 
 /** The inbox notice for a committed case event, before the on/off check. Null when it has no resident or no notice. */
-export function caseNotice(e: Pick<OutboxEventRow, 'id' | 'type' | 'entity_id' | 'payload'>): { key: string; notice: NewNotification } | null {
+export function caseNotice(
+  e: Pick<OutboxEventRow, 'id' | 'type' | 'entity_id' | 'payload'>,
+): { key: string; notice: NewNotification } | null {
   const userId = e.payload['user_id'];
   const key = caseNoticeKey(e.type, e.payload);
   if (typeof userId !== 'string' || !userId || !key || !e.entity_id) return null;
@@ -229,8 +255,15 @@ export function caseNotice(e: Pick<OutboxEventRow, 'id' | 'type' | 'entity_id' |
   return {
     key,
     notice: {
-      user_id: userId, category: 'requests', kind: `case.${key}`, level: 'info', event_id: e.id,
-      title: def.title(e.payload), body: def.body(e.payload), deep_link: def.deepLink(e.payload, e.entity_id), data: { notice: key, ...def.data(e.payload, e.entity_id) },
+      user_id: userId,
+      category: 'requests',
+      kind: `case.${key}`,
+      level: 'info',
+      event_id: e.id,
+      title: def.title(e.payload),
+      body: def.body(e.payload),
+      deep_link: def.deepLink(e.payload, e.entity_id),
+      data: { notice: key, ...def.data(e.payload, e.entity_id) },
     },
   };
 }
@@ -259,9 +292,18 @@ export async function setEnabledCaseNotices(tx: RepositoryFactory, keys: string[
   if (cur) await repo.update(cur.id, { value: { enabled } });
   else await repo.insert({ key: CASE_NOTICE_SETTING, value: { enabled } });
   await tx.repo(C.auditLog).insert({
-    actor_user_id: null, actor_person_id: null, actor_name: actorName, viewing_as_person_id: null, viewing_as_name: null,
-    action: `settings.${CASE_NOTICE_SETTING}.update`, entity: 'system_setting', entity_id: CASE_NOTICE_SETTING,
-    before, after: { enabled }, request_id: null, ip: null,
+    actor_user_id: null,
+    actor_person_id: null,
+    actor_name: actorName,
+    viewing_as_person_id: null,
+    viewing_as_name: null,
+    action: `settings.${CASE_NOTICE_SETTING}.update`,
+    entity: 'system_setting',
+    entity_id: CASE_NOTICE_SETTING,
+    before,
+    after: { enabled },
+    request_id: null,
+    ip: null,
   });
   return enabled;
 }

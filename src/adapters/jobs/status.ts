@@ -57,12 +57,23 @@ export function summarizeJobs(rows: JobLike[], now: Date, doneByName: Record<str
     .filter((j) => j.status === 'dead')
     .sort((a, b) => (b.finished_at ?? '').localeCompare(a.finished_at ?? ''))
     .slice(0, deadLimit)
-    .map(({ id, name, attempts, max_attempts, last_error, finished_at }) => ({ id, name, attempts, max_attempts, last_error, finished_at }));
+    .map(({ id, name, attempts, max_attempts, last_error, finished_at }) => ({
+      id,
+      name,
+      attempts,
+      max_attempts,
+      last_error,
+      finished_at,
+    }));
   return {
     at: nowIso,
     counts,
     by_name: [...byName.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([name, c]) => ({ name, ...c })),
-    overdue: { count: overdue, oldest_run_at: oldest, oldest_age_s: oldest ? Math.round((now.getTime() - Date.parse(oldest)) / 1000) : null },
+    overdue: {
+      count: overdue,
+      oldest_run_at: oldest,
+      oldest_age_s: oldest ? Math.round((now.getTime() - Date.parse(oldest)) / 1000) : null,
+    },
     lease_expired: leaseExpired,
     dead_last_24h: deadRecently,
     recent_dead: dead,
@@ -84,15 +95,22 @@ export function readFileStoreJobs(dataDir: string): { rows: JobLike[]; doneByNam
 }
 
 /** The Postgres adapter's `<schema>.jobs` table, with plain SELECTs (no DDL, no lock). */
-export async function readPostgresJobs(connectionString: string, schema: string): Promise<{ rows: JobLike[]; doneByName: Record<string, number> }> {
+export async function readPostgresJobs(
+  connectionString: string,
+  schema: string,
+): Promise<{ rows: JobLike[]; doneByName: Record<string, number> }> {
   if (!/^[a-z_][a-z0-9_]{0,62}$/.test(schema)) throw new Error('DATABASE_SCHEMA must be a lower-case identifier');
   const client = new pg.Client({ connectionString, connectionTimeoutMillis: 10_000 });
   await client.connect();
   try {
     const exists = await client.query('SELECT to_regclass($1) AS t', [`"${schema}".jobs`]);
     if (!exists.rows[0]?.t) return { rows: [], doneByName: {} };
-    const done = await client.query<{ name: string; n: string }>(`SELECT data->>'name' AS name, count(*) AS n FROM "${schema}".jobs WHERE data->>'status' = 'done' GROUP BY 1`);
-    const open = await client.query<{ id: string; data: Omit<JobLike, 'id'> }>(`SELECT id, data FROM "${schema}".jobs WHERE data->>'status' IN ('pending', 'running', 'dead')`);
+    const done = await client.query<{ name: string; n: string }>(
+      `SELECT data->>'name' AS name, count(*) AS n FROM "${schema}".jobs WHERE data->>'status' = 'done' GROUP BY 1`,
+    );
+    const open = await client.query<{ id: string; data: Omit<JobLike, 'id'> }>(
+      `SELECT id, data FROM "${schema}".jobs WHERE data->>'status' IN ('pending', 'running', 'dead')`,
+    );
     return {
       rows: open.rows.map((r) => ({ ...r.data, id: r.id })),
       doneByName: Object.fromEntries(done.rows.map((r) => [r.name, Number(r.n)])),

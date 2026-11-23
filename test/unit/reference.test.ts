@@ -5,7 +5,13 @@ import fixture from '../fixtures/app-status-labels.json' with { type: 'json' };
 import { MemoryEngine } from '../../src/adapters/data/memory/engine.ts';
 import { C } from '../../src/data/collections.ts';
 import { BARANGAYS, OFFICE_SEEDS, STATUS_LABELS } from '../../src/modules/reference/data.ts';
-import { DEFAULT_REFERENCE_FORMATS, ReferenceSequences, formatReference, referencePattern, validateReferenceFormat } from '../../src/modules/reference/sequences.ts';
+import {
+  DEFAULT_REFERENCE_FORMATS,
+  ReferenceSequences,
+  formatReference,
+  referencePattern,
+  validateReferenceFormat,
+} from '../../src/modules/reference/sequences.ts';
 import { ConfigError, parseConfig } from '../../src/config/env.ts';
 import { ManualClock, manilaYear } from '../../src/ports/clock.ts';
 import { SequentialIdGen } from '../../src/ports/idgen.ts';
@@ -25,21 +31,38 @@ describe('reference data', () => {
   });
 
   it('17 status labels exactly match the app_status.dart fixture', () => {
-    assert.deepEqual(STATUS_LABELS.map(({ key, label }) => ({ key, label })), fixture.canonical);
+    assert.deepEqual(
+      STATUS_LABELS.map(({ key, label }) => ({ key, label })),
+      fixture.canonical,
+    );
   });
 
-  it('the fixture still matches the mobile source (when the read-only clone is present)', { skip: !existsSync(MOBILE) && 'mobile clone not present' }, () => {
-    const src = readFileSync(`${MOBILE}/Milagros-Mobile-App/lib/theme/app_status.dart`, 'utf8');
-    const labels = [...src.matchAll(/AppStatus\.(\w+) => '([^']+)',/g)].map((m) => ({ key: m[1], label: m[2] }));
-    const pending = new Set(fixture.mobile_only_pending_decision.map((p) => p.label));
-    assert.deepEqual(labels.filter((l) => !pending.has(l.label!)), fixture.canonical);
-  });
+  it(
+    'the fixture still matches the mobile source (when the read-only clone is present)',
+    { skip: !existsSync(MOBILE) && 'mobile clone not present' },
+    () => {
+      const src = readFileSync(`${MOBILE}/Milagros-Mobile-App/lib/theme/app_status.dart`, 'utf8');
+      const labels = [...src.matchAll(/AppStatus\.(\w+) => '([^']+)',/g)].map((m) => ({ key: m[1], label: m[2] }));
+      const pending = new Set(fixture.mobile_only_pending_decision.map((p) => p.label));
+      assert.deepEqual(
+        labels.filter((l) => !pending.has(l.label!)),
+        fixture.canonical,
+      );
+    },
+  );
 
-  it('barangays match the portal source (when the read-only clone is present)', { skip: !existsSync(ADMIN) && 'admin clone not present' }, () => {
-    const src = readFileSync(`${ADMIN}/src/app/core/barangays.ts`, 'utf8');
-    const pairs = [...src.matchAll(/\['([^']+)', (\d+)\]/g)].map((m) => [m[1], Number(m[2])]);
-    assert.deepEqual(pairs, BARANGAYS.map((b) => [b.name, b.population_2020]));
-  });
+  it(
+    'barangays match the portal source (when the read-only clone is present)',
+    { skip: !existsSync(ADMIN) && 'admin clone not present' },
+    () => {
+      const src = readFileSync(`${ADMIN}/src/app/core/barangays.ts`, 'utf8');
+      const pairs = [...src.matchAll(/\['([^']+)', (\d+)\]/g)].map((m) => [m[1], Number(m[2])]);
+      assert.deepEqual(
+        pairs,
+        BARANGAYS.map((b) => [b.name, b.population_2020]),
+      );
+    },
+  );
 
   it('seeding is idempotent', async () => {
     const store = new MemoryEngine(new ManualClock(), new SequentialIdGen());
@@ -85,6 +108,8 @@ describe('reference sequences', () => {
   });
 
   it('rejects an unknown prefix', () => {
-    assert.throws(() => new ReferenceSequences(new MemoryEngine(new ManualClock(), new SequentialIdGen()), new ManualClock()).next('XX' as never));
+    assert.throws(() =>
+      new ReferenceSequences(new MemoryEngine(new ManualClock(), new SequentialIdGen()), new ManualClock()).next('XX' as never),
+    );
   });
 });

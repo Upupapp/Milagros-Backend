@@ -6,12 +6,23 @@ import { C } from '../../src/data/collections.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
 import { portalSchemaIssues, schemaIssues } from '../../src/modules/catalog/schema.ts';
 import { canonicalServiceKey, mobileServiceKey, normalizeDefinitionKeys } from '../../src/modules/catalog/keys.ts';
-import { MOBILE_CATALOG, PORTAL_ITEM, SAMPLE_SUFFIX, SAMPLE_VALUES, parseFee, seedDefinitions, uniqueLabels } from '../../src/modules/catalog/seed.ts';
+import {
+  MOBILE_CATALOG,
+  PORTAL_ITEM,
+  SAMPLE_SUFFIX,
+  SAMPLE_VALUES,
+  parseFee,
+  seedDefinitions,
+  uniqueLabels,
+} from '../../src/modules/catalog/seed.ts';
 import { bearer, buildDemoApp, signIn, reopenDokyu } from '../helpers.ts';
 
 const staff = (id: string) => `${id}@milagros-admin.test`;
 type H = Record<string, string>;
-const example = JSON.parse(readFileSync(new URL('../fixtures/example-scholarship.json', import.meta.url), 'utf8')) as Record<string, unknown>;
+const example = JSON.parse(readFileSync(new URL('../fixtures/example-scholarship.json', import.meta.url), 'utf8')) as Record<
+  string,
+  unknown
+>;
 const APP_KEYS = ['key', 'name', 'office', 'fee', 'days', 'requirements', 'process', 'amount', 'icon', 'formSpec'] as const;
 
 describe('service catalogue (Sprint 12)', () => {
@@ -21,10 +32,16 @@ describe('service catalogue (Sprint 12)', () => {
   let tawad1: H;
   let mswdo2: H;
   const call = (method: string, url: string, headers: H = {}, payload?: unknown) =>
-    app.inject({ method: method as 'GET', url: `/api/v1${url}`, headers, ...(payload === undefined ? {} : { payload: payload as object }) });
+    app.inject({
+      method: method as 'GET',
+      url: `/api/v1${url}`,
+      headers,
+      ...(payload === undefined ? {} : { payload: payload as object }),
+    });
 
   before(async () => {
-    app = await buildDemoApp({}, { clock }); await reopenDokyu(app);
+    app = await buildDemoApp({}, { clock });
+    await reopenDokyu(app);
     sa = bearer(await signIn(app, staff('sa')));
     tawad1 = bearer(await signIn(app, staff('tawad1')));
     mswdo2 = bearer(await signIn(app, staff('mswdo2')));
@@ -36,14 +53,20 @@ describe('service catalogue (Sprint 12)', () => {
     assert.equal(seeds.length, 32); // DOKYU-TWO-SERVICES.md: + the sample death certificate
     for (const s of seeds) assert.deepEqual(schemaIssues(s.def), [], s.def.key);
     assert.equal(Object.keys(PORTAL_ITEM).length, 32); // v1.1.5: + ERPAT; + Death Certificate copy
-    assert.deepEqual(seeds.filter((s) => s.def.kind === 'dokyu' && s.def.status === 'Published').map((s) => s.def.key), ['dokyu_mcro_live_birth', 'dokyu_mcro_death_certificate']);
+    assert.deepEqual(
+      seeds.filter((s) => s.def.kind === 'dokyu' && s.def.status === 'Published').map((s) => s.def.key),
+      ['dokyu_mcro_live_birth', 'dokyu_mcro_death_certificate'],
+    );
     assert.equal(seeds.filter((s) => s.def.kind === 'dokyu' && s.def.status === 'Archived').length, 19);
     const res = await call('GET', '/catalog');
     assert.equal(res.statusCode, 200);
     const body = res.json();
     assert.equal(body.dokyu.length, 21, 'the 19 are switched back on for these tests (reopenDokyu)');
     assert.equal(body.tulong.length, 11);
-    assert.ok(body.tulong.some((i: { key: string }) => i.key === 'tulong_erpat_registration'), 'v1.1.5: ERPAT is published (it was a draft)');
+    assert.ok(
+      body.tulong.some((i: { key: string }) => i.key === 'tulong_erpat_registration'),
+      'v1.1.5: ERPAT is published (it was a draft)',
+    );
     assert.deepEqual(parseFee('₱50.00'), { required: true, amount: 50 });
     assert.deepEqual(parseFee('Free'), { required: false, amount: null });
     assert.deepEqual(parseFee('₱500.00 and up (based on capital)'), { required: true, amount: null });
@@ -55,13 +78,18 @@ describe('service catalogue (Sprint 12)', () => {
     for (const m of [...MOBILE_CATALOG.documentTypes, ...MOBILE_CATALOG.assistanceTypes]) {
       if (!PORTAL_ITEM[m.key]) continue;
       // Decision 4: the server serves canonical snake_case keys; the mobile JSON is compared after the same normalization.
-      const keyed = m.formSpec ? normalizeDefinitionKeys(m as never) as typeof m : { ...m, key: canonicalServiceKey(m.key) };
+      const keyed = m.formSpec ? (normalizeDefinitionKeys(m as never) as typeof m) : { ...m, key: canonicalServiceKey(m.key) };
       // Repeated labels (Marriage License parties) are made unique so the item passes the publish checks.
       // Decision 5: Tulong is served free whatever the app catalogue says (the app shows Social Pension as Free since 690df78).
       if (keyed.key.startsWith('tulong_')) keyed.fee = 'Free';
       // Kim (11 Nov): the live-birth template fee and time read as samples (DOKYU-TWO-SERVICES.md).
-      if (SAMPLE_VALUES.has(m.key)) { keyed.fee = `${keyed.fee}${SAMPLE_SUFFIX}`; keyed.days = `${keyed.days}${SAMPLE_SUFFIX}`; }
-      const norm = keyed.formSpec ? { ...keyed, formSpec: { ...keyed.formSpec, steps: uniqueLabels(structuredClone(keyed.formSpec.steps) as never) } } : keyed;
+      if (SAMPLE_VALUES.has(m.key)) {
+        keyed.fee = `${keyed.fee}${SAMPLE_SUFFIX}`;
+        keyed.days = `${keyed.days}${SAMPLE_SUFFIX}`;
+      }
+      const norm = keyed.formSpec
+        ? { ...keyed, formSpec: { ...keyed.formSpec, steps: uniqueLabels(structuredClone(keyed.formSpec.steps) as never) } }
+        : keyed;
       const item = served.get(norm.key) as Record<string, unknown>;
       assert.ok(item, m.key);
       assert.equal(item['mobile_key'] ?? null, mobileServiceKey(norm.key), m.key);
@@ -95,7 +123,20 @@ describe('service catalogue (Sprint 12)', () => {
     const s = res.json();
     assert.equal(s.key, 'tulong_municipal_scholarship_program');
     assert.equal(s.status, 'Draft');
-    for (const k of ['name', 'group', 'office', 'description', 'fee', 'payment', 'days', 'requirements', 'process', 'handledBy', 'formSpec', 'source']) {
+    for (const k of [
+      'name',
+      'group',
+      'office',
+      'description',
+      'fee',
+      'payment',
+      'days',
+      'requirements',
+      'process',
+      'handledBy',
+      'formSpec',
+      'source',
+    ]) {
       assert.deepEqual(s.draft[k], example[k], k);
     }
     assert.equal((await call('GET', '/catalog/tulong_municipal_scholarship_program')).statusCode, 404, 'a draft is not in the app');
@@ -109,11 +150,27 @@ describe('service catalogue (Sprint 12)', () => {
   });
 
   it('rejects a definition outside the schema (400) and lists publish issues (422)', async () => {
-    const bad = await call('POST', '/staff/services', sa, { kind: 'dokyu', definition: { name: 'Bad form', group: 'Barangay', formSpec: { steps: [{ label: 'X', fields: [{ key: 'a', label: 'A', type: 'slider', required: true }] }] } } });
+    const bad = await call('POST', '/staff/services', sa, {
+      kind: 'dokyu',
+      definition: {
+        name: 'Bad form',
+        group: 'Barangay',
+        formSpec: { steps: [{ label: 'X', fields: [{ key: 'a', label: 'A', type: 'slider', required: true }] }] },
+      },
+    });
     assert.equal(bad.statusCode, 400);
     assert.equal(bad.json().error.code, 'INVALID_DEFINITION');
     const draft = await call('POST', '/staff/services', sa, {
-      kind: 'dokyu', definition: { name: 'Fishing Permit', group: 'Business & tax', formSpec: { steps: [{ label: 'Boat', fields: [{ key: 'boat_type', label: 'Boat type', type: 'select', required: true, options: ['Banca'] }] }] } },
+      kind: 'dokyu',
+      definition: {
+        name: 'Fishing Permit',
+        group: 'Business & tax',
+        formSpec: {
+          steps: [
+            { label: 'Boat', fields: [{ key: 'boat_type', label: 'Boat type', type: 'select', required: true, options: ['Banca'] }] },
+          ],
+        },
+      },
     });
     assert.equal(draft.statusCode, 201, draft.body);
     const pub = await call('POST', `/staff/services/${draft.json().key}/publish`, sa);
@@ -133,8 +190,15 @@ describe('service catalogue (Sprint 12)', () => {
     assert.equal(item.days, 'Same day');
     assert.equal(item.version, 2);
     const detail = (await call('GET', '/staff/services/dokyu_barangay_clearance', sa)).json();
-    assert.deepEqual(detail.versions.map((v: { version: number }) => v.version), [1, 2]);
-    assert.equal((await app.deps.store.repo(C.serviceVersions).findOne({ service_key: 'dokyu_barangay_clearance', number: 1 }))!.definition['days'], '1-2 working days', 'version 1 is kept for requests filed with it');
+    assert.deepEqual(
+      detail.versions.map((v: { version: number }) => v.version),
+      [1, 2],
+    );
+    assert.equal(
+      (await app.deps.store.repo(C.serviceVersions).findOne({ service_key: 'dokyu_barangay_clearance', number: 1 }))!.definition['days'],
+      '1-2 working days',
+      'version 1 is kept for requests filed with it',
+    );
   });
 
   it('pause / resume / archive / restore follow the portal rules', async () => {
@@ -148,13 +212,18 @@ describe('service catalogue (Sprint 12)', () => {
     assert.equal((await call('POST', '/staff/services/dokyu_indigency/resume', sa)).json().status, 'Published');
     assert.equal((await call('POST', '/staff/services/dokyu_indigency/archive', sa)).json().status, 'Archived');
     assert.equal((await call('GET', '/catalog/dokyu_indigency')).statusCode, 404);
-    assert.equal((await call('PUT', '/staff/services/dokyu_indigency/draft', sa, { definition: { days: 'x' } })).json().error.code, 'INVALID_SERVICE_STATUS');
+    assert.equal(
+      (await call('PUT', '/staff/services/dokyu_indigency/draft', sa, { definition: { days: 'x' } })).json().error.code,
+      'INVALID_SERVICE_STATUS',
+    );
     assert.equal((await call('POST', '/staff/services/dokyu_indigency/restore', sa)).json().status, 'Published');
     assert.equal((await call('GET', '/catalog/dokyu_indigency')).statusCode, 200);
   });
 
   it('a dated window closes the service outside its dates', async () => {
-    await call('PUT', '/staff/services/tulong_food/draft', sa, { definition: { window: { mode: 'dates', from: '2026-11-01', to: '2026-11-30', slots: null } } });
+    await call('PUT', '/staff/services/tulong_food/draft', sa, {
+      definition: { window: { mode: 'dates', from: '2026-11-01', to: '2026-11-30', slots: null } },
+    });
     await call('POST', '/staff/services/tulong_food/publish', sa);
     const item = (await call('GET', '/catalog/tulong_food')).json();
     assert.equal(item.accepting_requests, false);
@@ -175,12 +244,22 @@ describe('service catalogue (Sprint 12)', () => {
     const denied = await call('POST', '/staff/services/dokyu_residency/pause', viewer);
     assert.equal(denied.statusCode, 403);
     assert.equal(denied.json().error.message, 'Needs the Approve action on Residency');
-    assert.equal((await call('POST', '/staff/services', viewer, { kind: 'dokyu', definition: { name: 'Mine', group: 'Barangay' } })).statusCode, 403);
+    assert.equal(
+      (await call('POST', '/staff/services', viewer, { kind: 'dokyu', definition: { name: 'Mine', group: 'Barangay' } })).statusCode,
+      403,
+    );
   });
 
   it('publishing sets staff access to exactly the staff step (with Grant)', async () => {
     const created = await call('POST', '/staff/services', sa, {
-      kind: 'tulong', definition: { name: 'Fisherfolk Fuel Subsidy', group: 'Livelihood & skills', days: '5 working days', requirements: ['BFAR registration'], staff: [{ personId: 'mswdo2', actions: ['Process', 'Approve'] }] },
+      kind: 'tulong',
+      definition: {
+        name: 'Fisherfolk Fuel Subsidy',
+        group: 'Livelihood & skills',
+        days: '5 working days',
+        requirements: ['BFAR registration'],
+        staff: [{ personId: 'mswdo2', actions: ['Process', 'Approve'] }],
+      },
     });
     const key = created.json().key as string;
     assert.equal(key, 'tulong_fisherfolk_fuel_subsidy');

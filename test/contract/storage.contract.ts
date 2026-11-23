@@ -25,13 +25,18 @@ export function storageContract(name: string, open: () => Promise<{ storage: Sto
         await storage.delete(key);
         assert.equal(await storage.get(key), null);
         await storage.delete(key); // idempotent
-      } finally { await close?.(); }
+      } finally {
+        await close?.();
+      }
     });
     it('rejects keys the server would never generate (no path traversal)', async () => {
       const { storage, close } = await open();
       try {
-        for (const bad of ['../etc/passwd', '2026/10/../../x.pdf', '/abs/path.pdf', 'plain.pdf']) await assert.rejects(storage.put(bad, Buffer.from('x')), bad);
-      } finally { await close?.(); }
+        for (const bad of ['../etc/passwd', '2026/10/../../x.pdf', '/abs/path.pdf', 'plain.pdf'])
+          await assert.rejects(storage.put(bad, Buffer.from('x')), bad);
+      } finally {
+        await close?.();
+      }
     });
   });
 }

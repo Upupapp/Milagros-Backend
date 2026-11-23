@@ -1,11 +1,11 @@
 import { createRequire } from 'node:module';
-import {qrRoutes} from './modules/relief-qr/routes.ts';
+import { qrRoutes } from './modules/relief-qr/routes.ts';
 import { centreImportRoutes } from './modules/centres/import-routes.ts';
 import { coordinationRoutes } from './modules/coordination/routes.ts';
-import {centreReviewRoutes} from './modules/centre-review/routes.ts';
-import {syntheticArrivalRoutes} from './modules/synthetic-arrivals/routes.ts';
-import {syntheticCheckoutRoutes} from './modules/synthetic-checkouts/routes.ts';
-import {planningRoutes} from './modules/evacuation-planning/routes.ts';
+import { centreReviewRoutes } from './modules/centre-review/routes.ts';
+import { syntheticArrivalRoutes } from './modules/synthetic-arrivals/routes.ts';
+import { syntheticCheckoutRoutes } from './modules/synthetic-checkouts/routes.ts';
+import { planningRoutes } from './modules/evacuation-planning/routes.ts';
 import { randomUUID } from 'node:crypto';
 import cors from '@fastify/cors';
 import multipart from '@fastify/multipart';
@@ -42,7 +42,7 @@ import { barangayUpdateRoutes } from './modules/barangay-updates/routes.ts';
 import { importRoutes } from './modules/imports/routes.ts';
 import { executiveRoutes } from './modules/executive/routes.ts';
 import { commandRoutes } from './modules/command/routes.ts';
-import {alertRoutes,alertWebhookRoutes} from './modules/alerts/routes.ts';
+import { alertRoutes, alertWebhookRoutes } from './modules/alerts/routes.ts';
 import { evacuationRoutes } from './modules/evacuees/routes.ts';
 import { centreProfileRoutes } from './modules/centres/routes.ts';
 import { seedDemoCentres } from './modules/centres/demo.ts';
@@ -53,10 +53,10 @@ import { normalArrivalRoutes } from './modules/normal-arrival/routes.ts';
 import { normalCheckoutRoutes } from './modules/normal-checkout/routes.ts';
 import { normalTransferRoutes } from './modules/normal-transfer/routes.ts';
 import { reliefRoutes } from './modules/relief/routes.ts';
-import {intakeRoutes} from './modules/relief-intake/routes.ts';
-import {ruleRoutes} from './modules/relief-rules/routes.ts';
-import {physicalRoutes} from './modules/relief-physical/routes.ts';
-import {coverageRoutes} from './modules/relief-coverage/routes.ts';
+import { intakeRoutes } from './modules/relief-intake/routes.ts';
+import { ruleRoutes } from './modules/relief-rules/routes.ts';
+import { physicalRoutes } from './modules/relief-physical/routes.ts';
+import { coverageRoutes } from './modules/relief-coverage/routes.ts';
 import { duplicateRoutes } from './modules/duplicates/routes.ts';
 import { masterFileRoutes } from './modules/masterfile/routes.ts';
 import { tulongRoutes } from './modules/tulong/routes.ts';
@@ -160,26 +160,26 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
   // After a response the change has committed: nudge the outbox (only when the dev server started the background loop).
   app.addHook('onResponse', async () => deps.background.nudge());
   // Reference data is idempotent and needed everywhere (barangays, statuses, offices, settings).
-  if(!config.RECOVERY_EXISTING_STORE){
-  await seedReference(deps.store);
-  // BE-12: once per environment, existing holders of a role an owner ruling extends get its access (system audit).
-  await applyRoleRulings(deps.store, deps.clock);
-  // BE-15: once per environment, the resident case notices an owner ruling turns on (additive; system audit).
-  await applyCaseNoticeRulings(deps.store, deps.clock);
-  await seedCatalog(deps.store);
-  // DOKYU-TWO-SERVICES.md: once per environment, switch off the Dokyu services other than the two offered (system audit).
-  await applyDokyuTwoServices(deps.store, deps.clock);
-  await markTemplateSamples(deps.store, deps.clock);
-  await seedSakuna(deps.store);
-  // BE-24: advisories published before the recipient snapshot get one, so none reads "unverified" after an audience change.
-  await recordEarlierPublications(deps.store, deps.clock);
-  await seedContent(deps.store, { samples: false });
-  await seedAppContent(deps.store);
-  await seedDirectory(deps.store);
-  await seedTemplates(deps.store);
-  await seedFaq(deps.store);
-  // Q-53: the date the Residents overview starts recording ID claims and the staff registration channel (kept once set).
-  await ensureRecordingSince(deps.store, deps.clock);
+  if (!config.RECOVERY_EXISTING_STORE) {
+    await seedReference(deps.store);
+    // BE-12: once per environment, existing holders of a role an owner ruling extends get its access (system audit).
+    await applyRoleRulings(deps.store, deps.clock);
+    // BE-15: once per environment, the resident case notices an owner ruling turns on (additive; system audit).
+    await applyCaseNoticeRulings(deps.store, deps.clock);
+    await seedCatalog(deps.store);
+    // DOKYU-TWO-SERVICES.md: once per environment, switch off the Dokyu services other than the two offered (system audit).
+    await applyDokyuTwoServices(deps.store, deps.clock);
+    await markTemplateSamples(deps.store, deps.clock);
+    await seedSakuna(deps.store);
+    // BE-24: advisories published before the recipient snapshot get one, so none reads "unverified" after an audience change.
+    await recordEarlierPublications(deps.store, deps.clock);
+    await seedContent(deps.store, { samples: false });
+    await seedAppContent(deps.store);
+    await seedDirectory(deps.store);
+    await seedTemplates(deps.store);
+    await seedFaq(deps.store);
+    // Q-53: the date the Residents overview starts recording ID claims and the staff registration channel (kept once set).
+    await ensureRecordingSince(deps.store, deps.clock);
   }
   const devEnabled = !config.RECOVERY_EXISTING_STORE && config.AUTH_PROVIDER === 'mock' && config.NODE_ENV !== 'production';
   if (devEnabled && (config.SEED_DEMO_ON_BOOT ?? config.NODE_ENV === 'development')) {
@@ -212,7 +212,18 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
     methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     credentials: false,
     allowedHeaders: ['authorization', 'content-type', 'if-none-match', 'x-view-as', 'x-request-id'],
-    exposedHeaders: ['etag', 'retry-after', 'ratelimit-limit', 'ratelimit-remaining', 'ratelimit-reset', 'x-request-id', 'content-disposition', 'x-export-rows', 'x-export-families', 'x-export-partial'],
+    exposedHeaders: [
+      'etag',
+      'retry-after',
+      'ratelimit-limit',
+      'ratelimit-remaining',
+      'ratelimit-reset',
+      'x-request-id',
+      'content-disposition',
+      'x-export-rows',
+      'x-export-families',
+      'x-export-partial',
+    ],
   });
   await registerOpenApi(app);
   await app.register(multipart, { limits: { fileSize: MAX_UPLOAD_BYTES, files: 1, fields: 5, parts: 6, fieldSize: 1024 } });
@@ -223,7 +234,10 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
 
   await app.register(
     async (api) => {
-      await api.register(healthRoutes, { checks: { config: () => true, data: () => deps.store.ready() }, build: { commit: config.BUILD_COMMIT, built_at: config.BUILT_AT } });
+      await api.register(healthRoutes, {
+        checks: { config: () => true, data: () => deps.store.ready() },
+        build: { commit: config.BUILD_COMMIT, built_at: config.BUILT_AT },
+      });
       await api.register(referenceRoutes);
       await api.register(identityRoutes);
       await api.register(sessionRoutes);

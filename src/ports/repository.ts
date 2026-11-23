@@ -14,7 +14,9 @@ export interface Row {
 export type RowData<T extends Row> = Omit<T, keyof Row>;
 export type NewRow<T extends Row> = RowData<T> & { id?: string };
 export type Patch<T extends Row> = Partial<RowData<T>>;
-export interface InsertOptions { created_at?: string | undefined }
+export interface InsertOptions {
+  created_at?: string | undefined;
+}
 
 type Fields<T> = ReadonlyArray<ReadonlyArray<keyof T & string>>;
 
@@ -32,7 +34,11 @@ export interface CollectionSpec<T extends Row> {
   readonly __row?: T;
 }
 
-export function defineCollection<T extends Row>(name: string, unique: Fields<T> = [], extra: { indexes?: Fields<T>; sorted?: ReadonlyArray<keyof T & string> } = {}): CollectionSpec<T> {
+export function defineCollection<T extends Row>(
+  name: string,
+  unique: Fields<T> = [],
+  extra: { indexes?: Fields<T>; sorted?: ReadonlyArray<keyof T & string> } = {},
+): CollectionSpec<T> {
   return { name, unique, indexes: extra.indexes ?? [], sorted: extra.sorted ?? [] };
 }
 
@@ -138,19 +144,30 @@ export class InvalidCursorError extends DataError {}
 /** A value the store cannot hold (Postgres rejects U+0000 in text); mapped to 400 VALIDATION_FAILED. */
 export class InvalidValueError extends DataError {}
 export class NotFoundError extends DataError {
-  constructor(public readonly collection: string, public readonly id: string) {
+  constructor(
+    public readonly collection: string,
+    public readonly id: string,
+  ) {
     super(`${collection} ${id} not found`);
     this.name = 'NotFoundError';
   }
 }
 export class VersionConflictError extends DataError {
-  constructor(public readonly collection: string, public readonly id: string, public readonly expected: number, public readonly actual: number) {
+  constructor(
+    public readonly collection: string,
+    public readonly id: string,
+    public readonly expected: number,
+    public readonly actual: number,
+  ) {
     super(`${collection} ${id} is at version ${actual}, expected ${expected}`);
     this.name = 'VersionConflictError';
   }
 }
 export class UniqueViolationError extends DataError {
-  constructor(public readonly collection: string, public readonly fields: readonly string[]) {
+  constructor(
+    public readonly collection: string,
+    public readonly fields: readonly string[],
+  ) {
     super(`${collection}: duplicate value for (${fields.join(', ')})`);
     this.name = 'UniqueViolationError';
   }
