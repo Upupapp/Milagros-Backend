@@ -279,15 +279,15 @@ describe('demo requests seed (decision 8)', () => {
         submittedAt?: string;
         adminRemarks?: string | null;
       }[];
-      // BE-18: SAMPLE-DOK-0017 is a Tawad resident's (its `owner`), not Perlita's.
+      // BE-18: DOK-0017 is a Tawad resident's (its `owner`), not Perlita's.
       for (const d of DEMO_REQUESTS.filter((x) => !x.owner)) {
         const r = items.find((x) => x.referenceNumber === d.reference);
         assert.ok(r, d.reference);
         assert.equal(r.status, d.status, d.reference);
       }
-      const edu = items.find((x) => x.referenceNumber === 'SAMPLE-TUL-0006')!;
+      const edu = items.find((x) => x.referenceNumber === 'TUL-0006')!;
       assert.match(edu.adminRemarks ?? '', /Certificate of Enrollment/);
-      const clearance = await app.deps.store.repo(C.requests).findOne({ reference_no: 'SAMPLE-DOK-0014' });
+      const clearance = await app.deps.store.repo(C.requests).findOne({ reference_no: 'DOK-0014' });
       assert.equal(clearance!.receipt!.reference_number, 'SAMPLE-PAY-0014');
       // BE-18: the payment the request shows is a payment record too (Payments › Transactions), once.
       const payment = await app.deps.store.repo(C.payments).all({ request_id: clearance!.id });
@@ -295,7 +295,7 @@ describe('demo requests seed (decision 8)', () => {
         payment.map((p) => [p.ref, p.status, p.method, p.barangay]),
         [['SAMPLE-PAY-0014', 'paid', 'GCash', clearance!.barangay]],
       );
-      const own = items.find((x) => x.referenceNumber === 'SAMPLE-DOK-0017');
+      const own = items.find((x) => x.referenceNumber === 'DOK-0017');
       assert.equal(own, undefined, "not in Perlita's list");
       assert.equal(clearance!.submitted_at, new Date(clock.now().getTime() - 5 * DAY).toISOString());
       const { seedDemoRequests } = await import('../../src/seed/demo-requests.ts');

@@ -71,7 +71,7 @@ const ChatState = z
 const RequestCard = z
   .object({
     request_id: z.string().meta({ description: 'The request id; for `kind: incident`, the incident report id' }),
-    reference: z.string().meta({ description: 'DR-/AR- reference; for `kind: incident`, the IR- report reference' }),
+    reference: z.string().meta({ description: 'DOK-/TUL- (DR-/AR- if filed before 24 Nov 2026); for `kind: incident`, the IR- reference' }),
     type_name: z.string().meta({ description: 'The service; for `kind: incident`, the incident type as the app names it ("Flooding")' }),
     kind: z.enum(['dokyu', 'tulong', 'incident']).meta({
       description:

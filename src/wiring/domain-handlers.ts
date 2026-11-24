@@ -131,8 +131,8 @@ export function registerDomainHandlers(deps: Deps, config: Config): void {
   // ---- Requests (Sprints 13–15)
   /**
    * BE-15: which service a request notice is about (`data.service`, `dokyu` or `tulong`), read from the request itself, so
-   * the app labels the notice Tulong or Dokyu without needing the request cached or a DR-/AR- reference. Empty when the
-   * request is gone.
+   * the app labels the notice Tulong or Dokyu without needing the request cached or a reference prefix (DOK-/TUL-, and
+   * DR-/AR- before 24 Nov 2026). Empty when the request is gone.
    */
   const serviceOf = async (tx: RepositoryFactory, by: { id?: string | null; reference?: string }) => {
     const row = by.id

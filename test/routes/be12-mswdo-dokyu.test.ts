@@ -300,17 +300,17 @@ describe('BE-12: MSWDO works the two Civil Registrar documents', () => {
   it("the demo seed files only the two documents, keeps its stories, and its chat is the Civil Registrar's", async () => {
     const dokyu = DEMO_REQUESTS.filter((d) => d.service.startsWith('dokyu_'));
     assert.deepEqual([...new Set(dokyu.map((d) => d.service))].sort(), [DEATH, LIVE_BIRTH]);
-    // BE-18: SAMPLE-DOK-0017 is filed by a Tawad resident, so MSWDO Staff 2 (Tawad, Bacolod) has one to work.
+    // BE-18: DOK-0017 is filed by a Tawad resident, so MSWDO Staff 2 (Tawad, Bacolod) has one to work.
     assert.deepEqual(
       dokyu.map((d) => [d.reference, d.status]),
       [
-        ['SAMPLE-DOK-0014', 'Approved'],
-        ['SAMPLE-DOK-0015', 'Under Verification'],
-        ['SAMPLE-DOK-0016', 'Rejected'],
-        ['SAMPLE-DOK-0017', 'Under Verification'],
+        ['DOK-0014', 'Approved'],
+        ['DOK-0015', 'Under Verification'],
+        ['DOK-0016', 'Rejected'],
+        ['DOK-0017', 'Under Verification'],
       ],
     );
-    const seeded = (await app.deps.store.repo(C.requests).all({ kind: 'dokyu' })).filter((r) => r.reference_no.startsWith('SAMPLE-'));
+    const seeded = (await app.deps.store.repo(C.requests).all({ kind: 'dokyu' })).filter((r) => /^DOK-\d{4}$/.test(r.reference_no));
     assert.equal(seeded.length, 4);
     for (const r of seeded) {
       assert.ok([LIVE_BIRTH, DEATH].includes(r.service_key), r.reference_no);
@@ -323,10 +323,10 @@ describe('BE-12: MSWDO works the two Civil Registrar documents', () => {
       assert.equal(r.status_history.at(-1)!.actor, 'Municipal Social Welfare and Development Office Staff', r.reference_no);
     }
     const byRef = (ref: string) => seeded.find((r) => r.reference_no === ref)!;
-    assert.ok(byRef('SAMPLE-DOK-0014').receipt, 'one paid');
-    assert.equal(byRef('SAMPLE-DOK-0015').receipt, null);
-    assert.equal(byRef('SAMPLE-DOK-0015').service_key, DEATH);
-    const chat = (await app.deps.store.repo(C.requestChats).findOne({ request_id: byRef('SAMPLE-DOK-0014').id }))!;
+    assert.ok(byRef('DOK-0014').receipt, 'one paid');
+    assert.equal(byRef('DOK-0015').receipt, null);
+    assert.equal(byRef('DOK-0015').service_key, DEATH);
+    const chat = (await app.deps.store.repo(C.requestChats).findOne({ request_id: byRef('DOK-0014').id }))!;
     assert.equal(chat.office, CIVIL_OFFICE);
     const msgs = await app.deps.store.repo(C.requestChatMessages).all({ request_id: chat.request_id });
     assert.deepEqual([...new Set(msgs.filter((m) => m.from === 'staff').map((m) => m.author_label))], ['MSWDO staff']);
@@ -335,7 +335,7 @@ describe('BE-12: MSWDO works the two Civil Registrar documents', () => {
       const refs = (await call('GET', '/staff/requests?kind=dokyu&status=all', h))
         .json()
         .items.map((x: { reference_no: string }) => x.reference_no);
-      for (const ref of ['SAMPLE-DOK-0014', 'SAMPLE-DOK-0015', 'SAMPLE-DOK-0016']) assert.ok(refs.includes(ref), ref);
+      for (const ref of ['DOK-0014', 'DOK-0015', 'DOK-0016']) assert.ok(refs.includes(ref), ref);
     }
     const staffChats = (await call('GET', '/staff/request-chats?kind=dokyu', mswdoHead)).json().items as Array<{
       reference: string;
@@ -343,7 +343,7 @@ describe('BE-12: MSWDO works the two Civil Registrar documents', () => {
       can_reply: boolean;
     }>;
     assert.deepEqual(
-      staffChats.filter((c) => c.reference === 'SAMPLE-DOK-0014').map((c) => [c.office_name, c.can_reply]),
+      staffChats.filter((c) => c.reference === 'DOK-0014').map((c) => [c.office_name, c.can_reply]),
       [[CIVIL_OFFICE, true]],
     );
   });

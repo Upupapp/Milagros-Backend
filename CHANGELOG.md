@@ -3,6 +3,23 @@
 API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); app-facing gaps in
 [`docs/mobile-contract-gaps.md`](docs/mobile-contract-gaps.md). This file records repository-level changes.
 
+## Unreleased: Dokyu and Tulong references read DOK and TUL (owner, 24 Nov 2026)
+
+- **New references.** A new Dokyu request is `DOK-YYYY-####` and a new Tulong request `TUL-YYYY-####` (they were
+  `DR-YYYY-####` and `AR-YYYY-####`). Only the printed prefix changed (`DEFAULT_REFERENCE_FORMATS` in
+  `src/modules/reference/sequences.ts`): the counter keys stay `DR` and `AR`, so the year's numbers carry on (a store
+  that issued `DR-2026-0012` issues `DOK-2026-0013` next), and `REF_FORMAT_DR` / `REF_FORMAT_AR` still override them.
+  Requests filed earlier keep their DR-/AR- numbers and are still found by them: nothing reads the prefix (a request is
+  looked up by its whole `reference_no`, its kind is the row's `kind`). The `reference_formats` system setting says
+  `DOK-YYYY-####` and `TUL-YYYY-####`.
+- **Demo seed.** The demo requests are `DOK-0014`..`DOK-0017` and `TUL-0004`..`TUL-0006` (they were `SAMPLE-DOK-` and
+  `SAMPLE-TUL-`), with the same ids (`client_uuid`), and the sample chats follow them. A store seeded before reads them
+  under the old numbers; the next demo boot renumbers each one (`renumberSeeded`, `src/seed/demo-requests.ts`) with the
+  receipt's request number, its payment's `request_ref` and the resident's notices about it, instead of filing it a
+  second time (which the (applicant, client_uuid) key would refuse). Payment references (`SAMPLE-PAY-0014`) and the
+  sample incident (`SAMPLE-IR-0001`) are unchanged. Tests: `test/routes/demo-seed-be09.test.ts` (a store seeded with
+  the old numbers), `test/routes/requests.test.ts` (an older DR-/AR- request is still found and cancelled by its number).
+
 ## Unreleased: import QA fixes (owner-approved, 24 Nov 2026)
 
 - **Centre profiles bulk upload** gets a batch route (`POST /staff/centre-imports/{id}/rows`, 50 rows a request), so a

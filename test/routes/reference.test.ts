@@ -75,13 +75,13 @@ describe('file adapter through the app', () => {
     // One fixed clock for both boots: on the real clock a run across New Year (Manila) would restart the sequence.
     const clock = new ManualClock('2026-10-04T01:00:00Z');
     const a = await buildTestApp({ DATA_ADAPTER: 'file', DATA_DIR: dir }, { clock });
-    assert.equal(await a.deps.refs.next('DR'), 'DR-2026-0001');
+    assert.equal(await a.deps.refs.next('DR'), 'DOK-2026-0001');
     await a.close();
 
     const b = await buildTestApp({ DATA_ADAPTER: 'file', DATA_DIR: dir }, { clock });
     const res = await b.inject({ method: 'GET', url: '/api/v1/barangays' });
     assert.equal(res.json().items.length, 27, 'no duplicates after a second boot');
-    assert.equal(await b.deps.refs.next('DR'), 'DR-2026-0002');
+    assert.equal(await b.deps.refs.next('DR'), 'DOK-2026-0002');
     const ready = (await b.inject({ method: 'GET', url: '/api/v1/health/ready' })).json();
     assert.equal(ready.adapters.data, 'file');
     assert.equal(ready.checks.data, 'ok');

@@ -18,7 +18,8 @@ API surface, sprints, open questions) is in [`docs/backend-sprint-plan.md`](docs
   local disk file storage, mock notification channel, mock payment provider. Real adapters (Firebase Auth staging,
   FCM, Postgres, S3) are opt-in by config and none is approved for production; no cloud servers and no deploys.
 - **API shapes kept from the inherited contract:** `GET /api/v1/auth/me` (status, access_level, capabilities) and
-  server-assigned references `DR-YYYY-####` (Dokyu), `AR-YYYY-####` (Tulong), `IR-YYYY-####` (Sakuna).
+  server-assigned references `DOK-YYYY-####` (Dokyu), `TUL-YYYY-####` (Tulong), `IR-YYYY-####` (Sakuna). Dokyu and
+  Tulong printed `DR-` and `AR-` until the owner's decision of 24 Nov 2026; requests filed before keep those numbers.
 - **No GitHub Actions** (no CI credits). The gate is a local pre-push hook running `npm run check`.
 - **Synthetic data only.** Never commit a real person's data, an ID scan, a secret or a key.
 - **Status labels come from the mobile app** (`lib/theme/app_status.dart`); never invent one.
@@ -35,7 +36,7 @@ migrations, a JSON-file import and a Postgres run of the whole suite ([docs/post
 that only read never queue behind writes on Postgres; any write inside it is refused. Lists and figures that must see
 every row either do (counted in the database where they can) or refuse with `409 TOO_MANY_RECORDS`
 (`src/lib/row-limits.ts`); none answers from the first 500 rows without saying so.
-Reference numbers (`DR-/AR-/IR-/PAY-/MM-RES-YYYY-####`) come from gapless per-year counters in Manila time.
+Reference numbers (`DOK-/TUL-/IR-/PAY-/MM-RES-YYYY-####`) come from gapless per-year counters in Manila time.
 
 ## Architecture and hot paths (v1 review sweep)
 

@@ -90,7 +90,7 @@ describe('request chat (BE-10)', () => {
     assert.equal(item.kind, 'tulong');
     assert.equal(item.office_name, MSWDO);
     assert.equal(item.status, 'Submitted');
-    assert.match(item.reference, /^AR-2026-\d{4}$/);
+    assert.match(item.reference, /^TUL-2026-\d{4}$/);
     assert.equal(item.last_message, null);
     assert.equal(item.unread_count, 0);
     assert.deepEqual(item.state, { open: true, closes_at: null, closed_reason: null });
@@ -677,7 +677,7 @@ describe('request chat demo seed (BE-10)', () => {
     assert.equal(list.items.length, 7, 'every seeded request and the sample incident report are listed');
     assert.deepEqual(
       list.items.slice(0, 3).map((i: { reference: string }) => i.reference),
-      ['SAMPLE-IR-0001', 'SAMPLE-DOK-0014', 'SAMPLE-TUL-0004'],
+      ['SAMPLE-IR-0001', 'DOK-0014', 'TUL-0004'],
     );
     assert.deepEqual(
       list.items.slice(0, 3).map((i: { unread_count: number }) => i.unread_count),

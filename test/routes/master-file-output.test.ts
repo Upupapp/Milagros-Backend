@@ -162,14 +162,14 @@ describe('master file and output documents (Sprint 16)', () => {
     const res = await call('GET', `/citizen/requests/${id}/output`, rita.h);
     assert.equal(res.statusCode, 200);
     assert.equal(res.headers['content-type'], 'application/pdf');
-    assert.match(String(res.headers['content-disposition']), /DR-2026-\d{4}\.pdf/);
+    assert.match(String(res.headers['content-disposition']), /DOK-2026-\d{4}\.pdf/);
     const bytes = res.rawPayload;
     assert.equal(bytes.subarray(0, 5).toString(), '%PDF-');
     assert.ok(pageText(bytes).includes(SAMPLE_HEX), 'watermarked SAMPLE');
     assert.ok(pageText(bytes).includes(Buffer.from('RITA GOMEZ').toString('hex').toUpperCase()), 'the resident is named');
     const pdf = await PDFDocument.load(bytes);
     assert.equal(pdf.getPageCount(), 1);
-    assert.match(pdf.getTitle() ?? '', /Certificate of Indigency DR-2026-/);
+    assert.match(pdf.getTitle() ?? '', /Certificate of Indigency DOK-2026-/);
     clock.advance(3600_000);
     const again = await call('GET', `/citizen/requests/${id}/output`, rita.h);
     assert.ok(again.rawPayload.equals(bytes), 'deterministic');

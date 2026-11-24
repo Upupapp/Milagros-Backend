@@ -423,10 +423,10 @@ export function repositoryContract(adapter: string, open: OpenStore) {
       const refs = new ReferenceSequences(store, clock);
       const got = await Promise.all(Array.from({ length: 100 }, () => refs.next('DR')));
       assert.equal(new Set(got).size, 100);
-      const expected = Array.from({ length: 100 }, (_, i) => `DR-2026-${String(i + 1).padStart(4, '0')}`);
+      const expected = Array.from({ length: 100 }, (_, i) => `DOK-2026-${String(i + 1).padStart(4, '0')}`);
       assert.deepEqual([...got].sort(), expected);
-      assert.equal(await refs.next('DR'), 'DR-2026-0101');
-      assert.equal(await refs.next('AR'), 'AR-2026-0001', 'each prefix has its own counter');
+      assert.equal(await refs.next('DR'), 'DOK-2026-0101');
+      assert.equal(await refs.next('AR'), 'TUL-2026-0001', 'each prefix has its own counter');
     });
 
     it('a failed unit of work does not burn a reference number', async () => {

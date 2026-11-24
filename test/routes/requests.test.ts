@@ -102,7 +102,7 @@ describe('request submission (Sprint 13)', () => {
     assert.equal((await file(sa, { service_key: 'dokyu_indigency' })).statusCode, 403);
   });
 
-  it('files a free Dokyu request: DR reference, free receipt (PAY), attachments, mobile JSON; a replay returns it with 200', async () => {
+  it('files a free Dokyu request: DOK reference, free receipt (PAY), attachments, mobile JSON; a replay returns it with 200', async () => {
     const fileId = await upload(perlita);
     const client_uuid = randomUUID();
     const body = {
@@ -116,7 +116,7 @@ describe('request submission (Sprint 13)', () => {
     const res = await call('POST', '/citizen/requests', perlita, await withRequiredFiles(app, perlita, body));
     assert.equal(res.statusCode, 201, res.body);
     const r = res.json();
-    assert.match(r.referenceNumber, /^DR-2026-\d{4}$/);
+    assert.match(r.referenceNumber, /^DOK-2026-\d{4}$/);
     assert.equal(r.status, 'Submitted');
     assert.equal(r.category, 'dokyu');
     assert.equal(r.typeName, 'Certificate of Indigency');
@@ -193,10 +193,35 @@ describe('request submission (Sprint 13)', () => {
     assert.equal((await file(perlita, { service_key: 'dokyu_nope' })).statusCode, 404);
   });
 
-  it('Tulong: AR reference, no receipt, one active application per program; cancel frees it', async () => {
+  it('a request filed before the DOK/TUL numbers keeps its DR-/AR- number and is still found by it (owner, 24 Nov 2026)', async () => {
+    const repo = app.deps.store.repo(C.requests);
+    const dok = (await repo.all({ applicant_user_id: perlitaUserId })).find((r) => r.kind === 'dokyu')!;
+    const tul = await file(perlita, { service_key: 'tulong_medical', purpose: 'TEST synthetic older request' });
+    assert.equal(tul.statusCode, 201, tul.body);
+    const older = [
+      [dok.id, 'DR-2026-0042', 'dokyu'],
+      [tul.json().id as string, 'AR-2026-0042', 'tulong'],
+    ] as const;
+    for (const [id, old, kind] of older) {
+      await repo.update(id, { reference_no: old });
+      const res = await call('GET', `/citizen/requests/${old}`, perlita);
+      assert.equal(res.statusCode, 200, res.body);
+      assert.deepEqual([res.json().id, res.json().referenceNumber, res.json().category], [id, old, kind]);
+    }
+    const cancel = await call('POST', '/citizen/requests/AR-2026-0042/cancel', perlita, { reason: 'Filed by mistake' });
+    assert.equal(cancel.statusCode, 200, cancel.body);
+    assert.equal(cancel.json().referenceNumber, 'AR-2026-0042');
+    await repo.update(dok.id, { reference_no: dok.reference_no }); // the Dokyu request the later cases use
+    const next = await file(perlita, { service_key: 'tulong_medical', purpose: 'TEST synthetic new request' });
+    assert.match(next.json().referenceNumber, /^TUL-2026-\d{4}$/, 'the counter goes on under the new prefix');
+    const res = await call('POST', `/citizen/requests/${next.json().id}/cancel`, perlita, { reason: 'Filed by mistake' });
+    assert.equal(res.statusCode, 200, res.body);
+  });
+
+  it('Tulong: TUL reference, no receipt, one active application per program; cancel frees it', async () => {
     const res = await file(perlita, { service_key: 'tulong_medical', purpose: 'Dental treatment' });
     assert.equal(res.statusCode, 201, res.body);
-    assert.match(res.json().referenceNumber, /^AR-2026-\d{4}$/);
+    assert.match(res.json().referenceNumber, /^TUL-2026-\d{4}$/);
     assert.equal(res.json().receipt, null);
     const twice = await file(perlita, { service_key: 'tulong_medical', purpose: 'Again' });
     assert.equal(twice.statusCode, 409);

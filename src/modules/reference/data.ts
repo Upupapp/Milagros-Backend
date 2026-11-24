@@ -130,8 +130,8 @@ export const SYSTEM_SETTINGS: Record<string, unknown> = {
   /** Owner ruling 3 Oct 2026 (admin CLAUDE.md): a rejection can be appealed once within 30 days. */
   appeal_window_days: 30,
   reference_formats: {
-    dokyu: 'DR-YYYY-####',
-    tulong: 'AR-YYYY-####',
+    dokyu: 'DOK-YYYY-####',
+    tulong: 'TUL-YYYY-####',
     sakuna: 'IR-YYYY-####',
     payment: 'PAY-YYYY-####',
     resident: 'MM-RES-YYYY-####',

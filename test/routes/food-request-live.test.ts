@@ -92,7 +92,7 @@ it('separate normal synthetic verification and Food AICS submit/review/readback 
     assert.equal(created.statusCode, 201, created.body);
     const b = created.json();
     assert.equal(b.status, 'Submitted');
-    assert.match(b.referenceNumber, /^AR-2026-/);
+    assert.match(b.referenceNumber, /^TUL-2026-/);
     assert.equal(b.requiresPayment, false);
     assert.equal(b.receipt, null);
     assert.equal(b.attachments.length, 2);

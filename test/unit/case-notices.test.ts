@@ -30,7 +30,7 @@ const event = (type: string, payload: Record<string, unknown>, entity_id: string
   payload,
 });
 const render = (key: string) => {
-  const p = { ref: 'IR-2026-000001', reference: 'DR-2026-000001', type_name: 'Sample service', intake_id: 'intake-1' };
+  const p = { ref: 'IR-2026-000001', reference: 'DOK-2026-000001', type_name: 'Sample service', intake_id: 'intake-1' };
   const d = CASE_NOTICES[key]!;
   return `${d.title(p)} ${d.body(p)}`;
 };
@@ -142,14 +142,14 @@ describe('resident case notices registry', () => {
 
   it('BE-22: fee and relief notices name the request and what changed, and say what to do next', () => {
     const fee = CASE_NOTICES['request.fee_assessed']!;
-    const p = { reference: 'DR-2026-000001', type_name: 'Community Tax Certificate (Cedula)', fee: '₱1,250', corrected: false };
+    const p = { reference: 'DOK-2026-000001', type_name: 'Community Tax Certificate (Cedula)', fee: '₱1,250', corrected: false };
     assert.deepEqual(
       [fee.title(p), fee.body(p)],
-      ['Fee to pay · DR-2026-000001', 'Community Tax Certificate (Cedula): the fee is ₱1,250. Open the request to see how to pay.'],
+      ['Fee to pay · DOK-2026-000001', 'Community Tax Certificate (Cedula): the fee is ₱1,250. Open the request to see how to pay.'],
     );
     assert.deepEqual(
       [fee.title({ ...p, corrected: true }), fee.body({ ...p, corrected: true })],
-      ['Fee changed · DR-2026-000001', 'Community Tax Certificate (Cedula): the fee is now ₱1,250. Open the request to see how to pay.'],
+      ['Fee changed · DOK-2026-000001', 'Community Tax Certificate (Cedula): the fee is now ₱1,250. Open the request to see how to pay.'],
     );
     const approve = CASE_NOTICES['relief.approve']!;
     assert.equal(approve.title({ program: 'Sample food packs' }), 'Relief request, Sample food packs: accepted');

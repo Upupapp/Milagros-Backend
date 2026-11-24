@@ -363,8 +363,8 @@ named). "Secret" = keep it in the host's secret store; never commit, log or bake
 | `PAYMENTS` | | `mock` | | Only value |
 | `PAYMENT_CONFIRM_ON_SUBMIT` | | `true` | | |
 | `PAYMENT_CHECKOUT_MINUTES` | | `30` | | |
-| `REF_FORMAT_DR` | | `DR-{YYYY}-{####}` | | |
-| `REF_FORMAT_AR` | | `AR-{YYYY}-{####}` | | |
+| `REF_FORMAT_DR` | | `DOK-{YYYY}-{####}` | | Dokyu (owner, 24 Nov 2026; DR- before) |
+| `REF_FORMAT_AR` | | `TUL-{YYYY}-{####}` | | Tulong (owner, 24 Nov 2026; AR- before) |
 | `REF_FORMAT_IR` | | `IR-{YYYY}-{####}` | | |
 | `REF_FORMAT_PAY` | | `PAY-{YYYY}-{####}` | | |
 | `REF_FORMAT_RESIDENT` | | `MM-RES-{YYYY}-{####}` | | |

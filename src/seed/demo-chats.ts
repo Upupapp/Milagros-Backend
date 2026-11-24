@@ -19,7 +19,7 @@ interface Line {
 }
 const DEMO_CHATS: Array<{ reference: string; staffRole: string; lines: Line[]; staffRead: boolean; residentRead: boolean }> = [
   {
-    reference: 'SAMPLE-TUL-0004',
+    reference: 'TUL-0004',
     staffRole: 'mswdo-staff',
     staffRead: true,
     residentRead: true,
@@ -39,7 +39,7 @@ const DEMO_CHATS: Array<{ reference: string; staffRole: string; lines: Line[]; s
   },
   {
     // BE-12 (owner, 17 Nov 2026): MSWDO staff process the live-birth copy; the chat stays the Civil Registrar's (office label).
-    reference: 'SAMPLE-DOK-0014',
+    reference: 'DOK-0014',
     staffRole: 'mswdo-staff',
     staffRead: true,
     residentRead: false,

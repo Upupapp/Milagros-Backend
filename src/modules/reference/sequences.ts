@@ -5,6 +5,9 @@ import type { UnitOfWork } from '../../ports/repository.ts';
 /**
  * Server-assigned reference kinds: Dokyu, Tulong (assistance), Sakuna (incident), payments, resident numbers.
  * The kind is the counter key; the printed format is config-driven (REF_FORMAT_*), e.g. `PAY-{YYYY}-{####}`.
+ * Owner decision (24 Nov 2026): Dokyu and Tulong references print DOK- and TUL-. The keys stay DR and AR (so the
+ * counters, and REF_FORMAT_DR / REF_FORMAT_AR, carry on); requests filed earlier keep their DR-/AR- numbers, and nothing
+ * reads the prefix: a request is found by its whole `reference_no` and its kind is the row's `kind`.
  */
 const REFERENCE_PREFIXES = ['DR', 'AR', 'IR', 'PAY', 'MM-RES', 'PR', 'DP', 'IMP'] as const;
 type ReferencePrefix = (typeof REFERENCE_PREFIXES)[number];
@@ -12,8 +15,8 @@ type ReferencePrefix = (typeof REFERENCE_PREFIXES)[number];
 type ReferenceFormats = Record<ReferencePrefix, string>;
 
 export const DEFAULT_REFERENCE_FORMATS: ReferenceFormats = {
-  DR: 'DR-{YYYY}-{####}',
-  AR: 'AR-{YYYY}-{####}',
+  DR: 'DOK-{YYYY}-{####}',
+  AR: 'TUL-{YYYY}-{####}',
   IR: 'IR-{YYYY}-{####}',
   PAY: 'PAY-{YYYY}-{####}',
   PR: 'PR-{YYYY}-{####}',

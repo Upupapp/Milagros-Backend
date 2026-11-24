@@ -2,6 +2,19 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: Dokyu and Tulong references read DOK and TUL (owner, 24 Nov 2026)
+
+Visible format change; no operation, field or status code changed (OpenAPI refrozen: one description).
+- `POST /citizen/requests` (and the staff walk-in filing) number a new Dokyu request `DOK-YYYY-####` and a new Tulong
+  request `TUL-YYYY-####`, where they were `DR-YYYY-####` and `AR-YYYY-####`. The yearly counters carry on. Requests
+  filed earlier keep their DR-/AR- numbers, and every route that takes a reference (`/citizen/requests/{id}`, its
+  cancel, resubmit and appeal, the staff request routes, payments) still finds them. A client must not tell Dokyu from
+  Tulong by the prefix: use the request's `category`/`kind`, or a notice's `data.service`.
+- Demo builds (`SEED_DEMO_REQUESTS=true`): the seeded requests are `DOK-0014`..`DOK-0017` and `TUL-0004`..`TUL-0006`
+  (were `SAMPLE-DOK-`/`SAMPLE-TUL-`), same ids; a server seeded before renumbers them, and their notices, on its next
+  boot.
+- The stored `reference_formats` system setting (not served by a route) reads `DOK-YYYY-####` and `TUL-YYYY-####`.
+
 ## Unreleased: import QA fixes (owner-approved, 24 Nov 2026)
 
 Additive (OpenAPI refrozen: one operation, one optional request field and two response fields added; nothing removed or renamed).

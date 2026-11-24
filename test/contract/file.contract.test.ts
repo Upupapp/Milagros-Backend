@@ -31,7 +31,7 @@ describe('file adapter specifics', () => {
 
     const b = FileStore.open(dir, clock, new SequentialIdGen());
     assert.deepEqual(await b.repo(Widgets).get(row.id), row);
-    assert.equal(await new ReferenceSequences(b, clock).next('DR'), 'DR-2026-0002');
+    assert.equal(await new ReferenceSequences(b, clock).next('DR'), 'DOK-2026-0002');
     await b.close();
   });
 

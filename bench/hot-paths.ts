@@ -143,7 +143,7 @@ async function main() {
       await tx.repo(C.requests).insert({
         ...structuredClone(reqTpl),
         id: `b-req-${i}`,
-        reference_no: `DR-B-${i}`,
+        reference_no: `DOK-B-${i}`,
         client_uuid: `b-req-${i}`,
         applicant_user_id: a.user_id,
         applicant_account_id: a.id,
@@ -219,7 +219,7 @@ async function main() {
         '/staff/dashboard',
         '/staff/work-queue?limit=500',
         '/staff/search?q=Bautista',
-        '/staff/search?q=DR-B-12',
+        '/staff/search?q=DOK-B-12',
         '/staff/delivery-log?limit=500',
       ]) {
         const r = await app.inject({ method: 'GET', url: `/api/v1${url}`, headers: h });

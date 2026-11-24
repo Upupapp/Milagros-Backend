@@ -68,7 +68,7 @@ describe('BE-18: MIO closes problem reports; MSWDO staff approve (owner, 18 Nov 
       200,
     );
     const m8 = bearer(await signIn(app, 'mswdo8@milagros-admin.test'));
-    const seeded = (await app.deps.store.repo(C.requests).all({ kind: 'tulong' })).find((r) => r.reference_no === 'SAMPLE-TUL-0004')!;
+    const seeded = (await app.deps.store.repo(C.requests).all({ kind: 'tulong' })).find((r) => r.reference_no === 'TUL-0004')!;
     assert.equal(seeded.status, 'Under Verification');
     const d = (await call('GET', `/staff/requests/${seeded.id}`, m8)).json() as { steps: Array<{ to: string; allowed: boolean }> };
     const allowed = (to: string) => d.steps.find((s) => s.to === to)?.allowed;
@@ -83,7 +83,7 @@ describe('BE-18: MIO closes problem reports; MSWDO staff approve (owner, 18 Nov 
     // Every other demo Dokyu request is Perlita's (Matanglad), outside MSWDO Staff 2's barangays.
     assert.deepEqual(
       queue.items.map((x) => [x.reference_no, x.barangay]),
-      [['SAMPLE-DOK-0017', 'Tawad']],
+      [['DOK-0017', 'Tawad']],
     );
     const id = queue.items[0]!.id;
     const d = (await call('GET', `/staff/requests/${id}`, m2)).json() as {
@@ -105,7 +105,7 @@ describe('BE-18: MIO closes problem reports; MSWDO staff approve (owner, 18 Nov 
   });
 
   it('the paid demo request and Payments › Transactions agree: the receipt is a payment record', async () => {
-    const r = (await app.deps.store.repo(C.requests).findOne({ reference_no: 'SAMPLE-DOK-0014' }))!;
+    const r = (await app.deps.store.repo(C.requests).findOne({ reference_no: 'DOK-0014' }))!;
     const detail = (await call('GET', `/staff/requests/${r.id}`, sa)).json() as { payment: { paid: boolean; reference: string | null } };
     assert.deepEqual([detail.payment.paid, detail.payment.reference], [true, 'SAMPLE-PAY-0014']);
     const list = (await call('GET', '/staff/payments', sa)).json() as {

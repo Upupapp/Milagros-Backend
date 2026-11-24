@@ -14362,7 +14362,7 @@
           },
           "reference": {
             "type": "string",
-            "description": "DR-/AR- reference; for `kind: incident`, the IR- report reference"
+            "description": "DOK-/TUL- (DR-/AR- if filed before 24 Nov 2026); for `kind: incident`, the IR- reference"
           },
           "type_name": {
             "type": "string",
@@ -310850,7 +310850,7 @@
                           },
                           "reference": {
                             "type": "string",
-                            "description": "DR-/AR- reference; for `kind: incident`, the IR- report reference"
+                            "description": "DOK-/TUL- (DR-/AR- if filed before 24 Nov 2026); for `kind: incident`, the IR- reference"
                           },
                           "type_name": {
                             "type": "string",
@@ -311382,7 +311382,7 @@
                           },
                           "reference": {
                             "type": "string",
-                            "description": "DR-/AR- reference; for `kind: incident`, the IR- report reference"
+                            "description": "DOK-/TUL- (DR-/AR- if filed before 24 Nov 2026); for `kind: incident`, the IR- reference"
                           },
                           "type_name": {
                             "type": "string",

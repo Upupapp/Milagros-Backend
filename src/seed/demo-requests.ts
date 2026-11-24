@@ -10,9 +10,13 @@ import { insertPayment } from '../modules/payments/rows.ts';
 
 /**
  * The mobile app's six demo requests for Perlita (requests_service.dart `_seedDemoStatusSimulationsIfNeeded`, decision 8):
- * same SAMPLE references and statuses; the three Dokyu ones use the two offered documents (BE-12), the Tulong ones keep
+ * same reference numbers and statuses; the three Dokyu ones use the two offered documents (BE-12), the Tulong ones keep
  * the app's ids (as client_uuid), actors and remarks. Filed 5 days before boot, last moved 1 day
  * before. Synthetic only; idempotent (skipped when the reference exists).
+ *
+ * Owner decision (24 Nov 2026): Dokyu and Tulong references read DOK and TUL only, so the demo requests are DOK-00xx and
+ * TUL-000x (SAMPLE-DOK-00xx and SAMPLE-TUL-000x before). The ids (`client_uuid`) are unchanged, and a request seeded
+ * under its old number is renumbered on the next boot (`renumberSeeded`), not filed again.
  *
  * BE-09: each seeded request also emits the domain events a real one does (`request.submitted` as the resident files it,
  * `request.status_changed` for the status it is in), so the resident's inbox gets the same notices through the same
@@ -50,7 +54,7 @@ const EDU_REASON =
 export const DEMO_REQUESTS: DemoRequest[] = [
   {
     id: 'demo-dokyu-live-birth',
-    reference: 'SAMPLE-DOK-0014',
+    reference: 'DOK-0014',
     service: 'dokyu_mcro_live_birth',
     purpose: 'For submission as a scholarship and school enrollment requirement.',
     status: 'Approved',
@@ -61,7 +65,7 @@ export const DEMO_REQUESTS: DemoRequest[] = [
   },
   {
     id: 'demo-dokyu-death-certificate',
-    reference: 'SAMPLE-DOK-0015',
+    reference: 'DOK-0015',
     service: 'dokyu_mcro_death_certificate',
     purpose: 'Insurance claim requirement',
     status: 'Under Verification',
@@ -71,7 +75,7 @@ export const DEMO_REQUESTS: DemoRequest[] = [
   },
   {
     id: 'demo-dokyu-live-birth-rejected',
-    reference: 'SAMPLE-DOK-0016',
+    reference: 'DOK-0016',
     service: 'dokyu_mcro_live_birth',
     purpose: 'Passport application',
     status: 'Rejected',
@@ -83,7 +87,7 @@ export const DEMO_REQUESTS: DemoRequest[] = [
   // Perlita's (Matanglad), so the sample MSWDO staff member, scoped to Tawad and Bacolod, had nothing to process or approve.
   {
     id: 'demo-dokyu-live-birth-tawad',
-    reference: 'SAMPLE-DOK-0017',
+    reference: 'DOK-0017',
     service: 'dokyu_mcro_live_birth',
     purpose: 'School enrollment requirement for a child (sample).',
     status: 'Under Verification',
@@ -93,7 +97,7 @@ export const DEMO_REQUESTS: DemoRequest[] = [
   },
   {
     id: 'demo-tulong-medical',
-    reference: 'SAMPLE-TUL-0004',
+    reference: 'TUL-0004',
     service: 'tulong_medical',
     purpose: 'Hospital bill assistance',
     status: 'Under Verification',
@@ -102,7 +106,7 @@ export const DEMO_REQUESTS: DemoRequest[] = [
   },
   {
     id: 'demo-tulong-financial',
-    reference: 'SAMPLE-TUL-0005',
+    reference: 'TUL-0005',
     service: 'tulong_financial',
     purpose: 'Social case study assistance',
     status: 'Approved',
@@ -111,7 +115,7 @@ export const DEMO_REQUESTS: DemoRequest[] = [
   },
   {
     id: 'demo-tulong-educational',
-    reference: 'SAMPLE-TUL-0006',
+    reference: 'TUL-0006',
     service: 'tulong_educational',
     purpose: 'Tuition and allowance support',
     status: 'Rejected',
@@ -158,6 +162,35 @@ async function needsNotices(tx: RepositoryFactory, row: RequestRow, d: DemoReque
   return !pending.some((e) => e.entity === 'request' && e.entity_id === row.id);
 }
 
+/** The number a demo request had before the owner's decision of 24 Nov 2026 (DOK-0014 was SAMPLE-DOK-0014). */
+const legacyReference = (reference: string) => `SAMPLE-${reference}`;
+
+/**
+ * A store seeded before 24 Nov 2026 holds this demo request (same owner, same `client_uuid`) under its old SAMPLE- number.
+ * Filing it again would break the (applicant, client_uuid) key and stop the boot, so the seeded row takes the new number,
+ * with the copies of it the seed wrote: the receipt, its payment's `request_ref` and the words of the resident's notices
+ * about it. Only that exact old number is renumbered; a row moved since keeps its history, just the number changes.
+ */
+async function renumberSeeded(store: DataStore, id: string, from: string, to: string): Promise<RequestRow | null> {
+  return store.run(async (tx) => {
+    const row = await tx.repo(C.requests).get(id);
+    if (!row || row.reference_no !== from) return row;
+    const swap = (s: string) => s.split(from).join(to);
+    for (const p of await tx.repo(C.payments).all({ request_id: row.id }))
+      if (p.request_ref === from) await tx.repo(C.payments).update(p.id, { request_ref: to });
+    if (row.applicant_user_id)
+      for (const n of await tx.repo(C.notifications).all({ user_id: row.applicant_user_id })) {
+        if (n.data['request_id'] !== row.id) continue;
+        const data = Object.fromEntries(Object.entries(n.data).map(([k, v]) => [k, swap(v)]));
+        await tx.repo(C.notifications).update(n.id, { title: swap(n.title), body: swap(n.body), data });
+      }
+    return tx.repo(C.requests).update(row.id, {
+      reference_no: to,
+      receipt: row.receipt?.request_reference_number === from ? { ...row.receipt, request_reference_number: to } : row.receipt,
+    });
+  });
+}
+
 /** `events` (the app's bus) also writes the resident's notices; without it only the requests are seeded. */
 /**
  * BE-18: a seeded request paid at filing has its payment row, as a request paid in the app does (requests/service.ts), so
@@ -194,7 +227,12 @@ export async function seedDemoRequests(store: DataStore, clock: Clock, events?: 
     const owner = await ownerOf(d.owner ?? DEMO_REQUEST_OWNER);
     if (!owner) continue;
     const { user, account } = owner;
-    const existing = await store.repo(C.requests).findOne({ reference_no: d.reference });
+    let existing = await store.repo(C.requests).findOne({ reference_no: d.reference });
+    if (!existing) {
+      // Seeded before 24 Nov 2026 under SAMPLE-DOK-/SAMPLE-TUL-: renumber it rather than file it twice.
+      const seeded = await store.repo(C.requests).findOne({ applicant_user_id: user.id, client_uuid: d.id });
+      if (seeded) existing = await renumberSeeded(store, seeded.id, legacyReference(d.reference), d.reference);
+    }
     if (existing) {
       if (existing.applicant_user_id === user.id) {
         await store.run(async (tx) => {
