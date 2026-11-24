@@ -228,3 +228,109 @@ describe('S05-A2 durable CSV partial commits and recovery', () => {
     assert.equal(manual.json().error.code, 'IDEMPOTENCY_CONFLICT');
   });
 });
+describe('Imports QA (24 Nov 2026): a 200-row centre file in a few batch requests, under the write limit', () => {
+  let app: FastifyInstance;
+  let f: Awaited<ReturnType<typeof importFixture>>;
+  beforeEach(async () => {
+    // The write limit on, as in production (120 a minute): one request per row stopped a 200-row file after ~150.
+    app = await buildDemoApp({ RATE_LIMIT: 'on', RATE_LIMIT_WRITE_PER_MIN: 120 }, { clock: new ManualClock('2026-11-24T02:00:00Z') });
+    f = await importFixture(app);
+  });
+  afterEach(() => app.close());
+  type Item = {
+    row_key: string;
+    result: { status: string; client_uuid: string; receipt: { entity_id: string } | null } | null;
+    error: { code: string } | null;
+  };
+  const batch = (job: string, rows: object[]) => f.call('POST', '/staff/centre-imports/' + job + '/rows', f.sa, { rows });
+  it('saves all 200 rows in batches of 50 with one result and one audit row each; a batch sent again saves nothing twice', async () => {
+    const rows = Array.from({ length: 200 }, (_, i) => ({ ...f.fields, name: `Synthetic batch centre ${i + 1} ${randomUUID()}` }));
+    const p = await f.preview(rows);
+    assert.ok(p.rows.every((r: { row_token: string | null }) => r.row_token));
+    const bodies = p.rows.map((r: { key: string; row_token: string }) => ({
+      key: r.key,
+      client_uuid: randomUUID(),
+      row_token: r.row_token,
+      decision: 'Create',
+      confirmed_update: false,
+    }));
+    const centres = await app.deps.store.repo(C.evacuationCentres).count(),
+      audits = await app.deps.store.repo(C.auditLog).count();
+    const items: Item[] = [];
+    for (let i = 0; i < 200; i += 50) {
+      const r = await batch(p.job_id, bodies.slice(i, i + 50));
+      assert.equal(r.statusCode, 200, r.body);
+      items.push(...r.json().items);
+    }
+    assert.equal(items.length, 200);
+    assert.ok(items.every((x) => x.error === null && x.result?.status === 'Saved'));
+    assert.equal((await app.deps.store.repo(C.evacuationCentres).count()) - centres, 200);
+    assert.equal((await app.deps.store.repo(C.auditLog).count()) - audits, 200, 'one audit row per saved row, as the one-row route');
+    // The reply to the last batch was lost: sending it again answers with the same results and adds nothing.
+    const again = await batch(p.job_id, bodies.slice(150));
+    assert.equal(again.statusCode, 200, again.body);
+    assert.deepEqual(
+      again.json().items.map((x: Item) => x.result?.receipt?.entity_id),
+      items.slice(150).map((x) => x.result?.receipt?.entity_id),
+    );
+    assert.equal((await app.deps.store.repo(C.evacuationCentres).count()) - centres, 200);
+    assert.equal((await app.deps.store.repo(C.centreImportRows).find({ where: { job_id: p.job_id } })).length, 200);
+  });
+  it('a refused row gets an error item and the others go on; a key twice, or an empty batch, is refused', async () => {
+    const p = await f.preview([
+      { ...f.fields, name: 'Synthetic batch a ' + randomUUID() },
+      { ...f.fields, name: 'Synthetic batch b ' + randomUUID() },
+    ]);
+    const body = (i: number, extra: object = {}) => ({
+      key: p.rows[i].key,
+      client_uuid: randomUUID(),
+      row_token: p.rows[i].row_token,
+      decision: 'Create',
+      ...extra,
+    });
+    const r = await batch(p.job_id, [body(0, { row_token: p.rows[0].row_token + 'x' }), body(1)]);
+    assert.equal(r.statusCode, 200, r.body);
+    assert.deepEqual(
+      r.json().items.map((x: Item) => [x.row_key, x.error?.code ?? x.result?.status]),
+      [
+        ['1', 'CENTRE_IMPORT_TOKEN'],
+        ['2', 'Saved'],
+      ],
+    );
+    const final = await batch(p.job_id, [body(1)]);
+    assert.equal(final.json().items[0].error.code, 'CENTRE_IMPORT_ROW_FINAL', 'a row with a result is never saved again under a new UUID');
+    assert.equal((await batch(p.job_id, [body(0), body(0)])).statusCode, 400);
+    assert.equal((await batch(p.job_id, [])).statusCode, 400);
+    assert.equal(
+      (await f.call('POST', '/staff/centre-imports/' + p.job_id + '/rows', f.viewer, { rows: [body(0)] })).statusCode,
+      403,
+      'the same permission as one row',
+    );
+  });
+  it('the preview speaks plainly: field names as the template has them, a centre already in the list, a row twice', async () => {
+    const existing = f.profile.name;
+    const p = await f.preview([
+      { ...f.fields, status: 'Openish' },
+      { ...f.fields, name: existing },
+      { ...f.fields, name: 'Synthetic twice' },
+      { ...f.fields, name: 'Synthetic twice' },
+    ]);
+    assert.match(p.rows[0].errors.join(' '), /^Check these columns in this row: status \(Standby, Open, Full or Closed\)\.$/);
+    assert.match(p.rows[1].errors.join(' '), /is already in the centre list\. To change it, fill in its centre_id and expected_version/);
+    assert.match(p.rows[2].errors.join(' '), /in the file more than once/);
+    assert.ok(!JSON.stringify(p.rows).includes('reported_status'));
+  });
+  it('lines starting with # are notes: the template’s instructions and examples are not rows', async () => {
+    const text = [
+      '# Milagros centre profiles. Lines starting with # are not imported.',
+      csv([{ ...f.fields, name: 'Synthetic noted ' + randomUUID() }]).replace(
+        '\n',
+        '\n# Example: ,,Sample Centre,Bacolod,Sample address,Sample manager,,100,Standby,,,\n',
+      ),
+    ].join('\n');
+    const r = await f.call('POST', '/staff/centre-import-preview', f.sa, { job_id: randomUUID(), csv: text });
+    assert.equal(r.statusCode, 200, r.body);
+    assert.equal(r.json().rows.length, 1);
+    assert.equal(r.json().rows[0].line, 4, 'lines keep their numbers in the file');
+  });
+});

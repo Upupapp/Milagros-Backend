@@ -14,7 +14,7 @@ export const columns = [
   'location_source',
 ] as const;
 export type CsvFields = Record<(typeof columns)[number], string>;
-/** Strict template/quoted CSV; parsing does not write a centre or an import job. */
+/** Strict template/quoted CSV; lines starting with # are notes, not rows. Parsing does not write a centre or an import job. */
 export function parseCsv(text: string): Array<{ key: string; line: number; fields: CsvFields }> {
   if (Buffer.byteLength(text, 'utf8') > 1048576)
     throw new AppError(400, 'CENTRE_CSV_LIMIT', 'The file is over 1 MB. Split it into smaller files.');
@@ -75,6 +75,9 @@ export function parseCsv(text: string): Array<{ key: string; line: number; field
     throw new AppError(400, 'CENTRE_CSV_SYNTAX', 'The file has a quote mark that is never closed. Check the row and save it again as CSV.');
   end();
   if (values.some(Boolean)) records.push({ values, line: start });
+  // Imports QA (24 Nov 2026): a line whose first cell starts with # is a note (the template's instructions and examples).
+  const notes = (r: { values: string[] }) => /^\uFEFF?#/.test(r.values[0] ?? '');
+  records.splice(0, records.length, ...records.filter((r) => !notes(r)));
   const header = records.shift()?.values.map((v, i) => (i === 0 ? v.replace(/^\uFEFF/, '') : v));
   if (!header || header.join(',') !== columns.join(','))
     throw new AppError(400, 'CENTRE_CSV_HEADER', 'Use the template’s columns, in the same order. Download the template again if needed.');

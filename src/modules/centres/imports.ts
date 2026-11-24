@@ -14,6 +14,19 @@ import { Ticket, type ImportTicket, type ImportResult, type PreviewInput, type C
 import { assertWithin } from '../../lib/row-limits.ts';
 const PREVIEW_MS = 15 * 60000,
   RESULT_MS = 7 * 86400000;
+/** Imports QA (24 Nov 2026): the template's column names as staff see them, for a row that needs fixing. */
+const COLUMN: Record<string, string> = {
+  name: 'name (the centre’s name, up to 120 characters)',
+  address: 'address',
+  manager: 'manager',
+  contact: 'contact',
+  reported_capacity: 'capacity (a whole number of people; blank if unknown)',
+  reported_status: 'status (Standby, Open, Full or Closed)',
+  latitude: 'latitude (−90 to 90)',
+  longitude: 'longitude (−180 to 180; fill in both coordinates or neither)',
+  location_source: 'location_source (needed when the row has coordinates)',
+};
+const OUT_OF_REACH = 'You can’t import this row: its barangay or centre is outside your access, or the centre can’t be found.';
 async function authority(req: FastifyRequest, tx: RepositoryFactory) {
   const ctx = await access(req, tx, 'Import centre profiles');
   assertCan(ctx.person, 'sakuna', item, 'Edit centre profiles');
@@ -105,7 +118,9 @@ async function profile(tx: RepositoryFactory, fields: CsvFields) {
     throw new AppError(
       400,
       'CENTRE_IMPORT_FIELDS',
-      'Some details in this row need fixing: ' + parsed.error.issues.map((i) => i.path.join('.')).join(', '),
+      'Check these columns in this row: ' +
+        [...new Set(parsed.error.issues.map((i) => COLUMN[String(i.path[0])] ?? String(i.path[0])))].join('; ') +
+        '.',
     );
   const id = fields.centre_id || null;
   if (id && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))
@@ -134,7 +149,7 @@ export async function preview(req: FastifyRequest, tx: RepositoryFactory, body: 
             r.fields.name.trim().toLowerCase() === row.fields.name.trim().toLowerCase() &&
             r.fields.barangay === row.fields.barangay,
       ).length > 1;
-    if (duplicated) errors.push('Duplicate row identity in file; correct before committing');
+    if (duplicated) errors.push('This centre is in the file more than once. Keep one row for it.');
     try {
       const p = await profile(tx, row.fields);
       const t: ImportTicket = {
@@ -152,7 +167,9 @@ export async function preview(req: FastifyRequest, tx: RepositoryFactory, body: 
       };
       await ticketScope(req, tx, ctx, t);
       if (p.id && (await tx.repo(C.evacuationCentres).require(p.id)).version !== p.version)
-        errors.push('Current version changed; review before commit');
+        errors.push(
+          'Someone changed this centre after the version in the file. Open the centre, check it, and put its current version in the file.',
+        );
       if (!p.id) {
         const exact = await tx.repo(C.evacuationCentres).findOne({ name: p.data.name });
         const bar = await tx.repo(C.barangays).require(p.data.barangay_id);
@@ -161,13 +178,14 @@ export async function preview(req: FastifyRequest, tx: RepositoryFactory, body: 
           message: 'There are too many centres to check at once. Import fewer rows.',
         });
         if (exact || candidates.some((r) => r.name.trim().toLowerCase() === p.data.name.toLowerCase()))
-          errors.push('Row conflicts or is unavailable; review an authorized stable ID/version');
+          errors.push(
+            `A centre named “${p.data.name}” is already in the centre list. To change it, fill in its centre_id and expected_version instead.`,
+          );
       }
       if (!errors.length) token = encode(req, t);
     } catch (e) {
-      if (e instanceof AppError && [400, 403, 404].includes(e.statusCode))
-        errors.push(e.statusCode === 400 ? e.message : 'Row conflicts or is unavailable under current access');
-      else if (e instanceof NotFoundError) errors.push('Row conflicts or is unavailable under current access');
+      if (e instanceof AppError && [400, 403, 404].includes(e.statusCode)) errors.push(e.statusCode === 400 ? e.message : OUT_OF_REACH);
+      else if (e instanceof NotFoundError) errors.push(OUT_OF_REACH);
       else throw e;
     }
     rows.push({
@@ -263,6 +281,7 @@ export async function commit(req: FastifyRequest, jobId: string, key: string, bo
   if (t.job_id !== jobId || t.key !== key)
     throw new AppError(409, 'CENTRE_IMPORT_BINDING', 'This row belongs to a different import. Start a new preview.');
   const { store } = req.server.deps;
+  const audited = req.auditCount ?? 0;
   try {
     return await store.run(async (tx) => {
       const ctx = await authority(req, tx);
@@ -297,7 +316,7 @@ export async function commit(req: FastifyRequest, jobId: string, key: string, bo
     });
   } catch (e) {
     const code = e instanceof VersionConflictError ? 'VERSION_CONFLICT' : e instanceof AppError ? e.code : null;
-    if (!code || !failures.has(code) || req.auditCount) throw e;
+    if (!code || !failures.has(code) || (req.auditCount ?? 0) !== audited) throw e;
     // The failed canonical unit has rolled back. A separate metadata-only unit durably records a known failure.
     return store.run(async (tx) => {
       const ctx = await authority(req, tx);
@@ -315,6 +334,44 @@ export async function commit(req: FastifyRequest, jobId: string, key: string, bo
       return saveResult(req, tx, ctx, t, body, 'Failed', null, code);
     });
   }
+}
+/** Most rows one batch request commits (POST /staff/centre-imports/{id}/rows). */
+export const MAX_BATCH = 50;
+/**
+ * Imports QA (24 Nov 2026): several rows in one request, so a 200-row file is a few writes, not 200 (the per-user write
+ * limit stopped it after about 150). Each row is still its own unit with its own ticket, UUID, result and audit, exactly
+ * as the one-row route: a row already recorded answers with its result again, so a batch sent twice saves nothing twice.
+ * A row the server refuses (an expired preview, a row with a result already, a wrong ticket) gets an error item and the
+ * rest go on; losing access, or an unexpected error, stops the request (the rows before it stay saved).
+ */
+export async function commitMany(req: FastifyRequest, jobId: string, rows: Array<z.infer<typeof Commit> & { key: string }>) {
+  const keys = new Set<string>();
+  for (const r of rows) {
+    if (keys.has(r.key))
+      throw new AppError(400, 'VALIDATION_FAILED', `Row ${r.key} is sent twice.`, [{ path: '/rows', message: 'Each key once' }]);
+    keys.add(r.key);
+  }
+  const items: Array<{ row_key: string; result: ImportResult | null; error: { code: string; message: string } | null }> = [];
+  let units = 0;
+  for (const { key, ...body } of rows) {
+    const before = req.auditCount ?? 0;
+    try {
+      const result = await commit(req, jobId, key, body);
+      const left = (req.auditCount ?? 0) - before;
+      if (left > 1) throw new Error(`centre import row ${key} left ${left} audit rows (expected 1)`);
+      units += left;
+      items.push({ row_key: key, result, error: null });
+    } catch (e) {
+      // The row's unit rolled back, with any audit row it appended.
+      req.auditCount = before;
+      if (e instanceof AppError && [400, 404, 409, 422].includes(e.statusCode))
+        items.push({ row_key: key, result: null, error: { code: e.code, message: e.message } });
+      else if (e instanceof NotFoundError) items.push({ row_key: key, result: null, error: { code: 'NOT_FOUND', message: OUT_OF_REACH } });
+      else throw e;
+    }
+  }
+  req.auditUnits = units;
+  return { job_id: jobId, items };
 }
 export async function results(req: FastifyRequest, tx: RepositoryFactory, id: string, q: { limit: number; cursor?: string }) {
   const ctx = await authority(req, tx),

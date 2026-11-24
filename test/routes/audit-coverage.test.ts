@@ -886,6 +886,18 @@ const CASES: Record<string, Case> = {
       expectedNoAudit: true,
     };
   },
+  // Imports QA (24 Nov 2026): a batch of one row leaves that row's one audit row (each row of a batch leaves its own).
+  'POST /staff/centre-imports/{id}/rows': async ({ app }) => {
+    const f = await importFixture(app),
+      p = await f.preview();
+    return {
+      method: 'POST',
+      url: '/staff/centre-imports/' + p.job_id + '/rows',
+      payload: {
+        rows: [{ key: '1', client_uuid: randomUUID(), row_token: p.rows[0].row_token, decision: 'Create', confirmed_update: false }],
+      },
+    };
+  },
   'POST /staff/centre-imports/{id}/rows/{key}': async ({ app }) => {
     const f = await importFixture(app),
       p = await f.preview();

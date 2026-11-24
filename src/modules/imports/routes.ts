@@ -152,6 +152,13 @@ const ImportDto = z
       .array(z.object({ row_no: z.number().int(), reason: z.string() }))
       .meta({ description: 'Rows whose records undo kept, because they changed after the import' }),
     context: Context.nullable(),
+    total_rows: z.number().int().nullable().meta({
+      description:
+        'The rows of the file, as sent at start (null on older imports). Fewer saved rows on an open import: the rest were never sent (“990 rows were never sent”)',
+    }),
+    undo_removed: z.object({ created: z.number().int(), linked: z.number().int() }).nullable().meta({
+      description: 'After undo: the records it removed, by their rows’ outcome (counts keep what the import did). Null before undo',
+    }),
     version: z.number().int(),
   })
   .meta({ id: 'Import' });
@@ -199,6 +206,8 @@ const dto = (h: ImportHandler | undefined, r: ImportJobRow) => ({
   undone_reason: r.undone_reason,
   undo_kept: r.undo_kept,
   context: r.context ?? null,
+  total_rows: r.total_rows ?? null,
+  undo_removed: r.undo_removed ?? null,
   version: r.version,
 });
 const storedResult = (r: ImportRowRow, replayed: boolean) => ({
@@ -561,6 +570,13 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
               .meta({ description: 'The file’s header row (from parse), for the failed-rows CSV' }),
             mapping: Mapping,
             context: Context.optional(),
+            total_rows: z
+              .number()
+              .int()
+              .min(1)
+              .max(MAX_IMPORT_ROWS)
+              .optional()
+              .meta({ description: 'The rows of the file (from parse), so an import that stops partway can say how many were never sent' }),
           })
           .strict(),
         response: { 201: ImportDto, ...errorResponses(400, 401, 403, 404, 409) },
@@ -605,6 +621,8 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
           undone_reason: null,
           undo_kept: [],
           context: job,
+          total_rows: b.total_rows ?? null,
+          undo_removed: null,
         });
         await appendAudit(tx, req, { action: 'import.start', entity: 'import', entity_id: row.id, after: dto(h, row) });
         return row;
@@ -936,13 +954,21 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
         const keptRows = new Set(kept.map((k) => k.row_no));
         const at = c.now.toISOString();
         for (const r of made) if (!keptRows.has(r.row_no)) await tx.repo(C.importRows).update(r.id, { undone_at: at }, r.version);
-        const saved = await tx
-          .repo(C.imports)
-          .update(
-            imp.id,
-            { status: 'undone', undone_at: at, undone_by: ctx.actor.name, undone_reason: req.body.reason, undo_kept: kept },
-            imp.version,
-          );
+        const saved = await tx.repo(C.imports).update(
+          imp.id,
+          {
+            status: 'undone',
+            undone_at: at,
+            undone_by: ctx.actor.name,
+            undone_reason: req.body.reason,
+            undo_kept: kept,
+            undo_removed: {
+              created: made.filter((r) => r.outcome === 'created' && !keptRows.has(r.row_no)).length,
+              linked: made.filter((r) => r.outcome === 'linked' && !keptRows.has(r.row_no)).length,
+            },
+          },
+          imp.version,
+        );
         await appendAudit(tx, req, {
           action: 'import.undo',
           entity: 'import',

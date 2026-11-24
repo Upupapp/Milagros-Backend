@@ -673,6 +673,10 @@ export interface ImportJobRow extends Row {
   undo_kept: Array<{ row_no: number; reason: string }>;
   /** Chosen at start for the kinds that need it (absent on older imports). */
   context?: ImportJobContext | null;
+  /** Imports QA (24 Nov 2026): the rows of the file, as the client read it at start (absent on older imports). */
+  total_rows?: number | null;
+  /** Imports QA (24 Nov 2026): the records undo removed, by the outcome their rows had (absent before undo, or on older imports). */
+  undo_removed?: { created: number; linked: number } | null;
 }
 /**
  * Sakuna history imports (Kim, 20 Nov 2026): one person on a past evacuee list (the LGU's Pre-DisasterProfile form) of a

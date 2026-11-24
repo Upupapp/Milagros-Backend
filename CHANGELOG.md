@@ -3,6 +3,16 @@
 API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); app-facing gaps in
 [`docs/mobile-contract-gaps.md`](docs/mobile-contract-gaps.md). This file records repository-level changes.
 
+## Unreleased: import QA fixes (owner-approved, 24 Nov 2026)
+
+- **Centre profiles bulk upload** gets a batch route (`POST /staff/centre-imports/{id}/rows`, 50 rows a request), so a
+  200-row file is no longer stopped by the 120-writes-a-minute limit. Each row stays its own unit with its own audit
+  row; the audit invariant accepts a batch that declares how many units it audited (`req.auditUnits`). Preview
+  messages use plain words and the template's column names; `#` lines are notes (the template's instructions).
+- **Evacuee lists**: families are all-or-nothing, and a corrected file joins a family an earlier import partly saved.
+- **Imports** keep the file's row count (`total_rows`) and what undo removed (`undo_removed`). Details in
+  `docs/api-changelog.md`.
+
 ## Unreleased: faster, steadier tests; Prettier; unused code removed (wave 2, items 17 and 18, owner, 23 Nov 2026)
 
 - **Faster tests.** Under `NODE_ENV=test` the mock auth provider hashes passwords at scrypt cost 2^10 instead of 2^14.

@@ -2,6 +2,27 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: import QA fixes (owner-approved, 24 Nov 2026)
+
+Additive (OpenAPI refrozen: one operation, one optional request field and two response fields added; nothing removed or renamed).
+- **New `POST /staff/centre-imports/{id}/rows`** (`commitCentreCsvRows`): up to 50 previewed centre rows in one request,
+  each committed exactly as `POST /staff/centre-imports/{id}/rows/{key}` (its own ticket, `client_uuid`, decision,
+  checks, result and audit row). The reply lists each row's `result`, or an `error` {code, message} for a row refused
+  with 400/404/409/422 (the others go on). A batch sent again answers with the recorded results and saves nothing twice.
+  A 200-row file is now 4 writes against the per-user write limit, not 200 (it stopped after about 150). 401/403/429
+  stop the request; the rows before it stay saved and are recovered with `GET /staff/centre-imports/{id}`.
+- Centre CSV: a line whose first cell starts with `#` is a note, not a row (the template's instructions and examples).
+  Preview messages are in plain words with the template's column names ("Check these columns in this row: status
+  (Standby, Open, Full or Closed)."), and a centre already in the list says so.
+- `POST /staff/imports`: optional `total_rows` (the file's rows, from parse); `Import` adds `total_rows` (null on
+  older imports), so an import that stopped partway can say how many rows were never sent.
+- `Import` adds `undo_removed` {created, linked}: after undo, the records it removed by their rows' outcome (`counts`
+  keep what the import did). Null before undo and on imports undone earlier.
+- Evacuee lists: a family is saved whole or not at all. When the head's row (or, with no head, the first row) needs
+  fixing, check and import mark the family's other rows "Family not saved because the head's row (row N) needs
+  fixing." A family whose people an earlier import already listed in one family joins that family (and gives its
+  centre to members listed under none), so a corrected file never splits a family in two.
+
 ## Unreleased: blank lines of the evacuee form are skipped, not errors (imports QA, 23 Nov 2026)
 
 Additive (OpenAPI refrozen: two response fields added; nothing removed or renamed).

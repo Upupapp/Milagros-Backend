@@ -8,6 +8,11 @@ declare module 'fastify' {
   interface FastifyRequest {
     /** Audit rows appended while handling this request (the one-row-per-staff-write invariant). */
     auditCount?: number;
+    /**
+     * Set by a batch route whose rows are separate audited units (POST /staff/centre-imports/{id}/rows): the audit rows
+     * its units left, each exactly one or none for a replay. The invariant then expects this many instead of one.
+     */
+    auditUnits?: number;
   }
 }
 
@@ -85,7 +90,7 @@ export function registerAuditInvariant(app: FastifyInstance, prefix: string): vo
     if (!isAuditedStaffWrite(req.method, path, prefix)) return payload;
     if (reply.statusCode >= 300) return payload;
     const n = req.auditCount ?? 0;
-    if (n === 1) return payload;
+    if (req.auditUnits === undefined ? n === 1 : n === req.auditUnits) return payload;
     // v1.1.2: an edit that changed nothing (markNoChange in no-change.ts) leaves no row.
     if (n === 0 && req.auditNoChange) return payload;
     req.log.error({ route: path, auditRows: n }, 'staff write did not leave exactly one audit row');

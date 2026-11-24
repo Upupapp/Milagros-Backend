@@ -10,6 +10,7 @@ import type { FastifyInstance } from 'fastify';
 import { C } from '../../src/data/collections.ts';
 import { readTable } from '../../src/lib/xlsx-read.ts';
 import { readZip, zip } from '../../src/lib/zip.ts';
+import { personNameKey } from '../../src/modules/duplicates/matcher.ts';
 import { templateBytes } from '../../src/modules/evacuee-profiling/service.ts';
 import { buildWorkbook, type PersonRow } from '../../src/modules/evacuee-profiling/workbook.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
@@ -488,5 +489,130 @@ describe('Sakuna history imports: past disasters, incident reports and evacuee l
     const e = await call('POST', `/staff/imports/${imports['evacuees']}/undo`, sa, { reason: 'Synthetic test undo' });
     assert.equal(e.statusCode, 200, e.body);
     assert.equal((await app.deps.store.repo(C.evacueeRecords).find({ where: { event_id: uno.id } })).length, 0);
+  });
+  it('evacuee lists: a family whose head row needs fixing is held whole; the corrected file adds it once, and joins an earlier part', async () => {
+    const ctx = { event_id: uno.id };
+    const head = 'Evacuation center,Family #,Surname,First name,Relationship,Date of birth,Sex';
+    const BAD = [
+      head,
+      'Sample Hall Q,,Samplebad,,Head,1980-01-02,MALE',
+      ',,Samplebad,Okay,Wife,1982-03-04,FEMALE',
+      ',,Samplebad,Junior,Son,2010-05-06,MALE',
+      ',,Samplebad,Lita,Daughter,2012-07-08,FEMALE',
+      'Sample Hall Q,,Samplegood,Pedro,Head,1975-01-01,MALE',
+    ].join('\r\n');
+    const FIXED = BAD.replace('Samplebad,,Head', 'Samplebad,Mario,Head');
+    const bad = await parse('evacuees', 'evacuees-badrows.csv', BAD);
+    const by = await check('evacuees', bad, ctx);
+    assert.deepEqual(
+      [2, 3, 4, 5, 6].map((n) => by[n]!.outcome),
+      ['error', 'error', 'error', 'error', 'ok'],
+      'the preview holds the family as the import will',
+    );
+    assert.match(by[3]!.messages[0]!, /^Family not saved because the head’s row \(row 2\) needs fixing/);
+    const first = await run('evacuees', bad, ctx, [
+      [2, 3],
+      [4, 5, 6],
+    ]);
+    assert.deepEqual(
+      [2, 3, 4, 5, 6].map((n) => first.out[n]!.outcome),
+      ['failed', 'failed', 'failed', 'failed', 'created'],
+      'held across batches too',
+    );
+    assert.match(first.out[5]!.message, /Family not saved because the head’s row \(row 2\) needs fixing/);
+    const fixed = await run('evacuees', await parse('evacuees', 'evacuees-corrected.csv', FIXED), ctx);
+    assert.deepEqual(
+      [2, 3, 4, 5, 6].map((n) => fixed.out[n]!.outcome),
+      ['created', 'created', 'created', 'created', 'duplicate'],
+    );
+    const totals = async () => (await call('GET', `/staff/disasters/${uno.id}/evacuee-records`, sa)).json().totals;
+    assert.deepEqual([(await totals()).families, (await totals()).people], [2, 5], 'one Samplebad family, not two');
+
+    // A family partly saved by an older import (its members, under no centre): the corrected file's head joins it.
+    const fixedUndo = await call('POST', `/staff/imports/${fixed.id}/undo`, sa, { reason: 'Synthetic test undo' });
+    assert.equal(fixedUndo.statusCode, 200, fixedUndo.body);
+    assert.deepEqual(fixedUndo.json().undo_removed, { created: 4, linked: 0 }, 'undo says what it removed');
+    assert.equal(fixedUndo.json().counts.created, 4, 'the counts keep what the import did');
+    const repo = app.deps.store.repo(C.evacueeRecords);
+    const older = randomUUID();
+    for (const [i, [firstName, rel, born]] of [
+      ['Okay', 'Wife', '1982-03-04'],
+      ['Junior', 'Son', '2010-05-06'],
+      ['Lita', 'Daughter', '2012-07-08'],
+    ].entries())
+      await repo.insert({
+        event_id: uno.id,
+        import_id: older,
+        file_row: i + 3,
+        centre: '',
+        family_key: `${older}:2`,
+        is_head: false,
+        last_name: 'Samplebad',
+        first_name: firstName!,
+        middle_name: null,
+        suffix: null,
+        relationship: rel!,
+        birthdate: born!,
+        sex: null,
+        place_of_birth: null,
+        civil_status: null,
+        education: null,
+        occupation: null,
+        contact: null,
+        address: null,
+        pregnant: false,
+        lactating: false,
+        pwd: false,
+        solo_parent: false,
+        four_ps: false,
+        person_key: `${personNameKey(firstName!, 'Samplebad')}|${born}`,
+        person_link: null,
+      });
+    const merged = await run('evacuees', await parse('evacuees', 'evacuees-corrected.csv', FIXED), ctx);
+    assert.deepEqual(
+      [2, 3, 4, 5, 6].map((n) => merged.out[n]!.outcome),
+      ['created', 'duplicate', 'duplicate', 'duplicate', 'duplicate'],
+    );
+    assert.match(merged.out[2]!.message, /joins the family already listed from an earlier import/);
+    const t = await totals();
+    assert.deepEqual([t.families, t.people], [2, 5], 'the head joined the older members: still two families');
+    const family = (await repo.find({ where: { event_id: uno.id } })).filter((r) => r.last_name === 'Samplebad');
+    assert.equal(new Set(family.map((r) => r.family_key)).size, 1);
+    assert.ok(
+      family.every((r) => r.centre === 'Sample Hall Q'),
+      'the members listed under no centre take the head’s',
+    );
+  });
+
+  it('an import keeps the file’s row count, so a summary can say how many rows were never sent', async () => {
+    const p = await parse('disasters', 'past-disasters-sample.csv', DISASTERS);
+    const s = await call('POST', '/staff/imports', sa, {
+      client_uuid: randomUUID(),
+      kind: 'disasters',
+      filename: 'partial.csv',
+      columns: p.columns,
+      mapping: { fields: p.suggested_mapping.fields },
+      total_rows: p.rows.length,
+    });
+    assert.equal(s.statusCode, 201, s.body);
+    assert.equal(s.json().total_rows, 4);
+    assert.equal(s.json().undo_removed, null);
+    const r = await call('POST', `/staff/imports/${s.json().id}/rows`, sa, { rows: rowsOf(p).slice(0, 1) });
+    assert.equal(r.statusCode, 200, r.body);
+    const got = (await call('GET', `/staff/imports/${s.json().id}`, sa)).json();
+    const sent = Object.values(got.counts as Record<string, number>).reduce((a, b) => a + b, 0);
+    assert.deepEqual([got.status, got.total_rows, sent], ['open', 4, 1], '3 rows never sent');
+    assert.equal(
+      (
+        await call('POST', '/staff/imports', sa, {
+          client_uuid: randomUUID(),
+          kind: 'disasters',
+          filename: 'x.csv',
+          mapping: { fields: p.suggested_mapping.fields },
+          total_rows: 0,
+        })
+      ).statusCode,
+      400,
+    );
   });
 });

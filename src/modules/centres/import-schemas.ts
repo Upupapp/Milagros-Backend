@@ -53,3 +53,13 @@ export const Result = z.object({
 });
 export type ImportTicket = z.infer<typeof Ticket>;
 export type ImportResult = z.infer<typeof Result>;
+
+/** Imports QA (24 Nov 2026): one row of a batch, the one-row body plus the row's key. */
+export const BatchRow = Commit.extend({ key: z.string().regex(/^[1-9]\d{0,2}$/) }).strict();
+export const BatchItem = z.object({
+  row_key: z.string(),
+  result: Result.nullable().meta({ description: 'The row’s recorded result (Saved, Failed or Skipped); null when `error` is set' }),
+  error: z.object({ code: z.string(), message: z.string() }).nullable().meta({
+    description: 'Why this row got no result (nothing was saved for it), e.g. CENTRE_IMPORT_PREVIEW_EXPIRED, CENTRE_IMPORT_ROW_FINAL',
+  }),
+});
