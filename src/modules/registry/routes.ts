@@ -27,7 +27,7 @@ import { barangayFilter } from '../reference/barangay-ref.ts';
 import { ensureHousehold } from '../residents/households.ts';
 import { CLASS_LABELS, OPTIONS } from '../residents/options.ts';
 import { completeness, individualFromAccount } from '../residents/profile.ts';
-import { residentFlags } from '../residents/routes.ts';
+import { residentFlags } from '../residents/flags.ts';
 import { AGE_GROUPS, SECTORS, byName, filterPeople, loadRegistry, sectorText, type PeopleFilter, type RegistryPerson } from './people.ts';
 import { reportPdf } from './report-pdf.ts';
 import { reportXlsx } from './report-xlsx.ts';
