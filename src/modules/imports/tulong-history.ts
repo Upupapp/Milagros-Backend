@@ -27,7 +27,6 @@ import { can, canAny, canOpenSub, inScope } from '../access/engine.ts';
 import { subSlug } from '../access/portal/nav.ts';
 import type { ServiceDefinition } from '../catalog/portal/service-def.ts';
 import { definitionAt } from '../catalog/service.ts';
-import { personNameKey } from '../duplicates/matcher.ts';
 import { fullName } from '../identity/service.ts';
 import { displayName, splitFullName, type FieldDef, type Normalized } from './fields.ts';
 import {
@@ -40,7 +39,7 @@ import {
   type PreparedRow,
   type WriteResult,
 } from './kinds.ts';
-import { accountNameKey, namesakesIn } from './link.ts';
+import { accountMatchKey, accountParts, matchKey, namesAgree, namesakesIn, type NameParts } from './link.ts';
 import { barangayAliases } from './residents.ts';
 
 const TAB = 'tulong',
@@ -284,6 +283,7 @@ interface Evaluated {
   barangay: BarangayRow | null;
   name: string;
   key: string;
+  parts: NameParts | null;
   birthdate: string | null;
   status: (typeof STATUSES)[number];
   date: string;
@@ -325,7 +325,8 @@ function evaluate(c: ImportContext, r: PreparedRow, list: readonly Programme[], 
     programme,
     barangay,
     name: parts ? displayName(parts) : (full ?? ''),
-    key: parts ? personNameKey(parts.first, parts.last) : '',
+    key: parts ? matchKey(parts.first, parts.last) : '',
+    parts: parts ? { first: parts.first, middle: parts.middle, last: parts.last } : null,
     birthdate: str(v, 'birthdate'),
     status,
     date,
@@ -369,9 +370,12 @@ async function resident(
     return { account: a, candidates: [], chosen: true };
   }
   if (!e.barangay || !e.key) return { account: null, candidates: [], chosen: false };
-  const inBarangay = await c.memo(`names:${e.barangay.id}:${e.key}`, () => namesakesIn(c.tx, e.barangay!.id, e.key));
+  const parts = e.parts!;
+  const inBarangay = await c.memo(`names:${e.barangay.id}:${e.name}`, () => namesakesIn(c.tx, e.barangay!.id, parts));
   const exact = e.birthdate
-    ? (await c.tx.repo(C.residentAccounts).find({ where: { birthdate: e.birthdate } })).filter((a) => accountNameKey(a) === e.key)
+    ? (await c.tx.repo(C.residentAccounts).find({ where: { birthdate: e.birthdate } })).filter(
+        (a) => accountMatchKey(a) === e.key && namesAgree(parts, accountParts(a)),
+      )
     : inBarangay;
   if (exact.length === 1) return { account: exact[0]!, candidates: [], chosen: false };
   return { account: null, candidates: exact.length ? exact : inBarangay, chosen: false };

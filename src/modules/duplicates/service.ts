@@ -10,6 +10,7 @@ import { accessLevelOf } from '../identity/access-level.ts';
 import { fullName } from '../identity/service.ts';
 import { STATUS } from '../reference/data.ts';
 import { ensureIndividual } from '../residents/profile.ts';
+import { ensureHousehold } from '../residents/households.ts';
 import { isOpen, VERIFY_REJECTIONS } from '../verification/service.ts';
 
 const SUB = 'Duplicate accounts';
@@ -39,6 +40,80 @@ async function markSame(tx: RepositoryFactory, b: ResidentAccountRow, at: string
  * Moves the second account's requests onto the kept account (one unit of work with the decision). By account, so an
  * imported registry record (no sign-in) hands its imported past records to the resident's own account too.
  */
+/**
+ * Kim, 24 Nov 2026 (the registry "works flawlessly with other features"): when the second record has no sign-in (it was
+ * imported or added by staff) and it is the same person as the one who signed up, the registry record joins the
+ * sign-up, as Esperanza confirms a sign-up onto its registry record: its household members move to the kept account's
+ * family, and the kept profile takes the details it is missing (sector marks are added, never removed). Returns what
+ * moved, in words, for the pair's history.
+ */
+async function mergeRegistryRecord(tx: RepositoryFactory, a: ResidentAccountRow, b: ResidentAccountRow): Promise<string[]> {
+  if (b.user_id) return [];
+  const done: string[] = [];
+  const ia = await ensureIndividual(tx, a);
+  const ib = await tx.repo(C.individuals).findOne({ account_id: b.id });
+  if (ib) {
+    const blank = (x: unknown) => x === null || x === undefined || x === '';
+    const patch: Record<string, unknown> = {};
+    for (const k of [
+      'civil_status',
+      'sitio_purok',
+      'complete_address',
+      'occupation',
+      'educational_attainment',
+      'family_name',
+      'rsbsa_no',
+      'fishr_no',
+    ] as const)
+      if (blank(ia[k]) && !blank(ib[k])) patch[k] = ib[k];
+    for (const k of [
+      'is_senior_citizen',
+      'is_pwd',
+      'is_solo_parent',
+      'is_voter',
+      'is_four_ps_beneficiary',
+      'is_farmer',
+      'is_fisherfolk',
+    ] as const)
+      if (!ia[k] && ib[k]) patch[k] = true;
+    const info = { ...ia.household };
+    let infoChanged = false;
+    for (const [k, v] of Object.entries(ib.household ?? {}))
+      if (blank((info as Record<string, unknown>)[k]) && !blank(v)) {
+        (info as Record<string, unknown>)[k] = v;
+        infoChanged = true;
+      }
+    if (infoChanged) patch['household'] = info;
+    if (Object.keys(patch).length) {
+      await tx.repo(C.individuals).update(ia.id, patch);
+      done.push('the details the profile was missing');
+    }
+  }
+  const hb = await tx.repo(C.households).findOne({ owner_account_id: b.id });
+  const fb = hb ? await tx.repo(C.families).findOne({ household_id: hb.id }) : null;
+  const members = fb ? await tx.repo(C.familyMembers).find({ where: { family_id: fb.id } }) : [];
+  if (hb && (members.length || hb.other_families.length)) {
+    const { household, family } = await ensureHousehold(tx, a, await ensureIndividual(tx, a));
+    const theirs = await tx.repo(C.familyMembers).find({ where: { family_id: family.id } });
+    let position = Math.max(0, ...theirs.map((m) => m.position));
+    let moved = 0;
+    for (const m of members.sort((x, y) => x.position - y.position)) {
+      if (m.linked_account_id === a.id) continue; // the kept account itself
+      if (theirs.length + moved >= 30) break;
+      await tx
+        .repo(C.familyMembers)
+        .update(m.id, { family_id: family.id, household_id: household.id, owner_account_id: a.id, position: ++position });
+      moved++;
+    }
+    if (hb.other_families.length)
+      await tx
+        .repo(C.households)
+        .update(household.id, { other_families: [...household.other_families, ...hb.other_families].slice(0, 10) });
+    if (moved) done.push(`${moved} household ${moved === 1 ? 'member' : 'members'}`);
+  }
+  return done;
+}
+
 async function mergeRequests(tx: RepositoryFactory, a: ResidentAccountRow, b: ResidentAccountRow, at: string): Promise<string[]> {
   const moved: string[] = [];
   for (const r of await tx.repo(C.requests).all({ applicant_account_id: b.id })) {
@@ -299,15 +374,17 @@ export async function settleDuplicate(
     const at = clock.now().toISOString();
     const before = await staffDto(tx, d);
     let merged: string[] = [];
+    let joined: string[] = [];
     if (body.decision === 'same') {
       b = await markSame(tx, b, at, { id: ctx.user.id, name: ctx.actor.name });
       if (body.merge_requests) merged = await mergeRequests(tx, a, b, at);
+      joined = await mergeRegistryRecord(tx, a, b);
     } else if (b.blocked) {
       b = await tx.repo(C.residentAccounts).update(b.id, { blocked: false });
     }
     const what =
       body.decision === 'same'
-        ? `Settled as the same person. The second sign-up cannot be verified.${merged.length ? ` ${merged.length} request(s) moved to ${a.resident_no}.` : ''}`
+        ? `Settled as the same person. The second sign-up cannot be verified.${merged.length ? ` ${merged.length} request(s) moved to ${a.resident_no}.` : ''}${joined.length ? ` From the registry record ${b.resident_no}: ${joined.join(' and ')} joined ${a.resident_no}.` : ''}`
         : 'Settled as different people. The second sign-up goes on to verification.';
     const updated = await tx.repo(C.duplicateCandidates).update(
       d.id,

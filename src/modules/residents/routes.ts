@@ -326,7 +326,7 @@ function householdToRow(h: z.output<typeof HouseholdPatch>) {
  * v1.1.2 flags for staff views: the open info request (the latest submission is a Rejected one with `info_request`
  * and the account is not blocked, as on the citizen side) and the duplicate-pair state of each account.
  */
-async function residentFlags(tx: RepositoryFactory, accounts: ResidentAccountRow[]) {
+export async function residentFlags(tx: RepositoryFactory, accounts: ResidentAccountRow[]) {
   const ids = accounts.map((a) => a.id);
   const subs = ids.length ? await tx.repo(C.verificationSubmissions).find({ in: { account_id: ids } }) : [];
   const latest = new Map<string, VerificationSubmissionRow>();

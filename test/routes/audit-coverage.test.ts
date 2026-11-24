@@ -2152,6 +2152,11 @@ const CASES: Record<string, Case> = {
     const f = await historicalImport(app, sa);
     return { method: 'POST', url: '/staff/imports/residents/check', payload: { mapping: f.mapping, rows: f.rows }, expectedNoAudit: true };
   },
+  'POST /staff/residents': async () => ({
+    method: 'POST',
+    url: '/staff/residents',
+    payload: { firstName: 'Audit', lastName: 'Encoder', birthdate: '1990-01-02', sex: 'Female', barangay: 'Tawad', classes: [] },
+  }),
   'POST /staff/imports': async ({ app, sa }) => {
     const f = await historicalImport(app, sa);
     return {

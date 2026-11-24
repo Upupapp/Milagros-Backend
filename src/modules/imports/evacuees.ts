@@ -29,7 +29,7 @@ import {
   type PreparedRow,
   type WriteResult,
 } from './kinds.ts';
-import { accountNameKey } from './link.ts';
+import { accountMatchKey, accountParts, matchKey, namesAgree } from './link.ts';
 import { IMPORT_RECORDS, SAKUNA_SUB, SAKUNA_TAB, canImportSakuna, municipal } from './sakuna-access.ts';
 
 const yesNo = (key: string, label: string, headers: string[], hint = 'Yes or No (a tick or TRUE is Yes; blank is No).'): FieldDef => ({
@@ -206,10 +206,15 @@ async function registryMatches(
   first: string,
   last: string,
   birthdate: string | null,
+  middle: string | null = null,
 ): Promise<Array<{ kind: 'individual' | 'member'; id: string; name: string; detail: string }>> {
   if (!birthdate) return [];
-  const key = personNameKey(first, last);
-  const accounts = (await c.tx.repo(C.residentAccounts).find({ where: { birthdate } })).filter((a) => accountNameKey(a) === key);
+  // Esperanza's rule (24 Nov 2026): the same surname and given names, whether a middle name is kept apart or not.
+  const parts = { first, middle, last };
+  const key = matchKey(first, last);
+  const accounts = (await c.tx.repo(C.residentAccounts).find({ where: { birthdate } })).filter(
+    (a) => accountMatchKey(a) === key && namesAgree(parts, accountParts(a)),
+  );
   const out: Array<{ kind: 'individual' | 'member'; id: string; name: string; detail: string }> = [];
   for (const a of accounts) {
     const ind = await c.tx.repo(C.individuals).findOne({ account_id: a.id });
@@ -228,7 +233,8 @@ async function registryMatches(
   for (const m of members) {
     if (m.birthdate !== birthdate || (m.linked_account_id && linked.has(m.linked_account_id))) continue;
     const p = splitFullName(m.full_name);
-    if (personNameKey(p.first, p.last) === key) out.push({ kind: 'member', id: m.id, name: m.full_name, detail: 'household member' });
+    if (matchKey(p.first, p.last) === key && namesAgree(parts, p))
+      out.push({ kind: 'member', id: m.id, name: m.full_name, detail: 'household member' });
   }
   return out;
 }
@@ -289,6 +295,7 @@ async function check(c: ImportContext, rows: PreparedRow[]): Promise<CheckResult
       str(r.values, 'first_name') ?? '',
       str(r.values, 'last_name') ?? '',
       str(r.values, 'birthdate'),
+      str(r.values, 'middle_name'),
     );
     if (matches.length === 1)
       out.push({
@@ -369,7 +376,7 @@ async function write(c: ImportContext, imp: ImportJobRow, r: PreparedRow): Promi
   // Joining a family an earlier import listed with no centre (its head's row had failed): the family's centre is this one.
   if (earlierImport && centre)
     for (const x of family.filter((y) => !y.centre && y.import_id !== imp.id)) await repo.update(x.id, { centre }, x.version);
-  const matches = await registryMatches(c, first, last, birthdate);
+  const matches = await registryMatches(c, first, last, birthdate, str(v, 'middle_name'));
   const link = matches.length === 1 ? { kind: matches[0]!.kind, id: matches[0]!.id } : null;
   const sex = str(v, 'sex') as EvacueeRecordRow['sex'];
   const saved = await repo.insert({

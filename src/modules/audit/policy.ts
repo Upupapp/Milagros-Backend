@@ -26,6 +26,9 @@ const list = (entity: string, verb = 'list'): ReadRule => ({ action: `${entity}.
 export const AUDITED_READS: Record<string, ReadRule> = {
   // Residents
   'GET /staff/residents': list('resident'),
+  // The registry as Esperanza lists it (24 Nov 2026): residents and household members, with the list's filters.
+  'GET /staff/registry/people': list('resident', 'registry_list'),
+  'GET /staff/residents/:id/requests': read('resident', 'requests_read'),
   'GET /staff/residents/:id': read('resident'),
   'GET /staff/households': list('household'),
   'GET /staff/households/:id': read('household'),

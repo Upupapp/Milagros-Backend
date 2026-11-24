@@ -14,7 +14,9 @@ import {
   C,
   type BarangayRow,
   type FamilyMemberRow,
+  type ImportFill,
   type ImportJobRow,
+  type IndividualRow,
   type ImportRowRow,
   type ResidentAccountRow,
 } from '../../data/collections.ts';
@@ -68,7 +70,7 @@ async function barangays(tx: RepositoryFactory): Promise<BarangayRow[]> {
  * counter (citizen-onboarding.ts, which starts above this sequence), so this sequence can trail numbers already taken:
  * skip those (found end to end on staging, 20 Nov 2026).
  */
-async function freeResidentNo(c: {
+export async function freeResidentNo(c: {
   deps: { refs: { next(prefix: 'MM-RES'): Promise<string> } };
   tx: { repo: (col: typeof C.residentAccounts) => { findOne(where: { resident_no: string }): Promise<unknown> } };
 }): Promise<string> {
@@ -368,6 +370,55 @@ function rowProblems(c: ImportContext, r: PreparedRow, role: 'holder' | 'member'
 }
 
 /** Someone already in the registry: same name, birthdate and barangay. */
+/**
+ * Esperanza's "Fill in details their records are missing (nothing already filled in is changed)": each detail the file
+ * has and the existing record leaves blank is written to the record (individual and account alike). Null when nothing
+ * was missing. Undo empties exactly these again while the record is unchanged since.
+ */
+const FILLABLE: Array<{ key: string; ind: keyof IndividualRow; acc: keyof ResidentAccountRow | null; word: string }> = [
+  { key: 'sex', ind: 'sex', acc: 'sex', word: 'sex' },
+  { key: 'civil_status', ind: 'civil_status', acc: 'civil_status', word: 'civil status' },
+  { key: 'purok', ind: 'sitio_purok', acc: 'purok', word: 'purok' },
+  { key: 'address', ind: 'complete_address', acc: 'address', word: 'address' },
+  { key: 'mobile', ind: 'mobile', acc: 'mobile', word: 'mobile number' },
+  { key: 'occupation', ind: 'occupation', acc: 'occupation', word: 'occupation' },
+  { key: 'education', ind: 'educational_attainment', acc: null, word: 'education' },
+  { key: 'rsbsa_no', ind: 'rsbsa_no', acc: null, word: 'RSBSA no.' },
+  { key: 'fishr_no', ind: 'fishr_no', acc: null, word: 'FishR no.' },
+];
+async function fillBlanks(
+  c: ImportContext,
+  account: ResidentAccountRow,
+  v: Normalized,
+): Promise<{ fills: ImportFill[]; words: string[] } | null> {
+  const ind = await c.tx.repo(C.individuals).findOne({ account_id: account.id });
+  if (!ind) return null;
+  const blank = (x: unknown) => x === null || x === undefined || x === '';
+  const indPatch: Record<string, unknown> = {},
+    accPatch: Record<string, unknown> = {},
+    words: string[] = [];
+  for (const f of FILLABLE) {
+    const value = str(v, f.key);
+    if (!value || !blank(ind[f.ind])) continue;
+    indPatch[f.ind] = value;
+    if (f.acc && blank(account[f.acc])) accPatch[f.acc] = value;
+    words.push(f.word);
+  }
+  if (!words.length) return null;
+  if ('mobile' in indPatch) {
+    indPatch['mobile_source'] = 'staff';
+    if ('mobile' in accPatch) accPatch['mobile_source'] = 'staff';
+  }
+  const fills: ImportFill[] = [];
+  const savedInd = await c.tx.repo(C.individuals).update(ind.id, indPatch as Partial<IndividualRow>);
+  fills.push({ collection: 'individuals', id: ind.id, version: savedInd.version, fields: Object.keys(indPatch) });
+  if (Object.keys(accPatch).length) {
+    const savedAcc = await c.tx.repo(C.residentAccounts).update(account.id, accPatch as Partial<ResidentAccountRow>);
+    fills.push({ collection: 'resident_accounts', id: account.id, version: savedAcc.version, fields: Object.keys(accPatch) });
+  }
+  return { fills, words };
+}
+
 async function existingPerson(c: ImportContext, v: Normalized): Promise<ResidentAccountRow | null> {
   const birthdate = str(v, 'birthdate');
   if (!birthdate) return null;
@@ -491,14 +542,19 @@ async function writeHolder(c: ImportContext, imp: ImportJobRow, r: PreparedRow):
   if (problems.length) throw new RowProblem(problems.join(' '));
   const v = r.values;
   const existing = await existingPerson(c, v);
-  if (existing)
+  if (existing) {
+    const filled = c.context?.on_match === 'fill' ? await fillBlanks(c, existing, v) : null;
     return {
       outcome: 'duplicate',
       record_id: existing.id,
       record_ref: existing.resident_no,
-      message: `Already in the registry as ${existing.resident_no}; nothing was changed.`,
+      message: filled
+        ? `Already in the registry as ${existing.resident_no}; filled in what it was missing: ${filled.words.join(', ')}.`
+        : `Already in the registry as ${existing.resident_no}; nothing was changed.`,
       created: [],
+      ...(filled ? { filled: filled.fills } : {}),
     };
+  }
   const brgy = (await c.memo('barangays', () => barangays(c.tx))).find((b) => b.name === v['barangay'])!;
   const mobile = str(v, 'mobile');
   const account = await c.tx.repo(C.residentAccounts).insert({
@@ -627,7 +683,20 @@ async function undo(c: ImportContext, _imp: ImportJobRow, rows: ImportRowRow[]):
   const kept: Array<{ row_no: number; reason: string }> = [];
   const tx = c.tx;
   const version = (rec: { version: number } | null, ref: { version: number }) => !!rec && rec.version === ref.version;
-  for (const r of rows.filter((x) => x.role === 'member')) {
+  // Details filled in on existing records: emptied again while the record is unchanged since.
+  for (const r of rows.filter((x) => x.filled?.length)) {
+    for (const f of r.filled!) {
+      const repo = f.collection === 'individuals' ? tx.repo(C.individuals) : tx.repo(C.residentAccounts);
+      const rec = await repo.get(f.id);
+      if (!rec) continue;
+      if (rec.version !== f.version) {
+        kept.push({ row_no: r.row_no, reason: 'The details filled in on the existing record were changed after the import.' });
+        continue;
+      }
+      await repo.update(f.id, Object.fromEntries(f.fields.map((k) => [k, null])) as never);
+    }
+  }
+  for (const r of rows.filter((x) => x.role === 'member' && x.outcome !== 'duplicate')) {
     const ref = r.created[0]!;
     const m = await tx.repo(C.familyMembers).get(ref.id);
     if (!m) continue;
@@ -637,7 +706,7 @@ async function undo(c: ImportContext, _imp: ImportJobRow, rows: ImportRowRow[]):
     }
     await tx.repo(C.familyMembers).delete(m.id);
   }
-  for (const r of rows.filter((x) => x.role === 'holder')) {
+  for (const r of rows.filter((x) => x.role === 'holder' && x.outcome !== 'duplicate')) {
     const ref = (name: string) => r.created.find((x) => x.collection === name)!;
     const account = await tx.repo(C.residentAccounts).get(ref('resident_accounts').id);
     if (!account) continue;
@@ -688,6 +757,13 @@ async function finish(c: ImportContext, _imp: ImportJobRow, rows: ImportRowRow[]
 
 export const residentsImport: ImportHandler = {
   kind: 'residents',
+  // The only context: on_match (skip or fill); a disaster is refused.
+  async checkContext(_c, job) {
+    if (job?.event_id)
+      throw new AppError(400, 'VALIDATION_FAILED', 'A resident import is not tied to a disaster.', [
+        { path: '/context/event_id', message: 'Not used by this kind' },
+      ]);
+  },
   label: 'Resident registry',
   tab: TAB,
   sub: SUB,

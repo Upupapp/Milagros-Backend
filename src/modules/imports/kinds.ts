@@ -6,7 +6,7 @@
  * makes re-sending a row safe, and writes the audit rows. The kind says who may import, which columns there are, and
  * what a row means: whether it is a duplicate, what it links to, what it creates, and how undo removes it.
  */
-import type { ImportJobContext, ImportJobRow, ImportRecordRef, ImportRowRow } from '../../data/collections.ts';
+import type { ImportFill, ImportJobContext, ImportJobRow, ImportRecordRef, ImportRowRow } from '../../data/collections.ts';
 import type { Deps } from '../../container.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import type { Person } from '../access/portal/types.ts';
@@ -51,6 +51,8 @@ export interface WriteResult {
   message: string;
   /** What the row created, with each record's version right after (undo removes only what is still that version). */
   created: ImportRecordRef[];
+  /** residents with on_match fill: the blanks it filled on an existing record (undo empties them again). */
+  filled?: ImportFill[];
 }
 
 /** A row that cannot be saved; the message is for staff ("Barangay is missing."). Nothing the row wrote is kept. */

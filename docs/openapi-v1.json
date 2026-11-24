@@ -921,10 +921,18 @@
             "type": "string",
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "on_match": {
+            "description": "residents: what to do with a person already in the registry (same name, birth date and barangay). skip (default): leave the record as it is; fill: fill in only the details the record is missing (Esperanza’s option; nothing already filled in is changed, and undo empties them again).",
+            "type": "string",
+            "enum": [
+              "skip",
+              "fill"
+            ]
           }
         },
         "additionalProperties": false,
-        "description": "What the whole import is tied to. Only `evacuees` takes one (its disaster); the other kinds refuse it."
+        "description": "What the whole import is tied to: `evacuees` its disaster; `residents` optionally `on_match`; the other kinds refuse one."
       },
       "ImportMappingInput": {
         "type": "object",
@@ -6028,10 +6036,18 @@
             "type": "string",
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "on_match": {
+            "description": "residents: what to do with a person already in the registry (same name, birth date and barangay). skip (default): leave the record as it is; fill: fill in only the details the record is missing (Esperanza’s option; nothing already filled in is changed, and undo empties them again).",
+            "type": "string",
+            "enum": [
+              "skip",
+              "fill"
+            ]
           }
         },
         "additionalProperties": false,
-        "description": "What the whole import is tied to. Only `evacuees` takes one (its disaster); the other kinds refuse it."
+        "description": "What the whole import is tied to: `evacuees` its disaster; `residents` optionally `on_match`; the other kinds refuse one."
       },
       "ImportField": {
         "type": "object",
@@ -18586,6 +18602,285 @@
             }
           },
           "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "addResident",
+        "summary": "Add one resident to the registry by hand (Esperanza’s “New resident”)",
+        "tags": [
+          "registry"
+        ],
+        "description": "Edit on Resident registry, the barangay in your scope. Makes an MM-RES record without a sign-in (status Unverified, source Barangay Encoder) with its household; the resident can sign up later and is matched as a possible duplicate. 409 ALREADY_IN_REGISTRY when the same name and birth date are already in that barangay.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "firstName": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  },
+                  "middleName": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 80
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "lastName": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  },
+                  "suffix": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 10
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "birthdate": {
+                    "type": "string",
+                    "format": "date",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                  },
+                  "sex": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "Male",
+                          "Female"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "civilStatus": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "Single",
+                          "Married",
+                          "Widowed",
+                          "Separated",
+                          "Divorced"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "barangay": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "purok": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 100
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "address": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "mobile": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 20
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "occupation": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 100
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "education": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "No Formal Education",
+                          "Elementary",
+                          "High School",
+                          "Senior High School",
+                          "Vocational",
+                          "College",
+                          "Post Graduate"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "classes": {
+                    "default": [],
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "Senior Citizen",
+                        "Person with Disability (PWD)",
+                        "Solo Parent",
+                        "Registered Voter",
+                        "4Ps Beneficiary",
+                        "Farmer",
+                        "Fisherfolk"
+                      ]
+                    }
+                  },
+                  "rsbsa_no": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 40
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "fishr_no": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 40
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "firstName",
+                  "lastName",
+                  "birthdate",
+                  "barangay"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "resident_no": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "resident_no"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
             "description": "Default Response",
             "content": {
               "application/json": {
@@ -345516,6 +345811,1012 @@
             }
           },
           "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff/registry/people": {
+      "get": {
+        "operationId": "listRegistryPeople",
+        "summary": "Everyone in the registry: resident records and household members (your barangays)",
+        "tags": [
+          "registry"
+        ],
+        "description": "As Esperanza lists its registry: one row per person. `kind` resident (an MM-RES record) or member (listed in a household, no resident number). `life` defaults to living (deceased and moved-out people are left out). Senior: the sector mark or 60 or older. Ordered by barangay, surname, first name.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "query",
+            "name": "barangay",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "query",
+            "name": "barangay_id",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "in": "query",
+            "name": "q",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "resident",
+                "member"
+              ]
+            },
+            "in": "query",
+            "name": "kind",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "in": "query",
+            "name": "status",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "senior",
+                "pwd",
+                "solo_parent",
+                "voter",
+                "four_ps",
+                "farmer",
+                "fisherfolk"
+              ]
+            },
+            "in": "query",
+            "name": "sector",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "Male",
+                "Female",
+                "not_recorded"
+              ]
+            },
+            "in": "query",
+            "name": "sex",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "0-5",
+                "6-12",
+                "13-17",
+                "18-30",
+                "31-59",
+                "60+",
+                "unknown"
+              ]
+            },
+            "in": "query",
+            "name": "age",
+            "required": false
+          },
+          {
+            "schema": {
+              "default": "living",
+              "type": "string",
+              "enum": [
+                "living",
+                "deceased",
+                "moved_out",
+                "all"
+              ]
+            },
+            "in": "query",
+            "name": "life",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "query",
+            "name": "imported",
+            "required": false
+          },
+          {
+            "schema": {
+              "default": 1,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "in": "query",
+            "name": "page",
+            "required": false
+          },
+          {
+            "schema": {
+              "default": 25,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "in": "query",
+            "name": "limit",
+            "required": false
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string"
+                          },
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "resident",
+                              "member"
+                            ]
+                          },
+                          "account_id": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "household_id": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "resident_no": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "last_name": {
+                            "type": "string"
+                          },
+                          "first_name": {
+                            "type": "string"
+                          },
+                          "sex": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "age": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "birthdate": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "barangay": {
+                            "type": "string"
+                          },
+                          "purok": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "household": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "relationship": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "sectors": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "status": {
+                            "type": "string"
+                          },
+                          "stored_status": {
+                            "description": "Resident records: the stored label (Pending Review, Resubmitted …)",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "info_requested": {
+                            "type": "boolean"
+                          },
+                          "has_open_duplicate": {
+                            "type": "boolean",
+                            "description": "Resident records in an open pair in Duplicate accounts"
+                          },
+                          "life": {
+                            "type": "string",
+                            "enum": [
+                              "living",
+                              "deceased",
+                              "moved_out"
+                            ]
+                          },
+                          "imported": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "kind",
+                          "account_id",
+                          "household_id",
+                          "resident_no",
+                          "name",
+                          "last_name",
+                          "first_name",
+                          "sex",
+                          "age",
+                          "birthdate",
+                          "barangay",
+                          "purok",
+                          "household",
+                          "relationship",
+                          "sectors",
+                          "status",
+                          "stored_status",
+                          "info_requested",
+                          "has_open_duplicate",
+                          "life",
+                          "imported"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "total": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "counts": {
+                      "type": "object",
+                      "properties": {
+                        "residents": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "members": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "residents",
+                        "members"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "as_of": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "total",
+                    "counts",
+                    "as_of"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff/registry/exports/{dataset}": {
+      "get": {
+        "operationId": "exportRegistryList",
+        "summary": "The registry (everyone) or the households list as CSV or PDF, with the list’s filters (audited)",
+        "tags": [
+          "registry"
+        ],
+        "description": "Esperanza’s list exports, tailored to Milagros. people: Export on Resident registry; households: Export on Households. CSV: UTF-8 with BOM, CRLF. PDF: A4 landscape with the Milagros letterhead line. At most 20,000 rows (409 EXPORT_TOO_LARGE).",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "query",
+            "name": "barangay",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "query",
+            "name": "barangay_id",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "in": "query",
+            "name": "q",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "resident",
+                "member"
+              ]
+            },
+            "in": "query",
+            "name": "kind",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "in": "query",
+            "name": "status",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "senior",
+                "pwd",
+                "solo_parent",
+                "voter",
+                "four_ps",
+                "farmer",
+                "fisherfolk"
+              ]
+            },
+            "in": "query",
+            "name": "sector",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "Male",
+                "Female",
+                "not_recorded"
+              ]
+            },
+            "in": "query",
+            "name": "sex",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "0-5",
+                "6-12",
+                "13-17",
+                "18-30",
+                "31-59",
+                "60+",
+                "unknown"
+              ]
+            },
+            "in": "query",
+            "name": "age",
+            "required": false
+          },
+          {
+            "schema": {
+              "default": "living",
+              "type": "string",
+              "enum": [
+                "living",
+                "deceased",
+                "moved_out",
+                "all"
+              ]
+            },
+            "in": "query",
+            "name": "life",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "query",
+            "name": "imported",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "csv",
+                "pdf"
+              ]
+            },
+            "in": "query",
+            "name": "format",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "people",
+                "households"
+              ]
+            },
+            "in": "path",
+            "name": "dataset",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff/registry/reports/{key}": {
+      "get": {
+        "operationId": "registryReport",
+        "summary": "Population Summary (PDF, Excel) or Profiling Coverage (CSV, PDF), for one barangay or all you cover; json previews it",
+        "tags": [
+          "registry"
+        ],
+        "description": "Esperanza’s registry reports, tailored to Milagros. Exact counts of living people (resident records and household members). Files need Export on Resident registry and are audited; json needs View. Signature names are printed as given and never saved.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "query",
+            "name": "barangay",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "query",
+            "name": "barangay_id",
+            "required": false
+          },
+          {
+            "schema": {
+              "default": "json",
+              "type": "string",
+              "enum": [
+                "json",
+                "pdf",
+                "xlsx",
+                "csv"
+              ]
+            },
+            "in": "query",
+            "name": "format",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 80
+            },
+            "in": "query",
+            "name": "prepared_by",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 80
+            },
+            "in": "query",
+            "name": "prepared_position",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 80
+            },
+            "in": "query",
+            "name": "noted_by",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 80
+            },
+            "in": "query",
+            "name": "approved_by",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "population-summary",
+                "profiling-coverage"
+              ]
+            },
+            "in": "path",
+            "name": "key",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff/residents/{id}/requests": {
+      "get": {
+        "operationId": "residentRequests",
+        "summary": "A resident’s Dokyu requests and Tulong applications, past imported records included (Esperanza’s “Dokyu & Tulong Received”)",
+        "tags": [
+          "registry"
+        ],
+        "description": "Newest first. Dokyu needs the Dokyu tab, Tulong the Tulong tab; a kind you cannot open is left out and named in withheld. released_centavos: the cash released to this resident in all (payouts and imported releases). possible: imported past Tulong records linked to nobody whose name agrees with this resident (same barangay, or the same birth date); staff with Import past records link them with POST /staff/requests/{id}/link-resident.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "reference_no": {
+                            "type": "string"
+                          },
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "dokyu",
+                              "tulong"
+                            ]
+                          },
+                          "service": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string"
+                          },
+                          "submitted_at": {
+                            "type": "string"
+                          },
+                          "closed_at": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "source": {
+                            "type": "string"
+                          },
+                          "amount_centavos": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "name_in_file": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "version": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "reference_no",
+                          "kind",
+                          "service",
+                          "status",
+                          "submitted_at",
+                          "closed_at",
+                          "source",
+                          "amount_centavos",
+                          "name_in_file",
+                          "version"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "possible": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "reference_no": {
+                            "type": "string"
+                          },
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "dokyu",
+                              "tulong"
+                            ]
+                          },
+                          "service": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string"
+                          },
+                          "submitted_at": {
+                            "type": "string"
+                          },
+                          "closed_at": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "source": {
+                            "type": "string"
+                          },
+                          "amount_centavos": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "name_in_file": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "version": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "reference_no",
+                          "kind",
+                          "service",
+                          "status",
+                          "submitted_at",
+                          "closed_at",
+                          "source",
+                          "amount_centavos",
+                          "name_in_file",
+                          "version"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "released_centavos": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "withheld": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "dokyu",
+                          "tulong"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "possible",
+                    "released_centavos",
+                    "withheld"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
             "description": "Default Response",
             "content": {
               "application/json": {

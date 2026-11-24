@@ -74,6 +74,7 @@ import { notificationRoutes } from './modules/notifications/routes.ts';
 import { supportRoutes } from './modules/support/routes.ts';
 import { reportRoutes } from './modules/reports/routes.ts';
 import { overviewRoutes } from './modules/overview/routes.ts';
+import { registryRoutes } from './modules/registry/routes.ts';
 import { ensureRecordingSince } from './modules/overview/resident-analytics.ts';
 import { registerSecurity } from './plugins/security.ts';
 import { seedFaq } from './modules/support/service.ts';
@@ -303,6 +304,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
       await api.register(supportRoutes);
       await api.register(reportRoutes);
       await api.register(overviewRoutes);
+      await api.register(registryRoutes);
       await api.register(paymentWebhookRoutes);
       if (devEnabled) await api.register(devRoutes);
       if (devEnabled) await api.register(paymentDevRoutes);

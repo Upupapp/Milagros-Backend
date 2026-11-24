@@ -648,6 +648,8 @@ export interface ImportMapping {
 /** Sakuna history imports (Kim, 20 Nov 2026): what a whole import is tied to (a past evacuee list: its disaster). */
 export interface ImportJobContext {
   event_id?: string | undefined;
+  /** residents: skip (default) or fill in only what an existing record is missing. */
+  on_match?: 'skip' | 'fill' | undefined;
 }
 export interface ImportJobRow extends Row {
   ref: string;
@@ -720,6 +722,13 @@ export interface ImportRecordRef {
   version: number;
 }
 export type ImportOutcome = 'created' | 'linked' | 'duplicate' | 'failed' | 'skipped';
+/** Details a residents import filled in on an existing record (blank before), with the record's version right after. */
+export interface ImportFill {
+  collection: 'individuals' | 'resident_accounts';
+  id: string;
+  version: number;
+  fields: string[];
+}
 export interface ImportRowRow extends Row {
   import_id: string;
   /** The row's number in the file (as the client sent it). */
@@ -735,6 +744,7 @@ export interface ImportRowRow extends Row {
   group_key: string | null;
   role: string | null;
   created: ImportRecordRef[];
+  filled?: ImportFill[];
   undone_at: string | null;
 }
 interface CentreTeamHistoryRow extends Row {

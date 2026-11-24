@@ -69,11 +69,16 @@ const Kind = z.enum(KIND_KEYS).meta({
 const Context = z
   .object({
     event_id: z.uuid().optional().meta({ description: 'evacuees: the disaster the list belongs to (required for that kind)' }),
+    on_match: z.enum(['skip', 'fill']).optional().meta({
+      description:
+        'residents: what to do with a person already in the registry (same name, birth date and barangay). skip (default): leave the record as it is; fill: fill in only the details the record is missing (Esperanza’s option; nothing already filled in is changed, and undo empties them again).',
+    }),
   })
   .strict()
   .meta({
     id: 'ImportContext',
-    description: 'What the whole import is tied to. Only `evacuees` takes one (its disaster); the other kinds refuse it.',
+    description:
+      'What the whole import is tied to: `evacuees` its disaster; `residents` optionally `on_match`; the other kinds refuse one.',
   });
 const Field = z
   .object({
@@ -731,6 +736,7 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
           record_ref: string | null;
           message: string;
           created: ImportRowRow['created'];
+          filled?: ImportRowRow['filled'];
         },
       ) => {
         const data = {
@@ -744,6 +750,7 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
           group_key: r.group_key,
           role: r.role,
           created: out.created,
+          ...(out.filled?.length ? { filled: out.filled } : {}),
           undone_at: null,
         };
         const prior = await tx.repo(C.importRows).findOne({ import_id: imp.id, row_no: r.row_no });
@@ -948,7 +955,7 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
         if (imp.status === 'undone') throw new AppError(409, 'ALREADY_UNDONE', 'This import was already undone.');
         const c = context(req, ctx, tx, imp.context ?? null);
         const made = (await tx.repo(C.importRows).find({ where: { import_id: imp.id } }))
-          .filter((r) => (r.outcome === 'created' || r.outcome === 'linked') && !r.undone_at)
+          .filter((r) => (r.outcome === 'created' || r.outcome === 'linked' || !!r.filled?.length) && !r.undone_at)
           .sort((a, b) => a.row_no - b.row_no);
         const kept = await h.undo(c, imp, made);
         const keptRows = new Set(kept.map((k) => k.row_no));

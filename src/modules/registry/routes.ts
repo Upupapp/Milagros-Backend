@@ -1,0 +1,644 @@
+/**
+ * The registry as Esperanza runs it (Kim, 24 Nov 2026: "check if the registry of the milagros works the same as the
+ * esperanza; if not, make records, imports and report exports like esperanza ... tailor the report to milagros"):
+ * - GET  /staff/registry/people: everyone (resident records and household members), with Esperanza's filters;
+ * - GET  /staff/registry/exports/:dataset: the registry or households list as CSV or PDF (Esperanza's list exports);
+ * - GET  /staff/registry/reports/:key: Population Summary (PDF/Excel) and Profiling Coverage (CSV/PDF), with a JSON
+ *   preview;
+ * - POST /staff/residents: add one resident by hand (Esperanza's "New resident").
+ * Counts are exact; files need Export on the Resident registry (households list: Export on Households); every file is
+ * audited with its filters and row count, never personal values.
+ */
+import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
+import type { FastifyReply, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import { C, type RequestRow, type ResidentAccountRow } from '../../data/collections.ts';
+import { AppError, errorResponses } from '../../lib/errors.ts';
+import { manilaDate } from '../../lib/time.ts';
+import { normalizeMobile } from '../../ports/auth.ts';
+import { canOpenTab, tabByKey, visibleBarangays } from '../access/engine.ts';
+import { assertCan, assertInScope, requireStaff, staffGuard } from '../access/service.ts';
+import { appendAudit } from '../audit/audit.ts';
+import { splitFullName } from '../imports/fields.ts';
+import { accountMatchKey, accountNameKey, accountParts, namesAgree } from '../imports/link.ts';
+import { freeResidentNo } from '../imports/residents.ts';
+import { STATUS } from '../reference/data.ts';
+import { barangayFilter } from '../reference/barangay-ref.ts';
+import { ensureHousehold } from '../residents/households.ts';
+import { CLASS_LABELS, OPTIONS } from '../residents/options.ts';
+import { completeness, individualFromAccount } from '../residents/profile.ts';
+import { residentFlags } from '../residents/routes.ts';
+import { AGE_GROUPS, SECTORS, byName, filterPeople, loadRegistry, sectorText, type PeopleFilter, type RegistryPerson } from './people.ts';
+import { reportPdf } from './report-pdf.ts';
+import { reportXlsx } from './report-xlsx.ts';
+import { populationSummary, profilingCoverage, type ReportOptions } from './reports.ts';
+import { csvText, listPdf, manilaStamp } from './table-pdf.ts';
+
+const base = { tags: ['registry'], security: [{ bearerAuth: [] }] };
+const Filters = z.object({
+  barangay: z.string().optional(),
+  barangay_id: z.uuid().optional(),
+  q: z.string().trim().max(100).optional(),
+  kind: z.enum(['resident', 'member']).optional(),
+  status: z.string().max(40).optional(),
+  sector: z.enum(SECTORS).optional(),
+  sex: z.enum(['Male', 'Female', 'not_recorded']).optional(),
+  age: z.enum(['0-5', '6-12', '13-17', '18-30', '31-59', '60+', 'unknown']).optional(),
+  life: z.enum(['living', 'deceased', 'moved_out', 'all']).default('living'),
+  imported: z.stringbool().optional(),
+});
+type FilterQuery = z.infer<typeof Filters>;
+const Person = z.object({
+  key: z.string(),
+  kind: z.enum(['resident', 'member']),
+  account_id: z.string().nullable(),
+  household_id: z.string().nullable(),
+  resident_no: z.string().nullable(),
+  name: z.string(),
+  last_name: z.string(),
+  first_name: z.string(),
+  sex: z.string().nullable(),
+  age: z.number().int().nullable(),
+  birthdate: z.string().nullable(),
+  barangay: z.string(),
+  purok: z.string().nullable(),
+  household: z.string().nullable(),
+  relationship: z.string().nullable(),
+  sectors: z.array(z.string()),
+  status: z.string(),
+  stored_status: z.string().nullable().meta({ description: 'Resident records: the stored label (Pending Review, Resubmitted …)' }),
+  info_requested: z.boolean(),
+  has_open_duplicate: z.boolean().meta({ description: 'Resident records in an open pair in Duplicate accounts' }),
+  life: z.enum(['living', 'deceased', 'moved_out']),
+  imported: z.boolean(),
+});
+
+async function scope(req: FastifyRequest, q: { barangay?: string; barangay_id?: string }) {
+  const ctx = await requireStaff(req);
+  const { store, clock } = req.server.deps;
+  const brgy = (await barangayFilter(store, { barangay: q.barangay, barangay_id: q.barangay_id })) ?? null;
+  if (brgy) assertInScope(ctx.person, 'residents', brgy);
+  const all = (await store.repo(C.barangays).all()).map((b) => b.name).sort((a, b) => a.localeCompare(b));
+  const visible = visibleBarangays(ctx.person, tabByKey('residents'));
+  const barangays = brgy ? [brgy] : visible ? all.filter((b) => visible.includes(b)) : all;
+  const day = manilaDate(clock.now());
+  const reg = await loadRegistry(store, ctx.person, day, brgy ?? undefined);
+  return { ctx, brgy, barangays, day, reg, now: clock.now() };
+}
+const peopleFilter = (q: FilterQuery): PeopleFilter => ({
+  q: q.q,
+  kind: q.kind,
+  status: q.status,
+  sector: q.sector,
+  sex: q.sex,
+  age: q.age as PeopleFilter['age'],
+  life: q.life,
+  imported: q.imported,
+});
+/** The filters in words, for a file's subtitle and the audit row. */
+function filterWords(q: FilterQuery, brgy: string | null): string[] {
+  const out = [brgy ? `Brgy. ${brgy}` : 'All barangays'];
+  if (q.kind) out.push(q.kind === 'resident' ? 'Registered residents' : 'Household members');
+  if (q.status) out.push(q.status);
+  if (q.sector) out.push(sectorText([q.sector]));
+  if (q.sex) out.push(q.sex === 'not_recorded' ? 'Sex not recorded' : q.sex);
+  if (q.age) out.push(q.age === 'unknown' ? 'Age not recorded' : `Age ${AGE_GROUPS.find((g) => g.key === q.age)?.label}`);
+  if (q.life !== 'living')
+    out.push(q.life === 'all' ? 'Including deceased and moved out' : q.life === 'deceased' ? 'Deceased' : 'Moved out');
+  if (q.imported !== undefined) out.push(q.imported ? 'Imported' : 'Not imported');
+  if (q.q) out.push(`Search "${q.q}"`);
+  return out;
+}
+const dto = (p: RegistryPerson) => ({
+  key: p.key,
+  kind: p.kind,
+  account_id: p.account_id,
+  household_id: p.household_id,
+  resident_no: p.resident_no,
+  name: p.name,
+  last_name: p.last_name,
+  first_name: p.first_name,
+  sex: p.sex,
+  age: p.age,
+  birthdate: p.birthdate,
+  barangay: p.barangay,
+  purok: p.purok,
+  household: p.household,
+  relationship: p.relationship,
+  sectors: [...p.sectors],
+  status: p.status,
+  stored_status: p.stored_status,
+  life: p.life,
+  imported: p.imported,
+});
+const lifeText = (p: RegistryPerson) =>
+  p.life === 'deceased'
+    ? `Deceased${p.deceased_on ? ` ${p.deceased_on}` : ''}`
+    : p.life === 'moved_out'
+      ? `Moved out${p.moved_out_on ? ` ${p.moved_out_on}` : ''}`
+      : '';
+
+function send(reply: FastifyReply, bytes: Uint8Array | Buffer | string, type: string, filename: string, rows: number) {
+  return reply
+    .header('content-type', type)
+    .header('content-disposition', `attachment; filename="${filename}"`)
+    .header('x-export-rows', String(rows))
+    .header('cache-control', 'private, no-store')
+    .header('x-content-type-options', 'nosniff')
+    .send(typeof bytes === 'string' ? bytes : Buffer.from(bytes));
+}
+const TYPES = {
+  csv: 'text/csv; charset=utf-8',
+  pdf: 'application/pdf',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+} as const;
+const slug = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+
+export const registryRoutes: FastifyPluginAsyncZod = async (app) => {
+  app.get(
+    '/staff/registry/people',
+    {
+      preHandler: staffGuard({ tab: 'residents', sub: 'Resident registry' }),
+      schema: {
+        ...base,
+        operationId: 'listRegistryPeople',
+        summary: 'Everyone in the registry: resident records and household members (your barangays)',
+        description:
+          'As Esperanza lists its registry: one row per person. `kind` resident (an MM-RES record) or member (listed in a household, no resident number). ' +
+          '`life` defaults to living (deceased and moved-out people are left out). Senior: the sector mark or 60 or older. Ordered by barangay, surname, first name.',
+        querystring: Filters.extend({
+          page: z.coerce.number().int().min(1).default(1),
+          limit: z.coerce.number().int().min(1).max(100).default(25),
+        }),
+        response: {
+          200: z.object({
+            items: z.array(Person),
+            total: z.number().int(),
+            counts: z.object({ residents: z.number().int(), members: z.number().int() }),
+            as_of: z.string(),
+          }),
+          ...errorResponses(400, 401, 403, 404),
+        },
+      },
+    },
+    async (req) => {
+      const q = req.query;
+      const s = await scope(req, q);
+      const list = filterPeople(s.reg.people, peopleFilter(q)).sort(byName);
+      const page = list.slice((q.page - 1) * q.limit, q.page * q.limit);
+      // As the old list: "Info requested" and "Possible duplicate" on resident records.
+      const ids = page.filter((p) => p.account_id).map((p) => p.account_id!);
+      const accounts = ids.length ? await req.server.deps.store.repo(C.residentAccounts).find({ in: { id: ids } }) : [];
+      const flags = await residentFlags(req.server.deps.store, accounts);
+      return {
+        items: page.map((p) => {
+          const f = p.account_id ? flags.get(p.account_id) : undefined;
+          return { ...dto(p), info_requested: !!f?.info_request, has_open_duplicate: f?.duplicate_status === 'open' };
+        }),
+        total: list.length,
+        counts: { residents: list.filter((p) => p.kind === 'resident').length, members: list.filter((p) => p.kind === 'member').length },
+        as_of: s.day,
+      };
+    },
+  );
+
+  app.get(
+    '/staff/registry/exports/:dataset',
+    {
+      preHandler: staffGuard({ tab: 'residents' }),
+      schema: {
+        ...base,
+        operationId: 'exportRegistryList',
+        summary: 'The registry (everyone) or the households list as CSV or PDF, with the list’s filters (audited)',
+        description:
+          'Esperanza’s list exports, tailored to Milagros. people: Export on Resident registry; households: Export on Households. CSV: UTF-8 with BOM, CRLF. PDF: A4 landscape with the Milagros letterhead line. ' +
+          'At most 20,000 rows (409 EXPORT_TOO_LARGE).',
+        params: z.object({ dataset: z.enum(['people', 'households']) }),
+        querystring: Filters.extend({ format: z.enum(['csv', 'pdf']) }),
+        response: { 200: z.any(), ...errorResponses(400, 401, 403, 404, 409) },
+      },
+    },
+    async (req, reply) => {
+      const q = req.query;
+      const { dataset } = req.params;
+      const ctx = await requireStaff(req);
+      assertCan(ctx.person, 'residents', dataset === 'people' ? 'Resident registry' : 'Households', 'Export');
+      const s = await scope(req, q);
+      const words = filterWords(q, s.brgy);
+      let header: string[], rows: string[][], title: string, numeric: number[];
+      if (dataset === 'people') {
+        const list = filterPeople(s.reg.people, peopleFilter(q)).sort(byName);
+        title = 'Resident registry';
+        header = [
+          'Resident no.',
+          'Name',
+          'Record',
+          'Status',
+          'Sex',
+          'Age',
+          'Birth date',
+          'Civil status',
+          'Barangay',
+          'Purok / Sitio',
+          'Household',
+          'Relationship',
+          'Occupation',
+          'Sectors',
+          'Life events',
+        ];
+        numeric = [5];
+        rows = list.map((p) => [
+          p.resident_no ?? '',
+          `${p.last_name}, ${[p.first_name, p.middle_name, p.suffix].filter(Boolean).join(' ')}`,
+          p.kind === 'resident' ? 'Resident' : 'Household member',
+          p.kind === 'resident' ? p.status : '',
+          p.sex ?? '',
+          p.age === null ? '' : String(p.age),
+          p.birthdate ?? '',
+          p.civil_status ?? '',
+          p.barangay,
+          p.purok ?? '',
+          p.household ?? '',
+          p.relationship ?? '',
+          p.occupation ?? '',
+          sectorText(p.sectors),
+          lifeText(p),
+        ]);
+      } else {
+        const list = [...s.reg.households].sort((a, b) => a.barangay.localeCompare(b.barangay) || a.label.localeCompare(b.label));
+        title = 'Households';
+        header = [
+          'Household',
+          'Head',
+          'Resident no.',
+          'Barangay',
+          'Purok / Sitio',
+          'Members',
+          'Families',
+          'Housing',
+          'House type',
+          'Water',
+          'Toilet',
+          'Electricity',
+          'Internet',
+          'Monthly income',
+        ];
+        numeric = [5, 6];
+        rows = list.map((h) => [
+          h.label,
+          h.head_name,
+          h.head_resident_no,
+          h.barangay,
+          h.purok ?? '',
+          String(h.members),
+          String(h.families),
+          h.housing_ownership ?? '',
+          h.housing_type ?? '',
+          h.water ?? '',
+          h.toilet ?? '',
+          h.electricity ?? '',
+          h.internet === null ? '' : h.internet ? 'Yes' : 'No',
+          h.monthly_income ?? '',
+        ]);
+      }
+      if (rows.length > 20_000)
+        throw new AppError(409, 'EXPORT_TOO_LARGE', 'More than 20,000 rows: choose a barangay or more filters, and export again.');
+      const base_ = `${dataset === 'people' ? 'resident-registry' : 'households'}-${s.brgy ? slug(s.brgy) : 'all-barangays'}-${s.day}`;
+      await req.server.deps.store.run((tx) =>
+        appendAudit(tx, req, {
+          action: 'registry.export',
+          entity: 'registry_export',
+          entity_id: dataset,
+          after: { dataset, format: q.format, filters: words, rows: rows.length },
+        }),
+      );
+      if (q.format === 'csv') return send(reply, csvText(header, rows), TYPES.csv, `${base_}.csv`, rows.length);
+      const bytes = await listPdf(
+        {
+          title,
+          subtitle: [
+            `${words.join(' • ')} • Made ${manilaStamp(s.now)} • ${rows.length.toLocaleString('en-PH')} ${rows.length === 1 ? 'row' : 'rows'}`,
+          ],
+          columns: header.map((h, i) => ({ header: h, align: numeric.includes(i) ? ('right' as const) : ('left' as const) })),
+          rows,
+        },
+        s.now,
+      );
+      return send(reply, bytes, TYPES.pdf, `${base_}.pdf`, rows.length);
+    },
+  );
+
+  app.get(
+    '/staff/registry/reports/:key',
+    {
+      preHandler: staffGuard({ tab: 'residents', sub: 'Resident registry' }),
+      schema: {
+        ...base,
+        operationId: 'registryReport',
+        summary: 'Population Summary (PDF, Excel) or Profiling Coverage (CSV, PDF), for one barangay or all you cover; json previews it',
+        description:
+          'Esperanza’s registry reports, tailored to Milagros. Exact counts of living people (resident records and household members). Files need Export on Resident registry and are audited; ' +
+          'json needs View. Signature names are printed as given and never saved.',
+        params: z.object({ key: z.enum(['population-summary', 'profiling-coverage']) }),
+        querystring: z.object({
+          barangay: z.string().optional(),
+          barangay_id: z.uuid().optional(),
+          format: z.enum(['json', 'pdf', 'xlsx', 'csv']).default('json'),
+          prepared_by: z.string().trim().max(80).optional(),
+          prepared_position: z.string().trim().max(80).optional(),
+          noted_by: z.string().trim().max(80).optional(),
+          approved_by: z.string().trim().max(80).optional(),
+        }),
+        response: { 200: z.any(), ...errorResponses(400, 401, 403, 404) },
+      },
+    },
+    async (req, reply) => {
+      const q = req.query;
+      const { key } = req.params;
+      if (key === 'population-summary' && q.format === 'csv')
+        throw new AppError(400, 'FORMAT_NOT_OFFERED', 'The Population Summary comes as PDF or Excel.');
+      if (key === 'profiling-coverage' && q.format === 'xlsx')
+        throw new AppError(400, 'FORMAT_NOT_OFFERED', 'Profiling Coverage comes as CSV or PDF.');
+      const ctx = await requireStaff(req);
+      if (q.format !== 'json') assertCan(ctx.person, 'residents', 'Resident registry', 'Export');
+      const s = await scope(req, q);
+      const o: ReportOptions = {
+        day: s.day,
+        barangay: s.brgy,
+        barangays: s.barangays,
+        preparedBy: q.prepared_by ?? ctx.profile.display_name,
+        preparedPosition: q.prepared_position ?? ctx.profile.role_title,
+        notedBy: q.noted_by ?? '',
+        approvedBy: q.approved_by ?? '',
+        generated: `Generated from the Milagros, Masbate admin portal on ${manilaStamp(s.now)} by ${ctx.profile.display_name}.`,
+      };
+      const audit = (rows: number) =>
+        req.server.deps.store.run((tx) =>
+          appendAudit(tx, req, {
+            action: 'registry.report',
+            entity: 'registry_report',
+            entity_id: key,
+            after: { report: key, format: q.format, barangay: s.brgy ?? 'all', rows },
+          }),
+        );
+      const file = `${key}_${s.brgy ? slug(s.brgy) : 'all-barangays'}_${s.day}`;
+      if (key === 'population-summary') {
+        const r = populationSummary(s.reg, o);
+        if (q.format === 'json') return r;
+        await audit(r.sections.reduce((a, x) => a + x.rows.length, 0));
+        if (q.format === 'pdf') return send(reply, await reportPdf(r, s.now), TYPES.pdf, `${file}.pdf`, 0);
+        return send(reply, reportXlsx(r, s.now), TYPES.xlsx, `${file}.xlsx`, 0);
+      }
+      const c = profilingCoverage(s.reg, o);
+      const header = ['Barangay', 'Residents', 'Profiled', '% Profiled', 'Households', 'Households profiled', '% Households', 'Status'];
+      const rows = c.rows.map((r) => [
+        r.barangay,
+        String(r.residents),
+        String(r.profiled),
+        `${r.pct}%`,
+        String(r.households),
+        String(r.households_profiled),
+        `${r.households_pct}%`,
+        r.status,
+      ]);
+      const pct = (a: number, b: number) => `${b ? Math.round((a / b) * 100) : 0}%`;
+      const totals = [
+        'Total',
+        String(c.total.residents),
+        String(c.total.profiled),
+        pct(c.total.profiled, c.total.residents),
+        String(c.total.households),
+        String(c.total.households_profiled),
+        pct(c.total.households_profiled, c.total.households),
+        '',
+      ];
+      if (q.format === 'json')
+        return { title: 'Resident Profiling Coverage', as_of: s.day, summary: c.summary, columns: header, rows, totals };
+      await audit(rows.length);
+      if (q.format === 'csv')
+        return send(
+          reply,
+          csvText(header, rows, [
+            ['Total: residents', String(c.total.residents)],
+            ['Total: profiled', String(c.total.profiled)],
+            ['Total: households', String(c.total.households)],
+            ['Total: households profiled', String(c.total.households_profiled)],
+          ]),
+          TYPES.csv,
+          `${file}.csv`,
+          rows.length,
+        );
+      const bytes = await listPdf(
+        {
+          title: 'Resident Profiling Coverage',
+          subtitle: [
+            `${s.brgy ? `Brgy. ${s.brgy}` : 'All barangays'} • Made ${manilaStamp(s.now)} • ${rows.length} ${rows.length === 1 ? 'row' : 'rows'}`,
+          ],
+          summary: c.summary,
+          columns: header.map((h, i) => ({ header: h, align: i > 0 && i < 7 ? ('right' as const) : ('left' as const) })),
+          rows,
+          totals,
+        },
+        s.now,
+      );
+      return send(reply, bytes, TYPES.pdf, `${file}.pdf`, rows.length);
+    },
+  );
+
+  const Req = z.object({
+    id: z.string(),
+    reference_no: z.string(),
+    kind: z.enum(['dokyu', 'tulong']),
+    service: z.string(),
+    status: z.string(),
+    submitted_at: z.string(),
+    closed_at: z.string().nullable(),
+    source: z.string(),
+    amount_centavos: z.number().int().nullable(),
+    name_in_file: z.string().nullable(),
+    version: z.number().int(),
+  });
+  app.get(
+    '/staff/residents/:id/requests',
+    {
+      preHandler: staffGuard({ tab: 'residents', sub: 'Resident registry' }),
+      schema: {
+        ...base,
+        operationId: 'residentRequests',
+        summary:
+          'A resident’s Dokyu requests and Tulong applications, past imported records included (Esperanza’s “Dokyu & Tulong Received”)',
+        description:
+          'Newest first. Dokyu needs the Dokyu tab, Tulong the Tulong tab; a kind you cannot open is left out and named in withheld. ' +
+          'released_centavos: the cash released to this resident in all (payouts and imported releases). possible: imported past Tulong records linked to nobody whose name agrees with this resident (same barangay, or the same birth date); staff with Import past records link them with POST /staff/requests/{id}/link-resident.',
+        params: z.object({ id: z.string().min(1) }),
+        response: {
+          200: z.object({
+            items: z.array(Req),
+            possible: z.array(Req),
+            released_centavos: z.number().int(),
+            withheld: z.array(z.enum(['dokyu', 'tulong'])),
+          }),
+          ...errorResponses(401, 403, 404),
+        },
+      },
+    },
+    async (req) => {
+      const ctx = await requireStaff(req);
+      const { store } = req.server.deps;
+      const repo = store.repo(C.residentAccounts);
+      const a = (await repo.get(req.params.id)) ?? (await repo.findOne({ resident_no: req.params.id }));
+      if (!a) throw new AppError(404, 'NOT_FOUND', 'This resident is not in the registry.');
+      assertInScope(ctx.person, 'residents', a.barangay);
+      const kinds = (['dokyu', 'tulong'] as const).filter((k) => canOpenTab(ctx.person, k));
+      const withheld = (['dokyu', 'tulong'] as const).filter((k) => !kinds.includes(k));
+      const payouts = new Map((await store.repo(C.tulongPayouts).all({ account_id: a.id })).map((p) => [p.request_id, p]));
+      const dto = (r: RequestRow) => ({
+        id: r.id,
+        reference_no: r.reference_no,
+        kind: r.kind,
+        service: r.type_name,
+        status: r.status,
+        submitted_at: r.submitted_at,
+        closed_at: r.closed_at,
+        source: r.source,
+        amount_centavos: payouts.get(r.id)?.amount_centavos ?? r.imported?.amount_centavos ?? null,
+        name_in_file: r.imported?.name_in_file ?? null,
+        version: r.version,
+      });
+      const mine = (await store.repo(C.requests).all({ applicant_account_id: a.id }))
+        .filter((r) => (kinds as readonly string[]).includes(r.kind))
+        .sort((x, y) => (y.closed_at ?? y.submitted_at).localeCompare(x.closed_at ?? x.submitted_at));
+      const released = mine
+        .filter((r) => r.kind === 'tulong' && ['Released', 'Completed'].includes(r.status))
+        .reduce((sum, r) => sum + (dto(r).amount_centavos ?? 0), 0);
+      const possible: ReturnType<typeof dto>[] = [];
+      if (kinds.includes('tulong')) {
+        const seen = new Set<string>();
+        for (const k of new Set([accountMatchKey(a), accountNameKey(a)]))
+          for (const r of await store.repo(C.requests).find({ where: { link_key: k } })) {
+            if (seen.has(r.id) || r.applicant_account_id || r.source !== 'Imported' || !r.imported) continue;
+            seen.add(r.id);
+            const sameWhere = r.imported.birthdate ? r.imported.birthdate === a.birthdate : r.barangay_id === a.barangay_id;
+            if (sameWhere && namesAgree(splitFullName(r.imported.name_in_file), accountParts(a))) possible.push(dto(r));
+          }
+      }
+      return { items: mine.map(dto), possible, released_centavos: released, withheld };
+    },
+  );
+
+  app.post(
+    '/staff/residents',
+    {
+      preHandler: staffGuard({ tab: 'residents', sub: 'Resident registry' }),
+      schema: {
+        ...base,
+        operationId: 'addResident',
+        summary: 'Add one resident to the registry by hand (Esperanza’s “New resident”)',
+        description:
+          'Edit on Resident registry, the barangay in your scope. Makes an MM-RES record without a sign-in (status Unverified, source Barangay Encoder) with its household; ' +
+          'the resident can sign up later and is matched as a possible duplicate. 409 ALREADY_IN_REGISTRY when the same name and birth date are already in that barangay.',
+        body: z.object({
+          firstName: z.string().trim().min(1).max(80),
+          middleName: z.string().trim().max(80).nullable().optional(),
+          lastName: z.string().trim().min(1).max(80),
+          suffix: z.string().trim().max(10).nullable().optional(),
+          birthdate: z.iso.date(),
+          sex: z.enum(['Male', 'Female']).nullable().optional(),
+          civilStatus: z
+            .enum(OPTIONS.civilStatus as unknown as [string, ...string[]])
+            .nullable()
+            .optional(),
+          barangay: z.string().trim().min(1),
+          purok: z.string().trim().max(100).nullable().optional(),
+          address: z.string().trim().max(200).nullable().optional(),
+          mobile: z.string().trim().max(20).nullable().optional(),
+          occupation: z.string().trim().max(100).nullable().optional(),
+          education: z
+            .enum(OPTIONS.educationalAttainment as unknown as [string, ...string[]])
+            .nullable()
+            .optional(),
+          classes: z.array(z.enum(CLASS_LABELS as [string, ...string[]])).default([]),
+          rsbsa_no: z.string().trim().max(40).nullable().optional(),
+          fishr_no: z.string().trim().max(40).nullable().optional(),
+        }),
+        response: { 201: z.object({ id: z.string(), resident_no: z.string() }), ...errorResponses(400, 401, 403, 404, 409) },
+      },
+    },
+    async (req, reply) => {
+      const ctx = await requireStaff(req);
+      assertCan(ctx.person, 'residents', 'Resident registry', 'Edit');
+      const b = req.body;
+      const { store, clock } = req.server.deps;
+      if (b.birthdate > manilaDate(clock.now())) throw new AppError(400, 'BIRTHDATE_IN_FUTURE', 'The birth date is in the future.');
+      const mobile = b.mobile ? normalizeMobile(b.mobile) : null;
+      if (b.mobile && !mobile) throw new AppError(400, 'INVALID_MOBILE', 'Enter an 11-digit mobile number starting with 09.');
+      const saved = await store.run(async (tx) => {
+        const brgy = (await tx.repo(C.barangays).all()).find((x) => x.name.toLowerCase() === b.barangay.toLowerCase());
+        if (!brgy) throw new AppError(404, 'BARANGAY_NOT_FOUND', 'That barangay is not one of the 27 barangays of Milagros.');
+        assertInScope(ctx.person, 'residents', brgy.name);
+        const key = accountNameKey({ first_name: b.firstName, last_name: b.lastName });
+        const same = (await tx.repo(C.residentAccounts).find({ where: { birthdate: b.birthdate } })).find(
+          (a) => accountNameKey(a) === key && a.barangay_id === brgy.id,
+        );
+        if (same)
+          throw new AppError(409, 'ALREADY_IN_REGISTRY', `Already in the registry as ${same.resident_no}. Open that record instead.`);
+        const has = (label: string) => b.classes.includes(label);
+        const account = await tx.repo(C.residentAccounts).insert({
+          user_id: null,
+          resident_no: await freeResidentNo({ deps: req.server.deps, tx }),
+          first_name: b.firstName,
+          middle_name: b.middleName ?? null,
+          last_name: b.lastName,
+          suffix: b.suffix ?? null,
+          birthdate: b.birthdate,
+          sex: (b.sex ?? null) as ResidentAccountRow['sex'],
+          email: null,
+          mobile,
+          mobile_source: mobile ? 'staff' : null,
+          mobile_verified_at: null,
+          barangay: brgy.name,
+          barangay_id: brgy.id,
+          purok: b.purok ?? null,
+          address: b.address ?? null,
+          civil_status: b.civilStatus ?? null,
+          occupation: b.occupation ?? null,
+          status: STATUS.unverified!,
+          profile_completeness: 0,
+          blocked: false,
+          terms_accepted_at: null,
+          demo_scenario: null,
+        });
+        const ib = individualFromAccount(account, 'Barangay Encoder');
+        const ind = await tx.repo(C.individuals).insert({
+          ...ib,
+          educational_attainment: b.education ?? null,
+          is_senior_citizen: has('Senior Citizen'),
+          is_pwd: has('Person with Disability (PWD)'),
+          is_solo_parent: has('Solo Parent'),
+          is_voter: has('Registered Voter'),
+          is_four_ps_beneficiary: has('4Ps Beneficiary'),
+          is_farmer: has('Farmer'),
+          is_fisherfolk: has('Fisherfolk'),
+          rsbsa_no: has('Farmer') ? (b.rsbsa_no ?? null) : null,
+          fishr_no: has('Fisherfolk') ? (b.fishr_no ?? null) : null,
+          mobile_source: mobile ? 'staff' : null,
+          household: { ...ib.household, sitio_purok: b.purok ?? null, complete_address: b.address ?? null },
+        });
+        const acc = await tx.repo(C.residentAccounts).update(account.id, { profile_completeness: completeness(ind).overall });
+        await ensureHousehold(tx, acc, ind);
+        await appendAudit(tx, req, {
+          action: 'resident.create',
+          entity: 'resident',
+          entity_id: acc.id,
+          after: { resident_no: acc.resident_no, barangay: acc.barangay },
+        });
+        return acc;
+      });
+      return reply.code(201).send({ id: saved.id, resident_no: saved.resident_no });
+    },
+  );
+};
