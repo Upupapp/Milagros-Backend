@@ -38,7 +38,9 @@ npm run reset                  # wipe ./data and reseed
 - `docs/mobile-contract-gaps.md` maps each local mock to its endpoint (rows 1–61), including any key or type differences from the Dart models.
 - **Order that unblocks the most:**
   1. `/auth/me` (access level and capabilities).
-  2. Registration and verification.
+  2. Registration and verification. A `password` sent to `POST /citizen/register` must have at least 8 characters, 1
+     uppercase and 1 lowercase letter, 1 number and 1 special character (a space does not count); otherwise `400
+     VALIDATION_FAILED` at `/password` (owner, 26 Nov 2026; row 7). Sign-in does not check it.
   3. Catalog, requests and payments.
   4. Server inbox (`/citizen/notifications`) and preferences.
   5. Balita/Events, Sakuna, `/app-content` and `/directory`.

@@ -54,7 +54,7 @@ describe('appeals, release and pickup (Sprint 15)', () => {
     return call('POST', `/citizen/requests/${id}/appeal`, ben.h, { grounds });
   };
   async function signInAll() {
-    ben.h = bearer(await signIn(app, ben.email, 'password-1'));
+    ben.h = bearer(await signIn(app, ben.email, 'Sample-Pass1'));
     sa = bearer(await signIn(app, staff('sa')));
     tawad1 = bearer(await signIn(app, staff('tawad1')));
     mswdo2 = bearer(await signIn(app, staff('mswdo2')));

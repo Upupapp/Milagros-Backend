@@ -60,12 +60,12 @@ describe('registration verification (Sprint 9)', () => {
         mobile: '09171234560',
         email: 'ana.prueba@example.com',
         barangay: 'Tawad',
-        password: 'password-1',
+        password: 'Sample-Pass1',
         terms_accepted: true,
       },
     );
     assert.equal(reg.statusCode, 201, reg.body);
-    ana = bearer(await signIn(app, 'ana.prueba@example.com', 'password-1'));
+    ana = bearer(await signIn(app, 'ana.prueba@example.com', 'Sample-Pass1'));
     anaUserId = (await call('GET', '/auth/me', ana)).json().user.id;
     clock.advance(60_000); // Ana submits after the seeded submissions
     sa = bearer(await signIn(app, staff('sa')));

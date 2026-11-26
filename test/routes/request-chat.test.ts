@@ -49,7 +49,7 @@ describe('request chat (BE-10)', () => {
   };
   /** Sessions last an hour: sign everyone in again after the clock jumps. */
   const resign = async () => {
-    ben.h = bearer(await signIn(app, ben.email, 'password-1'));
+    ben.h = bearer(await signIn(app, ben.email, 'Sample-Pass1'));
     perlita = bearer(await signIn(app, PERLITA));
     sa = bearer(await signIn(app, staff('sa')));
     mswdo2 = bearer(await signIn(app, staff('mswdo2')));
@@ -594,7 +594,7 @@ describe('request chat closing (BE-10)', () => {
     });
     // Sessions expire long before: sign in again after each jump.
     const fresh = async () => {
-      ben.h = bearer(await signIn(app, ben.email, 'password-1'));
+      ben.h = bearer(await signIn(app, ben.email, 'Sample-Pass1'));
       sa = bearer(await signIn(app, staff('sa')));
     };
     clock.advance(29 * DAY);

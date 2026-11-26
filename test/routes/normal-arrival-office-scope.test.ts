@@ -53,7 +53,7 @@ describe('Placement counts across evacuation offices (H-1)', () => {
     assert.equal(r.statusCode, 200, r.body);
     const officer = await f.login('mswdo2@milagros-admin.test');
     const who = await verifiedCitizen(app, { first: 'OfficeScope', last: 'Synthetic', mobile: '09175556677', barangay: 'Tawad' }),
-      citizen = await f.login(who.email, 'password-1');
+      citizen = await f.login(who.email, 'Sample-Pass1');
     const household = await f.call('GET', '/citizen/household', citizen);
     assert.equal(household.statusCode, 200, household.body);
     const familyId = household.json().family.familyId as string;

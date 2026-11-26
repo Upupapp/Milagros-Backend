@@ -3,6 +3,23 @@
 API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); app-facing gaps in
 [`docs/mobile-contract-gaps.md`](docs/mobile-contract-gaps.md). This file records repository-level changes.
 
+## Unreleased: citizen password rule (owner, 26 Nov 2026)
+
+- **A password a citizen sets** must have at least 8 characters (at most 128) with at least 1 uppercase letter, 1
+  lowercase letter, 1 number and 1 special character (anything that is not a letter or a number; a space does not
+  count). The rule lives in one place, `src/lib/password-policy.ts` (`NewPassword`, `passwordProblem`, `PASSWORD_RULE`
+  for the OpenAPI wording), and the only route that sets a citizen's password uses it: `POST /citizen/register`, for
+  mock password registration and Firebase Email/Password onboarding alike. A failing password is `400
+  VALIDATION_FAILED` at `/password` with a message naming what is missing. Characters are counted as code points, and
+  letters and numbers from any alphabet count; white space, combining marks and invisible characters are not special.
+- **Unchanged:** sign-in (`/auth/sign-in`, `/dev/auth/sign-in`), the other dev routes and the staff mock-auth user
+  creation (`POST /staff/users`) do not check the rule, so accounts made before it and the demo accounts (`demo`)
+  still sign in. OpenAPI refrozen (the field's description, `minLength` 8 and example).
+- **Tests:** `test/unit/password-policy.test.ts` and `test/routes/register.test.ts` (each rule failing alone, a space,
+  other alphabets, a good password, the 128 bound, and sign-in with a pre-rule password). Tests that registered with
+  passwords now too weak use `Sample-Pass1` (`Sample-Pass2`, `Correct-Horse1`, `Synthetic-Pass1`), including the
+  Firebase emulator suites.
+
 ## Unreleased: Dokyu and Tulong references read DOK and TUL (owner, 24 Nov 2026)
 
 - **New references.** A new Dokyu request is `DOK-YYYY-####` and a new Tulong request `TUL-YYYY-####` (they were

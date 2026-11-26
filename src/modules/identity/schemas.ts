@@ -1,4 +1,5 @@
 import { SEX_VALUES } from '../../data/collections.ts';
+import { NewPassword, PASSWORD_RULE } from '../../lib/password-policy.ts';
 import { z } from 'zod';
 
 const Capabilities = z
@@ -91,8 +92,10 @@ export const RegisterBody = z
     barangay_id: z.string().min(1).optional().meta({ description: 'Stable id from GET /barangays (alias of barangay)' }),
     purok: z.string().trim().max(80).optional(),
     address: z.string().trim().max(240).optional(),
-    password: z.string().min(8).max(128).optional().meta({
-      description: 'Required for mock password registration and enabled Firebase Email/Password onboarding. Never stored or logged.',
+    password: NewPassword.optional().meta({
+      description:
+        'Required for mock password registration and enabled Firebase Email/Password onboarding. Never stored or logged. ' +
+        `Rule from 26 Nov 2026 (owner). ${PASSWORD_RULE} Sign-in does not check it, so older accounts still sign in.`,
     }),
     terms_accepted: z.literal(true),
   })

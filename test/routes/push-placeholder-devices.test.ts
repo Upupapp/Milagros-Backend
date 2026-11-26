@@ -56,7 +56,7 @@ describe('Final-QA F-4: placeholder push devices', () => {
     let last = '';
     for (let i = 0; i < 5; i++) {
       // Each loop is a new browser with empty storage: a new session and a new placeholder token.
-      const h = bearer(await signIn(app, a.email, 'password-1'));
+      const h = bearer(await signIn(app, a.email, 'Sample-Pass1'));
       last = placeholder();
       const r = await register(h, last);
       assert.equal(r.statusCode, 201, r.body);
@@ -78,7 +78,7 @@ describe('Final-QA F-4: placeholder push devices', () => {
     );
     // A later web sign-in never removes the real phone.
     const web = placeholder();
-    assert.equal((await register(bearer(await signIn(app, a.email, 'password-1')), web)).statusCode, 201);
+    assert.equal((await register(bearer(await signIn(app, a.email, 'Sample-Pass1')), web)).statusCode, 201);
     assert.deepEqual((await devicesOf(a.userId)).map((d) => d.push_token).sort(), [real, web].sort());
     // Older leftovers collapse on the next registration too.
     for (let i = 0; i < 3; i++) await leftover(a.userId);

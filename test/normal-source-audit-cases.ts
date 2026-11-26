@@ -39,7 +39,7 @@ async function normalArrivalAudit(app: FastifyInstance) {
       mobile: '0917222' + String(n).padStart(4, '0'),
       barangay: 'Matanglad',
     });
-  return normalArrivalFixture(app, false, who.email, 'password-1');
+  return normalArrivalFixture(app, false, who.email, 'Sample-Pass1');
 }
 async function normalCheckoutAudit(app: FastifyInstance) {
   const f = await normalArrivalAudit(app);
@@ -91,7 +91,7 @@ async function normalTransferAudit(app: FastifyInstance) {
       mobile: '0917222' + String(n).padStart(4, '0'),
       barangay: 'Matanglad',
     });
-  return normalTransferFixture(app, who.email, 'password-1');
+  return normalTransferFixture(app, who.email, 'Sample-Pass1');
 }
 export const normalSourceAuditCases: Record<string, Case> = {
   'POST /staff/normal-arrival/registry': async ({ app }) => {

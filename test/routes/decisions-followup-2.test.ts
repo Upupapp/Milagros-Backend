@@ -35,7 +35,7 @@ describe('decisions follow-up 2', () => {
     return call('POST', `/staff/requests/${id}/transition`, h, body);
   };
   const signInAll = async () => {
-    ben.h = bearer(await signIn(app, ben.email, 'password-1'));
+    ben.h = bearer(await signIn(app, ben.email, 'Sample-Pass1'));
     sa = bearer(await signIn(app, staff('sa')));
     tawad1 = bearer(await signIn(app, staff('tawad1')));
   };

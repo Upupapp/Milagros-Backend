@@ -257,12 +257,12 @@ describe('v1.1.5 (M3)', () => {
           mobile: '09171235002',
           email,
           barangay: 'Tawad',
-          password: 'password-1',
+          password: 'Sample-Pass1',
           terms_accepted: true,
         },
       );
       assert.equal(reg.statusCode, 201, reg.body);
-      const h = bearer(await signIn(app, email, 'password-1'));
+      const h = bearer(await signIn(app, email, 'Sample-Pass1'));
       const sub = await call('POST', '/citizen/verification', h, {
         id_type: 'PhilSys',
         id_scan_file_id: await uploadAs(app, h, 'id_scan'),

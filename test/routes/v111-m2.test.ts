@@ -57,12 +57,12 @@ describe('v1.1.1 (M2 mobile + A2 portal)', () => {
         mobile,
         email,
         barangay,
-        password: 'password-1',
+        password: 'Sample-Pass1',
         terms_accepted: true,
       },
     );
     assert.equal(r.statusCode, 201, r.body);
-    return bearer(await signIn(app, email, 'password-1'));
+    return bearer(await signIn(app, email, 'Sample-Pass1'));
   }
   async function submit(h: H) {
     const id_scan_file_id = (await upload(h, 'id_scan')).json().id as string;

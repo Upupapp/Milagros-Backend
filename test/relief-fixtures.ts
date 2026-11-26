@@ -6,7 +6,7 @@ import { canonicalFamily } from '../src/modules/evacuees/identity.ts';
 import { bearer, PERLITA, signIn } from './helpers.ts';
 import { caller } from './request-helpers.ts';
 
-export async function reliefFixture(app: FastifyInstance, email = PERLITA, password = email === PERLITA ? 'demo' : 'password-1') {
+export async function reliefFixture(app: FastifyInstance, email = PERLITA, password = email === PERLITA ? 'demo' : 'Sample-Pass1') {
   const call = caller(app);
   const sa = bearer(await signIn(app, 'sa@milagros-admin.test'));
   const citizen = bearer(await signIn(app, email, password));

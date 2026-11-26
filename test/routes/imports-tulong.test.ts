@@ -56,7 +56,7 @@ describe('historical imports: Tulong past records', () => {
         mobile,
         email,
         barangay,
-        password: 'password-1',
+        password: 'Sample-Pass1',
         terms_accepted: true,
       },
     );

@@ -377,7 +377,7 @@ describe('S06 versioned normal arrival-only commands and own-family compatibilit
     await f.submit();
     await f.decide();
     const who = await verifiedCitizen(app, { first: 'CapacityOther', last: 'Normal', mobile: '09172223344', barangay: 'Matanglad' }),
-      other = await normalArrivalFixture(app, false, who.email, 'password-1');
+      other = await normalArrivalFixture(app, false, who.email, 'Sample-Pass1');
     await f.grantOps();
     const a = await f.confirm(await f.draft()),
       b = await other.confirm(await other.draft([other.memberIds[0]!], f.id, f.inventory.rooms[0]!.id)),

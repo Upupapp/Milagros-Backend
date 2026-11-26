@@ -31,13 +31,13 @@ describe('duplicate accounts (Sprint 11)', () => {
         mobile,
         email,
         barangay,
-        password: 'password-2',
+        password: 'Sample-Pass2',
         terms_accepted: true,
       },
     );
     assert.equal(reg.statusCode, 201, reg.body);
     await app.deps.background.drain();
-    const h = bearer(await signIn(app, email, 'password-2'));
+    const h = bearer(await signIn(app, email, 'Sample-Pass2'));
     const userId = (await call('GET', '/auth/me', h)).json().user.id as string;
     const account = (await app.deps.store.repo(C.residentAccounts).findOne({ user_id: userId }))!;
     return { h, userId, account };

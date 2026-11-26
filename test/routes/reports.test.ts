@@ -72,12 +72,12 @@ describe('dashboard, work queue, search and exports (Sprint 27)', () => {
         mobile: '09175552701',
         email,
         barangay: 'Tawad',
-        password: 'password-1',
+        password: 'Sample-Pass1',
         terms_accepted: true,
       },
     );
     assert.equal(reg.statusCode, 201, reg.body);
-    const h = bearer(await signIn(app, email, 'password-1'));
+    const h = bearer(await signIn(app, email, 'Sample-Pass1'));
     assert.equal(
       (
         await call('POST', '/citizen/verification', h, {

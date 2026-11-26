@@ -10,7 +10,7 @@ export const key = (contract = RULES) => ({ contract, client_uuid: randomUUID(),
 export async function ruleFixture(app: FastifyInstance, email = PERLITA) {
   const call = caller(app),
     sa = bearer(await signIn(app, 'sa@milagros-admin.test')),
-    citizen = bearer(await signIn(app, email, email === PERLITA ? 'demo' : 'password-1'));
+    citizen = bearer(await signIn(app, email, email === PERLITA ? 'demo' : 'Sample-Pass1'));
   const okay = async (method: 'GET' | 'POST' | 'PUT', path: string, headers: Record<string, string>, body?: unknown) => {
     const r = await call(method, path, headers, body);
     assert.equal(r.statusCode, 200, r.body);

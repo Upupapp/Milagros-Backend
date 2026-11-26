@@ -22,7 +22,7 @@ it(
     const project = 'demo-milagros-onboarding',
       suffix = randomUUID(),
       email = `household-${suffix}@example.test`,
-      password = 'synthetic-local-only-password';
+      password = 'Synthetic-Local1!';
     const dir = await mkdtemp(join(tmpdir(), 'milagros-household-')),
       clock = new ManualClock(),
       ids = new SequentialIdGen(),

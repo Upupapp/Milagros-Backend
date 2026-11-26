@@ -75,7 +75,7 @@ export class SyntheticEvacuationAuthority implements EvacuationAuthority {
     if (this.failAfterWrite) throw new AppError(409, 'TEST_ROLLBACK', 'Synthetic fault after counter writes');
   }
 }
-export async function evacuationFixture(app: FastifyInstance, email = PERLITA, password = email === PERLITA ? 'demo' : 'password-1') {
+export async function evacuationFixture(app: FastifyInstance, email = PERLITA, password = email === PERLITA ? 'demo' : 'Sample-Pass1') {
   const call = caller(app);
   const sa = bearer(await signIn(app, 'sa@milagros-admin.test'));
   const citizen = bearer(await signIn(app, email, password));

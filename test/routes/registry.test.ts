@@ -331,7 +331,7 @@ describe('registry with the features connected to it', () => {
         sex: 'Male',
         mobile: '09170001234',
         barangay: 'Tawad',
-        password: 'sample-pass-1',
+        password: 'Sample-Pass1',
         terms_accepted: true,
       },
     });

@@ -11,7 +11,7 @@ const reg = (over: Record<string, unknown> = {}) => ({
   birthdate: '1990-01-01',
   sex: 'Female',
   mobile: '09171110001',
-  password: 'password-1',
+  password: 'Sample-Pass1',
   terms_accepted: true,
   ...over,
 });

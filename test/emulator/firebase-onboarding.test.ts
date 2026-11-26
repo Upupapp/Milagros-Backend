@@ -33,7 +33,7 @@ it(
     for (const key of ['FIREBASE_AUTH_EMULATOR_HOST', 'FIRESTORE_EMULATOR_HOST'])
       assert.match(process.env[key] ?? '', /^127\.0\.0\.1:\d+$/);
     const suffix = randomUUID(),
-      password = 'synthetic-password-only';
+      password = 'Synthetic-Pass1';
     const allowlist = ['onboarding', 'rightful', 'unrelated', 'fresh', 'concurrent']
       .map((prefix) => `${prefix}-${suffix}@example.test`)
       .join(',');
@@ -110,7 +110,7 @@ it(
         client_uuid: randomUUID(),
         email: rightful.email!,
         mobile: '09900001231',
-        password: 'wrong-password',
+        password: 'Wrong-Pass1',
       };
       const unproven = await call('POST', '/citizen/register', unprovenBody);
       assert.ok([409, 503].includes(unproven.statusCode));
@@ -191,7 +191,7 @@ it(
       const duplicate = await call('POST', '/citizen/register', { ...body, client_uuid: randomUUID() });
       assert.equal(duplicate.statusCode, 409);
       assert.equal(signupCalls, 1);
-      const wrongOwner = await call('POST', '/citizen/register', { ...body, password: 'wrong-password' });
+      const wrongOwner = await call('POST', '/citizen/register', { ...body, password: 'Wrong-Pass1' });
       assert.equal(wrongOwner.statusCode, 503);
       assert.equal(signupCalls, 1);
       const uid = (await auth.getUserByEmail(body.email)).uid;

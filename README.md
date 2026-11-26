@@ -91,7 +91,9 @@ curl -s localhost:3000/api/v1/auth/me -H "authorization: Bearer $TOKEN"    # sta
 ```
 
 `/api/v1/dev/*` exists only with `AUTH_PROVIDER=mock` outside production. `POST /api/v1/citizen/register` creates an
-Unverified account with a server-assigned `MM-RES-YYYY-####` number.
+Unverified account with a server-assigned `MM-RES-YYYY-####` number. A password it is sent must have at least 8
+characters with an uppercase and a lowercase letter, a number and a special character (`src/lib/password-policy.ts`);
+sign-in does not check the rule.
 
 ## Roadmap: 28 core sprints (local, no infrastructure)
 

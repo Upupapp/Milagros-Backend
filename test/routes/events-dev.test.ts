@@ -14,7 +14,7 @@ const reg = {
   mobile: '09175550199',
   email: 'juana.events@example.com',
   barangay: 'Tawad',
-  password: 'correct-horse',
+  password: 'Correct-Horse1',
   terms_accepted: true,
 };
 

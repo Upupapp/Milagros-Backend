@@ -345,7 +345,7 @@ describe('historical imports: citizen registry', () => {
         mobile: '09175550188',
         email: 'mario.testero@example.com',
         barangay: 'Matanglad',
-        password: 'password-1',
+        password: 'Sample-Pass1',
         terms_accepted: true,
       },
     );

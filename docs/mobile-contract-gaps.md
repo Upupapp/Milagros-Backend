@@ -51,7 +51,8 @@ Everything listed here is API mode only. The demo build is unchanged.
 - 31 (wallet): photos uploaded in the current session show, but not after an app restart. The server returns `front_file_id`/`back_file_id` with null photos, and the app doesn't yet fetch them through signed URLs.
 
 **Still open:**
-- 7: password or OTP-only registration. Product decision; email+password sign-up was left out on purpose.
+- 7: password or OTP-only registration. Product decision; email+password sign-up was left out on purpose. Since 26 Nov
+  2026 a password sent to `POST /citizen/register` must meet the owner's rule (row 7).
 - 26: refunds. "Refunded" isn't a status label in `app_status.dart`, so it needs a decision.
 - 28: whether residents see the payout amount. Product decision.
 - 52: privacy requests. Needs the LGU's Data Protection Officer.
@@ -73,7 +74,7 @@ Everything listed here is API mode only. The demo build is unchanged.
 | 4 | Push token | Field the app may call `fcm_token` | Device registration takes `push_token` (provider-neutral). Notifications go to a mock channel; no real push. v1.1: `DELETE /devices {push_token}` unregisters without a session (row 57). | **Open:** send `push_token`. |
 | 5 | `remoteUrl` on attachments/files | Expects a remote URL | `remoteUrl` is `null`. Files are fetched through the API's file routes (Sprint 6: short-lived signed URLs, local storage adapter). | **Open:** read the signed URL field; `remoteUrl` stays null until real storage. |
 | 6 | Appeal copy | Says the appeal "stays on this device" | Appeals are filed on the server (`POST /citizen/requests/:id/appeal`), one per rejection, within `appeal_until` | **Open:** change the copy. Use `appeal_until` for the last day. |
-| 7 | Register: password / OTP | Register form has no password field | Register supports the OTP path (mock OTP in dev); the API also takes a password. | **Open:** product to confirm password vs OTP-only. |
+| 7 | Register: password / OTP | Register form has no password field; API builds ask for one on a new account and check only 8 or more characters (`register_screen.dart` `_minPassword`) | Register supports the OTP path (mock OTP in dev); the API also takes a password. Owner rule (26 Nov 2026): the password must have at least 8 characters (at most 128) with at least 1 uppercase letter, 1 lowercase letter, 1 number and 1 special character (not a letter or a number; a space does not count); letters and numbers from any alphabet count. Otherwise `400 VALIDATION_FAILED` with `details[].path` `/password` and a message naming what is missing. Sign-in does not check it, so older accounts still sign in. | **Open:** product to confirm password vs OTP-only. **Open (app):** check the same five rules on the register form before sending, and show the field error on a `VALIDATION_FAILED` at `/password`. |
 | 8 | `milagros://` deep links | Uses `milagros://` links | Notifications carry `deep_link`: `milagros://home`, `milagros://profile`, `milagros://verification`, `milagros://requests/<id>` and (Sprint 11) `milagros://duplicates/<id>`. | **Open:** confirm the scheme and these paths in the app router. |
 | 9 | Staff `/auth/me` | n/a (staff use the portal) | Returns `status: null` for staff users (residents get their verification status) | Open, low priority. |
 | 10 | Social Pension fee (decision 5) | Catalogue shows `₱100.00` | **Tulong services are always free:** fee `Free`, `payment.required: false`. The server refuses a fee on any Tulong service (400 `TULONG_NO_FEE`). | Decided. The app catalogue shows `Free` since mobile 690df78; the backend copy was re-vendored (P1-PRE-02). |

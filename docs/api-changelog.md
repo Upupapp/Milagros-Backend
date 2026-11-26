@@ -2,6 +2,22 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: citizen password rule (owner, 26 Nov 2026)
+
+Stricter input on one operation; no operation, field or status code added or removed (OpenAPI refrozen: one field's
+description, `minLength` and example).
+- `POST /citizen/register` (`registerCitizen`): `password`, when sent, must have at least 8 characters (at most 128) with at least 1 uppercase letter, 1 lowercase letter, 1 number and 1 special character (anything that is not a letter or a number; a space does not count). Letters and
+  numbers from any alphabet count (`Ñandú-clave7` passes). It was 8 to 128 characters of anything. A password that
+  breaks the rule answers `400 VALIDATION_FAILED` with one `details[]` item at path `/password`; the message names what
+  is missing, for example `Password needs an uppercase letter and a number`. Clients branch on the code and the path,
+  never on the message. This covers mock password registration and enabled Firebase Email/Password onboarding,
+  including a retry of an unfinished onboarding (its password must meet the rule too). Registering with a Bearer token
+  and no password is unchanged.
+- No other route sets a citizen's password (there is no password change or reset route). Not checked, on purpose:
+  `POST /auth/sign-in` and `POST /dev/auth/sign-in` (`password` stays 1 to 128 characters, so accounts made before the
+  rule and the demo accounts, password `demo`, still sign in) and the staff mock-auth user creation
+  (`POST /staff/users`, mock auth only).
+
 ## Unreleased: Dokyu and Tulong references read DOK and TUL (owner, 24 Nov 2026)
 
 Visible format change; no operation, field or status code changed (OpenAPI refrozen: one description).

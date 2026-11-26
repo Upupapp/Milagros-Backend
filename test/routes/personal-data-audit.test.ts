@@ -227,7 +227,7 @@ describe('personal-data audit (item 16)', () => {
           mobile: '09175550456',
           email: 'rosalinda.tagaytay@example.com',
           barangay: 'Matanglad',
-          password: 'password-1',
+          password: 'Sample-Pass1',
           terms_accepted: true,
         },
       );
@@ -239,13 +239,13 @@ describe('personal-data audit (item 16)', () => {
         '09175550456',
         'rosalinda.tagaytay',
         '1990-01-02',
-        'password-1',
+        'Sample-Pass1',
       ]);
       assert.equal(r.actor_user_id, userId);
       assert.equal(r.actor_name, 'Resident');
       assert.equal(r.entity_id, reg.res.json().me.account.id);
       assert.ok((r.after as { fields: string[] }).fields.includes('first_name'));
-      const h = bearer(await signIn(app, 'rosalinda.tagaytay@example.com', 'password-1'));
+      const h = bearer(await signIn(app, 'rosalinda.tagaytay@example.com', 'Sample-Pass1'));
       const p = await call('PATCH', '/citizen/profile', h, {
         personal: { occupation: 'Seamstress', complete_address: 'Purok 3, near the chapel' },
       });

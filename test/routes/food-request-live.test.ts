@@ -38,7 +38,7 @@ it('separate normal synthetic verification and Food AICS submit/review/readback 
       mobile: '09900001581',
       email: 'synthetic.food.applicant@example.test',
       barangay: 'Tawad',
-      password: 'synthetic-password-only',
+      password: 'Synthetic-Pass1',
       terms_accepted: true,
     };
     const registration = await call('POST', '/citizen/register', {}, applicant);

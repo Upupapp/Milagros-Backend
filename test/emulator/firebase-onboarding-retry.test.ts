@@ -29,7 +29,7 @@ it(
       sex: 'Prefer not',
       mobile: '09900001239',
       email,
-      password: 'synthetic-password-only',
+      password: 'Synthetic-Pass1',
       barangay: 'Tawad',
       terms_accepted: true,
     };

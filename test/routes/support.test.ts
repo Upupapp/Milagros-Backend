@@ -303,7 +303,7 @@ describe('support and privacy (Sprint 26)', () => {
     const signin = await app.inject({
       method: 'POST',
       url: '/api/v1/dev/auth/sign-in',
-      payload: { identifier: x.email, password: 'password-1' },
+      payload: { identifier: x.email, password: 'Sample-Pass1' },
     });
     assert.notEqual(signin.statusCode, 200, 'sign-in is closed');
     assert.equal((await call('GET', '/auth/me', x.h)).statusCode, 401, 'old tokens are revoked');

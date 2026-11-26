@@ -107,7 +107,7 @@ describe('v1.1 production sign-in (POST /auth/sign-in, /auth/otp/start, GET /aut
           sex: 'Female',
           mobile: '0917 555 0177',
           barangay: 'Tawad',
-          password: 'correct-horse',
+          password: 'Correct-Horse1',
           terms_accepted: true,
         },
       });
@@ -357,7 +357,7 @@ describe('v1.1 auth rate limits: per identifier, with a per-IP ceiling', () => {
             sex: 'Male',
             mobile: `0917 555 02${String(i).padStart(2, '0')}`,
             barangay: 'Tawad',
-            password: 'correct-horse',
+            password: 'Correct-Horse1',
             terms_accepted: true,
           },
         });

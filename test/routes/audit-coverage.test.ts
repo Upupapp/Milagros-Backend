@@ -728,7 +728,7 @@ const CASES: Record<string, Case> = {
   ...normalSourceAuditCases,
   'POST /staff/command-incidents/{id}/admission': async ({ app, sa }) => {
     const who = await verifiedCitizen(app, { first: 'TransportAudit', last: 'Synthetic', mobile: '09178881234', barangay: 'Matanglad' }),
-      f = await normalArrivalFixture(app, false, who.email, 'password-1'),
+      f = await normalArrivalFixture(app, false, who.email, 'Sample-Pass1'),
       c = await commandFixture(app, sa, 'responding');
     const okay = async (method: 'GET' | 'POST' | 'PUT', url: string, payload?: object) => {
       const r = await caller(app)(method, url, sa, payload);
@@ -1007,7 +1007,7 @@ const CASES: Record<string, Case> = {
     app.config.SYNTHETIC_CHECKOUT = true;
     app.deps.evacuationAuthority = new UnavailableEvacuationAuthority();
     const { subject } = await evacSubject(app),
-      f = await checkoutFixture(app, subject.email, 'password-1');
+      f = await checkoutFixture(app, subject.email, 'Sample-Pass1');
     return {
       method: 'POST',
       url: f.root + '/commands',
@@ -1019,7 +1019,7 @@ const CASES: Record<string, Case> = {
     app.config.SYNTHETIC_ARRIVAL = true;
     app.deps.evacuationAuthority = new UnavailableEvacuationAuthority();
     const { subject } = await evacSubject(app),
-      f = await arrivalFixture(app, subject.email, 'password-1');
+      f = await arrivalFixture(app, subject.email, 'Sample-Pass1');
     return {
       method: 'POST',
       url: f.root + '/commands',

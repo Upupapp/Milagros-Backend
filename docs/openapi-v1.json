@@ -276,10 +276,11 @@
             "maxLength": 240
           },
           "password": {
-            "description": "Required for mock password registration and enabled Firebase Email/Password onboarding. Never stored or logged.",
+            "description": "Required for mock password registration and enabled Firebase Email/Password onboarding. Never stored or logged. Rule from 26 Nov 2026 (owner). At least 8 and at most 128 characters, with at least 1 uppercase letter, 1 lowercase letter, 1 number and 1 special character (anything that is not a letter or a number; a space does not count). Letters and numbers from any alphabet count. A password that breaks the rule answers 400 VALIDATION_FAILED at path `/password`. Sign-in does not check it, so older accounts still sign in.",
             "type": "string",
+            "maxLength": 128,
             "minLength": 8,
-            "maxLength": 128
+            "example": "Sample-Pass1"
           },
           "terms_accepted": {
             "type": "boolean",

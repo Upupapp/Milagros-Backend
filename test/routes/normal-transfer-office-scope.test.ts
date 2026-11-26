@@ -71,7 +71,7 @@ describe('Receiving inbox across evacuation offices (H-1)', () => {
   /** A MSWDO family registered, arrived at the source centre and reserved to the destination, all by the MSWDO officer. */
   async function ownIncoming(s: Awaited<ReturnType<typeof setup>>) {
     const who = await verifiedCitizen(app, { first: 'InboxScope', last: 'Synthetic', mobile: '09178889900', barangay: 'Tawad' }),
-      citizen = await f.login(who.email, 'password-1');
+      citizen = await f.login(who.email, 'Sample-Pass1');
     const household = await f.call('GET', '/citizen/household', citizen);
     assert.equal(household.statusCode, 200, household.body);
     const familyId = household.json().family.familyId as string;

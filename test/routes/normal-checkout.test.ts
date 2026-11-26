@@ -308,7 +308,7 @@ describe('normal checkout exact scoped exit', () => {
   });
   it('another family remaining in the source room keeps its own distinct-family count', async () => {
     const who = await verifiedCitizen(app, { first: 'Other', last: 'SyntheticCheckout', mobile: '09178887777', barangay: 'Matanglad' }),
-      other = await normalArrivalFixture(app, false, who.email, 'password-1');
+      other = await normalArrivalFixture(app, false, who.email, 'Sample-Pass1');
     await f.grantOps();
     await other.arrive([other.memberIds[0]!], f.id, f.inventory.rooms[0]!.id);
     const e = await exit(f.memberIds.slice(0, 2)),
