@@ -39,6 +39,7 @@ import { after, before, describe, it } from 'node:test';
 import type { FastifyInstance } from 'fastify';
 import { C } from '../../src/data/collections.ts';
 import { AUDITED_READS, AUDITED_WRITES } from '../../src/modules/audit/policy.ts';
+import { notifyStaff } from '../../src/modules/staff-notices/service.ts';
 import { insertPayment } from '../../src/modules/payments/rows.ts';
 import { bearer, buildDemoApp, signIn, reopenDokyu } from '../helpers.ts';
 import { verifiedCitizen, withRequiredFiles } from '../request-helpers.ts';
@@ -2891,6 +2892,20 @@ const CASES: Record<string, Case> = {
     payload: { note: 'Audit decline reason' },
   }),
   'POST /staff/exports': async () => ({ method: 'POST', url: '/staff/exports', payload: { dataset: 'incidents' } }),
+  // Staff notices (owner, 27 Nov 2026): the read markers leave no audit row; an announcement leaves one.
+  'POST /staff/notices/{id}/read': async ({ app }) => {
+    const sa = (await app.deps.store.repo(C.staffProfiles).findOne({ person_id: 'sa' }))!;
+    const key = `audit:${randomUUID()}`;
+    await app.deps.store.run((tx) => notifyStaff(tx, [sa.user_id], { category: 'system', level: 'info', title: 'Audit notice', key }));
+    const n = (await app.deps.store.repo(C.staffNotices).findOne({ user_id: sa.user_id, dedupe_key: key }))!;
+    return { method: 'POST', url: `/staff/notices/${n.id}/read`, expectedNoAudit: true };
+  },
+  'POST /staff/notices/read-all': async () => ({ method: 'POST', url: '/staff/notices/read-all', payload: {}, expectedNoAudit: true }),
+  'POST /staff/notices/announce': async () => ({
+    method: 'POST',
+    url: '/staff/notices/announce',
+    payload: { title: 'Audit announcement', client_uuid: randomUUID() },
+  }),
 };
 export { CASES as AUDIT_CASES };
 

@@ -1,4 +1,5 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
+import { noticeAccessChanged } from '../staff-notices/service.ts';
 import { z } from 'zod';
 import { isDeepStrictEqual } from 'node:util';
 import { C } from '../../data/collections.ts';
@@ -457,6 +458,13 @@ export const coordinationRoutes: FastifyPluginAsyncZod = async (app) => {
                   }
                 : null,
               after: { person_id: target.person.id, version: saved.version, scope: normalized, outcome: 'applied' },
+            });
+            // Staff notices (owner, 27 Nov 2026): the person whose contact scope the Super Admin changed hears about it.
+            await noticeAccessChanged(tx, {
+              user_id: target.user.id,
+              by: { user_id: ctx.user.id, role: ctx.actor.role },
+              what: normalized.lgu ? 'Coordination directory scope: the whole LGU.' : 'Coordination directory scope changed.',
+              key: `coordination-scope:${saved.id}:${saved.version}`,
             });
             return { person_id: target.person.id, version: saved.version, scope: normalized };
           }),

@@ -421,11 +421,13 @@ export async function getRetention(req: FastifyRequest) {
   return {
     note: 'These periods are a legal decision for the LGU (RA 10173, NPC and NAP schedules). Nothing is deleted until a period is set.',
     items: Object.keys(RETENTION_RECORDS).map((k) => ruleOf(rules, k)),
-    last_sweep: await setting<{ at: string; files_expired: number; deleted: Record<string, number>; skipped: string[] } | null>(
-      req.server.deps.store,
-      'retention_sweep',
-      null,
-    ),
+    last_sweep: await setting<{
+      at: string;
+      files_expired: number;
+      staff_notices_removed?: number;
+      deleted: Record<string, number>;
+      skipped: string[];
+    } | null>(req.server.deps.store, 'retention_sweep', null),
   };
 }
 type RuleView = RetentionRule & { version: number };

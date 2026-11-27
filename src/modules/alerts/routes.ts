@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
+import { noticeOfficeAccess } from '../staff-notices/service.ts';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { C } from '../../data/collections.ts';
@@ -214,6 +215,14 @@ export const alertRoutes: FastifyPluginAsyncZod = async (app) => {
           entity_id: saved.id,
           before: old,
           after: saved,
+        });
+        await noticeOfficeAccess(tx, {
+          user_id: t.user.id,
+          by: { user_id: ctx.user.id, role: ctx.actor.role },
+          area: 'Advisories & alerts',
+          before: old?.office_ids ?? [],
+          after: ids,
+          key: `alert-offices:${saved.id}:${saved.version}`,
         });
         return saved;
       }),

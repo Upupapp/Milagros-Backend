@@ -1,4 +1,5 @@
 import { OperationalFields } from './overview-schemas.ts';
+import { noticeOfficeAccess } from '../staff-notices/service.ts';
 import { operationalOverview } from './overview.ts';
 import { admissionContext, confirmAdmission, ownAdmission } from './admission.ts';
 import { AdmissionContext, AdmissionQuery, ConfirmAdmission } from './admission-schemas.ts';
@@ -346,6 +347,18 @@ export const commandRoutes: FastifyPluginAsyncZod = async (app) => {
           entity_id: saved.id,
           before: old,
           after: saved,
+        });
+        // Staff notices (owner, 27 Nov 2026): the person whose assignment someone else changed hears about it.
+        await noticeOfficeAccess(tx, {
+          user_id: t.user.id,
+          by: { user_id: ctx.user.id, role: ctx.actor.role },
+          area: 'Command & response',
+          before: old?.office_ids ?? [],
+          after: ids,
+          ...(isDeepStrictEqual(old?.event_ids ?? null, events)
+            ? {}
+            : { also: events === null ? 'Disasters: all.' : `Disasters: ${events.length} chosen.` }),
+          key: `command-offices:${saved.id}:${saved.version}`,
         });
         return { ...saved, event_ids: saved.event_ids ?? null };
       }),

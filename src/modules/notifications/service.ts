@@ -21,6 +21,7 @@ import { appendAudit } from '../audit/audit.ts';
 import { saveChange } from '../audit/no-change.ts';
 import { manilaDate } from '../../lib/time.ts';
 import { resolveBarangayRef } from '../reference/barangay-ref.ts';
+import { notifyStaff } from '../staff-notices/service.ts';
 import { DEFAULT_CHANNELS, DEFAULT_QUIET, type NewNotification } from './notifier.ts';
 
 const TAB = 'notifications';
@@ -359,6 +360,26 @@ export async function runFanOutChunk(deps: Deps, userIds: string[], notice: Omit
   });
 }
 
+/**
+ * Staff notices (owner, 27 Nov 2026): when a broadcast finishes sending, its sender hears about it if it was scheduled
+ * for later (they were not watching it go), or if residents could not be reached (any broadcast). Once per broadcast.
+ */
+async function noticeBroadcastSent(tx: RepositoryFactory, b: BroadcastRow) {
+  if (!b.created_by_user_id) return;
+  const scheduled = Date.parse(b.scheduled_at) > Date.parse(b.created_at) + 60_000;
+  const failed = b.failed ?? 0;
+  if (!scheduled && !failed) return;
+  const reached = `${b.recipients} ${b.recipients === 1 ? 'resident' : 'residents'} notified`;
+  await notifyStaff(tx, [b.created_by_user_id], {
+    category: 'advisories',
+    level: failed ? 'warning' : 'success',
+    title: failed ? `Broadcast sent: ${failed} could not be delivered` : 'Scheduled broadcast sent',
+    detail: `“${b.title}” · ${reached}${failed ? ` · ${failed} could not be delivered` : ''}`,
+    link: failed ? '/notifications/delivery-log' : '/notifications/broadcasts',
+    link_label: failed ? 'Open the delivery log' : 'Open broadcasts',
+    key: `broadcast:${b.id}:sent`,
+  });
+}
 /** Job `broadcast.send`: picks the audience and splits it into `broadcast.chunk` jobs (preferences apply; dedupe per resident). */
 export async function sendBroadcast(deps: Deps, id: string) {
   const { store, clock, jobs } = deps;
@@ -378,7 +399,10 @@ export async function sendBroadcast(deps: Deps, id: string) {
       skipped: 0,
       failed: 0,
     };
-    await tx.repo(C.broadcasts).update(b.id, parts.length ? counters : { ...counters, status: 'Sent', sent_at: clock.now().toISOString() });
+    const saved = await tx
+      .repo(C.broadcasts)
+      .update(b.id, parts.length ? counters : { ...counters, status: 'Sent', sent_at: clock.now().toISOString() });
+    if (saved.status === 'Sent') await noticeBroadcastSent(tx, saved);
   });
 }
 /** Job `broadcast.chunk`: notifies one chunk; the last chunk marks the broadcast Sent. A cancelled broadcast stops here. */
@@ -403,12 +427,13 @@ export async function sendBroadcastChunk(deps: Deps, id: string, userIds: string
       if (row) n++;
     }
     const done = (b.chunks_done ?? 0) + 1;
-    await tx.repo(C.broadcasts).update(b.id, {
+    const saved = await tx.repo(C.broadcasts).update(b.id, {
       chunks_done: done,
       recipients: b.recipients + n,
       skipped: (b.skipped ?? 0) + (userIds.length - n),
       ...(done >= (b.chunks_total ?? 0) ? { status: 'Sent' as const, sent_at: clock.now().toISOString() } : {}),
     });
+    if (saved.status === 'Sent') await noticeBroadcastSent(tx, saved);
   });
 }
 /**
@@ -421,12 +446,13 @@ export async function recordFailedBroadcastChunk(deps: Deps, id: string, userIds
     const b = await tx.repo(C.broadcasts).get(id);
     if (!b || b.status !== 'Scheduled') return;
     const done = (b.chunks_done ?? 0) + 1;
-    await tx.repo(C.broadcasts).update(b.id, {
+    const saved = await tx.repo(C.broadcasts).update(b.id, {
       chunks_done: done,
       chunks_failed: (b.chunks_failed ?? 0) + 1,
       failed: (b.failed ?? 0) + userIds.length,
       ...(done >= (b.chunks_total ?? 0) ? { status: 'Sent' as const, sent_at: clock.now().toISOString() } : {}),
     });
+    if (saved.status === 'Sent') await noticeBroadcastSent(tx, saved);
   });
 }
 

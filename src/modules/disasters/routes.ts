@@ -20,8 +20,7 @@ import { optionalPageAfterId } from '../../lib/pagination.ts';
 import { findWithin } from '../../lib/row-limits.ts';
 import { manilaDate } from '../../lib/time.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
-import { can, canOpenSub } from '../access/engine.ts';
-import { subSlug } from '../access/portal/nav.ts';
+import { can } from '../access/engine.ts';
 import { requireStaff, scopeList, staffGuard } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, markNoChange } from '../audit/no-change.ts';
@@ -31,11 +30,10 @@ import { Sitrep, readSchedule, sitrep } from './sitrep.ts';
 import { canReadEvacueeRecords, evacueesRecorded } from './evacuee-records.ts';
 import type { Person } from '../access/portal/types.ts';
 import { disasterKey } from './key.ts';
+import { canReadDisasters, noticeDisasterStarted, opensSakuna } from './access.ts';
 
 const MANAGE_DISASTERS = 'Manage disasters';
-const READ_SUBS = ['Reports & executive', 'Damage & needs', 'Command & response', 'Incident reports'];
-const opens = (p: Person, sub: string) => p.superAdmin || (canOpenSub(p, 'sakuna', subSlug(sub)) && can(p, 'sakuna', sub, 'View'));
-export const canReadDisasters = (p: Person) => READ_SUBS.some((s) => opens(p, s));
+const opens = opensSakuna;
 export const canManageDisasters = (p: Person) =>
   p.superAdmin ||
   can(p, 'sakuna', 'Reports & executive', MANAGE_DISASTERS) ||
@@ -301,6 +299,7 @@ export const disasterRoutes: FastifyPluginAsyncZod = async (app) => {
           throw new AppError(409, 'EVENT_ALREADY_EXISTS', 'A disaster with this name and start date already exists. Open that one.');
         const saved = await tx.repo(C.damageEvents).insert({ ...b, source: b.source || null, key, request_hash: digest, ended_on: null });
         await appendAudit(tx, req, { action: 'disaster.create', entity: 'damage_event', entity_id: saved.id, after: saved });
+        await noticeDisasterStarted(tx, saved, { user_id: ctx.user.id, role: ctx.actor.role });
         return asDisaster(saved);
       });
       return reply.code(201).send(result);

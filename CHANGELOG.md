@@ -3,6 +3,30 @@
 API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); app-facing gaps in
 [`docs/mobile-contract-gaps.md`](docs/mobile-contract-gaps.md). This file records repository-level changes.
 
+## Unreleased: staff notices (owner, 27 Nov 2026)
+
+- **New module `src/modules/staff-notices/`** with a new collection `staff_notices` (`C.staffNotices`; unique per
+  recipient and event key; Postgres migration `0015_staff_notices.sql`). Routes: `GET /staff/notices`, `POST
+  /staff/notices/{id}/read`, `POST /staff/notices/read-all`, `POST /staff/notices/announce` (Super Admin). Other modules
+  write notices through `notifyStaff(tx, userIds, notice)` (and `noticeAccessChanged` / `noticeOfficeAccess`) inside the
+  unit of work of the event, never through the routes; a notice's key makes every write idempotent.
+- **Producers wired:** `POST /staff/imports/{id}/finish` and `/undo` (`imports/routes.ts`); the `export.csv` job
+  (`reports/service.ts runExport`); broadcast completion (`notifications/service.ts`: the send job, the last chunk and
+  a chunk that failed for good); advisory delivery outcomes (`alerts/delivery.ts`, once a send's attempts are all
+  settled, including interrupted ones recovered as unknown); access changes made by someone else (`access/admin.ts`
+  grants, apply role, role title, sample reset; the command, damage, advisory, report, evacuation, relief, contact
+  directory and relief intake assignment writes); disaster records started (`disasters/access.ts
+  noticeDisasterStarted`, called from `POST /staff/disasters` and `POST /staff/damage-events`).
+- **Not wired, because the event does not exist in the backend:** scheduled SitRep generation (SitReps are filed by
+  staff; the schedule only says when one is due) and scheduled advisories (an S04 advisory is sent when staff send it).
+  The privacy-request data copy is built in the background but its requester is a resident, so it writes no staff notice.
+- **Retention:** the daily sweep removes staff notices older than 90 days (`STAFF_NOTICE_KEEP_DAYS`), in batches,
+  recorded as `staff_notices_removed` in the `retention_sweep` setting.
+- `canReadDisasters` moved from `disasters/routes.ts` to `disasters/access.ts` (the damage module uses it now).
+- **Tests:** `test/routes/staff-notices.test.ts` (own notices only, filters, counts, paging, read and read-all,
+  announce 403/400/once, every producer to the right person and not the actor, idempotency of a retried job,
+  retention); `test/routes/audit-coverage.test.ts` cases for the three writes.
+
 ## Unreleased: citizen password rule (owner, 26 Nov 2026)
 
 - **A password a citizen sets** must have at least 8 characters (at most 128) with at least 1 uppercase letter, 1

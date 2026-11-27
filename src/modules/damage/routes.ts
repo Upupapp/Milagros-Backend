@@ -1,4 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
+import { noticeDisasterStarted } from '../disasters/access.ts';
+import { noticeOfficeAccess } from '../staff-notices/service.ts';
 import type { FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
@@ -334,6 +336,14 @@ export const damageRoutes: FastifyPluginAsyncZod = async (app) => {
           before: old,
           after: saved,
         });
+        await noticeOfficeAccess(tx, {
+          user_id: t.user.id,
+          by: { user_id: ctx.user.id, role: ctx.actor.role },
+          area: 'Damage & needs',
+          before: old?.office_ids ?? [],
+          after: ids,
+          key: `damage-offices:${saved.id}:${saved.version}`,
+        });
         return saved;
       }),
   );
@@ -389,6 +399,7 @@ export const damageRoutes: FastifyPluginAsyncZod = async (app) => {
           throw new AppError(409, 'EVENT_ALREADY_EXISTS', 'An event with this name and day already exists. Use that event.');
         const saved = await tx.repo(C.damageEvents).insert({ ...b, source: b.source || null, key, request_hash: digest });
         await appendAudit(tx, req, { action: 'damage.event_create', entity: 'damage_event', entity_id: saved.id, after: saved });
+        await noticeDisasterStarted(tx, saved, { user_id: ctx.user.id, role: ctx.actor.role });
         return saved;
       });
       return reply.code(201).send(result);

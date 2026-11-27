@@ -5,10 +5,13 @@ import { DONE_STATUSES } from '../requests/dto.ts';
 import { deleteRequestChat } from '../request-chat/service.ts';
 import { retentionRules, type RetentionRule } from '../directory/service.ts';
 import { retentionDecision } from '../support/service.ts';
+import { STAFF_NOTICE_KEEP_DAYS } from '../staff-notices/service.ts';
 
 interface SweepResult {
   at: string;
   files_expired: number;
+  /** Owner, 27 Nov 2026: staff notices past 90 days removed by this run (a fixed period, not a Settings rule). */
+  staff_notices_removed: number;
   deleted: Record<string, number>;
   skipped: string[];
 }
@@ -34,6 +37,8 @@ type Candidates<T> = (tx: RepositoryFactory, lt: string, limit: number) => Promi
  * - A record type whose rule is Set to `delete` loses rows older than its period, but only rows that are finished
  *   (closed incidents, done requests, settled payments, decided verifications). `keep`, `archive` and unset rules
  *   delete nothing. Resident profiles are never swept: they go only through a deletion request (Support).
+ * - Staff notices older than 90 days are removed (owner, 27 Nov 2026: a fixed period, not a Settings rule), counted
+ *   in `staff_notices_removed`.
  * The run is recorded in system setting `retention_sweep`.
  *
  * 23 Nov 2026: a record type without a delete rule is not read at all. With one, only finished rows past the period
@@ -47,7 +52,7 @@ export async function retentionSweep(deps: Deps, opts: { batch?: number } = {}):
   const now = clock.now();
   const at = now.toISOString();
   const rules = await retentionRules(store);
-  const result: SweepResult = { at, files_expired: 0, deleted: {}, skipped: [] };
+  const result: SweepResult = { at, files_expired: 0, staff_notices_removed: 0, deleted: {}, skipped: [] };
 
   /** Runs batches of `read`, each its own unit of work, until one comes back short; `done` gets what each batch took. */
   const inBatches = async <T>(
@@ -110,6 +115,19 @@ export async function retentionSweep(deps: Deps, opts: { batch?: number } = {}):
       },
       (n) => {
         result.files_expired += n;
+      },
+    );
+    // Owner, 27 Nov 2026: staff notices are kept 90 days; older ones (created_at < now - 90 days) go, whatever the rules say.
+    const noticesBefore = new Date(now.getTime() - STAFF_NOTICE_KEEP_DAYS * DAY).toISOString();
+    await inBatches(
+      (tx) => tx.repo(C.staffNotices).find({ range: before(noticesBefore), limit: batch }),
+      async (tx, n) => {
+        if (n.created_at >= noticesBefore) return false;
+        await tx.repo(C.staffNotices).delete(n.id);
+        return true;
+      },
+      (n) => {
+        result.staff_notices_removed += n;
       },
     );
     await sweep(

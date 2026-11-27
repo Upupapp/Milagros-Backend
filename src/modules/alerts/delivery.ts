@@ -16,6 +16,7 @@ import { smsParts } from '../../ports/alerts.ts';
 import { normalizeMobile } from '../../ports/auth.ts';
 import { manilaDate } from '../../lib/time.ts';
 import { assertWithin } from '../../lib/row-limits.ts';
+import { notifyStaff } from '../staff-notices/service.ts';
 /** BE-17: SMS parts sent per Manila day, against the provider's `smsPolicy.dailyPartCap` (system setting, one row). */
 export const SMS_DAILY_USAGE_SETTING = 'sms_daily_usage';
 /** BE-24: the `error` of a resident's SMS row when another resident with the same number was texted instead. */
@@ -363,6 +364,32 @@ async function withinDailyCap(tx: RepositoryFactory, transport: Deps['alertTrans
   else await repo.insert({ key: SMS_DAILY_USAGE_SETTING, value: { day, parts } });
   return true;
 }
+/**
+ * Staff notices (owner, 27 Nov 2026): once every attempt of one send (or retry) has an outcome, the staff member who
+ * sent it hears how many could not be delivered (failed, or stopped before the provider call). Rows that were never
+ * meant to go (a resident who left the audience, a shared number texted once) do not count; an unknown outcome is not a
+ * failure. Nothing when all went through. Once per send: the key is the advisory and the send's start time.
+ */
+async function noticeUndelivered(tx: RepositoryFactory, d: AlertDeliveryRow) {
+  const batch = (await tx.repo(C.alertDeliveries).find({ where: { advisory_id: d.advisory_id } })).filter(
+    (x) => x.attempt_started_at === d.attempt_started_at && x.requested_by_user_id === d.requested_by_user_id,
+  );
+  if (batch.some((x) => x.state === 'queued' || x.state === 'sending')) return;
+  const failed = batch.filter(
+    (x) => x.state === 'failed' || (x.state === 'cancelled' && x.error !== LEFT_AUDIENCE && x.error !== SHARED_PHONE),
+  ).length;
+  if (!failed) return;
+  const advisory = await tx.repo(C.alertAdvisories).get(d.advisory_id);
+  await notifyStaff(tx, [d.requested_by_user_id], {
+    category: 'advisories',
+    level: 'warning',
+    title: `${failed} ${failed === 1 ? 'message' : 'messages'} could not be delivered`,
+    detail: `${advisory ? `“${advisory.content.title}” · ` : ''}${batch.length - failed} of ${batch.length} went through. Check the attempts and retry the safe ones.`,
+    link: `/sakuna/advisories-and-alerts/review/${d.advisory_id}`,
+    link_label: 'Open the advisory',
+    key: `advisory:${d.advisory_id}:undelivered:${d.attempt_started_at}`,
+  });
+}
 const inFlight = new WeakMap<Deps, Set<string>>();
 export async function processDelivery(deps: Deps, id: string, attempt: string) {
   const key = id + ':' + attempt;
@@ -384,13 +411,14 @@ async function issueDelivery(deps: Deps, id: string, attempt: string) {
     const d = await tx.repo(C.alertDeliveries).get(id);
     if (!d || d.attempt_id !== attempt || !['queued', 'sending'].includes(d.state)) return null;
     if (d.state === 'sending') {
-      await change(
+      const interrupted = await change(
         tx,
         d,
         { state: 'unknown', retry_eligible: false, error: 'Interrupted attempt; reconcile provider receipt, never blindly resend' },
         deps.clock.now().toISOString(),
         'interrupted',
       );
+      await noticeUndelivered(tx, interrupted);
       return null;
     }
     try {
@@ -399,26 +427,28 @@ async function issueDelivery(deps: Deps, id: string, attempt: string) {
         throw new AppError(503, 'ADVISORY_PROVIDER_UNAVAILABLE', 'Transport unavailable before claim');
       const text = d.channel === 'push' ? a.content.push_text : a.content.sms_text;
       if (d.channel === 'sms' && !(await withinDailyCap(tx, deps.alertTransport, text, deps.clock.now()))) {
-        await change(
+        const capped = await change(
           tx,
           d,
           { state: 'failed', retry_eligible: true, error: 'SMS_DAILY_CAP_REACHED' },
           deps.clock.now().toISOString(),
           'daily_cap',
         );
+        await noticeUndelivered(tx, capped);
         return null;
       }
       await change(tx, d, { state: 'sending' }, deps.clock.now().toISOString(), 'claim');
       return { delivery: d, text, to };
     } catch (error) {
       if (!(error instanceof AppError)) throw error;
-      await change(
+      const cancelled = await change(
         tx,
         d,
         { state: 'cancelled', retry_eligible: false, error: error.code },
         deps.clock.now().toISOString(),
         'cancel_before_send',
       );
+      await noticeUndelivered(tx, cancelled);
       return null;
     }
   });
@@ -439,7 +469,7 @@ async function issueDelivery(deps: Deps, id: string, attempt: string) {
   await deps.store.run(async (tx) => {
     const d = await tx.repo(C.alertDeliveries).require(id);
     if (d.attempt_id !== attempt || d.state !== 'sending') return;
-    await change(
+    const settled = await change(
       tx,
       d,
       {
@@ -452,6 +482,7 @@ async function issueDelivery(deps: Deps, id: string, attempt: string) {
       deps.clock.now().toISOString(),
       'provider_result',
     );
+    await noticeUndelivered(tx, settled);
   });
 }
 async function boundedSend(deps: Deps, d: AlertDeliveryRow, text: string, to: string | null) {
@@ -487,14 +518,19 @@ export async function recoverSending(deps: Deps, batch = 500) {
       const rows = await tx
         .repo(C.alertDeliveries)
         .find({ where: { state: 'sending' }, range: { field: 'updated_at', lt: before }, limit: batch });
-      for (const d of rows)
-        await change(
+      // One staff notice check per send these rows belong to (not one per row).
+      const sends = new Map<string, AlertDeliveryRow>();
+      for (const d of rows) {
+        const saved = await change(
           tx,
           d,
           { state: 'unknown', retry_eligible: false, error: 'Interrupted attempt requires provider reconciliation' },
           deps.clock.now().toISOString(),
           'recovery',
         );
+        sends.set(`${saved.advisory_id}|${saved.attempt_started_at}|${saved.requested_by_user_id}`, saved);
+      }
+      for (const saved of sends.values()) await noticeUndelivered(tx, saved);
       return rows.length;
     });
     if (n < batch) return;

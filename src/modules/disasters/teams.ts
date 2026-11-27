@@ -26,7 +26,8 @@ import { requireStaff, scopeList, staffGuard } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, markNoChange } from '../audit/no-change.ts';
 import { toCsv } from '../reports/service.ts';
-import { asDisaster, canManageDisasters, canReadDisasters } from './routes.ts';
+import { asDisaster, canManageDisasters } from './routes.ts';
+import { canReadDisasters } from './access.ts';
 
 const MAX_TEAM = 5;
 const params = z.object({ id: z.uuid() });

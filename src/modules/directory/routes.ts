@@ -538,6 +538,11 @@ export const directoryRoutes: FastifyPluginAsyncZod = async (app) => {
               .object({
                 at: z.string(),
                 files_expired: z.number().int(),
+                staff_notices_removed: z
+                  .number()
+                  .int()
+                  .optional()
+                  .meta({ description: 'Staff notices past 90 days that this run removed (absent on runs before 27 Nov 2026)' }),
                 deleted: z.record(z.string(), z.number()),
                 skipped: z.array(z.string()),
               })

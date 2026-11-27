@@ -1,4 +1,5 @@
 import { ownPhysical } from '../relief-physical/own.ts';
+import { noticeAccessChanged } from '../staff-notices/service.ts';
 import { createHash } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
 import type { z } from 'zod';
@@ -640,6 +641,13 @@ export async function assign(req: FastifyRequest, tx: RepositoryFactory, person:
     entity: 'relief_intake_assignment',
     entity_id: row.id,
     after: original,
+  });
+  // Staff notices (owner, 27 Nov 2026): the person whose intake assignment someone else changed hears about it.
+  await noticeAccessChanged(tx, {
+    user_id: d.target.user.id,
+    by: { user_id: d.ctx.user.id, role: d.ctx.actor.role },
+    what: `Relief intake (${row.program_label ?? 'all programmes'}): ${row.active ? 'assigned to you' : 'taken away'}.`,
+    key: `relief-intake:${row.id}:${row.version}`,
   });
   return { original, current: await assignmentControl(req, tx, person) };
 }

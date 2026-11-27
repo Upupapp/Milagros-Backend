@@ -2402,6 +2402,33 @@ const ReportCollections = {
   staffExports: defineCollection<StaffExportRow>('staff_exports', [], { indexes: [['requested_by_user_id']] }),
 } as const;
 
+// ---- Staff notices (owner, 27 Nov 2026): the portal bell's System view and My notifications › System notices.
+export const STAFF_NOTICE_CATEGORIES = ['imports', 'exports', 'advisories', 'access', 'sakuna', 'system'] as const;
+export type StaffNoticeCategory = (typeof STAFF_NOTICE_CATEGORIES)[number];
+export type StaffNoticeLevel = 'info' | 'success' | 'warning';
+/** One system notice for one staff person (the recipient). Written only by src/modules/staff-notices/service.ts. */
+export interface StaffNoticeRow extends Row {
+  /** The recipient's user id: the server only ever returns a person's own notices. */
+  user_id: string;
+  category: StaffNoticeCategory;
+  level: StaffNoticeLevel;
+  /** Plain words, no HTML. */
+  title: string;
+  /** May be "". */
+  detail: string;
+  /** An in-portal path starting with "/" (never a URL), or null. */
+  link: string | null;
+  link_label: string | null;
+  read_at: string | null;
+  /** One notice per (recipient, event): a retried job or request never writes a second one. */
+  dedupe_key: string;
+}
+const StaffNoticeCollections = {
+  staffNotices: defineCollection<StaffNoticeRow>('staff_notices', [['user_id', 'dedupe_key']], {
+    indexes: [['user_id'], ['user_id', 'category'], ['user_id', 'read_at']],
+  }),
+} as const;
+
 // ---- Dashboards (D2): staff-entered processing targets (Q-58) and Tulong programme budgets (Q-49). Optional inputs.
 export interface ServiceTargetRow extends Row {
   service_key: string;
@@ -2685,6 +2712,7 @@ export const C = {
   ...NotificationCollections,
   ...SupportCollections,
   ...ReportCollections,
+  ...StaffNoticeCollections,
   ...OverviewCollections,
   ...VerificationCollections,
   ...CatalogCollections,

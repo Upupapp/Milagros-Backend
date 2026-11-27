@@ -39,6 +39,7 @@ import { assertSub, denyMissingAction, requireStaff, type StaffContext } from '.
 import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, markNoChange } from '../audit/no-change.ts';
 import { toCsv } from '../reports/service.ts';
+import { notifyStaff } from '../staff-notices/service.ts';
 import {
   columnNames,
   guessHeaderRow,
@@ -227,6 +228,22 @@ const sha = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).diges
 /** A blank line: only fillers, or on a numbered form (evacuees) also row numbers and formula results. Left out, counted. */
 const blankLine = (h: ImportHandler, cells: readonly string[]) => isBlankRow(cells) || (!!h.numberedForm && isBlankFormLine(cells));
 const BLANK_LINE = 'Blank line: skipped.';
+
+/** The import's summary page in the portal: residents, tulong and sakuna each list their own imports (`/<tab>/imports/<id>`). */
+const importLink = (h: ImportHandler | undefined, r: ImportJobRow) => `/${h?.tab ?? 'residents'}/imports/${r.id}`;
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+/** "118 rows saved · 2 need fixing": the server's counts, in the order staff read them; empty parts left out. */
+function countsLine(c: ImportCounts): string {
+  const saved = c.created + c.linked;
+  return [
+    plural(saved, 'row saved', 'rows saved'),
+    c.duplicate && `${c.duplicate} already in the system`,
+    c.skipped && `${c.skipped} skipped`,
+    c.failed && plural(c.failed, 'needs fixing', 'need fixing'),
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
 
 /** The staff member may use this kind of import. */
 async function importer(req: FastifyRequest, kind: string): Promise<{ ctx: StaffContext; h: ImportHandler }> {
@@ -929,6 +946,16 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
           before: { status: imp.status },
           after: { status: saved.status, counts: saved.counts, finish_note: note },
         });
+        // Staff notices (owner, 27 Nov 2026): to the person who ran it, with the counts; a warning when rows need fixing.
+        await notifyStaff(tx, [imp.actor_user_id], {
+          category: 'imports',
+          level: saved.counts.failed ? 'warning' : 'success',
+          title: `Import ${saved.ref} finished`,
+          detail: countsLine(saved.counts),
+          link: importLink(h, saved),
+          link_label: 'Open the import',
+          key: `import:${saved.id}:finished`,
+        });
         return dto(h, saved);
       }),
   );
@@ -982,6 +1009,23 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
           entity_id: imp.id,
           before: { status: imp.status, counts: imp.counts },
           after: { status: 'undone', reason: req.body.reason, removed: made.length - kept.length, kept },
+        });
+        // Staff notices: to the person who ran it (naming the role of whoever undid it, when that was someone else).
+        const removed = made.length - kept.length;
+        await notifyStaff(tx, [imp.actor_user_id], {
+          category: 'imports',
+          level: 'info',
+          title: `Import ${saved.ref} was undone`,
+          detail: [
+            plural(removed, 'record removed', 'records removed'),
+            kept.length && `${kept.length} kept because ${kept.length === 1 ? 'it' : 'they'} changed since`,
+            imp.actor_user_id !== ctx.user.id && `Undone by ${ctx.actor.role}`,
+          ]
+            .filter(Boolean)
+            .join(' · '),
+          link: importLink(h, saved),
+          link_label: 'Open the import',
+          key: `import:${saved.id}:undone`,
         });
         return dto(h, saved);
       }),

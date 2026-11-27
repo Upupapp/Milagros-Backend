@@ -1,4 +1,5 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
+import { noticeOfficeAccess } from '../staff-notices/service.ts';
 import { z } from 'zod';
 import { isDeepStrictEqual } from 'node:util';
 import { C } from '../../data/collections.ts';
@@ -276,6 +277,17 @@ export const evacuationRoutes: FastifyPluginAsyncZod = async (app) => {
           : await tx.repo(C.evacuationAccess).insert(data);
         const { appendAudit } = await import('../audit/audit.ts');
         await appendAudit(tx, req, { action: 'evacuation.assign_scope', entity: 'evacuation_access', entity_id: result.id, after: data });
+        await noticeOfficeAccess(tx, {
+          user_id: target.user.id,
+          by: { user_id: ctx.user.id, role: ctx.actor.role },
+          area: 'Evacuee monitoring',
+          before: existing?.office_ids ?? [],
+          after: data.office_ids,
+          ...(isDeepStrictEqual(existing?.receiving_centre_ids ?? [], data.receiving_centre_ids)
+            ? {}
+            : { also: `Receiving centres: ${data.receiving_centre_ids.length}.` }),
+          key: `evacuation-offices:${result.id}:${result.version}`,
+        });
         return { id: result.id, version: result.version };
       }),
   );

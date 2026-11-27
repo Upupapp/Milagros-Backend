@@ -22,6 +22,7 @@ import { subSlug, TABS } from '../access/portal/nav.ts';
 import { assertCan, assertSub, requireStaff, scopeIn } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { storeThenRecord } from '../files/service.ts';
+import { notifyStaff } from '../staff-notices/service.ts';
 import { commandCounts, commandWorkItems } from '../command/work.ts';
 import { DAY_MS, manilaDate, manilaDays, manilaMonth } from '../../lib/time.ts';
 import { fullName } from '../identity/service.ts';
@@ -663,6 +664,14 @@ async function datasetRows(deps: Deps, e: StaffExportRow): Promise<{ head: strin
   }
 }
 /** Job: writes the CSV with the scope frozen at request time and links it to the export. */
+/** What staff call each dataset in a notice. */
+const EXPORT_LABEL: Record<ExportDataset, string> = {
+  residents: 'Residents',
+  requests: 'Requests',
+  payments: 'Payments',
+  incidents: 'Incident reports',
+  problem_reports: 'Problem reports',
+};
 export async function runExport(deps: Deps, id: string) {
   const { store, clock, ids } = deps;
   const e = await store.repo(C.staffExports).get(id);
@@ -695,6 +704,16 @@ export async function runExport(deps: Deps, id: string) {
         deleted_at: null,
       });
       await tx.repo(C.staffExports).update(e.id, { status: 'Ready', rows: rows.length, file_id: fileId });
+      // Staff notices (owner, 27 Nov 2026): a file made in the background tells its requester it is ready.
+      await notifyStaff(tx, [e.requested_by_user_id], {
+        category: 'exports',
+        level: 'success',
+        title: `${EXPORT_LABEL[e.dataset]} export is ready`,
+        detail: `${rows.length} ${rows.length === 1 ? 'row' : 'rows'} · CSV, kept for 7 days`,
+        link: '/dashboard/reports-and-exports',
+        link_label: 'Open Reports & exports',
+        key: `export:${e.id}:ready`,
+      });
     });
   } catch (err) {
     // The export shows Failed to its owner; rethrowing lets the job runner log it (a retry then finds it not Queued).

@@ -180,6 +180,11 @@ export async function registerOpenApi(app: FastifyInstance): Promise<void> {
           description:
             'Notifications (S25): inbox, preferences (Emergency always on), quiet hours, templates, scoped broadcasts, delivery log (mock channel)',
         },
+        {
+          name: 'staff-notices',
+          description:
+            "Staff notices (owner, 27 Nov 2026): each staff person's own system notices (imports, exports, advisories, access, Sakuna, system announcements), read markers and unread counts",
+        },
         { name: 'files', description: 'Uploads (local disk now), signed short-lived URLs' },
         { name: 'dev', description: 'Local-only helpers (mock auth). Absent outside AUTH_PROVIDER=mock / production.' },
       ],

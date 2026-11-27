@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
+import { noticeOfficeAccess } from '../staff-notices/service.ts';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { C } from '../../data/collections.ts';
@@ -140,6 +141,14 @@ export const executiveRoutes: FastifyPluginAsyncZod = async (app) => {
           ? await tx.repo(C.reportAccess).update(before.id, { office_ids: ids }, before.version)
           : await tx.repo(C.reportAccess).insert({ person_id: profile.person_id, office_ids: ids });
         await appendAudit(tx, req, { action: 'report.office_access', entity: 'report_office_access', entity_id: after.id, before, after });
+        await noticeOfficeAccess(tx, {
+          user_id: t.user.id,
+          by: { user_id: ctx.user.id, role: ctx.actor.role },
+          area: 'Reports & executive',
+          before: before?.office_ids ?? [],
+          after: ids,
+          key: `report-offices:${after.id}:${after.version}`,
+        });
         return after;
       }),
   );

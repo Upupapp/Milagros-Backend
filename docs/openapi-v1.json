@@ -10435,6 +10435,124 @@
         ],
         "additionalProperties": false
       },
+      "StaffNotice": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "imports",
+              "exports",
+              "advisories",
+              "access",
+              "sakuna",
+              "system"
+            ]
+          },
+          "level": {
+            "type": "string",
+            "enum": [
+              "info",
+              "success",
+              "warning"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "description": "Plain words, no HTML",
+            "example": "Import IMP-2026-0004 finished"
+          },
+          "detail": {
+            "type": "string",
+            "description": "May be \"\"",
+            "example": "118 rows saved · 2 need fixing"
+          },
+          "link": {
+            "description": "An in-portal path starting with \"/\" (never a URL), or null. The portal shows it only if the person can open it.",
+            "example": "/residents/imports/3f1c…",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "link_label": {
+            "example": "Open the import",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "read_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "category",
+          "level",
+          "title",
+          "detail",
+          "link",
+          "link_label",
+          "created_at",
+          "read_at"
+        ],
+        "additionalProperties": false
+      },
+      "StaffNoticeCounts": {
+        "type": "object",
+        "properties": {
+          "imports": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "exports": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "advisories": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "access": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "sakuna": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "system": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "imports",
+          "exports",
+          "advisories",
+          "access",
+          "sakuna",
+          "system"
+        ],
+        "additionalProperties": false,
+        "description": "The caller's UNREAD notices per category, whatever the list's filters"
+      },
       "ProblemReport": {
         "type": "object",
         "properties": {
@@ -335338,6 +335456,12 @@
                               "minimum": -9007199254740991,
                               "maximum": 9007199254740991
                             },
+                            "staff_notices_removed": {
+                              "description": "Staff notices past 90 days that this run removed (absent on runs before 27 Nov 2026)",
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
                             "deleted": {
                               "type": "object",
                               "propertyNames": {
@@ -336636,6 +336760,447 @@
             }
           },
           "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff/notices": {
+      "get": {
+        "operationId": "listStaffNotices",
+        "summary": "My system notices (newest first, cursor) with unread counts per category",
+        "tags": [
+          "staff-notices"
+        ],
+        "description": "Any signed-in staff person (the Super Admin too); only the caller’s own notices, never anyone else’s (also while viewing as someone: the signed-in person’s). `counts` are the caller’s unread notices per category, ignoring `category` and `q`; `unread` is their sum. Pass `next_cursor` back as `cursor` for the next page; it is null on the last page. Notices are kept 90 days. Who gets what: docs/client-guide.md, \"Staff notices\".",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "imports",
+                "exports",
+                "advisories",
+                "access",
+                "sakuna",
+                "system"
+              ]
+            },
+            "in": "query",
+            "name": "category",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            },
+            "in": "query",
+            "name": "unread",
+            "required": false,
+            "description": "true: only unread notices"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "description": "Words in the title or detail (any case)"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+            },
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "description": "Only notices created at or after this time"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "description": "Page size, default 30"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 400
+            },
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "description": "`next_cursor` from the previous page"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/StaffNotice"
+                      }
+                    },
+                    "next_cursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "unread": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "counts": {
+                      "$ref": "#/components/schemas/StaffNoticeCounts"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "next_cursor",
+                    "unread",
+                    "counts"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff/notices/read-all": {
+      "post": {
+        "operationId": "readAllStaffNotices",
+        "summary": "Mark all my notices (or one category) read",
+        "tags": [
+          "staff-notices"
+        ],
+        "description": "The body is optional: send none, `{}` or `{ category }`. Returns how many were unread and are read now (0 when none were). A read marker: not audited.",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "category": {
+                    "type": "string",
+                    "enum": [
+                      "imports",
+                      "exports",
+                      "advisories",
+                      "access",
+                      "sakuna",
+                      "system"
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "updated": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "updated"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff/notices/announce": {
+      "post": {
+        "operationId": "announceStaffNotice",
+        "summary": "Send a system announcement to every active staff person (Super Admin only)",
+        "tags": [
+          "staff-notices"
+        ],
+        "description": "One `system` notice to every active staff person, the Super Admin included (e.g. planned maintenance). Only the signed-in Super Admin, not while viewing as someone else: anyone else gets 403 FORBIDDEN. `sent` is how many staff people hold it. With `client_uuid`, the same announcement sent again writes nothing new (no audit row) and answers with the same `sent`. Audited (staff_notice.announce).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "detail": {
+                    "type": "string",
+                    "maxLength": 500
+                  },
+                  "link": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300,
+                    "description": "An in-portal path starting with \"/\" (never a URL)",
+                    "example": "/sakuna/disasters"
+                  },
+                  "link_label": {
+                    "description": "The button text; needs `link`",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 60
+                  },
+                  "client_uuid": {
+                    "description": "Optional: sending the same announcement again writes nothing new",
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  }
+                },
+                "required": [
+                  "title"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "sent": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "sent"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff/notices/{id}/read": {
+      "post": {
+        "operationId": "readStaffNotice",
+        "summary": "Mark one of my notices read (idempotent)",
+        "tags": [
+          "staff-notices"
+        ],
+        "description": "Someone else’s notice (or an unknown id) is 404 NOT_FOUND. A read marker: not audited.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "notice": {
+                      "$ref": "#/components/schemas/StaffNotice"
+                    }
+                  },
+                  "required": [
+                    "notice"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
             "description": "Default Response",
             "content": {
               "application/json": {
@@ -347844,6 +348409,10 @@
     {
       "name": "notifications",
       "description": "Notifications (S25): inbox, preferences (Emergency always on), quiet hours, templates, scoped broadcasts, delivery log (mock channel)"
+    },
+    {
+      "name": "staff-notices",
+      "description": "Staff notices (owner, 27 Nov 2026): each staff person's own system notices (imports, exports, advisories, access, Sakuna, system announcements), read markers and unread counts"
     },
     {
       "name": "files",

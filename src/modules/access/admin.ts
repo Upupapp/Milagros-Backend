@@ -10,6 +10,7 @@ import { DEMO_STAFF } from '../../seed/demo-staff.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, markNoChange, saveChange } from '../audit/no-change.ts';
 import { resolveBarangayRef } from '../reference/barangay-ref.ts';
+import { noticeAccessChanged, type NoticeActor } from '../staff-notices/service.ts';
 import { can, type Person, type TabGrant } from './engine.ts';
 import { accessDiff, applyRoleTo, normaliseGrantTree } from './grants.ts';
 import { assignRoleRulingOffices } from './role-rulings.ts';
@@ -49,6 +50,20 @@ export function assertEditable(ctx: StaffContext, t: Target) {
   if (t.profile.person_id === ctx.actor.id || t.profile.person_id === ctx.person.id) {
     throw new AppError(403, 'SELF_EDIT', 'Nobody edits their own access');
   }
+}
+
+/** Who changed someone's access, as their staff notice names them (the signed-in person, by role). */
+const changedBy = (ctx: StaffContext): NoticeActor => ({ user_id: ctx.user.id, role: ctx.actor.role });
+const scopeWords = (scope: Scope) => (scope === 'lgu' ? 'the whole LGU' : scope.length ? scope.join(', ') : 'none');
+/** "Permissions: 2 added, 1 removed. Barangays: Tawad, Bacolod." for a grants change. */
+function grantsSentence(diff: { added: string[]; removed: string[] }, scope: Scope): string {
+  const perms = (xs: string[]) => xs.filter((x) => !x.startsWith('scope:')).length;
+  const scoped = [...diff.added, ...diff.removed].some((x) => x.startsWith('scope:'));
+  const added = perms(diff.added),
+    removed = perms(diff.removed);
+  return [added || removed ? `Permissions: ${added} added, ${removed} removed.` : '', scoped ? `Barangays: ${scopeWords(scope)}.` : '']
+    .filter(Boolean)
+    .join(' ');
 }
 
 async function normaliseScope(tx: RepositoryFactory, scope: Scope | undefined, fallback: Scope = 'lgu'): Promise<Scope> {
@@ -120,6 +135,13 @@ export async function setGrants(
       before: t.person,
       after: { ...next, diff },
     });
+    // Staff notices (owner, 27 Nov 2026): the person whose access someone else changed hears what changed and by whom.
+    await noticeAccessChanged(tx, {
+      user_id: t.user.id,
+      by: changedBy(ctx),
+      what: grantsSentence(diff, next.scope) || 'Permissions changed.',
+      key: `grants:${profile.id}:${profile.version}`,
+    });
     return { profile, person: next };
   });
 }
@@ -148,6 +170,12 @@ export async function applyRole(req: FastifyRequest, id: string, roleKey: string
       entity_id: t.profile.person_id,
       before: t.person,
       after: offices.length ? { ...next, office_access: offices } : next,
+    });
+    await noticeAccessChanged(tx, {
+      user_id: t.user.id,
+      by: changedBy(ctx),
+      what: `Role set to ${role.title}; its permissions replace the ones you had.`,
+      key: `role:${profile.id}:${profile.version}`,
     });
     return { profile, person: next };
   });
@@ -260,6 +288,14 @@ export async function patchStaffUser(
     }
     const after = { name: profile.display_name, role: profile.role_title, disabled_at: user.disabled_at };
     await appendAudit(tx, req, { action: 'staff_user.update', entity: 'staff_user', entity_id: t.profile.person_id, before, after });
+    // A new role title is a role change; a new name or turning the account off or on is not an access notice.
+    if (retitles)
+      await noticeAccessChanged(tx, {
+        user_id: t.user.id,
+        by: changedBy(ctx),
+        what: `Role title set to ${profile.role_title}.`,
+        key: `title:${profile.id}:${profile.version}`,
+      });
     return { profile, user, person: await loadPerson(tx, profile) };
   });
 }
@@ -298,8 +334,14 @@ export async function resetSampleAccess(req: FastifyRequest) {
       if (!profile || p.superAdmin) continue;
       const t: Target = { profile, user: await tx.repo(C.users).require(profile.user_id), person: await loadPerson(tx, profile) };
       if (isDeepStrictEqual(t.person, p)) continue;
-      await writePerson(tx, t, structuredClone(p));
+      const saved = await writePerson(tx, t, structuredClone(p));
       reset.push(p.id);
+      await noticeAccessChanged(tx, {
+        user_id: t.user.id,
+        by: changedBy(ctx),
+        what: `Access reset to the starting access of ${p.role}.`,
+        key: `reset:${saved.id}:${saved.version}`,
+      });
     }
     await appendAudit(tx, req, { action: 'access.reset', entity: 'staff_user', entity_id: null, before: null, after: { reset } });
     return { reset };

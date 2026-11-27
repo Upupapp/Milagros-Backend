@@ -2,6 +2,33 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: staff notices (owner, 27 Nov 2026)
+
+Additive (OpenAPI refrozen: four operations, one tag and one optional response field added; nothing removed or renamed).
+- **New `GET /staff/notices`** (`listStaffNotices`): the signed-in staff person's own system notices, newest first, with
+  `category`, `unread=true`, `q` (words in the title or detail), `since` (ISO time), `limit` (1 to 100, default 30) and
+  `cursor`. Answers `{ items, next_cursor, unread, counts }`: `counts` are the caller's unread notices per category
+  (`imports`, `exports`, `advisories`, `access`, `sakuna`, `system`), ignoring `category` and `q`; `unread` is their
+  sum. A row (`StaffNotice`) is `{ id, category, level (info|success|warning), title, detail, link, link_label,
+  created_at, read_at }`; `link` is an in-portal path starting with "/" or null. `400 INVALID_CURSOR` for a cursor the
+  server did not issue. Any signed-in staff person (the Super Admin too); citizens get `403`.
+- **New `POST /staff/notices/{id}/read`** (`readStaffNotice`) → `{ notice }`: idempotent (the first read time stays);
+  someone else's notice is `404 NOT_FOUND`. **New `POST /staff/notices/read-all`** (`readAllStaffNotices`), body
+  optional (`{}`, `{ category }` or none) → `{ updated }`. Read markers: not audited.
+- **New `POST /staff/notices/announce`** (`announceStaffNotice`) `{ title, detail?, link?, link_label?, client_uuid? }` →
+  `{ sent }`: one `system` notice to every active staff person. The signed-in Super Admin only, not while viewing as
+  someone (`403 FORBIDDEN` otherwise). `link` must be an in-portal path (`400 VALIDATION_FAILED`), `link_label` needs
+  `link`. `client_uuid` is an optional addition to the agreed contract: sent again, nobody gets a second notice, no
+  audit row, same `sent`. Audited (`staff_notice.announce`).
+- **What writes notices** (each once per event, in the event's own unit of work): an import finished or undone (to who
+  ran it); a background CSV export ready (to its requester); a scheduled broadcast sent, a broadcast that could not
+  reach everyone, and an advisory send whose attempts could not all be delivered (to the sender); someone else changing a
+  person's permissions, barangays, role, role title or office assignments (to that person); a disaster record started
+  (to everyone who can open Sakuna › Disasters, except who started it); and announcements. docs/client-guide.md lists
+  the wording and links.
+- `GET /staff/settings/retention`: `last_sweep.staff_notices_removed` (optional; absent on runs before this change): the
+  daily sweep removes staff notices older than 90 days.
+
 ## Unreleased: citizen password rule (owner, 26 Nov 2026)
 
 Stricter input on one operation; no operation, field or status code added or removed (OpenAPI refrozen: one field's

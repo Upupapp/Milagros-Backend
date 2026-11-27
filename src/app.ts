@@ -71,6 +71,7 @@ import { contentRoutes } from './modules/content/routes.ts';
 import { appContentRoutes } from './modules/appcontent/routes.ts';
 import { directoryRoutes } from './modules/directory/routes.ts';
 import { notificationRoutes } from './modules/notifications/routes.ts';
+import { staffNoticeRoutes } from './modules/staff-notices/routes.ts';
 import { supportRoutes } from './modules/support/routes.ts';
 import { reportRoutes } from './modules/reports/routes.ts';
 import { overviewRoutes } from './modules/overview/routes.ts';
@@ -301,6 +302,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
       await api.register(appContentRoutes);
       await api.register(directoryRoutes);
       await api.register(notificationRoutes);
+      await api.register(staffNoticeRoutes);
       await api.register(supportRoutes);
       await api.register(reportRoutes);
       await api.register(overviewRoutes);

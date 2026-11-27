@@ -1,4 +1,5 @@
 import { stockRoutes } from './stock-routes.ts';
+import { noticeOfficeAccess } from '../staff-notices/service.ts';
 import { stockContext, stockLot } from './stock.ts';
 import { InventoryContext, LotBalance } from './stock-schemas.ts';
 import { reviewRoutes } from './review-routes.ts';
@@ -217,6 +218,15 @@ export const reliefRoutes: FastifyPluginAsyncZod = async (app) => {
         }
         const row = old ? await tx.repo(C.reliefAccess).update(old.id, data, old.version) : await tx.repo(C.reliefAccess).insert(data);
         await appendAudit(tx, req, { action: 'relief.assign_scope', entity: 'relief_access', entity_id: row.id, after: data });
+        await noticeOfficeAccess(tx, {
+          user_id: target.user.id,
+          by: { user_id: ctx.user.id, role: ctx.actor.role },
+          area: 'Relief & logistics',
+          before: old?.office_ids ?? [],
+          after: data.office_ids,
+          ...(isDeepStrictEqual(old?.warehouse_ids ?? [], data.warehouse_ids) ? {} : { also: `Warehouses: ${data.warehouse_ids.length}.` }),
+          key: `relief-offices:${row.id}:${row.version}`,
+        });
         return { id: row.id, version: row.version };
       }),
   );

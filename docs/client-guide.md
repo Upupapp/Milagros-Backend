@@ -100,6 +100,35 @@ npm run reset                  # wipe ./data and reseed
   - **Role detail:** `GET /staff/roles/:key`.
   - **Delivery log:** page with `limit` and `cursor` (= the previous `next_cursor`) until `next_cursor` is null.
   - **Broadcasts:** the create reply already has `progress`; start polling `GET /staff/broadcasts/:id` from it.
+- **Staff notices (owner, 27 Nov 2026; the bell's "System" view and My notifications › System notices):**
+  - `GET /staff/notices?category=&unread=true&q=&since=&limit=&cursor=` returns the signed-in person's own notices,
+    newest first: `{ items, next_cursor, unread, counts }`. `counts` are unread per category (`imports`, `exports`,
+    `advisories`, `access`, `sakuna`, `system`) whatever `category`/`q` say; `unread` is their sum. Page with `cursor` =
+    the previous `next_cursor` until it is null (default 30 a page, at most 100). A cursor the server did not issue is
+    `400 INVALID_CURSOR`. While viewing as someone, it is still the signed-in person's own list.
+  - A row: `id, category, level (info|success|warning), title, detail ("" allowed), link, link_label, created_at,
+    read_at`. `link` is an in-portal path starting with `/` (never a URL) or null; show it only if the person can open
+    that page (the server does not check that).
+  - `POST /staff/notices/:id/read` → `{ notice }` (idempotent; someone else's is `404 NOT_FOUND`).
+    `POST /staff/notices/read-all` with `{}` or `{ category }` (or no body) → `{ updated }`. Neither is audited.
+  - `POST /staff/notices/announce { title, detail?, link?, link_label?, client_uuid? }` (Super Admin only, not while
+    viewing as someone: else `403 FORBIDDEN`) → `{ sent }`: one `system` notice to every active staff person. Send a
+    `client_uuid` so a retry writes nothing twice.
+  - Who gets what (each once per event; notices go after 90 days):
+    - **imports:** the person who ran an import, when it finishes (`Import IMP-… finished`, the counts, warning when rows
+      need fixing) and when it is undone (by whom, by role, if someone else). Link: `/<residents|tulong|sakuna>/imports/<id>`.
+    - **exports:** the requester, when a `POST /staff/exports` file is ready (link `/dashboard/reports-and-exports`).
+      Downloads made on the spot write none.
+    - **advisories:** the sender of a broadcast that was scheduled for later, when it is sent, and of any broadcast that
+      could not reach everyone (link: broadcasts or the delivery log); the sender of an advisory send (or retry) whose
+      push or SMS attempts could not all be delivered, once they all have an outcome (link
+      `/sakuna/advisories-and-alerts/review/<id>`).
+    - **access:** the person whose permissions, barangays, role, role title or office assignments (command, damage,
+      advisory, report, evacuation, relief, contact directory, relief intake) someone else changed: "Your access
+      changed", what changed, "Changed by <role>". Nothing for one's own changes. No link. Reload `GET /staff/me`.
+    - **sakuna:** everyone who can open Sakuna › Disasters (Reports & executive, Damage & needs, Command & response or
+      Incident reports) when a disaster record is started, except who started it (link `/sakuna/disasters/<id>`).
+    - **system:** Super Admin announcements.
 - **Dashboards (p3/dashboards, additive; shapes in `sprint-plan/API-DASHBOARDS.md`):**
   - Overview reads: `GET /staff/sakuna-analytics/{incidents,evacuation-centres,advisories,summary}`, `/staff/service-analytics?kind=`, `/staff/resident-analytics`, `/staff/payment-analytics`. Each block is a `Source<>`: show `denied` / `unavailable` / `partial` as such, never as 0. Show "Test data" when `test_data` is true and "Test payments only" when `test_data_reasons` has `MOCK_PAYMENTS`.
   - **Add household member:** send `registration_channel` (`walk_in` or `outreach`) on `POST /staff/households/:id/members`; make the choice required in the form (Q-53). The server still accepts it missing (older clients) and records "not recorded".
