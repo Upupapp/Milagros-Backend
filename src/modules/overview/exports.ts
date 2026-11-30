@@ -284,6 +284,98 @@ const notExported = (body: Body, key: string): Body => ({
   [key]: { status: 'denied', reasons: ['EXPORT_NOT_GRANTED'], complete: false, checked_at: '', data: null },
 });
 
+type Gate = { status: string; reasons: string[]; data: unknown };
+/**
+ * Sakuna dashboard additions (owner, 30 Nov 2026): the fields read beside the blocks, as parts of their own under the
+ * gate of the block they come with. Map coordinates are not written to the file (the register export has none either).
+ */
+function sakunaExtras(dataset: string, body: Body): Array<{ item: string; part: Part }> {
+  // The block's own status; a readable block whose field is null was past the local bound.
+  const gate = (b: unknown, value: unknown) => {
+    const g = b as Gate;
+    return g.data !== null && value === null
+      ? { status: 'unavailable', reasons: ['ANALYTICS_LOCAL_LIMIT'] }
+      : { status: g.status, reasons: g.reasons };
+  };
+  if (dataset === 'incident-analytics') {
+    const a = body['active'] as {
+      total: number;
+      with_location: number;
+      items: Array<{ reference_no: string; type: string; barangay: string; phase: string; updated_at: string }>;
+    } | null;
+    const g = gate(body['command'], a);
+    const rows: Array<[string, Cell]> = a
+      ? [
+          ['Active now', a.total],
+          ['With a map location', a.with_location],
+          ['Listed below (most recently updated first)', a.items.length],
+          ...a.items.map((i): [string, Cell] => [
+            i.reference_no,
+            `${enumLabel(i.type)} · ${i.barangay} · ${enumLabel(i.phase)} · updated ${manilaStamp(i.updated_at)}`,
+          ]),
+        ]
+      : [];
+    return [{ item: 'Command & response', part: { name: 'Active incidents now', ...g, rows } }];
+  }
+  if (dataset === 'centre-analytics') {
+    const roster = body['roster'] as Gate;
+    const open = body['open_centres'] as number | null;
+    const needs = body['support_needs'] as {
+      families_with_record: number;
+      needs: Array<{ key: string; label: string; families: number }>;
+      by_centre: Array<{ centre_id: string; needs: Record<string, number> }>;
+    } | null;
+    const names = new Map(
+      ((roster.data as { by_centre: Array<{ centre_id: string; name: string | null }> } | null)?.by_centre ?? []).map((c) => [
+        c.centre_id,
+        c.name ?? 'Unnamed centre',
+      ]),
+    );
+    const rows: Array<[string, Cell]> =
+      open === null
+        ? []
+        : [
+            ['Open centres (anyone checked in)', open],
+            ['Families sheltered', body['families_sheltered'] as number],
+            ...(needs
+              ? [
+                  ['Families with a needs record', needs.families_with_record] as [string, Cell],
+                  ...needs.needs.map((n): [string, Cell] => [`Families with a need · ${n.label}`, n.families]),
+                  ...needs.by_centre.flatMap((c) =>
+                    needs.needs.map((n): [string, Cell] => [
+                      `${names.get(c.centre_id) ?? 'Unnamed centre'} · ${n.label}`,
+                      c.needs[n.key] ?? 0,
+                    ]),
+                  ),
+                ]
+              : [['Recorded needs', 'Not in your access'] as [string, Cell]]),
+          ];
+    return [{ item: 'Evacuee monitoring', part: { name: 'Families sheltered and their needs', ...gate(roster, open), rows } }];
+  }
+  if (dataset === 'advisory-analytics') {
+    const list = body['in_effect_items'] as Array<{ title: string; level: string; area_label: string; published_at: string | null }> | null;
+    const rows: Array<[string, Cell]> = (list ?? []).map((a) => [
+      a.title,
+      `${enumLabel(a.level)} · ${a.area_label}${a.published_at ? ` · published ${manilaStamp(a.published_at)}` : ''}`,
+    ]);
+    return [{ item: 'Advisories & alerts', part: { name: 'Advisories in effect now (S04)', ...gate(body['managed'], list), rows } }];
+  }
+  return [];
+}
+/** The summary's relief items named by item in the file ("Relief by item: Rice · Quantity"). */
+function fileShape(dataset: string, body: Body): Body {
+  const relief = body['relief'] as Gate | undefined;
+  const data = relief?.data as { relief_by_item?: Array<{ item: string; quantity: string; unit: string }> } | null | undefined;
+  if (dataset !== 'summary' || !data?.relief_by_item) return body;
+  return {
+    ...body,
+    relief: {
+      ...relief,
+      data: { ...data, relief_by_item: data.relief_by_item.map((i) => ({ label: i.item, quantity: i.quantity, unit: i.unit })) },
+    },
+  };
+}
+
 /** The figures an export writes, block by block (exported for the QA2-02 test that they equal the page's endpoints). */
 export async function exportParts(req: FastifyRequest, page: OverviewPage, q: ExportQuery): Promise<Read> {
   const person = req.staffCtx!.person;
@@ -321,7 +413,8 @@ export async function exportParts(req: FastifyRequest, page: OverviewPage, q: Ex
   switch (page) {
     case 'sakuna': {
       const barangayName = q.barangay_id ? ((await req.server.deps.store.repo(C.barangays).get(q.barangay_id))?.name ?? null) : null;
-      // Exactly the page's filters per endpoint (QA2-02): type, source and event apply to the incident figures, office and level to advisories.
+      // Exactly the page's filters per endpoint (QA2-02): type, source and event apply to the incident figures, office and
+      // level to advisories, and the event to the relief releases too (owner, 30 Nov 2026; advisories have no disaster link).
       Object.assign(filters, {
         type: q.type ?? null,
         source: q.source ?? null,
@@ -353,7 +446,7 @@ export async function exportParts(req: FastifyRequest, page: OverviewPage, q: Ex
         ],
         [
           'advisory-analytics',
-          () => advisoryAnalytics(req, { from: q.from, to: q.to, office_id: q.office_id, level: q.level }),
+          () => advisoryAnalytics(req, { from: q.from, to: q.to, office_id: q.office_id, level: q.level, event_id: q.event_id }),
           'Advisories',
           [
             ['managed', 'Advisories & alerts', 'Advisories (S04)'],
@@ -362,7 +455,7 @@ export async function exportParts(req: FastifyRequest, page: OverviewPage, q: Ex
         ],
         [
           'summary',
-          () => sakunaSummary(req, base),
+          () => sakunaSummary(req, { ...base, event_id: q.event_id }),
           'Damage, stock and relief',
           [
             ['damage', 'Damage & needs', 'Damage assessments'],
@@ -372,10 +465,15 @@ export async function exportParts(req: FastifyRequest, page: OverviewPage, q: Ex
         ],
       ];
       for (const [dataset, fn, label, blocks] of sources) {
-        let body = await tryRead(label, async () => (await fn()) as Body);
-        if (!body) continue;
+        const read = await tryRead(label, async () => (await fn()) as Body);
+        if (!read) continue;
+        let body = fileShape(dataset, read);
         for (const [key, item] of blocks) if (!canExportSakuna(person, item)) body = notExported(body, key);
         for (const [key, , name] of blocks) parts.push(blockRows(dataset, body, key, name));
+        for (const { item, part } of sakunaExtras(dataset, read))
+          parts.push(
+            canExportSakuna(person, item) ? part : { name: part.name, status: 'denied', reasons: ['EXPORT_NOT_GRANTED'], rows: [] },
+          );
         // QA3-B03: the sentences are rebuilt from the blocks as written, so a block left out never lends one.
         summary.push(
           ...sakunaSentences(dataset, body, {

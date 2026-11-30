@@ -184,6 +184,73 @@ const LegacyAdvisories = z.object({
   published_trend: Trend,
 });
 
+// Sakuna dashboard additions (owner, 30 Nov 2026): additive fields; an older client ignores them.
+const ActiveIncidents = z
+  .object({
+    total: n.meta({
+      description: 'Active command cases now (every phase but closed and legacy closed), the same set as command.data.active_now',
+    }),
+    with_location: n.meta({ description: 'Of total, the cases whose report carries both a latitude and a longitude' }),
+    items: z
+      .array(
+        z.object({
+          id: z.string().meta({ description: 'The command case id (opens /staff/command-incidents/{id})' }),
+          reference_no: z.string(),
+          type: z.enum(['sos', 'rescue', 'flood', 'fire', 'landslide', 'medical', 'road', 'other']),
+          barangay: z.string().meta({ description: 'The barangay name' }),
+          phase: z.enum(['received', 'validated', 'dispatched', 'responding', 'closure_review']),
+          lat: z.number().nullable().meta({ description: 'Reported latitude; null when the report has no location' }),
+          lng: z.number().nullable().meta({ description: 'Reported longitude; null when the report has no location' }),
+          updated_at: z.string(),
+          sos: z.boolean().meta({ description: 'True for an SOS report (type sos)' }),
+        }),
+      )
+      .meta({ description: 'Newest update first (then id), at most 200; total says how many there are' }),
+  })
+  .nullable()
+  .meta({
+    description:
+      "Owner, 30 Nov 2026: the command cases active now for the Sakuna map, under the `command` block's gate and scope (Command & response View, command office and event assignment, Sakuna barangays) with the non-date filters (barangay_id, event_id, type, source). Every case listed is one you can open, so each carries its coordinates. Older-app reports (`legacy`) are not listed: they have no command phase. Null when the `command` block is denied or unavailable, or past the local bound (active_now_reason).",
+  });
+const InEffectItems = z
+  .array(
+    z.object({
+      id: z.string().meta({ description: 'The S04 advisory id (opens /staff/alert-advisories/{id})' }),
+      title: z.string(),
+      level: z.enum(['danger', 'warning', 'info']),
+      area_label: z.string().meta({
+        description: '"Whole municipality" for a municipality-wide advisory, else its target communities by name, A to Z, comma-separated',
+      }),
+      published_at: z.string().nullable(),
+      event_id: z.string().nullable().meta({ description: 'Always null: advisories are not linked to a disaster' }),
+    }),
+  )
+  .nullable()
+  .meta({
+    description:
+      'Owner, 30 Nov 2026: the S04 advisories in effect now that managed.data.in_effect_now counts (your advisory offices and barangays, office_id and level applied), newest publication first, at most 20. Older advisories are not listed (the app does not show them). Null when the `managed` block is denied or unavailable.',
+  });
+const NeedKey = z.enum(['infant', 'senior', 'pwd', 'medical', 'mobility', 'assisted_evacuation']);
+const NeedCounts = z.object({ infant: n, senior: n, pwd: n, medical: n, mobility: n, assisted_evacuation: n });
+const SupportNeeds = z
+  .object({
+    families_sheltered: n.meta({ description: 'Families with at least one member checked in now (as families_sheltered)' }),
+    families_with_record: n.meta({ description: 'Of those, the families with a household vulnerability record' }),
+    needs: z.array(z.object({ key: NeedKey, label: z.string(), families: n })).meta({
+      description:
+        'Every recorded need, always in this order: infant (Infant), senior (Senior citizen), pwd (Person with disability): a member marked "yes"; medical (Medical support during evacuation), mobility (Help with walking or moving), assisted_evacuation (Help to evacuate): a member whose support is "required". A family counts once per need and may count in several; "unknown" counts in none. Pregnancy and nursing are not recorded.',
+    }),
+    by_centre: z.array(z.object({ centre_id: z.string(), needs: NeedCounts })).meta({
+      description:
+        'Per centre with anyone checked in (as roster.data.by_centre), families with each need; a family with members in two centres counts in both',
+    }),
+  })
+  .nullable()
+  .meta({
+    description:
+      'Owner, 30 Nov 2026: the recorded support needs of the families checked in now, from their household vulnerability records (any member). Needs Evacuee monitoring "View evacuee needs" as well as the roster; null otherwise (support_needs_reason).',
+  });
+
 export const sakunaAnalyticsRoutes: FastifyPluginAsyncZod = async (app) => {
   app.addHook('onSend', async (_req, reply, payload) => {
     reply.header('cache-control', 'private, no-store');
@@ -215,6 +282,7 @@ export const sakunaAnalyticsRoutes: FastifyPluginAsyncZod = async (app) => {
             filters: z.record(z.string(), z.string().nullable()),
             command: block(z.union([CommandStats, Excluded])),
             legacy: block(z.union([LegacyStats, Excluded])),
+            active: ActiveIncidents,
             not_available: NotAvailable,
             summary: Summary,
             series: series(['active', 'legacy_open', 'sos', 'legacy_sos', 'median_to_dispatch'], 'incident'),
@@ -251,6 +319,18 @@ export const sakunaAnalyticsRoutes: FastifyPluginAsyncZod = async (app) => {
             roster: block(Roster),
             managed: block(Managed),
             flows: block(Flows),
+            open_centres: n.nullable().meta({
+              description:
+                "Owner, 30 Nov 2026: centres with anyone checked in now (the roster's centres: Evacuee monitoring, your evacuation offices and barangays; synthetic-arrival centres excluded). Null when the roster is denied or unavailable",
+            }),
+            families_sheltered: n.nullable().meta({
+              description:
+                "Owner, 30 Nov 2026: families with at least one member checked in now, under the roster's scope (each family once, even across centres). New as a total: roster.data.by_centre[].present_families is per centre, and managed.data.present_families counts only approved readiness centres. Null when the roster is denied or unavailable",
+            }),
+            support_needs: SupportNeeds,
+            support_needs_reason: z.enum(['ROSTER_NOT_AVAILABLE', 'NEEDS_NOT_GRANTED']).nullable().meta({
+              description: 'Why support_needs is null: the roster is denied or unavailable, or you do not hold "View evacuee needs"',
+            }),
             not_available: NotAvailable,
             summary: Summary,
             series: series(['present', 'capacity_left'], 'evacuation centre'),
@@ -276,6 +356,10 @@ export const sakunaAnalyticsRoutes: FastifyPluginAsyncZod = async (app) => {
           to: Day.optional(),
           office_id: z.uuid().optional(),
           level: z.enum(['info', 'warning', 'danger']).optional(),
+          event_id: RegisterFilters.event_id.meta({
+            description:
+              'Owner, 30 Nov 2026: accepted for the Sakuna dashboard, but advisories carry no disaster link, so it is not applied; when sent, not_available says so (metric event_id)',
+          }),
           compare: CompareQuery,
         }),
         response: {
@@ -285,6 +369,7 @@ export const sakunaAnalyticsRoutes: FastifyPluginAsyncZod = async (app) => {
             filters: z.record(z.string(), z.string().nullable()),
             managed: block(ManagedAdvisories),
             legacy: block(LegacyAdvisories),
+            in_effect_items: InEffectItems,
             not_available: NotAvailable,
             summary: Summary,
             series: series(['in_effect', 'legacy_in_effect'], 'advisory'),
@@ -332,8 +417,35 @@ const ReliefSummary = z.object({
   pending_review: n
     .nullable()
     .meta({ description: 'Relief requests in the review queue now (= GET /staff/relief-review-queue items); null with a reason' }),
-  pending_review_reason: z.enum(['ANALYTICS_LOCAL_LIMIT', 'NOT_BY_BARANGAY']).nullable(),
+  pending_review_reason: z
+    .enum(['ANALYTICS_LOCAL_LIMIT', 'NOT_BY_BARANGAY', 'NOT_BY_EVENT'])
+    .nullable()
+    .meta({ description: 'NOT_BY_EVENT (owner, 30 Nov 2026): with event_id, the review queue is not split by disaster' }),
   by_warehouse: z.array(z.object({ warehouse_id: z.string(), warehouse: z.string(), releases: n })),
+  relief_by_barangay: z
+    .array(
+      z.object({
+        barangay_id: z.string(),
+        barangay: z.string(),
+        releases: n.meta({ description: 'Releases in the range for families of this barangay' }),
+        families: n.meta({ description: 'Distinct families those releases went to' }),
+      }),
+    )
+    .meta({
+      description:
+        "Owner, 30 Nov 2026: the releases counted in releases_in_range, by the barangay each was authorised for (the relief intake's barangay); barangays with at least one release, most releases first (then most families, then name). Only barangays in your Sakuna scope and, with barangay_id, that barangay",
+    }),
+  relief_by_item: z
+    .array(
+      z.object({
+        item: z.string().meta({ description: 'The relief item name' }),
+        quantity: z.string().meta({ description: 'Exact decimal string: the released quantities added up' }),
+        unit: z.string().meta({ description: 'The unit code the quantity is in; an item released in two units has a row per unit' }),
+      }),
+    )
+    .meta({
+      description: 'Owner, 30 Nov 2026: what the releases counted in releases_in_range gave out, per item and unit, item name A to Z',
+    }),
 });
 
 const summaryRoutes: FastifyPluginAsyncZod = async (app) => {
@@ -350,6 +462,10 @@ const summaryRoutes: FastifyPluginAsyncZod = async (app) => {
           from: Day.optional(),
           to: Day.optional(),
           barangay_id: z.string().min(1).max(64).optional(),
+          event_id: RegisterFilters.event_id.meta({
+            description:
+              'Owner, 30 Nov 2026: the `relief` block only: releases whose relief intake is mapped to a relief cycle linked to this disaster ("none": to no disaster); the review queue is then not counted (NOT_BY_EVENT). The other blocks are not filtered',
+          }),
           compare: CompareQuery,
         }),
         response: {

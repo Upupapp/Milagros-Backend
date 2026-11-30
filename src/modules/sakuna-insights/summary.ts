@@ -9,6 +9,7 @@ import { permissions as damagePermissions } from '../damage/access.ts';
 import { access as reliefAccess } from '../relief/service.ts';
 import { stockContext, stockLot } from '../relief/stock.ts';
 import { reviewQueue } from '../relief/review.ts';
+import { atoms, decimal } from '../relief/quantity.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import {
   ANALYTICS_BOUND,
@@ -139,27 +140,122 @@ export async function stockSummary(req: FastifyRequest, tx: RepositoryFactory, b
   return { authority: 'test_only' as const, lots: lots.length, low_stock_lots: low.length, unknown_lots: unknown, items_low: low };
 }
 
+type Release = {
+  warehouse_id: string;
+  command_uuid: string;
+  actor_user_id: string;
+  item_id: string;
+  quantity: string;
+  unit: { unit_code: string; precision: number };
+};
+/**
+ * Sakuna dashboard additions (owner, 30 Nov 2026): who each release went to. A release movement is written by the
+ * physical release command (same actor and client_uuid) of one relief intake: its barangay is the barangay the release
+ * was authorised for, its family the intake's family, and its disaster the event of the relief cycle the intake was
+ * mapped to. A release with no such command (none is written any other way) has no barangay, family or disaster.
+ */
+async function releaseLinks(tx: RepositoryFactory, rows: Release[]) {
+  const commands = rows.length
+    ? await tx.repo(C.reliefPhysicalCommands).project(
+        {
+          in: {
+            actor_user_id: [...new Set(rows.map((r) => r.actor_user_id))],
+            client_uuid: [...new Set(rows.map((r) => r.command_uuid))],
+          },
+        },
+        ['actor_user_id', 'client_uuid', 'intake_id', 'kind', 'authorization'],
+      )
+    : [];
+  const command = new Map(commands.filter((c) => c.kind === 'release').map((c) => [`${c.actor_user_id}:${c.client_uuid}`, c]));
+  const intakeIds = [...new Set(commands.map((c) => c.intake_id))];
+  const intakes = new Map(
+    (intakeIds.length ? await tx.repo(C.reliefIntakes).project({ in: { id: intakeIds } }, ['id', 'family_id']) : []).map((i) => [i.id, i]),
+  );
+  const operations = new Map(
+    (intakeIds.length ? await tx.repo(C.reliefOperations).project({ in: { intake_id: intakeIds } }, ['intake_id', 'mapping']) : []).map(
+      (o) => [o.intake_id, o],
+    ),
+  );
+  const cycleIds = [...new Set([...operations.values()].flatMap((o) => (o.mapping ? [o.mapping.cycle.id] : [])))];
+  const cycles = new Map(
+    (cycleIds.length ? await tx.repo(C.reliefCycles).project({ in: { id: cycleIds } }, ['id', 'event_id']) : []).map((c) => [c.id, c]),
+  );
+  return (r: Release) => {
+    const c = command.get(`${r.actor_user_id}:${r.command_uuid}`);
+    if (!c) return null;
+    const cycle = operations.get(c.intake_id)?.mapping?.cycle.id;
+    return {
+      barangay_id: c.authorization.barangay_id,
+      family_id: intakes.get(c.intake_id)?.family_id ?? null,
+      event_id: cycle ? (cycles.get(cycle)?.event_id ?? null) : null,
+    };
+  };
+}
+
+/** Exact sum of decimal quantities at the largest precision among them (relief quantities are exact decimals). */
+function sum(values: Array<{ quantity: string; precision: number }>) {
+  const p = Math.max(0, ...values.map((v) => v.precision));
+  return decimal(
+    values.reduce((t, v) => t + atoms(v.quantity, v.precision) * 10n ** BigInt(p - v.precision), 0n),
+    p,
+  );
+}
+
 /** Physical relief releases recorded in the range (stock_release movements) in the caller's relief warehouses. */
-export async function reliefSummary(req: FastifyRequest, tx: RepositoryFactory, barangay: string | undefined, range: Range) {
+export async function reliefSummary(
+  req: FastifyRequest,
+  tx: RepositoryFactory,
+  barangay: string | undefined,
+  range: Range,
+  eventId?: string | undefined,
+) {
   const warehouses = await scopedWarehouses(req, tx, barangay);
-  const rows = warehouses.length
+  const read = warehouses.length
     ? await tx.repo(C.reliefStockMovements).project(
         {
           in: { kind: ['stock_release'], warehouse_id: warehouses.map((w) => w.id) },
           range: { field: 'created_at', ...manilaDays(range.from, range.to) },
           limit: ANALYTICS_LIMIT + 1,
         },
-        ['warehouse_id', 'recorded_at'],
+        ['warehouse_id', 'recorded_at', 'command_uuid', 'actor_user_id', 'item_id', 'quantity', 'unit'],
       )
     : [];
-  if (rows.length > ANALYTICS_LIMIT) throw tooMany('relief releases');
+  if (read.length > ANALYTICS_LIMIT) throw tooMany('relief releases');
+  const link = await releaseLinks(tx, read);
+  // event_id "none": releases whose relief cycle is linked to no disaster (as the register's "none").
+  const rows = eventId ? read.filter((r) => (link(r)?.event_id ?? null) === (eventId === 'none' ? null : eventId)) : read;
+  const { person } = await requireStaff(req);
+  const names = new Map((await tx.repo(C.barangays).find({})).map((b) => [b.id, b.name]));
+  const byBarangay = new Map<string, { barangay_id: string; barangay: string; releases: number; families: Set<string> }>();
+  for (const r of rows) {
+    const l = link(r);
+    const n = l && names.get(l.barangay_id);
+    // Only barangays in the caller's Sakuna scope (and the barangay filter, when given) are named.
+    if (!l || !n || !inScope(person, 'sakuna', n) || (barangay && n !== barangay)) continue;
+    const b = byBarangay.get(l.barangay_id) ?? { barangay_id: l.barangay_id, barangay: n, releases: 0, families: new Set<string>() };
+    b.releases++;
+    if (l.family_id) b.families.add(l.family_id);
+    byBarangay.set(l.barangay_id, b);
+  }
+  const byItem = new Map<string, { item_id: string; unit: string; values: Array<{ quantity: string; precision: number }> }>();
+  for (const r of rows) {
+    const k = `${r.item_id}:${r.unit.unit_code}`;
+    const i = byItem.get(k) ?? { item_id: r.item_id, unit: r.unit.unit_code, values: [] };
+    i.values.push({ quantity: r.quantity, precision: r.unit.precision });
+    byItem.set(k, i);
+  }
+  const itemIds = [...new Set([...byItem.values()].map((i) => i.item_id))];
+  const itemName = new Map(
+    (itemIds.length ? await tx.repo(C.reliefItems).project({ in: { id: itemIds } }, ['id', 'name']) : []).map((i) => [i.id, i.name]),
+  );
   const name = new Map(warehouses.map((w) => [w.id, w.name]));
   const by = new Map<string, number>();
   for (const r of rows) by.set(r.warehouse_id, (by.get(r.warehouse_id) ?? 0) + 1);
   // Pending relief requests: the review queue's own read, so the total equals the queue page. Now, not range-based.
   let pending: number | null = null,
-    pendingReason: 'ANALYTICS_LOCAL_LIMIT' | 'NOT_BY_BARANGAY' | null = null;
-  if (!barangay) {
+    pendingReason: 'ANALYTICS_LOCAL_LIMIT' | 'NOT_BY_BARANGAY' | 'NOT_BY_EVENT' | null = null;
+  if (eventId) pendingReason = 'NOT_BY_EVENT';
+  else if (!barangay) {
     try {
       req.staffCtx = undefined;
       pending = (await reviewQueue(req, tx, { review_status: 'all', limit: 500 })).items.length;
@@ -177,6 +273,12 @@ export async function reliefSummary(req: FastifyRequest, tx: RepositoryFactory, 
     by_warehouse: [...by]
       .map(([warehouse_id, releases]) => ({ warehouse_id, warehouse: name.get(warehouse_id) ?? '', releases }))
       .sort((a, b) => a.warehouse.localeCompare(b.warehouse)),
+    relief_by_barangay: [...byBarangay.values()]
+      .map((b) => ({ barangay_id: b.barangay_id, barangay: b.barangay, releases: b.releases, families: b.families.size }))
+      .sort((a, b) => b.releases - a.releases || b.families - a.families || a.barangay.localeCompare(b.barangay)),
+    relief_by_item: [...byItem.values()]
+      .map((i) => ({ item: itemName.get(i.item_id) ?? '', quantity: sum(i.values), unit: i.unit }))
+      .sort((a, b) => a.item.localeCompare(b.item) || a.unit.localeCompare(b.unit)),
   };
 }
 
@@ -244,7 +346,13 @@ async function situationReports(req: FastifyRequest, tx: RepositoryFactory, rang
 const SUBS = { damage: 'Damage & needs', relief: 'Relief & logistics' } as const;
 export async function sakunaSummary(
   req: FastifyRequest,
-  q: { from?: string | undefined; to?: string | undefined; barangay_id?: string | undefined; compare?: 'previous' | undefined },
+  q: {
+    from?: string | undefined;
+    to?: string | undefined;
+    barangay_id?: string | undefined;
+    event_id?: string | undefined;
+    compare?: 'previous' | undefined;
+  },
 ) {
   const { person } = await requireStaff(req);
   const may = { damage: canOpenSub(person, 'sakuna', subSlug(SUBS.damage)), relief: canOpenSub(person, 'sakuna', subSlug(SUBS.relief)) };
@@ -264,7 +372,7 @@ export async function sakunaSummary(
       : denied<Awaited<ReturnType<typeof damageSummary>>>(at);
     req.staffCtx = undefined;
     const relief = may.relief
-      ? await guarded(at, async () => available(at, await reliefSummary(req, store, barangay, r)))
+      ? await guarded(at, async () => available(at, await reliefSummary(req, store, barangay, r, q.event_id)))
       : denied<Awaited<ReturnType<typeof reliefSummary>>>(at);
     req.staffCtx = undefined;
     return { damage, relief };
@@ -295,7 +403,7 @@ export async function sakunaSummary(
     generated_at: at,
     timezone: 'Asia/Manila' as const,
     range,
-    filters: { barangay_id: q.barangay_id ?? null },
+    filters: { barangay_id: q.barangay_id ?? null, event_id: q.event_id ?? null },
     can_export: await canExportOverview(store, person, 'sakuna'),
     ...testData(req, stockShown || now.relief.data ? ['TEST_STOCK'] : []),
     compare,

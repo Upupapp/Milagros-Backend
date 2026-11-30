@@ -1,5 +1,12 @@
 import type { FastifyRequest } from 'fastify';
-import { C, type AdvisoryRow, type AlertRow, type CommandCaseRow, type IncidentRow } from '../../data/collections.ts';
+import {
+  C,
+  type AdvisoryRow,
+  type AlertRow,
+  type CommandCaseRow,
+  type IncidentRow,
+  type VulnerabilityRow,
+} from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
 import { DAY_MS, manilaDate, manilaDays } from '../../lib/time.ts';
 import type { Person } from '../access/engine.ts';
@@ -176,10 +183,39 @@ async function activeNow(tx: RepositoryFactory, person: Person, f: RegisterFilte
       ...(f.event_id ? { where: { event_id: f.event_id === 'none' ? null : f.event_id } } : {}),
       limit: ANALYTICS_LIMIT + 1,
     },
-    ['id', 'event_id', 'assessment', 'intake_source'],
+    ['id', 'ref', 'event_id', 'assessment', 'intake_source', 'barangay', 'phase', 'updated_at'],
   );
   if (rows.length > ANALYTICS_LIMIT) return null;
   return rows.filter((c) => (!f.type || c.assessment.type === f.type) && sourceMatches(f.source, channelOf(c).channel));
+}
+type ActiveCase = NonNullable<Awaited<ReturnType<typeof activeNow>>>[number];
+
+/** Sakuna dashboard additions (owner, 30 Nov 2026): at most this many active incidents are listed for the map. */
+const ACTIVE_ITEMS_MAX = 200;
+/**
+ * The active command cases now (the same set as `active_now`: the caller's command office, event and barangay scope,
+ * with the page's non-date filters), newest update first. Every case listed is one the caller can open, so each carries
+ * its reported coordinates. Older-app reports are not listed: they have no command phase.
+ */
+function activeMap(rows: ActiveCase[]) {
+  const located = (c: ActiveCase) => c.assessment.location.lat !== null && c.assessment.location.lng !== null;
+  const sorted = [...rows].sort((a, b) => b.updated_at.localeCompare(a.updated_at) || b.id.localeCompare(a.id));
+  return {
+    total: rows.length,
+    with_location: rows.filter(located).length,
+    items: sorted.slice(0, ACTIVE_ITEMS_MAX).map((c) => ({
+      id: c.id,
+      reference_no: c.ref,
+      type: c.assessment.type,
+      barangay: c.barangay,
+      // activeNow reads only the active phases.
+      phase: c.phase as Exclude<ActiveCase['phase'], 'closed' | 'legacy_closed'>,
+      lat: located(c) ? c.assessment.location.lat : null,
+      lng: located(c) ? c.assessment.location.lng : null,
+      updated_at: c.updated_at,
+      sos: c.assessment.type === 'sos',
+    })),
+  };
 }
 /** Older-app reports still open now (New or Acknowledged), in scope, with the non-date filters; counted in the query. */
 async function legacyOpenNow(tx: RepositoryFactory, person: Person, f: RegisterFilters, barangay: string | undefined) {
@@ -195,7 +231,14 @@ async function legacyOpenNow(tx: RepositoryFactory, person: Person, f: RegisterF
   return (by['New'] ?? 0) + (by['Acknowledged'] ?? 0);
 }
 
-async function commandIncidentStats(tx: RepositoryFactory, person: Person, f: RegisterFilters, barangay: string | undefined, range: Range) {
+async function commandIncidentStats(
+  tx: RepositoryFactory,
+  person: Person,
+  f: RegisterFilters,
+  barangay: string | undefined,
+  range: Range,
+  onActive?: (rows: ActiveCase[] | null) => void,
+) {
   const got = await loadCommand(tx, person, { ...f, from: range.from, to: range.to }, barangay, ANALYTICS_LIMIT);
   if (!got) return null;
   const { cases, received } = got;
@@ -220,6 +263,7 @@ async function commandIncidentStats(tx: RepositoryFactory, person: Person, f: Re
   // QA3-B02: "active" is now, not "received in the range": every case in scope active at generation time, with the
   // page's other filters. Events have no stored active state, so an event is active while it has an active case.
   const now = await activeNow(tx, person, f, barangay);
+  onActive?.(now);
   const eventIds = now ? [...new Set(now.flatMap((c) => (c.event_id ? [c.event_id] : [])))] : [];
   const events = eventIds.length ? await tx.repo(C.damageEvents).find({ in: { id: eventIds } }) : [];
   const activeEvents = now
@@ -370,11 +414,16 @@ export async function incidentAnalytics(req: FastifyRequest, q: RegisterFilters 
           const data = await read();
           return available(at, data ?? { excluded_by_filter: true as const });
         });
-  const blocks = async (r: Range) => ({
-    command: await block(command, () => commandIncidentStats(store, person, q, barangay, r)),
+  // Owner, 30 Nov 2026: the active incidents for the map, read with the command figures (null when they are not).
+  const side: { active: ReturnType<typeof activeMap> | null } = { active: null };
+  const blocks = async (r: Range, current = false) => ({
+    command: await block(command, () =>
+      commandIncidentStats(store, person, q, barangay, r, current ? (rows) => (side.active = rows && activeMap(rows)) : undefined),
+    ),
     legacy: await block(legacy, () => legacyIncidentStats(store, person, q, barangay, r)),
   });
-  const now = await blocks(range);
+  const now = await blocks(range, true);
+  const active = now.command.data === null ? null : side.active;
   let compare: Compared | null = null;
   if (q.compare === 'previous') {
     const prev = previousRange(range);
@@ -395,6 +444,7 @@ export async function incidentAnalytics(req: FastifyRequest, q: RegisterFilters 
     ...testData(req),
     compare,
     ...now,
+    active,
     summary: incidentSummary(now, { barangay, other: !!(q.event_id || q.type || q.source) }),
     // GF-20: the daily series for the figure cards, each under its block gate (API-DASHBOARDS §6).
     series: await incidentSeries(req, store, person, q, barangay, range, now.command, now.legacy),
@@ -477,14 +527,75 @@ export async function centreProfiles(req: FastifyRequest, tx: RepositoryFactory,
   };
 }
 
+/**
+ * Sakuna dashboard additions (owner, 30 Nov 2026): the recorded support needs of the families checked in now, from each
+ * family's household vulnerability record (any member). Only what the record holds: the infant, senior and disability
+ * flags when "yes", and the medical, mobility and assisted-evacuation support when "required". Pregnancy and nursing
+ * are not recorded anywhere, so there is no such need. Keys are stable; labels are the app's own words.
+ */
+const NEEDS = [
+  { key: 'infant', label: 'Infant', has: (m: VulnerabilityRow['members'][number]) => m.infant === 'yes' },
+  { key: 'senior', label: 'Senior citizen', has: (m: VulnerabilityRow['members'][number]) => m.senior === 'yes' },
+  { key: 'pwd', label: 'Person with disability', has: (m: VulnerabilityRow['members'][number]) => m.pwd === 'yes' },
+  {
+    key: 'medical',
+    label: 'Medical support during evacuation',
+    has: (m: VulnerabilityRow['members'][number]) => m.medical.status === 'required',
+  },
+  {
+    key: 'mobility',
+    label: 'Help with walking or moving',
+    has: (m: VulnerabilityRow['members'][number]) => m.mobility.status === 'required',
+  },
+  {
+    key: 'assisted_evacuation',
+    label: 'Help to evacuate',
+    has: (m: VulnerabilityRow['members'][number]) => m.assisted.status === 'required',
+  },
+] as const;
+type Sheltered = { open_centres: number; families_sheltered: number; byCentre: Map<string, Set<string>>; familyOf: Map<string, string> };
+
+/** The needs of the families sheltered now (the roster's families), per need and per centre; a family counts once per need. */
+async function supportNeeds(tx: RepositoryFactory, s: Sheltered) {
+  const ids = [...new Set(s.familyOf.values())];
+  const records = new Map((ids.length ? await tx.repo(C.vulnerability).find({ in: { family_id: ids } }) : []).map((r) => [r.family_id, r]));
+  const needsOf = (aggregate: string) => {
+    const r = records.get(s.familyOf.get(aggregate)!);
+    return new Set(r ? NEEDS.filter((n) => r.members.some(n.has)).map((n) => n.key) : []);
+  };
+  const all = [...new Set([...s.byCentre.values()].flatMap((f) => [...f]))];
+  const per = new Map(all.map((a) => [a, needsOf(a)]));
+  const count = (families: string[]) =>
+    Object.fromEntries(NEEDS.map((n) => [n.key, families.filter((a) => per.get(a)!.has(n.key)).length])) as Record<
+      (typeof NEEDS)[number]['key'],
+      number
+    >;
+  const totals = count(all);
+  return {
+    families_sheltered: all.length,
+    families_with_record: all.filter((a) => records.has(s.familyOf.get(a)!)).length,
+    needs: NEEDS.map((n) => ({ key: n.key, label: n.label, families: totals[n.key]! })),
+    by_centre: [...s.byCentre].map(([centre_id, families]) => ({ centre_id, needs: count([...families]) })),
+  };
+}
+
 /** People recorded present per centre, within the caller's evacuation office and barangay scope only. */
-async function presentRoster(req: FastifyRequest, tx: RepositoryFactory, barangay: string | undefined) {
+async function presentRoster(
+  req: FastifyRequest,
+  tx: RepositoryFactory,
+  barangay: string | undefined,
+  onSheltered?: (s: Sheltered) => void,
+) {
   req.staffCtx = undefined;
   const ctx = await evacuationAccess(req, tx);
   if (ctx.offices && ctx.offices.length === 0) throw new AppError(403, 'EVAC_OFFICE_UNASSIGNED', 'No evacuation office is assigned to you');
   const families = await tx
     .repo(C.evacuationFamilies)
-    .project({ ...(ctx.offices ? { in: { office_id: ctx.offices } } : {}), limit: ANALYTICS_LIMIT + 1 }, ['id', 'barangay_id']);
+    .project({ ...(ctx.offices ? { in: { office_id: ctx.offices } } : {}), limit: ANALYTICS_LIMIT + 1 }, [
+      'id',
+      'barangay_id',
+      'family_id',
+    ]);
   assertWithin(families.length, ANALYTICS_LIMIT, 'records', {
     message: 'Too many evacuee families in scope',
     legacy: { code: 'ANALYTICS_LOCAL_LIMIT', status: 409 },
@@ -512,17 +623,24 @@ async function presentRoster(req: FastifyRequest, tx: RepositoryFactory, baranga
   }
   const centres = by.size ? await tx.repo(C.evacuationCentres).find({ in: { id: [...by.keys()] } }) : [];
   const label = new Map(centres.map((c) => [c.id, c.profile_state?.profile.name ?? c.name]));
+  const byCentre = [...by]
+    .map(([centre_id, b]) => ({
+      centre_id,
+      name: label.get(centre_id) ?? null,
+      present_people: b.people,
+      present_families: b.families.size,
+    }))
+    .sort((a, b) => (a.name ?? '').localeCompare(b.name ?? ''));
+  onSheltered?.({
+    open_centres: byCentre.length,
+    families_sheltered: new Set([...by.values()].flatMap((b) => [...b.families])).size,
+    byCentre: new Map(byCentre.map((c) => [c.centre_id, by.get(c.centre_id)!.families])),
+    familyOf: new Map(families.map((f) => [f.id, f.family_id])),
+  });
   return {
     scope: 'your_evacuation_offices_and_barangays' as const,
     present_people: members.filter((m) => m.centre_id && !synthetic.has(m.centre_id)).length,
-    by_centre: [...by]
-      .map(([centre_id, b]) => ({
-        centre_id,
-        name: label.get(centre_id) ?? null,
-        present_people: b.people,
-        present_families: b.families.size,
-      }))
-      .sort((a, b) => (a.name ?? '').localeCompare(b.name ?? '')),
+    by_centre: byCentre,
   };
 }
 
@@ -697,7 +815,13 @@ export async function centreAnalytics(
   const barangay = await filterBarangay(store, person, q.barangay_id);
   const listing = await guarded(at, async () => available(at, await centreListing(store, person, barangay)));
   const profiles = await guarded(at, async () => available(at, await centreProfiles(req, store, barangay)));
-  const roster = await guarded(at, async () => available(at, await presentRoster(req, store, barangay)));
+  const side: { sheltered: Sheltered | null } = { sheltered: null };
+  const roster = await guarded(at, async () => available(at, await presentRoster(req, store, barangay, (s) => (side.sheltered = s))));
+  // Owner, 30 Nov 2026: open centres and families sheltered come with the roster (Evacuee monitoring, office and
+  // barangay scope); their recorded needs only with "View evacuee needs", the action that opens a family's needs.
+  const sheltered = roster.data === null ? null : side.sheltered;
+  const needs =
+    sheltered && can(person, 'sakuna', 'Evacuee monitoring', 'View evacuee needs') ? await supportNeeds(store, sheltered) : null;
   const managed = await guarded(at, async () => {
     const d = await managedCentres(req, store, barangay);
     return available(at, d, d.unknown_centres ? ['SOME_CENTRES_UNKNOWN'] : []);
@@ -725,6 +849,10 @@ export async function centreAnalytics(
     roster,
     managed,
     flows,
+    open_centres: sheltered ? sheltered.open_centres : null,
+    families_sheltered: sheltered ? sheltered.families_sheltered : null,
+    support_needs: needs,
+    support_needs_reason: !sheltered ? ('ROSTER_NOT_AVAILABLE' as const) : needs ? null : ('NEEDS_NOT_GRANTED' as const),
     summary: centreSummary({ roster, listing }, { barangay }),
     // GF-20: the daily series for the figure cards (API-DASHBOARDS §6).
     series: await centreSeries(req, store, barangay, range, roster, managed),
@@ -748,6 +876,7 @@ export async function managedAdvisoryStats(
   tx: RepositoryFactory,
   q: { office_id?: string | undefined; level?: AlertRow['content']['level'] | undefined },
   range: Range,
+  onInEffect?: (rows: AlertRow[]) => void,
 ) {
   req.staffCtx = undefined;
   const ctx = await alertAccess(req, tx);
@@ -768,6 +897,7 @@ export async function managedAdvisoryStats(
     if ((await applicable(tx, a, now)).approved) inEffect.push(a);
   }
   const published = rows.filter((a) => inRange(a.published_at));
+  onInEffect?.(inEffect);
   return {
     created_in_range: created.length,
     by_state: tally(created, (a) => a.state, ['Draft', 'In_review', 'Approved', 'Published', 'Withdrawn', 'Superseded']),
@@ -1107,6 +1237,35 @@ async function advisorySeries(
 
 const POINT_IN_TIME_ADVISORY = ['in_effect_now', 'in_effect_by_level', 'expired_published', 'published_trend'];
 
+/** Sakuna dashboard additions (owner, 30 Nov 2026): at most this many advisories in effect are listed. */
+const IN_EFFECT_ITEMS_MAX = 20;
+/**
+ * The S04 advisories in effect now that `in_effect_now` counts (the caller's advisory offices and barangays), newest
+ * publication first. The area is the target communities by name, or the whole municipality. Advisories carry no
+ * disaster link, so `event_id` is always null.
+ */
+async function inEffectItems(tx: RepositoryFactory, rows: AlertRow[]) {
+  const sorted = [...rows]
+    .sort((a, b) => (b.published_at ?? '').localeCompare(a.published_at ?? '') || b.id.localeCompare(a.id))
+    .slice(0, IN_EFFECT_ITEMS_MAX);
+  const ids = [...new Set(sorted.flatMap((a) => (a.content.audience === 'communities' ? a.content.community_ids : [])))];
+  const names = new Map((ids.length ? await tx.repo(C.alertCommunities).find({ in: { id: ids } }) : []).map((c) => [c.id, c.name]));
+  return sorted.map((a) => ({
+    id: a.id,
+    title: a.content.title,
+    level: a.content.level,
+    area_label:
+      a.content.audience === 'municipality_public'
+        ? 'Whole municipality'
+        : a.content.community_ids
+            .map((id) => names.get(id) ?? 'Unnamed community')
+            .sort((x, y) => x.localeCompare(y, 'en'))
+            .join(', '),
+    published_at: a.published_at,
+    event_id: null,
+  }));
+}
+
 export async function advisoryAnalytics(
   req: FastifyRequest,
   q: {
@@ -1115,6 +1274,7 @@ export async function advisoryAnalytics(
     office_id?: string | undefined;
     level?: 'info' | 'warning' | 'danger' | undefined;
     compare?: 'previous' | undefined;
+    event_id?: string | undefined;
   },
 ) {
   const { person } = await requireStaff(req);
@@ -1123,15 +1283,20 @@ export async function advisoryAnalytics(
   const range = rangeOf(req, q, 'created_at_and_published_at');
   const { store, clock } = req.server.deps;
   const at = clock.now().toISOString();
-  const blocks = async (r: Range) => {
+  const side: { inEffect: AlertRow[] | null } = { inEffect: null };
+  const blocks = async (r: Range, current = false) => {
     const managed = can(person, 'sakuna', 'Advisories & alerts', 'View')
-      ? await guarded(at, async () => available(at, await managedAdvisoryStats(req, store, q, r)))
+      ? await guarded(at, async () =>
+          available(at, await managedAdvisoryStats(req, store, q, r, current ? (rows) => (side.inEffect = rows) : undefined)),
+        )
       : denied<Awaited<ReturnType<typeof managedAdvisoryStats>>>(at);
     req.staffCtx = undefined;
     const legacy = await guarded(at, async () => available(at, await legacyAdvisoryStats(req, store, person, q, r)));
     return { managed, legacy };
   };
-  const { managed, legacy } = await blocks(range);
+  const { managed, legacy } = await blocks(range, true);
+  // Owner, 30 Nov 2026: the advisories in effect now, listed with the S04 figures (null when those are not readable).
+  const inEffect = managed.data === null || side.inEffect === null ? null : await inEffectItems(store, side.inEffect);
   let compare: Compared | null = null;
   if (q.compare === 'previous') {
     const prev = previousRange(range);
@@ -1150,6 +1315,7 @@ export async function advisoryAnalytics(
     compare,
     managed,
     legacy,
+    in_effect_items: inEffect,
     summary: advisorySummary({ managed, legacy }, { level: q.level, other: !!q.office_id }),
     // GF-20: in effect at the end of each day (API-DASHBOARDS §6).
     series: await advisorySeries(req, store, person, q, range, managed, legacy),
@@ -1161,6 +1327,14 @@ export async function advisoryAnalytics(
         reason:
           'Text and push delivery are not switched on; "Inbox notices addressed" counts notices put in residents’ inboxes, not deliveries',
       },
+      ...(q.event_id
+        ? [
+            {
+              metric: 'event_id',
+              reason: 'Advisories are not linked to a disaster, so the disaster filter does not apply: these figures cover every advisory',
+            },
+          ]
+        : []),
     ],
   };
 }

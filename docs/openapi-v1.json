@@ -320663,6 +320663,27 @@
           },
           {
             "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "none"
+                  ]
+                }
+              ]
+            },
+            "in": "query",
+            "name": "event_id",
+            "required": false,
+            "description": "Owner, 30 Nov 2026: the `relief` block only: releases whose relief intake is mapped to a relief cycle linked to this disaster (\"none\": to no disaster); the review queue is then not counted (NOT_BY_EVENT). The other blocks are not filtered"
+          },
+          {
+            "schema": {
               "type": "string",
               "enum": [
                 "previous"
@@ -321134,13 +321155,15 @@
                                       "type": "string",
                                       "enum": [
                                         "ANALYTICS_LOCAL_LIMIT",
-                                        "NOT_BY_BARANGAY"
+                                        "NOT_BY_BARANGAY",
+                                        "NOT_BY_EVENT"
                                       ]
                                     },
                                     {
                                       "type": "null"
                                     }
-                                  ]
+                                  ],
+                                  "description": "NOT_BY_EVENT (owner, 30 Nov 2026): with event_id, the review queue is not split by disaster"
                                 },
                                 "by_warehouse": {
                                   "type": "array",
@@ -321166,6 +321189,67 @@
                                     ],
                                     "additionalProperties": false
                                   }
+                                },
+                                "relief_by_barangay": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "barangay_id": {
+                                        "type": "string"
+                                      },
+                                      "barangay": {
+                                        "type": "string"
+                                      },
+                                      "releases": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991,
+                                        "description": "Releases in the range for families of this barangay"
+                                      },
+                                      "families": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991,
+                                        "description": "Distinct families those releases went to"
+                                      }
+                                    },
+                                    "required": [
+                                      "barangay_id",
+                                      "barangay",
+                                      "releases",
+                                      "families"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "description": "Owner, 30 Nov 2026: the releases counted in releases_in_range, by the barangay each was authorised for (the relief intake's barangay); barangays with at least one release, most releases first (then most families, then name). Only barangays in your Sakuna scope and, with barangay_id, that barangay"
+                                },
+                                "relief_by_item": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "item": {
+                                        "type": "string",
+                                        "description": "The relief item name"
+                                      },
+                                      "quantity": {
+                                        "type": "string",
+                                        "description": "Exact decimal string: the released quantities added up"
+                                      },
+                                      "unit": {
+                                        "type": "string",
+                                        "description": "The unit code the quantity is in; an item released in two units has a row per unit"
+                                      }
+                                    },
+                                    "required": [
+                                      "item",
+                                      "quantity",
+                                      "unit"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "description": "Owner, 30 Nov 2026: what the releases counted in releases_in_range gave out, per item and unit, item name A to Z"
                                 }
                               },
                               "required": [
@@ -321174,7 +321258,9 @@
                                 "releases_in_range",
                                 "pending_review",
                                 "pending_review_reason",
-                                "by_warehouse"
+                                "by_warehouse",
+                                "relief_by_barangay",
+                                "relief_by_item"
                               ],
                               "additionalProperties": false
                             },
@@ -322621,6 +322707,113 @@
                       ],
                       "additionalProperties": false
                     },
+                    "active": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "total": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991,
+                              "description": "Active command cases now (every phase but closed and legacy closed), the same set as command.data.active_now"
+                            },
+                            "with_location": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991,
+                              "description": "Of total, the cases whose report carries both a latitude and a longitude"
+                            },
+                            "items": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "description": "The command case id (opens /staff/command-incidents/{id})"
+                                  },
+                                  "reference_no": {
+                                    "type": "string"
+                                  },
+                                  "type": {
+                                    "type": "string",
+                                    "enum": [
+                                      "sos",
+                                      "rescue",
+                                      "flood",
+                                      "fire",
+                                      "landslide",
+                                      "medical",
+                                      "road",
+                                      "other"
+                                    ]
+                                  },
+                                  "barangay": {
+                                    "type": "string",
+                                    "description": "The barangay name"
+                                  },
+                                  "phase": {
+                                    "type": "string",
+                                    "enum": [
+                                      "received",
+                                      "validated",
+                                      "dispatched",
+                                      "responding",
+                                      "closure_review"
+                                    ]
+                                  },
+                                  "lat": {
+                                    "description": "Reported latitude; null when the report has no location",
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  },
+                                  "lng": {
+                                    "description": "Reported longitude; null when the report has no location",
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  },
+                                  "updated_at": {
+                                    "type": "string"
+                                  },
+                                  "sos": {
+                                    "type": "boolean",
+                                    "description": "True for an SOS report (type sos)"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "reference_no",
+                                  "type",
+                                  "barangay",
+                                  "phase",
+                                  "lat",
+                                  "lng",
+                                  "updated_at",
+                                  "sos"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "description": "Newest update first (then id), at most 200; total says how many there are"
+                            }
+                          },
+                          "required": [
+                            "total",
+                            "with_location",
+                            "items"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "Owner, 30 Nov 2026: the command cases active now for the Sakuna map, under the `command` block's gate and scope (Command & response View, command office and event assignment, Sakuna barangays) with the non-date filters (barangay_id, event_id, type, source). Every case listed is one you can open, so each carries its coordinates. Older-app reports (`legacy`) are not listed: they have no command phase. Null when the `command` block is denied or unavailable, or past the local bound (active_now_reason)."
+                    },
                     "not_available": {
                       "type": "array",
                       "items": {
@@ -322874,6 +323067,7 @@
                     "filters",
                     "command",
                     "legacy",
+                    "active",
                     "not_available",
                     "summary",
                     "series"
@@ -323903,6 +324097,174 @@
                       ],
                       "additionalProperties": false
                     },
+                    "open_centres": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "Owner, 30 Nov 2026: centres with anyone checked in now (the roster's centres: Evacuee monitoring, your evacuation offices and barangays; synthetic-arrival centres excluded). Null when the roster is denied or unavailable"
+                    },
+                    "families_sheltered": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "Owner, 30 Nov 2026: families with at least one member checked in now, under the roster's scope (each family once, even across centres). New as a total: roster.data.by_centre[].present_families is per centre, and managed.data.present_families counts only approved readiness centres. Null when the roster is denied or unavailable"
+                    },
+                    "support_needs": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "families_sheltered": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991,
+                              "description": "Families with at least one member checked in now (as families_sheltered)"
+                            },
+                            "families_with_record": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991,
+                              "description": "Of those, the families with a household vulnerability record"
+                            },
+                            "needs": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "key": {
+                                    "type": "string",
+                                    "enum": [
+                                      "infant",
+                                      "senior",
+                                      "pwd",
+                                      "medical",
+                                      "mobility",
+                                      "assisted_evacuation"
+                                    ]
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  },
+                                  "families": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  }
+                                },
+                                "required": [
+                                  "key",
+                                  "label",
+                                  "families"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "description": "Every recorded need, always in this order: infant (Infant), senior (Senior citizen), pwd (Person with disability): a member marked \"yes\"; medical (Medical support during evacuation), mobility (Help with walking or moving), assisted_evacuation (Help to evacuate): a member whose support is \"required\". A family counts once per need and may count in several; \"unknown\" counts in none. Pregnancy and nursing are not recorded."
+                            },
+                            "by_centre": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "centre_id": {
+                                    "type": "string"
+                                  },
+                                  "needs": {
+                                    "type": "object",
+                                    "properties": {
+                                      "infant": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "senior": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "pwd": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "medical": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "mobility": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "assisted_evacuation": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      }
+                                    },
+                                    "required": [
+                                      "infant",
+                                      "senior",
+                                      "pwd",
+                                      "medical",
+                                      "mobility",
+                                      "assisted_evacuation"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
+                                "required": [
+                                  "centre_id",
+                                  "needs"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "description": "Per centre with anyone checked in (as roster.data.by_centre), families with each need; a family with members in two centres counts in both"
+                            }
+                          },
+                          "required": [
+                            "families_sheltered",
+                            "families_with_record",
+                            "needs",
+                            "by_centre"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "Owner, 30 Nov 2026: the recorded support needs of the families checked in now, from their household vulnerability records (any member). Needs Evacuee monitoring \"View evacuee needs\" as well as the roster; null otherwise (support_needs_reason)."
+                    },
+                    "support_needs_reason": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "ROSTER_NOT_AVAILABLE",
+                            "NEEDS_NOT_GRANTED"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "Why support_needs is null: the roster is denied or unavailable, or you do not hold \"View evacuee needs\""
+                    },
                     "not_available": {
                       "type": "array",
                       "items": {
@@ -324051,6 +324413,10 @@
                     "roster",
                     "managed",
                     "flows",
+                    "open_centres",
+                    "families_sheltered",
+                    "support_needs",
+                    "support_needs_reason",
                     "not_available",
                     "summary",
                     "series"
@@ -324142,6 +324508,27 @@
             "in": "query",
             "name": "level",
             "required": false
+          },
+          {
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "none"
+                  ]
+                }
+              ]
+            },
+            "in": "query",
+            "name": "event_id",
+            "required": false,
+            "description": "Owner, 30 Nov 2026: accepted for the Sakuna dashboard, but advisories carry no disaster link, so it is not applied; when sent, not_available says so (metric event_id)"
           },
           {
             "schema": {
@@ -324643,6 +325030,63 @@
                       ],
                       "additionalProperties": false
                     },
+                    "in_effect_items": {
+                      "anyOf": [
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "description": "The S04 advisory id (opens /staff/alert-advisories/{id})"
+                              },
+                              "title": {
+                                "type": "string"
+                              },
+                              "level": {
+                                "type": "string",
+                                "enum": [
+                                  "danger",
+                                  "warning",
+                                  "info"
+                                ]
+                              },
+                              "area_label": {
+                                "type": "string",
+                                "description": "\"Whole municipality\" for a municipality-wide advisory, else its target communities by name, A to Z, comma-separated"
+                              },
+                              "published_at": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "event_id": {
+                                "description": "Always null: advisories are not linked to a disaster",
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "title",
+                              "level",
+                              "area_label",
+                              "published_at",
+                              "event_id"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "Owner, 30 Nov 2026: the S04 advisories in effect now that managed.data.in_effect_now counts (your advisory offices and barangays, office_id and level applied), newest publication first, at most 20. Older advisories are not listed (the app does not show them). Null when the `managed` block is denied or unavailable."
+                    },
                     "not_available": {
                       "type": "array",
                       "items": {
@@ -324788,6 +325232,7 @@
                     "filters",
                     "managed",
                     "legacy",
+                    "in_effect_items",
                     "not_available",
                     "summary",
                     "series"

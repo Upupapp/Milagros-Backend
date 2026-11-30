@@ -3,6 +3,33 @@
 API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); app-facing gaps in
 [`docs/mobile-contract-gaps.md`](docs/mobile-contract-gaps.md). This file records repository-level changes.
 
+## Unreleased: Sakuna dashboard additions (owner, 30 Nov 2026)
+
+- **Additive fields on the Sakuna analytics endpoints** (`src/modules/sakuna-insights/analytics.ts`, `summary.ts`,
+  schemas in `analytics-routes.ts`), each read under the gate and scope of the block it comes with, and with that
+  endpoint's filters. No new collection, index or migration: every new read uses an existing key or index.
+- `GET /staff/sakuna-analytics/incidents`: `active` (the active command cases for the map: `total`, `with_location`
+  and at most 200 `items`, newest update first, each with its reported `lat`/`lng`). It is the set `active_now`
+  counts, read in the same query; null when the `command` block is not readable. Older-app reports are not listed
+  (no command phase). The existing `event_id` filter applies.
+- `GET /staff/sakuna-analytics/advisories`: `in_effect_items` (the S04 advisories `in_effect_now` counts, newest
+  publication first, at most 20, with an area label). `event_id` is accepted but not applied, because advisories
+  carry no disaster link; `not_available` then says so.
+- `GET /staff/sakuna-analytics/evacuation-centres`: `open_centres`, `families_sheltered`, `support_needs` (needs from
+  the household vulnerability records of the families checked in now: infant, senior, PWD, medical, mobility and
+  assisted evacuation; pregnancy and nursing are not recorded) and `support_needs_reason`. Under the roster's scope;
+  the needs only with Evacuee monitoring "View evacuee needs".
+- `GET /staff/sakuna-analytics/summary`: `relief.data.relief_by_barangay` and `relief.data.relief_by_item` (exact
+  decimal sums), and `event_id` for the relief block (a release's disaster is its relief cycle's event, through the
+  release command, the intake and its mapping). Only barangays in the caller's Sakuna scope are named.
+- **Overview export** (`src/modules/overview/exports.ts`, `GET /staff/overview-exports/sakuna`): three new parts
+  (Active incidents now, Families sheltered and their needs, Advisories in effect now (S04)) under the export gate of
+  the block each comes with, and the relief lists in the Relief releases part. Map coordinates are not written to the
+  file. The overview's `event_id` now also reaches the summary (relief) and the advisories (their "not linked" note).
+- **Tests:** `test/routes/sakuna-dashboard-additions.test.ts` (fields, order and the 200/20 caps, event_id on
+  incidents, advisories and relief, barangay scope for map points, needs and releases, needs counting with families in
+  several needs and without a record, relief sums by barangay and item, the export parts and their gate).
+
 ## Unreleased: Tulong people served by age (owner, 30 Nov 2026)
 
 - **`classes` in the Tulong overview** (`src/modules/overview/service-analytics.ts` `classFigures`) also counts the

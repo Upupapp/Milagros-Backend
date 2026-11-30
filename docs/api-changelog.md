@@ -2,6 +2,48 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: Sakuna dashboard additions (owner, 30 Nov 2026)
+
+Additive (OpenAPI refrozen: new optional response fields, two optional query parameters and one enum value; nothing
+removed or renamed). Every new figure keeps the endpoint's own gate, scope and filters; older clients ignore it.
+- `GET /staff/sakuna-analytics/incidents` (`getIncidentAnalytics`): **`active`** `{ total, with_location, items: [{ id,
+  reference_no, type, barangay, phase, lat, lng, updated_at, sos }] } | null`. The command cases active now (every phase
+  but `closed` and `legacy_closed`), the same set as `command.data.active_now`: your command office and event
+  assignment and Sakuna barangays, with `barangay_id`, `event_id` (a disaster id, or `none`), `type` and `source`; the
+  date range does not apply (it is now). `items`: newest `updated_at` first (then id), at most 200; `total` counts them
+  all, `with_location` those with both coordinates. `lat`/`lng` are the reported coordinates (null without a location);
+  every case listed is one you can open. `sos` is `type === 'sos'`. Older-app reports are not listed (they have no
+  command phase). Null when the `command` block is denied or unavailable, or past the local bound.
+- `GET /staff/sakuna-analytics/advisories` (`getAdvisoryAnalytics`): **`in_effect_items`** `[{ id, title, level,
+  area_label, published_at, event_id }] | null`: the S04 advisories `managed.data.in_effect_now` counts, newest
+  `published_at` first, at most 20; `area_label` is "Whole municipality" or the target communities by name (A to Z,
+  comma-separated); `event_id` is always null. Null when `managed` is denied or unavailable. Older advisories are not
+  listed. New query **`event_id`** (uuid or `none`): accepted, **not applied**, because advisories carry no disaster
+  link; when sent, `not_available` has `{ metric: 'event_id', reason }`.
+- `GET /staff/sakuna-analytics/evacuation-centres` (`getCentreAnalytics`): **`open_centres`** (centres with anyone
+  checked in now) and **`families_sheltered`** (families with a member checked in now, each once), both under the
+  roster's scope (Evacuee monitoring, your evacuation offices and barangays) and null when the roster is not readable.
+  `families_sheltered` is new as a total (`roster.data.by_centre[].present_families` is per centre;
+  `managed.data.present_families` covers approved readiness centres only). **`support_needs`** `{ families_sheltered,
+  families_with_record, needs: [{ key, label, families }], by_centre: [{ centre_id, needs: { [key]: n } }] } | null`:
+  from each sheltered family's household vulnerability record (any member). Keys and labels (the app's words), always
+  in this order: `infant` (Infant), `senior` (Senior citizen), `pwd` (Person with disability), each a member marked
+  "yes"; `medical` (Medical support during evacuation), `mobility` (Help with walking or moving),
+  `assisted_evacuation` (Help to evacuate), each a member whose support is "required". A family counts once per need
+  and may count in several; a family with no record counts in none (`families_with_record` says how many have one).
+  Pregnancy and nursing are not recorded, so there is no such need. Needs Evacuee monitoring "View evacuee needs";
+  **`support_needs_reason`** `ROSTER_NOT_AVAILABLE | NEEDS_NOT_GRANTED | null` says why it is null.
+- `GET /staff/sakuna-analytics/summary` (`getSakunaSummaryAnalytics`): in `relief.data`, **`relief_by_barangay`**
+  `[{ barangay_id, barangay, releases, families }]` (the releases in range by the barangay each was authorised for,
+  distinct families; most releases first; only barangays in your Sakuna scope and the `barangay_id` filter) and
+  **`relief_by_item`** `[{ item, quantity, unit }]` (`quantity` an exact decimal string, one row per item and unit
+  code, item name A to Z). New query **`event_id`** (uuid or `none`) for the relief block only: releases whose relief
+  intake is mapped to a relief cycle linked to that disaster; the review queue is then not counted
+  (`pending_review_reason` gains **`NOT_BY_EVENT`**). `filters.event_id` echoes it.
+- `GET /staff/overview-exports/sakuna`: the file adds "Active incidents now" (without coordinates), "Families sheltered
+  and their needs" and "Advisories in effect now (S04)", each under the export gate of its block, and the relief lists
+  in "Relief releases"; `event_id` reaches the relief block.
+
 ## Unreleased: Tulong people served by age (owner, 30 Nov 2026)
 
 Additive (OpenAPI refrozen: three response fields added to the Tulong `classes` block; nothing removed or renamed).
