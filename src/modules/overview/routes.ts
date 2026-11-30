@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { errorResponses } from '../../lib/errors.ts';
 import { block, CompareOut, CompareQuery, TestDataOut } from './envelope.ts';
 import { getProcessingDays, listBudgets, removeBudget, setBudget, setProcessingDays } from './inputs.ts';
-import { serviceAnalytics } from './service-analytics.ts';
+import { TULONG_AGE_BANDS, serviceAnalytics } from './service-analytics.ts';
 import { residentAnalytics } from './resident-analytics.ts';
 import { paymentAnalytics } from './payment-analytics.ts';
 import { overviewExport, type Format } from './exports.ts';
@@ -153,6 +153,15 @@ const Cash = z.object({
   goods_payouts: n,
   service_payouts: n,
 });
+const SCell = z.object({
+  value: n.nullable(),
+  display: z.string(),
+  suppressed: z.enum(['under_5', 'hidden', 'range']).nullable(),
+  range: z
+    .object({ min: n, max: n })
+    .nullable()
+    .meta({ description: 'For a hidden or combined count: the values the published figures allow (public, never a guess)' }),
+});
 const Classes = z.object({
   basis: z.string(),
   approved_applicants: n,
@@ -160,6 +169,23 @@ const Classes = z.object({
   with_none_of_these: n,
   profile_not_found: n,
   note: z.literal('a_person_may_be_in_more_than_one'),
+  by_age: z
+    .array(
+      z.object({
+        band: z.enum(TULONG_AGE_BANDS),
+        count: n.nullable().meta({ description: 'null when suppressed: show display as is' }),
+        ...SCell.omit({ value: true }).shape,
+      }),
+    )
+    .meta({
+      description:
+        'People served by age: each approved applicant once, by age today (Manila) from the profile birthdate; no birthdate or no profile is not_recorded. The bands add up to approved_applicants. Small numbers (owner, 30 Nov 2026), on the whole selection: with 1 to 4 approved applicants every band is hidden (count null, display "hidden") and by_age_hidden_table is true; otherwise a band of 1 to 4 is count null, suppressed under_5, display "<5", and 0 or 5 and more show exactly. None approved: every band 0',
+    }),
+  by_age_hidden_table: z.boolean().meta({ description: 'True when the age bands are hidden whole (show by_age_sentence instead)' }),
+  by_age_sentence: z
+    .string()
+    .nullable()
+    .meta({ description: '"Too few residents in this selection to show safely" when the age bands are hidden whole' }),
 });
 const Budgets = z.object({
   incomplete: z
@@ -290,7 +316,7 @@ export const overviewRoutes: FastifyPluginAsyncZod = async (app) => {
         operationId: 'getServiceAnalytics',
         summary: "Dokyu or Tulong overview figures from each request's status history (DB-20, DB-21)",
         description:
-          'Blocks, each under its own sub: `queue` (Request queue / Applications; scoped as GET /staff/requests), `pickup` (Release & pickup / Payouts), Dokyu `fees` (Payments → Transactions; test payments, Q-20), Tulong `cash` (Payouts), `classes` (Applications) and `budgets` (Programs; Q-49). Range: inclusive Manila dates, default the last 30 days, at most 366. Working days exclude weekends only. Targets are the staff-entered processing_days_max (Q-58), null until set. API-DASHBOARDS.md §2.',
+          'Blocks, each under its own sub: `queue` (Request queue / Applications; scoped as GET /staff/requests), `pickup` (Release & pickup / Payouts), Dokyu `fees` (Payments → Transactions; test payments, Q-20), Tulong `cash` (Payouts), `classes` (Applications; with `by_age`, people served by age, small numbers shown as "<5" or hidden) and `budgets` (Programs; Q-49). Range: inclusive Manila dates, default the last 30 days, at most 366. Working days exclude weekends only. Targets are the staff-entered processing_days_max (Q-58), null until set. API-DASHBOARDS.md §2.',
         querystring: z.object({
           kind: z.enum(['dokyu', 'tulong']),
           from: Day.optional(),
@@ -414,15 +440,6 @@ export const overviewRoutes: FastifyPluginAsyncZod = async (app) => {
 };
 
 // ---------------------------------------------------------------- D3: residents and payments
-const SCell = z.object({
-  value: n.nullable(),
-  display: z.string(),
-  suppressed: z.enum(['under_5', 'hidden', 'range']).nullable(),
-  range: z
-    .object({ min: n, max: n })
-    .nullable()
-    .meta({ description: 'For a hidden or combined count: the values the published figures allow (public, never a guess)' }),
-});
 const Suppressed = z
   .object({
     rows: z.array(z.string()),
@@ -693,7 +710,7 @@ const overviewExportRoutes: FastifyPluginAsyncZod = async (app) => {
         operationId: 'exportOverview',
         summary: "An overview's figures as .pdf, .xlsx or .docx, with the page's filters, gates and scope (Q-50; audited)",
         description:
-          'Pages: sakuna, dokyu, tulong, residents, payments. The same reads as the overview, so a block the caller cannot see is written as not available, and age × sex keeps its suppression. `prepared_for` (optional, trimmed, at most 120 characters) is printed in the header and recorded in the audit (overview.export). Who may export (Q-56, interim): Sakuna, Export reports; Residents, the Export action; Dokyu, Tulong and Payments: 403 EXPORT_POLICY_PENDING. A refused export is audited (overview.export_refused). Actual actor only. Above 5,000 rows: 409 EXPORT_TOO_LARGE.',
+          'Pages: sakuna, dokyu, tulong, residents, payments. The same reads as the overview, so a block the caller cannot see is written as not available, and age × sex and the Tulong age bands (`classes.by_age`) keep their suppression. `prepared_for` (optional, trimmed, at most 120 characters) is printed in the header and recorded in the audit (overview.export). Who may export (Q-56, interim): Sakuna, Export reports; Residents, the Export action; Dokyu, Tulong and Payments: 403 EXPORT_POLICY_PENDING. A refused export is audited (overview.export_refused). Actual actor only. Above 5,000 rows: 409 EXPORT_TOO_LARGE.',
         params: z.object({ page: z.enum(OVERVIEW_PAGES) }),
         querystring: z.object({
           format: z.enum(['pdf', 'xlsx', 'docx']),

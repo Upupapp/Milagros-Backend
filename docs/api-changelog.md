@@ -2,6 +2,24 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: Tulong people served by age (owner, 30 Nov 2026)
+
+Additive (OpenAPI refrozen: three response fields added to the Tulong `classes` block; nothing removed or renamed).
+- `GET /staff/service-analytics?kind=tulong` (`getServiceAnalytics`), `classes.data` gains `by_age`:
+  `[{ band, count, display, suppressed, range }]` for the bands `0-17`, `18-59`, `60+` and `not_recorded`, always in
+  that order. Each person with an approved Tulong application in the range (the people `approved_applicants` counts,
+  under the same `from`/`to`, `barangay_id` and `service_key`) is counted once, by whole years on today's Manila date
+  from the resident profile's birthdate; no profile or no birthdate is `not_recorded`. The bands add up to
+  `approved_applicants`.
+- **Small numbers (owner, 30 Nov 2026),** on the whole selection (not per barangay): with 1 to 4 approved applicants
+  every band is hidden: `by_age_hidden_table` true, every `count` null, `display` "hidden", `suppressed` `hidden`, and
+  `by_age_sentence` "Too few residents in this selection to show safely". Otherwise `by_age_hidden_table` is false,
+  `by_age_sentence` null, and a band of 1 to 4 has `count` null, `suppressed` `under_5`, `display` "<5" and `range`
+  {1, 4}; a band of 0 or 5 and more shows its exact count. None approved: every band is 0. Show `display` when `count` is
+  null. The `by_class` figures are unchanged and unsuppressed. `compare=previous` does not compare the bands.
+- `GET /staff/overview-exports/tulong`: the "Approved applicants by class" block writes the bands ("By age · 0-17" …,
+  "<5" for a small band) or, when hidden, one "By age" row with the sentence.
+
 ## Unreleased: staff notices (owner, 27 Nov 2026)
 
 Additive (OpenAPI refrozen: four operations, one tag and one optional response field added; nothing removed or renamed).

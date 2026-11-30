@@ -11,6 +11,7 @@ import { canExportOverview } from './policy.ts';
 import { DONE_STATUSES, OPEN_REQUEST_STATUSES } from '../requests/dto.ts';
 import { PICKUP_SUBS } from '../requests/staff.ts';
 import { CLASSES } from '../residents/options.ts';
+import { ageOn } from '../registry/people.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { dokyuSummary, tulongSummary } from './summary.ts';
 import { SERIES_MIN_N, endOfDay, medianPerDay, perDay, shiftDay, statusAt, weekdayWeeks, type Spark } from './series.ts';
@@ -31,6 +32,7 @@ import {
   type SourceBlock,
 } from './envelope.ts';
 import { tooManyRecords } from '../../lib/row-limits.ts';
+import { TOO_FEW } from './suppress.ts';
 
 /**
  * DB-20, DB-21 (API-DASHBOARDS §2): the Dokyu and Tulong overview figures, from each request's own status history and
@@ -63,6 +65,15 @@ const RELEASED: Record<Kind, string[]> = { dokyu: ['Released'], tulong: ['Releas
 const DECIDED = ['Approved', 'Rejected'];
 /** The classes the Tulong board shows (decision: Senior Citizen, PWD, Solo Parent and 4Ps only). */
 const SECTOR_CLASSES = ['Senior Citizen', 'Person with Disability (PWD)', 'Solo Parent', '4Ps Beneficiary'] as const;
+/** People served by age (owner, 30 Nov 2026): age today (Manila) from the profile's birthdate; none recorded → not_recorded. */
+export const TULONG_AGE_BANDS = ['0-17', '18-59', '60+', 'not_recorded'] as const;
+/** Fewer people than this in a band is "<5"; fewer in the whole selection hides every band. */
+const SMALL_N = 5;
+export type TulongAgeBand = (typeof TULONG_AGE_BANDS)[number];
+export function tulongAgeBand(birthdate: string | null | undefined, today: string): TulongAgeBand {
+  const age = ageOn(birthdate, today);
+  return age === null ? 'not_recorded' : age <= 17 ? '0-17' : age <= 59 ? '18-59' : '60+';
+}
 
 // ---------------------------------------------------------------- pure helpers (unit-tested)
 /** Weekdays (Mon–Fri) after `from` up to and including `to`; the same day is 0. Holidays are not stored. */
@@ -483,8 +494,28 @@ async function cashFigures(tx: RepositoryFactory, s: Scope, range: Range) {
   };
 }
 
-/** Approved applicants in range by sector class. One person can be in several classes, so these are not shares of a whole. */
-async function classFigures(tx: RepositoryFactory, s: Scope, range: Range) {
+/**
+ * The age bands of the approved applicants under the owner's rule (30 Nov 2026), on the whole selection: under 5 people
+ * in all, every band is hidden and the sentence says so; otherwise a band of 1 to 4 is marked under_5 ("<5", as the
+ * shared Q-17 cell in suppress.ts marks it) and 0 or 5 and more show exactly.
+ */
+function ageBands(counts: number[]) {
+  const total = counts.reduce((a, b) => a + b, 0);
+  const hidden = total >= 1 && total < SMALL_N;
+  return {
+    by_age: TULONG_AGE_BANDS.map((band, i) => {
+      const n = counts[i]!;
+      if (hidden) return { band, count: null, display: 'hidden', suppressed: 'hidden' as const, range: { min: 0, max: total } };
+      if (n >= 1 && n < SMALL_N) return { band, count: null, display: '<5', suppressed: 'under_5' as const, range: { min: 1, max: 4 } };
+      return { band, count: n, display: String(n), suppressed: null, range: null };
+    }),
+    by_age_hidden_table: hidden,
+    by_age_sentence: hidden ? TOO_FEW : null,
+  };
+}
+
+/** Approved applicants in range by sector class and by age. One person can be in several classes, so these are not shares of a whole. */
+async function classFigures(tx: RepositoryFactory, s: Scope, range: Range, today: string) {
   const touched = await touchedSince(tx, s, range);
   const accounts = [
     ...new Set(
@@ -505,6 +536,9 @@ async function classFigures(tx: RepositoryFactory, s: Scope, range: Range) {
     for (const c of has) by[c]!++;
     if (!has.length) none++;
   }
+  const birthdates = new Map(people.map((p) => [p.account_id, p.birthdate]));
+  const ages = TULONG_AGE_BANDS.map(() => 0);
+  for (const id of accounts) ages[TULONG_AGE_BANDS.indexOf(tulongAgeBand(birthdates.get(id), today))]!++;
   return {
     basis: 'first_approved_in_range' as const,
     approved_applicants: accounts.length,
@@ -512,6 +546,7 @@ async function classFigures(tx: RepositoryFactory, s: Scope, range: Range) {
     with_none_of_these: none,
     profile_not_found: accounts.length - people.length,
     note: 'a_person_may_be_in_more_than_one' as const,
+    ...ageBands(ages),
   };
 }
 
@@ -922,6 +957,7 @@ export async function serviceAnalytics(req: FastifyRequest, q: ServiceQuery) {
   const range = rangeOf(req, q, 'history_recorded_at', DEFAULT_DAYS);
   const { store, clock } = req.server.deps;
   const at = clock.now().toISOString();
+  const today = manilaDate(clock.now());
   await checkService(store, person, kind, q.service_key);
   const s: Scope = { person, kind, barangay: await resolveBarangay(store, person, kind, q.barangay_id), serviceKey: q.service_key };
   const sub = (tab: string, label: string) => canOpenSub(person, tab, subSlug(label));
@@ -933,7 +969,7 @@ export async function serviceAnalytics(req: FastifyRequest, q: ServiceQuery) {
       ? { fees: await gate(sub('payments', 'Transactions'), () => feeFigures(store, s, r)) }
       : {
           cash: await gate(sub('tulong', PICKUP_SUBS.tulong), () => cashFigures(store, s, r)),
-          classes: await gate(sub('tulong', KIND_SUBS.tulong.queue), () => classFigures(store, s, r)),
+          classes: await gate(sub('tulong', KIND_SUBS.tulong.queue), () => classFigures(store, s, r, today)),
         }),
   });
   const now = await blocks(range);

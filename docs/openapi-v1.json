@@ -343086,7 +343086,7 @@
         "tags": [
           "overview"
         ],
-        "description": "Pages: sakuna, dokyu, tulong, residents, payments. The same reads as the overview, so a block the caller cannot see is written as not available, and age × sex keeps its suppression. `prepared_for` (optional, trimmed, at most 120 characters) is printed in the header and recorded in the audit (overview.export). Who may export (Q-56, interim): Sakuna, Export reports; Residents, the Export action; Dokyu, Tulong and Payments: 403 EXPORT_POLICY_PENDING. A refused export is audited (overview.export_refused). Actual actor only. Above 5,000 rows: 409 EXPORT_TOO_LARGE.",
+        "description": "Pages: sakuna, dokyu, tulong, residents, payments. The same reads as the overview, so a block the caller cannot see is written as not available, and age × sex and the Tulong age bands (`classes.by_age`) keep their suppression. `prepared_for` (optional, trimmed, at most 120 characters) is printed in the header and recorded in the audit (overview.export). Who may export (Q-56, interim): Sakuna, Export reports; Residents, the Export action; Dokyu, Tulong and Payments: 403 EXPORT_POLICY_PENDING. A refused export is audited (overview.export_refused). Actual actor only. Above 5,000 rows: 409 EXPORT_TOO_LARGE.",
         "parameters": [
           {
             "schema": {
@@ -343300,7 +343300,7 @@
         "tags": [
           "overview"
         ],
-        "description": "Blocks, each under its own sub: `queue` (Request queue / Applications; scoped as GET /staff/requests), `pickup` (Release & pickup / Payouts), Dokyu `fees` (Payments → Transactions; test payments, Q-20), Tulong `cash` (Payouts), `classes` (Applications) and `budgets` (Programs; Q-49). Range: inclusive Manila dates, default the last 30 days, at most 366. Working days exclude weekends only. Targets are the staff-entered processing_days_max (Q-58), null until set. API-DASHBOARDS.md §2.",
+        "description": "Blocks, each under its own sub: `queue` (Request queue / Applications; scoped as GET /staff/requests), `pickup` (Release & pickup / Payouts), Dokyu `fees` (Payments → Transactions; test payments, Q-20), Tulong `cash` (Payouts), `classes` (Applications; with `by_age`, people served by age, small numbers shown as \"<5\" or hidden) and `budgets` (Programs; Q-49). Range: inclusive Manila dates, default the last 30 days, at most 366. Working days exclude weekends only. Targets are the staff-entered processing_days_max (Q-58), null until set. API-DASHBOARDS.md §2.",
         "parameters": [
           {
             "schema": {
@@ -344618,6 +344618,102 @@
                                   "enum": [
                                     "a_person_may_be_in_more_than_one"
                                   ]
+                                },
+                                "by_age": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "band": {
+                                        "type": "string",
+                                        "enum": [
+                                          "0-17",
+                                          "18-59",
+                                          "60+",
+                                          "not_recorded"
+                                        ]
+                                      },
+                                      "count": {
+                                        "anyOf": [
+                                          {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ],
+                                        "description": "null when suppressed: show display as is"
+                                      },
+                                      "display": {
+                                        "type": "string"
+                                      },
+                                      "suppressed": {
+                                        "anyOf": [
+                                          {
+                                            "type": "string",
+                                            "enum": [
+                                              "under_5",
+                                              "hidden",
+                                              "range"
+                                            ]
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "range": {
+                                        "anyOf": [
+                                          {
+                                            "type": "object",
+                                            "properties": {
+                                              "min": {
+                                                "type": "integer",
+                                                "minimum": -9007199254740991,
+                                                "maximum": 9007199254740991
+                                              },
+                                              "max": {
+                                                "type": "integer",
+                                                "minimum": -9007199254740991,
+                                                "maximum": 9007199254740991
+                                              }
+                                            },
+                                            "required": [
+                                              "min",
+                                              "max"
+                                            ],
+                                            "additionalProperties": false
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ],
+                                        "description": "For a hidden or combined count: the values the published figures allow (public, never a guess)"
+                                      }
+                                    },
+                                    "required": [
+                                      "band",
+                                      "count",
+                                      "display",
+                                      "suppressed",
+                                      "range"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "description": "People served by age: each approved applicant once, by age today (Manila) from the profile birthdate; no birthdate or no profile is not_recorded. The bands add up to approved_applicants. Small numbers (owner, 30 Nov 2026), on the whole selection: with 1 to 4 approved applicants every band is hidden (count null, display \"hidden\") and by_age_hidden_table is true; otherwise a band of 1 to 4 is count null, suppressed under_5, display \"<5\", and 0 or 5 and more show exactly. None approved: every band 0"
+                                },
+                                "by_age_hidden_table": {
+                                  "type": "boolean",
+                                  "description": "True when the age bands are hidden whole (show by_age_sentence instead)"
+                                },
+                                "by_age_sentence": {
+                                  "description": "\"Too few residents in this selection to show safely\" when the age bands are hidden whole",
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
                                 }
                               },
                               "required": [
@@ -344626,7 +344722,10 @@
                                 "by_class",
                                 "with_none_of_these",
                                 "profile_not_found",
-                                "note"
+                                "note",
+                                "by_age",
+                                "by_age_hidden_table",
+                                "by_age_sentence"
                               ],
                               "additionalProperties": false
                             },

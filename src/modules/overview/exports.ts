@@ -33,7 +33,8 @@ function sakunaSentences(dataset: string, body: Record<string, unknown>, q: Filt
  * Q-50 (API-DASHBOARDS §5, OVERVIEW-SPEC §1.6): an overview's figures as .pdf, .xlsx or .docx, from the same reads,
  * filters, gates and scope as the page's own endpoints (QA2-02), so the file equals the page. A block the person cannot
  * read, or cannot export (Sakuna: Export reports on that block's own data, QA1-06), is listed under "Not included".
- * Age × sex keeps its suppression. "Prepared for" is free text, printed in the header and kept in the audit.
+ * Age × sex and the Tulong age bands keep their suppression. "Prepared for" is free text, printed in the header and kept
+ * in the audit.
  */
 const EXPORT_MAX_ROWS = 5000;
 export type Format = 'pdf' | 'xlsx' | 'docx';
@@ -156,6 +157,22 @@ function flatTable(t: SuppressedTable) {
   });
   out['All'] = String(t.total);
   return out;
+}
+
+/** The Tulong age bands as figure rows: shown counts, a suppressed band's display as is; hidden whole, the sentence. */
+type AgeBands = {
+  by_age: Array<{ band: string; count: number | null; display: string }>;
+  by_age_hidden_table: boolean;
+  by_age_sentence: string | null;
+};
+function flatAges<T extends AgeBands>(d: T) {
+  const { by_age, by_age_hidden_table, by_age_sentence, ...rest } = d;
+  return {
+    ...rest,
+    by_age: by_age_hidden_table
+      ? (by_age_sentence ?? 'Hidden')
+      : Object.fromEntries(by_age.map((b) => [b.band, b.count ?? b.display] as [string, number | string])),
+  };
 }
 
 interface Part {
@@ -396,7 +413,9 @@ export async function exportParts(req: FastifyRequest, page: OverviewPage, q: Ex
               ['classes', 'Approved applicants by class'],
               ['budgets', 'Programme budgets'],
             ];
-      if (body) for (const [k, l] of blocks) parts.push(blockRows(page, body, k, l));
+      const classes = body?.['classes'] as { data: AgeBands | null } | undefined;
+      const flat = body && classes?.data ? { ...body, classes: { ...classes, data: flatAges(classes.data) } } : body;
+      if (flat) for (const [k, l] of blocks) parts.push(blockRows(page, flat, k, l));
       break;
     }
     case 'residents': {

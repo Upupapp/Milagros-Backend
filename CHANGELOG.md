@@ -3,6 +3,22 @@
 API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); app-facing gaps in
 [`docs/mobile-contract-gaps.md`](docs/mobile-contract-gaps.md). This file records repository-level changes.
 
+## Unreleased: Tulong people served by age (owner, 30 Nov 2026)
+
+- **`classes` in the Tulong overview** (`src/modules/overview/service-analytics.ts` `classFigures`) also counts the
+  approved applicants by age: `by_age` (`0-17`, `18-59`, `60+`, `not_recorded`), each person once, by age today (Manila
+  day) from the profile birthdate (`registry/people.ts` `ageOn`; no profile, no birthdate or a future one is
+  `not_recorded`), under the same range, barangay and programme filters as `approved_applicants`.
+- **Small numbers (owner, 30 Nov 2026):** on the whole selection, not per barangay. With 1 to 4 approved applicants every
+  band is hidden (`count` null, `display` "hidden", `by_age_hidden_table` true, `by_age_sentence` "Too few residents in
+  this selection to show safely"); otherwise a band of 1 to 4 is `count` null, `suppressed` `under_5`, `display` "<5"
+  (the shared cell's wording in `suppress.ts`), and 0 or 5 and more show exactly. The class figures are unchanged.
+- **Export** (`overview/exports.ts`): the "Approved applicants by class" block writes "By age · <band>" rows with the
+  shown values ("<5" for a small band), or one "By age" row with the sentence when the bands are hidden.
+- **Tests:** `test/routes/dashboards-tulong-ages.test.ts` (17/18, 59/60, birthday today, leap days, no birthdate or
+  profile, one person approved twice, range/barangay/programme filters, under 5 people hidden, a band of 3 as "<5", a
+  true 0, the export).
+
 ## Unreleased: staff notices (owner, 27 Nov 2026)
 
 - **New module `src/modules/staff-notices/`** with a new collection `staff_notices` (`C.staffNotices`; unique per
