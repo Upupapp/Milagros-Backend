@@ -137,7 +137,10 @@ describe('Sakuna exports (Sakuna v2 §4)', () => {
     const centreFigures = sheetOf((await download('/staff/sakuna-exports/centre-analytics?format=xlsx', sa)).rawPayload);
     assert.ok(centreFigures.includes('Typed-in occupancy (not admissions): Poblacion East Covered Court · Capacity'));
     assert.ok(!centreFigures.includes('reported_manual_not_admissions'));
-    assert.ok(centreFigures.includes('Not available to you: no readiness centre is assigned to you'));
+    // Owner, 1 Dec 2026: the Super Admin reads every managed centre's occupancy without an assignment, said in words.
+    assert.ok(!centreFigures.includes('no readiness centre is assigned to you'));
+    assert.ok(centreFigures.includes('Every managed centre (whole-LGU access)'));
+    assert.ok(!centreFigures.includes('lgu_wide'));
     const advisoryFigures = sheetOf((await download('/staff/sakuna-exports/advisory-analytics?format=xlsx', sa)).rawPayload);
     assert.ok(!/by_level|notices_addressed|by_audience/.test(advisoryFigures), 'notes use readable words');
     const centres = sheetOf((await download('/staff/sakuna-exports/evacuation-centres?format=xlsx', sa)).rawPayload);

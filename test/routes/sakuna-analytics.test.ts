@@ -227,6 +227,52 @@ describe('Sakuna analytics (Sakuna v2 §3)', () => {
     assert.deepEqual(noOffice.flows.reasons, ['EVAC_OFFICE_UNASSIGNED']);
   });
 
+  it('centre occupancy: LGU-wide authority reads every managed centre without an assignment; a narrower scope still needs one', async () => {
+    const f = await normalArrivalFixture(app);
+    await f.arrive();
+    const centre = await app.deps.store.repo(C.evacuationCentres).require(f.id);
+    assert.equal(
+      await app.deps.store.repo(C.readinessAssignments).findOne({ centre_id: f.id, person_id: 'sa' }),
+      null,
+      'the Super Admin holds no assignment',
+    );
+    // Super Admin: every managed centre, with its approved capacity and the people present.
+    const all = await get('/staff/sakuna-analytics/evacuation-centres', sa);
+    assert.ok(['available', 'partial'].includes(all.managed.status), JSON.stringify(all.managed));
+    assert.equal(all.managed.data.basis, 'lgu_wide');
+    const row = all.managed.data.by_centre.find((c: { centre_id: string }) => c.centre_id === f.id);
+    assert.ok(row, JSON.stringify(all.managed.data));
+    assert.equal(row.present, 1);
+    assert.equal(row.capacity, 10);
+    assert.equal(row.barangay, centre.barangay);
+    // The barangay filter still applies.
+    const other = (await app.deps.store.repo(C.barangays).find({})).find((b) => b.name !== centre.barangay)!;
+    const elsewhere = await get(`/staff/sakuna-analytics/evacuation-centres?barangay_id=${other.id}`, sa);
+    assert.equal(elsewhere.managed.data.basis, 'lgu_wide');
+    assert.equal(
+      [...elsewhere.managed.data.by_centre, ...elsewhere.managed.data.excluded].some((c: { centre_id: string }) => c.centre_id === f.id),
+      false,
+    );
+    // The MDRRMO Head (readiness private, whole-LGU scope, no assignment) reads it too.
+    assert.equal(await app.deps.store.repo(C.readinessAssignments).findOne({ centre_id: f.id, person_id: 'mdrrmo-head' }), null);
+    const head = await get('/staff/sakuna-analytics/evacuation-centres', bearer(await signIn(app, staff('mdrrmo-head'))));
+    assert.ok(['available', 'partial'].includes(head.managed.status), JSON.stringify(head.managed));
+    assert.equal(head.managed.data.basis, 'lgu_wide');
+    const headRow = head.managed.data.by_centre.find((c: { centre_id: string }) => c.centre_id === f.id);
+    assert.ok(headRow, JSON.stringify(head.managed.data));
+    assert.equal(headRow.present, 1);
+    // Barangay-scoped staff with the same readiness actions and no assignment keep the 403 reason.
+    const scoped = await call('PUT', '/staff/users/tawad1/grants', sa, {
+      scope: [centre.barangay],
+      tabs: { sakuna: { subs: ['centre-readiness'], items: { 'Centre readiness': ['View', 'View readiness private'] } } },
+    });
+    assert.equal(scoped.statusCode, 200, scoped.body);
+    const narrow = await get('/staff/sakuna-analytics/evacuation-centres', bearer(await signIn(app, staff('tawad1'))));
+    assert.equal(narrow.managed.status, 'denied');
+    assert.deepEqual(narrow.managed.reasons, ['READINESS_CENTRE_UNASSIGNED']);
+    assert.equal(narrow.managed.data, null);
+  });
+
   it('advisories: S04 and legacy blocks, no scheduled or category figures', async () => {
     const draft = await call('POST', '/staff/advisories', sa, {
       title: 'Synthetic test advisory',

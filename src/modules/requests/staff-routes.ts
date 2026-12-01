@@ -271,12 +271,23 @@ export const staffRequestRoutes: FastifyPluginAsyncZod = async (app) => {
             .optional()
             .meta({ description: 'v1.1.3: the last 4 digits of that ID only; a full number is 400 FULL_ID_NOT_ALLOWED' }),
           grounds: z.string().max(2000).optional(),
+          payout: z
+            .object({
+              form: z.enum(['Cash', 'Goods', 'Service']).optional(),
+              amount_centavos: z.number().int().positive().max(100_000_000).nullable().optional(),
+              description: z.string().trim().max(500).optional(),
+            })
+            .optional()
+            .meta({
+              description:
+                'Tulong only, on the move to Released (QA, 1 Dec 2026): the payout form (the program form when left out) and the amount released in centavos. Ignored for Dokyu.',
+            }),
           version: z.number().int().optional().meta({
             description:
               'The request `version` you last read. Mismatch: 409 VERSION_CONFLICT (v1.1.5; was STALE) with `details {expected, actual}`; `details.legacy_code: "STALE"` and `details.version` remain until v1.2.0.',
           }),
         }),
-        response: { 200: StaffRequestDetail, ...errorResponses(400, 401, 403, 404, 409) },
+        response: { 200: StaffRequestDetail, ...errorResponses(400, 401, 403, 404, 409, 422) },
       },
     },
     async (req) => transitionRequest(req, req.params.id, req.body),

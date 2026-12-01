@@ -309535,6 +309535,36 @@
                     "type": "string",
                     "maxLength": 2000
                   },
+                  "payout": {
+                    "description": "Tulong only, on the move to Released (QA, 1 Dec 2026): the payout form (the program form when left out) and the amount released in centavos. Ignored for Dokyu.",
+                    "type": "object",
+                    "properties": {
+                      "form": {
+                        "type": "string",
+                        "enum": [
+                          "Cash",
+                          "Goods",
+                          "Service"
+                        ]
+                      },
+                      "amount_centavos": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 100000000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "description": {
+                        "type": "string",
+                        "maxLength": 500
+                      }
+                    }
+                  },
                   "version": {
                     "description": "The request `version` you last read. Mismatch: 409 VERSION_CONFLICT (v1.1.5; was STALE) with `details {expected, actual}`; `details.legacy_code: \"STALE\"` and `details.version` remain until v1.2.0.",
                     "type": "integer",
@@ -309618,6 +309648,16 @@
             }
           },
           "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
             "description": "Default Response",
             "content": {
               "application/json": {
@@ -321555,6 +321595,443 @@
         }
       }
     },
+    "/api/v1/staff/sakuna-analytics/relief-distribution": {
+      "get": {
+        "operationId": "getSakunaReliefDistribution",
+        "summary": "Relief distribution report: relief releases in a period by barangay and item, with the newest releases",
+        "tags": [
+          "sakuna"
+        ],
+        "description": "Owner, 1 Dec 2026 (Reports & executive › Relief distribution). The physical relief releases recorded in the range (stock_release movements in your relief warehouses, as the Sakuna overview's relief block counts them), grouped by the barangay each release was authorised for and by item and unit, with totals and the newest 25 releases. Relief & logistics View and a relief office are required (none: 403 RELIEF_OFFICE_UNASSIGNED); only barangays in your Sakuna scope are named, and a release with no recorded barangay or one outside your barangays is counted under left_out (without barangay_ids). Families are counted, never named. Range default: the last 90 days.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            },
+            "in": "query",
+            "name": "from",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            },
+            "in": "query",
+            "name": "to",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[^,\\s]{1,64}(,[^,\\s]{1,64}){0,49}$"
+            },
+            "in": "query",
+            "name": "barangay_ids",
+            "required": false,
+            "description": "Comma-separated barangay ids (at most 50), each in your Sakuna scope; none: every barangay in your scope"
+          },
+          {
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "none"
+                  ]
+                }
+              ]
+            },
+            "in": "query",
+            "name": "event_id",
+            "required": false,
+            "description": "Releases whose relief intake is mapped to a relief cycle linked to this disaster (\"none\": to no disaster)"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "contract": {
+                      "type": "string",
+                      "enum": [
+                        "sakuna-relief-distribution-v1"
+                      ]
+                    },
+                    "generated_at": {
+                      "type": "string"
+                    },
+                    "timezone": {
+                      "type": "string",
+                      "enum": [
+                        "Asia/Manila"
+                      ]
+                    },
+                    "range": {
+                      "type": "object",
+                      "properties": {
+                        "from": {
+                          "type": "string"
+                        },
+                        "to": {
+                          "type": "string"
+                        },
+                        "basis": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "from",
+                        "to",
+                        "basis"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "filters": {
+                      "type": "object",
+                      "properties": {
+                        "barangay_ids": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "event_id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "barangay_ids",
+                        "event_id"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "authority": {
+                      "type": "string",
+                      "enum": [
+                        "test_only"
+                      ]
+                    },
+                    "test_data": {
+                      "type": "boolean",
+                      "description": "True when any figure comes from test or synthetic data (API-DASHBOARDS §0.4)"
+                    },
+                    "test_data_reasons": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "NON_PRODUCTION, MOCK_SIGN_IN, MOCK_PAYMENTS, TEST_STOCK"
+                    },
+                    "totals": {
+                      "type": "object",
+                      "properties": {
+                        "releases": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "families": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991,
+                          "description": "Distinct families the releases went to"
+                        },
+                        "releases_without_family": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "barangays": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "releases",
+                        "families",
+                        "releases_without_family",
+                        "barangays"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "by_barangay": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "barangay_id": {
+                            "type": "string"
+                          },
+                          "barangay": {
+                            "type": "string"
+                          },
+                          "releases": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "families": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "items": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "item_id": {
+                                  "type": "string"
+                                },
+                                "item": {
+                                  "type": "string",
+                                  "description": "The relief item name"
+                                },
+                                "unit": {
+                                  "type": "string",
+                                  "description": "The unit code; an item released in two units has a row per unit"
+                                },
+                                "quantity": {
+                                  "type": "string",
+                                  "description": "Exact decimal string: the released quantities added up"
+                                },
+                                "releases": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": [
+                                "item_id",
+                                "item",
+                                "unit",
+                                "quantity",
+                                "releases"
+                              ],
+                              "additionalProperties": false
+                            }
+                          }
+                        },
+                        "required": [
+                          "barangay_id",
+                          "barangay",
+                          "releases",
+                          "families",
+                          "items"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "description": "Most releases first, then most families, then name"
+                    },
+                    "by_item": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "item_id": {
+                            "type": "string"
+                          },
+                          "item": {
+                            "type": "string",
+                            "description": "The relief item name"
+                          },
+                          "unit": {
+                            "type": "string",
+                            "description": "The unit code; an item released in two units has a row per unit"
+                          },
+                          "quantity": {
+                            "type": "string",
+                            "description": "Exact decimal string: the released quantities added up"
+                          },
+                          "releases": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "families": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "barangays": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "item_id",
+                          "item",
+                          "unit",
+                          "quantity",
+                          "releases",
+                          "families",
+                          "barangays"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "description": "Item name A to Z, then unit"
+                    },
+                    "newest": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "recorded_at": {
+                            "type": "string"
+                          },
+                          "barangay": {
+                            "type": "string"
+                          },
+                          "item": {
+                            "type": "string"
+                          },
+                          "quantity": {
+                            "type": "string"
+                          },
+                          "unit": {
+                            "type": "string"
+                          },
+                          "warehouse": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "recorded_at",
+                          "barangay",
+                          "item",
+                          "quantity",
+                          "unit",
+                          "warehouse"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "description": "The newest 25 releases in the report, newest first; no family or person is named"
+                    },
+                    "left_out": {
+                      "type": "object",
+                      "properties": {
+                        "no_barangay_recorded": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "outside_your_barangays": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "no_barangay_recorded",
+                        "outside_your_barangays"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "not_available": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "metric": {
+                            "type": "string"
+                          },
+                          "reason": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "metric",
+                          "reason"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "contract",
+                    "generated_at",
+                    "timezone",
+                    "range",
+                    "filters",
+                    "authority",
+                    "test_data",
+                    "test_data_reasons",
+                    "totals",
+                    "by_barangay",
+                    "by_item",
+                    "newest",
+                    "left_out",
+                    "not_available"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/staff/sakuna-analytics/incidents": {
       "get": {
         "operationId": "getIncidentAnalytics",
@@ -323117,7 +323594,7 @@
         "tags": [
           "sakuna"
         ],
-        "description": "`listing`: legacy centres (Evacuation centres), occupancy typed in by hand and labelled so. `profiles`: managed centre profiles as reported (Centre profiles, the sub behind the Evacuation centres page). `roster`: people recorded present per centre within the caller's evacuation office and barangay scope (Evacuee monitoring; no office: denied EVAC_OFFICE_UNASSIGNED). `managed`: assigned managed centres with approved readiness and a counter (Centre readiness, View readiness private); others are excluded with reasons, never zero; no assigned readiness centre: denied READINESS_CENTRE_UNASSIGNED. `flows`: people arriving, checking out and transferring per day from the immutable evacuation history (Evacuee monitoring, office and barangay scope). Synthetic-arrival centres are excluded.",
+        "description": "`listing`: legacy centres (Evacuation centres), occupancy typed in by hand and labelled so. `profiles`: managed centre profiles as reported (Centre profiles, the sub behind the Evacuation centres page). `roster`: people recorded present per centre within the caller's evacuation office and barangay scope (Evacuee monitoring; no office: denied EVAC_OFFICE_UNASSIGNED). `managed`: managed centres with approved readiness and a counter (Centre readiness, View readiness private): every managed centre for a Super Admin or a whole-LGU Sakuna scope (`basis: lgu_wide`), otherwise the centres assigned to the caller (`basis: assigned`); others are excluded with reasons, never zero; a narrower scope with no assigned readiness centre: denied READINESS_CENTRE_UNASSIGNED. `flows`: people arriving, checking out and transferring per day from the immutable evacuation history (Evacuee monitoring, office and barangay scope). Synthetic-arrival centres are excluded.",
         "parameters": [
           {
             "schema": {
@@ -323708,6 +324185,14 @@
                             {
                               "type": "object",
                               "properties": {
+                                "basis": {
+                                  "type": "string",
+                                  "enum": [
+                                    "assigned",
+                                    "lgu_wide"
+                                  ],
+                                  "description": "`assigned`: the centres assigned to the caller for readiness. `lgu_wide`: every managed centre (Super Admin, or readiness private with a whole-LGU Sakuna scope)."
+                                },
                                 "assigned_centres": {
                                   "type": "integer",
                                   "minimum": -9007199254740991,
@@ -323929,6 +324414,7 @@
                                 }
                               },
                               "required": [
+                                "basis",
                                 "assigned_centres",
                                 "evaluated_centres",
                                 "reported_open_centres",
@@ -325282,7 +325768,7 @@
         "tags": [
           "sakuna"
         ],
-        "description": "Datasets: incident-register, incident-analytics, evacuation-centres, centre-analytics, advisories, advisory-analytics. Filters are those of the matching list or analytics endpoint. Record datasets need the page's View plus Export reports on the same Sakuna sub (no role holds it by default; Q-17 / Q-01); a source that cannot be exported is named under \"Not included\" in the file header, never silently dropped. Analytics datasets need View only. Actual actor only (no view-as). Above 5,000 rows: 409 EXPORT_TOO_LARGE. Reporter names only with SAKUNA_EXPORT_PERSONAL=on; descriptions are never exported. Audited as sakuna.export (the search text by its length only). Headers: X-Export-Rows.",
+        "description": "Datasets: incident-register, incident-analytics, evacuation-centres, centre-analytics, advisories, advisory-analytics, relief-distribution (the Relief distribution report: Relief & logistics View for its figures plus Export reports on Reports & executive). Filters are those of the matching list or analytics endpoint. Record datasets need the page's View plus Export reports on the same Sakuna sub (no role holds it by default; Q-17 / Q-01); a source that cannot be exported is named under \"Not included\" in the file header, never silently dropped. Analytics datasets need View only. Actual actor only (no view-as). Above 5,000 rows: 409 EXPORT_TOO_LARGE. Reporter names only with SAKUNA_EXPORT_PERSONAL=on; descriptions are never exported. Audited as sakuna.export (the search text by its length only). Headers: X-Export-Rows.",
         "parameters": [
           {
             "schema": {
@@ -325432,13 +325918,24 @@
           {
             "schema": {
               "type": "string",
+              "pattern": "^[^,\\s]{1,64}(,[^,\\s]{1,64}){0,49}$"
+            },
+            "in": "query",
+            "name": "barangay_ids",
+            "required": false,
+            "description": "Comma-separated barangay ids (at most 50), each in your Sakuna scope; none: every barangay in your scope"
+          },
+          {
+            "schema": {
+              "type": "string",
               "enum": [
                 "incident-register",
                 "incident-analytics",
                 "evacuation-centres",
                 "centre-analytics",
                 "advisories",
-                "advisory-analytics"
+                "advisory-analytics",
+                "relief-distribution"
               ]
             },
             "in": "path",

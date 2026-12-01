@@ -10,13 +10,13 @@ import {
 import { AppError } from '../../lib/errors.ts';
 import { DAY_MS, manilaDate, manilaDays } from '../../lib/time.ts';
 import type { Person } from '../access/engine.ts';
-import { can, canOpenSub, inScope } from '../access/engine.ts';
+import { can, canOpenSub, inScope, tabByKey, visibleBarangays } from '../access/engine.ts';
 import { subSlug } from '../access/portal/nav.ts';
 import { requireStaff, scopeIn, scopeList } from '../access/service.ts';
 import { viewableFilters } from '../command/access.ts';
 import { access as alertAccess, visibleIds } from '../alerts/access.ts';
 import { applicable } from '../alerts/audience.ts';
-import { access as readinessAccess } from '../centre-readiness/basis.ts';
+import { access as readinessAccess, bounded as readinessBounded } from '../centre-readiness/basis.ts';
 import { centres as readinessCentres, view as readinessView } from '../centre-readiness/service.ts';
 import { access as evacuationAccess } from '../evacuees/service.ts';
 import { access as profileAccess } from '../centres/service.ts';
@@ -644,14 +644,37 @@ async function presentRoster(
   };
 }
 
-export async function managedCentres(req: FastifyRequest, tx: RepositoryFactory, barangay: string | undefined) {
-  req.staffCtx = undefined;
-  await readinessAccess(req, tx, 'View readiness private');
+/**
+ * The managed centres whose readiness occupancy the caller reads. LGU-wide authority (a Super Admin, or staff holding
+ * "View readiness private" with a whole-LGU Sakuna scope, e.g. the MDRRMO Head) reads every managed centre in the
+ * barangay filter without a per-centre assignment (owner, 1 Dec 2026). Anyone narrower reads only the centres assigned
+ * to them, and none assigned is a 403, as before. Each centre is still read through the readiness view, so its own
+ * scope checks and exclusion reasons apply either way.
+ */
+async function occupancyCentres(req: FastifyRequest, tx: RepositoryFactory, person: Person, barangay: string | undefined) {
+  if (visibleBarangays(person, tabByKey('sakuna')) === null) {
+    const rows = await tx.repo(C.evacuationCentres).find({
+      where: barangay ? { managed_profile: true, barangay } : { managed_profile: true },
+      limit: 501,
+    });
+    readinessBounded(rows.length);
+    const items = rows.flatMap((r) => (r.profile_state ? [{ id: r.id, name: r.profile_state.profile.name }] : []));
+    items.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+    return { basis: 'lgu_wide' as const, items };
+  }
   const list = await readinessCentres(req, tx, { limit: 500 });
   // No assigned readiness centre: nothing can be read, so say so instead of "available, 0".
   if (!list.items.length) throw new AppError(403, 'READINESS_CENTRE_UNASSIGNED', 'No readiness centre is assigned to you');
+  return { basis: 'assigned' as const, items: list.items };
+}
+
+export async function managedCentres(req: FastifyRequest, tx: RepositoryFactory, barangay: string | undefined) {
+  req.staffCtx = undefined;
+  const ctx = await readinessAccess(req, tx, 'View readiness private');
+  const list = await occupancyCentres(req, tx, ctx.person, barangay);
   const synthetic = await syntheticCentres(tx);
   const out = {
+    basis: list.basis,
     assigned_centres: 0,
     evaluated_centres: 0,
     reported_open_centres: 0,

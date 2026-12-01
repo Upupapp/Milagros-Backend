@@ -3,6 +3,23 @@
 API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); app-facing gaps in
 [`docs/mobile-contract-gaps.md`](docs/mobile-contract-gaps.md). This file records repository-level changes.
 
+## Unreleased: occupancy for LGU-wide staff and the Relief distribution report (owner, 1 Dec 2026)
+
+- **Evacuation centre occupancy for LGU-wide authority** (`src/modules/sakuna-insights/analytics.ts`
+  `managedCentres`): a Super Admin, or staff holding Centre readiness "View readiness private" with a whole-LGU Sakuna
+  scope (the MDRRMO Head), now reads every managed centre in the barangay filter without a per-centre readiness
+  assignment (`managed.data.basis: 'lgu_wide'`). Each centre is still read through the readiness view, so its scope
+  checks and exclusion reasons apply as before. A narrower scope keeps reading only its assigned centres
+  (`basis: 'assigned'`) and, with none, the block stays denied `READINESS_CENTRE_UNASSIGNED`. The Sakuna centre export
+  uses the same rule. No write and no audit change.
+- **Relief distribution report** (`src/modules/sakuna-insights/relief-distribution.ts`): new
+  `GET /staff/sakuna-analytics/relief-distribution` (relief releases in a period by barangay and by item, totals and
+  the newest 25 releases, under the gate and scope of the overview's relief block) and the `relief-distribution`
+  dataset of `GET /staff/sakuna-exports/{dataset}` (.xlsx/.pdf, audited; also needs Export reports on Reports &
+  executive). No new collection, index or migration: the reads are the relief block's own.
+- **Tests:** `test/routes/sakuna-analytics.test.ts` (LGU-wide occupancy without an assignment, the barangay filter, a
+  barangay-scoped person still denied) and `test/routes/sakuna-relief-distribution.test.ts`.
+
 ## Unreleased: Sakuna dashboard additions (owner, 30 Nov 2026)
 
 - **Additive fields on the Sakuna analytics endpoints** (`src/modules/sakuna-insights/analytics.ts`, `summary.ts`,

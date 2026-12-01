@@ -2,6 +2,26 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: occupancy for LGU-wide staff and the Relief distribution report (owner, 1 Dec 2026)
+
+Additive (OpenAPI refrozen: one new operation, one new response field, one new dataset value and one optional query
+parameter; nothing removed or renamed).
+- `GET /staff/sakuna-analytics/evacuation-centres` (`getCentreAnalytics`): **`managed.data.basis`**
+  `'assigned' | 'lgu_wide'`. `lgu_wide`: a Super Admin, or Centre readiness "View readiness private" with a whole-LGU
+  Sakuna scope, reads every managed centre in the barangay filter without an assignment (it was denied
+  `READINESS_CENTRE_UNASSIGNED` before). `assigned`: a narrower scope reads only its assigned centres, and with none the
+  block is still denied `READINESS_CENTRE_UNASSIGNED`. `assigned_centres` keeps its name and counts the centres read.
+- New **`GET /staff/sakuna-analytics/relief-distribution`** (`getSakunaReliefDistribution`): query `from`, `to`,
+  `barangay_ids` (comma-separated, each in your Sakuna scope) and `event_id` (uuid or `none`). Returns `totals`
+  `{ releases, families, releases_without_family, barangays }`, `by_barangay` `[{ barangay_id, barangay, releases,
+  families, items: [{ item_id, item, unit, quantity, releases }] }]`, `by_item` `[{ item_id, item, unit, quantity,
+  releases, families, barangays }]`, `newest` (25, newest first: `recorded_at, barangay, item, quantity, unit,
+  warehouse`; no family or person) and `left_out` `{ no_barangay_recorded, outside_your_barangays }`. Quantities are
+  exact decimal strings. Relief & logistics View and a relief office (none: 403 `RELIEF_OFFICE_UNASSIGNED`).
+- `GET /staff/sakuna-exports/{dataset}` (`exportSakunaDataset`): new dataset **`relief-distribution`** (the same figures
+  as one table) and optional query **`barangay_ids`**. Needs Export reports on Reports & executive (else 403
+  `EXPORT_NOT_GRANTED`); audited as `sakuna.export`.
+
 ## Unreleased: Sakuna dashboard additions (owner, 30 Nov 2026)
 
 Additive (OpenAPI refrozen: new optional response fields, two optional query parameters and one enum value; nothing

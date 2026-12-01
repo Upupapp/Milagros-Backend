@@ -47,10 +47,10 @@ describe('Tulong windows, slots and payouts (Sprint 18)', () => {
     mswdo2 = bearer(await signIn(app, staff('mswdo2')));
     tawad1 = bearer(await signIn(app, staff('tawad1')));
     viewer = bearer(await signIn(app, staff('viewer')));
-    for (let i = 0; i < 7; i++)
+    for (let i = 0; i < 8; i++)
       people.push(
         await verifiedCitizen(app, {
-          first: `Slot${'ABCDEFG'[i]}`,
+          first: `Slot${'ABCDEFGH'[i]}`,
           last: 'Tester',
           mobile: `0917555000${i}`,
           barangay: i % 2 ? 'Tawad' : 'Bacolod',
@@ -201,5 +201,24 @@ describe('Tulong windows, slots and payouts (Sprint 18)', () => {
     assert.equal(res.statusCode, 200, res.body);
     const p = await app.deps.store.repo(C.tulongPayouts).findOne({ request_id: id });
     assert.deepEqual([p!.form, p!.amount_centavos, p!.method], ['Goods', null, 'claim_code']);
+  });
+
+  it('the transition route takes the amount released (QA, 1 Dec 2026); a wrong claim code is a 422', async () => {
+    const id = await approvedAndMarked(people[7]!.h);
+    const wrong = await move(sa, id, { to: 'Released', released_to: 'Slot H Tester', claim_code: 'AAAA-AAAA' });
+    assert.equal(wrong.statusCode, 422, wrong.body);
+    assert.equal(wrong.json().error.code, 'CLAIM_CODE_MISMATCH');
+    const code = (await call('GET', `/citizen/requests/${id}`, people[7]!.h)).json().claim_code;
+    const bad = await move(sa, id, { to: 'Released', released_to: 'Slot H Tester', claim_code: code, payout: { amount_centavos: 0 } });
+    assert.equal(bad.statusCode, 400, bad.body);
+    const res = await move(sa, id, {
+      to: 'Released',
+      released_to: 'Slot H Tester',
+      claim_code: code,
+      payout: { form: 'Cash', amount_centavos: 250000 },
+    });
+    assert.equal(res.statusCode, 200, res.body);
+    const p = await app.deps.store.repo(C.tulongPayouts).findOne({ request_id: id });
+    assert.deepEqual([p!.form, p!.amount_centavos], ['Cash', 250000]);
   });
 });

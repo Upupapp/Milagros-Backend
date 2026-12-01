@@ -219,4 +219,14 @@ describe('historical imports: reading files', () => {
       'Amount “lots” is not an amount. Write the pesos only, for example 1500.00.',
     ]);
   });
+
+  it('takes a header named exactly "Incident" as the type, never inside a longer header (QA, 1 Dec 2026)', () => {
+    const fields: FieldDef[] = [
+      { key: 'date', label: 'Date', required: true, kind: 'date', headers: [], hint: '' },
+      { key: 'type', label: 'Type', required: true, kind: 'text', headers: ['type of incident'], exactHeaders: ['incident'], hint: '' },
+      { key: 'title', label: 'What happened', required: true, kind: 'text', headers: ['description', 'details'], hint: '' },
+    ];
+    assert.deepEqual(suggestMapping(fields, ['Date', 'Incident', 'Details']), { date: 0, type: 1, title: 2 });
+    assert.deepEqual(suggestMapping(fields, ['Incident date', 'Details']), { date: 0, type: null, title: 1 });
+  });
 });

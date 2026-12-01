@@ -166,6 +166,8 @@ async function fields(tx: RepositoryFactory): Promise<FieldDef[]> {
       },
       aliases: TYPE_ALIASES,
       headers: ['type of incident', 'incident type', 'kind', 'nature of incident', 'uri'],
+      // QA (1 Dec 2026): a logbook column named just "Incident" holds fire, flood … : the type, not what happened.
+      exactHeaders: ['incident'],
       hint: `Required. One of: ${COMMAND_TYPES.join(', ')} (baha, sunog, guho, road accident … are understood).`,
     },
     {
@@ -174,7 +176,7 @@ async function fields(tx: RepositoryFactory): Promise<FieldDef[]> {
       required: true,
       kind: 'text',
       max: 2000,
-      headers: ['title', 'description', 'incident', 'details', 'narrative', 'summary', 'pangyayari'],
+      headers: ['title', 'description', 'details', 'narrative', 'summary', 'pangyayari'],
       hint: 'Required. A title or a description (the first 140 characters become the title).',
     },
     {

@@ -336,12 +336,19 @@ export async function mutate(
     if (a.content.issued_at > at || a.content.expires_at <= at)
       throw new AppError(409, 'ADVISORY_NOT_CURRENT', 'Only currently issued, unexpired content can be reviewed or approved');
     const scope = await audience(tx, a.content, at);
-    if (!scope.dto.current)
+    if (!scope.dto.current) {
+      // QA (1 Dec 2026): say the real reason (an audience whose source list expired or was switched off), by name.
+      const names: string[] = [];
+      for (const c of scope.dto.communities.filter((x) => !x.current))
+        names.push((await tx.repo(C.alertCommunities).get(c.community_id))?.name ?? 'an audience');
       throw new AppError(
         409,
         'TARGETING_SOURCE_UNAVAILABLE',
-        'The community list for this advisory changed. Reload the advisory and check its audience again.',
+        names.length
+          ? `The source list of ${names.join(', ')} has expired or the audience is switched off. Update it under Audiences, or choose another audience, then review again.`
+          : 'The audience list for this advisory changed. Reload the advisory and check its audience again.',
       );
+    }
     const b = body as z.infer<typeof Review>;
     const evidence = {
       content_revision: a.content_revision,

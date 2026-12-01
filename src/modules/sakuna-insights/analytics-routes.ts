@@ -3,7 +3,8 @@ import { z } from 'zod';
 import { errorResponses } from '../../lib/errors.ts';
 import { advisoryAnalytics, centreAnalytics, incidentAnalytics } from './analytics.ts';
 import { sakunaSummary } from './summary.ts';
-import { Day, RegisterFilters } from './routes.ts';
+import { reliefDistribution } from './relief-distribution.ts';
+import { BarangayIds, Day, RegisterFilters } from './routes.ts';
 import { CompareOut, CompareQuery, TestDataOut } from '../overview/envelope.ts';
 import { Cards, SeriesHead } from '../overview/series-schema.ts';
 const series = (keys: string[], what: string) =>
@@ -116,6 +117,10 @@ const Listing = z.object({
   }),
 });
 const Managed = z.object({
+  basis: z.enum(['assigned', 'lgu_wide']).meta({
+    description:
+      '`assigned`: the centres assigned to the caller for readiness. `lgu_wide`: every managed centre (Super Admin, or readiness private with a whole-LGU Sakuna scope).',
+  }),
   assigned_centres: n,
   evaluated_centres: n,
   reported_open_centres: n,
@@ -257,6 +262,7 @@ export const sakunaAnalyticsRoutes: FastifyPluginAsyncZod = async (app) => {
     return payload;
   });
   await app.register(summaryRoutes);
+  await app.register(reliefDistributionRoutes);
   app.get(
     '/staff/sakuna-analytics/incidents',
     {
@@ -302,7 +308,7 @@ export const sakunaAnalyticsRoutes: FastifyPluginAsyncZod = async (app) => {
         operationId: 'getCentreAnalytics',
         summary: 'Evacuation centre figures: manual listing, admission-backed occupancy, daily evacuee flows (Sakuna v2 §3)',
         description:
-          "`listing`: legacy centres (Evacuation centres), occupancy typed in by hand and labelled so. `profiles`: managed centre profiles as reported (Centre profiles, the sub behind the Evacuation centres page). `roster`: people recorded present per centre within the caller's evacuation office and barangay scope (Evacuee monitoring; no office: denied EVAC_OFFICE_UNASSIGNED). `managed`: assigned managed centres with approved readiness and a counter (Centre readiness, View readiness private); others are excluded with reasons, never zero; no assigned readiness centre: denied READINESS_CENTRE_UNASSIGNED. `flows`: people arriving, checking out and transferring per day from the immutable evacuation history (Evacuee monitoring, office and barangay scope). Synthetic-arrival centres are excluded.",
+          "`listing`: legacy centres (Evacuation centres), occupancy typed in by hand and labelled so. `profiles`: managed centre profiles as reported (Centre profiles, the sub behind the Evacuation centres page). `roster`: people recorded present per centre within the caller's evacuation office and barangay scope (Evacuee monitoring; no office: denied EVAC_OFFICE_UNASSIGNED). `managed`: managed centres with approved readiness and a counter (Centre readiness, View readiness private): every managed centre for a Super Admin or a whole-LGU Sakuna scope (`basis: lgu_wide`), otherwise the centres assigned to the caller (`basis: assigned`); others are excluded with reasons, never zero; a narrower scope with no assigned readiness centre: denied READINESS_CENTRE_UNASSIGNED. `flows`: people arriving, checking out and transferring per day from the immutable evacuation history (Evacuee monitoring, office and barangay scope). Synthetic-arrival centres are excluded.",
         querystring: z.object({
           from: Day.optional(),
           to: Day.optional(),
@@ -509,5 +515,80 @@ const summaryRoutes: FastifyPluginAsyncZod = async (app) => {
       reply.header('cache-control', 'private, no-store');
       return sakunaSummary(req, req.query);
     },
+  );
+};
+
+const ItemFigures = {
+  item_id: z.string(),
+  item: z.string().meta({ description: 'The relief item name' }),
+  unit: z.string().meta({ description: 'The unit code; an item released in two units has a row per unit' }),
+  quantity: z.string().meta({ description: 'Exact decimal string: the released quantities added up' }),
+  releases: n,
+};
+const reliefDistributionRoutes: FastifyPluginAsyncZod = async (app) => {
+  app.get(
+    '/staff/sakuna-analytics/relief-distribution',
+    {
+      schema: {
+        ...base,
+        operationId: 'getSakunaReliefDistribution',
+        summary: 'Relief distribution report: relief releases in a period by barangay and item, with the newest releases',
+        description:
+          "Owner, 1 Dec 2026 (Reports & executive › Relief distribution). The physical relief releases recorded in the range (stock_release movements in your relief warehouses, as the Sakuna overview's relief block counts them), grouped by the barangay each release was authorised for and by item and unit, with totals and the newest 25 releases. Relief & logistics View and a relief office are required (none: 403 RELIEF_OFFICE_UNASSIGNED); only barangays in your Sakuna scope are named, and a release with no recorded barangay or one outside your barangays is counted under left_out (without barangay_ids). Families are counted, never named. Range default: the last 90 days.",
+        querystring: z.object({
+          from: Day.optional(),
+          to: Day.optional(),
+          barangay_ids: BarangayIds,
+          event_id: RegisterFilters.event_id.meta({
+            description: 'Releases whose relief intake is mapped to a relief cycle linked to this disaster ("none": to no disaster)',
+          }),
+        }),
+        response: {
+          200: z.object({
+            contract: z.literal('sakuna-relief-distribution-v1'),
+            generated_at: z.string(),
+            timezone: z.literal('Asia/Manila'),
+            range: Range,
+            filters: z.object({ barangay_ids: z.array(z.string()), event_id: z.string().nullable() }),
+            authority: z.literal('test_only'),
+            ...TestDataOut,
+            totals: z.object({
+              releases: n,
+              families: n.meta({ description: 'Distinct families the releases went to' }),
+              releases_without_family: n,
+              barangays: n,
+            }),
+            by_barangay: z
+              .array(
+                z.object({
+                  barangay_id: z.string(),
+                  barangay: z.string(),
+                  releases: n,
+                  families: n,
+                  items: z.array(z.object(ItemFigures)),
+                }),
+              )
+              .meta({ description: 'Most releases first, then most families, then name' }),
+            by_item: z.array(z.object({ ...ItemFigures, families: n, barangays: n })).meta({ description: 'Item name A to Z, then unit' }),
+            newest: z
+              .array(
+                z.object({
+                  recorded_at: z.string(),
+                  barangay: z.string(),
+                  item: z.string(),
+                  quantity: z.string(),
+                  unit: z.string(),
+                  warehouse: z.string(),
+                }),
+              )
+              .meta({ description: 'The newest 25 releases in the report, newest first; no family or person is named' }),
+            left_out: z.object({ no_barangay_recorded: n, outside_your_barangays: n }),
+            not_available: NotAvailable,
+          }),
+          ...errorResponses(400, 401, 403, 409),
+        },
+      },
+    },
+    async (req) => reliefDistribution(req, req.query),
   );
 };

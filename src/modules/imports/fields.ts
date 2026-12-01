@@ -16,6 +16,8 @@ export interface FieldDef {
   optionLabels?: Record<string, string>;
   /** Header names that mean this field (English and Tagalog), compared without case, spaces or punctuation. */
   headers: string[];
+  /** Header names that mean this field only as the whole header, never inside a longer one (QA, 1 Dec 2026: "Incident" is the type). */
+  exactHeaders?: string[];
   /** Cell values that mean an option (compared the same way) → the option. */
   aliases?: Record<string, string>;
   /** What to enter (the template's Instructions sheet). */
@@ -41,8 +43,9 @@ export function suggestMapping(fields: readonly FieldDef[], columns: readonly st
   const out: Record<string, number | null> = Object.fromEntries(fields.map((f) => [f.key, null]));
   const used = new Set<number>();
   const names = (f: FieldDef) => [f.label, ...f.headers].map(squash).filter(Boolean);
+  const exact = (f: FieldDef) => [...names(f), ...(f.exactHeaders ?? []).map(squash)];
   for (const f of fields) {
-    const i = cols.findIndex((c, i) => !used.has(i) && c !== '' && names(f).includes(c));
+    const i = cols.findIndex((c, i) => !used.has(i) && c !== '' && exact(f).includes(c));
     if (i >= 0) {
       out[f.key] = i;
       used.add(i);

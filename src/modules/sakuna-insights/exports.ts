@@ -10,6 +10,7 @@ import { requireStaff } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { advisoryAnalytics, centreAnalytics, incidentAnalytics, centreListing, centreProfiles, managedCentres } from './analytics.ts';
 import { registerRows, type RegisterFilters, type RegisterItem } from './register.ts';
+import { reliefDistribution } from './relief-distribution.ts';
 import { visibleIds } from '../alerts/access.ts';
 import { inScope } from '../access/engine.ts';
 import { findWithin } from '../../lib/row-limits.ts';
@@ -30,6 +31,7 @@ export const DATASETS = [
   'centre-analytics',
   'advisories',
   'advisory-analytics',
+  'relief-distribution',
 ] as const;
 export type Dataset = (typeof DATASETS)[number];
 type Built = {
@@ -237,6 +239,9 @@ const VALUE_NAMES: Record<string, string> = {
   your_evacuation_offices_and_barangays: 'Your evacuation offices and barangays',
   day: 'Daily',
   week: 'Weekly (from Monday)',
+  // Owner, 1 Dec 2026: which managed centres the occupancy covers.
+  lgu_wide: 'Every managed centre (whole-LGU access)',
+  assigned: 'The centres assigned to you',
 };
 const SILENT_LABELS = new Set(['reported_manual_not_admissions', 'reported_not_approved']);
 /** Category keys that are this module's own (not stored status words) and read as words. Stored words stay as stored. */
@@ -464,6 +469,56 @@ async function centreList(req: FastifyRequest, q: { barangay_id?: string | undef
   };
 }
 
+/**
+ * Relief distribution report (owner, 1 Dec 2026): the report page's own figures, one table. It is a Reports & executive
+ * page, so the file needs Export reports there (as the saved reports' downloads do); the figures keep their Relief &
+ * logistics gate and Sakuna scope. No family or person is named.
+ */
+async function reliefReport(
+  req: FastifyRequest,
+  q: { from?: string | undefined; to?: string | undefined; barangay_ids?: string | undefined; event_id?: string | undefined },
+): Promise<Built> {
+  if (!exportable(req, 'Reports & executive'))
+    throw new AppError(403, 'EXPORT_NOT_GRANTED', 'Exporting the relief distribution report needs Export reports on Reports & executive');
+  const d = await reliefDistribution(req, q);
+  const barangays = d.filters.barangay_ids.length
+    ? (await req.server.deps.store.repo(C.barangays).find({ in: { id: d.filters.barangay_ids } })).map((b) => b.name).join(', ')
+    : undefined;
+  const rows: Cell[][] = [
+    ['Totals', 'All barangays in the report', null, null, null, d.totals.releases, d.totals.families, null, null],
+    ...d.by_barangay.flatMap((b) => [
+      ['By barangay', b.barangay, 'All items', null, null, b.releases, b.families, null, null] as Cell[],
+      ...b.items.map((i) => ['By barangay and item', b.barangay, i.item, i.unit, i.quantity, i.releases, null, null, null] as Cell[]),
+    ]),
+    ...d.by_item.map(
+      (i) => ['By item', 'All barangays in the report', i.item, i.unit, i.quantity, i.releases, i.families, null, null] as Cell[],
+    ),
+    ...d.newest.map((x) => ['Newest releases', x.barangay, x.item, x.unit, x.quantity, 1, null, at(x.recorded_at), x.warehouse] as Cell[]),
+  ];
+  const excluded = [
+    ...(d.left_out.no_barangay_recorded ? [`${d.left_out.no_barangay_recorded} releases with no barangay recorded`] : []),
+    ...(d.left_out.outside_your_barangays ? [`${d.left_out.outside_your_barangays} releases to barangays outside your access`] : []),
+  ];
+  return {
+    title: 'Sakuna: Relief distribution',
+    columns: [
+      { header: 'Section', width: 18 },
+      { header: 'Barangay', width: 22 },
+      { header: 'Item', width: 22 },
+      { header: 'Unit', width: 9 },
+      { header: 'Quantity released', width: 12 },
+      { header: 'Releases', width: 9 },
+      { header: 'Families reached', width: 10 },
+      { header: 'Recorded (Manila)', width: 17 },
+      { header: 'Warehouse', width: 20 },
+    ],
+    rows,
+    included: ['relief releases (test data until the LGU confirms the stock records)'],
+    excluded,
+    filters: { barangays, event_id: q.event_id, range: d.range },
+  };
+}
+
 async function advisoryList(
   req: FastifyRequest,
   q: {
@@ -601,6 +656,9 @@ export async function sakunaExport(req: FastifyRequest, dataset: Dataset, format
         await advisoryAnalytics(req, q as Parameters<typeof advisoryAnalytics>[1]),
         ['managed', 'legacy'],
       );
+      break;
+    case 'relief-distribution':
+      built = await reliefReport(req, q);
       break;
   }
   if (built.rows.length > EXPORT_MAX_ROWS)

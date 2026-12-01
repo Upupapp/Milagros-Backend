@@ -90,7 +90,7 @@ async function reliefScope(req: FastifyRequest, tx: RepositoryFactory) {
   if (ctx.offices && ctx.offices.length === 0) throw new AppError(403, 'RELIEF_OFFICE_UNASSIGNED', 'No relief office is assigned to you');
   return ctx;
 }
-async function scopedWarehouses(req: FastifyRequest, tx: RepositoryFactory, barangay: string | undefined) {
+export async function scopedWarehouses(req: FastifyRequest, tx: RepositoryFactory, barangay: string | undefined) {
   await reliefScope(req, tx);
   const context = await stockContext(req, tx);
   const ids = barangay ? new Set((await tx.repo(C.barangays).find({ where: { name: barangay } })).map((b) => b.id)) : null;
@@ -154,7 +154,7 @@ type Release = {
  * was authorised for, its family the intake's family, and its disaster the event of the relief cycle the intake was
  * mapped to. A release with no such command (none is written any other way) has no barangay, family or disaster.
  */
-async function releaseLinks(tx: RepositoryFactory, rows: Release[]) {
+export async function releaseLinks(tx: RepositoryFactory, rows: Release[]) {
   const commands = rows.length
     ? await tx.repo(C.reliefPhysicalCommands).project(
         {
@@ -193,7 +193,7 @@ async function releaseLinks(tx: RepositoryFactory, rows: Release[]) {
 }
 
 /** Exact sum of decimal quantities at the largest precision among them (relief quantities are exact decimals). */
-function sum(values: Array<{ quantity: string; precision: number }>) {
+export function sum(values: Array<{ quantity: string; precision: number }>) {
   const p = Math.max(0, ...values.map((v) => v.precision));
   return decimal(
     values.reduce((t, v) => t + atoms(v.quantity, v.precision) * 10n ** BigInt(p - v.precision), 0n),

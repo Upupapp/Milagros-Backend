@@ -25,6 +25,12 @@ export const RegisterFilters = {
   event_id: z.union([z.uuid(), z.literal('none')]).optional(),
   q: z.string().trim().max(100).optional(),
 };
+/** Relief distribution report (owner, 1 Dec 2026): several barangays, by id, separated by commas. */
+export const BarangayIds = z
+  .string()
+  .regex(/^[^,\s]{1,64}(,[^,\s]{1,64}){0,49}$/, 'Barangay ids, separated by commas')
+  .optional()
+  .meta({ description: 'Comma-separated barangay ids (at most 50), each in your Sakuna scope; none: every barangay in your scope' });
 const block = <T extends z.ZodType>(data: T) =>
   z.object({
     status: z.enum(['available', 'partial', 'denied', 'unavailable']),
