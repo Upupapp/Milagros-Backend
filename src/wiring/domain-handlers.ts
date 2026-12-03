@@ -240,12 +240,13 @@ export function registerDomainHandlers(deps: Deps, config: Config): void {
           title: p['kind'] === 'tulong' ? 'Application approved' : 'Request approved',
           body: `${ref} was approved.`,
         };
+      // MO-15 (Kim, 3 Dec 2026): residents read "Ready for pickup"; "Mark to Release" stays the stored status and staff term.
       case 'Mark to Release':
         return {
           kind: 'request.ready',
           level: 'success',
-          title: 'Ready for release',
-          body: `${ref} is ready.${p['claim_code'] ? ` Show claim code ${String(p['claim_code'])} when you pick it up.` : ''}`,
+          title: 'Ready for pickup',
+          body: `${ref} is ready for pickup.${p['claim_code'] ? ` Show claim code ${String(p['claim_code'])} when you claim it.` : ''}`,
         };
       case 'Released':
         return { kind: 'request.released', level: 'success', title: 'Released', body: `${ref} was released.` };

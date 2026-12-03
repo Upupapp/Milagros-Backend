@@ -3,6 +3,15 @@
 API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); app-facing gaps in
 [`docs/mobile-contract-gaps.md`](docs/mobile-contract-gaps.md). This file records repository-level changes.
 
+## Unreleased: "Ready for pickup" in the resident's Mark to Release notice (MO-15, Kim, 3 Dec 2026)
+
+- **Resident notice wording** (`src/wiring/domain-handlers.ts`, kind `request.ready`): the notification, push and inbox
+  item sent when a request reaches Mark to Release now reads "Ready for pickup" / "… is ready for pickup. Show claim
+  code XXXX when you claim it." (was "Ready for release" / "… is ready. Show claim code XXXX when you pick it up."), as
+  the app now shows the step. The stored status `Mark to Release`, the notification kind, the portal's template name
+  and every staff text are unchanged. There is no Filipino variant of this notice on the server.
+- **Tests:** `test/routes/appeals-release.test.ts` asserts the new title and body.
+
 ## Unreleased: look up my own command by client_uuid (BE-01, UI/UX review 3 Dec 2026)
 
 - **`GET /staff/command-commands/:client_uuid`** (`src/modules/command/routes.ts`): the portal can now learn whether

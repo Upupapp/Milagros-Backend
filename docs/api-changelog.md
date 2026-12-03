@@ -2,6 +2,14 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: "Ready for pickup" in the resident's Mark to Release notice (MO-15, Kim, 3 Dec 2026)
+
+Text only (OpenAPI unchanged). The `request.ready` notification (inbox, push) a resident gets when a request reaches
+Mark to Release: title "Ready for release" → **"Ready for pickup"**; body "`<service> · <ref>` is ready. Show claim
+code XXXX when you pick it up." → **"`<service> · <ref>` is ready for pickup. Show claim code XXXX when you claim
+it."** (without a claim code: "… is ready for pickup."). The status value stays `Mark to Release`, and the kind stays
+`request.ready`. A staff-edited template for this kind still overrides the built-in text.
+
 ## Unreleased: look up my own command by client_uuid (BE-01, UI/UX review 3 Dec 2026)
 
 Additive (OpenAPI refrozen: one new operation and one new schema, `OwnCommandLookup`; nothing removed or renamed).

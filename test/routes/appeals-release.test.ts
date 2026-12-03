@@ -223,6 +223,10 @@ describe('appeals, release and pickup (Sprint 15)', () => {
     await app.deps.background.drain();
     const note = (await app.deps.store.repo(C.notifications).all({ user_id: ben.userId })).find((n) => n.kind === 'request.ready');
     assert.ok(note?.body.includes(citizen.claim_code), 'the resident is sent the code');
+    // MO-15 (Kim, 3 Dec 2026): the resident's words are "Ready for pickup", never the staff status "Mark to Release".
+    assert.equal(note!.title, 'Ready for pickup');
+    assert.match(note!.body, new RegExp(` is ready for pickup\\. Show claim code ${citizen.claim_code} when you claim it\\.$`));
+    assert.ok(!/release/i.test(note!.title + note!.body), note!.body);
 
     const list = (await call('GET', '/staff/pickup?kind=dokyu', tawad1)).json();
     const row = list.items.find((x: { id: string }) => x.id === id);

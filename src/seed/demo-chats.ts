@@ -48,7 +48,7 @@ const DEMO_CHATS: Array<{ reference: string; staffRole: string; lines: Line[]; s
       {
         from: 'staff',
         hoursAgo: 20,
-        body: 'Your Certificate of Live Birth request is approved. We will send you a notice when the copy is ready for release at the municipal office.',
+        body: 'Your Certificate of Live Birth request is approved. We will send you a notice when the copy is ready for pickup at the municipal office.',
       },
     ],
   },
