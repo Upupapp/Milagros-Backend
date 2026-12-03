@@ -78,6 +78,16 @@ describe('file adapter specifics', () => {
     await s.close();
   });
 
+  it('a lock naming this pid but left by an earlier process (a stopped container, pid 1) is taken over', async () => {
+    const dir = tmp();
+    writeFileSync(join(dir, '.lock'), JSON.stringify({ pid: process.pid, at: 'an earlier container' }));
+    const s = FileStore.open(dir, clock, new SequentialIdGen());
+    assert.equal(await s.ready(), true);
+    // A second open in this same process is still refused while the first holds the lock.
+    assert.throws(() => FileStore.open(dir, clock, new SequentialIdGen()), DataDirLockedError);
+    await s.close();
+  });
+
   it('refuses a corrupt data file instead of silently starting empty', () => {
     const dir = tmp();
     writeFileSync(join(dir, 'barangays.json'), JSON.stringify({ hello: 'world' }));

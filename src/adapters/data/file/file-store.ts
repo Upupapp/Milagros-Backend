@@ -8,6 +8,12 @@ import type { Row, RepositoryFactory } from '../../../ports/repository.ts';
 import { MemoryEngine } from '../memory/engine.ts';
 
 const LOCK = '.lock';
+/**
+ * Data dirs this process has locked. A lock file naming this process's pid that is NOT in this set was left by an
+ * earlier process that had the same pid: in a container the server is always pid 1, so a container stopped before
+ * it could release its lock leaves "pid 1" behind for the next one (staging outage, 3 Dec 2026).
+ */
+const HELD = new Set<string>();
 const FORMAT = 1;
 const COMMIT = '.transaction.pending';
 
@@ -268,6 +274,7 @@ export class FileStore extends MemoryEngine {
         writeSync(fd, JSON.stringify({ pid: process.pid, at: new Date().toISOString() }));
         closeSync(fd);
         this.locked = true;
+        HELD.add(resolve(this.dir));
         return;
       } catch (err) {
         if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
@@ -275,8 +282,10 @@ export class FileStore extends MemoryEngine {
         if (holder !== null && holder !== process.pid && isAlive(holder)) {
           throw new DataDirLockedError(`data dir ${this.dir} is in use by process ${holder}`);
         }
-        if (holder === process.pid) throw new DataDirLockedError(`data dir ${this.dir} is already open in this process`);
-        rmSync(path, { force: true }); // stale lock from a process that died (e.g. tsx watch restart)
+        if (holder === process.pid && HELD.has(resolve(this.dir))) {
+          throw new DataDirLockedError(`data dir ${this.dir} is already open in this process`);
+        }
+        rmSync(path, { force: true }); // stale lock from a process that died (tsx watch restart, a stopped container)
       }
     }
     throw new DataDirLockedError(`could not lock ${this.dir}`);
@@ -285,6 +294,7 @@ export class FileStore extends MemoryEngine {
   private releaseLock(): void {
     if (!this.locked) return;
     rmSync(join(this.dir, LOCK), { force: true });
+    HELD.delete(resolve(this.dir));
     this.locked = false;
   }
 
