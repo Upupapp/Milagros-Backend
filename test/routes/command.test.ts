@@ -137,6 +137,66 @@ describe('BE-S03 command and citizen lifecycle', () => {
     assert.equal(legacy.status, 'Closed');
     assert.ok(legacy.history.every((h: { remarks: null }) => h.remarks === null));
   });
+  it('BE-01: looks up only my own saved command by client_uuid; a refused, unknown or other person’s command is not found', async () => {
+    const f = await commandFixture(app, sa, 'closure_review');
+    const lookup = (uuid: string, headers?: Record<string, string>) => call('GET', `/staff/command-commands/${uuid}`, headers);
+    const review = {
+      expected_version: f.bundle.incident.version,
+      decision: 'approve',
+      reason: 'Review',
+      evidence_attested: true,
+      evidence_digest: f.bundle.evidence_digest,
+    };
+    // The proposer's own review is refused (a different reviewer is required): nothing was saved.
+    const refused = randomUUID();
+    assert.equal((await call('POST', `${f.path}/review`, sa, { ...review, client_uuid: refused })).statusCode, 403);
+    let r = await lookup(refused, sa);
+    assert.equal(r.statusCode, 200, r.body);
+    assert.deepEqual(r.json(), { found: false });
+    assert.equal(r.headers['cache-control'], 'no-store');
+    // Another reviewer's review is saved and is found by that reviewer only.
+    await grant(['View', 'Close']);
+    await assign('viewer', [f.office.id]);
+    const saved = randomUUID();
+    const done = await call('POST', `${f.path}/review`, viewer, { ...review, client_uuid: saved });
+    assert.equal(done.statusCode, 200, done.body);
+    r = await lookup(saved, viewer);
+    assert.equal(r.statusCode, 200, r.body);
+    const stored = await app.deps.store.repo(C.commandCommands).findOne({ client_uuid: saved });
+    assert.deepEqual(r.json(), {
+      found: true,
+      result_kind: 'case',
+      result_id: f.own.id,
+      incident_id: f.own.id,
+      created_at: stored!.created_at,
+    });
+    assert.deepEqual((await lookup(saved, sa)).json(), { found: false });
+    // The resident's own report client_uuid is the resident's command, not a staff person's.
+    assert.deepEqual((await lookup(f.body.client_uuid, sa)).json(), { found: false });
+    assert.deepEqual((await lookup(randomUUID(), sa)).json(), { found: false });
+    // A resource command has no incident.
+    const resourceUuid = randomUUID();
+    const resource = await call('POST', '/staff/command-resources', sa, {
+      client_uuid: resourceUuid,
+      ...resourceData(f.office.id, f.bundle.incident.barangay_id),
+    });
+    assert.equal(resource.statusCode, 201, resource.body);
+    r = await lookup(resourceUuid, sa);
+    assert.equal(r.json().found, true, r.body);
+    assert.equal(r.json().result_kind, 'resource');
+    assert.equal(r.json().result_id, resource.json().id);
+    assert.equal(r.json().incident_id, null);
+    // No sign-in, a resident's sign-in and a malformed uuid.
+    r = await lookup(saved);
+    assert.equal(r.statusCode, 401);
+    assert.equal(r.json().error.code, 'UNAUTHORIZED');
+    r = await lookup(f.body.client_uuid, f.citizen);
+    assert.equal(r.statusCode, 403);
+    assert.equal(r.json().error.code, 'STAFF_ONLY');
+    r = await lookup('not-a-uuid', sa);
+    assert.equal(r.statusCode, 400);
+    assert.equal(r.json().error.code, 'VALIDATION_FAILED');
+  });
   it('retains private original bytes and immediately enforces dedicated office/owner scope', async () => {
     const f = await commandFixture(app, sa);
     const file = await app.deps.store.repo(C.files).require(await uploadAs(app, f.citizen, 'command_citizen_evidence'));

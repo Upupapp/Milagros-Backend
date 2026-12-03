@@ -14631,6 +14631,67 @@
         ],
         "additionalProperties": false
       },
+      "OwnCommandLookup": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "found": {
+                "type": "boolean",
+                "const": true
+              },
+              "result_kind": {
+                "type": "string",
+                "enum": [
+                  "case",
+                  "resource"
+                ]
+              },
+              "result_id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "incident_id": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "created_at": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "found",
+              "result_kind",
+              "result_id",
+              "incident_id",
+              "created_at"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "found": {
+                "type": "boolean",
+                "const": false
+              }
+            },
+            "required": [
+              "found"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
       "MyResidentId": {
         "type": "object",
         "properties": {
@@ -51610,6 +51671,75 @@
             }
           },
           "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff/command-commands/{client_uuid}": {
+      "get": {
+        "operationId": "getOwnCommandCommand",
+        "summary": "Whether my own command with this client_uuid was saved (found: false when not, never 404)",
+        "tags": [
+          "sakuna"
+        ],
+        "description": "Any signed-in staff person; no Command & response grant is needed. Reads only the commands the signed-in person sent (while viewing as someone, still the signed-in person’s), so another person’s `client_uuid` answers `found: false` like an unknown one. A command is saved in the same transaction as its change: a refused or failed command is never found. `found: false` means nothing is saved now; resend the same `client_uuid` to retry safely. `incident_id` is null for a resource command.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "path",
+            "name": "client_uuid",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnCommandLookup"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
             "description": "Default Response",
             "content": {
               "application/json": {

@@ -6,7 +6,7 @@ import { AdmissionContext, AdmissionQuery, ConfirmAdmission } from './admission-
 import { isDeepStrictEqual } from 'node:util';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
-import { C, type CommandResourceRow, type IncidentRow } from '../../data/collections.ts';
+import { C, type CommandCaseRow, type CommandResourceRow, type IncidentRow } from '../../data/collections.ts';
 import { AppError, errorResponses } from '../../lib/errors.ts';
 import { requireCapability } from '../../plugins/auth.ts';
 import { assertCan, assertInScope, assertSub, requireStaff, staffGuard, scopeIn } from '../access/service.ts';
@@ -266,6 +266,52 @@ export const commandRoutes: FastifyPluginAsyncZod = async (app) => {
         event_ids: ctx.events,
         server_time: app.deps.clock.now().toISOString(),
         media: policy,
+      };
+    },
+  );
+  // BE-01 (UI/UX review, 3 Dec 2026): the portal asks whether a command whose reply it never got was saved. A command
+  // row is written in the same transaction as its change, so a refused or failed command has none.
+  app.get(
+    '/staff/command-commands/:client_uuid',
+    {
+      schema: {
+        ...base,
+        operationId: 'getOwnCommandCommand',
+        summary: 'Whether my own command with this client_uuid was saved (found: false when not, never 404)',
+        description:
+          'Any signed-in staff person; no Command & response grant is needed. Reads only the commands the signed-in person ' +
+          'sent (while viewing as someone, still the signed-in person’s), so another person’s `client_uuid` answers ' +
+          '`found: false` like an unknown one. A command is saved in the same transaction as its change: a refused or ' +
+          'failed command is never found. `found: false` means nothing is saved now; resend the same `client_uuid` to retry ' +
+          'safely. `incident_id` is null for a resource command.',
+        params: z.object({ client_uuid: z.uuid() }),
+        response: {
+          200: z
+            .discriminatedUnion('found', [
+              z.object({
+                found: z.literal(true),
+                result_kind: z.enum(['case', 'resource']),
+                result_id: z.uuid(),
+                incident_id: z.uuid().nullable(),
+                created_at: z.string(),
+              }),
+              z.object({ found: z.literal(false) }),
+            ])
+            .meta({ id: 'OwnCommandLookup' }),
+          ...errorResponses(400, 401, 403),
+        },
+      },
+    },
+    async (req) => {
+      const ctx = await requireStaff(req);
+      const cmd = await store.repo(C.commandCommands).findOne({ actor_user_id: ctx.user.id, client_uuid: req.params.client_uuid });
+      if (!cmd) return { found: false as const };
+      return {
+        found: true as const,
+        result_kind: cmd.result_kind,
+        result_id: cmd.result.id,
+        incident_id: cmd.result_kind === 'case' ? (cmd.result as CommandCaseRow).incident_id : null,
+        created_at: cmd.created_at,
       };
     },
   );

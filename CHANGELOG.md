@@ -3,6 +3,19 @@
 API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); app-facing gaps in
 [`docs/mobile-contract-gaps.md`](docs/mobile-contract-gaps.md). This file records repository-level changes.
 
+## Unreleased: look up my own command by client_uuid (BE-01, UI/UX review 3 Dec 2026)
+
+- **`GET /staff/command-commands/:client_uuid`** (`src/modules/command/routes.ts`): the portal can now learn whether
+  a Sakuna command & response command whose reply it never got was saved, instead of keeping "Other actions are
+  paused" for good (FE-02 calls it). It reads `command_commands` by its existing unique key `(actor_user_id,
+  client_uuid)` with `actor_user_id` = the signed-in staff person, so nobody can read another person's commands; an
+  unknown, refused or other person's `client_uuid` answers `200 { found: false }` (never 404). Any signed-in staff
+  person, no new permission. Read-only, no audit row (it returns ids and a time, no personal data; the command was
+  audited when made), and no new collection, index or migration.
+- **Tests:** `test/routes/command.test.ts` (a refused closure review is not found; the reviewer's saved review is
+  found with its incident; another person's, a resident's and an unknown `client_uuid` are not found; a resource
+  command has no incident; 401, 403 `STAFF_ONLY` and 400).
+
 ## Unreleased: occupancy for LGU-wide staff and the Relief distribution report (owner, 1 Dec 2026)
 
 - **Evacuation centre occupancy for LGU-wide authority** (`src/modules/sakuna-insights/analytics.ts`

@@ -2,6 +2,22 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: look up my own command by client_uuid (BE-01, UI/UX review 3 Dec 2026)
+
+Additive (OpenAPI refrozen: one new operation and one new schema, `OwnCommandLookup`; nothing removed or renamed).
+- New **`GET /staff/command-commands/{client_uuid}`** (`getOwnCommandCommand`): whether a Sakuna command & response
+  command the signed-in staff person sent with this `client_uuid` was saved, for the portal to settle a command whose
+  reply it never got. Any signed-in staff person; no new permission and no Command & response grant needed. Reads only
+  the signed-in person's own commands (while viewing as someone, still the signed-in person's).
+  - `200 { found: true, result_kind: 'case' | 'resource', result_id, incident_id, created_at }`: saved. `result_id` is
+    the incident or resource the command changed; `incident_id` is null for a resource command; `created_at` is when
+    the command was saved.
+  - `200 { found: false }`: no saved command of yours with this `client_uuid`: unknown, another person's, or refused.
+    A command is saved in the same transaction as its change, so a refused (4xx) or failed command is never found.
+    Never 404, so a missing route stays distinguishable. To retry safely, resend the same `client_uuid`.
+  - `400 VALIDATION_FAILED` (not a uuid), `401 UNAUTHORIZED` (no sign-in), `403 STAFF_ONLY` (a resident's token) or `403 NO_ACCESS`
+    (no staff profile).
+
 ## Unreleased: occupancy for LGU-wide staff and the Relief distribution report (owner, 1 Dec 2026)
 
 Additive (OpenAPI refrozen: one new operation, one new response field, one new dataset value and one optional query
