@@ -11,6 +11,7 @@ import { assertVersion, changedOnly, markNoChange, saveChange } from '../audit/n
 import { publicFilePath } from '../appcontent/service.ts';
 import { attachFile } from '../files/service.ts';
 import { BARANGAYS } from '../reference/data.ts';
+import { formatClock } from '../../lib/format-date.ts';
 
 const DIR_TAB = 'directory';
 const SET_TAB = 'settings';
@@ -116,11 +117,7 @@ export const OFFICIALS: CrudSpec<OfficialRow> = {
 };
 
 // ---------------------------------------------------------------- hours & halls
-const fmt = (t: string) => {
-  const [h, m] = t.split(':').map(Number);
-  const ap = h! >= 12 ? 'PM' : 'AM';
-  return `${((h! + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${ap}`;
-};
+const fmt = formatClock;
 const hoursDto = (r: OfficeHoursRow) => ({
   day: r.day,
   open: r.open,

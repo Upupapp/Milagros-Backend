@@ -598,7 +598,7 @@ describe('BE-S03 command and citizen lifecycle', () => {
         'mp4',
         'pipe:1',
       ],
-      { windowsHide: true, timeout: 15000, maxBuffer: 1024 * 1024 },
+      { windowsHide: true, timeout: CHILD_TIMEOUT_MS, maxBuffer: 1024 * 1024 },
     );
     const upload = async (purpose: string, data: Buffer, h: Record<string, string>) => {
       const mp = multipart({ purpose }, { data, filename: 'synthetic-evidence', contentType: 'application/octet-stream' });

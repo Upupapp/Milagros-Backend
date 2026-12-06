@@ -62,15 +62,6 @@ export function wrapText(text: string, font: PDFFont, size: number, width: numbe
   return out;
 }
 
-const manilaStamp = (at: Date) => {
-  const m = new Date(at.getTime() + 8 * 3600_000);
-  const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-  const h = m.getUTCHours(),
-    mm = String(m.getUTCMinutes()).padStart(2, '0');
-  return `${months[m.getUTCMonth()]} ${m.getUTCDate()}, ${m.getUTCFullYear()} ${((h + 11) % 12) + 1}:${mm} ${h < 12 ? 'AM' : 'PM'}`;
-};
-export { manilaStamp };
-
 export async function listPdf(input: ListPdf, at: Date): Promise<Uint8Array> {
   const keep = input.columns.map((_, i) => !input.rows.length || input.rows.some((r) => (r[i] ?? '').trim() !== ''));
   const t: ListPdf = {

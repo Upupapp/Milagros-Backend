@@ -129,7 +129,7 @@ describe('Dokyu E2E-2 fixes', () => {
           reference: shown.referenceNumber,
           type_name: shown.typeName,
           kind: (await app.deps.store.repo(C.requests).get(r.id))!.kind,
-          fee: '₱1,250',
+          fee: '₱1,250.00',
           corrected: false,
         },
       );
@@ -143,14 +143,14 @@ describe('Dokyu E2E-2 fixes', () => {
       assert.equal(n.length, 1);
       // BE-22 wording: the title names the request and what changed; the body the service, the amount, what to do.
       assert.equal(n[0]!.title, `Fee to pay · ${(await mine(r.id)).referenceNumber}`);
-      assert.match(n[0]!.body, /: the fee is ₱1,250\. Open the request to see how to pay\.$/);
+      assert.match(n[0]!.body, /: the fee is ₱1,250\.00\. Open the request to see how to pay\.$/);
       assert.equal(n[0]!.deep_link, `milagros://requests/${r.id}`);
       assert.equal(n[0]!.data['service'], (await app.deps.store.repo(C.requests).get(r.id))!.kind, 'the app labels it by service (BE-15)');
       assert.equal((await call('POST', `/staff/requests/${r.id}/fee`, sa, { amount: 1300 })).statusCode, 200);
       n = await notes();
       assert.equal(n.length, 2);
       const ref = (await mine(r.id)).referenceNumber;
-      assert.ok(n.some((x) => x.title === `Fee changed · ${ref}` && /the fee is now ₱1,300\./.test(x.body)));
+      assert.ok(n.some((x) => x.title === `Fee changed · ${ref}` && /the fee is now ₱1,300\.00\./.test(x.body)));
     });
   });
 
@@ -218,7 +218,7 @@ describe('Dokyu E2E-2 fixes', () => {
       assert.match(String(html.headers['content-type']), /^text\/html/);
       assert.match(html.body, /DEMO ONLY/);
       assert.match(html.body, /<form method="post" action="mock_[^"]+\/complete">/);
-      assert.match(html.body, /Pay ₱1250\.00 \(simulated\)/);
+      assert.match(html.body, /Pay ₱1,250\.00 \(simulated\)/);
       assert.ok(!/<script/i.test(html.body));
       // Submitting the form (urlencoded) completes the checkout: the request gets its receipt.
       const done = await app.inject({

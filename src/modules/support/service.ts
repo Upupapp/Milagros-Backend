@@ -29,6 +29,7 @@ import { retentionRules, RETENTION_RECORDS, type RetentionRule } from '../direct
 import { fullName } from '../identity/service.ts';
 import { FAQ_SEED } from './faq-seed.ts';
 import { deleteRequestChat } from '../request-chat/service.ts';
+import { formatDate, formatDateTime } from '../../lib/format-date.ts';
 
 const TAB = 'support';
 /** Days the LGU gives itself to answer a privacy request. A placeholder until a DPO is named (open decision). */
@@ -604,7 +605,7 @@ export async function buildExport(deps: Deps, id: string) {
   const data = await store.run((tx) => collectResidentData(tx, r.user_id, r.account_id, now));
   const readme = [
     `Milagros, Masbate: copy of your data (${r.ref})`,
-    `Prepared ${now.toISOString()} under the Data Privacy Act of 2012 (RA 10173).`,
+    `Prepared ${formatDateTime(now)} (Manila time, UTC+8) under the Data Privacy Act of 2012 (RA 10173).`,
     'Each .json file holds one part of your records. Encrypted ID numbers, passwords and internal keys are not included;',
     'uploaded pictures and documents are listed in files.json and can be opened in the app.',
   ].join('\n');
@@ -663,8 +664,7 @@ export function retentionDecision(rule: RetentionRule | undefined, createdAt: st
   if (rule.action === 'keep' || rule.keep_days === null)
     return { erase: false, reason: `Kept by the retention rule${rule.basis ? ` (${rule.basis})` : ''}` };
   const until = new Date(new Date(createdAt).getTime() + rule.keep_days * DAY);
-  if (now.getTime() < until.getTime())
-    return { erase: false, reason: `Kept until ${until.toISOString().slice(0, 10)} under the retention rule` };
+  if (now.getTime() < until.getTime()) return { erase: false, reason: `Kept until ${formatDate(until)} under the retention rule` };
   if (rule.action === 'archive') return { erase: false, reason: 'Archived under the retention rule (not deleted)' };
   return { erase: true };
 }

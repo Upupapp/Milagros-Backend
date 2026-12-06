@@ -28,6 +28,7 @@ import {
   type Sender,
 } from './common.ts';
 import { autoReplyText, fieldError, settingsFor, withinHours } from './settings.ts';
+import { formatDate } from '../../lib/format-date.ts';
 
 /**
  * Incident report chat (owner, 23 Nov 2026: "remember the chat mechanic for the tulong? can you also implement that for
@@ -64,7 +65,7 @@ function assertOpen(c: CommandCaseRow, now: Date) {
     throw new AppError(
       409,
       'CHAT_CLOSED',
-      `This chat closed on ${s.closes_at!.slice(0, 10)}, ${CHAT_OPEN_DAYS} days after the report was closed. It can still be read.`,
+      `This chat closed on ${formatDate(s.closes_at!)}, ${CHAT_OPEN_DAYS} days after the report was closed. It can still be read.`,
       { closes_at: s.closes_at },
     );
 }

@@ -113,10 +113,10 @@ export const MobileServiceRequest = z
       description:
         'v1.1.5: still to pay, in centavos: null while the fee is not set, 0 when free or already receipted. BE-11: also 0 once the request is closed unpaid (Cancelled, Rejected…): nothing is to be paid on it',
     }),
-    amount_due: z
-      .string()
-      .nullable()
-      .meta({ description: 'v1.1.5: `amount_due_centavos` formatted (e.g. "₱250", "₱0"); null while the fee is not set' }),
+    amount_due: z.string().nullable().meta({
+      description:
+        'v1.1.5: `amount_due_centavos` formatted, always with two decimals (e.g. "₱1,250.00", "₱0.00"); null while the fee is not set',
+    }),
     payment_instructions: z.string().nullable().meta({
       description:
         'v1.1.5: for an unpaid Onsite fee of an open request, what to do at the counter (amount, office, reference). Null otherwise (BE-11: also null once the request is closed).',

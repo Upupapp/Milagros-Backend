@@ -2,6 +2,38 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: dates, times and money in text people read (standards batch 1, owner, 6 Dec 2026)
+
+Text only (OpenAPI unchanged apart from one field description; no field, path, enum value or shape changes; JSON
+timestamps stay ISO and amounts stay integer centavos). Text the backend writes for people now follows one style, from
+`src/lib/format-date.ts` and `src/lib/format-money.ts`: dates "24 Nov 2026", with a time "24 Nov 2026, 3:42 PM", always
+Manila time; printed documents "24 November 2026"; CSV cells "2026-11-24 15:42"; money "₱1,234.00" (always two
+decimals). Clients read `error.code`, never the message, so no client logic changes. Text fields whose wording changes:
+- **Money, always two decimals:** request `amount_due` and `payment_instructions` ("₱1,250" → "₱1,250.00", "₱0" →
+  "₱0.00"); the fee `POST /staff/requests/{id}/fee` stores in `fee` and quotes in the history note and the fee notice
+  ("₱1,250" → "₱1,250.00"; fees saved before keep their text), and so the receipt `amount` that repeats it; the overview `summary` sentences ("₱1,500 was
+  collected…" → "₱1,500.00 was collected…"); the dev checkout page. Payment and Tulong payout `amount` already read
+  "₱1,234.00" (unchanged).
+- **Events `date_label`** (and `/events` `date`) when staff leave it blank, and the sample events: day first ("Dec 8,
+  2026" → "8 Dec 2026", "Oct 14–15, 2026" → "14–15 Oct 2026", "Nov 30 – Dec 1, 2026" → "30 Nov – 1 Dec 2026"). A label
+  staff typed is kept as typed.
+- **Registry reports** (`GET /staff/registry/reports/{key}`, JSON and files): `period` and `summary` "As of November 24,
+  2026" → "As of 24 November 2026"; `generated` "… on November 24, 2026 3:42 PM by …" → "… on 24 November 2026, 3:42 PM
+  by …". The list PDFs' "Made …" line reads "Made 24 Nov 2026, 3:42 PM".
+- **Messages and labels with a date** (was "2026-11-24", a UTC day in some): `409 CHAT_CLOSED` ("This chat closed on 24
+  Nov 2026, …", now the Manila day), the appeal `blocked` reason ("… ended on 24 Nov 2026."), the profile-photo cooldown
+  message, the duplicate-account side labels ("Signed up 24 Nov 2026", "Verified since …", "Second sign-up, …",
+  "Imported registry record, …"), Resident ID history `what` ("… valid until 24 Nov 2031") and the verify `reason`
+  ("Expired on 24 Nov 2031"), the privacy erasure `reason` ("Kept until 24 Nov 2027 …"), the payment reconciliation
+  `409 ALREADY_RECONCILED` / `409 NOT_RECONCILED` / `404` messages, import row messages (dates and "₱1,500.00"), and the
+  "Disaster started" staff notice detail ("Started 24 Nov 2026 · …").
+- **Files:** the `POST /staff/exports` CSV time columns (`registered_at`, `submitted_at`, `updated_at`, `paid_at`,
+  `reported_at`) read "2026-11-24 15:42" in Manila time (were UTC ISO timestamps); `amount_php` stays a plain number
+  ("1234.00"). Overview, Balita and Sakuna PDF/Word files print times as "24 Nov 2026, 3:42 PM" (the Balita workbook now
+  has real date-time cells); the Dokyu certificate reads "Issued on 24 November 2026" (was "November 24, 2026"); the
+  privacy data copy's README reads "Prepared 24 Nov 2026, 3:42 PM (Manila time, UTC+8)". The executive disaster report
+  CSV/JSON (`generated_at`, `effective_cutoff`: ISO timestamps for machines, with `display_timezone`) is unchanged.
+
 ## Unreleased: "Ready for pickup" in the resident's Mark to Release notice (MO-15, Kim, 3 Dec 2026)
 
 Text only (OpenAPI unchanged). The `request.ready` notification (inbox, push) a resident gets when a request reaches

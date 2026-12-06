@@ -72,7 +72,7 @@ describe('BE-11: QA-02 Dokyu fixes', () => {
       const dto = await mine(r.id);
       assert.deepEqual(
         [dto.status, dto.receipt, dto.amount_due_centavos, dto.amount_due, dto.payment_instructions, dto.fee_status],
-        ['Cancelled', null, 0, '₱0', null, 'closed'],
+        ['Cancelled', null, 0, '₱0.00', null, 'closed'],
       );
       assert.deepEqual(
         dto.statusHistory.map((h: { status: string; kind: string }) => [h.status, h.kind]),

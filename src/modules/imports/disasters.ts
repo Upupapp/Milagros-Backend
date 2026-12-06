@@ -15,6 +15,7 @@ import type { RepositoryFactory } from '../../ports/repository.ts';
 import type { FieldDef, Normalized } from './fields.ts';
 import { RowProblem, type CheckResult, type ImportContext, type ImportHandler, type PreparedRow, type WriteResult } from './kinds.ts';
 import { IMPORT_RECORDS, SAKUNA_SUB, SAKUNA_TAB, canImportSakuna, municipal } from './sakuna-access.ts';
+import { formatDate } from '../../lib/format-date.ts';
 
 const DEFAULT_SOURCE = 'Imported past report';
 const HAZARD_ALIASES: Record<string, string> = {
@@ -225,7 +226,7 @@ async function write(c: ImportContext, imp: ImportJobRow, r: PreparedRow): Promi
     outcome: 'created',
     record_id: saved.id,
     record_ref: saved.name,
-    message: `Saved as a completed disaster: ${saved.name} (${saved.started_on}).`,
+    message: `Saved as a completed disaster: ${saved.name} (${formatDate(saved.started_on)}).`,
     created: [{ collection: 'damage_events', id: saved.id, version: saved.version }],
   };
 }

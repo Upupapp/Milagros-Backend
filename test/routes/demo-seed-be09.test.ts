@@ -63,9 +63,9 @@ describe('BE-09 demo seed: upcoming events and the notices of seeded requests', 
     assert.deepEqual(
       up.map((e) => [e.title, e.startsOn, e.endsOn, e.date]),
       [
-        ['Eye & Hearing Screening', '2026-11-15', null, 'Nov 15, 2026'],
-        ['Milagros Fiesta Bazaar', '2026-11-22', '2026-11-23', 'Nov 22–23, 2026'],
-        ['Palit Basura, Balyo Bugas at Pagkain', '2026-11-29', null, 'Nov 29, 2026'],
+        ['Eye & Hearing Screening', '2026-11-15', null, '15 Nov 2026'],
+        ['Milagros Fiesta Bazaar', '2026-11-22', '2026-11-23', '22–23 Nov 2026'],
+        ['Palit Basura, Balyo Bugas at Pagkain', '2026-11-29', null, '29 Nov 2026'],
       ],
     );
     const past = (await call('GET', '/events?when=past')).json().items as PublicEvent[];
@@ -106,10 +106,10 @@ describe('BE-09 demo seed: upcoming events and the notices of seeded requests', 
     const at = async (title: string) => (await events.findOne({ title }))!;
     assert.deepEqual(
       [(await at('Eye & Hearing Screening')).starts_on, (await at('Eye & Hearing Screening')).date_label],
-      ['2026-12-25', 'Dec 25, 2026'],
+      ['2026-12-25', '25 Dec 2026'],
     );
     const bazaar = await at('Milagros Fiesta Bazaar');
-    assert.deepEqual([bazaar.starts_on, bazaar.ends_on, bazaar.date_label], ['2027-01-01', '2027-01-02', 'Jan 1–2, 2027']);
+    assert.deepEqual([bazaar.starts_on, bazaar.ends_on, bazaar.date_label], ['2027-01-01', '2027-01-02', '1–2 Jan 2027']);
     assert.equal((await at('Palit Basura, Balyo Bugas at Pagkain')).starts_on, '2026-11-29', 'edited by staff: left alone');
     assert.equal(
       (await at('Pagdangan Festival free concert · 160th founding anniversary')).starts_on,

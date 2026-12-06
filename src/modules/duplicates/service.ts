@@ -12,6 +12,7 @@ import { STATUS } from '../reference/data.ts';
 import { ensureIndividual } from '../residents/profile.ts';
 import { ensureHousehold } from '../residents/households.ts';
 import { isOpen, VERIFY_REJECTIONS } from '../verification/service.ts';
+import { formatDate } from '../../lib/format-date.ts';
 
 const SUB = 'Duplicate accounts';
 const DUPLICATE_REASON = VERIFY_REJECTIONS.find((r) => r.reason.startsWith('Duplicate'))!;
@@ -263,16 +264,16 @@ async function staffDto(tx: RepositoryFactory, d: DuplicateCandidateRow) {
     };
   };
   // Historical imports: a registry record staff imported has no sign-in of its own.
-  const imported = (r: ResidentAccountRow, label: string) => (r.user_id ? label : `Imported registry record, ${r.created_at.slice(0, 10)}`);
+  const imported = (r: ResidentAccountRow, label: string) => (r.user_id ? label : `Imported registry record, ${formatDate(r.created_at)}`);
   const sides = [
     await side(
       a,
       imported(
         a,
-        accessLevelOf(a.status) === 'Verified' ? `Verified since ${a.created_at.slice(0, 10)}` : `Signed up ${a.created_at.slice(0, 10)}`,
+        accessLevelOf(a.status) === 'Verified' ? `Verified since ${formatDate(a.created_at)}` : `Signed up ${formatDate(a.created_at)}`,
       ),
     ),
-    await side(b, imported(b, `Second sign-up, ${b.created_at.slice(0, 10)}`)),
+    await side(b, imported(b, `Second sign-up, ${formatDate(b.created_at)}`)),
   ];
   const outcome = d.resolution === 'same' ? 'Same person: verified account kept' : d.resolution === 'different' ? 'Different people' : '';
   return {

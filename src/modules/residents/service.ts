@@ -28,6 +28,7 @@ import {
   toMobileHousehold,
   toMobileIndividual,
 } from './profile.ts';
+import { formatDate } from '../../lib/format-date.ts';
 
 const NAME_FIELDS = ['first_name', 'middle_name', 'last_name', 'suffix'] as const;
 /** BE-23: bookkeeping that moves with `mobile`; the history shows the number change, not these. */
@@ -300,7 +301,7 @@ export async function setCitizenPhoto(req: FastifyRequest, fileId: string | null
         throw new AppError(
           409,
           'PHOTO_COOLDOWN',
-          `You can change your profile photo again on ${state.next_change_allowed_at!.slice(0, 10)}.`,
+          `You can change your profile photo again on ${formatDate(state.next_change_allowed_at!)}.`,
           { next_change_allowed_at: state.next_change_allowed_at, cooldown_months: PHOTO_COOLDOWN_MONTHS },
         );
       }

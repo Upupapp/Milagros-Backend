@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { describe, it } from 'node:test';
 import { LocalFfmpegInspector } from '../../src/adapters/media/local-ffmpeg.ts';
 import { AppError } from '../../src/lib/errors.ts';
+import { CHILD_TIMEOUT_MS } from '../timeouts.ts';
 
 describe('S03 actual local MP4 decode boundary', () => {
   it('fully decodes a synthetic H264 clip and rejects corrupt/non-MP4 content', async () => {
@@ -25,7 +26,7 @@ describe('S03 actual local MP4 decode boundary', () => {
         'mp4',
         'pipe:1',
       ],
-      { windowsHide: true, timeout: 15000, maxBuffer: 1024 * 1024 },
+      { windowsHide: true, timeout: CHILD_TIMEOUT_MS, maxBuffer: 1024 * 1024 },
     );
     const inspector = new LocalFfmpegInspector();
     const result = await inspector.inspectMp4(clip);

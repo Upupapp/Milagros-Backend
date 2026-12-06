@@ -32,7 +32,9 @@ import { AGE_GROUPS, SECTORS, byName, filterPeople, loadRegistry, sectorText, ty
 import { reportPdf } from './report-pdf.ts';
 import { reportXlsx } from './report-xlsx.ts';
 import { populationSummary, profilingCoverage, type ReportOptions } from './reports.ts';
-import { csvText, listPdf, manilaStamp } from './table-pdf.ts';
+import { csvText, listPdf } from './table-pdf.ts';
+import { cellDate, formatDate, formatDateTime, formatLongDateTime } from '../../lib/format-date.ts';
+import { formatCount } from '../../lib/format-money.ts';
 
 const base = { tags: ['registry'], security: [{ bearerAuth: [] }] };
 const Filters = z.object({
@@ -131,11 +133,13 @@ const dto = (p: RegistryPerson) => ({
   life: p.life,
   imported: p.imported,
 });
-const lifeText = (p: RegistryPerson) =>
+/** A CSV cell keeps the date as "2026-11-24"; the PDF reads "24 Nov 2026" (standards batch 1). */
+type DayText = (day: string) => string;
+const lifeText = (p: RegistryPerson, day: DayText) =>
   p.life === 'deceased'
-    ? `Deceased${p.deceased_on ? ` ${p.deceased_on}` : ''}`
+    ? `Deceased${p.deceased_on ? ` ${day(p.deceased_on)}` : ''}`
     : p.life === 'moved_out'
-      ? `Moved out${p.moved_out_on ? ` ${p.moved_out_on}` : ''}`
+      ? `Moved out${p.moved_out_on ? ` ${day(p.moved_out_on)}` : ''}`
       : '';
 
 function send(reply: FastifyReply, bytes: Uint8Array | Buffer | string, type: string, filename: string, rows: number) {
@@ -229,6 +233,7 @@ export const registryRoutes: FastifyPluginAsyncZod = async (app) => {
       assertCan(ctx.person, 'residents', dataset === 'people' ? 'Resident registry' : 'Households', 'Export');
       const s = await scope(req, q);
       const words = filterWords(q, s.brgy);
+      const day: DayText = q.format === 'csv' ? cellDate : formatDate;
       let header: string[], rows: string[][], title: string, numeric: number[];
       if (dataset === 'people') {
         const list = filterPeople(s.reg.people, peopleFilter(q)).sort(byName);
@@ -258,7 +263,7 @@ export const registryRoutes: FastifyPluginAsyncZod = async (app) => {
           p.kind === 'resident' ? p.status : '',
           p.sex ?? '',
           p.age === null ? '' : String(p.age),
-          p.birthdate ?? '',
+          p.birthdate ? day(p.birthdate) : '',
           p.civil_status ?? '',
           p.barangay,
           p.purok ?? '',
@@ -266,7 +271,7 @@ export const registryRoutes: FastifyPluginAsyncZod = async (app) => {
           p.relationship ?? '',
           p.occupation ?? '',
           sectorText(p.sectors),
-          lifeText(p),
+          lifeText(p, day),
         ]);
       } else {
         const list = [...s.reg.households].sort((a, b) => a.barangay.localeCompare(b.barangay) || a.label.localeCompare(b.label));
@@ -321,7 +326,7 @@ export const registryRoutes: FastifyPluginAsyncZod = async (app) => {
         {
           title,
           subtitle: [
-            `${words.join(' • ')} • Made ${manilaStamp(s.now)} • ${rows.length.toLocaleString('en-PH')} ${rows.length === 1 ? 'row' : 'rows'}`,
+            `${words.join(' • ')} • Made ${formatDateTime(s.now)} • ${formatCount(rows.length)} ${rows.length === 1 ? 'row' : 'rows'}`,
           ],
           columns: header.map((h, i) => ({ header: h, align: numeric.includes(i) ? ('right' as const) : ('left' as const) })),
           rows,
@@ -374,7 +379,7 @@ export const registryRoutes: FastifyPluginAsyncZod = async (app) => {
         preparedPosition: q.prepared_position ?? ctx.profile.role_title,
         notedBy: q.noted_by ?? '',
         approvedBy: q.approved_by ?? '',
-        generated: `Generated from the Milagros, Masbate admin portal on ${manilaStamp(s.now)} by ${ctx.profile.display_name}.`,
+        generated: `Generated from the Milagros, Masbate admin portal on ${formatLongDateTime(s.now)} by ${ctx.profile.display_name}.`,
       };
       const audit = (rows: number) =>
         req.server.deps.store.run((tx) =>
@@ -436,7 +441,7 @@ export const registryRoutes: FastifyPluginAsyncZod = async (app) => {
         {
           title: 'Resident Profiling Coverage',
           subtitle: [
-            `${s.brgy ? `Brgy. ${s.brgy}` : 'All barangays'} • Made ${manilaStamp(s.now)} • ${rows.length} ${rows.length === 1 ? 'row' : 'rows'}`,
+            `${s.brgy ? `Brgy. ${s.brgy}` : 'All barangays'} • Made ${formatDateTime(s.now)} • ${formatCount(rows.length)} ${rows.length === 1 ? 'row' : 'rows'}`,
           ],
           summary: c.summary,
           columns: header.map((h, i) => ({ header: h, align: i > 0 && i < 7 ? ('right' as const) : ('left' as const) })),

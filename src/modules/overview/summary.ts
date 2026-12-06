@@ -9,20 +9,19 @@
  * - A wait under a day is in hours ("5 hours", "under 1 hour"; UX-18, UX-40).
  * The export prints the same sentences, rebuilt from the blocks it writes.
  */
+import { formatCount, formatPeso } from '../../lib/format-money.ts';
 type Block = { status: string; data: unknown } | undefined;
 const ok = (...bs: Block[]) =>
   bs.every(
     (b) => b && b.status === 'available' && b.data !== null && !(typeof b.data === 'object' && b.data && 'excluded_by_filter' in b.data),
   );
 const d = <T>(b: Block) => b!.data as T;
-const n = (v: number) => v.toLocaleString('en-US');
+const n = formatCount;
 /** "1 request" / "2 requests". */
 const count = (v: number, one: string, more: string) => `${n(v)} ${v === 1 ? one : more}`;
 const many = (v: number, one: string, more: string) => count(v, one, more);
 const be = (v: number) => (v === 1 ? 'is' : 'are');
 const was = (v: number) => (v === 1 ? 'was' : 'were');
-const peso = (centavos: number) =>
-  `₱${(centavos / 100).toLocaleString('en-US', { minimumFractionDigits: centavos % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
 /** A wait in days as people say it: under a day in hours ("5 hours", "under 1 hour"), else whole days. */
 export function waited(daysWaiting: number): string {
   if (daysWaiting < 1) {
@@ -121,7 +120,7 @@ export function tulongSummary(b: { queue?: Block; cash?: Block }, q: Filters = {
       out.push(
         c.cash_released_centavos === 0
           ? `No cash was released${q.service ? ` for ${q.service}` : ''}${inB(q)} in this range.`
-          : `${peso(c.cash_released_centavos)} in cash was released${q.service ? ` for ${q.service}` : ''}${inB(q)} in this range.`,
+          : `${formatPeso(c.cash_released_centavos)} in cash was released${q.service ? ` for ${q.service}` : ''}${inB(q)} in this range.`,
       );
   }
   return out;
@@ -204,7 +203,7 @@ export function paymentSummary(b: { collections?: Block; pending?: Block; states
       );
     else
       out.push(
-        `${peso(c.net_centavos)} was collected from ${count(c.payments, 'test payment', 'test payments')}${by} in this range, net of refunds.`,
+        `${formatPeso(c.net_centavos)} was collected from ${count(c.payments, 'test payment', 'test payments')}${by} in this range, net of refunds.`,
       );
   }
   if (ok(b.pending)) {

@@ -129,7 +129,7 @@ describe('registry like Esperanza', () => {
     const rep = r.json();
     assert.equal(rep.title, 'POPULATION SUMMARY');
     assert.equal(rep.office, 'Barangay Tawad');
-    assert.equal(rep.period, 'As of November 24, 2026');
+    assert.equal(rep.period, 'As of 24 November 2026');
     const ages = rep.sections.find((s: { title: string }) => s.title === 'Residents by age and sex');
     const total = ages.total as number[];
     const people = (await call('GET', '/staff/registry/people?barangay=Tawad&limit=1', sa)).json().total;

@@ -14,6 +14,7 @@ import { manilaDate } from '../../lib/time.ts';
 import { accessLevelOf } from '../identity/access-level.ts';
 import { fullName } from '../identity/service.ts';
 import { recordIdClaim } from '../overview/resident-analytics.ts';
+import { formatDate } from '../../lib/format-date.ts';
 
 const ITEM = 'Milagros Resident ID';
 /** Portal id-issue.ts WHY_ACTIVE, plus renewal of an expired card. */
@@ -87,7 +88,7 @@ export async function issueOnVerification(
     issued_at: at,
     valid_until: addYears(today, years),
     generation: 1,
-    history: [{ what: `Resident ID issued on verification, valid until ${addYears(today, years)}`, by: 'System', at }],
+    history: [{ what: `Resident ID issued on verification, valid until ${formatDate(addYears(today, years))}`, by: 'System', at }],
   });
 }
 
@@ -275,7 +276,10 @@ export async function reissueId(
         generation: r.generation + 1,
         barangay: account.barangay,
         barangay_id: account.barangay_id,
-        history: [...r.history, { what: `Resident ID issued again, valid until ${until}: ${body.reason}`, by: ctx.actor.name, at }],
+        history: [
+          ...r.history,
+          { what: `Resident ID issued again, valid until ${formatDate(until)}: ${body.reason}`, by: ctx.actor.name, at },
+        ],
       },
       r.version,
     );
@@ -376,7 +380,7 @@ export async function verifyScan(req: FastifyRequest, body: { qr: string; locati
         const s = cardStatus(row, today);
         result = s === 'Active' ? 'Valid' : s;
         if (s === 'Suspended') reason = row.suspended_reason;
-        if (s === 'Expired') reason = `Expired on ${row.valid_until}`;
+        if (s === 'Expired') reason = `Expired on ${formatDate(row.valid_until)}`;
       }
     } catch (e) {
       if (!(e instanceof QrInvalidError)) throw e;

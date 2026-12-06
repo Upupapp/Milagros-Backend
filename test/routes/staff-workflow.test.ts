@@ -343,10 +343,10 @@ describe('staff workflow and walk-ins (Sprint 14)', () => {
     assert.equal(d.payment.needs_fee, true);
     assert.equal((await call('POST', `/staff/requests/${cedula.id}/payment`, sa, { method: 'Onsite' })).json().error.code, 'FEE_NOT_SET');
     d = (await call('POST', `/staff/requests/${cedula.id}/fee`, sa, { amount: 1250 })).json();
-    assert.equal(d.payment.fee, '₱1,250');
+    assert.equal(d.payment.fee, '₱1,250.00');
     assert.equal(d.payment.needs_fee, false);
     d = (await call('POST', `/staff/requests/${cedula.id}/payment`, sa, { method: 'GCash' })).json();
-    assert.equal(d.request.receipt.amount, '₱1,250');
+    assert.equal(d.request.receipt.amount, '₱1,250.00');
     assert.equal((await call('POST', `/staff/requests/${cedula.id}/fee`, sa, { amount: 10 })).json().error.code, 'ALREADY_PAID');
   });
 });

@@ -10,9 +10,6 @@ export function feeCentavos(fee: string): number {
   return Math.round(amount * 100);
 }
 
-export const pesos = (centavos: number) =>
-  `₱${(centavos / 100).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-
 type NewPayment = Pick<PaymentRow, 'ref' | 'method' | 'provider' | 'status'> &
   Partial<Pick<PaymentRow, 'provider_ref' | 'checkout_url' | 'expires_at' | 'paid_at' | 'recorded_by_user_id'>>;
 

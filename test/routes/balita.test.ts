@@ -189,7 +189,7 @@ describe('balita and events (Sprint 22)', () => {
     // BE-09: three samples are dated from the seed day (Oct 4 here); the three named dated occasions stay past.
     assert.deepEqual(
       items.filter((e: { upcoming: boolean }) => e.upcoming).map((e: { date: string }) => e.date),
-      ['Oct 7, 2026', 'Oct 14–15, 2026', 'Oct 21, 2026'],
+      ['7 Oct 2026', '14–15 Oct 2026', '21 Oct 2026'],
     );
     for (const k of [
       'id',
@@ -247,7 +247,7 @@ describe('balita and events (Sprint 22)', () => {
       agenda: ['Mass', 'Procession'],
     });
     assert.equal(d.statusCode, 201, d.body);
-    assert.equal(d.json().date_label, 'Dec 8, 2026');
+    assert.equal(d.json().date_label, '8 Dec 2026');
     assert.equal((await call('POST', `/staff/events/${d.json().id}/publish`, writer)).statusCode, 403);
     assert.equal((await call('POST', `/staff/events/${d.json().id}/publish`, editor)).statusCode, 200);
     assert.ok((await call('GET', '/events?when=upcoming')).json().items.some((e: { id: string }) => e.id === d.json().id));

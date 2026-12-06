@@ -24,6 +24,7 @@ import {
   type Kind,
   type StepView,
 } from './staff.ts';
+import { formatDate } from '../../lib/format-date.ts';
 
 /** At least this many characters of grounds or decision (portal fileAppeal / decideAppeal). */
 const MIN_TEXT = 10;
@@ -81,7 +82,7 @@ function appealBlock(r: RequestRow, now: Date): string {
   if (r.appeal)
     return r.appeal.state === 'denied' ? 'The appeal was denied, so this decision is final.' : 'This request was already appealed once.';
   const last = appealDeadline(r);
-  if (last && manilaDate(now) > last) return `The ${APPEAL_DAYS} days to appeal ended on ${last}. You may file a new request.`;
+  if (last && manilaDate(now) > last) return `The ${APPEAL_DAYS} days to appeal ended on ${formatDate(last)}. You may file a new request.`;
   return '';
 }
 

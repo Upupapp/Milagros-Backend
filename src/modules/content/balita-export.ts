@@ -12,6 +12,8 @@ import { appendAudit } from '../audit/audit.ts';
 import { preparedFor } from '../overview/exports.ts';
 import { testDataReasons } from '../overview/envelope.ts';
 import { postCounts, SUB } from './balita-overview.ts';
+import { formatDate, formatDateTime } from '../../lib/format-date.ts';
+import { formatCount } from '../../lib/format-money.ts';
 
 /**
  * BL-30 (Q-73): the Balita summary report as PDF, Excel or Word, for Balita posts Publish holders, with an optional
@@ -23,9 +25,8 @@ export const BALITA_INCLUDE = ['summary', 'published', 'comments', 'drafts'] as 
 type BalitaInclude = (typeof BALITA_INCLUDE)[number];
 type Format = 'pdf' | 'xlsx' | 'docx';
 const MAX_ROWS = 5000;
-const stamp = (iso: string) => new Date(Date.parse(iso) + 8 * 3600_000).toISOString().slice(0, 16).replace('T', ' ');
-const longDay = (d: string) =>
-  new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+/** An instant as a cell: a date-time cell in the workbook, "24 Nov 2026, 3:42 PM" (Manila) in the PDF and Word file. */
+const stamp = (iso: string): Cell => ({ datetime: iso });
 const inPeriod = (iso: string | null | undefined, from: string, to: string) => {
   if (!iso) return false;
   const d = manilaDate(new Date(iso));
@@ -170,17 +171,25 @@ export async function balitaExport(
   if (rowCount > MAX_ROWS)
     throw new AppError(409, 'EXPORT_TOO_LARGE', `More than ${MAX_ROWS} rows; choose a shorter period`, { rows: rowCount, max: MAX_ROWS });
   const flag = testDataReasons(req).length ? 'Test data' : null;
-  const rangeLabel = `${longDay(from)} to ${longDay(to)}`;
+  const rangeLabel = `${formatDate(from)} to ${formatDate(to)}`;
   const title = `Balita summary · Last ${period} days · ${rangeLabel}`;
   const meta = [
     ...(forWhom ? [`Prepared for: ${forWhom}`] : []),
-    `Exported by ${ctx.actor.name} on ${stamp(now.toISOString())} (Manila)`,
+    `Exported by ${ctx.actor.name} on ${formatDateTime(now)} (Manila)`,
     'Figures from stored records only. Comment authors are shown as "Resident".',
     ...(flag ? [flag] : []),
   ];
   const footer = `Balita summary · ${rangeLabel}${flag ? ` · ${flag}` : ''}`;
   const text = (c: Cell) =>
-    c === null || c === undefined ? '' : typeof c === 'object' ? ('datetime' in c ? stamp(c.datetime) : c.date) : String(c);
+    c === null || c === undefined
+      ? ''
+      : typeof c === 'object'
+        ? 'datetime' in c
+          ? formatDateTime(c.datetime)
+          : formatDate(c.date)
+        : typeof c === 'number'
+          ? formatCount(c)
+          : String(c);
   let bytes: Buffer;
   if (body.format === 'xlsx') {
     const about = {

@@ -73,12 +73,12 @@ describe('v1.1.5 (M3)', () => {
       const mine = (await call('GET', `/citizen/requests/${r.id}`, ben.h)).json();
       assert.deepEqual(
         { a: mine.fee_assessed, fee: mine.fee, f: mine.fee_centavos, d: mine.amount_due, dc: mine.amount_due_centavos, s: mine.fee_status },
-        { a: true, fee: '₱1,250', f: 125000, d: '₱1,250', dc: 125000, s: 'due' },
+        { a: true, fee: '₱1,250.00', f: 125000, d: '₱1,250.00', dc: 125000, s: 'due' },
       );
-      assert.match(mine.payment_instructions, /Pay ₱1,250 at the .+ counter and show reference/);
+      assert.match(mine.payment_instructions, /Pay ₱1,250\.00 at the .+ counter and show reference/);
       const list = (await call('GET', '/citizen/requests', ben.h)).json();
       const row = (list.items ?? list).find((x: { id: string }) => x.id === r.id);
-      assert.equal(row.amount_due, '₱1,250', 'the list carries it too');
+      assert.equal(row.amount_due, '₱1,250.00', 'the list carries it too');
       // Free requests: nothing due.
       const free = await file(ben.h, { service_key: 'dokyu_indigency', form_fields: { purpose: 'Medical Assistance' } });
       assert.deepEqual({ s: free.fee_status, dc: free.amount_due_centavos, f: free.fee_centavos }, { s: 'free', dc: 0, f: null });
@@ -140,8 +140,8 @@ describe('v1.1.5 (M3)', () => {
       const r = await fileCert(ben.h, 'Onsite');
       assert.equal(r.receipt, null);
       assert.equal(r.fee_status, 'due');
-      assert.equal(r.amount_due, '₱50');
-      assert.match(r.payment_instructions, new RegExp(`Pay ₱50 at the .+ counter and show reference ${r.referenceNumber}`));
+      assert.equal(r.amount_due, '₱50.00');
+      assert.match(r.payment_instructions, new RegExp(`Pay ₱50\\.00 at the .+ counter and show reference ${r.referenceNumber}`));
       const pays = (await call('GET', '/citizen/payments', ben.h))
         .json()
         .items.filter((p: { request_id: string }) => p.request_id === r.id);

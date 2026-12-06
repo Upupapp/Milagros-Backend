@@ -248,7 +248,7 @@ describe('BE-12: MSWDO works the two Civil Registrar documents', () => {
     assert.equal((await detail(mswdoStaff, r.id)).payment.needs_fee, true);
     const fee = await call('POST', `/staff/requests/${r.id}/fee`, mswdoStaff, { amount: 155 });
     assert.equal(fee.statusCode, 200, fee.body);
-    assert.deepEqual([fee.json().payment.fee, fee.json().payment.needs_fee], ['₱155', false]);
+    assert.deepEqual([fee.json().payment.fee, fee.json().payment.needs_fee], ['₱155.00', false]);
     const r2 = await file(DEATH, 'Pension claim (synthetic)');
     assert.equal(
       (await call('POST', `/staff/requests/${r2.id}/fee`, mcr, { amount: 155 })).statusCode,

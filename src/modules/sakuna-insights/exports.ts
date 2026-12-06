@@ -15,6 +15,7 @@ import { visibleIds } from '../alerts/access.ts';
 import { inScope } from '../access/engine.ts';
 import { findWithin } from '../../lib/row-limits.ts';
 import { ANALYTICS_BOUND } from '../overview/envelope.ts';
+import { formatDate, formatDateTime } from '../../lib/format-date.ts';
 
 /**
  * Sakuna v2 §4: server-side .xlsx and .pdf of what a Sakuna page shows, with the page's own filters, permission and
@@ -44,9 +45,15 @@ type Built = {
 };
 
 const at = (iso: string | null | undefined): Cell => (iso ? { datetime: iso } : null);
+/** A PDF cell (standards batch 1): "24 Nov 2026, 3:42 PM" and "24 Nov 2026" in Manila; the workbook keeps date cells. */
 const pdfCell = (c: Cell): string =>
-  c === null || c === undefined ? '' : typeof c === 'object' ? ('datetime' in c ? manilaStamp(c.datetime) : c.date) : String(c);
-const manilaStamp = (iso: string) => new Date(Date.parse(iso) + 8 * 3600_000).toISOString().slice(0, 16).replace('T', ' ');
+  c === null || c === undefined
+    ? ''
+    : typeof c === 'object'
+      ? 'datetime' in c
+        ? formatDateTime(c.datetime)
+        : formatDate(c.date)
+      : String(c);
 const exportable = (req: FastifyRequest, sub: string) => {
   const p = req.staffCtx!.person;
   return can(p, 'sakuna', sub, 'Export reports');
@@ -691,8 +698,8 @@ export async function sakunaExport(req: FastifyRequest, dataset: Dataset, format
   ).join(', ');
   const range = built.filters['range'] as { from?: string | null; to?: string | null } | undefined;
   const meta = [
-    `Filters: ${filterText || 'none'}${range ? `; dates ${range.from ?? 'open'} to ${range.to ?? 'open'} (Asia/Manila)` : ''}`,
-    `Generated ${manilaStamp(now.toISOString())} (Asia/Manila) by ${me.actor.name}; scope: ${scope === null ? 'all barangays' : scope.join(', ')}`,
+    `Filters: ${filterText || 'none'}${range ? `; dates ${range.from ? formatDate(range.from) : 'open'} to ${range.to ? formatDate(range.to) : 'open'} (Asia/Manila)` : ''}`,
+    `Generated ${formatDateTime(now)} (Asia/Manila) by ${me.actor.name}; scope: ${scope === null ? 'all barangays' : scope.join(', ')}`,
     `Rows: ${built.rows.length}. Included: ${built.included.join('; ') || 'none'}.${built.excluded.length ? ` Not included: ${built.excluded.join('; ')}.` : ''}`,
   ];
   const bytes =
@@ -714,7 +721,7 @@ export async function sakunaExport(req: FastifyRequest, dataset: Dataset, format
               meta,
               columns: built.columns,
               rows: built.rows.map((r) => r.map(pdfCell)),
-              footer: `${built.title} · generated ${manilaStamp(now.toISOString())} Asia/Manila`,
+              footer: `${built.title} · generated ${formatDateTime(now)} Asia/Manila`,
             },
             now,
           ),

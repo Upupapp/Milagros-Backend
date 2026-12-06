@@ -101,7 +101,7 @@ describe('service catalogue (Sprint 12)', () => {
     assert.equal(clearance['item'], 'Barangay Clearance');
     assert.equal(clearance['handledBy'], 'barangay');
     assert.deepEqual(clearance['payment'], { required: true, amount: 50, methods: ['GCash', 'Maya', 'Onsite'] });
-    assert.equal((served.get('tulong_medical') as Record<string, unknown>)['amount'], '₱1,000 – ₱150,000 per case');
+    assert.equal((served.get('tulong_medical') as Record<string, unknown>)['amount'], '₱1,000.00 – ₱150,000.00 per case');
     assert.equal((await call('GET', '/catalog/mcro_live_birth')).json().formSpec, null);
     assert.equal((await call('GET', '/catalog/nope')).statusCode, 404);
   });

@@ -2,6 +2,7 @@ import { degrees, PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } 
 import type { RequestRow } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
 import type { ServiceDefinition } from '../catalog/portal/service-def.ts';
+import { formatLongDate } from '../../lib/format-date.ts';
 
 /**
  * Output document for a released Dokyu request (Sprint 16): a local PDF built with pdf-lib, watermarked SAMPLE until
@@ -30,8 +31,8 @@ export function winAnsi(s: string): string {
     .replace(/[^\x20-\x7E\xA0-\xFF]/g, '?');
 }
 
-const manilaLongDate = (iso: string) =>
-  new Date(iso).toLocaleDateString('en-PH', { timeZone: 'Asia/Manila', year: 'numeric', month: 'long', day: 'numeric' });
+/** Certificates are printed documents: "24 November 2026" in Manila (standards batch 1). */
+const manilaLongDate = formatLongDate;
 
 function wrap(text: string, font: PDFFont, size: number, width: number): string[] {
   const out: string[] = [];

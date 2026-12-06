@@ -31,6 +31,7 @@ import {
 } from './kinds.ts';
 import { accountMatchKey, accountParts, matchKey, namesAgree } from './link.ts';
 import { IMPORT_RECORDS, SAKUNA_SUB, SAKUNA_TAB, canImportSakuna, municipal } from './sakuna-access.ts';
+import { formatDate } from '../../lib/format-date.ts';
 
 const yesNo = (key: string, label: string, headers: string[], hint = 'Yes or No (a tick or TRUE is Yes; blank is No).'): FieldDef => ({
   key,
@@ -241,7 +242,7 @@ async function registryMatches(
 
 const flag = (v: Normalized, ...keys: string[]) => keys.some((k) => v[k] === YES);
 const describe = (v: Normalized) =>
-  [str(v, 'birthdate') ? `born ${str(v, 'birthdate')}` : 'no birthdate', str(v, 'sex')].filter(Boolean).join(', ');
+  [str(v, 'birthdate') ? `born ${formatDate(str(v, 'birthdate')!)}` : 'no birthdate', str(v, 'sex')].filter(Boolean).join(', ');
 
 async function check(c: ImportContext, rows: PreparedRow[]): Promise<CheckResult[]> {
   const ev = await eventOf(c, c.context);

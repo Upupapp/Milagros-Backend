@@ -2,6 +2,7 @@ import type { FileRow, RequestAttachment, RequestHistoryEntry, RequestRow } from
 import { MIME } from '../files/purposes.ts';
 import { parseFee } from '../catalog/seed.ts';
 import { STATUS_LABELS } from '../reference/data.ts';
+import { formatPeso } from '../../lib/format-money.ts';
 
 /** Days a resident has to appeal a rejection, counted from the day it was rejected (owner ruling, 3 October 2026). */
 export const APPEAL_DAYS = 30;
@@ -70,17 +71,16 @@ function feeView(r: RequestRow) {
   // BE-11: a closed request is not paid any more (its pending payment is void), so nothing is due on it.
   const closed = !isOpenRequest(r) && !r.receipt;
   const due = !r.requires_payment || r.receipt || closed ? 0 : feeCentavos;
-  const peso = (c: number) => `₱${(c / 100).toLocaleString('en-PH', { minimumFractionDigits: c % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
   return {
     fee_assessed: r.fee_assessed,
     fee_centavos: feeCentavos,
     amount_due_centavos: due,
-    amount_due: due === null ? null : peso(due),
+    amount_due: due === null ? null : formatPeso(due),
     payment_instructions:
       r.requires_payment && !r.receipt && !closed && r.payment_method === 'Onsite'
         ? feeCentavos === null
           ? `The ${r.office} will set the fee. You will be notified; then pay it at the office counter and show reference ${r.reference_no}. Your receipt is issued when staff record the payment.`
-          : `Pay ${peso(feeCentavos)} at the ${r.office} counter and show reference ${r.reference_no}. Your receipt is issued when staff record the payment.`
+          : `Pay ${formatPeso(feeCentavos)} at the ${r.office} counter and show reference ${r.reference_no}. Your receipt is issued when staff record the payment.`
         : null,
     fee_status: !r.requires_payment
       ? ('free' as const)

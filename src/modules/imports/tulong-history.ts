@@ -41,6 +41,8 @@ import {
 } from './kinds.ts';
 import { accountMatchKey, accountParts, matchKey, namesAgree, namesakesIn, type NameParts } from './link.ts';
 import { barangayAliases } from './residents.ts';
+import { formatDate } from '../../lib/format-date.ts';
+import { formatPesoAmount } from '../../lib/format-money.ts';
 
 const TAB = 'tulong',
   SUB = 'Applications',
@@ -275,7 +277,6 @@ const str = (v: Normalized, k: string) => (typeof v[k] === 'string' ? (v[k] as s
 const dayOf = (r: RequestRow) => manilaDate(new Date(r.closed_at ?? r.submitted_at));
 /** A Manila date as the stored instant (08:00 Manila, so it never crosses a day). */
 const instant = (day: string) => `${day}T00:00:00.000Z`;
-const peso = (n: number) => `₱${n.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 interface Evaluated {
   problems: string[];
@@ -312,14 +313,17 @@ function evaluate(c: ImportContext, r: PreparedRow, list: readonly Programme[], 
   const status = (str(v, 'status') ?? 'Released') as Evaluated['status'];
   const date = str(v, 'date') ?? '';
   const applied = str(v, 'date_applied') ?? date;
-  if (date && applied > date) problems.push(`Date applied ${applied} is after the date released or decided (${date}).`);
+  if (date && applied > date)
+    problems.push(`Date applied ${formatDate(applied)} is after the date released or decided (${formatDate(date)}).`);
   const written = typeof v['amount'] === 'number' ? v['amount'] : null;
   // Like Esperanza: logbooks often keep the amount asked for on a denied or cancelled row. It is not money paid, so it is
   // kept as a note in the remarks and never counted; only a release carries an amount.
   const amount = status === 'Released' ? written : null;
   if (amount === 0) problems.push('The amount is zero. Leave it blank if no cash was given.');
   const amountNote =
-    written !== null && status !== 'Released' ? `Amount in the file: ${peso(written)} (not paid: ${status.toLowerCase()}).` : null;
+    written !== null && status !== 'Released'
+      ? `Amount in the file: ${formatPesoAmount(written)} (not paid: ${status.toLowerCase()}).`
+      : null;
   return {
     problems,
     programme,
@@ -383,7 +387,7 @@ async function resident(
 const candidateOf = (a: ResidentAccountRow): Candidate => ({
   id: a.id,
   name: fullName(a),
-  detail: [a.resident_no, a.barangay, a.birthdate ? `born ${a.birthdate}` : null, a.user_id ? null : 'imported record']
+  detail: [a.resident_no, a.barangay, a.birthdate ? `born ${formatDate(a.birthdate)}` : null, a.user_id ? null : 'imported record']
     .filter(Boolean)
     .join(' · '),
 });
@@ -422,7 +426,7 @@ async function check(c: ImportContext, rows: PreparedRow[]): Promise<CheckResult
       barangay_id: e.barangay!.id,
       imported: { name_key: e.key },
     } as unknown as RequestRow);
-    const what = `${e.status} ${e.date}${e.amount !== null ? `, ${peso(e.amount)}` : ''}`;
+    const what = `${e.status} ${formatDate(e.date)}${e.amount !== null ? `, ${formatPesoAmount(e.amount)}` : ''}`;
     if (who.account)
       out.push({ row_no: r.row_no, outcome: 'linked', messages: [`${what}. For ${fullName(who.account)} (${who.account.resident_no}).`] });
     else if (who.candidates.length)

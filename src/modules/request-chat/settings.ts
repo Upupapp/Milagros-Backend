@@ -8,6 +8,7 @@ import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, saveChange } from '../audit/no-change.ts';
 import { assertNoFullId } from '../requests/id-check.ts';
 import { assertOffice, officeAccess, officeItems } from './offices.ts';
+import { formatClock } from '../../lib/format-date.ts';
 
 /** At most this many quick replies per office (contract). */
 export const QUICK_REPLY_CAP = 30;
@@ -55,11 +56,6 @@ export function withinHours(days: readonly ChatOfficeHoursDay[], now: Date): boo
   return days.some((d) => d.day === day && toMin(d.open) <= min && min < toMin(d.close));
 }
 
-function clock12(hhmm: string): string {
-  const h = Number(hhmm.slice(0, 2));
-  return `${h % 12 === 0 ? 12 : h % 12}:${hhmm.slice(3, 5)} ${h < 12 ? 'AM' : 'PM'}`;
-}
-
 /** When the office next opens, in words ("today at 1:00 PM", "tomorrow at 8:00 AM", "Monday at 8:00 AM"). */
 export function nextOpening(days: readonly ChatOfficeHoursDay[], now: Date): string {
   const today = manilaWeekday(now);
@@ -72,7 +68,7 @@ export function nextOpening(days: readonly ChatOfficeHoursDay[], now: Date): str
       .sort();
     if (!opens.length) continue;
     const when = ahead === 0 ? 'today' : ahead === 1 ? 'tomorrow' : DAY_NAMES[day]!;
-    return `${when} at ${clock12(opens[0]!)}`;
+    return `${when} at ${formatClock(opens[0]!)}`;
   }
   return 'during office hours';
 }

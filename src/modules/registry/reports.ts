@@ -8,6 +8,7 @@
  * registry make them, and every one is audited. Deceased and moved-out people are left out of the counts.
  */
 import { AGE_GROUPS, SECTORS, SECTOR_LABELS, isProfiled, type Registry, type RegistryPerson } from './people.ts';
+import { formatLongDate } from '../../lib/format-date.ts';
 
 export interface ReportSection {
   title: string;
@@ -33,11 +34,8 @@ export interface PrintableReport {
   generated: string;
 }
 
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-export const longDate = (day: string) => {
-  const [y, m, d] = day.split('-').map(Number) as [number, number, number];
-  return `${MONTHS[m - 1]} ${d}, ${y}`;
-};
+/** Registry reports are printed LGU reports (signature block): "As of 24 November 2026" (standards batch 1). */
+const longDate = formatLongDate;
 const n = (x: number) => x.toLocaleString('en-PH');
 const pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) : 0);
 const plural = (k: number, one: string, many: string) => `${n(k)} ${k === 1 ? one : many}`;

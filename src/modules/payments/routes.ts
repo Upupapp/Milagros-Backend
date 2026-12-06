@@ -4,6 +4,7 @@ import { C } from '../../data/collections.ts';
 import { AppError, errorResponses } from '../../lib/errors.ts';
 import { staffGuard } from '../access/service.ts';
 import { barangayFilter } from '../reference/barangay-ref.ts';
+import { formatPeso } from '../../lib/format-money.ts';
 import {
   assertPayableRequest,
   createIntent,
@@ -374,7 +375,7 @@ export const paymentDevRoutes: FastifyPluginAsyncZod = async (app) => {
     async (req, reply) => {
       const p = await req.server.deps.store.repo(C.payments).findOne({ provider_ref: req.params.providerRef });
       if (!p) throw new AppError(404, 'NOT_FOUND', 'No such checkout');
-      const amount = `₱${(p.amount_centavos / 100).toFixed(2)}`;
+      const amount = formatPeso(p.amount_centavos);
       if (wantsHtml(req.headers.accept)) {
         const r = await req.server.deps.store.repo(C.requests).get(p.request_id);
         // Relative to this page's own URL (…/dev/payment-checkouts/<ref>), so it works behind any prefix or proxy.

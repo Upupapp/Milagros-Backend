@@ -1771,7 +1771,7 @@ export interface EventRow extends Row {
   /** First day (Manila calendar date); drives Upcoming / Past / This week. */
   starts_on: string;
   ends_on: string | null;
-  /** Display strings as the app shows them ("Sep 26–27, 2026", "8:00 AM"). */
+  /** Display strings as the app shows them ("26–27 Sep 2026", "8:00 AM"). */
   date_label: string;
   time_label: string;
   venue: string;

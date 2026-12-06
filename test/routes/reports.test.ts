@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { after, before, describe, it } from 'node:test';
 import type { FastifyInstance } from 'fastify';
 import { C } from '../../src/data/collections.ts';
+import { cellDateTime } from '../../src/lib/format-date.ts';
 import { csvCell, toCsv } from '../../src/modules/reports/service.ts';
 import { NICANOR, bearer, buildDemoApp, signIn } from '../helpers.ts';
 import { caller, staff, uploadAs, type H } from '../request-helpers.ts';
@@ -142,6 +143,15 @@ describe('dashboard, work queue, search and exports (Sprint 27)', () => {
     assert.equal(done.rows, (await app.deps.store.repo(C.residentAccounts).all({ barangay: 'Tawad' })).length);
     const csv = await download(sa, done.file_id);
     assert.ok(csv.replace(/^\uFEFF/, '').startsWith('resident_no,name,barangay,status,sex,registered_at'));
+    // Standards batch 1: a time cell is "YYYY-MM-DD HH:mm" in Manila time, the form the SitRep CSV uses.
+    const firstAccount = (await app.deps.store.repo(C.residentAccounts).all({ barangay: 'Tawad' })).find((a) => a.resident_no)!;
+    const registered = csv
+      .split('\r\n')
+      .find((l) => l.startsWith(`${firstAccount.resident_no},`))!
+      .split(',')
+      .at(-1);
+    assert.equal(registered, cellDateTime(firstAccount.created_at));
+    assert.match(registered!, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
     assert.equal((await call('GET', `/files/${done.file_id}`, viewer)).statusCode, 403);
     assert.equal((await call('GET', `/staff/exports/${e.json().id}`, viewer)).statusCode, 404);
     const audit = await app.deps.store.repo(C.auditLog).all({ action: 'export.create' });

@@ -19,6 +19,7 @@ import { publicFilePath } from '../appcontent/service.ts';
 import { fullName } from '../identity/service.ts';
 import { resolveBarangayRef } from '../reference/barangay-ref.ts';
 import { matches, postCounts, resolveFilters, type PostFilters } from './balita-overview.ts';
+import { formatDate, formatDateRange } from '../../lib/format-date.ts';
 
 const TAB = 'balita';
 const SUB = { posts: 'Balita posts', events: 'Events', categories: 'Categories & tags' } as const;
@@ -931,8 +932,6 @@ interface EventInput {
   is_free?: boolean | undefined;
   ended_detail?: string | null | undefined;
 }
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const defaultLabel = (d: string) => `${MONTHS[Number(d.slice(5, 7)) - 1]} ${Number(d.slice(8, 10))}, ${d.slice(0, 4)}`;
 function checkDates(e: Pick<EventRow, 'starts_on' | 'ends_on'>) {
   if (e.ends_on && e.ends_on < e.starts_on)
     throw new AppError(400, 'VALIDATION_FAILED', 'The end date is before the start date. Check the dates.', { field: 'ends_on' });
@@ -965,7 +964,7 @@ export async function createEvent(req: FastifyRequest, input: EventInput & { tit
       title: input.title.trim(),
       starts_on: input.starts_on,
       ends_on: input.ends_on ?? null,
-      date_label: input.date_label?.trim() || defaultLabel(input.starts_on),
+      date_label: input.date_label?.trim() || formatDate(input.starts_on), // "8 Dec 2026" (standards batch 1)
       time_label: input.time_label?.trim() || 'Whole day',
       venue: input.venue.trim(),
       where_note: input.where_note ?? null,
@@ -1209,7 +1208,7 @@ const EVENT_SEED: NewRow<EventRow>[] = [
     'Milagros Fiesta Bazaar',
     '2026-09-26',
     '2026-09-27',
-    'Sep 26–27, 2026',
+    '26–27 Sep 2026',
     'Whole day',
     'Municipal Coliseum, Municipal Government Center, Bacolod',
     'community',
@@ -1218,7 +1217,7 @@ const EVENT_SEED: NewRow<EventRow>[] = [
     'Eye & Hearing Screening',
     '2026-10-07',
     null,
-    'Oct 7, 2026',
+    '7 Oct 2026',
     '8:00 AM',
     'Milagros Municipal Covered Court, Baclay, Bacolod',
     'health',
@@ -1227,7 +1226,7 @@ const EVENT_SEED: NewRow<EventRow>[] = [
     'International Coastal Cleanup 2026 — Poblacion East and West',
     '2026-09-19',
     null,
-    'Sat, Sep 19, 2026',
+    'Sat, 19 Sep 2026',
     'Morning',
     'Poblacion East and West coast, Milagros',
     'environment',
@@ -1246,7 +1245,7 @@ const EVENT_SEED: NewRow<EventRow>[] = [
     'Pagdangan Festival free concert · 160th founding anniversary',
     '2026-05-17',
     null,
-    'May 17, 2026',
+    '17 May 2026',
     'Evening',
     'Milagros Boulevard, Poblacion',
     'festival',
@@ -1255,7 +1254,7 @@ const EVENT_SEED: NewRow<EventRow>[] = [
     'Carmelado Culinary Contest · Pagdangan Festival',
     '2026-05-19',
     null,
-    'May 19, 2026',
+    '19 May 2026',
     '8:00 PM',
     'Milagros Boulevard, Poblacion',
     'festival',
@@ -1268,21 +1267,12 @@ const SAMPLE_EVENT_DAYS: Record<string, [number, number]> = {
   'Palit Basura, Balyo Bugas at Pagkain': [17, 1],
 };
 const plusDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00.000Z`) + n * 86_400_000).toISOString().slice(0, 10);
-/** "Nov 15, 2026", "Nov 22–23, 2026", "Nov 30 – Dec 1, 2026" (the seed's own label style). */
-function rangeLabel(from: string, to: string | null) {
-  if (!to || to === from) return defaultLabel(from);
-  if (from.slice(0, 4) !== to.slice(0, 4)) return `${defaultLabel(from)} – ${defaultLabel(to)}`;
-  const day = (d: string) => `${MONTHS[Number(d.slice(5, 7)) - 1]} ${Number(d.slice(8, 10))}`;
-  return from.slice(0, 7) === to.slice(0, 7)
-    ? `${day(from)}–${Number(to.slice(8, 10))}, ${to.slice(0, 4)}`
-    : `${day(from)} – ${day(to)}, ${to.slice(0, 4)}`;
-}
 function sampleDates(title: string, today: string): Pick<EventRow, 'starts_on' | 'ends_on' | 'date_label'> | null {
   const days = SAMPLE_EVENT_DAYS[title];
   if (!days) return null;
   const starts_on = plusDays(today, days[0]);
   const ends_on = days[1] > 1 ? plusDays(starts_on, days[1] - 1) : null;
-  return { starts_on, ends_on, date_label: rangeLabel(starts_on, ends_on) };
+  return { starts_on, ends_on, date_label: formatDateRange(starts_on, ends_on) }; // "22–23 Nov 2026"
 }
 /** The fields a staff edit could change, apart from the dates: equal to the seed means the sample is untouched. */
 const SAMPLE_FIXED = [

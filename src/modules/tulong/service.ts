@@ -13,7 +13,7 @@ import { definitionAt, liveDefinition } from '../catalog/service.ts';
 import { manilaDate } from '../../lib/time.ts';
 import { optionalPageAfterId } from '../../lib/pagination.ts';
 import { addAfterTransitionHook, transitionIn, type TransitionInput } from '../requests/staff.ts';
-import { pesos } from '../payments/rows.ts';
+import { formatPeso } from '../../lib/format-money.ts';
 import { slotsTaken, windowReason, windowRowFor, windowStatus } from './windows.ts';
 
 type Window = ProgramWindowRow['window_override'] & object;
@@ -215,7 +215,7 @@ function payoutDto(p: TulongPayoutRow) {
     barangay: p.barangay,
     form: p.form,
     amount_centavos: p.amount_centavos,
-    amount: p.amount_centavos === null ? null : pesos(p.amount_centavos),
+    amount: p.amount_centavos === null ? null : formatPeso(p.amount_centavos),
     description: p.description,
     released_to: p.released_to,
     method: p.method,

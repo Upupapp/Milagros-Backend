@@ -3,6 +3,28 @@
 API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); app-facing gaps in
 [`docs/mobile-contract-gaps.md`](docs/mobile-contract-gaps.md). This file records repository-level changes.
 
+## Unreleased: dates, times and money in text people read (standards batch 1, owner, 6 Dec 2026)
+
+- **One date module and one money module.** `src/lib/format-date.ts` (`formatDate` "24 Nov 2026", `formatDateTime`
+  "24 Nov 2026, 3:42 PM", `formatLongDate` / `formatLongDateTime` "24 November 2026" for printed documents,
+  `formatClock` "8:00 AM", `formatDateRange` "14–15 Oct 2026", `cellDate` / `cellDateTime` "2026-11-24 15:42" for
+  CSV/XLSX), always Asia/Manila, and `src/lib/format-money.ts` (`formatPeso` / `formatPesoAmount` "₱1,234.00",
+  `pesoCell` "1234.00" for a CSV number column, `formatCount` "12,345"), integer arithmetic with no locale data. The
+  hand-rolled month tables, `toLocaleString('en-PH')` amounts and `.slice(0, 10)` dates in notices, messages, exports,
+  reports and the certificate now go through them (see `docs/api-changelog.md` for every text that changed).
+- **Fixes on the way:** a few sentences used the UTC day (chat closed, retention, duplicate labels) and now use the
+  Manila day; the registry report and certificate no longer print month-first dates; the `POST /staff/exports` CSV no
+  longer mixes UTC ISO times with the Manila "2026-11-20 18:00" of the SitRep CSV.
+- **Kept as is, on purpose:** JSON fields (ISO timestamps, centavos); the executive disaster report export (a machine
+  manifest with `display_timezone`); the Sakuna import's disaster choice "Name (2026-11-20)", which is the value a
+  file's Disaster column must match; event labels and fees staff typed; the zone label on the SitRep ("Manila time",
+  an official cut-off instant), on export headers ("Exported … (Manila)", "Generated … (Asia/Manila)") and on the privacy
+  data copy (a legal record).
+- **Tests:** `test/unit/format-date-money.test.ts` (Manila, day first, 12-hour, long form, CSV form, ₱ with commas and
+  two decimals); `test/routes/reports.test.ts` checks a CSV time cell; the route tests that asserted the old texts
+  assert the new ones. The two tests that make an MP4 with ffmpeg (`test/routes/command.test.ts`,
+  `test/unit/command-video.test.ts`) give it `CHILD_TIMEOUT_MS` instead of 15 s, which ran out on a busy machine.
+
 ## Unreleased: "Ready for pickup" in the resident's Mark to Release notice (MO-15, Kim, 3 Dec 2026)
 
 - **Resident notice wording** (`src/wiring/domain-handlers.ts`, kind `request.ready`): the notification, push and inbox

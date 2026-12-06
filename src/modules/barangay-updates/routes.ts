@@ -38,6 +38,7 @@ import { assertMemberRoom, assertNotDuplicate, membersOf, nextPosition } from '.
 import { ensureIndividual } from '../residents/profile.ts';
 import { applyIndividualPatch } from '../residents/service.ts';
 import { APPROVE_VITAL, SUB, SUBMIT, TAB, canDecideKind, canSubmit, decidingAction, guard, readable } from './access.ts';
+import { formatDate } from '../../lib/format-date.ts';
 
 const KINDS = ['born', 'died', 'moved_in', 'moved_out'] as const;
 const STATUSES = ['Pending Review', 'Approved', 'Rejected'] as const;
@@ -53,11 +54,7 @@ const KIND_LABEL: Record<BarangayUpdateKind, string> = {
   moved_in: 'move into the barangay',
   moved_out: 'move out of the barangay',
 };
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const day = (iso: string) => {
-  const [y, m, d] = iso.split('-').map(Number) as [number, number, number];
-  return `${d} ${MONTHS[m - 1]} ${y}`;
-};
+const day = formatDate;
 
 const bearer = [{ bearerAuth: [] }];
 const base = { tags: ['residents'], security: bearer };

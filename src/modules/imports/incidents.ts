@@ -29,6 +29,7 @@ import { squash, type FieldDef, type Normalized } from './fields.ts';
 import { RowProblem, type CheckResult, type ImportContext, type ImportHandler, type PreparedRow, type WriteResult } from './kinds.ts';
 import { barangayAliases } from './residents.ts';
 import { IMPORT_RECORDS, SAKUNA_SUB, SAKUNA_TAB, canImportSakuna } from './sakuna-access.ts';
+import { formatDate } from '../../lib/format-date.ts';
 
 const TYPE_ALIASES: Record<string, string> = {
   emergency: 'sos',
@@ -268,7 +269,7 @@ function evaluate(c: ImportContext, r: PreparedRow, brgys: readonly BarangayRow[
   const event = events.find((e) => disasterLabel(e) === v['disaster']) ?? null;
   const date = str(v, 'date') ?? '';
   if (event && date && date < event.started_on)
-    problems.push(`The report (${date}) is before ${event.name} started (${event.started_on}).`);
+    problems.push(`The report (${formatDate(date)}) is before ${event.name} started (${formatDate(event.started_on)}).`);
   const text = str(v, 'title') ?? '';
   return {
     problems,
@@ -331,7 +332,9 @@ async function check(c: ImportContext, rows: PreparedRow[]): Promise<CheckResult
     out.push({
       row_no: r.row_no,
       outcome: 'ok',
-      messages: [`Closed ${e.type} report of ${e.date}, ${e.barangay!.name}${e.event ? `, linked to ${disasterLabel(e.event)}` : ''}.`],
+      messages: [
+        `Closed ${e.type} report of ${formatDate(e.date)}, ${e.barangay!.name}${e.event ? `, linked to ${disasterLabel(e.event)}` : ''}.`,
+      ],
     });
   }
   return out;
@@ -448,7 +451,7 @@ async function write(c: ImportContext, imp: ImportJobRow, r: PreparedRow): Promi
     outcome: 'created',
     record_id: kase.id,
     record_ref: ref,
-    message: `Saved as ${ref}, closed, ${e.date}${e.event ? `, linked to ${disasterLabel(e.event)}` : ''}.`,
+    message: `Saved as ${ref}, closed, ${formatDate(e.date)}${e.event ? `, linked to ${disasterLabel(e.event)}` : ''}.`,
     created: [
       { collection: 'incidents', id: mirror.id, version: mirror.version },
       { collection: 'command_cases', id: kase.id, version: kase.version },

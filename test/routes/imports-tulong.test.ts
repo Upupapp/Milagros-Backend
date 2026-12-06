@@ -122,7 +122,7 @@ describe('historical imports: Tulong past records', () => {
     assert.equal(r.statusCode, 200, r.body);
     const by = Object.fromEntries(r.json().items.map((i: { row_no: number }) => [i.row_no, i]));
     assert.equal(by[2].outcome, 'linked');
-    assert.match(by[2].messages[0], /Released 2024-03-15, ₱2,500\.00\. For Tulo Linkson \(MM-RES-/);
+    assert.match(by[2].messages[0], /Released 15 Mar 2024, ₱2,500\.00\. For Tulo Linkson \(MM-RES-/);
     assert.equal(by[3].outcome, 'possible');
     assert.deepEqual(by[3].candidates.map((c: { id: string }) => c.id).sort(), [...dos].sort());
     assert.equal(by[4].outcome, 'ok');

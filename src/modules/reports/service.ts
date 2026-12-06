@@ -32,6 +32,8 @@ import { wrongLevel } from '../requests/staff.ts';
 import { didYouMean, highlight, index, search, type Entry } from './search-text.ts';
 import { dashboardExtras } from '../overview/dashboard.ts';
 import { testData } from '../overview/envelope.ts';
+import { cellDateTime } from '../../lib/format-date.ts';
+import { formatCount, pesoCell } from '../../lib/format-money.ts';
 
 const TAB = 'dashboard';
 const PENDING_VERIFICATION: VerificationStatus[] = ['Pending Review', 'Resubmitted'];
@@ -589,6 +591,8 @@ export function toCsv(head: string[], rows: unknown[][]): string {
   return '\uFEFF' + [head, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
 }
 
+/** A time cell: "2026-11-24 15:42" in Manila (standards batch 1); blank when there is none. */
+const at = (iso: string | null | undefined) => (iso ? cellDateTime(iso) : '');
 async function datasetRows(deps: Deps, e: StaffExportRow): Promise<{ head: string[]; rows: unknown[][] }> {
   const { store } = deps;
   const f = e.filters;
@@ -608,7 +612,7 @@ async function datasetRows(deps: Deps, e: StaffExportRow): Promise<{ head: strin
       const rows = (await store.repo(C.residentAccounts).find(scoped<ResidentAccountRow>())).filter((a) => inDates(a.created_at));
       return {
         head: ['resident_no', 'name', 'barangay', 'status', 'sex', 'registered_at'],
-        rows: rows.map((a) => [a.resident_no, fullName(a), a.barangay, a.status, a.sex, a.created_at]),
+        rows: rows.map((a) => [a.resident_no, fullName(a), a.barangay, a.status, a.sex, at(a.created_at)]),
       };
     }
     case 'requests': {
@@ -632,8 +636,8 @@ async function datasetRows(deps: Deps, e: StaffExportRow): Promise<{ head: strin
           r.barangay,
           r.status,
           r.source,
-          r.submitted_at,
-          r.updated_at,
+          at(r.submitted_at),
+          at(r.updated_at),
         ]),
       };
     }
@@ -641,7 +645,7 @@ async function datasetRows(deps: Deps, e: StaffExportRow): Promise<{ head: strin
       const rows = (await store.repo(C.payments).find(scoped<PaymentRow>())).filter((p) => inDates(p.created_at));
       return {
         head: ['ref', 'request_ref', 'barangay', 'method', 'amount_php', 'status', 'paid_at'],
-        rows: rows.map((p) => [p.ref, p.request_ref, p.barangay, p.method, (p.amount_centavos / 100).toFixed(2), p.status, p.paid_at]),
+        rows: rows.map((p) => [p.ref, p.request_ref, p.barangay, p.method, pesoCell(p.amount_centavos), p.status, at(p.paid_at)]),
       };
     }
     case 'incidents': {
@@ -651,14 +655,14 @@ async function datasetRows(deps: Deps, e: StaffExportRow): Promise<{ head: strin
       );
       return {
         head: ['ref', 'type', 'title', 'barangay', 'sitio', 'severity', 'status', 'reported_at'],
-        rows: rows.map((i) => [i.ref, i.type, i.title, i.barangay, i.sitio, i.severity, i.status, i.created_at]),
+        rows: rows.map((i) => [i.ref, i.type, i.title, i.barangay, i.sitio, i.severity, i.status, at(i.created_at)]),
       };
     }
     case 'problem_reports': {
       const rows = (await store.repo(C.problemReports).find(scoped<ProblemReportRow>())).filter((r) => inDates(r.created_at));
       return {
         head: ['ref', 'barangay', 'category', 'screen', 'status', 'text', 'reported_at'],
-        rows: rows.map((r) => [r.ref, r.barangay, r.category, r.screen, r.status, r.text, r.created_at]),
+        rows: rows.map((r) => [r.ref, r.barangay, r.category, r.screen, r.status, r.text, at(r.created_at)]),
       };
     }
   }
@@ -709,7 +713,7 @@ export async function runExport(deps: Deps, id: string) {
         category: 'exports',
         level: 'success',
         title: `${EXPORT_LABEL[e.dataset]} export is ready`,
-        detail: `${rows.length} ${rows.length === 1 ? 'row' : 'rows'} · CSV, kept for 7 days`,
+        detail: `${formatCount(rows.length)} ${rows.length === 1 ? 'row' : 'rows'} · CSV, kept for 7 days`,
         link: '/dashboard/reports-and-exports',
         link_label: 'Open Reports & exports',
         key: `export:${e.id}:ready`,

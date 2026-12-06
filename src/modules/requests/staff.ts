@@ -22,6 +22,7 @@ import { UNDELIVERED_STATUSES, historyWithKinds, isOpenRequest, liveClaimCode, t
 import { CASE_EVENTS } from '../notifications/case-notices.ts';
 import { nextSteps, stageOf, type Step } from './portal/workflow.ts';
 import { checkFiling, createRequest, isAssessedFee, liveServiceFor, type AttachmentInput } from './service.ts';
+import { formatPesoAmount } from '../../lib/format-money.ts';
 
 export type Kind = 'dokyu' | 'tulong';
 /** Where documents wait for pickup (Dokyu) and approved aid waits for payout (Tulong). */
@@ -521,7 +522,7 @@ export async function assessFee(req: FastifyRequest, id: string, amount: number)
     if (!r.requires_payment || !(isAssessedFee(r.fee) || r.fee_assessed))
       throw new AppError(409, 'FEE_FIXED', 'This request has a fixed fee; only a fee the office assesses can be set');
     if (r.receipt) throw new AppError(409, 'ALREADY_PAID', 'The fee cannot change once it is paid');
-    const fee = '₱' + amount.toLocaleString('en-PH');
+    const fee = formatPesoAmount(amount);
     const at = clock.now().toISOString();
     const updated = await tx.repo(C.requests).update(
       r.id,

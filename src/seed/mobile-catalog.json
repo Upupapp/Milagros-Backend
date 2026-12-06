@@ -5,7 +5,7 @@
       "key": "dokyu_cedula",
       "name": "Cedula (Community Tax Certificate)",
       "office": "Treasurer's Office",
-      "fee": "₱5.00 base + ₱1.00 per ₱1,000 income",
+      "fee": "₱5.00 base + ₱1.00 per ₱1,000.00 income",
       "days": "Same day",
       "requirements": [
         "One (1) valid government-issued ID",
@@ -1814,7 +1814,7 @@
       "office": "Municipal Social Welfare and Development Office",
       "fee": "Free",
       "days": "3-5 working days",
-      "amount": "₱1,000 – ₱150,000 per case",
+      "amount": "₱1,000.00 – ₱150,000.00 per case",
       "requirements": [
         "One (1) valid government-issued ID",
         "Medical Abstract or Doctor's prescription",
@@ -1837,7 +1837,7 @@
       "office": "Municipal Social Welfare and Development Office",
       "fee": "Free",
       "days": "2-3 working days",
-      "amount": "Up to ₱5,000",
+      "amount": "Up to ₱5,000.00",
       "requirements": [
         "Death Certificate",
         "Valid ID of claimant",
@@ -2038,7 +2038,7 @@
       "office": "Office for Senior Citizens Affairs",
       "fee": "Free",
       "days": "5-7 working days",
-      "amount": "₱1,000/month (₱3,000 per quarter)",
+      "amount": "₱1,000.00/month (₱3,000.00 per quarter)",
       "requirements": [
         "Senior Citizen ID",
         "Affidavit of no pension, income, or family support",

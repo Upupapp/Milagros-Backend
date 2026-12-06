@@ -17,7 +17,9 @@ import { manilaDate } from '../../lib/time.ts';
 import { isOpenRequest } from '../requests/dto.ts';
 import { receiptFor } from '../requests/service.ts';
 import { assertCashierFor } from './cashier.ts';
-import { feeCentavos, insertPayment, pesos, refundDue } from './rows.ts';
+import { feeCentavos, insertPayment, refundDue } from './rows.ts';
+import { formatPeso } from '../../lib/format-money.ts';
+import { formatDate } from '../../lib/format-date.ts';
 
 const ONLINE: readonly OnlineMethod[] = ['GCash', 'Maya'];
 const isOnline = (m: string): m is OnlineMethod => (ONLINE as readonly string[]).includes(m);
@@ -34,7 +36,7 @@ function paymentDto(p: PaymentRow, req?: FastifyRequest) {
     method: p.method,
     provider: p.provider,
     amount_centavos: p.amount_centavos,
-    amount: pesos(p.amount_centavos),
+    amount: formatPeso(p.amount_centavos),
     currency: p.currency,
     status: p.status,
     checkout_url: req ? absoluteUrl(req, url) : url,
@@ -114,7 +116,7 @@ async function settle(
       type: 'payment.paid',
       entity: 'payment',
       entity_id: p.id,
-      payload: { user_id: p.user_id, ref: p.ref, request_ref: p.request_ref, amount: pesos(p.amount_centavos), method: p.method },
+      payload: { user_id: p.user_id, ref: p.ref, request_ref: p.request_ref, amount: formatPeso(p.amount_centavos), method: p.method },
     },
     { actor_user_id: by.user_id, request_id: null },
   );
@@ -208,7 +210,7 @@ export async function myReceipt(req: FastifyRequest, id: string) {
   const rc = receiptFor(r, p.method, p.ref, p.paid_at ?? p.created_at);
   return {
     type: rc.type,
-    amount: pesos(p.amount_centavos),
+    amount: formatPeso(p.amount_centavos),
     referenceNumber: rc.reference_number,
     dateTime: rc.date_time,
     residentName: rc.resident_name,
@@ -435,7 +437,7 @@ export async function refund(req: FastifyRequest, id: string, body: { reason: st
     if (p.status !== 'paid') throw new AppError(409, 'NOT_REFUNDABLE', `Payment ${p.ref} is ${p.status}`);
     const left = p.amount_centavos - p.refunded_centavos;
     const amount = body.amount_centavos ?? left;
-    if (amount > left) throw new AppError(400, 'REFUND_TOO_LARGE', `At most ${pesos(left)} can be refunded`, { max_centavos: left });
+    if (amount > left) throw new AppError(400, 'REFUND_TOO_LARGE', `At most ${formatPeso(left)} can be refunded`, { max_centavos: left });
     const at = deps.clock.now().toISOString();
     // Cash and the app's instant mock payment are refunded at the counter; the gateway refunds its own payments.
     const refund_ref =
@@ -464,7 +466,7 @@ export async function refund(req: FastifyRequest, id: string, body: { reason: st
           {
             status: r.status,
             at,
-            remarks: `${full ? 'Refunded' : 'Partly refunded'} ${pesos(amount)} of payment ${p.ref}: ${body.reason}`,
+            remarks: `${full ? 'Refunded' : 'Partly refunded'} ${formatPeso(amount)} of payment ${p.ref}: ${body.reason}`,
             actor: actor(ctx),
             by_user_id: ctx.user.id,
             kind: 'note',
@@ -486,7 +488,7 @@ export async function refund(req: FastifyRequest, id: string, body: { reason: st
         type: 'payment.refunded',
         entity: 'payment',
         entity_id: p.id,
-        payload: { user_id: p.user_id, ref: p.ref, amount: pesos(amount), request_ref: p.request_ref },
+        payload: { user_id: p.user_id, ref: p.ref, amount: formatPeso(amount), request_ref: p.request_ref },
       },
       { actor_user_id: ctx.user.id, request_id: req.id },
     );
@@ -587,7 +589,8 @@ export async function reconcile(req: FastifyRequest, date: string) {
   const deps = req.server.deps;
   if (date >= manilaDate(deps.clock.now())) throw new AppError(409, 'DAY_NOT_OVER', 'Reconcile a day once it has ended (Manila time)');
   return deps.store.run(async (tx) => {
-    if (await tx.repo(C.reconciliations).findOne({ date })) throw new AppError(409, 'ALREADY_RECONCILED', `${date} is already reconciled`);
+    if (await tx.repo(C.reconciliations).findOne({ date }))
+      throw new AppError(409, 'ALREADY_RECONCILED', `${formatDate(date)} is already reconciled`);
     const c = await compare(tx, deps, date);
     const saved = await tx
       .repo(C.reconciliations)
@@ -625,11 +628,11 @@ export async function noteDiscrepancy(
   const note = body.note.trim();
   return deps.store.run(async (tx) => {
     const saved = await tx.repo(C.reconciliations).findOne({ date: body.date });
-    if (!saved) throw new AppError(409, 'NOT_RECONCILED', `Reconcile ${body.date} first`);
+    if (!saved) throw new AppError(409, 'NOT_RECONCILED', `Reconcile ${formatDate(body.date)} first`);
     const d = saved.discrepancies.find((x) =>
       body.provider_ref ? x.provider_ref === body.provider_ref : x.payment_ref === body.payment_ref,
     );
-    if (!d) throw new AppError(404, 'NOT_FOUND', `No discrepancy ${key} on ${body.date}`);
+    if (!d) throw new AppError(404, 'NOT_FOUND', `No discrepancy ${key} on ${formatDate(body.date)}`);
     const k = discrepancyKey(d);
     const notes = saved.notes ?? [];
     const prev = notes.find((n) => n.key === k);

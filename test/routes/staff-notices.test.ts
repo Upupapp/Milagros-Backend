@@ -565,7 +565,7 @@ describe('staff notices: what writes them', () => {
     assert.deepEqual(rows.map((n) => n.user_id).sort(), expected.sort(), 'each reader once; not the starter, not the others');
     assert.deepEqual(
       [rows[0]!.title, rows[0]!.level, rows[0]!.detail, rows[0]!.link_label],
-      ['Disaster started: Sample typhoon for notices', 'info', 'Started 2026-11-26 · recorded by Super Admin', 'Open the disaster'],
+      ['Disaster started: Sample typhoon for notices', 'info', 'Started 26 Nov 2026 · recorded by Super Admin', 'Open the disaster'],
     );
   });
 

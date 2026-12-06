@@ -7,6 +7,7 @@ import { can, canOpenSub } from '../access/engine.ts';
 import { subSlug } from '../access/portal/nav.ts';
 import type { Person } from '../access/portal/types.ts';
 import { activeStaff, notifyStaff, type NoticeActor } from '../staff-notices/service.ts';
+import { formatDate } from '../../lib/format-date.ts';
 
 const READ_SUBS = ['Reports & executive', 'Damage & needs', 'Command & response', 'Incident reports'];
 /** The person can open this Sakuna sub function and View it (the Super Admin always). */
@@ -29,7 +30,7 @@ export async function noticeDisasterStarted(
     category: 'sakuna',
     level: 'info',
     title: `Disaster started: ${d.name}`,
-    detail: `Started ${d.started_on} · recorded by ${by.role.trim() || 'an administrator'}`,
+    detail: `Started ${formatDate(d.started_on)} · recorded by ${by.role.trim() || 'an administrator'}`,
     link: `/sakuna/disasters/${d.id}`,
     link_label: 'Open the disaster',
     key: `disaster:${d.id}:started`,

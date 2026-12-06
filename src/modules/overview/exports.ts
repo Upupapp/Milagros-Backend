@@ -19,6 +19,8 @@ import { residentAnalytics } from './resident-analytics.ts';
 import { serviceAnalytics } from './service-analytics.ts';
 import type { SuppressedTable } from './suppress.ts';
 import { advisorySummary, centreSummary, incidentSummary, type Filters } from './summary.ts';
+import { formatDate, formatDateTime } from '../../lib/format-date.ts';
+import { formatCount } from '../../lib/format-money.ts';
 
 type Blocks = Record<string, { status: string; data: unknown }>;
 function sakunaSentences(dataset: string, body: Record<string, unknown>, q: Filters): string[] {
@@ -66,9 +68,8 @@ const SECTION: Record<OverviewPage, string> = {
   residents: 'Residents',
   payments: 'Payments',
 };
-const manilaStamp = (iso: string) => new Date(Date.parse(iso) + 8 * 3600_000).toISOString().slice(0, 16).replace('T', ' ');
-const longDay = (d: string) =>
-  new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+const manilaStamp = formatDateTime;
+const longDay = formatDate;
 
 /** "Prepared for": control and bidi characters removed, trimmed, at most 120 characters counted as code points (QA1-12). */
 export function preparedFor(v: string | undefined) {
@@ -135,9 +136,9 @@ const text = (c: Cell): string =>
     : typeof c === 'object'
       ? 'datetime' in c
         ? manilaStamp(c.datetime)
-        : c.date
+        : formatDate(c.date)
       : typeof c === 'number'
-        ? c.toLocaleString('en-US')
+        ? formatCount(c)
         : String(c);
 
 /** The suppressed age × sex table as figure rows, display values only (a hidden count stays "<5", "hidden" or a range). */
@@ -642,7 +643,7 @@ export async function overviewExport(req: FastifyRequest, page: OverviewPage, fo
     .map((p) => `${p.name} (${reasonWords(p.reasons)})`);
   const meta = [
     ...(forWhom ? [`Prepared for: ${forWhom}`] : []),
-    `Exported by ${me.actor.name} on ${manilaStamp(now.toISOString())} (Manila)`,
+    `Exported by ${me.actor.name} on ${manilaStamp(now)} (Manila)`,
     `Scope: ${scope === null ? 'all barangays' : scope.length === 1 ? scope[0] : `your ${scope.length} barangays`}. Figures from stored records only.`,
     ...(notIncluded.length ? [`Not included: ${notIncluded.join('; ')}.`] : []),
     ...(flag ? [flag] : []),
