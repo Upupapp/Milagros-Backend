@@ -23,6 +23,9 @@ API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); 
 - **Where the overview links:** `GET /staff/verification-queue?sector=` lists only residents in the sector, and
   `GET /staff/households?sector=` only households with at least one member in it, so a filtered overview never opens an
   unfiltered list. The rule lives once in `registry/people.ts` (`isInSector`, `sectorMembers`), used by all three.
+- **Households export:** `GET /staff/registry/exports/households?sector=` now keeps only households with at least one
+  living member (the head included) in the sector, as the households list does (before, the sector only reached the
+  title line).
 - **Tests:** `test/routes/resident-analytics-sector.test.ts` (every figure narrowed, households with a member in the
   sector, senior by age, deceased people left out, the scope and barangay filter kept, 400 for an unknown key, the
   export, `sectors` on the queue item and the review, the queue and households lists matching the overview).

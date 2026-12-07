@@ -113,6 +113,16 @@ describe('registry like Esperanza', () => {
     assert.match(text, /Listahan, Mario/);
     assert.doesNotMatch(text, /Registrado/, 'the sector filter applies');
     assert.match(text, /\r\n/);
+    const hhAll = await app.inject({ method: 'GET', url: '/api/v1/staff/registry/exports/households?format=csv', headers: sa });
+    const hhFarm = await app.inject({
+      method: 'GET',
+      url: '/api/v1/staff/registry/exports/households?format=csv&sector=farmer',
+      headers: sa,
+    });
+    assert.equal(hhFarm.statusCode, 200, hhFarm.body);
+    const lines = (r: { body: string }) => r.body.trim().split('\r\n').length;
+    assert.match(hhFarm.body, /Listahan/, 'a farmer’s household stays in');
+    assert.ok(lines(hhFarm) < lines(hhAll), 'the sector filter narrows the households export');
     const pdf = await app.inject({ method: 'GET', url: '/api/v1/staff/registry/exports/households?format=pdf', headers: sa });
     assert.equal(pdf.statusCode, 200);
     assert.equal(pdf.rawPayload.subarray(0, 4).toString(), '%PDF');

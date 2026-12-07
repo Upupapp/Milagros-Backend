@@ -23,6 +23,8 @@ made required on input).
 - **`sector` on `GET /staff/verification-queue`** (`listVerificationQueue`): optional, the same keys (anything else
   `400 VALIDATION_FAILED`); only residents in the sector (living, not moved out), with `total` counted after it. With
   the default `status=open` its `total` equals the overview's `verification.waiting` for the same sector and scope.
+- **`sector` on `GET /staff/registry/exports/households`**: the parameter was already accepted; the file now holds only
+  households with at least one living member (the head included) in the sector. No schema change.
 - **`sector` on `GET /staff/households`** (`listHouseholds`): optional, the same keys; only households with at least one
   member (the head included) in the sector, as the overview's `households.households` counts them. Neither list has a
   filter object, so the sector is not echoed there.

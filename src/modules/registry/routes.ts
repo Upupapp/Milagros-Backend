@@ -275,7 +275,11 @@ export const registryRoutes: FastifyPluginAsyncZod = async (app) => {
           lifeText(p, day),
         ]);
       } else {
-        const list = [...s.reg.households].sort((a, b) => a.barangay.localeCompare(b.barangay) || a.label.localeCompare(b.label));
+        // With `sector`, only households with at least one living member (the head included) in it, as the list counts them.
+        const inSector = q.sector ? new Set(filterPeople(s.reg.people, { sector: q.sector }).map((p) => p.household_id)) : null;
+        const list = s.reg.households
+          .filter((h) => !inSector || inSector.has(h.id))
+          .sort((a, b) => a.barangay.localeCompare(b.barangay) || a.label.localeCompare(b.label));
         title = 'Households';
         header = [
           'Household',
