@@ -1,4 +1,4 @@
-// VENDORED from Upupapp/Milagros-Admin-Portal src/app/core/nav.ts @ 6463001 (read-only copy; keep in sync, see test/unit/portal-parity.test.ts and npm run parity:refresh).
+// VENDORED from Upupapp/Milagros-Admin-Portal src/app/core/nav.ts @ 01d6174 (read-only copy; keep in sync, see test/unit/portal-parity.test.ts and npm run parity:refresh).
 /** The portal's structure: 5 clusters, 14 tabs, and each tab's sub functions. */
 export interface SubFunction {
   label: string;
@@ -66,7 +66,7 @@ export const TABS: Tab[] = [
     'doc',
     'Services',
     ['View', 'Process', 'Approve', 'Release'],
-    ['Request queue', 'Services catalogue', 'Requirements & forms', 'Fees', 'Release & pickup'],
+    ['Request queue', 'Services catalogue', 'Fees', 'Release & pickup'],
   ),
   tab(
     'tulong',
