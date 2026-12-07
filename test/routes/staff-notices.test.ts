@@ -403,7 +403,7 @@ describe('staff notices: what writes them', () => {
     assert.equal(details[0], `Relief & logistics offices: ${office.name}. Changed by Super Admin.`);
     assert.equal(details[1], 'Coordination directory scope: the whole LGU. Changed by Super Admin.');
     assert.match(details[2]!, /^Permissions: \d+ added, \d+ removed\. Barangays: the whole LGU\. Changed by Super Admin\.$/);
-    assert.equal(details[3], 'Relief intake (all programmes): assigned to you. Changed by Super Admin.');
+    assert.equal(details[3], 'Relief intake (all programs): assigned to you. Changed by Super Admin.');
     assert.equal((await of('sa', 'access')).length, 0);
   });
 

@@ -56,7 +56,7 @@ export async function ownStatus(req: FastifyRequest, tx: RepositoryFactory, stay
   const centre = async (id: string) => {
     const c = await tx.repo(C.evacuationCentres).require(id);
     if (!c.managed_profile || !c.profile_state || (await tx.repo(C.arrivalSources).findOne({ centre_id: id })))
-      throw new AppError(409, 'ARRIVAL_CENTRE_UNAVAILABLE', "The centre's name is not available right now. Try again shortly.");
+      throw new AppError(409, 'ARRIVAL_CENTRE_UNAVAILABLE', "The center's name is not available right now. Try again shortly.");
     return { id: c.id, label: c.profile_state.profile.name };
   };
   const historyCentre = async (id: string, version: number) => {
@@ -179,7 +179,7 @@ export async function ownStatus(req: FastifyRequest, tx: RepositoryFactory, stay
         c?.managed_profile && c.profile_state
           ? { id: c.id, label: c.profile_state.profile.name }
           : { id: o.selection.source.centre_id, label: o.selection.source.centre_label };
-      if (!label.label) throw new AppError(409, 'CHECKOUT_HISTORY_UNAVAILABLE', 'Trustworthy historical centre label required');
+      if (!label.label) throw new AppError(409, 'CHECKOUT_HISTORY_UNAVAILABLE', 'Trustworthy historical center label required');
       timeline.push({
         id: event.id,
         version: event.snapshot.version,

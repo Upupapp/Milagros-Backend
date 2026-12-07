@@ -247,8 +247,8 @@ export const sakunaRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         tags,
         operationId: 'listEvacuationCentres',
-        summary: 'Evacuation centres with live occupancy',
-        description: '`is_sample` rows are placeholders until MDRRMO lists the real centres: label them.',
+        summary: 'Evacuation centers with live occupancy',
+        description: '`is_sample` rows are placeholders until MDRRMO lists the real centers: label them.',
         querystring: z.object({ barangay: z.string().optional() }),
         response: { 200: z.object({ items: z.array(Centre) }), ...errorResponses(400) },
       },
@@ -415,7 +415,7 @@ export const sakunaRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         tags,
         operationId: 'staffListEvacuationCentres',
-        summary: 'Evacuation centres in my barangays',
+        summary: 'Evacuation centers in my barangays',
         security: bearer,
         querystring: z.object(PageQuery),
         response: { 200: z.object({ items: z.array(Centre), next_cursor: NextCursor }), ...errorResponses(400, 401, 403) },
@@ -429,7 +429,7 @@ export const sakunaRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         tags,
         operationId: 'staffGetEvacuationCentre',
-        summary: 'One legacy evacuation centre; managed profiles require protected protocol',
+        summary: 'One legacy evacuation center; managed profiles require protected protocol',
         security: bearer,
         params: Params,
         response: { 200: Centre, ...errorResponses(401, 403, 404, 409) },
@@ -443,7 +443,7 @@ export const sakunaRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         tags,
         operationId: 'createEvacuationCentre',
-        summary: 'Add an evacuation centre (Publish)',
+        summary: 'Add an evacuation center (Publish)',
         security: bearer,
         body: CentreBody,
         response: { 201: Centre, ...errorResponses(400, 401, 403, 409) },
@@ -457,7 +457,7 @@ export const sakunaRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         tags,
         operationId: 'updateEvacuationCentre',
-        summary: 'Edit a centre (occupancy/status: Respond; anything else: Publish)',
+        summary: 'Edit a center (occupancy/status: Respond; anything else: Publish)',
         security: bearer,
         params: Params,
         body: CentreBody.partial().extend({ expected_version: ExpectedVersion }),
@@ -472,7 +472,7 @@ export const sakunaRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         tags,
         operationId: 'deleteEvacuationCentre',
-        summary: 'Remove an empty centre (Publish)',
+        summary: 'Remove an empty center (Publish)',
         security: bearer,
         params: Params,
         querystring: ExpectedVersionQuery,

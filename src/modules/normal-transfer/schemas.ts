@@ -289,7 +289,7 @@ export const Inbox = z.object({
   restricted_incoming: z
     .object({ families: n, transfers: n })
     .describe(
-      'Incoming transfers to this centre held by families outside your office or barangay scope, across all pages: counted, never listed or identified',
+      'Incoming transfers to this center held by families outside your office or barangay scope, across all pages: counted, never listed or identified',
     ),
   next_cursor: z.string().nullable(),
   complete_page: z.literal(true),

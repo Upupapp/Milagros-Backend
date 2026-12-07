@@ -103,7 +103,7 @@ export function populationSummary(reg: Registry, o: ReportOptions): PrintableRep
         `The largest age group is ${known.g.label} (${n(known.k)}, ${pct(known.k, people.length)}%). Children (0-17) number ${n(kids)} and residents 60 and over number ${n(seniors)}.`,
       );
     if (unknownAge.length)
-      summary.push(`${plural(unknownAge.length, 'resident has', 'residents have')} no birth date on record, so their age is not known.`);
+      summary.push(`${plural(unknownAge.length, 'resident has', 'residents have')} no date of birth on record, so their age is not known.`);
   }
   const sections: ReportSection[] = [
     {
@@ -205,7 +205,7 @@ export function profilingCoverage(reg: Registry, o: ReportOptions) {
     );
   }
   summary.push(
-    'A resident counts as profiled when the record has a birth date, sex, civil status, barangay and household; a household when its housing ownership and house type are filled in.',
+    'A resident counts as profiled when the record has a date of birth, sex, civil status, barangay and household; a household when its housing ownership and house type are filled in.',
   );
   return { rows, total, summary };
 }

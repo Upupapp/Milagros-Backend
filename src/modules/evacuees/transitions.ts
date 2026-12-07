@@ -36,7 +36,7 @@ export const Transfer = z
   })
   .strict()
   .superRefine((t, ctx) => {
-    if (t.source.centre_id === t.destination.centre_id) ctx.addIssue({ code: 'custom', message: 'Transfer requires a different centre' });
+    if (t.source.centre_id === t.destination.centre_id) ctx.addIssue({ code: 'custom', message: 'Transfer requires a different center' });
     if ((t.state === 'received') !== (t.receiver_user_id !== null))
       ctx.addIssue({ code: 'custom', message: 'Only a received transfer has a receiving actor' });
   });
@@ -172,7 +172,7 @@ export function reserveTransfer(input: State, id: string, family: string, ids: s
   if (!source) return fail('EVAC_PLACEMENT_MISMATCH', 'Selected members must be present in the same source room');
   if (members.some((s) => s.state !== 'present' || !same(s.placement, source)))
     fail('EVAC_PLACEMENT_MISMATCH', 'Selected members must be present in the same source room');
-  if (source.centre_id === destination.centre_id) fail('EVAC_SAME_CENTRE', 'Use an approved room move for the same centre');
+  if (source.centre_id === destination.centre_id) fail('EVAC_SAME_CENTRE', 'Use an approved room move for the same center');
   return finish(
     {
       ...state,

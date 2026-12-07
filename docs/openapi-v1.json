@@ -3,7 +3,7 @@
   "info": {
     "title": "Milagros Backend API",
     "version": "1.18.0",
-    "description": "Local-first API for the Milagros, Masbate citizen app and admin portal. Core sprints run on local adapters only (in-memory / JSON-file data, mock auth, local disk storage, mock notifications and payments). Synthetic data only.",
+    "description": "Local-first API for the Milagros, Masbate resident app and admin portal. Core sprints run on local adapters only (in-memory / JSON-file data, mock auth, local disk storage, mock notifications and payments). Synthetic data only.",
     "license": {
       "name": "Proprietary",
       "identifier": "LicenseRef-Proprietary"
@@ -924,7 +924,7 @@
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
           },
           "on_match": {
-            "description": "residents: what to do with a person already in the registry (same name, birth date and barangay). skip (default): leave the record as it is; fill: fill in only the details the record is missing (Esperanza’s option; nothing already filled in is changed, and undo empties them again).",
+            "description": "residents: what to do with a person already in the registry (same name, date of birth and barangay). skip (default): leave the record as it is; fill: fill in only the details the record is missing (Esperanza’s option; nothing already filled in is changed, and undo empties them again).",
             "type": "string",
             "enum": [
               "skip",
@@ -1287,7 +1287,7 @@
           "citizen_capability_requirements"
         ],
         "additionalProperties": false,
-        "description": "The 17 canonical status labels (mobile app_status.dart) and the tier each citizen capability needs (Alignment §4a)"
+        "description": "The 17 canonical status labels (mobile app_status.dart) and the tier each resident capability needs (Alignment §4a)"
       },
       "TabGrant": {
         "type": "object",
@@ -2402,7 +2402,7 @@
           },
           "phone": {
             "type": "string",
-            "description": "Normalised (09XXXXXXXXX)"
+            "description": "Normalized (09XXXXXXXXX)"
           },
           "expires_at": {
             "type": "string"
@@ -2785,7 +2785,7 @@
           },
           "role": {
             "type": "string",
-            "description": "Staff: role title; citizen: account status"
+            "description": "Staff: role title; resident: account status"
           },
           "barangay": {
             "type": [
@@ -4220,7 +4220,7 @@
                 "type": "null"
               }
             ],
-            "description": "v1.1.2: the open request for more information (null when none is waiting; same shape as the citizen side)"
+            "description": "v1.1.2: the open request for more information (null when none is waiting; same shape as the resident side)"
           },
           "duplicate_status": {
             "anyOf": [
@@ -5345,7 +5345,7 @@
                 "type": "null"
               }
             ],
-            "description": "The registry person (resident profile or household member) it is, when exactly one matched on name and birthdate"
+            "description": "The registry person (resident profile or household member) it is, when exactly one matched on name and date of birth"
           }
         },
         "required": [
@@ -6039,7 +6039,7 @@
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
           },
           "on_match": {
-            "description": "residents: what to do with a person already in the registry (same name, birth date and barangay). skip (default): leave the record as it is; fill: fill in only the details the record is missing (Esperanza’s option; nothing already filled in is changed, and undo empties them again).",
+            "description": "residents: what to do with a person already in the registry (same name, date of birth and barangay). skip (default): leave the record as it is; fill: fill in only the details the record is missing (Esperanza’s option; nothing already filled in is changed, and undo empties them again).",
             "type": "string",
             "enum": [
               "skip",
@@ -13043,7 +13043,7 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991,
-            "description": "v1.1.2: the service record version; send it back as `expected_version` on catalogue writes (409 VERSION_CONFLICT if it moved)"
+            "description": "v1.1.2: the service record version; send it back as `expected_version` on catalog writes (409 VERSION_CONFLICT if it moved)"
           },
           "access": {
             "type": "string",
@@ -13051,7 +13051,7 @@
               "catalogue",
               "walk_in"
             ],
-            "description": "v1.1.2: `walk_in` when you see this service only to file walk-ins (no catalogue page; Process on the item): live form only, no draft, no management"
+            "description": "v1.1.2: `walk_in` when you see this service only to file walk-ins (no catalog page; Process on the item): live form only, no draft, no management"
           }
         },
         "required": [
@@ -13430,7 +13430,7 @@
           },
           "fee_assessed": {
             "type": "boolean",
-            "description": "v1.1.5: true once the office set the fee for this request (POST /staff/requests/{id}/fee); `fee` then holds the assessed amount, not the catalogue fee"
+            "description": "v1.1.5: true once the office set the fee for this request (POST /staff/requests/{id}/fee); `fee` then holds the assessed amount, not the catalog fee"
           },
           "fee_centavos": {
             "anyOf": [
@@ -13481,7 +13481,7 @@
               "paid",
               "closed"
             ],
-            "description": "v1.1.5: free; awaiting_assessment (the office has not set the fee yet: do not show the catalogue fee); due; paid (receipt issued). BE-11: closed, the request closed (Cancelled, Rejected…) before it was paid: nothing is due and it can no longer be paid (409 REQUEST_CLOSED)"
+            "description": "v1.1.5: free; awaiting_assessment (the office has not set the fee yet: do not show the catalog fee); due; paid (receipt issued). BE-11: closed, the request closed (Cancelled, Rejected…) before it was paid: nothing is due and it can no longer be paid (409 REQUEST_CLOSED)"
           },
           "version": {
             "type": "integer",
@@ -15311,7 +15311,7 @@
     "/api/v1/statuses": {
       "get": {
         "operationId": "listStatuses",
-        "summary": "Status labels and citizen capability requirements",
+        "summary": "Status labels and resident capability requirements",
         "tags": [
           "reference"
         ],
@@ -15380,11 +15380,11 @@
     "/api/v1/citizen/register": {
       "post": {
         "operationId": "registerCitizen",
-        "summary": "Create a resident account (status Unverified, MM-RES number)",
+        "summary": "Create a resident account (status Unverified, with a resident number MM-RES-…)",
         "tags": [
           "identity"
         ],
-        "description": "Creates the citizen user and resident account in one unit of work. The server assigns `resident_no` (MM-RES-YYYY-####). With mock auth, send `password` and no token: the identity is created and a token returned. Enabled Firebase onboarding requires email, password and stable client_uuid; returns201 on creation or200 on exact owner recovery. Incomplete registration returns503 REGISTRATION_PENDING; never repeat signup blindly. ID/selfie verification is separate.",
+        "description": "Creates the resident user and resident account in one unit of work. The server assigns `resident_no` (MM-RES-YYYY-####). With mock auth, send `password` and no token: the identity is created and a token returned. Enabled Firebase onboarding requires email, password and stable client_uuid; returns201 on creation or200 on exact owner recovery. Incomplete registration returns503 REGISTRATION_PENDING; never repeat signup blindly. ID/selfie verification is separate.",
         "requestBody": {
           "required": true,
           "content": {
@@ -16005,11 +16005,11 @@
     "/api/v1/staff/access/catalog": {
       "get": {
         "operationId": "getStaffAccessCatalog",
-        "summary": "Complete registered grant catalogue and current Permissions capabilities",
+        "summary": "Complete registered grant catalog and current Permissions capabilities",
         "tags": [
           "access"
         ],
-        "description": "Catalogue is not an assignment. All barangay references are included up to the explicit local bound of 500; overflow fails closed rather than truncating. Target discovery retains the separate Admin users View guard.",
+        "description": "Catalog is not an assignment. All barangay references are included up to the explicit local bound of 500; overflow fails closed rather than truncating. Target discovery retains the separate Admin users View guard.",
         "security": [
           {
             "bearerAuth": []
@@ -16082,6 +16082,10 @@
                           "label": {
                             "type": "string"
                           },
+                          "display_label": {
+                            "type": "string",
+                            "description": "What staff see (standards batch 3: the Digital ID tab reads \"Resident ID\"); key and label stay as they are"
+                          },
                           "cluster": {
                             "type": "string"
                           },
@@ -16149,17 +16153,29 @@
                               ],
                               "additionalProperties": false
                             }
+                          },
+                          "item_labels": {
+                            "type": "object",
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "additionalProperties": {
+                              "type": "string"
+                            },
+                            "description": "Display names for items whose stored name differs (the stored name stays the key in grants)"
                           }
                         },
                         "required": [
                           "key",
                           "label",
+                          "display_label",
                           "cluster",
                           "lgu_only",
                           "subs",
                           "actions",
                           "action_labels",
-                          "item_groups"
+                          "item_groups",
+                          "item_labels"
                         ],
                         "additionalProperties": false
                       }
@@ -17188,7 +17204,7 @@
         "tags": [
           "access"
         ],
-        "description": "Validated and normalised: any action implies View; per-sub-function tabs tie the sub to View; a tab with no sub function is dropped. Nobody edits their own access; the Super Admin cannot be edited.",
+        "description": "Validated and normalized: any action implies View; per-sub-function tabs tie the sub to View; a tab with no sub function is dropped. Nobody edits their own access; the Super Admin cannot be edited.",
         "requestBody": {
           "required": true,
           "content": {
@@ -17564,7 +17580,7 @@
         "tags": [
           "files"
         ],
-        "description": "Per-purpose allowlist: `centre_configuration_evidence` ≤10 MB, `command_citizen_evidence` ≤10 MB, `command_staff_evidence` ≤10 MB, `damage_evidence` ≤10 MB, `barangay_update_proof` ≤10 MB, `id_scan` ≤8 MB, `selfie` ≤8 MB, `profile_photo` ≤5 MB, `requirement` ≤10 MB, `wallet_front` ≤8 MB, `wallet_back` ≤8 MB, `signature` ≤1 MB, `incident_photo` ≤10 MB, `post_media` ≤50 MB, `banner` ≤10 MB, `poster` ≤10 MB, `welcome_screen` ≤10 MB, `portrait` ≤10 MB, `service_source` ≤10 MB, `output_document` ≤10 MB, `chat_photo` ≤10 MB, `privacy_export` ≤50 MB, `staff_export` ≤50 MB. Centre configuration originals are denied on all generic file paths; use dedicated target-bound intent/metadata/download/link APIs. The type is sniffed from the bytes; a type not allowed for the purpose → 422 FILE_TYPE_NOT_ALLOWED; a file over the purpose limit (or over the multipart limit) → 413 FILE_TOO_LARGE with `details.max_bytes` (v1.1.1; was 422). Images are downscaled to fit 1200 px and stripped of EXIF, except private `damage_evidence`, which preserves original bytes/metadata and requires dedicated assessment Edit and office access. Use authenticated assessment evidence routes; signed URLs are forbidden for that purpose. v1.1.4: `banner` must be 16:9, `poster` 3:4 and `welcome_screen` (alias `welcome`) 9:19.5 (width:height, measured after normalisation, within ±IMAGE_ASPECT_TOLERANCE, default 3%) → otherwise 422 IMAGE_ASPECT_RATIO with `details.expected`, `expected_ratio`, `actual_ratio`, `width`, `height`, `tolerance`. The file stays an orphan until a record uses it and is removed after FILES_ORPHAN_HOURS.",
+        "description": "Per-purpose allowlist: `centre_configuration_evidence` ≤10 MB, `command_citizen_evidence` ≤10 MB, `command_staff_evidence` ≤10 MB, `damage_evidence` ≤10 MB, `barangay_update_proof` ≤10 MB, `id_scan` ≤8 MB, `selfie` ≤8 MB, `profile_photo` ≤5 MB, `requirement` ≤10 MB, `wallet_front` ≤8 MB, `wallet_back` ≤8 MB, `signature` ≤1 MB, `incident_photo` ≤10 MB, `post_media` ≤50 MB, `banner` ≤10 MB, `poster` ≤10 MB, `welcome_screen` ≤10 MB, `portrait` ≤10 MB, `service_source` ≤10 MB, `output_document` ≤10 MB, `chat_photo` ≤10 MB, `privacy_export` ≤50 MB, `staff_export` ≤50 MB. Center configuration originals are denied on all generic file paths; use dedicated target-bound intent/metadata/download/link APIs. The type is sniffed from the bytes; a type not allowed for the purpose → 422 FILE_TYPE_NOT_ALLOWED; a file over the purpose limit (or over the multipart limit) → 413 FILE_TOO_LARGE with `details.max_bytes` (v1.1.1; was 422). Images are downscaled to fit 1200 px and stripped of EXIF, except private `damage_evidence`, which preserves original bytes/metadata and requires dedicated assessment Edit and office access. Use authenticated assessment evidence routes; signed URLs are forbidden for that purpose. v1.1.4: `banner` must be 16:9, `poster` 3:4 and `welcome_screen` (alias `welcome`) 9:19.5 (width:height, measured after normalization, within ±IMAGE_ASPECT_TOLERANCE, default 3%) → otherwise 422 IMAGE_ASPECT_RATIO with `details.expected`, `expected_ratio`, `actual_ratio`, `width`, `height`, `tolerance`. The file stays an orphan until a record uses it and is removed after FILES_ORPHAN_HOURS.",
         "parameters": [
           {
             "schema": {
@@ -18816,7 +18832,7 @@
         "tags": [
           "registry"
         ],
-        "description": "Edit on Resident registry, the barangay in your scope. Makes an MM-RES record without a sign-in (status Unverified, source Barangay Encoder) with its household; the resident can sign up later and is matched as a possible duplicate. 409 ALREADY_IN_REGISTRY when the same name and birth date are already in that barangay.",
+        "description": "Edit on Resident registry, the barangay in your scope. Makes an MM-RES record without a sign-in (status Unverified, source Barangay Encoder) with its household; the resident can sign up later and is matched as a possible duplicate. 409 ALREADY_IN_REGISTRY when the same name and date of birth are already in that barangay.",
         "requestBody": {
           "required": true,
           "content": {
@@ -19713,7 +19729,7 @@
         "tags": [
           "residents"
         ],
-        "description": "Partial: omitted parts are unchanged. `other_families` replaces the list (name-only acknowledgements, as in the app). Every change is kept in the profile history.",
+        "description": "Partial: omitted parts are unchanged. `other_families` replaces the list (name-only acknowledgments, as in the app). Every change is kept in the profile history.",
         "requestBody": {
           "required": true,
           "content": {
@@ -19989,7 +20005,7 @@
         "tags": [
           "residents"
         ],
-        "description": "Members need no account of their own. Up to 30 members (409 MEMBER_LIMIT); the same name and birthdate twice → 409 MEMBER_EXISTS.",
+        "description": "Members need no account of their own. Up to 30 members (409 MEMBER_LIMIT); the same name and date of birth twice → 409 MEMBER_EXISTS.",
         "requestBody": {
           "required": true,
           "content": {
@@ -20723,7 +20739,7 @@
                   "head": {
                     "type": "string",
                     "minLength": 1,
-                    "description": "Account id or resident number of the resident who heads the household (as a citizen heads their own)"
+                    "description": "Account id or resident number of the resident who heads the household (as a resident heads their own)"
                   },
                   "family_name": {
                     "type": "string",
@@ -21314,7 +21330,7 @@
         "tags": [
           "residents"
         ],
-        "description": "Same rules as POST /citizen/family-members (relationship list, 30 members → 409 MEMBER_LIMIT, same name and birthdate → 409 MEMBER_EXISTS, no future birthdate). `linked_account_id` links a resident (in scope; 409 HEAD_CANNOT_BE_MEMBER, ALREADY_LINKED, HEADS_HOUSEHOLD); name, sex and birthdate default from them. Needs Edit on Households. Audited.",
+        "description": "Same rules as POST /citizen/family-members (relationship list, 30 members → 409 MEMBER_LIMIT, same name and date of birth → 409 MEMBER_EXISTS, no future date of birth). `linked_account_id` links a resident (in scope; 409 HEAD_CANNOT_BE_MEMBER, ALREADY_LINKED, HEADS_HOUSEHOLD); name, sex and date of birth default from them. Needs Edit on Households. Audited.",
         "requestBody": {
           "required": true,
           "content": {
@@ -31874,7 +31890,7 @@
     "/api/v1/staff/damage-office-access": {
       "get": {
         "operationId": "listDamageOfficeAccess",
-        "summary": "Current explicit assessment office assignments with versions, and the office catalogue; never grants actions",
+        "summary": "Current explicit assessment office assignments with versions, and the office catalog; never grants actions",
         "tags": [
           "sakuna"
         ],
@@ -38212,7 +38228,7 @@
                                     "type": "null"
                                   }
                                 ],
-                                "description": "Evacuees on record (imported lists): families and people on the past evacuee lists imported for this disaster, never the live centre counts; null without access (municipal staff who can open Evacuee monitoring, Damage & needs or Reports & executive)"
+                                "description": "Evacuees on record (imported lists): families and people on the past evacuee lists imported for this disaster, never the live center counts; null without access (municipal staff who can open Evacuee monitoring, Damage & needs or Reports & executive)"
                               }
                             },
                             "required": [
@@ -39024,7 +39040,7 @@
                               "type": "null"
                             }
                           ],
-                          "description": "Evacuees on record (imported lists): families and people on the past evacuee lists imported for this disaster, never the live centre counts; null without access (municipal staff who can open Evacuee monitoring, Damage & needs or Reports & executive)"
+                          "description": "Evacuees on record (imported lists): families and people on the past evacuee lists imported for this disaster, never the live center counts; null without access (municipal staff who can open Evacuee monitoring, Damage & needs or Reports & executive)"
                         }
                       },
                       "required": [
@@ -39741,11 +39757,11 @@
     "/api/v1/staff/disasters/{id}/teams": {
       "get": {
         "operationId": "listCentreTeams",
-        "summary": "Each centre in the person’s barangays with its team for this disaster",
+        "summary": "Each center in the person’s barangays with its team for this disaster",
         "tags": [
           "Sakuna"
         ],
-        "description": "Every centre in the person’s barangays (round 2, 23 Nov 2026: never the first 500 only). Without `limit` or `cursor` all of them come back as before; with them the centres are paged in the same order (barangay, then name) and `next_cursor` leads on. Past 5,000 centres or staff: 409 TOO_MANY_RECORDS.",
+        "description": "Every center in the person’s barangays (round 2, 23 Nov 2026: never the first 500 only). Without `limit` or `cursor` all of them come back as before; with them the centers are paged in the same order (barangay, then name) and `next_cursor` leads on. Past 5,000 centers or staff: 409 TOO_MANY_RECORDS.",
         "parameters": [
           {
             "schema": {
@@ -40023,7 +40039,7 @@
     "/api/v1/staff/disasters/{id}/teams/{centreId}": {
       "put": {
         "operationId": "putCentreTeam",
-        "summary": "Set a centre’s team for this disaster: one leader and up to 4 members, each on one centre only",
+        "summary": "Set a center’s team for this disaster: one leader and up to 4 members, each on one center only",
         "tags": [
           "Sakuna"
         ],
@@ -40038,7 +40054,7 @@
                     "type": "integer",
                     "minimum": 0,
                     "maximum": 9007199254740991,
-                    "description": "0 for a centre with no team yet"
+                    "description": "0 for a center with no team yet"
                   },
                   "members": {
                     "maxItems": 5,
@@ -40228,7 +40244,7 @@
     "/api/v1/staff/disasters/{id}/teams/{centreId}/history": {
       "get": {
         "operationId": "listCentreTeamHistory",
-        "summary": "Every change to a centre’s team for this disaster, newest first",
+        "summary": "Every change to a center’s team for this disaster, newest first",
         "tags": [
           "Sakuna"
         ],
@@ -40434,7 +40450,7 @@
     "/api/v1/staff/disasters/{id}/teams/export": {
       "get": {
         "operationId": "exportCentreTeams",
-        "summary": "Personnel report: every centre in the person’s barangays with its leader and members for this disaster (CSV)",
+        "summary": "Personnel report: every center in the person’s barangays with its leader and members for this disaster (CSV)",
         "tags": [
           "Sakuna"
         ],
@@ -41378,7 +41394,7 @@
                               "type": "null"
                             }
                           ],
-                          "description": "Evacuees on record (imported lists), kept apart from live centre counts; null without access or on SitReps saved before 20 Nov 2026"
+                          "description": "Evacuees on record (imported lists), kept apart from live center counts; null without access or on SitReps saved before 20 Nov 2026"
                         },
                         "detail": {
                           "anyOf": [
@@ -41852,7 +41868,7 @@
                               "type": "null"
                             }
                           ],
-                          "description": "Breakdowns by barangay, type and centre (sector counts of 1 to 4 as \"<5\"); a part is null when the person who generated it could not see it; the whole is null on SitReps saved before 20 Nov 2026 (SitRep exports)"
+                          "description": "Breakdowns by barangay, type and center (sector counts of 1 to 4 as \"<5\"); a part is null when the person who generated it could not see it; the whole is null on SitReps saved before 20 Nov 2026 (SitRep exports)"
                         }
                       },
                       "required": [
@@ -42255,7 +42271,7 @@
                               "type": "null"
                             }
                           ],
-                          "description": "Evacuees on record (imported lists), kept apart from live centre counts; null without access or on SitReps saved before 20 Nov 2026"
+                          "description": "Evacuees on record (imported lists), kept apart from live center counts; null without access or on SitReps saved before 20 Nov 2026"
                         },
                         "detail": {
                           "anyOf": [
@@ -42729,7 +42745,7 @@
                               "type": "null"
                             }
                           ],
-                          "description": "Breakdowns by barangay, type and centre (sector counts of 1 to 4 as \"<5\"); a part is null when the person who generated it could not see it; the whole is null on SitReps saved before 20 Nov 2026 (SitRep exports)"
+                          "description": "Breakdowns by barangay, type and center (sector counts of 1 to 4 as \"<5\"); a part is null when the person who generated it could not see it; the whole is null on SitReps saved before 20 Nov 2026 (SitRep exports)"
                         }
                       },
                       "required": [
@@ -42919,11 +42935,11 @@
     "/api/v1/staff/disasters/{id}/evacuee-records": {
       "get": {
         "operationId": "listDisasterEvacueeRecords",
-        "summary": "The past evacuee lists imported for a disaster (Pre-DisasterProfile form), by centre and family, with totals",
+        "summary": "The past evacuee lists imported for a disaster (Pre-DisasterProfile form), by center and family, with totals",
         "tags": [
           "Sakuna"
         ],
-        "description": "Imported lists only (kind `evacuees`), never the live centre admissions. Municipal staff who can open Evacuee monitoring, Damage & needs or Reports & executive (View), and the Super Admin; others 403. `centre` narrows to one centre (exact, \"\" for none named); `q` searches names. Items in centre, family and file order, the head first.",
+        "description": "Imported lists only (kind `evacuees`), never the live center admissions. Municipal staff who can open Evacuee monitoring, Damage & needs or Reports & executive (View), and the Super Admin; others 403. `centre` narrows to one center (exact, \"\" for none named); `q` searches names. Items in center, family and file order, the head first.",
         "parameters": [
           {
             "schema": {
@@ -43038,7 +43054,7 @@
                             ],
                             "additionalProperties": false
                           },
-                          "description": "Most people first; \"\" is a row with no centre named"
+                          "description": "Most people first; \"\" is a row with no center named"
                         },
                         "sectors": {
                           "type": "object",
@@ -43072,7 +43088,7 @@
                               "type": "integer",
                               "minimum": -9007199254740991,
                               "maximum": 9007199254740991,
-                              "description": "60 or older on the disaster’s start date (by birthdate)"
+                              "description": "60 or older on the disaster’s start date (by date of birth)"
                             }
                           },
                           "required": [
@@ -43093,7 +43109,7 @@
                         "sectors"
                       ],
                       "additionalProperties": false,
-                      "description": "The whole disaster’s imported lists (not narrowed by centre or q)"
+                      "description": "The whole disaster’s imported lists (not narrowed by center or q)"
                     }
                   },
                   "required": [
@@ -43333,7 +43349,7 @@
     "/api/v1/staff/report-office-access": {
       "get": {
         "operationId": "listReportOfficeAccess",
-        "summary": "Current explicit report office assignments with versions, and the office catalogue; never grants actions",
+        "summary": "Current explicit report office assignments with versions, and the office catalog; never grants actions",
         "tags": [
           "reports"
         ],
@@ -51802,7 +51818,7 @@
     "/api/v1/staff/command-office-access": {
       "get": {
         "operationId": "listCommandOfficeAccess",
-        "summary": "Current explicit office/event assignments with versions, and the office catalogue; never grants actions",
+        "summary": "Current explicit office/event assignments with versions, and the office catalog; never grants actions",
         "tags": [
           "sakuna"
         ],
@@ -71142,7 +71158,7 @@
     "/api/v1/staff/command-incidents/{id}/handoff": {
       "post": {
         "operationId": "requestCommandHandoff",
-        "summary": "Request a canonical internal-office receiver; not centre admission",
+        "summary": "Request a canonical internal-office receiver; not center admission",
         "tags": [
           "sakuna"
         ],
@@ -72253,7 +72269,7 @@
       },
       "get": {
         "operationId": "getCommandCurrentHandoff",
-        "summary": "Current receiving acknowledgement and response-revision binding",
+        "summary": "Current receiving acknowledgment and response-revision binding",
         "tags": [
           "sakuna"
         ],
@@ -72689,7 +72705,7 @@
     "/api/v1/staff/command-receiving/{id}/acknowledge": {
       "post": {
         "operationId": "acknowledgeCommandHandoff",
-        "summary": "Real registered receiver acknowledgement, not free-text or view-as confirmation",
+        "summary": "Real registered receiver acknowledgment, not free-text or view-as confirmation",
         "tags": [
           "sakuna"
         ],
@@ -73083,7 +73099,7 @@
     "/api/v1/staff/command-legacy-incidents/{id}/adopt": {
       "post": {
         "operationId": "adoptLegacyCommandIncident",
-        "summary": "Explicit canonical legacy adoption; normalized photos are labelled copies",
+        "summary": "Explicit canonical legacy adoption; normalized photos are labeled copies",
         "tags": [
           "sakuna"
         ],
@@ -75629,7 +75645,7 @@
     "/api/v1/staff/alert-office-access": {
       "get": {
         "operationId": "listAlertOfficeAccess",
-        "summary": "Current explicit advisory office assignments with versions, and the office catalogue; never grants actions",
+        "summary": "Current explicit advisory office assignments with versions, and the office catalog; never grants actions",
         "tags": [
           "sakuna"
         ],
@@ -94358,7 +94374,7 @@
     "/api/v1/staff/evacuation-office-access": {
       "get": {
         "operationId": "listEvacuationOfficeAccess",
-        "summary": "Actual Super Admin reads current explicit office/receiving-centre assignments with versions, and the office catalogue",
+        "summary": "Actual Super Admin reads current explicit office/receiving-center assignments with versions, and the office catalog",
         "tags": [
           "sakuna"
         ],
@@ -108621,7 +108637,7 @@
     "/api/v1/staff/evacuation-families/{id}/assistance-requests": {
       "get": {
         "operationId": "listScopedEvacuationAssistanceRequests",
-        "summary": "Citizen requests grant no staff transaction authority",
+        "summary": "Resident requests grant no staff transaction authority",
         "tags": [
           "sakuna"
         ],
@@ -110138,7 +110154,7 @@
     "/api/v1/staff/evacuation-planning/sources/{id}": {
       "get": {
         "operationId": "getNonoperationalEvacuationPlanningSource",
-        "summary": "Pure current canonical selected-needs inputs and separately labelled synthetic baseline",
+        "summary": "Pure current canonical selected-needs inputs and separately labeled synthetic baseline",
         "tags": [
           "Nonoperational evacuation planning"
         ],
@@ -128944,7 +128960,7 @@
     "/api/v1/staff/centre-configurations/{id}/administrative-review/history": {
       "get": {
         "operationId": "getSyntheticCentreReviewHistory",
-        "summary": "Immutable private event snapshots under current historical centre scope",
+        "summary": "Immutable private event snapshots under current historical center scope",
         "tags": [
           "Synthetic centre review"
         ],
@@ -135124,7 +135140,7 @@
       },
       "put": {
         "operationId": "assignCoordinationObjectScope",
-        "summary": "Actual Super Admin explicitly assigns supported contact boundaries, never grants actions or centre authority",
+        "summary": "Actual Super Admin explicitly assigns supported contact boundaries, never grants actions or center authority",
         "tags": [
           "directory"
         ],
@@ -135382,7 +135398,7 @@
     "/api/v1/staff/operational-access-catalogue": {
       "get": {
         "operationId": "getOperationalAccessCatalogue",
-        "summary": "Canonical role/action catalogue and actual domain scope contracts; exercise policies confer no authority",
+        "summary": "Canonical role/action catalog and actual domain scope contracts; exercise policies confer no authority",
         "tags": [
           "directory"
         ],
@@ -135578,7 +135594,7 @@
     "/api/v1/staff/centre-import-preview": {
       "post": {
         "operationId": "previewCentreCsvImport",
-        "summary": "Strict stateless preview; no centre/job/row/audit writes, signed actor/source-bound row tickets",
+        "summary": "Strict stateless preview; no center/job/row/audit writes, signed actor/source-bound row tickets",
         "tags": [
           "centres"
         ],
@@ -136698,7 +136714,7 @@
     "/api/v1/centre-profiles": {
       "get": {
         "operationId": "listSharedCentreProfiles",
-        "summary": "Explicitly shared reported centre profiles; no admission or navigation authority",
+        "summary": "Explicitly shared reported center profiles; no admission or navigation authority",
         "tags": [
           "centres"
         ],
@@ -137066,7 +137082,7 @@
     "/api/v1/centre-profiles/{id}": {
       "get": {
         "operationId": "getSharedCentreProfile",
-        "summary": "Fresh allowlisted centre profile; withheld or expired returns404",
+        "summary": "Fresh allowlisted center profile; withheld or expired returns404",
         "tags": [
           "centres"
         ],
@@ -137390,7 +137406,7 @@
     "/api/v1/staff/centre-profile-context": {
       "get": {
         "operationId": "getCentreProfileContext",
-        "summary": "Current centre-profile actions; no automatic grants or operational authority",
+        "summary": "Current center-profile actions; no automatic grants or operational authority",
         "tags": [
           "centres"
         ],
@@ -137523,7 +137539,7 @@
     "/api/v1/staff/centre-profiles": {
       "get": {
         "operationId": "listManagedCentreProfiles",
-        "summary": "Current and historical scoped centre profiles; private fields require separate action",
+        "summary": "Current and historical scoped center profiles; private fields require separate action",
         "tags": [
           "centres"
         ],
@@ -138331,7 +138347,7 @@
     "/api/v1/staff/centre-profiles/{id}": {
       "get": {
         "operationId": "getManagedCentreProfile",
-        "summary": "Durable canonical centre profile with actual source and unavailable authority",
+        "summary": "Durable canonical center profile with actual source and unavailable authority",
         "tags": [
           "centres"
         ],
@@ -138768,7 +138784,7 @@
         "tags": [
           "centres"
         ],
-        "description": "Any material change (status and capacity included) clears the public share, so the app stops listing the centre until it is shared again. `public_share_ended` says whether this edit did that.",
+        "description": "Any material change (status and capacity included) clears the public share, so the app stops listing the center until it is shared again. `public_share_ended` says whether this edit did that.",
         "requestBody": {
           "required": true,
           "content": {
@@ -139032,7 +139048,7 @@
                       "type": "string"
                     },
                     "public_share_ended": {
-                      "description": "True when this edit ended a public share that was in effect: the app no longer lists the centre until it is shared again (POST /staff/centre-profiles/{id}/share). False when the centre was not shared, or the edit changed nothing. Absent only on a replay of an edit recorded before BE-14.",
+                      "description": "True when this edit ended a public share that was in effect: the app no longer lists the center until it is shared again (POST /staff/centre-profiles/{id}/share). False when the center was not shared, or the edit changed nothing. Absent only on a replay of an edit recorded before BE-14.",
                       "type": "boolean"
                     }
                   },
@@ -140535,7 +140551,7 @@
     "/api/v1/staff/centre-configuration-centres": {
       "get": {
         "operationId": "listConfigurationCanonicalCentres",
-        "summary": "Safe canonical managed centre picker; current and historical scope before paging",
+        "summary": "Safe canonical managed center picker; current and historical scope before paging",
         "tags": [
           "sakuna"
         ],
@@ -140860,7 +140876,7 @@
     "/api/v1/staff/centre-configurations": {
       "post": {
         "operationId": "createCentreConfiguration",
-        "summary": "Create private configuration on canonical centre; unknown-ID actor UUID recovery",
+        "summary": "Create private configuration on canonical center; unknown-ID actor UUID recovery",
         "tags": [
           "sakuna"
         ],
@@ -147359,7 +147375,7 @@
     "/api/v1/staff/centre-readiness/context": {
       "get": {
         "operationId": "getCentreReadinessContext",
-        "summary": "Current authenticated readiness identity, action catalogue and canonical MDRRMO reference; no grants inferred",
+        "summary": "Current authenticated readiness identity, action catalog and canonical MDRRMO reference; no grants inferred",
         "tags": [
           "centre-readiness"
         ],
@@ -147551,7 +147567,7 @@
     "/api/v1/staff/centre-readiness-centres": {
       "get": {
         "operationId": "listAssignedReadinessCentres",
-        "summary": "Bounded currently assigned managed centres under current and historical scope",
+        "summary": "Bounded currently assigned managed centers under current and historical scope",
         "tags": [
           "centre-readiness"
         ],
@@ -156221,7 +156237,7 @@
     "/api/v1/staff/centre-readiness/{id}/assignments/{personId}": {
       "post": {
         "operationId": "assignCentreReadinessRoles",
-        "summary": "Actual scoped Access Permissions administrator assigns explicit centre roles; no action inheritance or self-escalation",
+        "summary": "Actual scoped Access Permissions administrator assigns explicit center roles; no action inheritance or self-escalation",
         "tags": [
           "centre-readiness"
         ],
@@ -162754,7 +162770,7 @@
     "/api/v1/staff/normal-arrival/aggregates/{id}/options": {
       "get": {
         "operationId": "getNormalArrivalOptions",
-        "summary": "Bounded real managed centre/active room options for exact canonical selected members",
+        "summary": "Bounded real managed center/active room options for exact canonical selected members",
         "tags": [
           "normal-arrival"
         ],
@@ -171109,7 +171125,7 @@
     "/api/v1/citizen/own-evacuation/arrival-status": {
       "get": {
         "operationId": "getVersionedOwnFamilyArrivalStatus",
-        "summary": "Versioned complete own canonical member roster and safe current labels/arrival-only history; no citizen check-in",
+        "summary": "Versioned complete own canonical member roster and safe current labels/arrival-only history; no resident check-in",
         "tags": [
           "normal-arrival"
         ],
@@ -181771,7 +181787,7 @@
     "/api/v1/staff/normal-transfer/context": {
       "get": {
         "operationId": "getNormalTransferContext",
-        "summary": "Actual actor and explicit assigned receiving-centre labels",
+        "summary": "Actual actor and explicit assigned receiving-center labels",
         "tags": [
           "Normal transfer"
         ],
@@ -188175,7 +188191,7 @@
     "/api/v1/staff/normal-transfer/receiving-inbox": {
       "get": {
         "operationId": "getNormalTransferReceivingInbox",
-        "summary": "Explicit assigned centre and scoped canonical family labels; no inferred empty queue",
+        "summary": "Explicit assigned center and scoped canonical family labels; no inferred empty queue",
         "tags": [
           "Normal transfer"
         ],
@@ -188713,7 +188729,7 @@
                         "transfers"
                       ],
                       "additionalProperties": false,
-                      "description": "Incoming transfers to this centre held by families outside your office or barangay scope, across all pages: counted, never listed or identified"
+                      "description": "Incoming transfers to this center held by families outside your office or barangay scope, across all pages: counted, never listed or identified"
                     },
                     "next_cursor": {
                       "type": [
@@ -224918,7 +224934,7 @@
     "/api/v1/staff/relief-access": {
       "get": {
         "operationId": "listReliefAccess",
-        "summary": "Actual Super Admin reads current explicit relief office/warehouse scopes with versions, and the office catalogue; no writes",
+        "summary": "Actual Super Admin reads current explicit relief office/warehouse scopes with versions, and the office catalog; no writes",
         "tags": [
           "sakuna"
         ],
@@ -225558,7 +225574,7 @@
     "/api/v1/staff/relief-warehouses/{id}": {
       "get": {
         "operationId": "getReliefWarehouseReference",
-        "summary": "Current office, warehouse and barangay scope; Manage relief catalogue also reads unassigned warehouses in own relief offices",
+        "summary": "Current office, warehouse and barangay scope; Manage relief catalog also reads unassigned warehouses in own relief offices",
         "tags": [
           "sakuna"
         ],
@@ -231517,7 +231533,7 @@
       },
       "patch": {
         "operationId": "editOwnReliefDraft",
-        "summary": "Own draft quantity, need and citizen note; protected references retained server-side; version and UUID required",
+        "summary": "Own draft quantity, need and resident note; protected references retained server-side; version and UUID required",
         "tags": [
           "sakuna"
         ],
@@ -235627,7 +235643,7 @@
     "/api/v1/staff/relief-intakes": {
       "get": {
         "operationId": "listAssignedReliefIntakes",
-        "summary": "Complete scoped submitted intake queue; citizen drafts excluded",
+        "summary": "Complete scoped submitted intake queue; resident drafts excluded",
         "tags": [
           "sakuna"
         ],
@@ -240319,7 +240335,7 @@
     "/api/v1/staff/relief-program-rule-context": {
       "get": {
         "operationId": "listReliefRulePrograms",
-        "summary": "Actual assigned scoped programme rule options",
+        "summary": "Actual assigned scoped program rule options",
         "tags": [
           "sakuna"
         ],
@@ -251652,7 +251668,7 @@
     "/api/v1/staff/relief-operations/{intake_id}/mapping": {
       "post": {
         "operationId": "mapReliefAssessment",
-        "summary": "Bind one active programme item without intake or stock mutation",
+        "summary": "Bind one active program item without intake or stock mutation",
         "tags": [
           "sakuna"
         ],
@@ -307111,7 +307127,7 @@
     "/api/v1/catalog": {
       "get": {
         "operationId": "getCatalog",
-        "summary": "The Dokyu and Tulong catalogue (public)",
+        "summary": "The Dokyu and Tulong catalog (public)",
         "tags": [
           "catalog"
         ],
@@ -307179,7 +307195,7 @@
     "/api/v1/catalog/{key}": {
       "get": {
         "operationId": "getCatalogItem",
-        "summary": "One catalogue service (public)",
+        "summary": "One catalog service (public)",
         "tags": [
           "catalog"
         ],
@@ -307221,7 +307237,7 @@
     "/api/v1/staff/services": {
       "get": {
         "operationId": "listStaffServices",
-        "summary": "Services catalogue / Programs (staff)",
+        "summary": "Services catalog / Programs (staff)",
         "tags": [
           "catalog"
         ],
@@ -307523,7 +307539,7 @@
         "tags": [
           "catalog"
         ],
-        "description": "Needs the catalogue page (Services catalogue / Programs) and View on the item. v1.1.2: staff without the catalogue page who can file walk-ins for the service (queue page + Process on the item, at their level) get its live form with `access: \"walk_in\"` (no draft, `can_manage` false).",
+        "description": "Needs the catalog page (Services catalog / Programs) and View on the item. v1.1.2: staff without the catalog page who can file walk-ins for the service (queue page + Process on the item, at their level) get its live form with `access: \"walk_in\"` (no draft, `can_manage` false).",
         "parameters": [
           {
             "schema": {
@@ -308937,7 +308953,7 @@
                     },
                     "fee_assessed": {
                       "type": "boolean",
-                      "description": "v1.1.5: true once the office set the fee for this request (POST /staff/requests/{id}/fee); `fee` then holds the assessed amount, not the catalogue fee"
+                      "description": "v1.1.5: true once the office set the fee for this request (POST /staff/requests/{id}/fee); `fee` then holds the assessed amount, not the catalog fee"
                     },
                     "fee_centavos": {
                       "anyOf": [
@@ -308988,7 +309004,7 @@
                         "paid",
                         "closed"
                       ],
-                      "description": "v1.1.5: free; awaiting_assessment (the office has not set the fee yet: do not show the catalogue fee); due; paid (receipt issued). BE-11: closed, the request closed (Cancelled, Rejected…) before it was paid: nothing is due and it can no longer be paid (409 REQUEST_CLOSED)"
+                      "description": "v1.1.5: free; awaiting_assessment (the office has not set the fee yet: do not show the catalog fee); due; paid (receipt issued). BE-11: closed, the request closed (Cancelled, Rejected…) before it was paid: nothing is due and it can no longer be paid (409 REQUEST_CLOSED)"
                     },
                     "version": {
                       "type": "integer",
@@ -309543,7 +309559,7 @@
         "tags": [
           "requests"
         ],
-        "description": "For a record imported from a file (source Imported) that no resident was linked to, or the wrong one. Needs Import past records on its programme. The same resident again changes nothing. 409 NOT_IMPORTED for any other request; 409 VERSION_CONFLICT on a stale `expected_version`. Audited (request.link_resident).",
+        "description": "For a record imported from a file (source Imported) that no resident was linked to, or the wrong one. Needs Import past records on its program. The same resident again changes nothing. 409 NOT_IMPORTED for any other request; 409 VERSION_CONFLICT on a stale `expected_version`. Audited (request.link_resident).",
         "requestBody": {
           "required": true,
           "content": {
@@ -310490,7 +310506,7 @@
         "tags": [
           "requests"
         ],
-        "description": "For a verified resident in your barangays (by resident id or MM-RES number); Process on the item. Same form, window and eligibility rules as the app. `received`: requirements handed over at the counter; `pay_now`: payment taken now (v1.1.6: cashier roles only, else 403 `CASHIER_ROLE_REQUIRED`; file without it and the Treasurer records the payment). Source \"Barangay Encoder\".",
+        "description": "For a verified resident in your barangays (by account id or resident number, MM-RES-…); Process on the item. Same form, window and eligibility rules as the app. `received`: requirements handed over at the counter; `pay_now`: payment taken now (v1.1.6: cashier roles only, else 403 `CASHIER_ROLE_REQUIRED`; file without it and the Treasurer records the payment). Source \"Barangay Encoder\".",
         "requestBody": {
           "required": true,
           "content": {
@@ -316832,7 +316848,7 @@
       },
       "put": {
         "operationId": "putMySignature",
-        "summary": "Save my signature (normalised strokes, or an uploaded PNG)",
+        "summary": "Save my signature (normalized strokes, or an uploaded PNG)",
         "tags": [
           "digital-id"
         ],
@@ -317614,11 +317630,11 @@
     "/api/v1/evacuation-centres": {
       "get": {
         "operationId": "listEvacuationCentres",
-        "summary": "Evacuation centres with live occupancy",
+        "summary": "Evacuation centers with live occupancy",
         "tags": [
           "sakuna"
         ],
-        "description": "`is_sample` rows are placeholders until MDRRMO lists the real centres: label them.",
+        "description": "`is_sample` rows are placeholders until MDRRMO lists the real centers: label them.",
         "parameters": [
           {
             "schema": {
@@ -318620,7 +318636,7 @@
     "/api/v1/staff/evacuation-centres": {
       "get": {
         "operationId": "staffListEvacuationCentres",
-        "summary": "Evacuation centres in my barangays",
+        "summary": "Evacuation centers in my barangays",
         "tags": [
           "sakuna"
         ],
@@ -318716,7 +318732,7 @@
       },
       "post": {
         "operationId": "createEvacuationCentre",
-        "summary": "Add an evacuation centre (Publish)",
+        "summary": "Add an evacuation center (Publish)",
         "tags": [
           "sakuna"
         ],
@@ -318880,7 +318896,7 @@
     "/api/v1/staff/evacuation-centres/{id}": {
       "get": {
         "operationId": "staffGetEvacuationCentre",
-        "summary": "One legacy evacuation centre; managed profiles require protected protocol",
+        "summary": "One legacy evacuation center; managed profiles require protected protocol",
         "tags": [
           "sakuna"
         ],
@@ -318955,7 +318971,7 @@
       },
       "patch": {
         "operationId": "updateEvacuationCentre",
-        "summary": "Edit a centre (occupancy/status: Respond; anything else: Publish)",
+        "summary": "Edit a center (occupancy/status: Respond; anything else: Publish)",
         "tags": [
           "sakuna"
         ],
@@ -319139,7 +319155,7 @@
       },
       "delete": {
         "operationId": "deleteEvacuationCentre",
-        "summary": "Remove an empty centre (Publish)",
+        "summary": "Remove an empty center (Publish)",
         "tags": [
           "sakuna"
         ],
@@ -321457,7 +321473,7 @@
                                     ],
                                     "additionalProperties": false
                                   },
-                                  "description": "Owner, 30 Nov 2026: the releases counted in releases_in_range, by the barangay each was authorised for (the relief intake's barangay); barangays with at least one release, most releases first (then most families, then name). Only barangays in your Sakuna scope and, with barangay_id, that barangay"
+                                  "description": "Owner, 30 Nov 2026: the releases counted in releases_in_range, by the barangay each was authorized for (the relief intake's barangay); barangays with at least one release, most releases first (then most families, then name). Only barangays in your Sakuna scope and, with barangay_id, that barangay"
                                 },
                                 "relief_by_item": {
                                   "type": "array",
@@ -321797,7 +321813,7 @@
         "tags": [
           "sakuna"
         ],
-        "description": "Owner, 1 Dec 2026 (Reports & executive › Relief distribution). The physical relief releases recorded in the range (stock_release movements in your relief warehouses, as the Sakuna overview's relief block counts them), grouped by the barangay each release was authorised for and by item and unit, with totals and the newest 25 releases. Relief & logistics View and a relief office are required (none: 403 RELIEF_OFFICE_UNASSIGNED); only barangays in your Sakuna scope are named, and a release with no recorded barangay or one outside your barangays is counted under left_out (without barangay_ids). Families are counted, never named. Range default: the last 90 days.",
+        "description": "Owner, 1 Dec 2026 (Reports & executive › Relief distribution). The physical relief releases recorded in the range (stock_release movements in your relief warehouses, as the Sakuna overview's relief block counts them), grouped by the barangay each release was authorized for and by item and unit, with totals and the newest 25 releases. Relief & logistics View and a relief office are required (none: 403 RELIEF_OFFICE_UNASSIGNED); only barangays in your Sakuna scope are named, and a release with no recorded barangay or one outside your barangays is counted under left_out (without barangay_ids). Families are counted, never named. Range default: the last 90 days.",
         "parameters": [
           {
             "schema": {
@@ -323785,11 +323801,11 @@
     "/api/v1/staff/sakuna-analytics/evacuation-centres": {
       "get": {
         "operationId": "getCentreAnalytics",
-        "summary": "Evacuation centre figures: manual listing, admission-backed occupancy, daily evacuee flows (Sakuna v2 §3)",
+        "summary": "Evacuation center figures: manual listing, admission-backed occupancy, daily evacuee flows (Sakuna v2 §3)",
         "tags": [
           "sakuna"
         ],
-        "description": "`listing`: legacy centres (Evacuation centres), occupancy typed in by hand and labelled so. `profiles`: managed centre profiles as reported (Centre profiles, the sub behind the Evacuation centres page). `roster`: people recorded present per centre within the caller's evacuation office and barangay scope (Evacuee monitoring; no office: denied EVAC_OFFICE_UNASSIGNED). `managed`: managed centres with approved readiness and a counter (Centre readiness, View readiness private): every managed centre for a Super Admin or a whole-LGU Sakuna scope (`basis: lgu_wide`), otherwise the centres assigned to the caller (`basis: assigned`); others are excluded with reasons, never zero; a narrower scope with no assigned readiness centre: denied READINESS_CENTRE_UNASSIGNED. `flows`: people arriving, checking out and transferring per day from the immutable evacuation history (Evacuee monitoring, office and barangay scope). Synthetic-arrival centres are excluded.",
+        "description": "`listing`: legacy centers (Evacuation centers), occupancy typed in by hand and labeled so. `profiles`: managed center profiles as reported (Center profiles, the sub behind the Evacuation centers page). `roster`: people recorded present per center within the caller's evacuation office and barangay scope (Evacuee monitoring; no office: denied EVAC_OFFICE_UNASSIGNED). `managed`: managed centers with approved readiness and a counter (Center readiness, View readiness private): every managed center for a Super Admin or a whole-LGU Sakuna scope (`basis: lgu_wide`), otherwise the centers assigned to the caller (`basis: assigned`); others are excluded with reasons, never zero; a narrower scope with no assigned readiness center: denied READINESS_CENTRE_UNASSIGNED. `flows`: people arriving, checking out and transferring per day from the immutable evacuation history (Evacuee monitoring, office and barangay scope). Synthetic-arrival centers are excluded.",
         "parameters": [
           {
             "schema": {
@@ -324386,7 +324402,7 @@
                                     "assigned",
                                     "lgu_wide"
                                   ],
-                                  "description": "`assigned`: the centres assigned to the caller for readiness. `lgu_wide`: every managed centre (Super Admin, or readiness private with a whole-LGU Sakuna scope)."
+                                  "description": "`assigned`: the centers assigned to the caller for readiness. `lgu_wide`: every managed center (Super Admin, or readiness private with a whole-LGU Sakuna scope)."
                                 },
                                 "assigned_centres": {
                                   "type": "integer",
@@ -324789,7 +324805,7 @@
                           "type": "null"
                         }
                       ],
-                      "description": "Owner, 30 Nov 2026: centres with anyone checked in now (the roster's centres: Evacuee monitoring, your evacuation offices and barangays; synthetic-arrival centres excluded). Null when the roster is denied or unavailable"
+                      "description": "Owner, 30 Nov 2026: centers with anyone checked in now (the roster's centers: Evacuee monitoring, your evacuation offices and barangays; synthetic-arrival centers excluded). Null when the roster is denied or unavailable"
                     },
                     "families_sheltered": {
                       "anyOf": [
@@ -324802,7 +324818,7 @@
                           "type": "null"
                         }
                       ],
-                      "description": "Owner, 30 Nov 2026: families with at least one member checked in now, under the roster's scope (each family once, even across centres). New as a total: roster.data.by_centre[].present_families is per centre, and managed.data.present_families counts only approved readiness centres. Null when the roster is denied or unavailable"
+                      "description": "Owner, 30 Nov 2026: families with at least one member checked in now, under the roster's scope (each family once, even across centers). New as a total: roster.data.by_centre[].present_families is per center, and managed.data.present_families counts only approved readiness centers. Null when the roster is denied or unavailable"
                     },
                     "support_needs": {
                       "anyOf": [
@@ -324914,7 +324930,7 @@
                                 ],
                                 "additionalProperties": false
                               },
-                              "description": "Per centre with anyone checked in (as roster.data.by_centre), families with each need; a family with members in two centres counts in both"
+                              "description": "Per center with anyone checked in (as roster.data.by_centre), families with each need; a family with members in two centers counts in both"
                             }
                           },
                           "required": [
@@ -325076,7 +325092,7 @@
                         "cards"
                       ],
                       "additionalProperties": false,
-                      "description": "API-DASHBOARDS §6 (GF-20): daily series for the evacuation centre figure cards, each under its block gate"
+                      "description": "API-DASHBOARDS §6 (GF-20): daily series for the evacuation center figure cards, each under its block gate"
                     }
                   },
                   "required": [
@@ -325147,7 +325163,7 @@
         "tags": [
           "sakuna"
         ],
-        "description": "State and level totals count advisories created in the range; trends count publications in the range. S04 needs an advisory office assignment (none: denied ALERT_OFFICE_UNASSIGNED). `managed` is the set GET /staff/alert-advisories lists (the board and the library); `legacy` is older advisories (GET /advisories), which neither lists and the app does not show, so add them to `managed` only as a separate, labelled figure. `summary` counts `managed` only (BE-14, QA-04 M3). No scheduled state, no category and no real delivery data exist (see not_available).",
+        "description": "State and level totals count advisories created in the range; trends count publications in the range. S04 needs an advisory office assignment (none: denied ALERT_OFFICE_UNASSIGNED). `managed` is the set GET /staff/alert-advisories lists (the board and the library); `legacy` is older advisories (GET /advisories), which neither lists and the app does not show, so add them to `managed` only as a separate, labeled figure. `summary` counts `managed` only (BE-14, QA-04 M3). No scheduled state, no category and no real delivery data exist (see not_available).",
         "parameters": [
           {
             "schema": {
@@ -326210,11 +326226,11 @@
     "/api/v1/staff/evacuee-profiling/centres": {
       "get": {
         "operationId": "listProfilingCentres",
-        "summary": "Managed centres with people recorded present, for the family-profiling picker (Sakuna v2 §5)",
+        "summary": "Managed centers with people recorded present, for the family-profiling picker (Sakuna v2 §5)",
         "tags": [
           "sakuna"
         ],
-        "description": "Evacuee monitoring View with an evacuation office assignment. Counts are of the people recorded present that the caller may see (their evacuation offices and barangays); centres with none are not listed. `can_export` says whether the caller holds View evacuee needs and Export reports and is the actual actor.",
+        "description": "Evacuee monitoring View with an evacuation office assignment. Counts are of the people recorded present that the caller may see (their evacuation offices and barangays); centers with none are not listed. `can_export` says whether the caller holds View evacuee needs and Export reports and is the actual actor.",
         "security": [
           {
             "bearerAuth": []
@@ -326313,7 +326329,7 @@
         "tags": [
           "sakuna"
         ],
-        "description": "Evacuee monitoring View + View evacuee needs, office and barangay scope, the centre in scope. `template_differences` counts the people the template's own formulas count differently from its headers (defects D-1, D-2, Q-25): show them before download. `data_gaps.member_name_unplaced` counts members whose names are not stored in parts (their name cells stay blank).",
+        "description": "Evacuee monitoring View + View evacuee needs, office and barangay scope, the center in scope. `template_differences` counts the people the template's own formulas count differently from its headers (defects D-1, D-2, Q-25): show them before download. `data_gaps.member_name_unplaced` counts members whose names are not stored in parts (their name cells stay blank).",
         "parameters": [
           {
             "schema": {
@@ -326786,11 +326802,11 @@
     "/api/v1/staff/evacuee-profiling/centres/{id}/export": {
       "get": {
         "operationId": "exportFamilyProfiling",
-        "summary": "The LGU Pre-DisasterProfile template filled with the people present in one centre (Sakuna v2 §5; audited)",
+        "summary": "The LGU Pre-DisasterProfile template filled with the people present in one center (Sakuna v2 §5; audited)",
         "tags": [
           "sakuna"
         ],
-        "description": "Actual actor; Evacuee monitoring View + View evacuee needs + Export reports (no role holds it by default, Q-17); office and barangay scope on every family; the centre in scope. Families outside scope: 409 PROFILING_SCOPE_INCOMPLETE unless `accept_partial=true`, and then the filename ends -PARTIAL and the file properties say so (the sheet is never marked). More than 2,000 people: 409 PROFILING_TOO_LARGE; export one room at a time with `room_id`. Exports and refused attempts are audited (counts and codes, never personal values).",
+        "description": "Actual actor; Evacuee monitoring View + View evacuee needs + Export reports (no role holds it by default, Q-17); office and barangay scope on every family; the center in scope. Families outside scope: 409 PROFILING_SCOPE_INCOMPLETE unless `accept_partial=true`, and then the filename ends -PARTIAL and the file properties say so (the sheet is never marked). More than 2,000 people: 409 PROFILING_TOO_LARGE; export one room at a time with `room_id`. Exports and refused attempts are audited (counts and codes, never personal values).",
         "parameters": [
           {
             "schema": {
@@ -341078,11 +341094,11 @@
     "/api/v1/staff/resident-analytics": {
       "get": {
         "operationId": "getResidentAnalytics",
-        "summary": "Residents overview figures: registered, verification, funnel, Digital IDs, channels, age × sex (DB-30)",
+        "summary": "Residents overview figures: registered, verification, funnel, Resident IDs, channels, age × sex (DB-30)",
         "tags": [
           "overview"
         ],
-        "description": "Counts only: no census or population figure (Q-52). Blocks: `registrations`, `funnel`, `channels`, `demographics` (Resident registry), `verification` (Verification queue), `households` (Households), `digital_id` (Digital ID → Resident IDs). Age × sex is suppressed on the server (Q-17). Digital ID claimed and the staff registration channel are recorded from `recorded_since`; older records are \"not recorded\" (Q-53, Q-60). Default range 30 days. API-DASHBOARDS.md §3. Optional `sector` (owner, 7 Dec 2026) narrows every figure to the residents in that sector; it is echoed as `sector` and `filters.sector`.",
+        "description": "Counts only: no census or population figure (Q-52). Blocks: `registrations`, `funnel`, `channels`, `demographics` (Resident registry), `verification` (Verification queue), `households` (Households), `digital_id` (Resident ID tab, key `digital-id` → Resident IDs). Age × sex is suppressed on the server (Q-17). Resident ID claimed and the staff registration channel are recorded from `recorded_since`; older records are \"not recorded\" (Q-53, Q-60). Default range 30 days. API-DASHBOARDS.md §3. Optional `sector` (owner, 7 Dec 2026) narrows every figure to the residents in that sector; it is echoed as `sector` and `filters.sector`.",
         "parameters": [
           {
             "schema": {
@@ -345896,7 +345912,7 @@
                                     ],
                                     "additionalProperties": false
                                   },
-                                  "description": "People served by age: each approved applicant once, by age today (Manila) from the profile birthdate; no birthdate or no profile is not_recorded. The bands add up to approved_applicants. Small numbers (owner, 30 Nov 2026), on the whole selection: with 1 to 4 approved applicants every band is hidden (count null, display \"hidden\") and by_age_hidden_table is true; otherwise a band of 1 to 4 is count null, suppressed under_5, display \"<5\", and 0 or 5 and more show exactly. None approved: every band 0"
+                                  "description": "People served by age: each approved applicant once, by age today (Manila) from the profile date of birth; no date of birth or no profile is not_recorded. The bands add up to approved_applicants. Small numbers (owner, 30 Nov 2026), on the whole selection: with 1 to 4 approved applicants every band is hidden (count null, display \"hidden\") and by_age_hidden_table is true; otherwise a band of 1 to 4 is count null, suppressed under_5, display \"<5\", and 0 or 5 and more show exactly. None approved: every band 0"
                                 },
                                 "by_age_hidden_table": {
                                   "type": "boolean",
@@ -345969,7 +345985,7 @@
                               "properties": {
                                 "incomplete": {
                                   "type": "boolean",
-                                  "description": "True when a programme was left out (reason ANALYTICS_LOCAL_LIMIT); the block is then partial"
+                                  "description": "True when a program was left out (reason ANALYTICS_LOCAL_LIMIT); the block is then partial"
                                 },
                                 "programmes": {
                                   "type": "array",
@@ -346992,7 +347008,7 @@
         "tags": [
           "overview"
         ],
-        "description": "The catalogue's own \"days\" text is never parsed. Needs the catalogue page and Approve on the service (or Super Admin; Q-57). null clears it. Actual actor only.",
+        "description": "The catalog's own \"days\" text is never parsed. Needs the catalog page and Approve on the service (or Super Admin; Q-57). null clears it. Actual actor only.",
         "requestBody": {
           "required": true,
           "content": {
@@ -347156,7 +347172,7 @@
     "/api/v1/staff/tulong-programmes/{key}/budgets": {
       "get": {
         "operationId": "listTulongProgrammeBudgets",
-        "summary": "A Tulong programme's budgets by period (Q-49)",
+        "summary": "A Tulong program's budgets by period (Q-49)",
         "tags": [
           "overview"
         ],
@@ -347380,11 +347396,11 @@
     "/api/v1/staff/tulong-programmes/{key}/budget": {
       "put": {
         "operationId": "setTulongProgrammeBudget",
-        "summary": "Enter a Tulong programme budget for a period (Q-49; audited)",
+        "summary": "Enter a Tulong program budget for a period (Q-49; audited)",
         "tags": [
           "overview"
         ],
-        "description": "Amount in centavos. One budget per programme and period start (the same start updates it); periods may not overlap (409 BUDGET_PERIOD_OVERLAP). Needs Programs and Approve on the programme (or Super Admin; Q-57). Actual actor only.",
+        "description": "Amount in centavos. One budget per program and period start (the same start updates it); periods may not overlap (409 BUDGET_PERIOD_OVERLAP). Needs Programs and Approve on the program (or Super Admin; Q-57). Actual actor only.",
         "requestBody": {
           "required": true,
           "content": {
@@ -347566,7 +347582,7 @@
       },
       "delete": {
         "operationId": "removeTulongProgrammeBudget",
-        "summary": "Remove a programme budget entered by mistake (Q-49; audited)",
+        "summary": "Remove a program budget entered by mistake (Q-49; audited)",
         "tags": [
           "overview"
         ],
@@ -348451,7 +348467,7 @@
         "tags": [
           "registry"
         ],
-        "description": "Newest first. Dokyu needs the Dokyu tab, Tulong the Tulong tab; a kind you cannot open is left out and named in withheld. released_centavos: the cash released to this resident in all (payouts and imported releases). possible: imported past Tulong records linked to nobody whose name agrees with this resident (same barangay, or the same birth date); staff with Import past records link them with POST /staff/requests/{id}/link-resident.",
+        "description": "Newest first. Dokyu needs the Dokyu tab, Tulong the Tulong tab; a kind you cannot open is left out and named in withheld. released_centavos: the cash released to this resident in all (payouts and imported releases). possible: imported past Tulong records linked to nobody whose name agrees with this resident (same barangay, or the same date of birth); staff with Import past records link them with POST /staff/requests/{id}/link-resident.",
         "parameters": [
           {
             "schema": {
@@ -348917,7 +348933,7 @@
     "/api/v1/dev/users": {
       "get": {
         "operationId": "devListUsers",
-        "summary": "Demo accounts (citizens and staff) for local sign-in",
+        "summary": "Demo accounts (residents and staff) for local sign-in",
         "tags": [
           "dev"
         ],
@@ -349633,7 +349649,7 @@
     },
     {
       "name": "residents",
-      "description": "Resident master profile (citizen) and registry (staff)"
+      "description": "Resident master profile (the resident’s own) and registry (staff)"
     },
     {
       "name": "verification",
@@ -349641,15 +349657,15 @@
     },
     {
       "name": "catalog",
-      "description": "Dokyu and Tulong service catalogue (public) and service management (staff)"
+      "description": "Dokyu and Tulong service catalog (public) and service management (staff)"
     },
     {
       "name": "requests",
-      "description": "Dokyu requests and Tulong applications: citizen filing (S13), staff workflow (S14), appeals and release (S15)"
+      "description": "Dokyu requests and Tulong applications: resident filing (S13), staff workflow (S14), appeals and release (S15)"
     },
     {
       "name": "request-chat",
-      "description": "Request chat (BE-10): one chat per request between the resident and the office staff who can open it, and one per Sakuna incident report (owner, 23 Nov 2026); quick replies and the after-hours automatic reply"
+      "description": "Request chat (BE-10): one chat per Dokyu request or Tulong application between the resident and the office staff who can open it, and one per Sakuna incident report (owner, 23 Nov 2026); quick replies and the after-hours automatic reply"
     },
     {
       "name": "digital-id",
@@ -349661,7 +349677,7 @@
     },
     {
       "name": "imports",
-      "description": "Historical imports: existing records brought in from a spreadsheet (citizen registry, MSWDO Tulong history): template, read, check, save in batches, failed rows, undo"
+      "description": "Historical imports: existing records brought in from a spreadsheet (resident registry, MSWDO Tulong history): template, read, check, save in batches, failed rows, undo"
     },
     {
       "name": "payments",
@@ -349669,7 +349685,7 @@
     },
     {
       "name": "sakuna",
-      "description": "Sakuna (S21): incident reports (IR refs), hotlines, evacuation centres, advisories"
+      "description": "Sakuna (S21): incident reports (IR refs), hotlines, evacuation centers, advisories"
     },
     {
       "name": "balita",
@@ -349693,7 +349709,7 @@
     },
     {
       "name": "overview",
-      "description": "Dashboards: section overview figures (service, resident and payment analytics), the staff inputs behind them (processing days, programme budgets) and overview exports"
+      "description": "Dashboards: section overview figures (service, resident and payment analytics), the staff inputs behind them (processing days, program budgets) and overview exports"
     },
     {
       "name": "support",

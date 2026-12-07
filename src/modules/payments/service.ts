@@ -20,6 +20,7 @@ import { assertCashierFor } from './cashier.ts';
 import { feeCentavos, insertPayment, refundDue } from './rows.ts';
 import { formatPeso } from '../../lib/format-money.ts';
 import { formatDate } from '../../lib/format-date.ts';
+import { recordNoun } from '../../lib/display-words.ts';
 
 const ONLINE: readonly OnlineMethod[] = ['GCash', 'Maya'];
 const isOnline = (m: string): m is OnlineMethod => (ONLINE as readonly string[]).includes(m);
@@ -128,7 +129,7 @@ async function settle(
 async function myRequestRow(tx: RepositoryFactory, userId: string, id: string) {
   const repo = tx.repo(C.requests);
   const r = (await repo.get(id)) ?? (await repo.findOne({ reference_no: id }));
-  if (!r || r.applicant_user_id !== userId) throw new AppError(404, 'NOT_FOUND', `No request "${id}"`);
+  if (!r || r.applicant_user_id !== userId) throw new AppError(404, 'NOT_FOUND', `No request or application "${id}"`);
   return r;
 }
 
@@ -139,9 +140,9 @@ export async function createIntent(req: FastifyRequest, requestId: string, metho
   const minutes = req.server.config.PAYMENT_CHECKOUT_MINUTES;
   return store.run(async (tx) => {
     const r = await myRequestRow(tx, user.id, requestId);
-    if (!r.requires_payment) throw new AppError(409, 'NO_FEE', 'This request has no fee');
-    if (r.receipt) throw new AppError(409, 'ALREADY_PAID', 'This request is already paid');
-    if (!isOpenRequest(r)) throw new AppError(409, 'REQUEST_CLOSED', `The request is ${r.status}`);
+    if (!r.requires_payment) throw new AppError(409, 'NO_FEE', `This ${recordNoun(r.kind)} has no fee`);
+    if (r.receipt) throw new AppError(409, 'ALREADY_PAID', `This ${recordNoun(r.kind)} is already paid`);
+    if (!isOpenRequest(r)) throw new AppError(409, 'REQUEST_CLOSED', `The ${recordNoun(r.kind)} is ${r.status}`);
     if (assessed(r) && !r.fee_assessed) throw new AppError(409, 'FEE_NOT_SET', 'The office has not set the fee yet');
     const def = await definitionAt(tx, r.service_key, r.service_version);
     if (!def.payment.methods.includes(method))
@@ -228,7 +229,7 @@ export async function myReceipt(req: FastifyRequest, id: string) {
  */
 export async function assertPayableRequest(store: RepositoryFactory, p: Pick<PaymentRow, 'request_id'>) {
   const r = await store.repo(C.requests).get(p.request_id);
-  if (r && !isOpenRequest(r)) throw new AppError(409, 'REQUEST_CLOSED', `The request is ${r.status}`, { status: r.status });
+  if (r && !isOpenRequest(r)) throw new AppError(409, 'REQUEST_CLOSED', `The ${recordNoun(r.kind)} is ${r.status}`, { status: r.status });
 }
 
 // ---- Webhooks
@@ -405,10 +406,10 @@ export async function markPaid(req: FastifyRequest, id: string) {
     const r = await tx.repo(C.requests).require(p.request_id);
     assertCashierFor(ctx.person, r);
     // BE-11: as POST /staff/requests/{id}/payment: a closed request takes no payment (its pending one was voided).
-    if (!isOpenRequest(r)) throw new AppError(409, 'REQUEST_CLOSED', `The request is ${r.status}`, { status: r.status });
+    if (!isOpenRequest(r)) throw new AppError(409, 'REQUEST_CLOSED', `The ${recordNoun(r.kind)} is ${r.status}`, { status: r.status });
     if (p.status !== 'pending') throw new AppError(409, 'PAYMENT_NOT_PENDING', `Payment ${p.ref} is ${p.status}`);
     if (p.provider !== 'counter') throw new AppError(409, 'ONLINE_PAYMENT', 'Online payments are confirmed by the gateway, not by staff');
-    if (r.receipt) throw new AppError(409, 'ALREADY_PAID', 'This request is already paid');
+    if (r.receipt) throw new AppError(409, 'ALREADY_PAID', `This ${recordNoun(r.kind)} is already paid`);
     const paid = await settle(tx, deps, p, deps.clock.now().toISOString(), { actor: actor(ctx), user_id: ctx.user.id }, null);
     await appendAudit(tx, req, {
       action: 'payment.mark_paid',

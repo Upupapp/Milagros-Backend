@@ -20,6 +20,7 @@ import { AppError } from '../../lib/errors.ts';
 import { can, canOpenSub, canOpenTab, inScope, tabByKey, visibleBarangays, visibleItems, type Person } from '../access/engine.ts';
 import { subSlug, TABS } from '../access/portal/nav.ts';
 import { assertCan, assertSub, requireStaff, scopeIn } from '../access/service.ts';
+import { SUB_DISPLAY, tabLabel } from '../access/section-permissions.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { storeThenRecord } from '../files/service.ts';
 import { notifyStaff } from '../staff-notices/service.ts';
@@ -378,9 +379,10 @@ async function entriesFor(deps: Deps, p: Person): Promise<Entry[]> {
       if (canOpenSub(p, t.key, sub.slug))
         out.push({
           type: 'page',
-          title: sub.label,
-          subtitle: `${t.cluster} › ${t.label}`,
-          text: t.label,
+          // Standards batch 3: the names staff see (display labels); the stored label still finds the page.
+          title: SUB_DISPLAY[sub.slug] ?? sub.label,
+          subtitle: `${t.cluster} › ${tabLabel(t.key)}`,
+          text: tabLabel(t.key) === t.label ? t.label : `${tabLabel(t.key)} ${t.label}`,
           icon: t.icon,
           link: [`/${t.key}/${sub.slug}`],
         });
@@ -431,7 +433,7 @@ async function entriesFor(deps: Deps, p: Person): Promise<Entry[]> {
       out.push({
         type: 'service',
         title: s.item,
-        subtitle: `${kind === 'dokyu' ? 'Dokyu' : 'Tulong'} › ${sub}`,
+        subtitle: `${kind === 'dokyu' ? 'Dokyu' : 'Tulong'} › ${SUB_DISPLAY[subSlug(sub)] ?? sub}`,
         text: `${kind} ${s.status}`,
         icon: s.icon ?? 'doc',
         link: [`/${kind}/${subSlug(sub)}`],

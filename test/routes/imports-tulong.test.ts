@@ -86,7 +86,7 @@ describe('historical imports: Tulong past records', () => {
     assert.equal(t.statusCode, 200, t.body);
     assert.deepEqual(readTable(t.rawPayload)[0]!.slice(4, 9), [
       'Suffix',
-      'Birthdate',
+      'Date of birth',
       'Barangay',
       'Assistance type',
       'Date released or decided',
@@ -295,7 +295,7 @@ describe('historical imports: Tulong past records', () => {
     const account = await register('Wala Pa', 'Sample', '1979-09-09', 'wala.sample@example.com', 'Matanglad');
     const wala = (await app.deps.store.repo(C.requests).get(ids[4]!))!;
     assert.deepEqual([wala.applicant_account_id, wala.link_key], [account, null]);
-    assert.match(wala.status_history.at(-1)!.remarks!, /Linked to resident MM-RES-.* \(same name and birthdate\)/);
+    assert.match(wala.status_history.at(-1)!.remarks!, /Linked to resident MM-RES-.* \(same name and date of birth\)/);
     assert.equal((await app.deps.store.repo(C.tulongPayouts).findOne({ request_id: wala.id }))!.account_id, account);
   });
 

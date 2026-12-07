@@ -89,7 +89,7 @@ export async function context(req: FastifyRequest, tx: RepositoryFactory) {
   for (const id of ids) {
     const row = await centreScope(tx, c, id);
     if (!row.managed_profile || !row.profile_state)
-      throw failure('DEPENDENCY_UNAVAILABLE', 'dependency', 'Current receiving centre label unavailable', 503);
+      throw failure('DEPENDENCY_UNAVAILABLE', 'dependency', 'Current receiving center label unavailable', 503);
     centres.push({ id, label: row.profile_state.profile.name });
   }
   const manage = can(c.person, 'sakuna', 'Evacuee monitoring', 'Manage evacuation'),

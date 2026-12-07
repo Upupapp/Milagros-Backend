@@ -404,7 +404,7 @@ export async function mutate(
       throw new AppError(
         409,
         'RECEIVING_HANDOFF_APPLICABLE',
-        'Requested receiving coordination requires current acknowledgement; it cannot be waived by a checkbox',
+        'Requested receiving coordination requires current acknowledgment; it cannot be waived by a checkbox',
       );
     if (b.handoff_required) await validHandoff(tx, row);
     else if (!b.no_handoff_reason) throw new AppError(400, 'NO_HANDOFF_REASON_REQUIRED', 'Explain why receiving handoff does not apply');
@@ -556,6 +556,6 @@ async function validHandoff(tx: RepositoryFactory, row: CommandCaseRow) {
     throw new AppError(
       409,
       'RECEIVING_ACKNOWLEDGEMENT_REQUIRED',
-      'A current real receiving-office acknowledgement is required; text/proposed destination is not confirmation',
+      'A current real receiving-office acknowledgment is required; text/proposed destination is not confirmation',
     );
 }

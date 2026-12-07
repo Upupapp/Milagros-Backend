@@ -91,7 +91,7 @@ export async function currentSourceAccess(req: FastifyRequest, tx: RepositoryFac
     for (const ref of b.private_source_refs)
       if (ref.collection === C.evacuationCentres.name) {
         if (!assigned.items.some((c) => c.id === ref.id))
-          throw new AppError(403, 'CURRENT_REPORT_SOURCE_REVOKED', 'Centre assignment no longer available');
+          throw new AppError(403, 'CURRENT_REPORT_SOURCE_REVOKED', 'Center assignment no longer available');
         await view(req, tx, ref.id);
       }
   } else {
@@ -353,7 +353,7 @@ export async function makeCurrentManifest(original: FastifyRequest, tx: Reposito
               throw new AppError(
                 503,
                 'OVERVIEW_COUNT_OUT_OF_RANGE',
-                'The centre totals are too large to add up exactly. Choose fewer centres.',
+                'The center totals are too large to add up exactly. Choose fewer centers.',
               );
           } else {
             unknown++;

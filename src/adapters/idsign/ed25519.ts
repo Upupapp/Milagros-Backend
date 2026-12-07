@@ -26,15 +26,15 @@ class Ed25519IdSigner implements IdSigner {
 
   verify(token: string): IdQrPayload {
     const parts = token.trim().split('.');
-    if (parts.length !== 3) throw new QrInvalidError('Not a Milagros ID QR');
+    if (parts.length !== 3) throw new QrInvalidError('Not a Resident ID QR');
     const [head, body, sig] = parts as [string, string, string];
     let header: { alg?: string; typ?: string; kid?: string };
     try {
       header = JSON.parse(Buffer.from(head, 'base64url').toString('utf8'));
     } catch {
-      throw new QrInvalidError('Not a Milagros ID QR');
+      throw new QrInvalidError('Not a Resident ID QR');
     }
-    if (header.alg !== 'EdDSA' || header.typ !== TYP) throw new QrInvalidError('Not a Milagros ID QR');
+    if (header.alg !== 'EdDSA' || header.typ !== TYP) throw new QrInvalidError('Not a Resident ID QR');
     if (header.kid !== this.kid) throw new QrInvalidError('Signed with an unknown key');
     if (!verify(null, Buffer.from(`${head}.${body}`), this.pub, Buffer.from(sig, 'base64url')))
       throw new QrInvalidError('The signature does not match (edited or forged)');

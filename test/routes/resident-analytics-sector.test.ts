@@ -169,7 +169,7 @@ describe('Residents overview: sectors filter', () => {
     const r = await call('GET', '/staff/overview-exports/residents?format=xlsx&sector=pwd', sa);
     assert.equal(r.statusCode, 200, r.body);
     const text = [...readZip(r.rawPayload)].map(([, v]) => v.toString('utf8')).join('\n');
-    assert.ok(text.includes('Persons with Disability'), 'the title names the sector');
+    assert.ok(text.includes('Persons with disability'), 'the title names the sector');
     assert.ok(text.includes(page.summary[0]), 'the same summary sentences');
   });
 

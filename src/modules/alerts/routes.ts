@@ -171,7 +171,7 @@ export const alertRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         ...base,
         operationId: 'listAlertOfficeAccess',
-        summary: 'Current explicit advisory office assignments with versions, and the office catalogue; never grants actions',
+        summary: 'Current explicit advisory office assignments with versions, and the office catalog; never grants actions',
         querystring: OfficeAccessPaging,
         response: { 200: officeAccessList(OfficeAccessItem), ...errors },
       },

@@ -23,6 +23,7 @@ import { CASE_EVENTS } from '../notifications/case-notices.ts';
 import { nextSteps, stageOf, type Step } from './portal/workflow.ts';
 import { checkFiling, createRequest, isAssessedFee, liveServiceFor, type AttachmentInput } from './service.ts';
 import { formatPesoAmount } from '../../lib/format-money.ts';
+import { aRecord, recordNoun } from '../../lib/display-words.ts';
 
 export type Kind = 'dokyu' | 'tulong';
 /** Where documents wait for pickup (Dokyu) and approved aid waits for payout (Tulong). */
@@ -95,7 +96,7 @@ function stepsFor(p: Person, r: RequestRow, def: ServiceDefinition, ctx: StepCtx
 async function findRequest(tx: RepositoryFactory, id: string): Promise<RequestRow> {
   const repo = tx.repo(C.requests);
   const r = (await repo.get(id)) ?? (await repo.findOne({ reference_no: id }));
-  if (!r) throw new AppError(404, 'NOT_FOUND', `No request "${id}"`);
+  if (!r) throw new AppError(404, 'NOT_FOUND', `No request or application "${id}"`);
   return r;
 }
 
@@ -344,7 +345,7 @@ export async function transitionIn(tx: RepositoryFactory, req: FastifyRequest, c
     // v1.1.5: 409 VERSION_CONFLICT (was STALE) like every other versioned write. `details.legacy_code: "STALE"` and
     // `details.version` keep older readers working until v1.2.0, which drops them.
     if (body.version !== undefined && body.version !== r.version) {
-      throw new AppError(409, 'VERSION_CONFLICT', 'Someone else changed this request; reload it', {
+      throw new AppError(409, 'VERSION_CONFLICT', `Someone else changed this ${recordNoun(r.kind)}; reload it`, {
         expected: body.version,
         actual: r.version,
         version: r.version,
@@ -364,7 +365,7 @@ export async function transitionIn(tx: RepositoryFactory, req: FastifyRequest, c
     );
     const step = steps.find((s) => s.to === body.to);
     if (!step)
-      throw new AppError(409, 'ILLEGAL_TRANSITION', `A request that is ${r.status} cannot move to ${body.to}`, {
+      throw new AppError(409, 'ILLEGAL_TRANSITION', `${aRecord(r.kind)} that is ${r.status} cannot move to ${body.to}`, {
         status: r.status,
         allowed: steps.map((s) => s.to),
       });
@@ -489,7 +490,11 @@ export async function tickRequirement(req: FastifyRequest, id: string, body: { r
     const r = await requestForStaff(tx, ctx.person, id);
     assertWork(ctx.person, r, 'Process');
     if (!TICKABLE.has(r.status))
-      throw new AppError(409, 'NOT_TICKABLE', `Requirements are ticked while the request is being checked, not when it is ${r.status}`);
+      throw new AppError(
+        409,
+        'NOT_TICKABLE',
+        `Requirements are ticked while the ${recordNoun(r.kind)} is being checked, not when it is ${r.status}`,
+      );
     const def = await definitionAt(tx, r.service_key, r.service_version);
     if (!def.requirements.includes(body.requirement))
       throw new AppError(400, 'UNKNOWN_REQUIREMENT', `"${body.requirement}" is not a requirement of ${def.name}`, { field: 'requirement' });
@@ -520,7 +525,7 @@ export async function assessFee(req: FastifyRequest, id: string, amount: number)
     const r = await requestForStaff(tx, ctx.person, id);
     assertWork(ctx.person, r, 'Process');
     if (!r.requires_payment || !(isAssessedFee(r.fee) || r.fee_assessed))
-      throw new AppError(409, 'FEE_FIXED', 'This request has a fixed fee; only a fee the office assesses can be set');
+      throw new AppError(409, 'FEE_FIXED', `This ${recordNoun(r.kind)} has a fixed fee; only a fee the office assesses can be set`);
     if (r.receipt) throw new AppError(409, 'ALREADY_PAID', 'The fee cannot change once it is paid');
     const fee = formatPesoAmount(amount);
     const at = clock.now().toISOString();
@@ -570,9 +575,9 @@ export async function recordPayment(req: FastifyRequest, id: string, method: str
   return store.run(async (tx) => {
     const r = await findRequest(tx, id);
     assertCashierFor(ctx.person, r);
-    if (!r.requires_payment) throw new AppError(409, 'NO_FEE', 'This request has no fee');
-    if (r.receipt) throw new AppError(409, 'ALREADY_PAID', 'This request is already paid');
-    if (!isOpenRequest(r)) throw new AppError(409, 'REQUEST_CLOSED', `The request is ${r.status}`);
+    if (!r.requires_payment) throw new AppError(409, 'NO_FEE', `This ${recordNoun(r.kind)} has no fee`);
+    if (r.receipt) throw new AppError(409, 'ALREADY_PAID', `This ${recordNoun(r.kind)} is already paid`);
+    if (!isOpenRequest(r)) throw new AppError(409, 'REQUEST_CLOSED', `The ${recordNoun(r.kind)} is ${r.status}`);
     if (needsFee(r)) throw new AppError(409, 'FEE_NOT_SET', 'Set the fee first');
     const def = await definitionAt(tx, r.service_key, r.service_version);
     if (!def.payment.methods.includes(method as 'Onsite'))
@@ -599,10 +604,10 @@ export async function claimRequest(req: FastifyRequest, id: string, claim: boole
   return store.run(async (tx) => {
     const r = await requestForStaff(tx, ctx.person, id);
     assertWork(ctx.person, r, 'Process');
-    if (!isOpenRequest(r)) throw new AppError(409, 'REQUEST_CLOSED', `The request is ${r.status}`);
+    if (!isOpenRequest(r)) throw new AppError(409, 'REQUEST_CLOSED', `The ${recordNoun(r.kind)} is ${r.status}`);
     const other = r.claimed_by_user_id && r.claimed_by_user_id !== ctx.user.id;
     if (other && !(force && ctx.actor.superAdmin))
-      throw new AppError(409, 'ALREADY_CLAIMED', `${r.claimed_by_name ?? 'Someone'} is working on this request`, {
+      throw new AppError(409, 'ALREADY_CLAIMED', `${r.claimed_by_name ?? 'Someone'} is working on this ${recordNoun(r.kind)}`, {
         claimed_by: r.claimed_by_name,
       });
     const patch = claim

@@ -40,17 +40,17 @@ export async function program(req: FastifyRequest, tx: RepositoryFactory, key: s
   const who = await staff(req, tx),
     svc = await tx.repo(C.services).findOne({ kind: 'tulong', key });
   if (!svc || svc.published_version === null || svc.status === 'Archived')
-    throw new AppError(404, 'RULE_PROGRAM_UNAVAILABLE', 'Current published programme required');
+    throw new AppError(404, 'RULE_PROGRAM_UNAVAILABLE', 'Current published program required');
   const def = await liveDefinition(tx, svc);
-  if (!def) throw new AppError(503, 'RULE_SOURCE_UNAVAILABLE', 'Published programme source unavailable');
+  if (!def) throw new AppError(503, 'RULE_SOURCE_UNAVAILABLE', 'Published program source unavailable');
   const assignment = who.context.assignments.find((a) => a.scope.kind === 'tulong_overall' || a.scope.program.key === key);
-  if (!assignment) throw new AppError(403, 'RULE_ASSIGNMENT_REQUIRED', 'Actual programme or overall assignment required');
+  if (!assignment) throw new AppError(403, 'RULE_ASSIGNMENT_REQUIRED', 'Actual program or overall assignment required');
   assertCan(who.ctx.person, 'tulong', svc.item, 'View');
   assertCan(who.ctx.person, 'tulong', svc.item, 'Approve');
   if (write) assertCan(who.ctx.person, 'sakuna', 'Relief & logistics', 'Approve relief');
   const officeRow = await resolveOfficeLabel(tx, def.office);
   if (!officeRow)
-    throw new AppError(503, 'RULE_OFFICE_SOURCE_UNAVAILABLE', `The programme's office "${def.office}" is not in the office directory`, {
+    throw new AppError(503, 'RULE_OFFICE_SOURCE_UNAVAILABLE', `The program's office "${def.office}" is not in the office directory`, {
       office: def.office,
     });
   const acl = await tx.repo(C.reliefAccess).findOne({ person_id: who.ctx.person.id });
@@ -178,7 +178,7 @@ export async function rulePrograms(req: FastifyRequest, tx: RepositoryFactory, q
           can_open: cap(
             false,
             'RULE_OFFICE_SOURCE_UNAVAILABLE',
-            `The programme's office "${def?.office ?? ''}" is not in the office directory; ask the LGU to name it as the directory does, or add it`,
+            `The program's office "${def?.office ?? ''}" is not in the office directory; ask the LGU to name it as the directory does, or add it`,
           ),
         });
         continue;
@@ -405,7 +405,7 @@ function evaluation(
       configured
         ? {
             code: 'SHARED_COVERAGE_UNAVAILABLE',
-            detail: 'Authoritative shared family and centre coverage must be reviewed before eligibility',
+            detail: 'Authoritative shared family and center coverage must be reviewed before eligibility',
           }
         : { code: 'MAPPING_OR_PUBLICATION_CHANGED', detail: 'Select and map a current active publication' },
     ],
@@ -490,7 +490,7 @@ export async function operationContext(req: FastifyRequest, tx: RepositoryFactor
       complete_family_and_centre: false,
       generation: null,
       checked_at: null,
-      reasons: [{ code: 'SHARED_COVERAGE_UNAVAILABLE', detail: 'Complete family and centre history authority is not integrated' }],
+      reasons: [{ code: 'SHARED_COVERAGE_UNAVAILABLE', detail: 'Complete family and center history authority is not integrated' }],
       entries: [],
     },
     mapping: m,
@@ -516,7 +516,7 @@ export async function map(req: FastifyRequest, tx: RepositoryFactory, id: string
       b.expected_identity_fingerprint === d.identity.fingerprint &&
       b.expected_coverage_generation === null,
   );
-  if (!active) throw new AppError(409, 'RULE_PUBLICATION_REQUIRED', 'Publish a complete programme rule first');
+  if (!active) throw new AppError(409, 'RULE_PUBLICATION_REQUIRED', 'Publish a complete program rule first');
   conflict(
     active.id === b.expected_publication_id &&
       active.revision === b.expected_rule_revision &&

@@ -140,7 +140,7 @@ async function recorderAuthority(req: FastifyRequest, tx: RepositoryFactory, row
   if (!person.superAdmin && !acl?.office_ids.includes(s.original.office_id))
     throw fail('Original recorder evacuation office assignment changed');
   if (s.original.namespace === 'S06-TRANSFER-1' && !acl?.receiving_centre_ids.includes(s.destination.centre_id))
-    throw fail('Original recorder receiving-centre assignment changed');
+    throw fail('Original recorder receiving-center assignment changed');
   const aggregate = await tx.repo(C.evacuationFamilies).require(s.original.aggregate_id),
     family = await canonicalFamily(tx, s.original.family_id);
   if (

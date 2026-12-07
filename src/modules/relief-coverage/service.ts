@@ -331,7 +331,7 @@ export async function writeCoverage(
           throw new AppError(
             409,
             'COVERAGE_ASSISTANCE_KEY',
-            'The recorded assistance is a different programme. Choose the programme that was recorded.',
+            'The recorded assistance is a different program. Choose the program that was recorded.',
           );
         assistanceKey = recorded.assistance_key;
       }

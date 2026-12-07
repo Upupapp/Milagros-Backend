@@ -63,7 +63,7 @@ const Record = z
       .object({ kind: z.enum(['individual', 'member']), id: z.string() })
       .nullable()
       .meta({
-        description: 'The registry person (resident profile or household member) it is, when exactly one matched on name and birthdate',
+        description: 'The registry person (resident profile or household member) it is, when exactly one matched on name and date of birth',
       }),
   })
   .meta({ id: 'EvacueeRecord' });
@@ -73,17 +73,17 @@ const Totals = z
     people: n,
     by_centre: z
       .array(z.object({ centre: z.string(), families: n, people: n }))
-      .meta({ description: 'Most people first; "" is a row with no centre named' }),
+      .meta({ description: 'Most people first; "" is a row with no center named' }),
     sectors: z.object({
       pwd: n,
       solo_parents: n,
       four_ps: n,
       pregnant: n,
       lactating: n,
-      seniors: n.meta({ description: '60 or older on the disaster’s start date (by birthdate)' }),
+      seniors: n.meta({ description: '60 or older on the disaster’s start date (by date of birth)' }),
     }),
   })
-  .meta({ description: 'The whole disaster’s imported lists (not narrowed by centre or q)' });
+  .meta({ description: 'The whole disaster’s imported lists (not narrowed by center or q)' });
 
 const ageOn = (birthdate: string, day: string) => {
   const [by, bm, bd] = birthdate.split('-').map(Number) as [number, number, number];
@@ -128,10 +128,10 @@ export const evacueeRecordRoutes: FastifyPluginAsyncZod = async (app) => {
         tags: ['Sakuna'],
         security: [{ bearerAuth: [] }],
         operationId: 'listDisasterEvacueeRecords',
-        summary: 'The past evacuee lists imported for a disaster (Pre-DisasterProfile form), by centre and family, with totals',
+        summary: 'The past evacuee lists imported for a disaster (Pre-DisasterProfile form), by center and family, with totals',
         description:
-          'Imported lists only (kind `evacuees`), never the live centre admissions. Municipal staff who can open Evacuee monitoring, Damage & needs or Reports & executive (View), ' +
-          'and the Super Admin; others 403. `centre` narrows to one centre (exact, "" for none named); `q` searches names. Items in centre, family and file order, the head first.',
+          'Imported lists only (kind `evacuees`), never the live center admissions. Municipal staff who can open Evacuee monitoring, Damage & needs or Reports & executive (View), ' +
+          'and the Super Admin; others 403. `centre` narrows to one center (exact, "" for none named); `q` searches names. Items in center, family and file order, the head first.',
         params: z.object({ id: z.uuid() }),
         querystring: z.object({
           centre: z.string().max(200).optional(),

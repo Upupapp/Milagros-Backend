@@ -81,7 +81,7 @@ export function parseCsv(text: string): Array<{ key: string; line: number; field
   const header = records.shift()?.values.map((v, i) => (i === 0 ? v.replace(/^\uFEFF/, '') : v));
   if (!header || header.join(',') !== columns.join(','))
     throw new AppError(400, 'CENTRE_CSV_HEADER', 'Use the template’s columns, in the same order. Download the template again if needed.');
-  if (records.length > 200 || !records.length) throw new AppError(400, 'CENTRE_CSV_ROWS', 'The file must have between 1 and 200 centres.');
+  if (records.length > 200 || !records.length) throw new AppError(400, 'CENTRE_CSV_ROWS', 'The file must have between 1 and 200 centers.');
   return records.map((r, index) => {
     if (r.values.length !== columns.length)
       throw new AppError(400, 'CENTRE_CSV_COLUMNS', 'A row has more or fewer columns than the template.', { line: r.line });

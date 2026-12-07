@@ -16,6 +16,7 @@ import { inScope } from '../access/engine.ts';
 import { findWithin } from '../../lib/row-limits.ts';
 import { ANALYTICS_BOUND } from '../overview/envelope.ts';
 import { formatDate, formatDateTime } from '../../lib/format-date.ts';
+import { americanWords } from '../../lib/display-words.ts';
 
 /**
  * Sakuna v2 §4: server-side .xlsx and .pdf of what a Sakuna page shows, with the page's own filters, permission and
@@ -177,7 +178,7 @@ const FIGURE_NAMES: Record<string, string> = {
   legacy_closed: 'Closed before command review (older app)',
   sample: 'Sample rows',
   sample_origin: 'Sample profiles',
-  excluded_synthetic: 'Sample centres left out',
+  excluded_synthetic: 'Sample centers left out',
   manual_occupancy: 'Typed-in occupancy (not admissions)',
   label: 'Label',
   items: '',
@@ -187,22 +188,22 @@ const FIGURE_NAMES: Record<string, string> = {
   is_sample: 'Sample',
   reported_capacity: 'Reported capacity (not approved)',
   people: 'People',
-  unknown_centres: 'Centres with no figure',
+  unknown_centres: 'Centers with no figure',
   scope: 'Scope',
   present_people: 'People present',
   present_families: 'Families present',
   reserved_people: 'People reserved',
   reserved: 'Reserved',
   present: 'Present',
-  assigned_centres: 'Assigned centres',
-  evaluated_centres: 'Centres evaluated',
-  reported_open_centres: 'Centres reported open',
-  current_approved_centres: 'Centres with current approval',
+  assigned_centres: 'Assigned centers',
+  evaluated_centres: 'Centers evaluated',
+  reported_open_centres: 'Centers reported open',
+  current_approved_centres: 'Centers with current approval',
   approved_capacity_people: 'Approved capacity (people)',
   capacity_residual_people: 'Capacity left (people)',
   residual: 'Capacity left',
   limit: 'Room limit',
-  by_centre: 'By centre',
+  by_centre: 'By center',
   rooms: 'Rooms',
   excluded: 'Not counted',
   reasons: 'Reasons',
@@ -223,7 +224,7 @@ const FIGURE_NAMES: Record<string, string> = {
   in_effect_by_level: 'In effect now, by level',
   published_in_range: 'Published in range',
 };
-const nice = (k: string) => FIGURE_NAMES[k] ?? k.charAt(0).toUpperCase() + k.slice(1).replace(/_/g, ' ');
+const nice = (k: string) => FIGURE_NAMES[k] ?? americanWords(k.charAt(0).toUpperCase() + k.slice(1).replace(/_/g, ' '));
 /** The readable name of one array entry: its barangay, name, label or bucket start; ids are never shown. */
 const STEP_NAMES: Record<string, string> = {
   received_to_validated: 'Received to validated',
@@ -247,8 +248,8 @@ const VALUE_NAMES: Record<string, string> = {
   day: 'Daily',
   week: 'Weekly (from Monday)',
   // Owner, 1 Dec 2026: which managed centres the occupancy covers.
-  lgu_wide: 'Every managed centre (whole-LGU access)',
-  assigned: 'The centres assigned to you',
+  lgu_wide: 'Every managed center (whole-LGU access)',
+  assigned: 'The centers assigned to you',
 };
 const SILENT_LABELS = new Set(['reported_manual_not_admissions', 'reported_not_approved']);
 /** Category keys that are this module's own (not stored status words) and read as words. Stored words stay as stored. */
@@ -308,24 +309,24 @@ const REASON_WORDS: Record<string, string> = {
   COMMAND_OFFICE_UNASSIGNED: 'no Command & response office is assigned to you',
   ALERT_OFFICE_UNASSIGNED: 'no advisory office is assigned to you',
   EVAC_OFFICE_UNASSIGNED: 'no evacuation office is assigned to you',
-  READINESS_CENTRE_UNASSIGNED: 'no readiness centre is assigned to you',
+  READINESS_CENTRE_UNASSIGNED: 'no readiness center is assigned to you',
   ANALYTICS_LOCAL_LIMIT: 'too many records for one report; narrow the date range',
   TOO_MANY_RECORDS: 'too many records for one report; narrow it',
-  SOME_CENTRES_UNKNOWN: 'some centres could not be counted',
+  SOME_CENTRES_UNKNOWN: 'some centers could not be counted',
   EXPORT_NOT_GRANTED: 'Export reports is not granted',
 };
 // Demo copy: reasons in words only (no codes); an unknown code reads as its words.
-const reasonText = (codes: string[]) => codes.map((c) => REASON_WORDS[c] ?? c.toLowerCase().replace(/_/g, ' ')).join('; ');
+const reasonText = (codes: string[]) => codes.map((c) => REASON_WORDS[c] ?? americanWords(c.toLowerCase().replace(/_/g, ' '))).join('; ');
 const statusText = (status: string, codes: string[]) => (STATUS_WORDS[status] ?? status) + (codes.length ? `: ${reasonText(codes)}` : '');
 
 /** Readable block names per dataset (E2E1-14). */
 const BLOCK_NAMES: Record<string, Record<string, string>> = {
   'incident-analytics': { command: 'App and staff reports (Command & response)', legacy: 'Older app reports' },
   'centre-analytics': {
-    listing: 'Legacy centre listing',
-    profiles: 'Centre profiles (as reported)',
+    listing: 'Legacy center listing',
+    profiles: 'Center profiles (as reported)',
     roster: 'People present (your scope)',
-    managed: 'Approved centres (readiness)',
+    managed: 'Approved centers (readiness)',
     flows: 'Evacuee flows',
   },
   'advisory-analytics': { managed: 'Advisories (S04)', legacy: 'Older advisories' },
@@ -420,11 +421,11 @@ async function centreList(req: FastifyRequest, q: { barangay_id?: string | undef
   }
   req.staffCtx = undefined;
   await requireStaff(req);
-  await tryBlock('centre profiles', 'Centre profiles', async () => {
+  await tryBlock('center profiles', 'Centre profiles', async () => {
     await centreProfiles(req, store, barangay);
     // Round 2 item 8: every profile or the block is left out with its reason (it used to list the first 1,001 only).
     const rowsP = (
-      await findWithin(store.repo(C.evacuationCentres), { where: { managed_profile: true } }, 1000, 'centre profiles', {
+      await findWithin(store.repo(C.evacuationCentres), { where: { managed_profile: true } }, 1000, 'center profiles', {
         legacy: ANALYTICS_BOUND,
       })
     ).filter((r) => r.profile_state && inScope(person, 'sakuna', r.barangay) && (!barangay || r.barangay === barangay));
@@ -452,16 +453,16 @@ async function centreList(req: FastifyRequest, q: { barangay_id?: string | undef
     throw new AppError(
       403,
       'EXPORT_NOT_GRANTED',
-      'Exporting evacuation centres needs Export reports on Evacuation centres or Centre profiles (Q-17)',
+      'Exporting evacuation centers needs Export reports on Evacuation centers or Center profiles (Q-17)',
     );
   return {
-    title: 'Sakuna: Evacuation centres',
+    title: 'Sakuna: Evacuation centers',
     included,
     excluded,
     filters: { barangay_id: q.barangay_id ?? null },
     rows,
     columns: [
-      { header: 'Centre', width: 30 },
+      { header: 'Center', width: 30 },
       { header: 'Barangay', width: 16 },
       { header: 'Kind', width: 15 },
       { header: 'Sample?', width: 8 },
@@ -645,7 +646,7 @@ export async function sakunaExport(req: FastifyRequest, dataset: Dataset, format
       built = await centreList(req, q);
       break;
     case 'centre-analytics':
-      built = analyticsTable(dataset, 'Sakuna: Evacuation centre analytics', await centreAnalytics(req, q), [
+      built = analyticsTable(dataset, 'Sakuna: Evacuation center analytics', await centreAnalytics(req, q), [
         'listing',
         'profiles',
         'roster',

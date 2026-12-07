@@ -87,7 +87,7 @@ export const normalArrivalRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         ...base,
         operationId: 'getNormalArrivalOptions',
-        summary: 'Bounded real managed centre/active room options for exact canonical selected members',
+        summary: 'Bounded real managed center/active room options for exact canonical selected members',
         params,
         querystring: OptionsQuery,
         response: { 200: Options, ...errors },
@@ -255,7 +255,7 @@ export const normalArrivalRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         ...base,
         operationId: 'getVersionedOwnFamilyArrivalStatus',
-        summary: 'Versioned complete own canonical member roster and safe current labels/arrival-only history; no citizen check-in',
+        summary: 'Versioned complete own canonical member roster and safe current labels/arrival-only history; no resident check-in',
         querystring: z.object({ contract: z.literal('S06-OWN-ARRIVAL-1') }).strict(),
         response: { 200: OwnStatus, ...errors },
       },

@@ -106,11 +106,11 @@ const SitrepContent = z.object({
   relief: z.object({ cycles: z.number().int() }).nullable(),
   evacuees_recorded: z.object({ families: z.number().int(), people: z.number().int() }).nullable().meta({
     description:
-      'Evacuees on record (imported lists), kept apart from live centre counts; null without access or on SitReps saved before 20 Nov 2026',
+      'Evacuees on record (imported lists), kept apart from live center counts; null without access or on SitReps saved before 20 Nov 2026',
   }),
   detail: SitrepDetail.nullable().meta({
     description:
-      'Breakdowns by barangay, type and centre (sector counts of 1 to 4 as "<5"); a part is null when the person who generated it could not see it; the whole is null on SitReps saved before 20 Nov 2026 (SitRep exports)',
+      'Breakdowns by barangay, type and center (sector counts of 1 to 4 as "<5"); a part is null when the person who generated it could not see it; the whole is null on SitReps saved before 20 Nov 2026 (SitRep exports)',
   }),
 });
 type Content = z.infer<typeof SitrepContent>;
@@ -204,7 +204,7 @@ export const disasterSitrepRoutes: FastifyPluginAsyncZod = async (app) => {
         const teams = await tx.repo(C.centreTeams).find({ where: { event_id: d.id } });
         // Every centre (round 2, item 8: it counted the first 500 and dropped the rest); past CENTRES_MAX, 409 TOO_MANY_RECORDS.
         const centreRows = (
-          await projectWithin(tx.repo(C.evacuationCentres), {}, ['id', 'name', 'barangay'], CENTRES_MAX, 'evacuation centres')
+          await projectWithin(tx.repo(C.evacuationCentres), {}, ['id', 'name', 'barangay'], CENTRES_MAX, 'evacuation centers')
         ).sort((a, b) => a.barangay.localeCompare(b.barangay) || a.name.localeCompare(b.name));
         const centres = centreRows.length;
         let byType: { type: string; label: string; total: number }[] = [];

@@ -128,10 +128,10 @@ async function gate(req: FastifyRequest, tx: RepositoryFactory, centreId: string
   if (ctx.offices && ctx.offices.length === 0) throw new AppError(403, 'EVAC_OFFICE_UNASSIGNED', 'No evacuation office is assigned to you');
   const centre = await tx.repo(C.evacuationCentres).get(centreId);
   if (!centre || !centre.managed_profile || !centre.profile_state)
-    throw new AppError(404, 'NOT_FOUND', 'No managed evacuation centre with that id');
+    throw new AppError(404, 'NOT_FOUND', 'No managed evacuation center with that id');
   await centreScope(tx, ctx as unknown as ReadinessContext, centreId);
   if (await tx.repo(C.arrivalSources).findOne({ centre_id: centreId }))
-    throw new AppError(409, 'SYNTHETIC_SOURCE', 'This is a sample centre for arrival tests, not a real centre.');
+    throw new AppError(409, 'SYNTHETIC_SOURCE', 'This is a sample center for arrival tests, not a real center.');
   return { ctx, centre };
 }
 
@@ -344,7 +344,7 @@ export async function profilingExport(req: FastifyRequest, centreId: string, q: 
       const name = centre.profile_state!.profile.name;
       const r = await roster(req, tx, ctx, centreId, name, q.room_id);
       if (!r.people.length)
-        throw new AppError(409, 'PROFILING_EMPTY', 'Nobody in your scope is recorded present in this centre; no file is made');
+        throw new AppError(409, 'PROFILING_EMPTY', 'Nobody in your scope is recorded present in this center; no file is made');
       if (r.withheld_families && !q.accept_partial)
         throw new AppError(
           409,
@@ -412,7 +412,7 @@ export async function profilingCentres(req: FastifyRequest) {
       throw new AppError(403, 'EVAC_OFFICE_UNASSIGNED', 'No evacuation office is assigned to you');
     // Round 2 item 8: every centre or 409 TOO_MANY_RECORDS (these read the first 1,001 and dropped the rest).
     const synthetic = new Set((await findWithin(tx.repo(C.arrivalSources), {}, 1000, 'sample arrival sources')).map((s) => s.centre_id));
-    const centres = (await findWithin(tx.repo(C.evacuationCentres), { where: { managed_profile: true } }, 1000, 'centre profiles')).filter(
+    const centres = (await findWithin(tx.repo(C.evacuationCentres), { where: { managed_profile: true } }, 1000, 'center profiles')).filter(
       (c) => c.profile_state && inScope(ctx.person, 'sakuna', c.barangay) && !synthetic.has(c.id),
     );
     const canExport =

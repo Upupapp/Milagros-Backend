@@ -46,7 +46,7 @@ const Statuses = z
   })
   .meta({
     id: 'Statuses',
-    description: 'The 17 canonical status labels (mobile app_status.dart) and the tier each citizen capability needs (Alignment §4a)',
+    description: 'The 17 canonical status labels (mobile app_status.dart) and the tier each resident capability needs (Alignment §4a)',
   });
 
 export const referenceRoutes: FastifyPluginAsyncZod = async (app) => {
@@ -86,7 +86,7 @@ export const referenceRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         tags: ['reference'],
         operationId: 'listStatuses',
-        summary: 'Status labels and citizen capability requirements',
+        summary: 'Status labels and resident capability requirements',
         description: 'Clients use `citizen_capability_requirements` to explain a restriction and `/auth/me` capabilities to enforce it.',
         response: { 200: Statuses },
       },

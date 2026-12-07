@@ -48,24 +48,28 @@ export const FAQ_SEED: Array<[section: string, question: string, answer: string]
   [
     'Tulong',
     'What is Tulong?',
-    'Tulong is the section of Milagros, Masbate Mobile used to request supported municipal assistance programs.',
+    'Tulong is the section of Milagros, Masbate Mobile used to apply for supported municipal assistance programs.',
   ],
-  ['Tulong', 'How do I request assistance?', 'Open Tulong, choose the assistance program you need, and complete the request form.'],
+  ['Tulong', 'How do I apply for assistance?', 'Open Tulong, choose the assistance program you need, and complete the application form.'],
   [
     'Tulong',
     'What documents do I need?',
-    'Requirements depend on the specific assistance program you are applying for — the request form will show what’s needed for that program.',
+    'Requirements depend on the specific assistance program you are applying for — the application form will show what’s needed for that program.',
   ],
-  ['Tulong', 'How do I track my Tulong request?', 'Open the request from Tulong to see its current status and status history.'],
+  [
+    'Tulong',
+    'How do I track my Tulong application?',
+    'Open the application from My requests to see its current status and status history.',
+  ],
   [
     'Tulong',
     'What do Pending, Approved and Rejected mean?',
-    'These reflect where your request is in the review process. A request may also show other statuses, such as Under Verification, Processing, or Under Review, depending on how far along it is.',
+    'These reflect where your application is in the review process. An application may also show other statuses, such as Under Verification, Processing, or Under Review, depending on how far along it is.',
   ],
   [
     'Uploading Documents and Photos',
     'Why does Milagros, Masbate ask for camera permission?',
-    'Camera access is requested only when you choose Take a photo, so you can attach a picture directly to your request.',
+    'Camera access is requested only when you choose Take a photo, so you can attach a picture directly to your request or application.',
   ],
   [
     'Uploading Documents and Photos',

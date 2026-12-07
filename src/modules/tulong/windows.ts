@@ -16,7 +16,7 @@ export async function slotsTaken(tx: RepositoryFactory, key: string): Promise<nu
   const statuses = Object.fromEntries(Object.entries(all).map(([s, n]) => [s, n - (imported[s] ?? 0)]));
   const claims = await tx.repo(C.reliefCoverageClaims).find({ where: { program_key: key }, limit: 501 });
   if (claims.length > 500)
-    throw new AppError(503, 'PROGRAMME_CLAIM_LIMIT', 'Complete current programme beneficiary count requires a narrower supported source');
+    throw new AppError(503, 'PROGRAMME_CLAIM_LIMIT', 'Complete current program beneficiary count requires a narrower supported source');
   return (
     Object.entries(statuses).reduce((n, [status, count]) => n + (SLOT_FREE.has(status) ? 0 : count), 0) +
     claims.filter((r) => r.claim.state !== 'cancelled').length

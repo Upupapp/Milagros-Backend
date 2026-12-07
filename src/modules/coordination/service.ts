@@ -84,7 +84,7 @@ async function scope(tx: RepositoryFactory, ctx: Context, data: ContactDataType,
   }
   // No accepted centre identity/scope/public-association authority exists. Never fabricate a centre grant.
   if (data.centre_ids.length)
-    throw new AppError(503, 'DIRECTORY_CENTRE_AUTHORITY_UNAVAILABLE', 'Centre details cannot be checked right now. Try again shortly.');
+    throw new AppError(503, 'DIRECTORY_CENTRE_AUTHORITY_UNAVAILABLE', 'Center details cannot be checked right now. Try again shortly.');
 }
 function state(row: HotlineRow): ContactState {
   if (!row.managed_directory || !row.coordination) throw new AppError(404, 'NOT_FOUND', 'No managed coordination contact');
@@ -541,5 +541,5 @@ export async function validateAccess(tx: RepositoryFactory, a: AccessType) {
   for (const id of a.barangay_ids) await tx.repo(C.barangays).require(id);
   for (const id of a.event_ids) await tx.repo(C.damageEvents).require(id);
   if (a.centre_ids.length)
-    throw new AppError(503, 'DIRECTORY_CENTRE_AUTHORITY_UNAVAILABLE', 'Centre assignments cannot be checked right now. Try again shortly.');
+    throw new AppError(503, 'DIRECTORY_CENTRE_AUTHORITY_UNAVAILABLE', 'Center assignments cannot be checked right now. Try again shortly.');
 }

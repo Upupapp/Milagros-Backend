@@ -17,7 +17,7 @@ export const centreImportRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         ...base,
         operationId: 'previewCentreCsvImport',
-        summary: 'Strict stateless preview; no centre/job/row/audit writes, signed actor/source-bound row tickets',
+        summary: 'Strict stateless preview; no center/job/row/audit writes, signed actor/source-bound row tickets',
         body: PreviewInput,
         response: { 200: Preview, ...errors },
       },

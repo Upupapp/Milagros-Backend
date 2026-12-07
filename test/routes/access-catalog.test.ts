@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { ACTION_LABELS, SUB_DISPLAY } from '../../src/modules/access/section-permissions.ts';
+import { ACTION_LABELS, SUB_DISPLAY, itemLabel, tabLabel } from '../../src/modules/access/section-permissions.ts';
 import { it } from 'node:test';
 import { buildDemoApp } from '../helpers.ts';
 import { C } from '../../src/data/collections.ts';
@@ -49,13 +49,25 @@ it('normal catalogue preserves full registered grants, current authority and dis
       TABS.map((t) => ({
         key: t.key,
         label: t.label,
+        display_label: tabLabel(t.key),
         cluster: t.cluster,
         lgu_only: t.lguOnly,
         subs: t.subs.map((x) => ({ ...x, display_label: SUB_DISPLAY[x.slug] ?? x.label })),
         actions: t.actions,
         action_labels: Object.fromEntries(t.actions.filter((x) => ACTION_LABELS[x]).map((x) => [x, ACTION_LABELS[x]!])),
         item_groups: TAB_ITEMS[t.key] ?? [],
+        item_labels: Object.fromEntries(
+          (TAB_ITEMS[t.key] ?? []).flatMap((g) => g.items).flatMap((i) => (itemLabel(i) !== i ? [[i, itemLabel(i)]] : [])),
+        ),
       })),
+    );
+    // Standards batch 3: the Digital ID tab and the Milagros Resident ID item read "Resident ID"; the keys stay.
+    const digital = catalog.tabs.find((t: { key: string }) => t.key === 'digital-id');
+    assert.equal(digital.label, 'Digital ID');
+    assert.equal(digital.display_label, 'Resident ID');
+    assert.deepEqual(
+      catalog.tabs.find((t: { key: string }) => t.key === 'sakuna').subs.find((x: { slug: string }) => x.slug === 'evacuation-centres'),
+      { label: 'Evacuation centres', slug: 'evacuation-centres', display_label: 'Evacuation centers' },
     );
     assert(catalog.tabs.find((t: { key: string }) => t.key === 'sakuna').actions.includes('Declare opening stock'));
     const places = await app.deps.store.repo(C.barangays).find({ limit: 501 });

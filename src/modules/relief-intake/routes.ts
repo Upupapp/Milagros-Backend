@@ -199,7 +199,7 @@ export const intakeRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         ...base,
         operationId: 'listAssignedReliefIntakes',
-        summary: 'Complete scoped submitted intake queue; citizen drafts excluded',
+        summary: 'Complete scoped submitted intake queue; resident drafts excluded',
         querystring: S.QueueQuery,
         response: { 200: S.StaffQueue, ...errors },
       },

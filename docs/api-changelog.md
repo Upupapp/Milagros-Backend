@@ -2,6 +2,41 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: wording and spelling in text people read (standards batch 3, owner, 6 Dec 2026)
+
+Additive (OpenAPI refrozen: two new response fields and description/summary wording; nothing removed, renamed or made
+required; no path, operationId, enum value or error `code` changes). Clients read `error.code`, never the message.
+- **`GET /staff/access/catalog`** (`getStaffAccessCatalog`): each tab has `display_label` (what staff see; the
+  `digital-id` tab reads "Resident ID", its `label` stays "Digital ID") and `item_labels` (display names for items
+  whose stored name differs: "Milagros Resident ID" → "Resident ID"). `subs[].display_label` now gives the American
+  spelling for the pages whose label carries the old one ("Evacuation centers", "Services catalog", "Center
+  readiness", "Center administrative review", "Center configuration", "Center profiles"), and `action_labels` for the
+  actions ("Prepare center readiness", …, "Manage relief catalog"). Grants keep the stored names.
+- **Text fields whose wording changes:**
+  - Notices: `request.cancelled` title "Application cancelled" for a Tulong application; the welcome body ("Your account
+    is ready. Your resident number is MM-RES-…. Verify your identity to make Dokyu requests and Tulong applications.");
+    `verification.approved` body ("Your Resident ID is active (resident number MM-RES-…). Dokyu requests and Tulong
+    applications are now open to you."); `request.fee_assessed` body ends "Open the application to see how to pay." on a
+    Tulong application.
+  - A resident's own cancellation remark: "Cancelled by resident." / "Cancelled by resident: <reason>" (was "citizen").
+  - Error messages (about 140): "citizen" → "resident"; British → American spelling; a message about one record names
+    it as a request (Dokyu) or an application (Tulong); "birth date"/"birthdate" → "date of birth"; "Milagros ID" →
+    "Resident ID". The full list is in the batch 3 report.
+  - Resident ID: the scan log `reason` for a QR that is not ours ("Not a Resident ID QR"); the card template field
+    labels "Resident number" and "Date of birth" (`GET /staff/id-templates`, keys unchanged); the release ID-check text
+    "Resident ID ending 1234".
+  - Duplicate pairs (`GET /staff/duplicates/{id}`): side `fields` read "Date of birth" (was "Birthday") and a missing value
+    "Not recorded".
+  - Exports: registry people column "Date of birth" (was "Birth date"), civil status and household option values in
+    sentence case; overview export part names "From sign-up to Resident ID" and "Resident IDs", sector classes in
+    sentence case; SitRep "Center" columns, "Center teams" and "Not recorded" for an unstated figure; American spelling
+    in Sakuna export titles, headers and notes; the released-document PDF says the resident "requested" it and "Not
+    recorded" for a missing "Released to" or receipt.
+  - Imports: the residents and Tulong past-records templates' column "Date of birth" (was "Birthdate"; "Birthdate" still
+    matches when reading a file).
+- **Unchanged on purpose:** `/citizen/…` paths, `kind: citizen`, the history actor `Citizen`, the incident source
+  `Citizen Portal`, status labels, reference numbers, option and enum values, error codes, access keys and slugs.
+
 ## Unreleased: sectors filter on the Residents overview (owner, 7 Dec 2026)
 
 Additive (OpenAPI refrozen: four new optional query parameters and two new response fields; nothing removed, renamed or

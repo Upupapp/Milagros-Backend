@@ -59,7 +59,7 @@ export const DEMO_REQUESTS: DemoRequest[] = [
     purpose: 'For submission as a scholarship and school enrollment requirement.',
     status: 'Approved',
     actor: MSWDO_STAFF,
-    remarks: 'Your Certificate of Live Birth request has been approved.',
+    remarks: 'Your Certificate of Live Birth (Certified Copy) request has been approved.',
     method: 'GCash',
     receipt: 'SAMPLE-PAY-0014',
   },
@@ -70,7 +70,7 @@ export const DEMO_REQUESTS: DemoRequest[] = [
     purpose: 'Insurance claim requirement',
     status: 'Under Verification',
     actor: MSWDO_STAFF,
-    remarks: 'Your Death Certificate request is being verified.',
+    remarks: 'Your Death Certificate (Certified Copy) request is being verified.',
     method: 'GCash',
   },
   {
@@ -92,7 +92,7 @@ export const DEMO_REQUESTS: DemoRequest[] = [
     purpose: 'School enrollment requirement for a child (sample).',
     status: 'Under Verification',
     actor: MSWDO_STAFF,
-    remarks: 'Your Certificate of Live Birth request is being verified.',
+    remarks: 'Your Certificate of Live Birth (Certified Copy) request is being verified.',
     owner: 'rosario.villanueva@example.com',
   },
   {
@@ -102,7 +102,7 @@ export const DEMO_REQUESTS: DemoRequest[] = [
     purpose: 'Hospital bill assistance',
     status: 'Under Verification',
     actor: MSWDO_STAFF,
-    remarks: 'Your Medical Assistance request is being verified.',
+    remarks: 'Your Medical Assistance (AICS) application is being verified.',
   },
   {
     id: 'demo-tulong-financial',
@@ -111,7 +111,7 @@ export const DEMO_REQUESTS: DemoRequest[] = [
     purpose: 'Social case study assistance',
     status: 'Approved',
     actor: MSWDO_STAFF,
-    remarks: 'Your Financial Assistance request has been approved.',
+    remarks: 'Your Financial Assistance (AICS) application has been approved.',
   },
   {
     id: 'demo-tulong-educational',

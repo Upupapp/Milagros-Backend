@@ -78,7 +78,7 @@ export const Receipt = z.object({
 export const EditReceipt = Receipt.extend({
   public_share_ended: z.boolean().optional().meta({
     description:
-      'True when this edit ended a public share that was in effect: the app no longer lists the centre until it is shared again (POST /staff/centre-profiles/{id}/share). False when the centre was not shared, or the edit changed nothing. Absent only on a replay of an edit recorded before BE-14.',
+      'True when this edit ended a public share that was in effect: the app no longer lists the center until it is shared again (POST /staff/centre-profiles/{id}/share). False when the center was not shared, or the edit changed nothing. Absent only on a replay of an edit recorded before BE-14.',
   }),
 });
 export const StaffCentre = z.object({

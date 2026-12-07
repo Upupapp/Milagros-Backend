@@ -393,7 +393,7 @@ export const residentIdRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         tags: ['digital-id'],
         operationId: 'putMySignature',
-        summary: 'Save my signature (normalised strokes, or an uploaded PNG)',
+        summary: 'Save my signature (normalized strokes, or an uploaded PNG)',
         security: bearer,
         body: z.object({
           strokes: z

@@ -222,7 +222,7 @@ export const staffRequestRoutes: FastifyPluginAsyncZod = async (app) => {
         operationId: 'linkImportedRequestResident',
         summary: 'Link an imported past Tulong record to a resident (historical imports)',
         description:
-          'For a record imported from a file (source Imported) that no resident was linked to, or the wrong one. Needs Import past records on its programme. ' +
+          'For a record imported from a file (source Imported) that no resident was linked to, or the wrong one. Needs Import past records on its program. ' +
           'The same resident again changes nothing. 409 NOT_IMPORTED for any other request; 409 VERSION_CONFLICT on a stale `expected_version`. Audited (request.link_resident).',
         security: bearer,
         params: IdParams,
@@ -410,7 +410,7 @@ export const staffRequestRoutes: FastifyPluginAsyncZod = async (app) => {
         operationId: 'fileWalkIn',
         summary: 'File a walk-in request at the counter',
         description:
-          'For a verified resident in your barangays (by resident id or MM-RES number); Process on the item. Same form, window and eligibility rules as the app. `received`: requirements handed over at the counter; `pay_now`: payment taken now (v1.1.6: cashier roles only, else 403 `CASHIER_ROLE_REQUIRED`; file without it and the Treasurer records the payment). Source "Barangay Encoder".',
+          'For a verified resident in your barangays (by account id or resident number, MM-RES-…); Process on the item. Same form, window and eligibility rules as the app. `received`: requirements handed over at the counter; `pay_now`: payment taken now (v1.1.6: cashier roles only, else 403 `CASHIER_ROLE_REQUIRED`; file without it and the Treasurer records the payment). Source "Barangay Encoder".',
         security: bearer,
         body: z.object({
           resident_id: z.string().min(1),

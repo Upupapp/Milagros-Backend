@@ -19,7 +19,7 @@ import {
 } from './admin.ts';
 import { PersonSchema, ScopeSchema, StaffMe, TabGrantSchema, staffMeDto } from './routes.ts';
 import { loadPeople, requireStaff, staffGuard } from './service.ts';
-import { ACTION_LABELS, SUB_DISPLAY } from './section-permissions.ts';
+import { ACTION_LABELS, SUB_DISPLAY, itemLabel, tabLabel } from './section-permissions.ts';
 
 const bearer = [{ bearerAuth: [] }];
 const tags = ['access'];
@@ -196,9 +196,9 @@ export const accessAdminRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         tags,
         operationId: 'getStaffAccessCatalog',
-        summary: 'Complete registered grant catalogue and current Permissions capabilities',
+        summary: 'Complete registered grant catalog and current Permissions capabilities',
         description:
-          'Catalogue is not an assignment. All barangay references are included up to the explicit local bound of 500; overflow fails closed rather than truncating. Target discovery retains the separate Admin users View guard.',
+          'Catalog is not an assignment. All barangay references are included up to the explicit local bound of 500; overflow fails closed rather than truncating. Target discovery retains the separate Admin users View guard.',
         security: bearer,
         response: {
           200: z.object({
@@ -210,6 +210,9 @@ export const accessAdminRoutes: FastifyPluginAsyncZod = async (app) => {
               z.object({
                 key: z.string(),
                 label: z.string(),
+                display_label: z.string().meta({
+                  description: 'What staff see (standards batch 3: the Digital ID tab reads "Resident ID"); key and label stay as they are',
+                }),
                 cluster: z.string(),
                 lgu_only: z.boolean(),
                 subs: z.array(
@@ -226,6 +229,9 @@ export const accessAdminRoutes: FastifyPluginAsyncZod = async (app) => {
                   .record(z.string(), z.string())
                   .meta({ description: 'Display names for actions whose stored name differs (the stored name stays the key in grants)' }),
                 item_groups: z.array(z.object({ group: z.string(), items: z.array(z.string()) })),
+                item_labels: z
+                  .record(z.string(), z.string())
+                  .meta({ description: 'Display names for items whose stored name differs (the stored name stays the key in grants)' }),
               }),
             ),
           }),
@@ -256,12 +262,16 @@ export const accessAdminRoutes: FastifyPluginAsyncZod = async (app) => {
           tabs: TABS.map((t) => ({
             key: t.key,
             label: t.label,
+            display_label: tabLabel(t.key),
             cluster: t.cluster,
             lgu_only: t.lguOnly,
             subs: t.subs.map((s) => ({ ...s, display_label: SUB_DISPLAY[s.slug] ?? s.label })),
             actions: [...t.actions],
             action_labels: Object.fromEntries(t.actions.filter((a) => ACTION_LABELS[a]).map((a) => [a, ACTION_LABELS[a]!])),
             item_groups: (TAB_ITEMS[t.key] ?? []).map((g) => ({ group: g.group, items: [...g.items] })),
+            item_labels: Object.fromEntries(
+              (TAB_ITEMS[t.key] ?? []).flatMap((g) => g.items).flatMap((i) => (itemLabel(i) !== i ? [[i, itemLabel(i)]] : [])),
+            ),
           })),
         };
       }),
@@ -533,7 +543,7 @@ export const accessAdminRoutes: FastifyPluginAsyncZod = async (app) => {
         operationId: 'setStaffGrants',
         summary: "Replace a person's scope and grants (giving needs Grant, taking needs Revoke)",
         description:
-          'Validated and normalised: any action implies View; per-sub-function tabs tie the sub to View; a tab with no sub function is dropped. Nobody edits their own access; the Super Admin cannot be edited.',
+          'Validated and normalized: any action implies View; per-sub-function tabs tie the sub to View; a tab with no sub function is dropped. Nobody edits their own access; the Super Admin cannot be edited.',
         security: bearer,
         params: IdParams,
         body: z.object({ scope: ScopeSchema.optional(), tabs: z.record(z.string(), TabGrantSchema), expected_version: ExpectedVersion }),

@@ -72,7 +72,7 @@ const Context = z
     event_id: z.uuid().optional().meta({ description: 'evacuees: the disaster the list belongs to (required for that kind)' }),
     on_match: z.enum(['skip', 'fill']).optional().meta({
       description:
-        'residents: what to do with a person already in the registry (same name, birth date and barangay). skip (default): leave the record as it is; fill: fill in only the details the record is missing (Esperanza’s option; nothing already filled in is changed, and undo empties them again).',
+        'residents: what to do with a person already in the registry (same name, date of birth and barangay). skip (default): leave the record as it is; fill: fill in only the details the record is missing (Esperanza’s option; nothing already filled in is changed, and undo empties them again).',
     }),
   })
   .strict()

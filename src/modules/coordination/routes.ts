@@ -407,7 +407,7 @@ export const coordinationRoutes: FastifyPluginAsyncZod = async (app) => {
           schema: {
             ...common,
             operationId: 'assignCoordinationObjectScope',
-            summary: 'Actual Super Admin explicitly assigns supported contact boundaries, never grants actions or centre authority',
+            summary: 'Actual Super Admin explicitly assigns supported contact boundaries, never grants actions or center authority',
             body: AccessInput,
             response: { 200: Assignment, ...errors },
           },
@@ -476,7 +476,7 @@ export const coordinationRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         ...base,
         operationId: 'getOperationalAccessCatalogue',
-        summary: 'Canonical role/action catalogue and actual domain scope contracts; exercise policies confer no authority',
+        summary: 'Canonical role/action catalog and actual domain scope contracts; exercise policies confer no authority',
         response: {
           200: z.object({
             tabs: z.array(

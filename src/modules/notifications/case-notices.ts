@@ -9,6 +9,7 @@ import type { Kind as TransferKind } from '../normal-transfer/schemas.ts';
 import type { Original as CheckoutOriginal } from '../normal-checkout/schemas.ts';
 import type { z } from 'zod';
 import type { NewNotification } from './notifier.ts';
+import { recordNoun } from '../../lib/display-words.ts';
 
 /**
  * Resident "case update" notices (P1-PRE-04, IG-39): command incident stages, relief stages, family evacuation
@@ -188,12 +189,12 @@ const RELIEF_WHEN: Record<ReliefChange, string> = {
 };
 const EVACUATION_WHEN: Record<EvacuationChange, string> = {
   registry: 'The family is registered at an evacuation office',
-  arrive: 'Family members are checked in at a centre',
-  transfer_reserve: 'A transfer to another centre is reserved',
+  arrive: 'Family members are checked in at a center',
+  transfer_reserve: 'A transfer to another center is reserved',
   transfer_cancel: 'A reserved transfer is cancelled',
-  transfer_depart: 'Family members depart for the receiving centre',
-  transfer_receive: 'The receiving centre confirms their arrival',
-  checkout: 'Family members are checked out of a centre',
+  transfer_depart: 'Family members depart for the receiving center',
+  transfer_receive: 'The receiving center confirms their arrival',
+  checkout: 'Family members are checked out of a center',
 };
 
 /** Every resident case notice the server can send, by key. Each is off unless enabled (see the file comment). */
@@ -209,7 +210,7 @@ export const CASE_NOTICES: Record<string, CaseNoticeDef> = {
   ),
   ...Object.fromEntries(Object.entries(EVACUATION_WHEN).map(([change, when]) => [`evacuation.${change}`, evacuationNotice(when)])),
   'request.fee_assessed': {
-    when: 'An office sets or corrects the assessed fee on a Dokyu or Tulong request',
+    when: 'An office sets or corrects the assessed fee on a Dokyu request or Tulong application',
     // Owner turned it on, 18 Nov 2026 (BE-22). The title names the request and what changed; the body the service, the
     // amount and what to do. No deadline: a request records none.
     title: (p) => `${p['corrected'] === true ? 'Fee changed' : 'Fee to pay'} · ${str(p['reference'])}`,
@@ -222,7 +223,7 @@ export const CASE_NOTICES: Record<string, CaseNoticeDef> = {
         : p['corrected'] === true
           ? 'the fee was changed'
           : 'a fee was added';
-      return `${str(p['type_name'])}: ${amount}. Open the request to see how to pay.`;
+      return `${str(p['type_name'])}: ${amount}. Open the ${recordNoun(str(p['kind']))} to see how to pay.`;
     },
     deepLink: (_p, id) => `milagros://requests/${id}`,
     data: (p, id) => ({ request_id: id, reference: str(p['reference']), service: str(p['kind']) }),

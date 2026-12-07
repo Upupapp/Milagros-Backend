@@ -22,11 +22,11 @@ import { fullName } from '../../lib/format-name.ts';
 export const SECTORS = ['senior', 'pwd', 'solo_parent', 'voter', 'four_ps', 'farmer', 'fisherfolk'] as const;
 export type Sector = (typeof SECTORS)[number];
 export const SECTOR_LABELS: Record<Sector, string> = {
-  senior: 'Senior Citizens (60+)',
-  pwd: 'Persons with Disability',
-  solo_parent: 'Solo Parents',
-  voter: 'Registered Voters',
-  four_ps: '4Ps Beneficiaries',
+  senior: 'Senior citizens (60+)',
+  pwd: 'Persons with disability',
+  solo_parent: 'Solo parents',
+  voter: 'Registered voters',
+  four_ps: '4Ps beneficiaries',
   farmer: 'Farmers',
   fisherfolk: 'Fisherfolk',
 };

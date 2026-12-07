@@ -67,7 +67,7 @@ export function centreSummary(b: { roster?: Block; listing?: Block }, q: Filters
     (s, i) => s + i.reported_occupancy,
     0,
   );
-  const head = `${present === 0 ? 'No people are' : `${count(present, 'person', 'people')} ${be(present)}`} checked in at evacuation centres now`;
+  const head = `${present === 0 ? 'No people are' : `${count(present, 'person', 'people')} ${be(present)}`} checked in at evacuation centers now`;
   return [m === 0 ? `${head}.` : `${head}, plus ${n(m)} reported by hand.`];
 }
 /**

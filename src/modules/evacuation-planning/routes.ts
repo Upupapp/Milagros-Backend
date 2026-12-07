@@ -72,7 +72,7 @@ export const planningRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         ...base,
         operationId: 'getNonoperationalEvacuationPlanningSource',
-        summary: 'Pure current canonical selected-needs inputs and separately labelled synthetic baseline',
+        summary: 'Pure current canonical selected-needs inputs and separately labeled synthetic baseline',
         params: z.object({ id: z.uuid() }),
         response: { 200: FamilyView, ...errors },
       },

@@ -247,7 +247,7 @@ const ResidentListItem = ResidentRecord.extend(RowFlags).meta({
 const ResidentDetail = ResidentRecord.extend({
   ...RowFlags,
   info_request: InfoRequest.nullable().meta({
-    description: 'v1.1.2: the open request for more information (null when none is waiting; same shape as the citizen side)',
+    description: 'v1.1.2: the open request for more information (null when none is waiting; same shape as the resident side)',
   }),
   duplicate_status: z.enum(['open', 'settled']).nullable().meta({
     description:
@@ -278,7 +278,7 @@ const LABELS: Record<string, string> = {
   last_name: 'Last name',
   suffix: 'Suffix',
   sex: 'Sex',
-  birthdate: 'Birth date',
+  birthdate: 'Date of birth',
   civil_status: 'Civil status',
   mobile: 'Mobile',
   email: 'Email',

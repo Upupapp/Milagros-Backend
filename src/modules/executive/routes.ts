@@ -102,7 +102,7 @@ export const executiveRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         ...base,
         operationId: 'listReportOfficeAccess',
-        summary: 'Current explicit report office assignments with versions, and the office catalogue; never grants actions',
+        summary: 'Current explicit report office assignments with versions, and the office catalog; never grants actions',
         querystring: OfficeAccessPaging,
         response: { 200: officeAccessList(OfficeAccessItem), ...responseErrors },
       },

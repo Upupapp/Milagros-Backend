@@ -163,22 +163,22 @@ async function build(
 ): Promise<BasisType | CountBasis> {
   const centre = await centreScope(tx, ctx, centreId);
   if (!centre.managed_profile || !centre.profile_state)
-    throw new AppError(404, 'READINESS_MANAGED_REQUIRED', 'This centre has no managed profile yet. Create its profile first.');
+    throw new AppError(404, 'READINESS_MANAGED_REQUIRED', 'This center has no managed profile yet. Create its profile first.');
   const cfg = await tx.repo(C.centreConfigurations).findOne({ centre_id: centreId });
-  if (!cfg) throw new AppError(409, 'READINESS_CONFIGURATION_REQUIRED', 'Current centre configuration required');
+  if (!cfg) throw new AppError(409, 'READINESS_CONFIGURATION_REQUIRED', 'Current center configuration required');
   if (!exit && cfg.profile_revision !== centre.profile_state.content_revision)
     throw new AppError(409, 'READINESS_SOURCE_CHANGED', 'Rebind the configuration to its current profile');
   if (await tx.repo(C.arrivalSources).findOne({ centre_id: centreId }))
     throw new AppError(
       409,
       'READINESS_SYNTHETIC_SOURCE',
-      "Sample opening and capacity figures cannot be used as the centre's real figures.",
+      "Sample opening and capacity figures cannot be used as the center's real figures.",
     );
   if ((await tx.repo(C.evacuationFamilies).count()) !== (await tx.repo(C.evacuationStateIndex).count()))
     throw new AppError(
       409,
       'READINESS_INDEX_INCOMPLETE',
-      "The centre's counts need to be checked and matched before they can be shown. Missing counts are not treated as zero.",
+      "The center's counts need to be checked and matched before they can be shown. Missing counts are not treated as zero.",
     );
   const refs = await tx.repo(C.evacuationCentreRefs).find({ where: { centre_id: centreId }, limit: 501 });
   bounded(refs.length);
@@ -308,7 +308,7 @@ async function build(
     throw new AppError(
       409,
       'READINESS_OVERLAP',
-      "People present and reservations overlap, so no free place can be worked out. Check the centre's records.",
+      "People present and reservations overlap, so no free place can be worked out. Check the center's records.",
     );
   present.sort((a, b) => a.member_id.localeCompare(b.member_id));
   reservations.sort((a, b) => a.member_id.localeCompare(b.member_id));

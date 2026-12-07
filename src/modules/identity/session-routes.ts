@@ -25,7 +25,7 @@ const DevAccount = z
     identifier: z.string().meta({ description: 'Sign in with this (email) and the demo password' }),
     mobile: z.string().nullable(),
     name: z.string(),
-    role: z.string().meta({ description: 'Staff: role title; citizen: account status' }),
+    role: z.string().meta({ description: 'Staff: role title; resident: account status' }),
     barangay: z.string().nullable(),
     scenario: z.string().nullable(),
   })
@@ -103,7 +103,7 @@ export const sessionRoutes: FastifyPluginAsyncZod = async (app) => {
           identifier: u.email ?? u.mobile ?? '',
           mobile: u.mobile,
           name: u.display_name,
-          role: u.kind === 'staff' ? (staff.get(u.id)?.role_title ?? 'Staff') : (a?.status ?? 'Citizen'),
+          role: u.kind === 'staff' ? (staff.get(u.id)?.role_title ?? 'Staff') : (a?.status ?? 'Resident'),
           barangay: a?.barangay ?? null,
           scenario: a?.demo_scenario ?? null,
         };

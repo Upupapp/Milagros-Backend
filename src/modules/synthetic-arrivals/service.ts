@@ -93,7 +93,7 @@ async function family(req: FastifyRequest, tx: RepositoryFactory, id: string, ac
   for (const cid of new Set(placements.map((p) => p.centre_id))) {
     const source = await tx.repo(C.arrivalSources).findOne({ centre_id: cid });
     if (!source)
-      throw new AppError(503, 'ARRIVAL_SCOPE_UNAVAILABLE', "The centre's earlier records cannot be checked right now. Try again shortly.");
+      throw new AppError(503, 'ARRIVAL_SCOPE_UNAVAILABLE', "The center's earlier records cannot be checked right now. Try again shortly.");
     await scopedSource(req, tx, source.id, ctx);
   }
   const needs = await tx.repo(C.vulnerability).findOne({ family_id: identity.family_id });
@@ -109,7 +109,7 @@ async function scopedSource(req: FastifyRequest, tx: RepositoryFactory, id: stri
   if (!acl?.office_ids.includes(s.office_id)) throw new AppError(403, 'ARRIVAL_OFFICE_SCOPE', 'Current source office assignment required');
   const c = await configScope(req, tx, s.configuration_id, 'View', true);
   assertCan(c.ctx.person, 'sakuna', 'Centre configuration', 'View private configuration evidence');
-  if (c.row.centre_id !== s.centre_id) fail('ARRIVAL_SOURCE_CHANGED', 'Canonical source centre changed');
+  if (c.row.centre_id !== s.centre_id) fail('ARRIVAL_SOURCE_CHANGED', 'Canonical source center changed');
   req.staffCtx = ctx;
   return { s, c };
 }
@@ -270,7 +270,7 @@ async function inputs(req: FastifyRequest, tx: RepositoryFactory, aggregateId: s
     a.needs.dependency_revision !== f.needs_revision
   )
     fail('ARRIVAL_INPUT_CHANGED', 'Current aggregate/source/counter/identity/known needs versions required');
-  if (f.placement.centre_id !== s.centre_id) fail('ARRIVAL_ROOM_CHANGED', 'One canonical source centre required');
+  if (f.placement.centre_id !== s.centre_id) fail('ARRIVAL_ROOM_CHANGED', 'One canonical source center required');
   const room = s.rooms.find((r) => r.room_id === f.placement.room_id);
   if (!room || !c.row.inventory.rooms.some((r) => r.id === room.room_id && !r.archived))
     fail('ARRIVAL_ROOM_CHANGED', 'Canonical active room required');
@@ -312,7 +312,7 @@ export async function bootstrap(req: Pick<FastifyRequest, 'server'>, tx: Reposit
   });
   const c = await tx.repo(C.centreConfigurations).require(s.configuration_id),
     centre = await tx.repo(C.evacuationCentres).require(s.centre_id);
-  if (!centre.profile_state) fail('ARRIVAL_SOURCE', 'Canonical managed centre required');
+  if (!centre.profile_state) fail('ARRIVAL_SOURCE', 'Canonical managed center required');
   if (
     c.centre_id !== s.centre_id ||
     s.configuration_version !== c.version ||
@@ -324,7 +324,7 @@ export async function bootstrap(req: Pick<FastifyRequest, 'server'>, tx: Reposit
   )
     throw new AppError(400, 'ARRIVAL_SOURCE', 'The sources changed. Reload the page and choose them again.');
   if (await tx.repo(C.evacuationMembers).count({ centre_id: s.centre_id }))
-    throw new AppError(409, 'ARRIVAL_BASELINE_UNKNOWN', 'Sample arrivals can only use a new, empty sample centre.');
+    throw new AppError(409, 'ARRIVAL_BASELINE_UNKNOWN', 'Sample arrivals can only use a new, empty sample center.');
   if (!(await tx.repo(C.arrivalCohorts).findOne({ key: 'singleton' })))
     await tx.repo(C.arrivalCohorts).insert({ key: 'singleton', cohort_id: req.server.deps.ids.uuid(), contract: 'S06-A-1' });
   const source = await tx.repo(C.arrivalSources).insert(s);

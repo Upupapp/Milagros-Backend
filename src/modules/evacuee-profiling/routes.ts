@@ -20,9 +20,9 @@ export const evacueeProfilingRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         ...base,
         operationId: 'listProfilingCentres',
-        summary: 'Managed centres with people recorded present, for the family-profiling picker (Sakuna v2 §5)',
+        summary: 'Managed centers with people recorded present, for the family-profiling picker (Sakuna v2 §5)',
         description:
-          'Evacuee monitoring View with an evacuation office assignment. Counts are of the people recorded present that the caller may see (their evacuation offices and barangays); centres with none are not listed. `can_export` says whether the caller holds View evacuee needs and Export reports and is the actual actor.',
+          'Evacuee monitoring View with an evacuation office assignment. Counts are of the people recorded present that the caller may see (their evacuation offices and barangays); centers with none are not listed. `can_export` says whether the caller holds View evacuee needs and Export reports and is the actual actor.',
         response: {
           200: z.object({
             items: z.array(
@@ -52,7 +52,7 @@ export const evacueeProfilingRoutes: FastifyPluginAsyncZod = async (app) => {
         operationId: 'getFamilyProfilingSummary',
         summary: 'Before export: counts, age distribution, template formula defects and data gaps; no names (Sakuna v2 §5)',
         description:
-          "Evacuee monitoring View + View evacuee needs, office and barangay scope, the centre in scope. `template_differences` counts the people the template's own formulas count differently from its headers (defects D-1, D-2, Q-25): show them before download. `data_gaps.member_name_unplaced` counts members whose names are not stored in parts (their name cells stay blank).",
+          "Evacuee monitoring View + View evacuee needs, office and barangay scope, the center in scope. `template_differences` counts the people the template's own formulas count differently from its headers (defects D-1, D-2, Q-25): show them before download. `data_gaps.member_name_unplaced` counts members whose names are not stored in parts (their name cells stay blank).",
         params: Params,
         querystring: z.object({ room_id: z.uuid().optional() }),
         response: {
@@ -100,9 +100,9 @@ export const evacueeProfilingRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         ...base,
         operationId: 'exportFamilyProfiling',
-        summary: 'The LGU Pre-DisasterProfile template filled with the people present in one centre (Sakuna v2 §5; audited)',
+        summary: 'The LGU Pre-DisasterProfile template filled with the people present in one center (Sakuna v2 §5; audited)',
         description:
-          'Actual actor; Evacuee monitoring View + View evacuee needs + Export reports (no role holds it by default, Q-17); office and barangay scope on every family; the centre in scope. Families outside scope: 409 PROFILING_SCOPE_INCOMPLETE unless `accept_partial=true`, and then the filename ends -PARTIAL and the file properties say so (the sheet is never marked). More than 2,000 people: 409 PROFILING_TOO_LARGE; export one room at a time with `room_id`. Exports and refused attempts are audited (counts and codes, never personal values).',
+          'Actual actor; Evacuee monitoring View + View evacuee needs + Export reports (no role holds it by default, Q-17); office and barangay scope on every family; the center in scope. Families outside scope: 409 PROFILING_SCOPE_INCOMPLETE unless `accept_partial=true`, and then the filename ends -PARTIAL and the file properties say so (the sheet is never marked). More than 2,000 people: 409 PROFILING_TOO_LARGE; export one room at a time with `room_id`. Exports and refused attempts are audited (counts and codes, never personal values).',
         params: Params,
         querystring: z.object({
           accept_partial: z

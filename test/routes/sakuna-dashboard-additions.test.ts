@@ -480,7 +480,7 @@ describe('Sakuna dashboard additions (owner, 30 Nov 2026)', () => {
     assert.ok(advisories.rows.some(([k, v]) => k === 'Synthetic exported advisory' && String(v).includes('Whole municipality')));
     const sheltered = part('Families sheltered and their needs');
     assert.deepEqual(sheltered.rows.slice(0, 2), [
-      ['Open centres (anyone checked in)', 0],
+      ['Open centers (anyone checked in)', 0],
       ['Families sheltered', 0],
     ]);
     // The relief block carries the new lists; the summary's event filter reaches the file.

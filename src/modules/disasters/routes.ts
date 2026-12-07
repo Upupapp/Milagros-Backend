@@ -73,7 +73,7 @@ export const Figures = z.object({
   relief: z.object({ cycles: Count }).nullable().meta({ description: 'Relief cycles filed under this disaster' }),
   evacuees_recorded: z.object({ families: Count, people: Count }).nullable().meta({
     description:
-      'Evacuees on record (imported lists): families and people on the past evacuee lists imported for this disaster, never the live centre counts; null without access (municipal staff who can open Evacuee monitoring, Damage & needs or Reports & executive)',
+      'Evacuees on record (imported lists): families and people on the past evacuee lists imported for this disaster, never the live center counts; null without access (municipal staff who can open Evacuee monitoring, Damage & needs or Reports & executive)',
   }),
 });
 const Item = z.object({ disaster: Disaster, figures: Figures, sitrep: Sitrep });

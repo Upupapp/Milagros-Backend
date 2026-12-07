@@ -465,8 +465,8 @@ export async function staffCentres(req: FastifyRequest, q: Page = {}) {
 export async function staffCentre(req: FastifyRequest, id: string) {
   const ctx = await staffFor(req, SUB.centres, 'View');
   const e = await req.server.deps.store.repo(C.evacuationCentres).get(id);
-  if (!e) throw new AppError(404, 'NOT_FOUND', `No evacuation centre "${id}"`);
-  if (e.managed_profile) throw new AppError(409, 'CENTRE_MANAGED', 'Use scoped managed centre profiles');
+  if (!e) throw new AppError(404, 'NOT_FOUND', `No evacuation center "${id}"`);
+  if (e.managed_profile) throw new AppError(409, 'CENTRE_MANAGED', 'Use scoped managed center profiles');
   assertInScope(ctx.person, TAB, e.barangay);
   return centreDto(e);
 }
@@ -509,7 +509,7 @@ export async function createCentre(req: FastifyRequest, input: CentreInput & { n
     checkCentre(row);
     await assertLegacyCentreIdentity(tx, row.name, row.barangay);
     if (await tx.repo(C.evacuationCentres).findOne({ name: row.name }))
-      throw new AppError(409, 'DUPLICATE', `An evacuation centre named "${row.name}" exists`);
+      throw new AppError(409, 'DUPLICATE', `An evacuation center named "${row.name}" exists`);
     const saved = await tx.repo(C.evacuationCentres).insert(row);
     await appendAudit(tx, req, {
       action: 'evacuation_centre.create',
@@ -535,8 +535,8 @@ export async function updateCentre(req: FastifyRequest, id: string, body: Centre
   assertCan(ctx.person, TAB, SUB.centres, action);
   return req.server.deps.store.run(async (tx) => {
     const e = await tx.repo(C.evacuationCentres).get(id);
-    if (!e) throw new AppError(404, 'NOT_FOUND', `No evacuation centre "${id}"`);
-    if (e.managed_profile) throw new AppError(409, 'CENTRE_MANAGED', 'Use managed centre command protocol');
+    if (!e) throw new AppError(404, 'NOT_FOUND', `No evacuation center "${id}"`);
+    if (e.managed_profile) throw new AppError(409, 'CENTRE_MANAGED', 'Use managed center command protocol');
     assertInScope(ctx.person, TAB, e.barangay);
     assertVersion('evacuation_centre', e, expected_version);
     const patch = definedOnly(input) as Partial<EvacuationCentreRow>;
@@ -546,7 +546,7 @@ export async function updateCentre(req: FastifyRequest, id: string, body: Centre
       patch.barangay = b.name;
     }
     if (patch.name && patch.name !== e.name && (await tx.repo(C.evacuationCentres).findOne({ name: patch.name })))
-      throw new AppError(409, 'DUPLICATE', `An evacuation centre named "${patch.name}" exists`);
+      throw new AppError(409, 'DUPLICATE', `An evacuation center named "${patch.name}" exists`);
     checkCentre({ ...e, ...patch });
     await assertLegacyCentreIdentity(tx, patch.name ?? e.name, patch.barangay ?? e.barangay, e.id);
     const { saved } = await saveChange(tx, req, tx.repo(C.evacuationCentres), e, patch, {
@@ -567,11 +567,11 @@ export async function deleteCentre(req: FastifyRequest, id: string, expectedVers
   const ctx = await staffFor(req, SUB.centres, 'Publish');
   return req.server.deps.store.run(async (tx) => {
     const e = await tx.repo(C.evacuationCentres).get(id);
-    if (!e) throw new AppError(404, 'NOT_FOUND', `No evacuation centre "${id}"`);
-    if (e.managed_profile) throw new AppError(409, 'CENTRE_MANAGED', 'Managed centre history cannot be deleted through legacy routes');
+    if (!e) throw new AppError(404, 'NOT_FOUND', `No evacuation center "${id}"`);
+    if (e.managed_profile) throw new AppError(409, 'CENTRE_MANAGED', 'Managed center history cannot be deleted through legacy routes');
     assertInScope(ctx.person, TAB, e.barangay);
     assertVersion('evacuation_centre', e, expectedVersion);
-    if (e.current_occupancy > 0) throw new AppError(409, 'CENTRE_OCCUPIED', 'Set occupancy to 0 before removing a centre');
+    if (e.current_occupancy > 0) throw new AppError(409, 'CENTRE_OCCUPIED', 'Set occupancy to 0 before removing a center');
     await tx.repo(C.evacuationCentres).delete(e.id);
     await appendAudit(tx, req, {
       action: 'evacuation_centre.delete',

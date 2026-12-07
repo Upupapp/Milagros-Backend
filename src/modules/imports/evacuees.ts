@@ -59,10 +59,10 @@ async function fields(_tx: RepositoryFactory): Promise<FieldDef[]> {
   return [
     text(
       'centre',
-      'Evacuation centre / room',
-      ['evacuation center/room number', 'evacuation center', 'evacuation centre', 'centre', 'center', 'room', 'evacuation center room'],
+      'Evacuation center / room',
+      ['evacuation center/room number', 'evacuation center', 'evacuation center', 'centre', 'center', 'room', 'evacuation center room'],
       200,
-      'Optional. Blank: the centre of the row above in the same family.',
+      'Optional. Blank: the center of the row above in the same family.',
     ),
     text(
       'family_no',
@@ -243,7 +243,7 @@ async function registryMatches(
 
 const flag = (v: Normalized, ...keys: string[]) => keys.some((k) => v[k] === YES);
 const describe = (v: Normalized) =>
-  [str(v, 'birthdate') ? `born ${formatDate(str(v, 'birthdate')!)}` : 'no birthdate', str(v, 'sex')].filter(Boolean).join(', ');
+  [str(v, 'birthdate') ? `born ${formatDate(str(v, 'birthdate')!)}` : 'no date of birth', str(v, 'sex')].filter(Boolean).join(', ');
 
 async function check(c: ImportContext, rows: PreparedRow[]): Promise<CheckResult[]> {
   const ev = await eventOf(c, c.context);
@@ -310,7 +310,7 @@ async function check(c: ImportContext, rows: PreparedRow[]): Promise<CheckResult
         row_no: r.row_no,
         outcome: 'ok',
         messages: [
-          `${where}: ${role}.${matches.length > 1 ? ` ${matches.length} registry people share this name and birthdate, so it is not linked.` : ''}`,
+          `${where}: ${role}.${matches.length > 1 ? ` ${matches.length} registry people share this name and date of birth, so it is not linked.` : ''}`,
         ],
         ...(matches.length > 1
           ? { candidates: matches.slice(0, 5).map((m): Candidate => ({ id: m.id, name: m.name, detail: m.detail })) }

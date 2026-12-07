@@ -52,7 +52,7 @@ export const centreConfigurationRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         ...base,
         operationId: 'listConfigurationCanonicalCentres',
-        summary: 'Safe canonical managed centre picker; current and historical scope before paging',
+        summary: 'Safe canonical managed center picker; current and historical scope before paging',
         querystring: Page,
         response: {
           200: z.object({
@@ -78,7 +78,7 @@ export const centreConfigurationRoutes: FastifyPluginAsyncZod = async (app) => {
             .filter((b) => ctx.person.scope === 'lgu' || ctx.person.scope.includes(b.name))
             .map((b) => b.name),
           rows = await tx.repo(C.evacuationCentres).find({ where: { managed_profile: true }, in: { barangay: bars }, limit: 501 });
-        assertWithin(rows.length, 500, 'centre configuration records', { message: 'Narrow centre scope' });
+        assertWithin(rows.length, 500, 'center configuration records', { message: 'Narrow center scope' });
         const ids = [];
         for (const row of rows) {
           try {
@@ -130,7 +130,7 @@ export const centreConfigurationRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         ...base,
         operationId: 'createCentreConfiguration',
-        summary: 'Create private configuration on canonical centre; unknown-ID actor UUID recovery',
+        summary: 'Create private configuration on canonical center; unknown-ID actor UUID recovery',
         body: z.object({ client_uuid: z.uuid(), centre_id: z.uuid(), profile_revision: z.number().int().positive() }).strict(),
         response: { 200: Receipt, ...errors },
       },

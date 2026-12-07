@@ -292,7 +292,7 @@ export const damageRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         ...base,
         operationId: 'listDamageOfficeAccess',
-        summary: 'Current explicit assessment office assignments with versions, and the office catalogue; never grants actions',
+        summary: 'Current explicit assessment office assignments with versions, and the office catalog; never grants actions',
         querystring: OfficeAccessPaging,
         response: { 200: officeAccessList(OfficeAccessItem), ...errors },
       },

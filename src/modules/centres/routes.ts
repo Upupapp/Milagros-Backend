@@ -21,7 +21,7 @@ export const centreProfileRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         tags,
         operationId: 'listSharedCentreProfiles',
-        summary: 'Explicitly shared reported centre profiles; no admission or navigation authority',
+        summary: 'Explicitly shared reported center profiles; no admission or navigation authority',
         querystring: Query,
         response: {
           200: z.object({
@@ -43,7 +43,7 @@ export const centreProfileRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         tags,
         operationId: 'getSharedCentreProfile',
-        summary: 'Fresh allowlisted centre profile; withheld or expired returns404',
+        summary: 'Fresh allowlisted center profile; withheld or expired returns404',
         params,
         response: { 200: PublicCentre, ...errors },
       },
@@ -56,7 +56,7 @@ export const centreProfileRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         ...base,
         operationId: 'getCentreProfileContext',
-        summary: 'Current centre-profile actions; no automatic grants or operational authority',
+        summary: 'Current center-profile actions; no automatic grants or operational authority',
         response: {
           200: z.object({
             person_id: z.string(),
@@ -93,7 +93,7 @@ export const centreProfileRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         ...base,
         operationId: 'listManagedCentreProfiles',
-        summary: 'Current and historical scoped centre profiles; private fields require separate action',
+        summary: 'Current and historical scoped center profiles; private fields require separate action',
         querystring: Query,
         response: { 200: z.object({ items: z.array(StaffCentre), next_cursor: z.string().nullable() }), ...errors },
       },
@@ -106,7 +106,7 @@ export const centreProfileRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         ...base,
         operationId: 'getManagedCentreProfile',
-        summary: 'Durable canonical centre profile with actual source and unavailable authority',
+        summary: 'Durable canonical center profile with actual source and unavailable authority',
         params,
         response: { 200: StaffCentre, ...errors },
       },
@@ -156,7 +156,7 @@ export const centreProfileRoutes: FastifyPluginAsyncZod = async (app) => {
         operationId: 'editManagedCentreProfile',
         summary: 'Material edit or revert clears sharing; version and bound UUID required',
         description:
-          'Any material change (status and capacity included) clears the public share, so the app stops listing the centre until it is shared again. `public_share_ended` says whether this edit did that.',
+          'Any material change (status and capacity included) clears the public share, so the app stops listing the center until it is shared again. `public_share_ended` says whether this edit did that.',
         params,
         body: Edit,
         response: { 200: EditReceipt, ...errors },

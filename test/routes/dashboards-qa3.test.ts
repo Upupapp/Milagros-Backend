@@ -97,7 +97,7 @@ describe('Dashboards: QA-3 and UX re-check fixes', () => {
       assert.equal(r.statusCode, 200, r.body);
       const about = readZip(r.rawPayload).get('xl/worksheets/sheet1.xml')!.toString('utf8');
       assert.ok(!/incidents? (is|are) active|No incidents are active/.test(about), 'no incident sentence');
-      assert.ok(!/checked in at evacuation centres/.test(about), 'no centre sentence');
+      assert.ok(!/checked in at evacuation centers/.test(about), 'no centre sentence');
     });
 
     it('QA3-B07: the budget history shows the note sent with each change', async () => {

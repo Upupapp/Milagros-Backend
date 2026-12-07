@@ -942,7 +942,7 @@ async function checkService(tx: RepositoryFactory, p: Person, kind: Kind, key: s
   if (!key) return;
   const svc = await tx.repo(C.services).findOne({ key });
   if (!svc || svc.kind !== kind)
-    throw new AppError(400, 'VALIDATION_FAILED', `No ${kind === 'dokyu' ? 'Dokyu service' : 'Tulong programme'} "${key}"`, {
+    throw new AppError(400, 'VALIDATION_FAILED', `No ${kind === 'dokyu' ? 'Dokyu service' : 'Tulong program'} "${key}"`, {
       field: 'service_key',
     });
   const items = visibleItems(p, kind);
@@ -1019,7 +1019,7 @@ export async function serviceAnalytics(req: FastifyRequest, q: ServiceQuery) {
         ? [
             { metric: 'set_aside', reason: 'An approval stores no amount; the amount is fixed only when the payout is recorded' },
             { metric: 'goods_and_services_value', reason: 'Goods and service payouts have no peso value' },
-            { metric: 'other_sectors', reason: 'Only Senior Citizen, PWD, Solo Parent and 4Ps are recorded classes' },
+            { metric: 'other_sectors', reason: 'Only the senior citizen, PWD, solo parent and 4Ps beneficiary classes are recorded' },
           ]
         : [
             {

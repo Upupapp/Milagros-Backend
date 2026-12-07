@@ -17,7 +17,7 @@ import { assertWithin } from '../../lib/row-limits.ts';
 export const item = 'Centre profiles';
 const time = (req: FastifyRequest) => req.server.deps.clock.now().toISOString();
 function bound(n: number) {
-  assertWithin(n, 500, 'evacuation centre records', { message: 'There are too many records to show at once. Narrow the search.' });
+  assertWithin(n, 500, 'evacuation center records', { message: 'There are too many records to show at once. Narrow the search.' });
 }
 export async function access(req: FastifyRequest, tx: RepositoryFactory, action = 'View') {
   req.staffCtx = undefined;
@@ -35,7 +35,7 @@ export async function access(req: FastifyRequest, tx: RepositoryFactory, action 
 }
 type Context = Awaited<ReturnType<typeof access>>;
 function state(row: EvacuationCentreRow): CentreState {
-  if (!row.managed_profile || !row.profile_state) throw new AppError(404, 'NOT_FOUND', 'This centre profile can’t be found.');
+  if (!row.managed_profile || !row.profile_state) throw new AppError(404, 'NOT_FOUND', 'This center profile can’t be found.');
   return row.profile_state;
 }
 export async function scoped(req: FastifyRequest, tx: RepositoryFactory, id: string, action = 'View') {
@@ -150,7 +150,7 @@ async function unique(tx: RepositoryFactory, p: ProfileData, barangay: string, i
     throw new AppError(
       409,
       'CENTRE_DUPLICATE',
-      'A centre with this name may already exist. Open it and edit it instead of adding a new one.',
+      'A center with this name may already exist. Open it and edit it instead of adding a new one.',
     );
   const rows = await tx.repo(C.evacuationCentres).find({ where: { barangay }, limit: 501 });
   bound(rows.length);
@@ -158,7 +158,7 @@ async function unique(tx: RepositoryFactory, p: ProfileData, barangay: string, i
     throw new AppError(
       409,
       'CENTRE_DUPLICATE',
-      'A centre with this name may already exist in this barangay. Open it and edit it instead of adding a new one.',
+      'A center with this name may already exist in this barangay. Open it and edit it instead of adding a new one.',
     );
 }
 /** Prevent legacy create/rename from producing an unmanaged public clone of a protected managed profile. */
@@ -166,7 +166,7 @@ export async function assertLegacyCentreIdentity(tx: RepositoryFactory, name: st
   const rows = await tx.repo(C.evacuationCentres).find({ where: { managed_profile: true, barangay }, limit: 501 });
   bound(rows.length);
   if (rows.some((r) => r.id !== id && r.name.trim().toLowerCase() === name.trim().toLowerCase()))
-    throw new AppError(409, 'CENTRE_MANAGED_IDENTITY', "This centre is already managed. Review it from the centre's own page.");
+    throw new AppError(409, 'CENTRE_MANAGED_IDENTITY', "This center is already managed. Review it from the center's own page.");
 }
 function preserveServices(profile: ProfileData, existing?: ProfileData): ProfileData {
   return profile.reported_services === undefined && existing?.reported_services !== undefined
@@ -183,7 +183,7 @@ function legacy(p: ProfileData, barangay: string, s: CentreState) {
 function assertSampleAllowed(req: FastifyRequest, ctx: Context, adoptId?: string) {
   const c = req.server.config;
   if (adoptId || c.NODE_ENV === 'production' || c.AUTH_PROVIDER !== 'mock' || !ctx.user.demo)
-    throw new AppError(403, 'CENTRE_SAMPLE_DEMO_ONLY', 'Sample centre profiles exist only in the demo');
+    throw new AppError(403, 'CENTRE_SAMPLE_DEMO_ONLY', 'Sample center profiles exist only in the demo');
 }
 export async function create(
   req: FastifyRequest,
@@ -209,13 +209,13 @@ export async function create(
   const old = adoptId ? await tx.repo(C.evacuationCentres).require(adoptId) : null;
   if (old) {
     if (!ctx.actor.superAdmin)
-      throw new AppError(403, 'SUPER_ADMIN_ONLY', 'Only the Super Admin, signed in as themselves, can adopt an older centre record.');
+      throw new AppError(403, 'SUPER_ADMIN_ONLY', 'Only the Super Admin, signed in as themselves, can adopt an older center record.');
     if (old.managed_profile)
-      throw new AppError(409, 'CENTRE_ALREADY_MANAGED', 'This centre already has a profile. Edit the profile instead.');
+      throw new AppError(409, 'CENTRE_ALREADY_MANAGED', 'This center already has a profile. Edit the profile instead.');
     assertInScope(ctx.person, 'sakuna', old.barangay);
     assertVersion('evacuation_centre', old, expectedVersion);
     if (old.barangay !== b.name)
-      throw new AppError(409, 'CENTRE_ADOPTION_BOUNDARY', 'Add the centre in its current barangay first, then move it.');
+      throw new AppError(409, 'CENTRE_ADOPTION_BOUNDARY', 'Add the center in its current barangay first, then move it.');
   }
   const profile = preserveServices(body.profile, old?.profile_state?.profile);
   const s: CentreState = {
@@ -297,7 +297,7 @@ export async function share(
   let sharing: CentreState['sharing'] = null;
   if (!withdraw) {
     if (!('attested' in body))
-      throw new AppError(422, 'CENTRE_SHARING_ATTESTATION', 'Confirm that the centre’s details can be shared with residents.');
+      throw new AppError(422, 'CENTRE_SHARING_ATTESTATION', 'Confirm that the center’s details can be shared with residents.');
     const t = Date.parse(time(req));
     if (Date.parse(body.checked_at) > t || Date.parse(body.expires_at) <= t || Date.parse(body.checked_at) >= Date.parse(body.expires_at))
       throw new AppError(422, 'CENTRE_SHARING_WINDOW', 'The source for these details has expired. Update the source before sharing.');
@@ -392,6 +392,6 @@ export async function publicList(req: FastifyRequest, tx: RepositoryFactory, q: 
 export async function publicDetail(req: FastifyRequest, tx: RepositoryFactory, id: string) {
   const row = await tx.repo(C.evacuationCentres).get(id);
   if (!row?.managed_profile || !shared(req, row))
-    throw new AppError(404, 'CENTRE_UNAVAILABLE', 'This centre isn’t shared with residents right now.');
+    throw new AppError(404, 'CENTRE_UNAVAILABLE', 'This center isn’t shared with residents right now.');
   return publicDto(req, row);
 }

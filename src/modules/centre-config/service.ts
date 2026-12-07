@@ -53,10 +53,10 @@ export async function centre(req: FastifyRequest, tx: RepositoryFactory, id: str
   const ctx = await access(req, tx, action, write),
     row = await tx.repo(C.evacuationCentres).require(id);
   if (!row.managed_profile || !row.profile_state)
-    throw new AppError(404, 'NOT_FOUND', 'This centre has no managed profile yet. Create its profile first.');
+    throw new AppError(404, 'NOT_FOUND', 'This center has no managed profile yet. Create its profile first.');
   assertInScope(ctx.person, 'sakuna', row.barangay);
   const history = await tx.repo(C.centreHistory).find({ where: { centre_id: id }, limit: 501 });
-  assertWithin(history.length, 500, 'centre configuration records', { message: 'Narrow historical scope' });
+  assertWithin(history.length, 500, 'center configuration records', { message: 'Narrow historical scope' });
   for (const h of history) assertInScope(ctx.person, 'sakuna', h.snapshot.barangay);
   return { ctx, centre: row, profile: row.profile_state };
 }
@@ -186,7 +186,7 @@ async function prior(req: FastifyRequest, tx: RepositoryFactory, ctx: Awaited<Re
     throw new AppError(
       409,
       'IDEMPOTENCY_CONFLICT',
-      'This request was already used for a different centre action. Start again from the page.',
+      'This request was already used for a different center action. Start again from the page.',
     );
   const hash = digest({ path: req.routeOptions.url, params: req.params, acting_person: ctx.person.id, payload }),
     command = await tx.repo(C.centreConfigCommands).findOne({ actor_user_id: ctx.user.id, client_uuid: uuid });
@@ -206,7 +206,7 @@ async function history(
   ctx: Awaited<ReturnType<typeof access>>,
   action: string,
 ) {
-  assertWithin((await tx.repo(C.centreConfigHistory).count({ configuration_id: row.id })) + 1, 500, 'centre configuration records', {
+  assertWithin((await tx.repo(C.centreConfigHistory).count({ configuration_id: row.id })) + 1, 500, 'center configuration records', {
     message: 'Configuration history limit',
   });
   await tx.repo(C.centreConfigHistory).insert({ configuration_id: row.id, action, actor_user_id: ctx.user.id, snapshot: row });
@@ -242,10 +242,10 @@ export async function create(
     throw new AppError(
       409,
       'CONFIG_PROFILE_CHANGED',
-      'The centre profile changed since you opened it. Reload it and check your changes again.',
+      'The center profile changed since you opened it. Reload it and check your changes again.',
     );
   if (await tx.repo(C.centreConfigurations).findOne({ centre_id: body.centre_id }))
-    throw new AppError(409, 'CONFIG_EXISTS', 'This centre already has a setup. Edit the existing setup instead.');
+    throw new AppError(409, 'CONFIG_EXISTS', 'This center already has a setup. Edit the existing setup instead.');
   const row = await tx.repo(C.centreConfigurations).insert({
     centre_id: body.centre_id,
     profile_revision: body.profile_revision,
@@ -391,7 +391,7 @@ export async function change(
     resource = evidence;
     if (oldEvidence) next.evidence = next.evidence.map((e) => (e.id === evidence.id ? evidence : e));
     else {
-      assertWithin(next.evidence.length + 1, 200, 'centre configuration records', { message: 'Evidence limit' });
+      assertWithin(next.evidence.length + 1, 200, 'center configuration records', { message: 'Evidence limit' });
       await refs(tx, id, [{ id: evidence.id, kind: 'evidence' }]);
       next.evidence.push(evidence);
     }

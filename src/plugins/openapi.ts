@@ -114,7 +114,7 @@ export async function registerOpenApi(app: FastifyInstance): Promise<void> {
         title: 'Milagros Backend API',
         version: pkg.version,
         description:
-          'Local-first API for the Milagros, Masbate citizen app and admin portal. Core sprints run on local adapters only ' +
+          'Local-first API for the Milagros, Masbate resident app and admin portal. Core sprints run on local adapters only ' +
           '(in-memory / JSON-file data, mock auth, local disk storage, mock notifications and payments). Synthetic data only.',
         license: { name: 'Proprietary', identifier: 'LicenseRef-Proprietary' },
         contact: { name: 'Milagros Engineering' },
@@ -125,31 +125,31 @@ export async function registerOpenApi(app: FastifyInstance): Promise<void> {
         { name: 'reference', description: 'Barangays, status labels and other reference data' },
         { name: 'identity', description: 'Registration, /auth/me and devices' },
         { name: 'access', description: 'Staff access (Admin Portal model): /staff/me, users, roles, grants, audit log' },
-        { name: 'residents', description: 'Resident master profile (citizen) and registry (staff)' },
+        { name: 'residents', description: 'Resident master profile (the resident’s own) and registry (staff)' },
         { name: 'verification', description: 'Registration verification: submit, queue, review, decision, revoke' },
-        { name: 'catalog', description: 'Dokyu and Tulong service catalogue (public) and service management (staff)' },
+        { name: 'catalog', description: 'Dokyu and Tulong service catalog (public) and service management (staff)' },
         {
           name: 'requests',
-          description: 'Dokyu requests and Tulong applications: citizen filing (S13), staff workflow (S14), appeals and release (S15)',
+          description: 'Dokyu requests and Tulong applications: resident filing (S13), staff workflow (S14), appeals and release (S15)',
         },
         {
           name: 'request-chat',
           description:
-            'Request chat (BE-10): one chat per request between the resident and the office staff who can open it, and one per Sakuna incident report (owner, 23 Nov 2026); quick replies and the after-hours automatic reply',
+            'Request chat (BE-10): one chat per Dokyu request or Tulong application between the resident and the office staff who can open it, and one per Sakuna incident report (owner, 23 Nov 2026); quick replies and the after-hours automatic reply',
         },
         { name: 'digital-id', description: 'Resident ID (S19): auto-issue, reissue, suspend, signed QR (JWS), scan log, card template' },
         { name: 'tulong', description: 'Tulong windows, slots, eligibility (S18) and payouts' },
         {
           name: 'imports',
           description:
-            'Historical imports: existing records brought in from a spreadsheet (citizen registry, MSWDO Tulong history): template, read, check, save in batches, failed rows, undo',
+            'Historical imports: existing records brought in from a spreadsheet (resident registry, MSWDO Tulong history): template, read, check, save in batches, failed rows, undo',
         },
         {
           name: 'payments',
           description:
             'Payments (S17): online checkout via the mock gateway, signed webhooks, receipts, counter payments, refunds, reconciliation',
         },
-        { name: 'sakuna', description: 'Sakuna (S21): incident reports (IR refs), hotlines, evacuation centres, advisories' },
+        { name: 'sakuna', description: 'Sakuna (S21): incident reports (IR refs), hotlines, evacuation centers, advisories' },
         {
           name: 'balita',
           description: 'Balita and Events (S22): posts, categories, events, likes, comments (moderation), saves, views, interests',
@@ -168,7 +168,7 @@ export async function registerOpenApi(app: FastifyInstance): Promise<void> {
         {
           name: 'overview',
           description:
-            'Dashboards: section overview figures (service, resident and payment analytics), the staff inputs behind them (processing days, programme budgets) and overview exports',
+            'Dashboards: section overview figures (service, resident and payment analytics), the staff inputs behind them (processing days, program budgets) and overview exports',
         },
         {
           name: 'support',

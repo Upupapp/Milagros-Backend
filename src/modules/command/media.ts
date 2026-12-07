@@ -45,7 +45,7 @@ export async function attachStage(
       continue;
     }
     if (citizen && file.purpose !== 'command_citizen_evidence')
-      throw new AppError(403, 'PRIVATE_RESPONSE_EVIDENCE', 'Citizen cannot attach staff originals');
+      throw new AppError(403, 'PRIVATE_RESPONSE_EVIDENCE', 'Resident cannot attach staff originals');
     await attachFile(
       tx,
       id,

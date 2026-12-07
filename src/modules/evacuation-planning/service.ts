@@ -109,7 +109,7 @@ async function resolve(req: FastifyRequest, tx: RepositoryFactory, id: string, f
     const a = await configurationScope(req, tx, c.configuration_id, 'View', true);
     assertCan(a.ctx.person, 'sakuna', 'Centre configuration', 'View private configuration evidence');
     if (a.row.centre_id !== c.centre_id)
-      throw new AppError(409, 'PLANNING_SOURCE_CHANGED', "The centre's setup changed. Reload the centre and check it again.");
+      throw new AppError(409, 'PLANNING_SOURCE_CHANGED', "The center's setup changed. Reload the center and check it again.");
     centres.push(a);
   }
   req.staffCtx = ctx;
@@ -238,13 +238,13 @@ export async function bootstrap(req: Pick<FastifyRequest, 'server'>, tx: Reposit
     message: 'There are too many sample sources. Remove some before adding more.',
   });
   if (new Set(source.centres.map((c) => c.centre_id)).size !== 2)
-    throw new AppError(400, 'PLANNING_SOURCE', 'Choose two different centres.');
+    throw new AppError(400, 'PLANNING_SOURCE', 'Choose two different centers.');
   await tx.repo(C.families).require(source.family_id);
   await tx.repo(C.offices).require(source.office_id);
   for (const c of source.centres) {
     const row = await tx.repo(C.centreConfigurations).require(c.configuration_id);
     if (row.centre_id !== c.centre_id || c.rooms.some((r) => !row.inventory.rooms.some((i) => i.id === r.room_id)))
-      throw new AppError(400, 'PLANNING_SOURCE', 'Choose a room that belongs to this centre.');
+      throw new AppError(400, 'PLANNING_SOURCE', 'Choose a room that belongs to this center.');
   }
   return tx.repo(C.planningSources).insert(source);
 }

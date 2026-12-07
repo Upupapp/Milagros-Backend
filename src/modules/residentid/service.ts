@@ -30,11 +30,11 @@ const QR_DEMO_NOTICE = 'DEMO ONLY - NOT A VALID GOVERNMENT ID';
 const TEMPLATE_FIELDS = [
   { key: 'name', label: 'Full name', locked: true, on: true },
   { key: 'photo', label: 'Photo', locked: true, on: true },
-  { key: 'number', label: 'Resident ID number', locked: true, on: true },
+  { key: 'number', label: 'Resident number', locked: true, on: true },
   { key: 'barangay', label: 'Barangay', locked: false, on: true },
   { key: 'until', label: 'Valid until', locked: false, on: true },
   { key: 'qr', label: 'QR code', locked: false, on: true },
-  { key: 'birthday', label: 'Birthday', locked: false, on: false },
+  { key: 'birthday', label: 'Date of birth', locked: false, on: false },
   { key: 'blood', label: 'Blood type', locked: false, on: false },
 ] as const;
 

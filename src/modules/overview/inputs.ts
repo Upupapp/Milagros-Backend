@@ -16,7 +16,7 @@ async function managedService(req: FastifyRequest, key: string, kind?: 'dokyu' |
   const ctx = await requireStaff(req);
   const s = await req.server.deps.store.repo(C.services).findOne({ key });
   if (!s || (kind && s.kind !== kind))
-    throw new AppError(404, 'NOT_FOUND', `No ${kind === 'tulong' ? 'Tulong programme' : 'service'} "${key}"`);
+    throw new AppError(404, 'NOT_FOUND', `No ${kind === 'tulong' ? 'Tulong program' : 'service'} "${key}"`);
   assertSub(ctx.person, s.kind, KIND_SUBS[s.kind].home);
   if (!can(ctx.person, s.kind, s.item, 'View')) throw new AppError(403, 'NO_ACCESS', `No access to ${s.item}`);
   return { ctx, s };
@@ -140,7 +140,7 @@ export async function setBudget(
     const before = all.find((x) => x.period_from === b.period_from) ?? null;
     const clash = all.find((x) => x !== before && x.period_from <= b.period_to && x.period_to >= b.period_from);
     if (clash)
-      throw new AppError(409, 'BUDGET_PERIOD_OVERLAP', 'Another budget of this programme covers part of this period', {
+      throw new AppError(409, 'BUDGET_PERIOD_OVERLAP', 'Another budget of this program covers part of this period', {
         period: { from: clash.period_from, to: clash.period_to },
       });
     assertExpected(b.expected_version, before);
@@ -169,7 +169,7 @@ export async function removeBudget(req: FastifyRequest, key: string, periodFrom:
   assertManager(ctx, 'tulong', s.item);
   return req.server.deps.store.run(async (tx) => {
     const before = await tx.repo(C.programmeBudgets).findOne({ service_key: s.key, period_from: periodFrom });
-    if (!before) throw new AppError(404, 'NOT_FOUND', 'No budget for this programme starts on that date');
+    if (!before) throw new AppError(404, 'NOT_FOUND', 'No budget for this program starts on that date');
     assertExpected(expected, before);
     await tx.repo(C.programmeBudgets).delete(before.id, before.version);
     await appendAudit(tx, req, {

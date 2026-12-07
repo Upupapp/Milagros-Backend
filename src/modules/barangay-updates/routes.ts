@@ -595,7 +595,7 @@ export const barangayUpdateRoutes: FastifyPluginAsyncZod = async (app) => {
             throw new AppError(404, 'NOT_FOUND', `This person is not on Barangay ${barangay.name}’s list of residents`);
           const already = gone(p);
           if (already) throw new AppError(409, 'ALREADY_RECORDED', `${p.name} ${already}.`);
-          if (p.birthdate && b.event_on < p.birthdate) throw invalid('/event_on', `The date is before ${p.name}’s birthdate.`);
+          if (p.birthdate && b.event_on < p.birthdate) throw invalid('/event_on', `The date is before ${p.name}’s date of birth.`);
           if (pending.some((u) => u.person?.kind === p.kind && u.person.id === p.id))
             throw new AppError(409, 'DUPLICATE_PENDING', `A ${KIND_LABEL[b.kind]} for ${p.name} is already waiting for review.`);
           person = { kind: p.kind, id: p.id, name: p.name };

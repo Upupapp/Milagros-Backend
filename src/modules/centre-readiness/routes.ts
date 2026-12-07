@@ -22,7 +22,7 @@ export const centreReadinessRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         ...base,
         operationId: 'getCentreReadinessContext',
-        summary: 'Current authenticated readiness identity, action catalogue and canonical MDRRMO reference; no grants inferred',
+        summary: 'Current authenticated readiness identity, action catalog and canonical MDRRMO reference; no grants inferred',
         response: {
           200: z.object({
             contract: z.literal('S05-READINESS-1'),
@@ -56,7 +56,7 @@ export const centreReadinessRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         ...base,
         operationId: 'listAssignedReadinessCentres',
-        summary: 'Bounded currently assigned managed centres under current and historical scope',
+        summary: 'Bounded currently assigned managed centers under current and historical scope',
         querystring: z.object({ ...paging, query: z.string().max(120).optional() }),
         response: {
           200: z.object({
@@ -130,7 +130,7 @@ export const centreReadinessRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         ...base,
         operationId: 'assignCentreReadinessRoles',
-        summary: 'Actual scoped Access Permissions administrator assigns explicit centre roles; no action inheritance or self-escalation',
+        summary: 'Actual scoped Access Permissions administrator assigns explicit center roles; no action inheritance or self-escalation',
         params: params.extend({ personId: z.string().min(1) }),
         body: AssignBody,
         response: { 200: Outcome, ...errors },

@@ -106,7 +106,7 @@ const AssistanceFields = z
       error: 'Give the time it was performed (Performed at) as a date and time with its UTC offset',
     }),
     follow_up: told('Required follow-up'),
-    citizen_summary: capped('Citizen-safe summary', 2000),
+    citizen_summary: capped('Resident-safe summary', 2000),
     private_note: capped('Private staff note', 4000),
   })
   .strict();

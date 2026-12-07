@@ -464,7 +464,7 @@ async function syntheticCentres(tx: RepositoryFactory) {
 }
 
 export async function centreListing(tx: RepositoryFactory, person: Person, barangay: string | undefined) {
-  if (!canOpenSub(person, 'sakuna', subSlug('Evacuation centres'))) throw new AppError(403, 'NO_ACCESS', 'No access to Evacuation centres');
+  if (!canOpenSub(person, 'sakuna', subSlug('Evacuation centres'))) throw new AppError(403, 'NO_ACCESS', 'No access to Evacuation centers');
   let rows = scopeList(
     person,
     'sakuna',
@@ -472,7 +472,7 @@ export async function centreListing(tx: RepositoryFactory, person: Person, baran
     (r) => r.barangay,
   );
   assertWithin(rows.length, 1000, 'records', {
-    message: 'Too many legacy centres',
+    message: 'Too many legacy centers',
     legacy: { code: 'ANALYTICS_LOCAL_LIMIT', status: 409 },
   });
   if (barangay) rows = rows.filter((r) => r.barangay === barangay);
@@ -507,7 +507,7 @@ export async function centreProfiles(req: FastifyRequest, tx: RepositoryFactory,
     (r) => r.barangay,
   ).filter((r) => r.profile_state && (!barangay || r.barangay === barangay));
   assertWithin(rows.length, 1000, 'records', {
-    message: 'Too many centre profiles',
+    message: 'Too many center profiles',
     legacy: { code: 'ANALYTICS_LOCAL_LIMIT', status: 409 },
   });
   const synthetic = await syntheticCentres(tx);
@@ -664,7 +664,7 @@ async function occupancyCentres(req: FastifyRequest, tx: RepositoryFactory, pers
   }
   const list = await readinessCentres(req, tx, { limit: 500 });
   // No assigned readiness centre: nothing can be read, so say so instead of "available, 0".
-  if (!list.items.length) throw new AppError(403, 'READINESS_CENTRE_UNASSIGNED', 'No readiness centre is assigned to you');
+  if (!list.items.length) throw new AppError(403, 'READINESS_CENTRE_UNASSIGNED', 'No readiness center is assigned to you');
   return { basis: 'assigned' as const, items: list.items };
 }
 
@@ -831,7 +831,7 @@ export async function centreAnalytics(
       canOpenSub(person, 'sakuna', subSlug(sub)),
     )
   )
-    throw new AppError(403, 'NO_ACCESS', 'No access to evacuation centre figures');
+    throw new AppError(403, 'NO_ACCESS', 'No access to evacuation center figures');
   const range = rangeOf(req, q, 'server_recorded_history');
   const { store, clock } = req.server.deps;
   const at = clock.now().toISOString();
@@ -887,7 +887,7 @@ export async function centreAnalytics(
       },
       {
         metric: 'legacy_occupancy_as_admissions',
-        reason: 'Occupancy in the older centre list and the sample centres is typed in by hand, not counted from admissions',
+        reason: 'Occupancy in the older center list and the sample centers is typed in by hand, not counted from admissions',
       },
     ],
   };

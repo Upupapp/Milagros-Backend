@@ -119,7 +119,7 @@ export async function generate(req: FastifyRequest, tx: RepositoryFactory, id: s
 }
 export async function recover(req: FastifyRequest, tx: RepositoryFactory, uuid: string) {
   const user = await currentUser(req, tx);
-  if (user.kind !== 'citizen') throw new AppError(403, 'CITIZEN_ONLY', 'Own citizen command required');
+  if (user.kind !== 'citizen') throw new AppError(403, 'CITIZEN_ONLY', 'Own resident command required');
   const cmd = await tx.repo(C.reliefCommands).findOne({ actor_user_id: user.id, client_uuid: uuid });
   if (!cmd || cmd.resource_kind !== 'distribution_reference')
     throw new AppError(
@@ -140,7 +140,7 @@ async function authorize(req: FastifyRequest, tx: RepositoryFactory, id: string)
   const key = op.mapping.program.key,
     svc = await tx.repo(C.services).findOne({ key, kind: 'tulong' });
   if (!svc || !s.assignments.some((a) => a.scope.kind === 'tulong_overall' || a.scope.program.key === key))
-    throw new AppError(403, 'RELIEF_QR_SCOPE', 'You need a current assignment to this programme. Ask an administrator.');
+    throw new AppError(403, 'RELIEF_QR_SCOPE', 'You need a current assignment to this program. Ask an administrator.');
   assertCan(p, 'tulong', svc.item, 'View');
   assertCan(p, 'tulong', svc.item, 'Approve');
   assertInScope(p, 'sakuna', (await tx.repo(C.barangays).require(intake.barangay_id)).name);
@@ -163,7 +163,7 @@ export async function resolve(req: FastifyRequest, tx: RepositoryFactory, body: 
     throw e;
   }
   if (body.expected_program_key !== a.op.mapping.program.key || body.expected_cycle_id !== a.op.mapping.cycle.id)
-    throw fail('RELIEF_QR_PROGRAM_CYCLE_MISMATCH', 'Use the current selected programme and cycle');
+    throw fail('RELIEF_QR_PROGRAM_CYCLE_MISMATCH', 'Use the current selected program and cycle');
   const b = await validateReference(req, tx, row),
     recipient = a.context.recipients.find((r) => r.member_id === b.member_id) ?? null;
   const received = a.intake.stage === 'received',

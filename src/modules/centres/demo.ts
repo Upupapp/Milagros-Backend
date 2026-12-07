@@ -16,7 +16,7 @@ import { create, share } from './service.ts';
  */
 const BARANGAYS = ['Matanglad', 'Jamorawon', 'Tawad', 'Bacolod'];
 const sampleCentreName = (barangay: string) => `Sample Centre: ${barangay}`;
-const NOTE = 'Demo sample, not an LGU-listed evacuation centre. Nothing about it was checked.';
+const NOTE = 'Demo sample, not an LGU-listed evacuation center. Nothing about it was checked.';
 const SHARE_DAYS = 90;
 const RENEW_DAYS = 30;
 const DAY = 86_400_000;

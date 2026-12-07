@@ -13,7 +13,7 @@ export function preview(program: string, f: S.FormType, o: Options): z.infer<typ
   const eligibility = o.eligibility.find((x) => x.key === f.eligibility_key),
     cycle = o.cycles.find((x) => x.id === f.cycle_id && x.active),
     item = o.items.find((x) => x.id === f.item_id && x.active);
-  if (!eligibility) issue('eligibility_key', 'Select the current same-programme eligibility source');
+  if (!eligibility) issue('eligibility_key', 'Select the current same-program eligibility source');
   if (!cycle) issue('cycle_id', 'Select a current scoped active cycle');
   if (!item) issue('item_id', 'Select a current scoped active item');
   if (cycle && item && cycle.office.id !== item.office.id) issue('item_id', 'Cycle and item offices must match');

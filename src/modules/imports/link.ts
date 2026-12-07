@@ -111,7 +111,7 @@ export async function linkImportedRequests(tx: RepositoryFactory, account: Resid
       if (!unique) continue;
     }
     await linkRequest(tx, r, account, {
-      remarks: `Linked to resident ${account.resident_no} (same name and ${byBirthdate ? 'birthdate' : 'barangay'}).`,
+      remarks: `Linked to resident ${account.resident_no} (same name and ${byBirthdate ? 'date of birth' : 'barangay'}).`,
       actor: 'System',
       by_user_id: null,
       at,

@@ -58,7 +58,7 @@ export const normalTransferRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         ...base,
         operationId: 'getNormalTransferContext',
-        summary: 'Actual actor and explicit assigned receiving-centre labels',
+        summary: 'Actual actor and explicit assigned receiving-center labels',
         querystring: q,
         response: { 200: Context, ...errors },
       },
@@ -120,7 +120,7 @@ export const normalTransferRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         ...base,
         operationId: 'getNormalTransferReceivingInbox',
-        summary: 'Explicit assigned centre and scoped canonical family labels; no inferred empty queue',
+        summary: 'Explicit assigned center and scoped canonical family labels; no inferred empty queue',
         querystring: InboxQuery,
         response: { 200: Inbox, ...errors },
       },

@@ -123,11 +123,11 @@ const StaffService = z
     }),
     version: z.number().int().meta({
       description:
-        'v1.1.2: the service record version; send it back as `expected_version` on catalogue writes (409 VERSION_CONFLICT if it moved)',
+        'v1.1.2: the service record version; send it back as `expected_version` on catalog writes (409 VERSION_CONFLICT if it moved)',
     }),
     access: z.enum(['catalogue', 'walk_in']).meta({
       description:
-        'v1.1.2: `walk_in` when you see this service only to file walk-ins (no catalogue page; Process on the item): live form only, no draft, no management',
+        'v1.1.2: `walk_in` when you see this service only to file walk-ins (no catalog page; Process on the item): live form only, no draft, no management',
     }),
   })
   .meta({ id: 'StaffService' });
@@ -152,7 +152,7 @@ export const catalogRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         tags: ['catalog'],
         operationId: 'getCatalog',
-        summary: 'The Dokyu and Tulong catalogue (public)',
+        summary: 'The Dokyu and Tulong catalog (public)',
         description:
           'Published and paused services (paused: listed, closed to new requests). Archived services (in Dokyu: switched off, DOKYU-TWO-SERVICES.md) are never listed, and GET /catalog/:key answers 404 for them. Send If-None-Match with the last ETag to get 304.',
         querystring: z.object({ kind: KIND.optional() }),
@@ -177,7 +177,7 @@ export const catalogRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         tags: ['catalog'],
         operationId: 'getCatalogItem',
-        summary: 'One catalogue service (public)',
+        summary: 'One catalog service (public)',
         params: KeyParams,
         response: { 200: CatalogItem, ...errorResponses(404) },
       },
@@ -185,7 +185,7 @@ export const catalogRoutes: FastifyPluginAsyncZod = async (app) => {
     async (req) => {
       const { items } = await catalog(store, clock.now());
       const item = items.find((i) => i.key === canonicalServiceKey(req.params.key));
-      if (!item) throw new AppError(404, 'NOT_FOUND', `No service "${canonicalServiceKey(req.params.key)}" in the catalogue`);
+      if (!item) throw new AppError(404, 'NOT_FOUND', `No service "${canonicalServiceKey(req.params.key)}" in the catalog`);
       return item;
     },
   );
@@ -196,7 +196,7 @@ export const catalogRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         tags: ['catalog'],
         operationId: 'listStaffServices',
-        summary: 'Services catalogue / Programs (staff)',
+        summary: 'Services catalog / Programs (staff)',
         security: bearer,
         description: 'Drafts are listed for their author and the Super Admin; other services for whoever can View the item.',
         querystring: z.object({ kind: KIND, status: STATUS.optional() }),
@@ -238,7 +238,7 @@ export const catalogRoutes: FastifyPluginAsyncZod = async (app) => {
         summary: 'One service: live definition, pending draft, versions',
         security: bearer,
         description:
-          'Needs the catalogue page (Services catalogue / Programs) and View on the item. v1.1.2: staff without the catalogue page who can file walk-ins for the service (queue page + Process on the item, at their level) get its live form with `access: "walk_in"` (no draft, `can_manage` false).',
+          'Needs the catalog page (Services catalog / Programs) and View on the item. v1.1.2: staff without the catalog page who can file walk-ins for the service (queue page + Process on the item, at their level) get its live form with `access: "walk_in"` (no draft, `can_manage` false).',
         params: KeyParams,
         response: { 200: StaffService, ...errorResponses(401, 403, 404) },
       },

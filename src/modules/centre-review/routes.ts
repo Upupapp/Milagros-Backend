@@ -253,7 +253,7 @@ export const centreReviewRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         ...base,
         operationId: 'getSyntheticCentreReviewHistory',
-        summary: 'Immutable private event snapshots under current historical centre scope',
+        summary: 'Immutable private event snapshots under current historical center scope',
         params,
         querystring: page,
         response: { 200: z.object({ items: z.array(EventData.extend(row)), next_cursor: z.string().nullable() }), ...errors },

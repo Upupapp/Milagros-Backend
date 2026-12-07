@@ -180,7 +180,7 @@ const Classes = z.object({
     )
     .meta({
       description:
-        'People served by age: each approved applicant once, by age today (Manila) from the profile birthdate; no birthdate or no profile is not_recorded. The bands add up to approved_applicants. Small numbers (owner, 30 Nov 2026), on the whole selection: with 1 to 4 approved applicants every band is hidden (count null, display "hidden") and by_age_hidden_table is true; otherwise a band of 1 to 4 is count null, suppressed under_5, display "<5", and 0 or 5 and more show exactly. None approved: every band 0',
+        'People served by age: each approved applicant once, by age today (Manila) from the profile date of birth; no date of birth or no profile is not_recorded. The bands add up to approved_applicants. Small numbers (owner, 30 Nov 2026), on the whole selection: with 1 to 4 approved applicants every band is hidden (count null, display "hidden") and by_age_hidden_table is true; otherwise a band of 1 to 4 is count null, suppressed under_5, display "<5", and 0 or 5 and more show exactly. None approved: every band 0',
     }),
   by_age_hidden_table: z.boolean().meta({ description: 'True when the age bands are hidden whole (show by_age_sentence instead)' }),
   by_age_sentence: z
@@ -191,7 +191,7 @@ const Classes = z.object({
 const Budgets = z.object({
   incomplete: z
     .boolean()
-    .meta({ description: 'True when a programme was left out (reason ANALYTICS_LOCAL_LIMIT); the block is then partial' }),
+    .meta({ description: 'True when a program was left out (reason ANALYTICS_LOCAL_LIMIT); the block is then partial' }),
   programmes: z.array(
     z.object({
       service_key: z.string(),
@@ -371,7 +371,7 @@ export const overviewRoutes: FastifyPluginAsyncZod = async (app) => {
         operationId: 'setServiceProcessingDays',
         summary: "Enter or clear a service's processing time in working days (Q-58; audited)",
         description:
-          'The catalogue\'s own "days" text is never parsed. Needs the catalogue page and Approve on the service (or Super Admin; Q-57). null clears it. Actual actor only.',
+          'The catalog\'s own "days" text is never parsed. Needs the catalog page and Approve on the service (or Super Admin; Q-57). null clears it. Actual actor only.',
         params: Key,
         body: z.object({ processing_days_max: n.min(0).max(365).nullable(), expected_version: n.min(0).optional() }).strict(),
         response: { 200: Target, ...errorResponses(400, 401, 403, 404, 409) },
@@ -385,7 +385,7 @@ export const overviewRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         ...base,
         operationId: 'listTulongProgrammeBudgets',
-        summary: "A Tulong programme's budgets by period (Q-49)",
+        summary: "A Tulong program's budgets by period (Q-49)",
         params: Key,
         response: {
           200: z.object({
@@ -406,9 +406,9 @@ export const overviewRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         ...base,
         operationId: 'setTulongProgrammeBudget',
-        summary: 'Enter a Tulong programme budget for a period (Q-49; audited)',
+        summary: 'Enter a Tulong program budget for a period (Q-49; audited)',
         description:
-          'Amount in centavos. One budget per programme and period start (the same start updates it); periods may not overlap (409 BUDGET_PERIOD_OVERLAP). Needs Programs and Approve on the programme (or Super Admin; Q-57). Actual actor only.',
+          'Amount in centavos. One budget per program and period start (the same start updates it); periods may not overlap (409 BUDGET_PERIOD_OVERLAP). Needs Programs and Approve on the program (or Super Admin; Q-57). Actual actor only.',
         params: Key,
         body: z
           .object({
@@ -430,7 +430,7 @@ export const overviewRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         ...base,
         operationId: 'removeTulongProgrammeBudget',
-        summary: 'Remove a programme budget entered by mistake (Q-49; audited)',
+        summary: 'Remove a program budget entered by mistake (Q-49; audited)',
         params: Key,
         querystring: z.object({ period_from: Day, expected_version: z.coerce.number().int().min(0).optional() }),
         response: { 200: z.object({ removed: z.literal(true) }), ...errorResponses(400, 401, 403, 404, 409) },
@@ -623,9 +623,9 @@ const sectionRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         ...base,
         operationId: 'getResidentAnalytics',
-        summary: 'Residents overview figures: registered, verification, funnel, Digital IDs, channels, age × sex (DB-30)',
+        summary: 'Residents overview figures: registered, verification, funnel, Resident IDs, channels, age × sex (DB-30)',
         description:
-          'Counts only: no census or population figure (Q-52). Blocks: `registrations`, `funnel`, `channels`, `demographics` (Resident registry), `verification` (Verification queue), `households` (Households), `digital_id` (Digital ID → Resident IDs). Age × sex is suppressed on the server (Q-17). Digital ID claimed and the staff registration channel are recorded from `recorded_since`; older records are "not recorded" (Q-53, Q-60). Default range 30 days. API-DASHBOARDS.md §3. Optional `sector` (owner, 7 Dec 2026) narrows every figure to the residents in that sector; it is echoed as `sector` and `filters.sector`.',
+          'Counts only: no census or population figure (Q-52). Blocks: `registrations`, `funnel`, `channels`, `demographics` (Resident registry), `verification` (Verification queue), `households` (Households), `digital_id` (Resident ID tab, key `digital-id` → Resident IDs). Age × sex is suppressed on the server (Q-17). Resident ID claimed and the staff registration channel are recorded from `recorded_since`; older records are "not recorded" (Q-53, Q-60). Default range 30 days. API-DASHBOARDS.md §3. Optional `sector` (owner, 7 Dec 2026) narrows every figure to the residents in that sector; it is echoed as `sector` and `filters.sector`.',
         querystring: z.object({ ...RangeQuery, sector: SectorQuery }),
         response: {
           200: z.object({

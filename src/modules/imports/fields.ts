@@ -274,7 +274,7 @@ export function normalizeRow(
         errors.push(
           f.options && f.options.length <= 12
             ? `${f.label} “${raw}” is not one of: ${f.options.join(', ')}.`
-            : `${f.label} “${raw}” is not recognised. Choose what it means in the column settings.`,
+            : `${f.label} “${raw}” is not recognized. Choose what it means in the column settings.`,
         );
       else values[f.key] = o;
     }

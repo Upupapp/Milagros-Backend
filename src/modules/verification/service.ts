@@ -35,7 +35,7 @@ export const VERIFY_REJECTIONS: { reason: string; fixes: string }[] = [
   },
   {
     reason: 'The details typed do not match the ID.',
-    fixes: 'Check your name and birth date against your ID, correct them, and submit again.',
+    fixes: 'Check your name and date of birth against your ID, correct them, and submit again.',
   },
   {
     reason: 'The address could not be confirmed.',
@@ -52,7 +52,7 @@ export const VERIFY_REJECTIONS: { reason: string; fixes: string }[] = [
 const VERIFY_CHECKS: { key: (typeof VERIFY_CHECK_KEYS)[number]; step: string; label: string }[] = [
   { key: 'details', step: 'Personal details', label: "The details are complete and read like a real person's" },
   { key: 'id_photo', step: 'Valid ID', label: 'The photo is sharp, with all four corners in view' },
-  { key: 'id_matches', step: 'Valid ID', label: 'The name and birth date on the ID match what was typed' },
+  { key: 'id_matches', step: 'Valid ID', label: 'The name and date of birth on the ID match what was typed' },
   { key: 'face', step: 'Face check', label: 'The face matches the photo on the ID' },
   { key: 'residency', step: 'Residency', label: 'Lives in the barangay at this address' },
   { key: 'no_duplicate', step: 'Residency', label: 'No other account belongs to this person' },

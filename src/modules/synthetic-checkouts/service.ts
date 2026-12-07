@@ -83,7 +83,7 @@ async function scopedSource(req: FastifyRequest, tx: RepositoryFactory, id: stri
     throw new AppError(403, 'CHECKOUT_OFFICE_SCOPE', 'Current recorded source office required');
   const config = await configScope(req, tx, source.configuration_id, 'View', true);
   assertCan(config.ctx.person, 'sakuna', 'Centre configuration', 'View private configuration evidence');
-  if (config.row.centre_id !== source.centre_id) fail('CHECKOUT_MAPPING_CHANGED', 'Recorded centre mismatch');
+  if (config.row.centre_id !== source.centre_id) fail('CHECKOUT_MAPPING_CHANGED', 'Recorded center mismatch');
   req.staffCtx = ctx;
   return { source, config };
 }
@@ -106,7 +106,7 @@ async function family(req: FastifyRequest, tx: RepositoryFactory, id: string, ac
     ]);
   for (const centre of new Set(placements.map((p) => p.centre_id))) {
     const source = await tx.repo(C.arrivalSources).findOne({ centre_id: centre });
-    if (!source) throw new AppError(503, 'CHECKOUT_MAPPING_UNKNOWN', 'Historical centre mapping missing');
+    if (!source) throw new AppError(503, 'CHECKOUT_MAPPING_UNKNOWN', 'Historical center mapping missing');
     await scopedSource(req, tx, source.id, ctx);
   }
   const needs = await tx.repo(C.vulnerability).findOne({ family_id: identity.family_id });

@@ -239,7 +239,7 @@ async function disasterLinks(tx: RepositoryFactory, eventId: string): Promise<st
     ['damage assessments', tx.repo(C.damageAssessments).find({ where, limit: 1 })],
     ['SitReps', tx.repo(C.disasterSitreps).find({ where, limit: 1 })],
     ['situation reports', tx.repo(C.disasterReports).find({ where, limit: 1 })],
-    ['centre teams', tx.repo(C.centreTeams).find({ where, limit: 1 })],
+    ['center teams', tx.repo(C.centreTeams).find({ where, limit: 1 })],
     ['relief cycles', tx.repo(C.reliefCycles).find({ where, limit: 1 })],
     ['handoffs', tx.repo(C.commandHandoffs).find({ where, limit: 1 })],
     ['evacuee lists', tx.repo(C.evacueeRecords).find({ where, limit: 1 })],

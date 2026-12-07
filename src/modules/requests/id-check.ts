@@ -21,7 +21,7 @@ export const RELEASE_ID_TYPES = {
   senior: 'Senior Citizen ID',
   pwd: 'PWD ID',
   nbi: 'NBI Clearance',
-  resident_id: 'Milagros Resident ID',
+  resident_id: 'Resident ID',
 } as const;
 export type ReleaseIdType = keyof typeof RELEASE_ID_TYPES;
 export const RELEASE_ID_TYPE_KEYS = Object.keys(RELEASE_ID_TYPES) as [ReleaseIdType, ...ReleaseIdType[]];

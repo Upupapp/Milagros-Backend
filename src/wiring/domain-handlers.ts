@@ -50,7 +50,7 @@ export function registerDomainHandlers(deps: Deps, config: Config): void {
         level: 'info',
         event_id: e.id,
         title: 'Welcome to Milagros',
-        body: `Your account ${String(e.payload['resident_no'])} is ready. Verify your identity to request Dokyu documents and Tulong assistance.`,
+        body: `Your account is ready. Your resident number is ${String(e.payload['resident_no'])}. Verify your identity to make Dokyu requests and Tulong applications.`,
         deep_link: 'milagros://verification',
         data: { resident_no: String(e.payload['resident_no']) },
       }),
@@ -104,7 +104,7 @@ export function registerDomainHandlers(deps: Deps, config: Config): void {
     level: 'success',
     deep_link: 'milagros://home',
     title: 'You are verified',
-    body: `Your Resident ID ${String(p['resident_no'])} is active. Dokyu documents and Tulong assistance are now open to you.`,
+    body: `Your Resident ID is active (resident number ${String(p['resident_no'])}). Dokyu requests and Tulong applications are now open to you.`,
   }));
   verifyNote('verification.rejected', 'notify-verification-rejected', (p) => ({
     kind: 'verification.rejected',
@@ -178,7 +178,7 @@ export function registerDomainHandlers(deps: Deps, config: Config): void {
   requestNote('request.cancelled', 'notify-request-cancelled', (p) => ({
     kind: 'request.cancelled',
     level: 'info',
-    title: 'Request cancelled',
+    title: p['kind'] === 'tulong' ? 'Application cancelled' : 'Request cancelled',
     body: `${String(p['reference'])} was cancelled.`,
   }));
 

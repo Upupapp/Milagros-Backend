@@ -52,7 +52,7 @@ export async function storeUpload(
     );
   const rule = PURPOSES[purpose];
   if (!rule.uploaders.includes(who.user.kind))
-    throw new AppError(403, 'PURPOSE_NOT_ALLOWED', `${who.user.kind === 'staff' ? 'Staff' : 'Citizens'} cannot upload ${purpose} files`);
+    throw new AppError(403, 'PURPOSE_NOT_ALLOWED', `${who.user.kind === 'staff' ? 'Staff' : 'Residents'} cannot upload ${purpose} files`);
   if (input.length === 0) throw new AppError(400, 'FILE_MISSING', 'The file is empty');
   if (input.length > rule.maxBytes) throw tooLarge(purpose, rule.maxBytes);
   const mime = sniffMime(input);
@@ -212,7 +212,7 @@ export async function attachFile(
   const field = opts.field ?? 'file_id';
   const file = await tx.repo(C.files).get(fileId);
   if (file?.purpose === 'centre_configuration_evidence')
-    throw new AppError(403, 'CENTRE_ORIGINAL_ROUTE_REQUIRED', 'Use the versioned centre original attachment route');
+    throw new AppError(403, 'CENTRE_ORIGINAL_ROUTE_REQUIRED', 'Use the versioned center original attachment route');
   if (!file || file.deleted_at) throw new AppError(400, 'FILE_INVALID', `Unknown file ${fileId}`, { field });
   if (opts.ownerUserId && file.owner_user_id !== opts.ownerUserId)
     throw new AppError(400, 'FILE_INVALID', 'That file is not yours', { field });

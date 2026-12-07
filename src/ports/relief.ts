@@ -57,7 +57,7 @@ export class UnavailableReliefAuthority implements ReliefAuthority {
       throw new AppError(
         503,
         'RELIEF_CENTRE_DEPENDENCY_UNAVAILABLE',
-        'Centre and coverage details are not available right now. Try again shortly.',
+        'Center and coverage details are not available right now. Try again shortly.',
       );
   }
 }

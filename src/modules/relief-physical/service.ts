@@ -51,7 +51,7 @@ async function originalScope(
     a = cmd.authorization;
   assertCan(ctx.person, 'sakuna', 'Relief & logistics', requireAction ? actions[cmd.kind] : 'View');
   if (!s.assignments.some((x) => x.scope.kind === 'tulong_overall' || x.scope.program.key === a.program_key))
-    throw new AppError(403, 'PHYSICAL_HISTORICAL_ASSIGNMENT', 'Current historical programme assignment required');
+    throw new AppError(403, 'PHYSICAL_HISTORICAL_ASSIGNMENT', 'Current historical program assignment required');
   const acl = await tx.repo(C.reliefAccess).findOne({ person_id: s.actor.person_id });
   if (!acl?.office_ids.includes(a.office_id) || (a.warehouse_id && !acl.warehouse_ids.includes(a.warehouse_id)))
     throw new AppError(403, 'PHYSICAL_HISTORICAL_SCOPE', 'Current original office/warehouse access required');

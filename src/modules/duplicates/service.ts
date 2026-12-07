@@ -13,6 +13,7 @@ import { ensureIndividual } from '../residents/profile.ts';
 import { ensureHousehold } from '../residents/households.ts';
 import { isOpen, VERIFY_REJECTIONS } from '../verification/service.ts';
 import { formatDate } from '../../lib/format-date.ts';
+import { NOT_RECORDED } from '../../lib/display-words.ts';
 
 const SUB = 'Duplicate accounts';
 const DUPLICATE_REASON = VERIFY_REJECTIONS.find((r) => r.reason.startsWith('Duplicate'))!;
@@ -256,10 +257,10 @@ async function staffDto(tx: RepositoryFactory, d: DuplicateCandidateRow) {
       status: r.status,
       blocked: r.blocked,
       fields: [
-        ['Birthday', r.birthdate ?? ''],
-        ['Address', [ind.sitio_purok, r.barangay].filter(Boolean).join(', ')],
-        ['Mobile', maskMobile(r.mobile)],
-        ['ID shown', v?.id_type ?? 'None yet'],
+        ['Date of birth', r.birthdate ?? NOT_RECORDED],
+        ['Address', [ind.sitio_purok, r.barangay].filter(Boolean).join(', ') || NOT_RECORDED],
+        ['Mobile', maskMobile(r.mobile) || NOT_RECORDED],
+        ['ID shown', v?.id_type ?? NOT_RECORDED],
       ] as [string, string][],
     };
   };

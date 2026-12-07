@@ -258,7 +258,7 @@ async function namespace(tx: RepositoryFactory, user: string, uuid: string) {
     (await tx.repo(C.centreCommands).findOne({ actor_user_id: user, client_uuid: uuid })) ||
     (await tx.repo(C.centreImportRows).findOne({ actor_user_id: user, client_uuid: uuid }))
   )
-    throw conflict('UUID belongs to another centre namespace');
+    throw conflict('UUID belongs to another center namespace');
 }
 async function prior(req: FastifyRequest, tx: RepositoryFactory, id: string, kind: Kind, body: { client_uuid: string }) {
   const a = await target(req, tx, id, forKind[kind], true);

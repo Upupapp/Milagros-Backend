@@ -55,7 +55,7 @@ export async function restrictedIncoming(tx: RepositoryFactory, aggregateId: str
 export async function receiving(tx: RepositoryFactory, ctx: ActorContext, id: string) {
   const acl = await tx.repo(C.evacuationAccess).findOne({ person_id: ctx.person.id });
   if (!acl?.receiving_centre_ids.includes(id))
-    throw failure('RECEIVING_ASSIGNMENT_REQUIRED', 'scope', 'Current explicit receiving-centre assignment required', 403);
+    throw failure('RECEIVING_ASSIGNMENT_REQUIRED', 'scope', 'Current explicit receiving-center assignment required', 403);
   await centreScope(tx, ctx, id);
 }
 export async function sourceLabel(tx: RepositoryFactory, ctx: ActorContext, row: EvacuationRow, p: Placement) {

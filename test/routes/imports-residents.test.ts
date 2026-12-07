@@ -168,7 +168,7 @@ describe('historical imports: citizen registry', () => {
     assert.match(by[5].messages[0], /heading household IMP-HH-1 \(3 people\)/);
     assert.equal(by[6].outcome, 'ok', 'Anak + Male → Son');
     assert.equal(by[7].outcome, 'error');
-    assert.match(by[7].messages[0], /Birthdate “31\/31\/1990” is not a date/);
+    assert.match(by[7].messages[0], /Date of birth “31\/31\/1990” is not a date/);
     assert.equal(by[8].outcome, 'error');
     assert.match(by[8].messages.join(' '), /Barangay “Atlantis”/);
     assert.equal(by[9].outcome, 'error');

@@ -534,7 +534,7 @@ export async function operate(
     if (!transfer || hash([...transfer.member_ids].sort()) !== hash([...draft.member_ids].sort()))
       throw new AppError(409, 'EVAC_TRANSFER_SELECTION', 'Confirmation must match exact transfer members');
     if (action === 'receive' && ctx.receiving && !ctx.receiving.includes(transfer.destination.centre_id))
-      throw new AppError(403, 'EVAC_RECEIVING_SCOPE', 'Actual receiving-centre assignment required');
+      throw new AppError(403, 'EVAC_RECEIVING_SCOPE', 'Actual receiving-center assignment required');
     transition = moveTransfer(row.state, transfer.id, action, action === 'receive' ? ctx.user.id : undefined);
   }
   const result = await applyTransition(req, tx, row, ctx, transition, body.centre_versions, source.needs_revision, action, {

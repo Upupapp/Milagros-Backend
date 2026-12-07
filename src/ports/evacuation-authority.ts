@@ -50,14 +50,14 @@ export class UnavailableEvacuationAuthority implements EvacuationAuthority {
       throw new AppError(
         503,
         'EVAC_CENTRE_AUTHORITY_UNAVAILABLE',
-        'Your centre assignments cannot be checked right now, so earlier private results are hidden. Try again shortly.',
+        'Your center assignments cannot be checked right now, so earlier private results are hidden. Try again shortly.',
       );
   }
   async apply(_tx: RepositoryFactory, _input: Parameters<EvacuationAuthority['apply']>[1]): Promise<never> {
     throw new AppError(
       503,
       'EVAC_CENTRE_AUTHORITY_UNAVAILABLE',
-      'Centre, room, capacity and accessibility details are not available right now. Try again shortly.',
+      'Center, room, capacity and accessibility details are not available right now. Try again shortly.',
     );
   }
 }

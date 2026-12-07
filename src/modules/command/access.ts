@@ -78,7 +78,7 @@ export async function assertEvidenceAccess(req: FastifyRequest, file: FileRow) {
     if (req.auth?.user?.kind === 'citizen') {
       const { incident } = await own(req, req.server.deps.store, file.attached_to.entity_id);
       if (!incident.intake.evidence_ids.includes(file.id))
-        throw new AppError(403, 'PRIVATE_RESPONSE_EVIDENCE', 'Only original citizen intake evidence is available to its owner');
+        throw new AppError(403, 'PRIVATE_RESPONSE_EVIDENCE', 'Only original resident intake evidence is available to its owner');
     } else await scoped(req, req.server.deps.store, file.attached_to.entity_id);
     return;
   }

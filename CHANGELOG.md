@@ -3,6 +3,56 @@
 API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); app-facing gaps in
 [`docs/mobile-contract-gaps.md`](docs/mobile-contract-gaps.md). This file records repository-level changes.
 
+## Unreleased: wording and spelling in text people read (standards batch 3, owner, 6 Dec 2026)
+
+- **One display-words module.** `src/lib/display-words.ts`: `NOT_RECORDED` ("Not recorded", the one word for a missing
+  value; zero stays 0), `optionLabel` (an option value in sentence case for display, "Solo Parent" → "Solo parent",
+  "Person with Disability (PWD)" → "Person with disability (PWD)", acronyms and proper nouns kept, as the app shows them),
+  `americanWords` (labels the exports build from keys: "open_centres" → "Open centers") and `recordNoun` / `aRecord` (a
+  Dokyu record is a "request", a Tulong record an "application"). Stored values, option values, enum values, API fields,
+  paths, operationIds, error `code`s and access keys are unchanged.
+- **Requests and applications.** Messages and notices about one record follow its kind ("An application that is
+  Approved can no longer be cancelled", "Application cancelled", "Open the application to see how to pay"); a text about
+  both says "Dokyu requests and Tulong applications"; a not-found where the kind is unknown says "No request or
+  application". The welcome and verified notices: "Your account is ready. Your resident number is MM-RES-…. Verify your
+  identity to make Dokyu requests and Tulong applications." and "Your Resident ID is active (resident number MM-RES-…).
+  Dokyu requests and Tulong applications are now open to you." The FAQ seed says "apply" and "application" for Tulong.
+  The `request.cancelled` event payload now carries `kind`.
+- **Resident, never citizen,** in messages, notices, OpenAPI descriptions and tags, the dev sign-in list's role
+  fallback, the upload refusal ("Residents cannot upload …") and a new cancellation remark ("Cancelled by resident.").
+  Kept: "senior citizen" (the sector and the Senior Citizen ID, as the app shows them), the stored history actor
+  `Citizen` (the app compares it), the stored incident source `Citizen Portal`, user `kind: citizen` and `/citizen/…`
+  paths.
+- **Resident ID.** "Not a Resident ID QR" (scan log reason, was "Not a Milagros ID QR"); the release ID-check label
+  `resident_id` reads "Resident ID ending 1234"; the overview export's "From sign-up to Resident ID" and "Resident IDs"
+  parts and its scope note. The access tab key `digital-id`, its vendored label "Digital ID" and the grant item
+  "Milagros Resident ID" stay the keys: staff see "Resident ID" through `TAB_DISPLAY` / `ITEM_DISPLAY`
+  (`section-permissions.ts`) in refusal messages, the portal search and the access catalog (`display_label` on tabs,
+  `item_labels`).
+- **Resident number.** The ID card template's locked field reads "Resident number" (was "Resident ID number"); export
+  columns keep "Resident no.".
+- **Service names** as in the app's catalog in the demo texts ("Certificate of Live Birth (Certified Copy)", "Death
+  Certificate (Certified Copy)", "Medical Assistance (AICS)", "Financial Assistance (AICS)").
+- **Not recorded** for a missing value: the released-document PDF's "Released to" and "Receipt" (a free document's
+  receipt reads "No fee"), the SitRep's unstated figures (was "Not stated"), and the duplicate-pair fields (date of birth,
+  address, mobile, ID shown; was blank or "None yet").
+- **Date of birth** as the label: registry export column, the resident field names in validation messages, the
+  duplicate-pair field, the ID card template field, and the residents and Tulong past-records import columns (old files
+  with a "Birthdate" column still match); "date of birth" in sentences.
+- **American spelling** in what people read: center, program, catalog, acknowledgment, labeled, normalized, authorized,
+  recognized, in messages, notices, export titles, headers and notes, summaries and OpenAPI descriptions. Access
+  keys that carry the old spelling (the "Evacuation centres" and "Services catalogue" pages, the Sakuna "Centre …" pages
+  and actions, "Manage relief catalogue") stay the keys; staff see the American spelling through `SUB_DISPLAY` and
+  `ACTION_LABELS`.
+- **Sentence case** for option values the backend prints: the registry export's civil status and household columns,
+  the overview export's sector classes, the registry sector labels ("Senior citizens (60+)", "Solo parents", …).
+- **Kept as is, on purpose:** status labels ("Cancelled" and the rest, batch 4) and therefore "cancelled" in sentences;
+  the sample center names "Sample Centre: <barangay>" (the demo seed finds them by name); export file names (a later
+  batch); the vendored client copies (`access/portal/*`, `seed/mobile-catalog.json`); import header aliases; the triage
+  severity and validation enum value "Unknown"; blank CSV/XLSX cells (left empty so a spreadsheet filters and sums them).
+- **Tests:** `test/unit/display-words.test.ts` (no error message says "citizen" or uses British spelling; the helpers;
+  the display names of access keys); the tests that pinned old texts assert the new ones.
+
 ## Unreleased: sectors filter on the Residents overview (owner, 7 Dec 2026)
 
 - **`GET /staff/resident-analytics?sector=`** takes one of the registry's sector keys (`senior`, `pwd`, `solo_parent`,

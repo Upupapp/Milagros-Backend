@@ -326,12 +326,12 @@ export async function recordPayout(req: FastifyRequest, body: PayoutInput) {
   const { store } = req.server.deps;
   return store.run(async (tx) => {
     const r = (await tx.repo(C.requests).get(body.request_id)) ?? (await tx.repo(C.requests).findOne({ reference_no: body.request_id }));
-    if (!r) throw new AppError(404, 'NOT_FOUND', `No request "${body.request_id}"`);
+    if (!r) throw new AppError(404, 'NOT_FOUND', `No application "${body.request_id}"`);
     if (r.kind !== 'tulong')
-      throw new AppError(409, 'NOT_TULONG', 'Payouts are for Tulong applications; release Dokyu documents on Release & pickup');
+      throw new AppError(409, 'NOT_TULONG', 'Payouts are for Tulong applications; release Dokyu requests on Release & pickup');
     assertInScope(ctx.person, 'tulong', r.barangay);
     if (r.status !== 'Mark to Release')
-      throw new AppError(409, 'NOT_MARKED', `A request that is ${r.status} cannot be paid out; mark it for release first`, {
+      throw new AppError(409, 'NOT_MARKED', `An application that is ${r.status} cannot be paid out; mark it for release first`, {
         status: r.status,
       });
     const def = await definitionAt(tx, r.service_key, r.service_version);

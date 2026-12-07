@@ -103,7 +103,7 @@ export const MobileServiceRequest = z
       .meta({ description: 'Last day (YYYY-MM-DD, Manila) to appeal a rejection; null when it cannot be appealed' }),
     fee_assessed: z.boolean().meta({
       description:
-        'v1.1.5: true once the office set the fee for this request (POST /staff/requests/{id}/fee); `fee` then holds the assessed amount, not the catalogue fee',
+        'v1.1.5: true once the office set the fee for this request (POST /staff/requests/{id}/fee); `fee` then holds the assessed amount, not the catalog fee',
     }),
     fee_centavos: z.number().int().nullable().meta({
       description:
@@ -123,7 +123,7 @@ export const MobileServiceRequest = z
     }),
     fee_status: z.enum(['free', 'awaiting_assessment', 'due', 'paid', 'closed']).meta({
       description:
-        'v1.1.5: free; awaiting_assessment (the office has not set the fee yet: do not show the catalogue fee); due; paid (receipt issued). BE-11: closed, the request closed (Cancelled, Rejected…) before it was paid: nothing is due and it can no longer be paid (409 REQUEST_CLOSED)',
+        'v1.1.5: free; awaiting_assessment (the office has not set the fee yet: do not show the catalog fee); due; paid (receipt issued). BE-11: closed, the request closed (Cancelled, Rejected…) before it was paid: nothing is due and it can no longer be paid (409 REQUEST_CLOSED)',
     }),
     version: z.number().int(),
   })

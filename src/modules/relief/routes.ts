@@ -157,7 +157,7 @@ export const reliefRoutes: FastifyPluginAsyncZod = async (app) => {
         ...base,
         operationId: 'listReliefAccess',
         summary:
-          'Actual Super Admin reads current explicit relief office/warehouse scopes with versions, and the office catalogue; no writes',
+          'Actual Super Admin reads current explicit relief office/warehouse scopes with versions, and the office catalog; no writes',
         querystring: OfficeAccessPaging,
         response: { 200: officeAccessList(OfficeAccessItem.extend({ warehouse_ids: z.array(z.uuid()) })), ...errors },
       },
@@ -266,7 +266,7 @@ export const reliefRoutes: FastifyPluginAsyncZod = async (app) => {
         ...base,
         operationId: 'getReliefWarehouseReference',
         summary:
-          'Current office, warehouse and barangay scope; Manage relief catalogue also reads unassigned warehouses in own relief offices',
+          'Current office, warehouse and barangay scope; Manage relief catalog also reads unassigned warehouses in own relief offices',
         params,
         response: { 200: Warehouse, ...errors },
       },
@@ -631,7 +631,7 @@ export const reliefRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         ...base,
         operationId: 'editOwnReliefDraft',
-        summary: 'Own draft quantity, need and citizen note; protected references retained server-side; version and UUID required',
+        summary: 'Own draft quantity, need and resident note; protected references retained server-side; version and UUID required',
         params,
         body: OwnEdit,
         response: { 200: Receipt, ...errors },

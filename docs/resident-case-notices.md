@@ -133,7 +133,7 @@ On: every `command.*`, `relief.*` key and `request.fee_assessed` (owner, 18 Nov 
 | `evacuation.registry` / `arrive` | Family registered; members checked in | Family evacuation update / `Your family’s evacuation record was updated. Open it to see the latest.` | `milagros://family-evacuation` → My family evacuation |
 | `evacuation.transfer_reserve` / `transfer_cancel` / `transfer_depart` / `transfer_receive` | Transfer steps | same | same |
 | `evacuation.checkout` | Members checked out | same | same |
-| `request.fee_assessed` (on) | An office sets or corrects the assessed fee on a request | `Fee to pay · <reference>` / `<service>: the fee is ₱<amount>. Open the request to see how to pay.` (on a correction: `Fee changed · <reference>` / `the fee is now ₱<amount>`) | `milagros://requests/<request id>` → the request (RequestDetailScreen) |
+| `request.fee_assessed` (on) | An office sets or corrects the assessed fee on a Dokyu request or Tulong application | `Fee to pay · <reference>` / `<service>: the fee is ₱<amount>. Open the request to see how to pay.` (a Tulong application: `Open the application …`) (on a correction: `Fee changed · <reference>` / `the fee is now ₱<amount>`) | `milagros://requests/<request id>` → the request (RequestDetailScreen) |
 
 Not yet covered: the relief intake moving from Requested to Under review (`relief-intake/service.ts`
 `start_assessment`). That emit belongs to the relief-intake owner. The key would be `relief.start_assessment`, and it

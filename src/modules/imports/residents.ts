@@ -201,11 +201,11 @@ async function fields(tx: RepositoryFactory): Promise<FieldDef[]> {
     },
     {
       key: 'birthdate',
-      label: 'Birthdate',
+      label: 'Date of birth',
       required: true,
       kind: 'date',
       past: true,
-      headers: ['date of birth', 'birthday', 'birth date', 'dob', 'kaarawan', 'petsa ng kapanganakan', 'bday'],
+      headers: ['birthdate', 'birthday', 'birth date', 'dob', 'kaarawan', 'petsa ng kapanganakan', 'bday'],
       hint: 'Required. YYYY-MM-DD (03/15/1988 and 15 March 1988 work too).',
     },
     {
@@ -825,7 +825,7 @@ export const residentsImport: ImportHandler = {
   notes: [
     'One row per person. Rows with the same household number are one household; mark its head “Head”.',
     'The head becomes a registry record (no sign-in yet, status Unverified). The others become members of that household.',
-    'Someone already in the registry (same name, birthdate and barangay) is not added again and nothing about them is changed.',
+    'Someone already in the registry (same name, date of birth and barangay) is not added again and nothing about them is changed.',
     'When the resident signs up in the Milagros app, the duplicate check pairs the sign-up with the imported record.',
     'Column names may differ from this template: you match them when you upload the file.',
   ],

@@ -322,7 +322,7 @@ export const commandRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         ...base,
         operationId: 'listCommandOfficeAccess',
-        summary: 'Current explicit office/event assignments with versions, and the office catalogue; never grants actions',
+        summary: 'Current explicit office/event assignments with versions, and the office catalog; never grants actions',
         querystring: OfficeAccessPaging,
         response: { 200: officeAccessList(OfficeAccessItem.extend({ event_ids: z.array(z.uuid()).nullable() })), ...errors },
       },
@@ -901,7 +901,7 @@ export const commandRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         ...base,
         operationId: 'requestCommandHandoff',
-        summary: 'Request a canonical internal-office receiver; not centre admission',
+        summary: 'Request a canonical internal-office receiver; not center admission',
         params,
         body: HandoffRequest,
         response: { 200: Bundle, ...errors },
@@ -916,7 +916,7 @@ export const commandRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         ...base,
         operationId: 'getCommandCurrentHandoff',
-        summary: 'Current receiving acknowledgement and response-revision binding',
+        summary: 'Current receiving acknowledgment and response-revision binding',
         params,
         response: { 200: z.object({ handoff: Handoff.nullable(), current: z.boolean() }), ...errors },
       },
@@ -979,7 +979,7 @@ export const commandRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         ...base,
         operationId: 'acknowledgeCommandHandoff',
-        summary: 'Real registered receiver acknowledgement, not free-text or view-as confirmation',
+        summary: 'Real registered receiver acknowledgment, not free-text or view-as confirmation',
         params,
         body: HandoffAck,
         response: { 200: z.object({ handoff: Handoff, incident_version: z.number() }), ...errors },
@@ -1049,7 +1049,7 @@ export const commandRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         ...base,
         operationId: 'adoptLegacyCommandIncident',
-        summary: 'Explicit canonical legacy adoption; normalized photos are labelled copies',
+        summary: 'Explicit canonical legacy adoption; normalized photos are labeled copies',
         params,
         body: Key.extend({ office_id: z.uuid(), event_id: z.uuid().nullable(), reason: z.string().trim().min(1).max(1000) }).strict(),
         response: { 200: Bundle, ...errors },

@@ -35,6 +35,7 @@ import { residentIncidentItems, staffIncidentItems } from './incident.ts';
 import { assertCanReply, canReply } from './offices.ts';
 import { autoReplyText, fieldError, settingsFor, withinHours } from './settings.ts';
 import { formatDate } from '../../lib/format-date.ts';
+import { recordNoun } from '../../lib/display-words.ts';
 
 export const CHAT_EVENT = 'request.chat_message';
 
@@ -73,7 +74,7 @@ function assertOpen(r: RequestRow, now: Date) {
     throw new AppError(
       409,
       'CHAT_CLOSED',
-      `This chat closed on ${formatDate(s.closes_at!)}, ${CHAT_OPEN_DAYS} days after the request was closed. It can still be read.`,
+      `This chat closed on ${formatDate(s.closes_at!)}, ${CHAT_OPEN_DAYS} days after the ${recordNoun(r.kind)} was closed. It can still be read.`,
       { closes_at: s.closes_at },
     );
 }

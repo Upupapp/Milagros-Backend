@@ -234,7 +234,7 @@ export class CitizenOnboarding {
       mobile = normalizeMobile(body.mobile);
     if (!email || !mobile) throw new AppError(400, 'VALIDATION_FAILED', 'Valid email and mobile required');
     if (body.birthdate > deps.clock.now().toISOString().slice(0, 10))
-      throw new AppError(400, 'INVALID_BIRTHDATE', 'Birthdate cannot be in the future');
+      throw new AppError(400, 'INVALID_BIRTHDATE', 'Date of birth cannot be in the future');
     // Normalize semantic fields, excluding password and request key. Ordering is explicit for stable digests.
     const barangay = await resolveBarangayRef(deps.store, { barangay: body.barangay, barangay_id: body.barangay_id });
     const normalized = {

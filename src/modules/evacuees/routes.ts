@@ -210,7 +210,7 @@ export const evacuationRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         ...base,
         operationId: 'listEvacuationOfficeAccess',
-        summary: 'Actual Super Admin reads current explicit office/receiving-centre assignments with versions, and the office catalogue',
+        summary: 'Actual Super Admin reads current explicit office/receiving-center assignments with versions, and the office catalog',
         querystring: OfficeAccessPaging,
         response: { 200: officeAccessList(OfficeAccessItem.extend({ receiving_centre_ids: z.array(z.uuid()) })), ...errors },
       },
@@ -285,7 +285,7 @@ export const evacuationRoutes: FastifyPluginAsyncZod = async (app) => {
           after: data.office_ids,
           ...(isDeepStrictEqual(existing?.receiving_centre_ids ?? [], data.receiving_centre_ids)
             ? {}
-            : { also: `Receiving centres: ${data.receiving_centre_ids.length}.` }),
+            : { also: `Receiving centers: ${data.receiving_centre_ids.length}.` }),
           key: `evacuation-offices:${result.id}:${result.version}`,
         });
         return { id: result.id, version: result.version };
@@ -581,7 +581,7 @@ export const evacuationRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         ...base,
         operationId: 'listScopedEvacuationAssistanceRequests',
-        summary: 'Citizen requests grant no staff transaction authority',
+        summary: 'Resident requests grant no staff transaction authority',
         params,
         querystring: paging,
         response: { 200: z.object({ items: z.array(AssistanceRequest), next_cursor: z.string().nullable() }), ...errors },

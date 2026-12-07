@@ -316,7 +316,7 @@ describe('Imports QA (24 Nov 2026): a 200-row centre file in a few batch request
       { ...f.fields, name: 'Synthetic twice' },
     ]);
     assert.match(p.rows[0].errors.join(' '), /^Check these columns in this row: status \(Standby, Open, Full or Closed\)\.$/);
-    assert.match(p.rows[1].errors.join(' '), /is already in the centre list\. To change it, fill in its centre_id and expected_version/);
+    assert.match(p.rows[1].errors.join(' '), /is already in the center list\. To change it, fill in its centre_id and expected_version/);
     assert.match(p.rows[2].errors.join(' '), /in the file more than once/);
     assert.ok(!JSON.stringify(p.rows).includes('reported_status'));
   });

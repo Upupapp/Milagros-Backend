@@ -22,6 +22,8 @@ import type { SuppressedTable } from './suppress.ts';
 import { advisorySummary, centreSummary, incidentSummary, type Filters } from './summary.ts';
 import { formatDate, formatDateTime } from '../../lib/format-date.ts';
 import { formatCount } from '../../lib/format-money.ts';
+import { americanWords, optionLabel } from '../../lib/display-words.ts';
+import { CLASS_LABELS } from '../residents/options.ts';
 
 type Blocks = Record<string, { status: string; data: unknown }>;
 function sakunaSentences(dataset: string, body: Record<string, unknown>, q: Filters): string[] {
@@ -115,21 +117,24 @@ const WORDS: Record<string, string> = {
   test_only: 'Test data only',
   test_payments: 'Test payments only',
   a_person_may_be_in_more_than_one: 'A person may be in more than one class',
-  NO_BUDGET_ENTERED: 'No budget entered for this programme',
+  NO_BUDGET_ENTERED: 'No budget entered for this program',
   APPROVED_AMOUNTS_NOT_STORED: 'Approvals store no amount',
   SCOPED_TO_BARANGAYS: 'Only for LGU-wide access',
   NO_ACCESS: 'Not in your access',
   NOT_RECORDED: 'Not recorded',
   ANALYTICS_LOCAL_LIMIT: 'Too many records to count here',
   TOO_MANY_RECORDS: 'Too many records to count here',
-  DIGITAL_ID_SCOPE_NARROWER: 'Your Digital ID access covers fewer barangays',
+  DIGITAL_ID_SCOPE_NARROWER: 'Your Resident ID access covers fewer barangays',
   whole_lgu: 'Whole LGU',
   your_barangays: 'Your barangays',
+  // Standards batch 3: the ID is "Resident ID" (the stored codes stay).
+  your_digital_id_and_residents_barangays: 'Barangays in both your Resident ID and Residents access',
+  first_successful_fetch_of_own_active_digital_id: 'The first time the resident opened their active Resident ID',
 };
 function word(figure: string, v: Cell): Cell {
   if (v === null || v === undefined) return /median|90th|p90|percentile/i.test(figure) ? 'Too few cases to measure' : 'Not available';
   if (typeof v === 'string')
-    return WORDS[v] ?? (/^[a-z0-9]+(_[a-z0-9]+)+$/.test(v) ? v.charAt(0).toUpperCase() + v.slice(1).replace(/_/g, ' ') : v);
+    return WORDS[v] ?? (/^[a-z0-9]+(_[a-z0-9]+)+$/.test(v) ? americanWords(v.charAt(0).toUpperCase() + v.slice(1).replace(/_/g, ' ')) : v);
   return v;
 }
 const text = (c: Cell): string =>
@@ -254,6 +259,8 @@ const ENUM_LABELS: Record<string, string> = {
   today: 'Today',
   '1_day': '1 day',
   '2_days_or_more': '2 days or more',
+  // Standards batch 3: the sector classes (stored values, kept as keys) read in sentence case, as the app shows them.
+  ...Object.fromEntries(CLASS_LABELS.map((c) => [c, optionLabel(c)])),
 };
 const enumLabel = (k: string) => ENUM_LABELS[k] ?? k;
 /** A figure name's parts ("By type · flood") with each enum key read as its label ("By type · Flooding"). */
@@ -331,14 +338,14 @@ function sakunaExtras(dataset: string, body: Body): Array<{ item: string; part: 
     const names = new Map(
       ((roster.data as { by_centre: Array<{ centre_id: string; name: string | null }> } | null)?.by_centre ?? []).map((c) => [
         c.centre_id,
-        c.name ?? 'Unnamed centre',
+        c.name ?? 'Unnamed center',
       ]),
     );
     const rows: Array<[string, Cell]> =
       open === null
         ? []
         : [
-            ['Open centres (anyone checked in)', open],
+            ['Open centers (anyone checked in)', open],
             ['Families sheltered', body['families_sheltered'] as number],
             ...(needs
               ? [
@@ -346,7 +353,7 @@ function sakunaExtras(dataset: string, body: Body): Array<{ item: string; part: 
                   ...needs.needs.map((n): [string, Cell] => [`Families with a need · ${n.label}`, n.families]),
                   ...needs.by_centre.flatMap((c) =>
                     needs.needs.map((n): [string, Cell] => [
-                      `${names.get(c.centre_id) ?? 'Unnamed centre'} · ${n.label}`,
+                      `${names.get(c.centre_id) ?? 'Unnamed center'} · ${n.label}`,
                       c.needs[n.key] ?? 0,
                     ]),
                   ),
@@ -438,12 +445,12 @@ export async function exportParts(req: FastifyRequest, page: OverviewPage, q: Ex
         [
           'centre-analytics',
           () => centreAnalytics(req, base),
-          'Evacuation centres',
+          'Evacuation centers',
           [
-            ['listing', 'Evacuation centres', 'Legacy centre listing'],
-            ['profiles', 'Centre profiles', 'Centre profiles (as reported)'],
+            ['listing', 'Evacuation centres', 'Legacy center listing'],
+            ['profiles', 'Centre profiles', 'Center profiles (as reported)'],
             ['roster', 'Evacuee monitoring', 'People present (your scope)'],
-            ['managed', 'Centre readiness', 'Approved centres (readiness)'],
+            ['managed', 'Centre readiness', 'Approved centers (readiness)'],
             ['flows', 'Evacuee monitoring', 'Evacuee flows'],
           ],
         ],
@@ -512,7 +519,7 @@ export async function exportParts(req: FastifyRequest, page: OverviewPage, q: Ex
               ['pickup', 'Waiting for payout'],
               ['cash', 'Cash released'],
               ['classes', 'Approved applicants by class'],
-              ['budgets', 'Programme budgets'],
+              ['budgets', 'Program budgets'],
             ];
       const classes = body?.['classes'] as { data: AgeBands | null } | undefined;
       const flat = body && classes?.data ? { ...body, classes: { ...classes, data: flatAges(classes.data) } } : body;
@@ -530,8 +537,8 @@ export async function exportParts(req: FastifyRequest, page: OverviewPage, q: Ex
         for (const [k, l] of [
           ['registrations', 'Registered residents'],
           ['verification', 'Verification'],
-          ['funnel', 'From sign-up to Digital ID'],
-          ['digital_id', 'Digital IDs'],
+          ['funnel', 'From sign-up to Resident ID'],
+          ['digital_id', 'Resident IDs'],
           ['channels', 'How people were registered'],
           ['households', 'Households'],
           ['demographics', 'Age by sex (counts 1–4 shown as <5)'],
@@ -563,7 +570,7 @@ const REASON: Record<string, string> = {
   ANALYTICS_LOCAL_LIMIT: 'too many records to count here',
   TOO_MANY_RECORDS: 'too many records to count here',
 };
-const reasonWords = (codes: string[]) => codes.map((c) => REASON[c] ?? c.toLowerCase().replace(/_/g, ' ')).join('; ');
+const reasonWords = (codes: string[]) => codes.map((c) => REASON[c] ?? americanWords(c.toLowerCase().replace(/_/g, ' '))).join('; ');
 
 async function refuse(
   req: FastifyRequest,
@@ -638,7 +645,7 @@ export async function overviewExport(req: FastifyRequest, page: OverviewPage, fo
             ? ((await store.repo(C.services).findOne({ key: q.service_key }))?.item ?? q.service_key)
             : page === 'dokyu'
               ? 'All services'
-              : 'All programmes';
+              : 'All programs';
   const rangeLabel = got.range.from ? `${longDay(got.range.from)} to ${longDay(got.range.to)}` : 'Default range';
   // The data flag comes from the replies (§0.4), never hard-coded, and is printed on every page (QA1-08).
   const flag = page === 'payments' ? 'Test payments only' : got.reasons.length ? 'Test data' : null;
@@ -673,7 +680,7 @@ export async function overviewExport(req: FastifyRequest, page: OverviewPage, fo
         ...meta,
         ...Object.entries(got.filters)
           .filter(([, v]) => v)
-          .map(([k, v]) => `Filter ${k.replace(/_/g, ' ')}: ${enumLabel(String(v))}`),
+          .map(([k, v]) => `Filter ${americanWords(k.replace(/_/g, ' '))}: ${enumLabel(String(v))}`),
       ].map((m) => [m] as Cell[]),
       footer,
     };

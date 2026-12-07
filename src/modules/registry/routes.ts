@@ -36,6 +36,7 @@ import { csvText, listPdf } from './table-pdf.ts';
 import { cellDate, formatDate, formatDateTime, formatLongDateTime } from '../../lib/format-date.ts';
 import { formatCount } from '../../lib/format-money.ts';
 import { sortedName } from '../../lib/format-name.ts';
+import { optionLabel } from '../../lib/display-words.ts';
 
 const base = { tags: ['registry'], security: [{ bearerAuth: [] }] };
 const Filters = z.object({
@@ -246,7 +247,7 @@ export const registryRoutes: FastifyPluginAsyncZod = async (app) => {
           'Status',
           'Sex',
           'Age',
-          'Birth date',
+          'Date of birth',
           'Civil status',
           'Barangay',
           'Purok / Sitio',
@@ -265,7 +266,7 @@ export const registryRoutes: FastifyPluginAsyncZod = async (app) => {
           p.sex ?? '',
           p.age === null ? '' : String(p.age),
           p.birthdate ? day(p.birthdate) : '',
-          p.civil_status ?? '',
+          optionLabel(p.civil_status),
           p.barangay,
           p.purok ?? '',
           p.household ?? '',
@@ -308,11 +309,12 @@ export const registryRoutes: FastifyPluginAsyncZod = async (app) => {
           h.purok ?? '',
           String(h.members),
           String(h.families),
-          h.housing_ownership ?? '',
-          h.housing_type ?? '',
-          h.water ?? '',
-          h.toilet ?? '',
-          h.electricity ?? '',
+          // Option values in sentence case (standards batch 3); the stored values stay as they are.
+          optionLabel(h.housing_ownership),
+          optionLabel(h.housing_type),
+          optionLabel(h.water),
+          optionLabel(h.toilet),
+          optionLabel(h.electricity),
           h.internet === null ? '' : h.internet ? 'Yes' : 'No',
           h.monthly_income ?? '',
         ]);
@@ -485,7 +487,7 @@ export const registryRoutes: FastifyPluginAsyncZod = async (app) => {
           'A resident’s Dokyu requests and Tulong applications, past imported records included (Esperanza’s “Dokyu & Tulong Received”)',
         description:
           'Newest first. Dokyu needs the Dokyu tab, Tulong the Tulong tab; a kind you cannot open is left out and named in withheld. ' +
-          'released_centavos: the cash released to this resident in all (payouts and imported releases). possible: imported past Tulong records linked to nobody whose name agrees with this resident (same barangay, or the same birth date); staff with Import past records link them with POST /staff/requests/{id}/link-resident.',
+          'released_centavos: the cash released to this resident in all (payouts and imported releases). possible: imported past Tulong records linked to nobody whose name agrees with this resident (same barangay, or the same date of birth); staff with Import past records link them with POST /staff/requests/{id}/link-resident.',
         params: z.object({ id: z.string().min(1) }),
         response: {
           200: z.object({
@@ -552,7 +554,7 @@ export const registryRoutes: FastifyPluginAsyncZod = async (app) => {
         summary: 'Add one resident to the registry by hand (Esperanza’s “New resident”)',
         description:
           'Edit on Resident registry, the barangay in your scope. Makes an MM-RES record without a sign-in (status Unverified, source Barangay Encoder) with its household; ' +
-          'the resident can sign up later and is matched as a possible duplicate. 409 ALREADY_IN_REGISTRY when the same name and birth date are already in that barangay.',
+          'the resident can sign up later and is matched as a possible duplicate. 409 ALREADY_IN_REGISTRY when the same name and date of birth are already in that barangay.',
         body: z.object({
           firstName: z.string().trim().min(1).max(80),
           middleName: z.string().trim().max(80).nullable().optional(),
@@ -585,7 +587,7 @@ export const registryRoutes: FastifyPluginAsyncZod = async (app) => {
       assertCan(ctx.person, 'residents', 'Resident registry', 'Edit');
       const b = req.body;
       const { store, clock } = req.server.deps;
-      if (b.birthdate > manilaDate(clock.now())) throw new AppError(400, 'BIRTHDATE_IN_FUTURE', 'The birth date is in the future.');
+      if (b.birthdate > manilaDate(clock.now())) throw new AppError(400, 'BIRTHDATE_IN_FUTURE', 'The date of birth is in the future.');
       const mobile = b.mobile ? normalizeMobile(b.mobile) : null;
       if (b.mobile && !mobile) throw new AppError(400, 'INVALID_MOBILE', 'Enter an 11-digit mobile number starting with 09.');
       const saved = await store.run(async (tx) => {

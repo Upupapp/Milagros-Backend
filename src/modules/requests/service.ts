@@ -27,6 +27,7 @@ import { canonicalServiceKey } from '../catalog/keys.ts';
 import { assertDokyuOffered } from '../catalog/dokyu-offer.ts';
 import { closeRequestPayments, insertPayment } from '../payments/rows.ts';
 import { claimSlot, slotsTaken, windowReason, windowRowFor } from '../tulong/windows.ts';
+import { aRecord, recordNoun } from '../../lib/display-words.ts';
 
 setHasRequests(async (tx, key) => (await tx.repo(C.requests).count({ service_key: key })) > 0);
 
@@ -59,7 +60,7 @@ export async function liveServiceFor(tx: RepositoryFactory, key: string): Promis
   const def = svc ? await liveDefinition(tx, svc) : null;
   // DOKYU-TWO-SERVICES.md: a switched-off Dokyu service (published once, now Archived) answers 409 with a plain reason.
   if (svc && def) assertDokyuOffered(svc, def.name);
-  if (!svc || !def || svc.status === 'Archived') throw new AppError(404, 'NOT_FOUND', `No service "${key}" in the catalogue`);
+  if (!svc || !def || svc.status === 'Archived') throw new AppError(404, 'NOT_FOUND', `No service "${key}" in the catalog`);
   return { svc, def };
 }
 
@@ -91,7 +92,7 @@ async function assertEligible(
     for (const id of new Set(related.map((r) => r.claim_id))) {
       const row = await tx.repo(C.reliefCoverageClaims).require(id);
       if (row.claim.state !== 'cancelled')
-        throw new AppError(409, 'TULONG_ACTIVE', 'This resident already has approved or received help from this programme.');
+        throw new AppError(409, 'TULONG_ACTIVE', 'This resident already has approved or received help from this program.');
     }
   }
   const mine = (await tx.repo(C.requests).all({ applicant_account_id: account.id, service_key: def.key })).filter(
@@ -366,11 +367,11 @@ export async function submitRequest(
     const account = await tx.repo(C.residentAccounts).require(signedIn.id);
     const { svc, def } = await liveServiceFor(tx, body.service_key);
     if (!hasCapability(account.status, def.kind))
-      throw new AppError(403, 'VERIFICATION_REQUIRED', 'Only verified residents can request Dokyu documents and Tulong assistance', {
+      throw new AppError(403, 'VERIFICATION_REQUIRED', 'Only verified residents can make Dokyu requests and Tulong applications', {
         capability: def.kind,
       });
     if (body.service_version !== undefined && body.service_version !== def.version) {
-      throw new AppError(409, 'FORM_OUTDATED', `The form changed (now version ${def.version}). Refresh the catalogue and try again.`, {
+      throw new AppError(409, 'FORM_OUTDATED', `The form changed (now version ${def.version}). Refresh the catalog and try again.`, {
         current_version: def.version,
       });
     }
@@ -425,7 +426,7 @@ export async function submitRequest(
 export async function myRequest(tx: RepositoryFactory, userId: string, id: string) {
   const repo = tx.repo(C.requests);
   const r = (await repo.get(id)) ?? (await repo.findOne({ reference_no: id }));
-  if (!r || r.applicant_user_id !== userId) throw new AppError(404, 'NOT_FOUND', `No request "${id}"`);
+  if (!r || r.applicant_user_id !== userId) throw new AppError(404, 'NOT_FOUND', `No request or application "${id}"`);
   return r;
 }
 
@@ -451,7 +452,7 @@ export async function cancelMyRequest(req: FastifyRequest, id: string, reason?: 
   return store.run(async (tx) => {
     const r = await myRequest(tx, user.id, id);
     if (!CANCELLABLE.has(r.status))
-      throw new AppError(409, 'CANNOT_CANCEL', `A request that is ${r.status} can no longer be cancelled`, { status: r.status });
+      throw new AppError(409, 'CANNOT_CANCEL', `${aRecord(r.kind)} that is ${r.status} can no longer be cancelled`, { status: r.status });
     const at = clock.now().toISOString();
     // BE-11: a pending payment can no longer be paid; one already made is owed back (a refund-due note follows the step).
     const notes = await closeRequestPayments(tx, r, 'Cancelled', at, { actor: 'Citizen', user_id: user.id });
@@ -465,7 +466,7 @@ export async function cancelMyRequest(req: FastifyRequest, id: string, reason?: 
           {
             status: 'Cancelled',
             at,
-            remarks: reason?.trim() ? `Cancelled by citizen: ${reason.trim()}` : 'Cancelled by citizen.',
+            remarks: reason?.trim() ? `Cancelled by resident: ${reason.trim()}` : 'Cancelled by resident.',
             actor: 'Citizen',
             by_user_id: user.id,
             kind: 'step',
@@ -477,7 +478,12 @@ export async function cancelMyRequest(req: FastifyRequest, id: string, reason?: 
     );
     await events.emit(
       tx,
-      { type: 'request.cancelled', entity: 'request', entity_id: r.id, payload: { user_id: user.id, reference: r.reference_no } },
+      {
+        type: 'request.cancelled',
+        entity: 'request',
+        entity_id: r.id,
+        payload: { user_id: user.id, reference: r.reference_no, kind: r.kind },
+      },
       { actor_user_id: user.id, request_id: req.id },
     );
     return toMobileRequest(updated);
@@ -494,9 +500,10 @@ export async function replaceFlagged(req: FastifyRequest, id: string, flagId: st
   return store.run(async (tx) => {
     const r = await myRequest(tx, user.id, id);
     const flag = r.flagged_requirements.find((f) => f.id === flagId);
-    if (!flag) throw new AppError(404, 'NOT_FOUND', `No flagged requirement "${flagId}" on this request`);
+    if (!flag) throw new AppError(404, 'NOT_FOUND', `No flagged requirement "${flagId}" on this ${recordNoun(r.kind)}`);
     if (flag.resolved_at) throw new AppError(409, 'ALREADY_RESOLVED', 'That requirement was already replaced');
-    if (r.status !== 'Under Review') throw new AppError(409, 'NOT_UNDER_REVIEW', `A request that is ${r.status} takes no replacements`);
+    if (r.status !== 'Under Review')
+      throw new AppError(409, 'NOT_UNDER_REVIEW', `${aRecord(r.kind)} that is ${r.status} takes no replacements`);
     const at = clock.now().toISOString();
     const file = await attachFile(tx, fileId, { entity: 'request', entity_id: r.id }, { purposes: ['requirement'], ownerUserId: user.id });
     const i = r.attachments.findIndex((a) => a.requirement_label === flag.requirement_label);
@@ -520,9 +527,10 @@ export async function resubmitMine(req: FastifyRequest, id: string) {
   const { store, clock, events } = req.server.deps;
   return store.run(async (tx) => {
     const r = await myRequest(tx, user.id, id);
-    if (r.status !== 'Under Review') throw new AppError(409, 'NOT_UNDER_REVIEW', `A request that is ${r.status} cannot be resubmitted`);
+    if (r.status !== 'Under Review')
+      throw new AppError(409, 'NOT_UNDER_REVIEW', `${aRecord(r.kind)} that is ${r.status} cannot be resubmitted`);
     if (!r.flagged_requirements.length)
-      throw new AppError(409, 'NOTHING_FLAGGED', 'Nothing was flagged; the office is still checking this request');
+      throw new AppError(409, 'NOTHING_FLAGGED', `Nothing was flagged; the office is still checking this ${recordNoun(r.kind)}`);
     if (r.flagged_requirements.some((f) => !f.resolved_at))
       throw new AppError(409, 'FLAGS_OPEN', 'Replace every flagged requirement first');
     const at = clock.now().toISOString();

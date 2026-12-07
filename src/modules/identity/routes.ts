@@ -56,9 +56,9 @@ export const identityRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         tags: ['identity'],
         operationId: 'registerCitizen',
-        summary: 'Create a resident account (status Unverified, MM-RES number)',
+        summary: 'Create a resident account (status Unverified, with a resident number MM-RES-…)',
         description:
-          'Creates the citizen user and resident account in one unit of work. The server assigns `resident_no` ' +
+          'Creates the resident user and resident account in one unit of work. The server assigns `resident_no` ' +
           '(MM-RES-YYYY-####). With mock auth, send `password` and no token: the identity is created and a token returned. ' +
           'Enabled Firebase onboarding requires email, password and stable client_uuid; returns201 on creation or200 on exact owner recovery. ' +
           'Incomplete registration returns503 REGISTRATION_PENDING; never repeat signup blindly. ID/selfie verification is separate.',

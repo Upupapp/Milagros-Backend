@@ -31,7 +31,7 @@ async function assignment(tx: RepositoryFactory, ctx: Context, id: string) {
 async function requireRole(req: FastifyRequest, tx: RepositoryFactory, id: string, action: string, kind: 'prepare' | 'approve' | 'assign') {
   const ctx = await access(req, tx, action, true);
   const centre = await centreScope(tx, ctx, id);
-  if (!centre.managed_profile || !centre.profile_state) throw new AppError(404, 'READINESS_MANAGED_REQUIRED', 'Managed centre required');
+  if (!centre.managed_profile || !centre.profile_state) throw new AppError(404, 'READINESS_MANAGED_REQUIRED', 'Managed center required');
   if (kind === 'assign') {
     assertSub(ctx.person, 'access', 'Permissions');
     assertCan(ctx.person, 'access', 'Permissions', 'View');
@@ -45,7 +45,7 @@ async function requireRole(req: FastifyRequest, tx: RepositoryFactory, id: strin
     throw new AppError(
       403,
       'READINESS_ASSIGNMENT_REQUIRED',
-      'Current explicit centre assignment required; role labels and administrator status confer none',
+      'Current explicit center assignment required; role labels and administrator status confer none',
     );
   if (a.mdrrmo && (kind === 'approve' || !a.manager)) {
     const office = await tx.repo(C.offices).require(a.mdrrmo_office_id!);
@@ -63,7 +63,7 @@ async function historyScope(tx: RepositoryFactory, ctx: Context, id: string, row
 export async function view(req: FastifyRequest, tx: RepositoryFactory, id: string) {
   const ctx = await access(req, tx),
     c = await centreScope(tx, ctx, id);
-  if (!c.managed_profile || !c.profile_state) throw new AppError(404, 'READINESS_MANAGED_REQUIRED', 'Managed centre required');
+  if (!c.managed_profile || !c.profile_state) throw new AppError(404, 'READINESS_MANAGED_REQUIRED', 'Managed center required');
   const a = await assignment(tx, ctx, id),
     d = await tx.repo(C.readinessDeclarations).findOne({ centre_id: id }),
     counter = await tx.repo(C.readinessCounters).findOne({ centre_id: id }),

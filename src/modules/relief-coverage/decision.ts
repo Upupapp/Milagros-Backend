@@ -46,7 +46,7 @@ async function evaluate(req: FastifyRequest, tx: RepositoryFactory, a: Authority
   if (ageUnverified)
     reasons.push({
       code: 'APPLICANT_AGE_VERIFICATION_REQUIRED',
-      detail: 'Verify the canonical applicant birth date before approving this age-constrained programme',
+      detail: 'Verify the canonical applicant date of birth before approving this age-constrained program',
     });
   const why = ineligibleReason(def, {
     barangay: account.barangay,
@@ -58,7 +58,7 @@ async function evaluate(req: FastifyRequest, tx: RepositoryFactory, a: Authority
   if (relevant.length)
     reasons.push({
       code: 'PROGRAMME_APPLICATION_EXISTS',
-      detail: 'The canonical recipient already has an active or received programme application',
+      detail: 'The canonical recipient already has an active or received program application',
     });
   const programmeClaims = await tx.repo(C.reliefCoverageClaims).find({ where: { program_key: m.program.key }, limit: 501 });
   bounded(programmeClaims.length);

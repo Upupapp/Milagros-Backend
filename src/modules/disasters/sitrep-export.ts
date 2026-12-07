@@ -16,6 +16,7 @@ import type { z } from 'zod';
 import type { SitrepOut } from './disaster-sitreps.ts';
 import { cellDateTime, formatDate, formatDateTime } from '../../lib/format-date.ts';
 import { formatCount } from '../../lib/format-money.ts';
+import { NOT_RECORDED } from '../../lib/display-words.ts';
 
 type Sitrep = z.infer<typeof SitrepOut>;
 type Detail = NonNullable<Sitrep['content']['detail']>;
@@ -61,7 +62,7 @@ const PROSE: Record<string, string> = {
 };
 const NOT_AVAILABLE = 'Not available';
 const NOT_SAVED =
-  'Breakdowns by barangay, type and centre were not saved for SitReps made before 20 Nov 2026, so this file shows totals only.';
+  'Breakdowns by barangay, type and center were not saved for SitReps made before 20 Nov 2026, so this file shows totals only.';
 
 const num = formatCount;
 const plural = (n: number, one: string, many: string) => `${num(n)} ${n === 1 ? one : many}`;
@@ -113,10 +114,10 @@ export function sitrepCsv(r: Sitrep): string {
     ['Affected people (named)', all, 'Families', v(c.affected?.families)],
     ['Affected people (named)', all, 'People', v(c.affected?.people)],
     ...SECTORS.map((s) => ['Affected people (named)', all, SECTOR_LABEL[s], v(c.affected?.sectors[s])]),
-    ['Centre teams', all, 'Centres', c.teams.centres],
-    ['Centre teams', all, 'Centres with a team', c.teams.with_team],
-    ['Centre teams', all, 'Centres without a team leader', c.teams.without_leader],
-    ['Centre teams', all, 'Officers assigned', c.teams.officers],
+    ['Center teams', all, 'Centers', c.teams.centres],
+    ['Center teams', all, 'Centers with a team', c.teams.with_team],
+    ['Center teams', all, 'Centers without a team leader', c.teams.without_leader],
+    ['Center teams', all, 'Officers assigned', c.teams.officers],
     ['Relief', all, 'Relief cycles', v(c.relief?.cycles)],
     ['Evacuees on record (imported lists)', all, 'Families', v(c.evacuees_recorded?.families)],
     ['Evacuees on record (imported lists)', all, 'People', v(c.evacuees_recorded?.people)],
@@ -153,14 +154,14 @@ export function sitrepCsv(r: Sitrep): string {
     );
     rows.push(
       ...d.teams.by_centre.flatMap((t) => [
-        ['Centre teams by centre', `${t.centre} (${t.barangay})`, 'Team size', t.team_size],
-        ['Centre teams by centre', `${t.centre} (${t.barangay})`, 'Team leader', t.has_leader ? 'Yes' : 'No'],
+        ['Center teams by center', `${t.centre} (${t.barangay})`, 'Team size', t.team_size],
+        ['Center teams by center', `${t.centre} (${t.barangay})`, 'Team leader', t.has_leader ? 'Yes' : 'No'],
       ]),
     );
-    part('Evacuees on record by centre', d.evacuees_recorded?.by_centre ?? null, () =>
+    part('Evacuees on record by center', d.evacuees_recorded?.by_centre ?? null, () =>
       d.evacuees_recorded!.by_centre.flatMap((e) => [
-        ['Evacuees on record by centre', e.centre || 'No centre named', 'Families', e.families],
-        ['Evacuees on record by centre', e.centre || 'No centre named', 'People', e.people],
+        ['Evacuees on record by center', e.centre || 'No center named', 'Families', e.families],
+        ['Evacuees on record by center', e.centre || 'No center named', 'People', e.people],
       ]),
     );
     if (d.evacuees_recorded)
@@ -205,10 +206,10 @@ export function sitrepXlsx(r: Sitrep): Buffer {
     ['Affected people (named)', 'Families', v(c.affected?.families)],
     ['Affected people (named)', 'People', v(c.affected?.people)],
     ...SECTORS.map((s): XCell[] => ['Affected people (named)', SECTOR_LABEL[s], v(c.affected?.sectors[s])]),
-    ['Centre teams', 'Centres', c.teams.centres],
-    ['Centre teams', 'Centres with a team', c.teams.with_team],
-    ['Centre teams', 'Centres without a team leader', c.teams.without_leader],
-    ['Centre teams', 'Officers assigned', c.teams.officers],
+    ['Center teams', 'Centers', c.teams.centres],
+    ['Center teams', 'Centers with a team', c.teams.with_team],
+    ['Center teams', 'Centers without a team leader', c.teams.without_leader],
+    ['Center teams', 'Officers assigned', c.teams.officers],
     ['Relief', 'Relief cycles', v(c.relief?.cycles)],
     ['Evacuees on record (imported lists)', 'Families', v(c.evacuees_recorded?.families)],
     ['Evacuees on record (imported lists)', 'People', v(c.evacuees_recorded?.people)],
@@ -299,26 +300,26 @@ export function sitrepXlsx(r: Sitrep): Buffer {
       'No validated damage assessment was on record at this cut-off.',
     );
     sheet(
-      'Centre teams',
-      'Evacuation centre teams',
+      'Center teams',
+      'Evacuation center teams',
       [
-        { header: 'Centre', width: 34 },
+        { header: 'Center', width: 34 },
         { header: 'Barangay', width: 22 },
         { header: 'Team size', width: 12 },
         { header: 'Team leader', width: 12 },
       ],
       d.teams.by_centre.map((t): XCell[] => [t.centre, t.barangay, t.team_size, t.has_leader ? 'Yes' : 'No']),
-      'No evacuation centres were on record at the cut-off.',
+      'No evacuation centers were on record at the cut-off.',
     );
     sheet(
       'Evacuee lists',
-      'Evacuees on record (imported lists) by centre',
+      'Evacuees on record (imported lists) by center',
       [
-        { header: 'Centre', width: 34 },
+        { header: 'Center', width: 34 },
         { header: 'Families', width: 12 },
         { header: 'People', width: 12 },
       ],
-      d.evacuees_recorded && d.evacuees_recorded.by_centre.map((e): XCell[] => [e.centre || 'No centre named', e.families, e.people]),
+      d.evacuees_recorded && d.evacuees_recorded.by_centre.map((e): XCell[] => [e.centre || 'No center named', e.families, e.people]),
       'No evacuee lists had been imported for this disaster at the cut-off.',
     );
     sheet(
@@ -527,7 +528,7 @@ class Writer {
 /** "fewer than 5" in prose, the number otherwise. */
 const said = (x: SectorValue) => (x === '<5' ? 'fewer than 5' : x === null || x === undefined ? 'not available' : num(x));
 const cellText = (x: SectorValue) => (x === null || x === undefined ? NOT_AVAILABLE : x === '<5' ? '<5' : num(x));
-const known = (x: number | null | undefined) => (x === null || x === undefined ? 'Not stated' : num(x));
+const known = (x: number | null | undefined) => (x === null || x === undefined ? NOT_RECORDED : num(x));
 const notAvailable = (what: string) =>
   `${what} were not available to the staff member who generated this SitRep, so they are not part of this report.`;
 const list = (xs: string[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
@@ -640,8 +641,8 @@ export async function sitrepPdf(r: Sitrep): Promise<Uint8Array> {
     );
   summary.push(
     c.teams.centres
-      ? `${num(c.teams.with_team)} of ${plural(c.teams.centres, 'evacuation centre', 'evacuation centres')} had a team assigned, with ${plural(c.teams.officers, 'officer', 'officers')} in all.`
-      : 'No evacuation centres were on record at the cut-off.',
+      ? `${num(c.teams.with_team)} of ${plural(c.teams.centres, 'evacuation center', 'evacuation centers')} had a team assigned, with ${plural(c.teams.officers, 'officer', 'officers')} in all.`
+      : 'No evacuation centers were on record at the cut-off.',
   );
   if (ev && ev.people)
     summary.push(
@@ -674,7 +675,7 @@ export async function sitrepPdf(r: Sitrep): Promise<Uint8Array> {
       label: 'people affected (validated assessments)',
     },
     { value: inc ? num(inc.total) : NOT_AVAILABLE, label: inc ? `incidents linked, ${num(inc.open)} open` : 'incidents linked' },
-    { value: `${num(c.teams.with_team)} of ${num(c.teams.centres)}`, label: 'evacuation centres with a team' },
+    { value: `${num(c.teams.with_team)} of ${num(c.teams.centres)}`, label: 'evacuation centers with a team' },
   ];
   w.gap(4);
   w.stats(key);
@@ -834,17 +835,17 @@ export async function sitrepPdf(r: Sitrep): Promise<Uint8Array> {
   }
 
   // 5. Evacuation centres and teams.
-  w.heading('5. Evacuation centres and teams');
-  if (!c.teams.centres) w.para('No evacuation centres were on record at the cut-off.');
+  w.heading('5. Evacuation centers and teams');
+  if (!c.teams.centres) w.para('No evacuation centers were on record at the cut-off.');
   else {
     w.para(
-      `${num(c.teams.with_team)} of ${plural(c.teams.centres, 'evacuation centre', 'evacuation centres')} had a team assigned at the cut-off, with ${plural(c.teams.officers, 'officer', 'officers')} in all. ` +
+      `${num(c.teams.with_team)} of ${plural(c.teams.centres, 'evacuation center', 'evacuation centers')} had a team assigned at the cut-off, with ${plural(c.teams.officers, 'officer', 'officers')} in all. ` +
         (c.teams.without_leader
-          ? `${plural(c.teams.without_leader, 'centre', 'centres')} had no team leader.`
-          : 'Every centre had a team leader.'),
+          ? `${plural(c.teams.without_leader, 'center', 'centers')} had no team leader.`
+          : 'Every center had a team leader.'),
     );
     w.stats([
-      { value: num(c.teams.centres), label: 'evacuation centres' },
+      { value: num(c.teams.centres), label: 'evacuation centers' },
       { value: num(c.teams.with_team), label: 'with a team' },
       { value: num(c.teams.without_leader), label: 'without a team leader' },
       { value: num(c.teams.officers), label: 'officers assigned' },
@@ -853,7 +854,7 @@ export async function sitrepPdf(r: Sitrep): Promise<Uint8Array> {
     if (rows && rows.length)
       w.table(
         [
-          { header: 'Centre', width: 3 },
+          { header: 'Center', width: 3 },
           { header: 'Barangay', width: 2 },
           { header: 'Team size', width: 1, right: true },
           { header: 'Team leader', width: 1.1 },
@@ -869,16 +870,16 @@ export async function sitrepPdf(r: Sitrep): Promise<Uint8Array> {
   else {
     const centres = d?.evacuees_recorded?.by_centre ?? [];
     w.para(
-      `The evacuee lists imported for this disaster record ${plural(ev.families, 'family', 'families')} (${plural(ev.people, 'person', 'people')})${centres.length ? ` in ${plural(centres.filter((x) => x.centre).length || centres.length, 'centre', 'centres')}` : ''}. These imported lists are counted apart from live check-ins at the centres.`,
+      `The evacuee lists imported for this disaster record ${plural(ev.families, 'family', 'families')} (${plural(ev.people, 'person', 'people')})${centres.length ? ` in ${plural(centres.filter((x) => x.centre).length || centres.length, 'center', 'centers')}` : ''}. These imported lists are counted apart from live check-ins at the centers.`,
     );
     if (centres.length)
       w.table(
         [
-          { header: 'Centre', width: 3 },
+          { header: 'Center', width: 3 },
           { header: 'Families', width: 1, right: true },
           { header: 'People', width: 1, right: true },
         ],
-        centres.map((x) => [x.centre || 'No centre named', num(x.families), num(x.people)]),
+        centres.map((x) => [x.centre || 'No center named', num(x.families), num(x.people)]),
       );
     const sec = d?.evacuees_recorded?.sectors;
     if (sec)

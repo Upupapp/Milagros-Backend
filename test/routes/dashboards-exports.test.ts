@@ -141,7 +141,7 @@ describe('Dashboards: overview exports (Q-50, Q-56)', () => {
               'tulong',
               [
                 ['queue', 'Applications'],
-                ['budgets', 'Programme budgets'],
+                ['budgets', 'Program budgets'],
               ],
             ],
           ],
@@ -258,10 +258,10 @@ describe('Dashboards: overview exports (Q-50, Q-56)', () => {
       assert.equal(r.statusCode, 200, r.body);
       const wb = readZip(r.rawPayload).get('xl/workbook.xml')!.toString('utf8');
       assert.ok(wb.includes('name="Older app reports"'), 'Incident reports: exported');
-      assert.ok(!wb.includes('name="Legacy centre listing"'), 'Evacuation centres: viewable but not exportable');
+      assert.ok(!wb.includes('name="Legacy center listing"'), 'Evacuation centres: viewable but not exportable');
       assert.ok(!wb.includes('name="Relief stock (test only)"'));
       const about = readZip(r.rawPayload).get('xl/worksheets/sheet1.xml')!.toString('utf8');
-      assert.ok(about.includes('Legacy centre listing (Export reports is not granted)'), about.slice(0, 2000));
+      assert.ok(about.includes('Legacy center listing (Export reports is not granted)'), about.slice(0, 2000));
       assert.ok(about.includes('Relief stock (test only) (Export reports is not granted)'));
     });
 

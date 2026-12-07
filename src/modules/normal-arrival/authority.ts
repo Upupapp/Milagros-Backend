@@ -26,7 +26,7 @@ export class NormalRecordedScope implements EvacuationAuthority {
     for (const id of new Set(input.placements.map((p) => p.centre_id))) {
       const c = await tx.repo(C.evacuationCentres).get(id);
       if (!c?.managed_profile || (await tx.repo(C.arrivalSources).findOne({ centre_id: id })))
-        throw new AppError(503, 'EVAC_CENTRE_AUTHORITY_UNAVAILABLE', 'No recorded normal centre scope');
+        throw new AppError(503, 'EVAC_CENTRE_AUTHORITY_UNAVAILABLE', 'No recorded normal center scope');
       assertInScope(person, 'sakuna', c.barangay);
       const history = await tx.repo(C.centreHistory).find({ where: { centre_id: id }, limit: 501 });
       bounded(history.length);
@@ -64,7 +64,7 @@ export async function centreAuthority(req: FastifyRequest, tx: RepositoryFactory
     throw unavailable('ARRIVAL_SOURCE_CHANGED', 'Approved material/source/opening changed');
   const reasons = await blockers(req, tx, basis, d.material);
   if (reasons.length)
-    throw new AppError(409, 'ARRIVAL_UNAVAILABLE', "The centre's suitability cannot be checked right now. Try again shortly.", { reasons });
+    throw new AppError(409, 'ARRIVAL_UNAVAILABLE', "The center's suitability cannot be checked right now. Try again shortly.", { reasons });
   if (matchCounter && (counter.population_hash !== basis.population_hash || !isDeepStrictEqual(counter.counts, basis.counts)))
     throw unavailable('ARRIVAL_COUNTER_RECONCILIATION', 'Canonical population and opening counter must match');
   const binding = SourceBinding.parse({

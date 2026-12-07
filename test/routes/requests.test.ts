@@ -229,7 +229,7 @@ describe('request submission (Sprint 13)', () => {
     const cancel = await call('POST', `/citizen/requests/${res.json().referenceNumber}/cancel`, perlita, { reason: 'Filed by mistake' });
     assert.equal(cancel.statusCode, 200, cancel.body);
     assert.equal(cancel.json().status, 'Cancelled');
-    assert.equal(cancel.json().statusHistory.at(-1).remarks, 'Cancelled by citizen: Filed by mistake');
+    assert.equal(cancel.json().statusHistory.at(-1).remarks, 'Cancelled by resident: Filed by mistake');
     assert.equal((await call('POST', `/citizen/requests/${res.json().id}/cancel`, perlita, {})).json().error.code, 'CANNOT_CANCEL');
     assert.equal((await file(perlita, { service_key: 'tulong_medical', purpose: 'Dental treatment' })).statusCode, 201);
   });

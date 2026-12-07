@@ -4,6 +4,7 @@ import { AppError } from '../../lib/errors.ts';
 import type { ServiceDefinition } from '../catalog/portal/service-def.ts';
 import { formatLongDate } from '../../lib/format-date.ts';
 import { upperName } from '../../lib/format-name.ts';
+import { NOT_RECORDED } from '../../lib/display-words.ts';
 
 /**
  * Output document for a released Dokyu request (Sprint 16): a local PDF built with pdf-lib, watermarked SAMPLE until
@@ -104,7 +105,7 @@ export const pdfLibRenderer: OutputRenderer = {
     para('TO WHOM IT MAY CONCERN:', 11, bold);
     const where = [resident.purok, `Barangay ${resident.barangay}`].filter(Boolean).join(', ');
     para(
-      `This is to certify that ${upperName(resident.name)}, a resident of ${where}, Milagros, Masbate, applied for this ${r.type_name} through the Milagros Masbate app (reference ${r.reference_no}).`,
+      `This is to certify that ${upperName(resident.name)}, a resident of ${where}, Milagros, Masbate, requested this ${r.type_name} through the Milagros Masbate app (reference ${r.reference_no}).`,
     );
     if (r.purpose) para(`This document is issued upon the request of the above-named person for the purpose of: ${r.purpose}.`);
     // A barangay-handled document is issued at that barangay's hall, named in full (standards batch 2).
@@ -113,10 +114,10 @@ export const pdfLibRenderer: OutputRenderer = {
     y -= 10;
     const rows: [string, string][] = [
       ['Reference number', r.reference_no],
-      ['Released to', r.release?.released_to ?? '-'],
+      ['Released to', r.release?.released_to ?? NOT_RECORDED],
       ['Released on', manilaLongDate(released)],
       ['Fee', r.requires_payment ? r.fee : 'Free'],
-      ['Receipt', r.receipt?.reference_number ?? '-'],
+      ['Receipt', r.receipt?.reference_number ?? (r.requires_payment ? NOT_RECORDED : 'No fee')],
       ['Valid', def.output?.validity || 'As stated by the issuing office'],
     ];
     for (const [k, v] of rows) {
@@ -142,7 +143,7 @@ export const pdfLibRenderer: OutputRenderer = {
 
 /** Why a request has no output yet ('' when it has one). */
 function outputBlock(r: RequestRow): string {
-  if (r.kind !== 'dokyu') return 'Tulong assistance has no output document.';
+  if (r.kind !== 'dokyu') return 'A Tulong application has no output document.';
   if (r.status !== 'Released') return `The document is available once it is released (now ${r.status}).`;
   return '';
 }

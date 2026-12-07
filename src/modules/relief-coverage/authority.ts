@@ -31,7 +31,7 @@ export function bounded(n: number) {
 export async function authority(req: FastifyRequest, tx: RepositoryFactory, intakeId: string) {
   const d = await operational(req, tx, intakeId, true),
     op = await tx.repo(C.reliefOperations).findOne({ intake_id: intakeId });
-  if (!op) throw new AppError(409, 'COVERAGE_MAPPING_REQUIRED', 'Map a current programme item before coverage review');
+  if (!op) throw new AppError(409, 'COVERAGE_MAPPING_REQUIRED', 'Map a current program item before coverage review');
   const m = op.mapping,
     p = await program(req, tx, m.program.key, true),
     publication = await tx.repo(C.reliefRulePublications).require(m.publication.id),
@@ -197,24 +197,24 @@ export async function authority(req: FastifyRequest, tx: RepositoryFactory, inta
     history.sort((a, b) => a.id.localeCompare(b.id));
     const normal = !!c.managed_profile && !!c.profile_state && !(await tx.repo(C.arrivalSources).findOne({ centre_id: id }));
     const source_id = stableId('coverage-centre:' + scope.id + ':' + id);
-    if (!normal) gap('CENTRE_HISTORY_UNAVAILABLE', 'Relevant centre has no normal authoritative profile/history', source_id);
+    if (!normal) gap('CENTRE_HISTORY_UNAVAILABLE', 'Relevant center has no normal authoritative profile/history', source_id);
     sources.push({
       source_id,
       source_version: revision({ c, history }),
-      label: 'Centre assistance register',
+      label: 'Center assistance register',
       kind: 'reviewed_centre_register',
       centre: { id, label: c.profile_state?.profile.name ?? c.name },
       interval,
       reference: null,
       status: normal ? 'unreviewed' : 'unavailable',
-      provenance_label: 'Normal centre profile and recorded membership history',
+      provenance_label: 'Normal center profile and recorded membership history',
       updated_at: c.updated_at,
     });
   }
   sources.push({
     source_id: systemId,
     source_version: revision({ total, heads, incomplete, systemFacts, aliases }),
-    label: 'Normal family and centre membership history',
+    label: 'Normal family and center membership history',
     kind: 'authoritative_system',
     centre: null,
     interval,

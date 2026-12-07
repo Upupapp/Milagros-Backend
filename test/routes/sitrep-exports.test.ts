@@ -219,7 +219,7 @@ describe('SitRep exports: CSV, Excel and PDF', () => {
     assert.equal(row(crows, 'Affected people (named)', 'All', 'Farmers')![3], '<5');
     assert.equal(row(crows, 'Damage by barangay', 'Poblacion West', 'Houses partly damaged')![3], '11');
     assert.equal(row(crows, 'Incidents by type', 'Flooding', 'Linked')![3], '2');
-    assert.equal(row(crows, 'Evacuees on record by centre', 'Sample School', 'People')![3], '2');
+    assert.equal(row(crows, 'Evacuees on record by center', 'Sample School', 'People')![3], '2');
     assert.equal(row(crows, 'Evacuees on record by sector', 'PWD', 'People')![3], '<5');
     assert.equal((await get(`/staff/disaster-sitreps/${s.id}/export?format=csv`)).body, csv.body);
 
@@ -243,7 +243,7 @@ describe('SitRep exports: CSV, Excel and PDF', () => {
     );
     assert.equal(row(sheet('Incidents by type'), 'Flooding')![1], '2');
     assert.deepEqual(row(sheet('Damage by barangay'), 'Tawad'), ['Tawad', '120', '480', '6', '30']);
-    assert.equal(sheet('Centre teams').filter((r) => r[3] === 'Yes').length, 1);
+    assert.equal(sheet('Center teams').filter((r) => r[3] === 'Yes').length, 1);
     assert.deepEqual(row(sheet('Evacuee lists'), 'Sample Covered Court'), ['Sample Covered Court', '1', '3']);
     assert.equal(row(sheet('Evacuee sectors'), 'PWD')![1], '<5');
 

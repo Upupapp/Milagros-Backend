@@ -78,7 +78,7 @@ export const ruleRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         ...base,
         operationId: 'listReliefRulePrograms',
-        summary: 'Actual assigned scoped programme rule options',
+        summary: 'Actual assigned scoped program rule options',
         querystring: S.RuleQuery,
         response: { 200: S.RulePrograms, ...errors },
       },
@@ -184,7 +184,7 @@ export const ruleRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         ...base,
         operationId: 'mapReliefAssessment',
-        summary: 'Bind one active programme item without intake or stock mutation',
+        summary: 'Bind one active program item without intake or stock mutation',
         params: intake,
         body: S.MapBody,
         response: { 200: S.MappingOutcome, ...errors },

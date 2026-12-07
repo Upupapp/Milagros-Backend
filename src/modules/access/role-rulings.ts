@@ -139,8 +139,8 @@ export const ROLE_RULINGS: readonly RoleRuling[] = [
     decided: '2026-11-17',
     decision:
       'Owner, 17 Nov 2026: "Dokyu should only be for birth and death cert" and "it is also part of MSWDO". MSWDO staff process ' +
-      'the Certificate of Live Birth (certified copy) and Death Certificate (certified copy) requests; the issuing office stays ' +
-      "the Office of the Municipal Civil Registrar on the request, the catalogue, the resident's screens, chat and notices. " +
+      'the Certificate of Live Birth (Certified Copy) and Death Certificate (Certified Copy) requests; the issuing office stays ' +
+      "the Office of the Municipal Civil Registrar on the request, the catalog, the resident's screens, chat and notices. " +
       'Portal roles.ts (FE-19, 7799c6d): the MSWDO head gets View, Process, Approve and Release on them, its staff View, ' +
       'Process and Release, on the Request queue and Release & pickup. The Civil Registrar roles are unchanged.',
     adds: Object.fromEntries(['mswdo', 'mswdo-staff'].map((k) => [k, dokyuPart(k, CIVIL_DOCS_FOR_MSWDO, MSWDO_DOKYU_SUBS)])),
@@ -151,9 +151,9 @@ export const ROLE_RULINGS: readonly RoleRuling[] = [
     decided: '2026-11-17',
     decision:
       'Proposed 17 Nov 2026, QA-04 H1/H3/H4/H5, approved by the owner, 19 Nov 2026: the MDRRMO works the incident reports the app files, ' +
-      'composes and publishes advisories, keeps the hotlines the app shows and the centres it lists. Portal roles.ts (FE-22, ' +
+      'composes and publishes advisories, keeps the hotlines the app shows and the centers it lists. Portal roles.ts (FE-22, ' +
       'a446300): the MDRRMO head gets Command & response (View, Edit, Verify, Dispatch, Respond, Close), the advisory actions, ' +
-      'the Coordination directory, Centre profiles and Centre readiness; its staff the same without the deciding actions. ' +
+      'the Coordination directory, Center profiles and Center readiness; its staff the same without the deciding actions. ' +
       'Holders are assigned the MDRRMO office for advisories and Command & response (the office the app files reports under). ' +
       'A run already applied stays (additive).',
     adds: Object.fromEntries(['mdrrmo', 'mdrrmo-staff'].map((k) => [k, mdrrmoPart(k)])),

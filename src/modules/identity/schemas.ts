@@ -187,7 +187,7 @@ export const OtpStartBody = z
 export const OtpStartResponse = z
   .object({
     challenge_id: z.string(),
-    phone: z.string().meta({ description: 'Normalised (09XXXXXXXXX)' }),
+    phone: z.string().meta({ description: 'Normalized (09XXXXXXXXX)' }),
     expires_at: z.string(),
     dev_code: z.string().nullable().meta({ description: 'Mock auth only (never in production): the code that was "sent"' }),
   })

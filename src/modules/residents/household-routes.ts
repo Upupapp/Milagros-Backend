@@ -262,7 +262,7 @@ const StaffHouseholdCreate = z.object({
   head: z
     .string()
     .min(1)
-    .meta({ description: 'Account id or resident number of the resident who heads the household (as a citizen heads their own)' }),
+    .meta({ description: 'Account id or resident number of the resident who heads the household (as a resident heads their own)' }),
   family_name: z.string().trim().min(1).max(80).optional(),
   household: snakeObject(HouseholdFields).optional(),
 });
@@ -329,7 +329,7 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
   const { store, clock, ids } = app.deps;
   const today = () => clock.now().toISOString().slice(0, 10);
   const assertBirthdate = (b: string | null | undefined) => {
-    if (b && b > today()) throw new AppError(400, 'INVALID_BIRTHDATE', 'A birthdate cannot be in the future', { field: 'birthdate' });
+    if (b && b > today()) throw new AppError(400, 'INVALID_BIRTHDATE', 'A date of birth cannot be in the future', { field: 'birthdate' });
   };
   const logChange = async (
     tx: Parameters<Parameters<typeof store.run>[0]>[0],
@@ -377,7 +377,7 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
         operationId: 'updateCitizenHousehold',
         summary: 'Update my household facts, family name and the other families sharing it',
         description:
-          'Partial: omitted parts are unchanged. `other_families` replaces the list (name-only acknowledgements, as in the app). Every change is kept in the profile history.',
+          'Partial: omitted parts are unchanged. `other_families` replaces the list (name-only acknowledgments, as in the app). Every change is kept in the profile history.',
         security: bearer,
         body: HouseholdPut,
         response: { 200: HouseholdBundle, ...errorResponses(400, 401, 403, 409) },
@@ -430,7 +430,7 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
         tags: ['residents'],
         operationId: 'addFamilyMember',
         summary: 'Add a member to my family',
-        description: `Members need no account of their own. Up to 30 members (409 MEMBER_LIMIT); the same name and birthdate twice → 409 MEMBER_EXISTS.`,
+        description: `Members need no account of their own. Up to 30 members (409 MEMBER_LIMIT); the same name and date of birth twice → 409 MEMBER_EXISTS.`,
         security: bearer,
         body: MemberCreate,
         response: { 201: MobileMember, ...errorResponses(400, 401, 403, 409) },
@@ -924,8 +924,8 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
         operationId: 'addHouseholdMember',
         summary: 'Add a member, optionally linked to a resident account (v1.1.1)',
         description:
-          'Same rules as POST /citizen/family-members (relationship list, 30 members → 409 MEMBER_LIMIT, same name and birthdate → 409 MEMBER_EXISTS, no future birthdate). ' +
-          '`linked_account_id` links a resident (in scope; 409 HEAD_CANNOT_BE_MEMBER, ALREADY_LINKED, HEADS_HOUSEHOLD); name, sex and birthdate default from them. Needs Edit on Households. Audited.',
+          'Same rules as POST /citizen/family-members (relationship list, 30 members → 409 MEMBER_LIMIT, same name and date of birth → 409 MEMBER_EXISTS, no future date of birth). ' +
+          '`linked_account_id` links a resident (in scope; 409 HEAD_CANNOT_BE_MEMBER, ALREADY_LINKED, HEADS_HOUSEHOLD); name, sex and date of birth default from them. Needs Edit on Households. Audited.',
         security: bearer,
         params: z.object({ id: z.string().min(1) }),
         body: StaffMemberCreate,

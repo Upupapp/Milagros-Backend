@@ -197,7 +197,7 @@ export async function createRequest(req: FastifyRequest, tx: RepositoryFactory, 
   notes(ctx, body.private_note);
   await references(req, tx, ctx, body.fields);
   if (body.fields.target.kind !== 'family')
-    throw new AppError(503, 'RELIEF_CENTRE_DEPENDENCY_UNAVAILABLE', 'Centre recipients cannot be checked right now. Try again shortly.');
+    throw new AppError(503, 'RELIEF_CENTRE_DEPENDENCY_UNAVAILABLE', 'Center recipients cannot be checked right now. Try again shortly.');
   const identity = await canonicalFamily(tx, body.fields.target.family_id);
   const cmd = await replay(req, tx, ctx.user.id, body.client_uuid, body);
   if (cmd.prior) {
@@ -309,7 +309,7 @@ export async function editOwn(req: FastifyRequest, tx: RepositoryFactory, id: st
     (body.fields.cycle_id !== undefined && row.cycle_id !== body.fields.cycle_id) ||
     (body.fields.source !== undefined && row.source !== body.fields.source)
   )
-    throw new AppError(409, 'RELIEF_REFERENCE_IMMUTABLE', 'Citizen edits retain original reference and source fields');
+    throw new AppError(409, 'RELIEF_REFERENCE_IMMUTABLE', 'Resident edits retain original reference and source fields');
   const cmd = await replay(req, tx, who.user.id, body.client_uuid, body);
   if (cmd.prior) {
     markNoChange(req);

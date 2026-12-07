@@ -5,7 +5,7 @@ import type { FindQuery, RepositoryFactory, Row } from '../../ports/repository.t
 import { requireUser } from '../../plugins/auth.ts';
 import { can, canOpenSub, canOpenTab, inScope, tabByKey, visibleBarangays, visibleItems, type Person } from './engine.ts';
 import { subSlug } from './portal/nav.ts';
-import { SUB_DISPLAY, actionLabel } from './section-permissions.ts';
+import { SUB_DISPLAY, actionLabel, itemLabel, tabLabel } from './section-permissions.ts';
 
 export interface StaffContext {
   /** The signed-in user (the real actor, also while viewing as someone). */
@@ -73,11 +73,11 @@ export async function requireStaff(req: FastifyRequest): Promise<StaffContext> {
 }
 
 export function denyMissingAction(tab: string, item: string, action: string): AppError {
-  return new AppError(403, 'MISSING_ACTION', `Needs the ${actionLabel(action)} action on ${item}`, { tab, item, action });
+  return new AppError(403, 'MISSING_ACTION', `Needs the ${actionLabel(action)} action on ${itemLabel(item)}`, { tab, item, action });
 }
 
 function assertTab(p: Person, tab: string): void {
-  if (!canOpenTab(p, tab)) throw new AppError(403, 'NO_ACCESS', `No access to the ${tabByKey(tab)?.label ?? tab} tab`, { tab });
+  if (!canOpenTab(p, tab)) throw new AppError(403, 'NO_ACCESS', `No access to the ${tabLabel(tab)} tab`, { tab });
 }
 
 export function assertSub(p: Person, tab: string, subLabel: string): void {

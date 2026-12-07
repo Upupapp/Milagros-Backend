@@ -142,11 +142,11 @@ async function fields(tx: RepositoryFactory): Promise<FieldDef[]> {
     },
     {
       key: 'birthdate',
-      label: 'Birthdate',
+      label: 'Date of birth',
       required: false,
       kind: 'date',
       past: true,
-      headers: ['date of birth', 'birthday', 'birth date', 'dob', 'kaarawan'],
+      headers: ['birthdate', 'birthday', 'birth date', 'dob', 'kaarawan'],
       hint: 'Optional; with it the record links to the right resident more surely.',
     },
     {
@@ -178,7 +178,7 @@ async function fields(tx: RepositoryFactory): Promise<FieldDef[]> {
         'nature of assistance',
         'category',
       ],
-      hint: `Required. One of the Tulong programmes: ${list.map((p) => p.svc.item).join(', ')}.`,
+      hint: `Required. One of the Tulong programs: ${list.map((p) => p.svc.item).join(', ')}.`,
     },
     {
       key: 'date',
@@ -270,7 +270,7 @@ async function fields(tx: RepositoryFactory): Promise<FieldDef[]> {
         'voucher',
         'control',
       ],
-      hint: 'Optional. The voucher or control number; a second row with the same number for the same programme is skipped.',
+      hint: 'Optional. The voucher or control number; a second row with the same number for the same program is skipped.',
     },
     {
       key: 'remarks',
@@ -370,7 +370,7 @@ function duplicateOf(rows: readonly RequestRow[], e: Evaluated, account: Residen
 const why = (d: RequestRow, e: Evaluated) =>
   e.reference && d.source_ref?.toLowerCase() === e.reference.toLowerCase()
     ? `Already recorded as ${d.reference_no} (same reference no. ${e.reference}).`
-    : `Already recorded as ${d.reference_no} (same programme, day and person).`;
+    : `Already recorded as ${d.reference_no} (same program, day and person).`;
 
 /** Who the row is for: staff's choice, else exactly one confident match; `candidates` when several could be. */
 async function resident(
@@ -615,8 +615,8 @@ export const tulongHistoryImport: ImportHandler = {
   notes: [
     'One row per assistance given (or application rejected or cancelled), with the day it happened.',
     'Each row is saved as a closed Tulong application with its own dates and status; a release also adds its payout.',
-    'A row is linked to a resident when exactly one resident matches (same name and birthdate). If several could match, you choose; if none, it is saved with the name and linked later.',
-    'A row with the same programme and reference number, or the same programme, day and person, as a record already saved is skipped.',
+    'A row is linked to a resident when exactly one resident matches (same name and date of birth). If several could match, you choose; if none, it is saved with the name and linked later.',
+    'A row with the same program and reference number, or the same program, day and person, as a record already saved is skipped.',
     'Column names may differ from this template: you match them when you upload the file.',
   ],
   check,

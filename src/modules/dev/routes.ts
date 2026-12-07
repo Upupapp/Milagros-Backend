@@ -166,7 +166,7 @@ export const devRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         tags: ['dev'],
         operationId: 'devListUsers',
-        summary: 'Demo accounts (citizens and staff) for local sign-in',
+        summary: 'Demo accounts (residents and staff) for local sign-in',
         response: { 200: DemoUsers },
       },
     },

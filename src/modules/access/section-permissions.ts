@@ -4,14 +4,26 @@
 // which withholds those (P1-PRE-03); the registrations below add the backend-only ones and are no-ops for the rest.
 import './portal/people.ts';
 import './portal/roles.ts';
-import { tabByKey } from './portal/nav.ts';
+import { subSlug, tabByKey } from './portal/nav.ts';
 
 /** Add accepted section capabilities without rewriting the historical model or granting them to anyone. */
 /**
  * Display names for permission actions whose stored name reads as developer wording (demo round). The stored name stays
  * the key in every grant; staff see the label (access catalogue `action_labels`, refusal messages).
  */
-export const ACTION_LABELS: Readonly<Record<string, string>> = { 'Edit review provenance': 'Edit review source' };
+export const ACTION_LABELS: Readonly<Record<string, string>> = {
+  'Edit review provenance': 'Edit review source',
+  // Standards batch 3 (owner, 6 Dec 2026): American spelling in what staff see; the stored action names stay the keys.
+  'Prepare centre readiness': 'Prepare center readiness',
+  'Submit centre readiness': 'Submit center readiness',
+  'Approve centre readiness': 'Approve center readiness',
+  'Edit centre profiles': 'Edit center profiles',
+  'Share centre profiles': 'Share center profiles',
+  'View centre private': 'View center private',
+  'View centre history': 'View center history',
+  'Import centre profiles': 'Import center profiles',
+  'Manage relief catalogue': 'Manage relief catalog',
+};
 export const actionLabel = (action: string) => ACTION_LABELS[action] ?? action;
 /**
  * Display names for pages whose label is also the grant item name (Sakuna has no item list, so its page labels are its
@@ -20,7 +32,22 @@ export const actionLabel = (action: string) => ACTION_LABELS[action] ?? action;
 export const SUB_DISPLAY: Readonly<Record<string, string>> = {
   'synthetic-checkout': 'Sample checkout',
   'synthetic-arrival': 'Sample arrival',
+  // Standards batch 3: American spelling; the label (and the slug made from it) stays the key in grants.
+  'services-catalogue': 'Services catalog',
+  'evacuation-centres': 'Evacuation centers',
+  'centre-readiness': 'Center readiness',
+  'centre-administrative-review': 'Center administrative review',
+  'centre-configuration': 'Center configuration',
+  'centre-profiles': 'Center profiles',
 };
+/** Standards batch 3: the ID is "Resident ID". The tab key (`digital-id`) and its label in the vendored nav stay as they are. */
+export const TAB_DISPLAY: Readonly<Record<string, string>> = { 'digital-id': 'Resident ID' };
+/** Display names for grant items whose stored name differs from what staff see (the stored name stays the key). */
+export const ITEM_DISPLAY: Readonly<Record<string, string>> = { 'Milagros Resident ID': 'Resident ID' };
+/** A tab as staff see it. */
+export const tabLabel = (key: string) => TAB_DISPLAY[key] ?? tabByKey(key)?.label ?? key;
+/** A grant item as staff see it: a Sakuna page item reads as its page's display name. */
+export const itemLabel = (item: string) => ITEM_DISPLAY[item] ?? SUB_DISPLAY[subSlug(item)] ?? item;
 
 export function registerSectionPermissions(): void {
   const readinessTab = tabByKey('sakuna')!;

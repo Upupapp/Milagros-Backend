@@ -109,15 +109,15 @@ export async function load(req: FastifyRequest, tx: RepositoryFactory, id: strin
     throw new AppError(503, 'PHYSICAL_CLAIM_LINEAGE', "Where this claim's allocation came from cannot be changed.");
   const key = op.mapping.program.key,
     svc = await tx.repo(C.services).findOne({ key, kind: 'tulong' });
-  if (!svc) throw new AppError(403, 'PHYSICAL_PROGRAMME_ACCESS', 'Current programme access reference required');
+  if (!svc) throw new AppError(403, 'PHYSICAL_PROGRAMME_ACCESS', 'Current program access reference required');
   const assignment = staff.assignments.find((a) => a.scope.kind === 'tulong_overall' || a.scope.program.key === key);
-  if (!assignment) throw new AppError(403, 'PHYSICAL_ASSIGNMENT_REQUIRED', 'Current programme or overall assignment required');
+  if (!assignment) throw new AppError(403, 'PHYSICAL_ASSIGNMENT_REQUIRED', 'Current program or overall assignment required');
   assertCan(who.person, 'tulong', svc.item, 'View');
   assertCan(who.person, 'tulong', svc.item, 'Approve');
   const acl = await tx.repo(C.reliefAccess).findOne({ person_id: who.person.id }),
     officeId = op.mapping.line.item.office.id;
   if (!acl?.office_ids.includes(officeId))
-    throw new AppError(403, 'PHYSICAL_OFFICE_SCOPE', 'Explicit original programme office access required');
+    throw new AppError(403, 'PHYSICAL_OFFICE_SCOPE', 'Explicit original program office access required');
   const identity = await canonicalFamily(tx, intake.family_id);
   if (identity.owner_account_id !== intake.owner_account_id || identity.owner_user_id !== intake.owner_user_id)
     throw new AppError(409, 'PHYSICAL_CANONICAL_OWNER', "The intake's owner changed. Reload the intake and check it again.");
@@ -127,7 +127,7 @@ export async function load(req: FastifyRequest, tx: RepositoryFactory, id: strin
     window = await tx.repo(C.programWindows).findOne({ service_key: key }),
     currentOffice = def ? await resolveOfficeLabel(tx, def.office) : null;
   if (currentOffice && !acl.office_ids.includes(currentOffice.id))
-    throw new AppError(403, 'PHYSICAL_CURRENT_OFFICE_SCOPE', 'Explicit current programme office access required');
+    throw new AppError(403, 'PHYSICAL_CURRENT_OFFICE_SCOPE', 'Explicit current program office access required');
   const publication = await tx.repo(C.reliefRulePublications).require(decision.publication.id),
     policy = Material.parse(publication.material.material);
   const item = await tx.repo(C.reliefItems).require(decision.line.item_id),
@@ -216,7 +216,7 @@ export async function load(req: FastifyRequest, tx: RepositoryFactory, id: strin
     : [
         {
           code: 'APPROVED_SOURCE_CHANGED',
-          detail: 'Current programme, policy, identity, cycle or item source differs from approval; no implicit reapproval',
+          detail: 'Current program, policy, identity, cycle or item source differs from approval; no implicit reapproval',
         },
       ];
   const sourceStatus = !def || !currentOffice ? ('unavailable' as const) : sourceCurrent ? ('current' as const) : ('changed' as const);
@@ -355,7 +355,7 @@ export type Loaded = Awaited<ReturnType<typeof load>>;
 export async function stockOptions(req: FastifyRequest, tx: RepositoryFactory, id: string, q: z.infer<typeof S.StockQuery>) {
   const a = await load(req, tx, id);
   if (q.program_key !== a.op.mapping.program.key || q.item_id !== a.item.id)
-    throw new AppError(404, 'PHYSICAL_STOCK_SCOPE', 'Stock query must match the approved item and programme');
+    throw new AppError(404, 'PHYSICAL_STOCK_SCOPE', 'Stock query must match the approved item and program');
   const rows = await tx.repo(C.reliefLots).find({ where: { item_id: a.item.id }, in: { warehouse_id: a.acl.warehouse_ids }, limit: 501 });
   bounded(rows.length);
   rows.sort((x, y) => x.id.localeCompare(y.id));

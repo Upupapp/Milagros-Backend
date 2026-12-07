@@ -16,7 +16,7 @@ const PREVIEW_MS = 15 * 60000,
   RESULT_MS = 7 * 86400000;
 /** Imports QA (24 Nov 2026): the template's column names as staff see them, for a row that needs fixing. */
 const COLUMN: Record<string, string> = {
-  name: 'name (the centre’s name, up to 120 characters)',
+  name: 'name (the center’s name, up to 120 characters)',
   address: 'address',
   manager: 'manager',
   contact: 'contact',
@@ -26,7 +26,7 @@ const COLUMN: Record<string, string> = {
   longitude: 'longitude (−180 to 180; fill in both coordinates or neither)',
   location_source: 'location_source (needed when the row has coordinates)',
 };
-const OUT_OF_REACH = 'You can’t import this row: its barangay or centre is outside your access, or the centre can’t be found.';
+const OUT_OF_REACH = 'You can’t import this row: its barangay or center is outside your access, or the center can’t be found.';
 async function authority(req: FastifyRequest, tx: RepositoryFactory) {
   const ctx = await access(req, tx, 'Import centre profiles');
   assertCan(ctx.person, 'sakuna', item, 'Edit centre profiles');
@@ -35,7 +35,7 @@ async function authority(req: FastifyRequest, tx: RepositoryFactory) {
     throw new AppError(
       403,
       'CENTRE_ACTUAL_ACTOR_REQUIRED',
-      'Sign in as yourself to import centres. You can’t import while viewing as someone else.',
+      'Sign in as yourself to import centers. You can’t import while viewing as someone else.',
     );
   return ctx;
 }
@@ -84,10 +84,10 @@ async function jobScope(req: FastifyRequest, tx: RepositoryFactory, ctx: Context
     throw new AppError(
       409,
       'CENTRE_IMPORT_RESULT_EXPIRED',
-      'The import result is no longer available. Check the centre list, then start a new preview.',
+      'The import result is no longer available. Check the center list, then start a new preview.',
     );
   const rows = await tx.repo(C.centreImportRows).find({ where: { job_id: id }, limit: 201 });
-  if (rows.length > 200) throw new AppError(503, 'CENTRE_IMPORT_LIMIT', 'This import has too many results to show. Check the centre list.');
+  if (rows.length > 200) throw new AppError(503, 'CENTRE_IMPORT_LIMIT', 'This import has too many results to show. Check the center list.');
   for (const row of rows) {
     await ticketScope(req, tx, ctx, row.ticket);
     if (row.result.receipt) await scoped(req, tx, row.result.receipt.entity_id, 'Edit centre profiles');
@@ -124,12 +124,12 @@ async function profile(tx: RepositoryFactory, fields: CsvFields) {
     );
   const id = fields.centre_id || null;
   if (id && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))
-    throw new AppError(400, 'CENTRE_IMPORT_FIELDS', 'To update a centre, the row must name an existing centre.');
+    throw new AppError(400, 'CENTRE_IMPORT_FIELDS', 'To update a center, the row must name an existing center.');
   const version = integer(fields.expected_version);
   if (id && (!version || !Number.isFinite(version)))
-    throw new AppError(400, 'CENTRE_IMPORT_FIELDS', 'To update a centre, the row must include the version you last saw.');
+    throw new AppError(400, 'CENTRE_IMPORT_FIELDS', 'To update a center, the row must include the version you last saw.');
   if (!id && fields.expected_version)
-    throw new AppError(400, 'CENTRE_IMPORT_FIELDS', 'A new centre can’t have a version. Leave the version blank.');
+    throw new AppError(400, 'CENTRE_IMPORT_FIELDS', 'A new center can’t have a version. Leave the version blank.');
   return { data: parsed.data, id, version: id ? version : null };
 }
 export async function preview(req: FastifyRequest, tx: RepositoryFactory, body: z.infer<typeof PreviewInput>) {
@@ -149,7 +149,7 @@ export async function preview(req: FastifyRequest, tx: RepositoryFactory, body: 
             r.fields.name.trim().toLowerCase() === row.fields.name.trim().toLowerCase() &&
             r.fields.barangay === row.fields.barangay,
       ).length > 1;
-    if (duplicated) errors.push('This centre is in the file more than once. Keep one row for it.');
+    if (duplicated) errors.push('This center is in the file more than once. Keep one row for it.');
     try {
       const p = await profile(tx, row.fields);
       const t: ImportTicket = {
@@ -168,18 +168,18 @@ export async function preview(req: FastifyRequest, tx: RepositoryFactory, body: 
       await ticketScope(req, tx, ctx, t);
       if (p.id && (await tx.repo(C.evacuationCentres).require(p.id)).version !== p.version)
         errors.push(
-          'Someone changed this centre after the version in the file. Open the centre, check it, and put its current version in the file.',
+          'Someone changed this center after the version in the file. Open the center, check it, and put its current version in the file.',
         );
       if (!p.id) {
         const exact = await tx.repo(C.evacuationCentres).findOne({ name: p.data.name });
         const bar = await tx.repo(C.barangays).require(p.data.barangay_id);
         const candidates = await tx.repo(C.evacuationCentres).find({ where: { barangay: bar.name }, limit: 501 });
-        assertWithin(candidates.length, 500, 'evacuation centre records', {
-          message: 'There are too many centres to check at once. Import fewer rows.',
+        assertWithin(candidates.length, 500, 'evacuation center records', {
+          message: 'There are too many centers to check at once. Import fewer rows.',
         });
         if (exact || candidates.some((r) => r.name.trim().toLowerCase() === p.data.name.toLowerCase()))
           errors.push(
-            `A centre named “${p.data.name}” is already in the centre list. To change it, fill in its centre_id and expected_version instead.`,
+            `A center named “${p.data.name}” is already in the center list. To change it, fill in its centre_id and expected_version instead.`,
           );
       }
       if (!errors.length) token = encode(req, t);
@@ -232,7 +232,7 @@ async function prior(req: FastifyRequest, tx: RepositoryFactory, ctx: Context, t
     throw new AppError(
       409,
       'IDEMPOTENCY_CONFLICT',
-      'This request was already used for a different centre action. Start again from the page.',
+      'This request was already used for a different center action. Start again from the page.',
     );
   const existing = await tx.repo(C.centreImportRows).findOne({ job_id: t.job_id, row_key: t.key });
   if (existing)
@@ -293,7 +293,7 @@ export async function commit(req: FastifyRequest, jobId: string, key: string, bo
         throw new AppError(
           409,
           'CENTRE_IMPORT_PREVIEW_EXPIRED',
-          'This preview has expired. Check which centres were saved, then preview the file again.',
+          'This preview has expired. Check which centers were saved, then preview the file again.',
         );
       await ensureJob(req, tx, ctx, t);
       if (body.decision === 'Skip') {
@@ -306,9 +306,9 @@ export async function commit(req: FastifyRequest, jobId: string, key: string, bo
         return saveResult(req, tx, ctx, t, body, 'Skipped', null, null);
       }
       if ((body.decision === 'Update') !== !!t.centre_id)
-        throw new AppError(409, 'CENTRE_IMPORT_DECISION', 'This decision does not match the centre you reviewed. Review the row again.');
+        throw new AppError(409, 'CENTRE_IMPORT_DECISION', 'This decision does not match the center you reviewed. Review the row again.');
       if (t.centre_id && !body.confirmed_update)
-        throw new AppError(409, 'CENTRE_IMPORT_CONFIRM_UPDATE', 'Confirm that you want to update this centre.');
+        throw new AppError(409, 'CENTRE_IMPORT_CONFIRM_UPDATE', 'Confirm that you want to update this center.');
       const receipt = t.centre_id
         ? await edit(req, tx, t.centre_id, { client_uuid: body.client_uuid, expected_version: t.expected_version!, profile: t.profile })
         : await create(req, tx, { client_uuid: body.client_uuid, profile: t.profile });
@@ -358,7 +358,7 @@ export async function commitMany(req: FastifyRequest, jobId: string, rows: Array
     try {
       const result = await commit(req, jobId, key, body);
       const left = (req.auditCount ?? 0) - before;
-      if (left > 1) throw new Error(`centre import row ${key} left ${left} audit rows (expected 1)`);
+      if (left > 1) throw new Error(`center import row ${key} left ${left} audit rows (expected 1)`);
       units += left;
       items.push({ row_key: key, result, error: null });
     } catch (e) {

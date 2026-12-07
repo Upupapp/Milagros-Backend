@@ -25,6 +25,7 @@ import {
   type StepView,
 } from './staff.ts';
 import { formatDate } from '../../lib/format-date.ts';
+import { aRecord, recordNoun } from '../../lib/display-words.ts';
 
 /** At least this many characters of grounds or decision (portal fileAppeal / decideAppeal). */
 const MIN_TEXT = 10;
@@ -46,7 +47,7 @@ export async function reissueClaimCode(req: FastifyRequest, id: string) {
     const r = await requestForStaff(tx, ctx.person, id);
     assertWork(ctx.person, r, 'Process');
     if (r.status !== 'Mark to Release' || !r.release)
-      throw new AppError(409, 'NOT_MARKED', `A request that is ${r.status} has no claim code to reissue`);
+      throw new AppError(409, 'NOT_MARKED', `${aRecord(r.kind)} that is ${r.status} has no claim code to reissue`);
     const at = clock.now().toISOString();
     const release = { ...r.release, claim_code: newClaimCode(), expires_at: claimExpiry(at, req.server.config.CLAIM_CODE_DAYS) };
     const updated = await tx.repo(C.requests).update(
@@ -195,7 +196,7 @@ addTransitionHook(async (tx, r, body, at, ctx, req) => {
     let idCheck: IdCheck | null = null;
     if (body.claim_code) {
       if (normCode(body.claim_code) !== normCode(release.claim_code))
-        throw new AppError(422, 'CLAIM_CODE_MISMATCH', 'That claim code does not match this request');
+        throw new AppError(422, 'CLAIM_CODE_MISMATCH', `That claim code does not match this ${recordNoun(r.kind)}`);
       if (release.expires_at && at > release.expires_at)
         throw new AppError(422, 'CLAIM_CODE_EXPIRED', 'That claim code has expired: reissue it, or release with an ID check', {
           expired_at: release.expires_at,

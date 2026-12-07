@@ -160,7 +160,7 @@ const BACKEND_DESCRIPTION: Record<string, string> = {
 function definitionFromMobile(
   kind: 'dokyu' | 'tulong',
   m: MobileCatalogItem,
-  createdBy = 'Mobile app catalogue (mock_catalog.dart)',
+  createdBy = 'Mobile app catalog (mock_catalog.dart)',
 ): ServiceDefinition {
   const mapped = PORTAL_ITEM[m.key];
   const offered = kind === 'tulong' || DOKYU_INITIAL_OFFER.includes(canonicalServiceKey(m.key));
@@ -197,7 +197,7 @@ function definitionFromMobile(
         by: 'Seed',
         note: BACKEND_DESCRIPTION[m.key]
           ? 'Added by the backend seed as a sample (DOKYU-TWO-SERVICES.md)'
-          : 'Imported from the mobile app catalogue',
+          : 'Imported from the mobile app catalog',
       },
       ...(mapped && !offered
         ? [{ version: 1, by: 'Seed', note: 'Status set to Archived (Dokyu limited to two documents, DOKYU-TWO-SERVICES.md)' }]

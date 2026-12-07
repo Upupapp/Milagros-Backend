@@ -119,7 +119,7 @@ const Listing = z.object({
 const Managed = z.object({
   basis: z.enum(['assigned', 'lgu_wide']).meta({
     description:
-      '`assigned`: the centres assigned to the caller for readiness. `lgu_wide`: every managed centre (Super Admin, or readiness private with a whole-LGU Sakuna scope).',
+      '`assigned`: the centers assigned to the caller for readiness. `lgu_wide`: every managed center (Super Admin, or readiness private with a whole-LGU Sakuna scope).',
   }),
   assigned_centres: n,
   evaluated_centres: n,
@@ -247,7 +247,7 @@ const SupportNeeds = z
     }),
     by_centre: z.array(z.object({ centre_id: z.string(), needs: NeedCounts })).meta({
       description:
-        'Per centre with anyone checked in (as roster.data.by_centre), families with each need; a family with members in two centres counts in both',
+        'Per center with anyone checked in (as roster.data.by_centre), families with each need; a family with members in two centers counts in both',
     }),
   })
   .nullable()
@@ -306,9 +306,9 @@ export const sakunaAnalyticsRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         ...base,
         operationId: 'getCentreAnalytics',
-        summary: 'Evacuation centre figures: manual listing, admission-backed occupancy, daily evacuee flows (Sakuna v2 §3)',
+        summary: 'Evacuation center figures: manual listing, admission-backed occupancy, daily evacuee flows (Sakuna v2 §3)',
         description:
-          "`listing`: legacy centres (Evacuation centres), occupancy typed in by hand and labelled so. `profiles`: managed centre profiles as reported (Centre profiles, the sub behind the Evacuation centres page). `roster`: people recorded present per centre within the caller's evacuation office and barangay scope (Evacuee monitoring; no office: denied EVAC_OFFICE_UNASSIGNED). `managed`: managed centres with approved readiness and a counter (Centre readiness, View readiness private): every managed centre for a Super Admin or a whole-LGU Sakuna scope (`basis: lgu_wide`), otherwise the centres assigned to the caller (`basis: assigned`); others are excluded with reasons, never zero; a narrower scope with no assigned readiness centre: denied READINESS_CENTRE_UNASSIGNED. `flows`: people arriving, checking out and transferring per day from the immutable evacuation history (Evacuee monitoring, office and barangay scope). Synthetic-arrival centres are excluded.",
+          "`listing`: legacy centers (Evacuation centers), occupancy typed in by hand and labeled so. `profiles`: managed center profiles as reported (Center profiles, the sub behind the Evacuation centers page). `roster`: people recorded present per center within the caller's evacuation office and barangay scope (Evacuee monitoring; no office: denied EVAC_OFFICE_UNASSIGNED). `managed`: managed centers with approved readiness and a counter (Center readiness, View readiness private): every managed center for a Super Admin or a whole-LGU Sakuna scope (`basis: lgu_wide`), otherwise the centers assigned to the caller (`basis: assigned`); others are excluded with reasons, never zero; a narrower scope with no assigned readiness center: denied READINESS_CENTRE_UNASSIGNED. `flows`: people arriving, checking out and transferring per day from the immutable evacuation history (Evacuee monitoring, office and barangay scope). Synthetic-arrival centers are excluded.",
         querystring: z.object({
           from: Day.optional(),
           to: Day.optional(),
@@ -327,11 +327,11 @@ export const sakunaAnalyticsRoutes: FastifyPluginAsyncZod = async (app) => {
             flows: block(Flows),
             open_centres: n.nullable().meta({
               description:
-                "Owner, 30 Nov 2026: centres with anyone checked in now (the roster's centres: Evacuee monitoring, your evacuation offices and barangays; synthetic-arrival centres excluded). Null when the roster is denied or unavailable",
+                "Owner, 30 Nov 2026: centers with anyone checked in now (the roster's centers: Evacuee monitoring, your evacuation offices and barangays; synthetic-arrival centers excluded). Null when the roster is denied or unavailable",
             }),
             families_sheltered: n.nullable().meta({
               description:
-                "Owner, 30 Nov 2026: families with at least one member checked in now, under the roster's scope (each family once, even across centres). New as a total: roster.data.by_centre[].present_families is per centre, and managed.data.present_families counts only approved readiness centres. Null when the roster is denied or unavailable",
+                "Owner, 30 Nov 2026: families with at least one member checked in now, under the roster's scope (each family once, even across centers). New as a total: roster.data.by_centre[].present_families is per center, and managed.data.present_families counts only approved readiness centers. Null when the roster is denied or unavailable",
             }),
             support_needs: SupportNeeds,
             support_needs_reason: z.enum(['ROSTER_NOT_AVAILABLE', 'NEEDS_NOT_GRANTED']).nullable().meta({
@@ -339,7 +339,7 @@ export const sakunaAnalyticsRoutes: FastifyPluginAsyncZod = async (app) => {
             }),
             not_available: NotAvailable,
             summary: Summary,
-            series: series(['present', 'capacity_left'], 'evacuation centre'),
+            series: series(['present', 'capacity_left'], 'evacuation center'),
           }),
           ...errorResponses(400, 401, 403),
         },
@@ -356,7 +356,7 @@ export const sakunaAnalyticsRoutes: FastifyPluginAsyncZod = async (app) => {
         operationId: 'getAdvisoryAnalytics',
         summary: 'Advisory figures for S04 and legacy advisories (Sakuna v2 §3)',
         description:
-          'State and level totals count advisories created in the range; trends count publications in the range. S04 needs an advisory office assignment (none: denied ALERT_OFFICE_UNASSIGNED). `managed` is the set GET /staff/alert-advisories lists (the board and the library); `legacy` is older advisories (GET /advisories), which neither lists and the app does not show, so add them to `managed` only as a separate, labelled figure. `summary` counts `managed` only (BE-14, QA-04 M3). No scheduled state, no category and no real delivery data exist (see not_available).',
+          'State and level totals count advisories created in the range; trends count publications in the range. S04 needs an advisory office assignment (none: denied ALERT_OFFICE_UNASSIGNED). `managed` is the set GET /staff/alert-advisories lists (the board and the library); `legacy` is older advisories (GET /advisories), which neither lists and the app does not show, so add them to `managed` only as a separate, labeled figure. `summary` counts `managed` only (BE-14, QA-04 M3). No scheduled state, no category and no real delivery data exist (see not_available).',
         querystring: z.object({
           from: Day.optional(),
           to: Day.optional(),
@@ -439,7 +439,7 @@ const ReliefSummary = z.object({
     )
     .meta({
       description:
-        "Owner, 30 Nov 2026: the releases counted in releases_in_range, by the barangay each was authorised for (the relief intake's barangay); barangays with at least one release, most releases first (then most families, then name). Only barangays in your Sakuna scope and, with barangay_id, that barangay",
+        "Owner, 30 Nov 2026: the releases counted in releases_in_range, by the barangay each was authorized for (the relief intake's barangay); barangays with at least one release, most releases first (then most families, then name). Only barangays in your Sakuna scope and, with barangay_id, that barangay",
     }),
   relief_by_item: z
     .array(
@@ -534,7 +534,7 @@ const reliefDistributionRoutes: FastifyPluginAsyncZod = async (app) => {
         operationId: 'getSakunaReliefDistribution',
         summary: 'Relief distribution report: relief releases in a period by barangay and item, with the newest releases',
         description:
-          "Owner, 1 Dec 2026 (Reports & executive › Relief distribution). The physical relief releases recorded in the range (stock_release movements in your relief warehouses, as the Sakuna overview's relief block counts them), grouped by the barangay each release was authorised for and by item and unit, with totals and the newest 25 releases. Relief & logistics View and a relief office are required (none: 403 RELIEF_OFFICE_UNASSIGNED); only barangays in your Sakuna scope are named, and a release with no recorded barangay or one outside your barangays is counted under left_out (without barangay_ids). Families are counted, never named. Range default: the last 90 days.",
+          "Owner, 1 Dec 2026 (Reports & executive › Relief distribution). The physical relief releases recorded in the range (stock_release movements in your relief warehouses, as the Sakuna overview's relief block counts them), grouped by the barangay each release was authorized for and by item and unit, with totals and the newest 25 releases. Relief & logistics View and a relief office are required (none: 403 RELIEF_OFFICE_UNASSIGNED); only barangays in your Sakuna scope are named, and a release with no recorded barangay or one outside your barangays is counted under left_out (without barangay_ids). Families are counted, never named. Range default: the last 90 days.",
         querystring: z.object({
           from: Day.optional(),
           to: Day.optional(),

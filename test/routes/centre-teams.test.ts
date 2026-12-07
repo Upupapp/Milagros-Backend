@@ -158,7 +158,7 @@ describe('Sakuna step 4: centre teams', () => {
     const csv = await app.inject({ method: 'GET', url: `/api/v1/staff/disasters/${disaster.id}/teams/export`, headers: worker });
     assert.equal(csv.statusCode, 200, csv.body);
     assert.match(csv.headers['content-type'] as string, /text\/csv/);
-    assert.ok(csv.body.includes('Centre,Barangay,Role,Name,Position'));
+    assert.ok(csv.body.includes('Center,Barangay,Role,Name,Position'));
     assert.ok(csv.body.includes(`${centres[0]!.name},`) && csv.body.includes('Team leader,MDRRMO Head'));
     assert.ok(csv.body.includes('No team yet'));
     const done = await call('PATCH', `/staff/disasters/${disaster.id}`, head, { expected_version: disaster.version, state: 'completed' });

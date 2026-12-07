@@ -157,11 +157,11 @@ describe('overview summary sentences (Q-51)', () => {
     assert.equal(inc(2, 2, { other: true }), undefined, 'an incident type, source or event filter: no sentence');
     assert.equal(
       centreSummary({ roster: ok({ present_people: 1 }), listing: ok({ manual_occupancy: { items: [] } }) })[0],
-      '1 person is checked in at evacuation centres now.',
+      '1 person is checked in at evacuation centers now.',
     );
     assert.equal(
       centreSummary({ roster: ok({ present_people: 0 }), listing: ok({ manual_occupancy: { items: [{ reported_occupancy: 3 }] } }) })[0],
-      'No people are checked in at evacuation centres now, plus 3 reported by hand.',
+      'No people are checked in at evacuation centers now, plus 3 reported by hand.',
     );
     assert.deepEqual(
       centreSummary({ roster: ok({ present_people: 1 }), listing: ok({ manual_occupancy: { items: [] } }) }, { barangay: 'Tawad' }),
