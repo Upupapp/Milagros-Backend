@@ -3,7 +3,7 @@ import { C } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
 import { docx } from '../../lib/docx.ts';
 import { pdfTable } from '../../lib/pdf-table.ts';
-import { manilaDate } from '../../lib/time.ts';
+import { exportFileName } from '../../lib/file-names.ts';
 import { xlsxBook, type Cell } from '../../lib/xlsx.ts';
 import { canOpenTab, tabByKey, visibleBarangays } from '../access/engine.ts';
 import { requireStaff } from '../access/service.ts';
@@ -23,6 +23,7 @@ import { advisorySummary, centreSummary, incidentSummary, type Filters } from '.
 import { formatDate, formatDateTime } from '../../lib/format-date.ts';
 import { formatCount } from '../../lib/format-money.ts';
 import { americanWords, optionLabel } from '../../lib/display-words.ts';
+import { COMMAND_PHASE_WORD, PAYMENT_STATUS_WORD, READY_FOR_PICKUP } from '../../lib/status-labels.ts';
 import { CLASS_LABELS } from '../residents/options.ts';
 
 type Blocks = Record<string, { status: string; data: unknown }>;
@@ -207,19 +208,14 @@ type Body = Record<string, unknown> & {
 /**
  * QA3-P10: the human labels the portal shows for enum keys, so the file reads like the page. Incident types are the
  * backend's own INCIDENT_TYPES (plus the two command-only types), as the portal's INCIDENT_TYPE_LABELS; command phases
- * as the portal's PHASE_LABELS. Stored status words that are already words (New, Approved, …) are left as they are.
+ * as the portal's PHASE_LABELS (the status module's COMMAND_PHASE_WORD). Stored status words that are already words (New, Approved, …) are left as they are.
  */
 const ENUM_LABELS: Record<string, string> = {
   sos: 'SOS',
   rescue: 'Rescue',
   ...INCIDENT_TYPES,
-  received: 'Received',
-  validated: 'Validated',
-  dispatched: 'Dispatched',
-  responding: 'Responding',
-  closure_review: 'Closure review',
-  closed: 'Closed',
-  legacy_closed: 'Legacy closed',
+  // Command phases and payment states as the status module words them (standards batch 4).
+  ...COMMAND_PHASE_WORD,
   critical: 'Critical',
   high: 'High',
   moderate: 'Moderate',
@@ -246,11 +242,7 @@ const ENUM_LABELS: Record<string, string> = {
   resident: 'Residents',
   staff: 'Staff',
   legacy: 'Older app',
-  pending: 'Pending',
-  paid: 'Paid',
-  failed: 'Failed',
-  expired: 'Expired',
-  refunded: 'Refunded',
+  ...PAYMENT_STATUS_WORD,
   In_review: 'In review',
   // QA9-03: reconciliation discrepancy kinds and other keys that reach the files.
   missing_at_provider: 'Not found at the payment provider',
@@ -511,7 +503,7 @@ export async function exportParts(req: FastifyRequest, page: OverviewPage, q: Ex
         page === 'dokyu'
           ? [
               ['queue', 'Requests'],
-              ['pickup', 'Ready for pickup'],
+              ['pickup', READY_FOR_PICKUP],
               ['fees', 'Fees (test payments)'],
             ]
           : [
@@ -743,6 +735,7 @@ export async function overviewExport(req: FastifyRequest, page: OverviewPage, fo
       },
     }),
   );
-  const ext = got.range.from ? `${got.range.from}-to-${got.range.to}` : manilaDate(now);
-  return { bytes, rows: rowCount, filename: `milagros-${page}-overview-${ext}.${format}` };
+  // Standards batch 4: milagros-<page>-overview[-<barangay>]-<Manila day>; the date range is in the title.
+  const oneBarangay = q.barangay_id ? barangay : scope?.length === 1 ? scope[0] : null;
+  return { bytes, rows: rowCount, filename: exportFileName(`${page}-overview`, format, { barangay: oneBarangay, date: now }) };
 }

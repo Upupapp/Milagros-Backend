@@ -146,7 +146,7 @@ describe('Sakuna dashboard additions (owner, 30 Nov 2026)', () => {
       await app.deps.store.repo(C.commandCases).insert({
         ...data,
         incident_id: randomUUID(),
-        ref: `SYN-MAP-${String(i).padStart(3, '0')}`,
+        ref: `IR-2027-${String(9000 + i)}`,
         barangay: home ? row.barangay : other.name,
         barangay_id: home ? row.barangay_id : other.id,
         ...(i % 5 === 0 ? { assessment: { ...data.assessment, location: { ...data.assessment.location, lat: null, lng: null } } } : {}),
@@ -156,8 +156,8 @@ describe('Sakuna dashboard additions (owner, 30 Nov 2026)', () => {
     const all = (await get('/staff/sakuna-analytics/incidents')).active as Active;
     assert.ok(all.total >= 206, String(all.total));
     assert.equal(all.items.length, 200, 'at most 200 items');
-    assert.equal(all.items[0]!.reference_no, 'SYN-MAP-204', 'the newest update first');
-    assert.equal(all.items[1]!.reference_no, 'SYN-MAP-203');
+    assert.equal(all.items[0]!.reference_no, 'IR-2027-9204', 'the newest update first');
+    assert.equal(all.items[1]!.reference_no, 'IR-2027-9203');
     for (let i = 1; i < all.items.length; i++) assert.ok(all.items[i - 1]!.updated_at >= all.items[i]!.updated_at);
     // with_location counts every active case with coordinates, not only the 200 listed.
     assert.ok(all.with_location >= 165, 'the fixture and the 164 copies with a location, listed or not');
@@ -169,8 +169,8 @@ describe('Sakuna dashboard additions (owner, 30 Nov 2026)', () => {
     const scoped = (await get('/staff/sakuna-analytics/incidents', await viewer())).active as Active;
     assert.ok(scoped.total > 0 && scoped.total < all.total);
     assert.ok(scoped.items.every((i) => i.barangay === row.barangay));
-    assert.ok(!scoped.items.some((i) => i.reference_no === 'SYN-MAP-203'), 'the other barangay is not listed');
-    assert.ok(scoped.items.some((i) => i.reference_no === 'SYN-MAP-204'));
+    assert.ok(!scoped.items.some((i) => i.reference_no === 'IR-2027-9203'), 'the other barangay is not listed');
+    assert.ok(scoped.items.some((i) => i.reference_no === 'IR-2027-9204'));
   });
 
   it('advisories: the S04 advisories in effect, newest first, at most 20; event_id is not applied and says so', async () => {

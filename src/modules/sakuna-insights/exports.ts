@@ -17,6 +17,8 @@ import { findWithin } from '../../lib/row-limits.ts';
 import { ANALYTICS_BOUND } from '../overview/envelope.ts';
 import { formatDate, formatDateTime } from '../../lib/format-date.ts';
 import { americanWords } from '../../lib/display-words.ts';
+import { COMMAND_PHASE_WORD } from '../../lib/status-labels.ts';
+import { exportFileName } from '../../lib/file-names.ts';
 
 /**
  * Sakuna v2 §4: server-side .xlsx and .pdf of what a Sakuna page shows, with the page's own filters, permission and
@@ -260,8 +262,8 @@ const OWN_CATEGORIES: Record<string, string> = {
   imported: 'Imported',
   not_triaged: 'Not triaged yet',
   // QA9-03: every key printed as a category reads as words.
-  closure_review: 'Closure review',
-  legacy_closed: 'Closed before this system (older app or imported)',
+  closure_review: COMMAND_PHASE_WORD.closure_review,
+  legacy_closed: COMMAND_PHASE_WORD.legacy_closed,
   municipality_public: 'Whole municipality',
   walk_in: 'Walk-in',
   not_recorded: 'Not recorded',
@@ -743,5 +745,16 @@ export async function sakunaExport(req: FastifyRequest, dataset: Dataset, format
       },
     }),
   );
-  return { bytes, rows: built.rows.length, filename: `milagros-sakuna-${dataset}-${manilaDate(now)}.${format}` };
+  // Standards batch 4: milagros-sakuna-<dataset>[-<barangay>]-<Manila day>, the dataset in American spelling.
+  const oneId = q['barangay_id'] ?? (q['barangay_ids'] && !q['barangay_ids'].includes(',') ? q['barangay_ids'] : undefined);
+  const oneBarangay = oneId
+    ? ((await req.server.deps.store.repo(C.barangays).get(oneId))?.name ?? null)
+    : scope?.length === 1
+      ? scope[0]
+      : null;
+  return {
+    bytes,
+    rows: built.rows.length,
+    filename: exportFileName(`sakuna-${americanWords(dataset)}`, format, { barangay: oneBarangay, date: now }),
+  };
 }

@@ -32,6 +32,7 @@ import {
 import { accountMatchKey, accountParts, matchKey, namesAgree } from './link.ts';
 import { IMPORT_RECORDS, SAKUNA_SUB, SAKUNA_TAB, canImportSakuna, municipal } from './sakuna-access.ts';
 import { formatDate } from '../../lib/format-date.ts';
+import { templateFileName } from '../../lib/file-names.ts';
 import { displayName } from '../../lib/format-name.ts';
 
 const yesNo = (key: string, label: string, headers: string[], hint = 'Yes or No (a tick or TRUE is Yes; blank is No).'): FieldDef => ({
@@ -438,7 +439,7 @@ export const evacueesImport: ImportHandler = {
   // The template is the LGU form itself; these are never written (templateFile).
   examples: [],
   notes: [],
-  templateFile: () => ({ bytes: templateBytes(), filename: 'Pre-DisasterProfile-template.xlsx' }),
+  templateFile: () => ({ bytes: templateBytes(), filename: templateFileName('pre-disaster-profile', 'xlsx') }),
   // The form's numbered rows below the last family (formulas, "Please choose") are blank lines, not nameless people.
   numberedForm: true,
   checkContext,

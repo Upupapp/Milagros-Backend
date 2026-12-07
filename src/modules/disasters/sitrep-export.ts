@@ -7,7 +7,7 @@
  * 1 to 4 stay "<5" in all three files. SitReps saved before 20 Nov 2026 have no breakdowns, and the files say so.
  */
 import { PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage, type RGB } from 'pdf-lib';
-import { manilaDate } from '../../lib/time.ts';
+import { exportFileName, fileSlug } from '../../lib/file-names.ts';
 import { winAnsiText } from '../../lib/pdf-table.ts';
 import { xlsxBook, type Cell as XCell, type Table } from '../../lib/xlsx.ts';
 import { toCsv } from '../reports/service.ts';
@@ -74,13 +74,9 @@ const when = formatDateTime;
 const stamp = cellDateTime;
 const levelPhrase = (level: string) => (level === 'none' ? 'with no signal level raised' : `at ${LEVEL[level] ?? level}`);
 
+/** "milagros-sitrep-3-typhoon-kristine-2026-11-20.pdf": the number and the disaster, dated by the cut-off (Manila). */
 export function sitrepFileName(r: Sitrep, ext: 'csv' | 'xlsx' | 'pdf') {
-  const slug =
-    r.content.disaster.name
-      .replace(/[^A-Za-z0-9]+/g, '-')
-      .replace(/^-|-$/g, '')
-      .toLowerCase() || 'disaster';
-  return `SitRep-${r.number}-${slug}-${manilaDate(new Date(r.cutoff_at))}.${ext}`;
+  return exportFileName(`sitrep-${r.number}-${fileSlug(r.content.disaster.name) || 'disaster'}`, ext, { date: r.cutoff_at });
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

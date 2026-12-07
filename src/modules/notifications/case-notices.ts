@@ -10,6 +10,7 @@ import type { Original as CheckoutOriginal } from '../normal-checkout/schemas.ts
 import type { z } from 'zod';
 import type { NewNotification } from './notifier.ts';
 import { recordNoun } from '../../lib/display-words.ts';
+import { COMMAND_PHASE_STATUS } from '../../lib/status-labels.ts';
 
 /**
  * Resident "case update" notices (P1-PRE-04, IG-39): command incident stages, relief stages, family evacuation
@@ -55,18 +56,12 @@ export const CASE_EVENTS = {
 } as const;
 
 /**
- * Command phase → status label. A copy of mobile `commandPhaseStatus` (labels from `app_status.dart`), so the notice
- * and the app's chip say the same word. `legacy_closed` is never reached by a command change, so it has no notice.
- * Closure review is Under Verification (owner, 18 Nov 2026), so the resident does not see Under Review twice.
+ * Command phase → status label: the status module's `COMMAND_PHASE_STATUS` (a copy of mobile `commandPhaseStatus`, labels
+ * from `app_status.dart`), so the notice and the app's chip say the same word. `legacy_closed` is never reached by a
+ * command change, so it has no notice.
  */
-export const COMMAND_PHASE_LABEL: Record<Exclude<z.infer<typeof Phase>, 'legacy_closed'>, string> = {
-  received: 'Submitted',
-  validated: 'Under Review',
-  dispatched: 'Assigned',
-  responding: 'Processing',
-  closure_review: 'Under Verification',
-  closed: 'Completed',
-};
+const { legacy_closed: _legacy, ...phaseStatus } = COMMAND_PHASE_STATUS;
+export const COMMAND_PHASE_LABEL: Record<Exclude<z.infer<typeof Phase>, 'legacy_closed'>, string> = phaseStatus;
 
 /** The plain line the app shows under the status chip: a copy of mobile `commandPhaseStep`. Never a status itself. */
 export const COMMAND_PHASE_STEP: Record<keyof typeof COMMAND_PHASE_LABEL, string> = {

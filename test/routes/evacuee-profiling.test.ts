@@ -393,7 +393,7 @@ describe('family profiling workbook (Sakuna v2 §5)', () => {
       assert.equal(r.headers['x-export-rows'], '1');
       assert.equal(r.headers['x-export-families'], '1');
       assert.equal(r.headers['x-export-partial'], 'false');
-      assert.match(String(r.headers['content-disposition']), /Pre-DisasterProfile-.+-\d{4}-\d{2}-\d{2}\.xlsx/);
+      assert.match(String(r.headers['content-disposition']), /filename="milagros-pre-disaster-profile-[a-z0-9-]+-\d{4}-\d{2}-\d{2}\.xlsx"/);
       const parts = unzip(r.rawPayload);
       const sheet = parts.get('xl/worksheets/sheet1.xml')!.toString('utf8');
       assert.equal(head(sheet), head(original));
@@ -455,7 +455,7 @@ describe('family profiling workbook (Sakuna v2 §5)', () => {
       assert.equal(r.statusCode, 200, r.body);
       assert.equal(r.headers['x-export-partial'], 'true');
       assert.equal(r.headers['x-export-rows'], '1');
-      assert.match(String(r.headers['content-disposition']), /-PARTIAL\.xlsx"/);
+      assert.match(String(r.headers['content-disposition']), /-partial-\d{4}-\d{2}-\d{2}\.xlsx"/);
       const pparts = unzip(r.rawPayload);
       assert.match(pparts.get('docProps/custom.xml')!.toString('utf8'), /SakunaExportPartial/);
       assert.ok(!pparts.get('xl/worksheets/sheet1.xml')!.toString('utf8').includes('PARTIAL'), 'the sheet is never marked');

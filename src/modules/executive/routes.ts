@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { C } from '../../data/collections.ts';
 import { AppError, errorResponses } from '../../lib/errors.ts';
 import { findWithin } from '../../lib/row-limits.ts';
+import { exportFileName } from '../../lib/file-names.ts';
 import { assertCan, requireStaff, staffGuard } from '../access/service.ts';
 import {
   OfficeAccessItem,
@@ -276,7 +277,10 @@ export const executiveRoutes: FastifyPluginAsyncZod = async (app) => {
       });
       return reply
         .header('content-type', req.query.format === 'json' ? 'application/json; charset=utf-8' : 'text/csv; charset=utf-8')
-        .header('content-disposition', `attachment; filename="report-${req.params.id}.${req.query.format}"`)
+        .header(
+          'content-disposition',
+          `attachment; filename="${exportFileName('disaster-report', req.query.format, { date: req.server.deps.clock.now() })}"`,
+        )
         .header('cache-control', 'no-store')
         .header('x-content-type-options', 'nosniff')
         .send(bytes);

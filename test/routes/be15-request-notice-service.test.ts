@@ -8,7 +8,7 @@ import { PERLITA, buildDemoApp } from '../helpers.ts';
 /**
  * BE-15: every request notice says which service it is about (`data.service`, `dokyu` or `tulong`), read from the
  * request, so the app's Alerts inbox labels a Tulong notice Tulong and a Dokyu one Dokyu even when the request is not
- * cached on the phone, whatever its reference reads (DOK-/TUL-, DR-/AR- before 24 Nov 2026; the demo TUL-0006).
+ * cached on the phone, whatever its reference reads (DOK-/TUL-, DR-/AR- before 24 Nov 2026; the demo TUL-2026-0006).
  */
 describe('BE-15 request notices carry their service', () => {
   let app: FastifyInstance;
@@ -34,7 +34,7 @@ describe('BE-15 request notices carry their service', () => {
       services.add(row.kind);
     }
     assert.deepEqual([...services].sort(), ['dokyu', 'tulong'], 'the demo inbox has both');
-    const tul = notes.find((n) => n.body.includes('TUL-0006'));
+    const tul = notes.find((n) => n.body.includes('TUL-2026-0006'));
     assert.equal(tul?.data['service'], 'tulong');
   });
 });

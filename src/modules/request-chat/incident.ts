@@ -9,7 +9,7 @@ import { markNoChange } from '../audit/no-change.ts';
 import { item as COMMAND_ITEM, own, scoped, viewableFilters } from '../command/access.ts';
 import type { EventBus } from '../events/bus.ts';
 import { attachFile } from '../files/service.ts';
-import { COMMAND_PHASE_LABEL } from '../notifications/case-notices.ts';
+import { COMMAND_PHASE_STATUS } from '../../lib/status-labels.ts';
 import { assertNoFullId } from '../requests/id-check.ts';
 import { INCIDENT_TYPES } from '../sakuna/service.ts';
 import {
@@ -46,7 +46,7 @@ const REPLY_ACTION = 'Respond';
 /** Incident type → the label the app shows (mobile service_catalog_mock.dart incident kinds). */
 const TYPE_LABEL: Record<string, string> = { sos: 'SOS / emergency help', rescue: 'Rescue', ...INCIDENT_TYPES };
 /** The app's status label for a phase (mobile `commandPhaseStatus`; `legacy_closed` reads Archived there). */
-const statusOf = (c: CommandCaseRow) => (c.phase === 'legacy_closed' ? 'Archived' : COMMAND_PHASE_LABEL[c.phase]);
+const statusOf = (c: CommandCaseRow) => COMMAND_PHASE_STATUS[c.phase];
 
 /** When the report was closed (its last public update in the closed phase), or null while it is open or reopened. */
 function closedAt(c: CommandCaseRow): string | null {

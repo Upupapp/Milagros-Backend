@@ -3,6 +3,67 @@
 API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); app-facing gaps in
 [`docs/mobile-contract-gaps.md`](docs/mobile-contract-gaps.md). This file records repository-level changes.
 
+## Unreleased: statuses, reference numbers and export file names (standards batch 4, owner, 6 Dec 2026)
+
+- **One status module.** `src/lib/status-labels.ts` holds every status word the backend writes into notices, messages,
+  exports and summaries: the 17 app labels (`app_status.dart`, the stored request and account values, unchanged) with the
+  app's flags and its colour and tone family per label; `residentStatusLabel` ("Mark to Release" reads "Ready for pickup"
+  to residents, MO-15); the incident (command) phases with the status a resident reads (`COMMAND_PHASE_STATUS`, the app's
+  `commandPhaseStatus`), the word staff read (`COMMAND_PHASE_WORD`, the portal's `PHASE_LABELS`) and one tone per phase;
+  the payment state words; and the resident's privacy-request words. `reference/data.ts` (the status table and `STATUS`),
+  the case notices, the incident chat card, the request notices (`wiring/domain-handlers.ts`), the notification template
+  seed, the overview and Sakuna exports, the dashboard card and the privacy requests read from it. No stored value, enum
+  value or status label changes. The backend draws no status in colour (its PDFs and pages print words), so the tones are
+  a pinned table for anything it colours later.
+- **Text that changes:** the overview exports print an older closed report's phase as "Closed before this system" (was
+  "Legacy closed"), and the Sakuna exports likewise (was "Closed before this system (older app or imported)"), as the
+  portal does; a resident's refusal messages (cancel, replace a flagged requirement, resubmit, the released document)
+  name a Mark to Release request "Ready for pickup", as the app does.
+- **Reference numbers PREFIX-YYYY-####.** `src/modules/reference/sequences.ts` adds `DUP` (`DUP-{YYYY}-{####}`): a newly
+  flagged duplicate pair is numbered from the per-year counter (`DUP-2026-0001`; was `DUP-0001` from a count of all
+  pairs). Pairs flagged before keep their numbers and are still found by id or `ref`. The demo requests are DOK-2026-0014
+  to 0017 and TUL-2026-0004 to 0006 (were DOK-0014.. and TUL-0004..), the paid one's receipt PAY-2026-0014 (was
+  SAMPLE-PAY-0014), and the sample incident report IR-2026-0001 (was SAMPLE-IR-0001). A store seeded earlier is renumbered
+  on the next demo boot (requests, receipt, payment row, the resident's notices about them; the incident and its command
+  case), unless the new number is already taken; the counters of 2026 move past the demo numbers (`reserveReference`), so
+  a request, payment or report filed later never takes one. The import templates' sample rows read IR-2024-0001/0002 (were
+  SAMPLE-IR-…) and, in the Tulong past records, DV-2024-0001 and CN-2024-0002 (were SAMPLE-DV-0001 and SAMPLE-CN-0002;
+  DV and CN are the LGU's voucher and control numbers, not prefixes of ours). Government numbers keep their SAMPLE marker
+  (the FishR sample SAMPLE-FR-0001, RSBSA and FishR in tests).
+- **Export file names** `milagros-<what>[-<barangay>]-<YYYY-MM-DD>.<ext>` (`src/lib/file-names.ts`, the Manila day from
+  `format-date.ts`; the barangay only when the file covers one, chosen or the only one the viewer covers; templates
+  undated). Old → new:
+  - Overview exports: `milagros-<page>-overview-<from>-to-<to>.<ext>` (or `…-overview-<day>`) →
+    `milagros-<page>-overview[-<barangay>]-<day>.<ext>`; the range stays in the title.
+  - Balita summary: `milagros-balita-summary-<from>-to-<to>.<ext>` → `milagros-balita-summary-<day>.<ext>`.
+  - SitRep: `SitRep-<n>-<disaster>-<cut-off day>.<ext>` → `milagros-sitrep-<n>-<disaster>-<cut-off day>.<ext>`.
+  - Center teams: `centre-teams-<disaster>.csv` → `milagros-center-teams-<disaster>-<day>.csv`.
+  - Affected people: `affected-by-sector-<disaster>.csv` / `farmers-fisherfolk-<disaster>.csv` →
+    `milagros-affected-by-sector-<disaster>-<day>.csv` / `milagros-farmers-fisherfolk-<disaster>-<day>.csv`.
+  - Disaster report export: `report-<id>.<json|csv>` → `milagros-disaster-report-<day>.<json|csv>`.
+  - Pre-disaster profile: `Pre-DisasterProfile-<center>-<day>[-PARTIAL].xlsx` →
+    `milagros-pre-disaster-profile-<center>[-partial]-<day>.xlsx`; its import template `Pre-DisasterProfile-template.xlsx`
+    → `milagros-pre-disaster-profile-template.xlsx` (the other templates already read `milagros-<kind>-template.xlsx`).
+  - Import rows: `<IMP-ref>-<outcome>.csv` → `milagros-import-imp-<year>-<n>-<outcome>-<day>.csv`.
+  - Registry: `resident-registry-<barangay|all-barangays>-<day>.<csv|pdf>` and `households-…` →
+    `milagros-resident-registry[-<barangay>]-<day>.<ext>` and `milagros-households[-<barangay>]-<day>.<ext>`;
+    `population-summary_<barangay|all-barangays>_<day>.<pdf|xlsx>` and `profiling-coverage_…` →
+    `milagros-population-summary[-<barangay>]-<day>.<ext>` and `milagros-profiling-coverage[-<barangay>]-<day>.<ext>`.
+  - Sakuna exports: `milagros-sakuna-<dataset>-<day>.<ext>` → `milagros-sakuna-<dataset>[-<barangay>]-<day>.<ext>`, with
+    `evacuation-centers` and `center-analytics` in American spelling (the path values stay `evacuation-centres` and
+    `centre-analytics`).
+  - Released document: `<reference>.pdf` → `milagros-<reference, lowercase>-<release day>.pdf`
+    (`milagros-dok-2026-0014-2026-12-05.pdf`).
+  - Staff exports (`POST /staff/exports`): `milagros-<dataset>-<day>.csv` (`problem_reports` with an underscore) →
+    `milagros-<dataset>[-<barangay>]-<day>.csv` (`problem-reports`).
+  - Data copy: `milagros-data-<DP-ref>.zip` → `milagros-data-copy-<day>.zip`.
+  - Both the staff export and the data copy now download under that name (`GET /files/{id}/raw`); they downloaded as
+    `<file id>.<ext>` before. Uploaded files (evidence, proofs, originals) still download as `<file id>.<ext>`.
+- **Tests:** `test/unit/status-labels.test.ts` (the table against the app's labels and colours, also live against the
+  mobile clone; resident wording; phases; no other file words them), `test/unit/file-names.test.ts`, the reference test
+  (DUP, `reserveReference`), the demo seed test (renumbering from SAMPLE-DOK-/DOK-0014 and SAMPLE-PAY-0014, the counters
+  past the demo numbers), and the tests that pinned old numbers and file names.
+
 ## Unreleased: Dokyu Services catalogue and Requirements & forms are one sub function, services-catalogue (owner, 7 Dec 2026)
 
 - **One page, "Services".** The Admin Portal merges Dokyu's "Services catalogue" and "Requirements & forms" into one

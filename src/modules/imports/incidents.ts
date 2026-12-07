@@ -495,7 +495,7 @@ export const incidentsImport: ImportHandler = {
   fields,
   examples: [
     [
-      'SAMPLE-IR-0001',
+      'IR-2024-0001',
       '2024-10-21',
       'Tawad',
       'flood',
@@ -508,7 +508,7 @@ export const incidentsImport: ImportHandler = {
       '',
     ],
     [
-      'SAMPLE-IR-0002',
+      'IR-2024-0002',
       '2024-03-02',
       'Tawad',
       'fire',

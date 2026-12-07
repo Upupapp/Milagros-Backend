@@ -48,7 +48,7 @@ describe('resident case notices registry', () => {
   });
 
   it('builds a requests-channel notice with a deep link, and none without a resident or a record', () => {
-    const n = caseNotice(event(CASE_EVENTS.command, { user_id: 'u-1', ref: 'IR-1', phase: 'dispatched' }));
+    const n = caseNotice(event(CASE_EVENTS.command, { user_id: 'u-1', ref: 'IR-2026-0001', phase: 'dispatched' }));
     assert.deepEqual(n, {
       key: 'command.dispatched',
       notice: {
@@ -57,10 +57,10 @@ describe('resident case notices registry', () => {
         kind: 'case.command.dispatched',
         level: 'info',
         event_id: 'ev-1',
-        title: 'Incident report IR-1 · Assigned',
+        title: 'Incident report IR-2026-0001 · Assigned',
         body: 'A response team has been assigned to your report.',
         deep_link: 'milagros://command-reports/case-1',
-        data: { notice: 'command.dispatched', case_id: 'case-1', ref: 'IR-1', phase: 'dispatched', status: 'Assigned' },
+        data: { notice: 'command.dispatched', case_id: 'case-1', ref: 'IR-2026-0001', phase: 'dispatched', status: 'Assigned' },
       },
     });
     assert.equal(caseNotice(event(CASE_EVENTS.command, { phase: 'dispatched' })), null);
@@ -74,7 +74,7 @@ describe('resident case notices registry', () => {
       'milagros://family-evacuation',
     );
     assert.equal(
-      caseNotice(event(CASE_EVENTS.fee, { user_id: 'u-1', reference: 'DR-1', type_name: 'Sample' }, 'req-1'))!.notice.deep_link,
+      caseNotice(event(CASE_EVENTS.fee, { user_id: 'u-1', reference: 'DOK-2026-0001', type_name: 'Sample' }, 'req-1'))!.notice.deep_link,
       'milagros://requests/req-1',
     );
   });
@@ -121,15 +121,15 @@ describe('resident case notices registry', () => {
         );
     // Processing adds the message the staff wrote for the resident on its own line; other phases do not.
     assert.equal(
-      said('responding', { ref: 'IR-1', message: '  Team is at the bridge.  ' })[1],
+      said('responding', { ref: 'IR-2026-0001', message: '  Team is at the bridge.  ' })[1],
       'Responders are working on your report.\nTeam is at the bridge.',
     );
     assert.equal(
-      said('dispatched', { ref: 'IR-1', message: 'Team is at the bridge.' })[1],
+      said('dispatched', { ref: 'IR-2026-0001', message: 'Team is at the bridge.' })[1],
       'A response team has been assigned to your report.',
     );
     assert.equal(
-      said('responding', { ref: 'IR-1', message: 'x'.repeat(900) })[1].length,
+      said('responding', { ref: 'IR-2026-0001', message: 'x'.repeat(900) })[1].length,
       'Responders are working on your report.\n'.length + 500,
     );
     // Within the limits: a title fits a notification template's 120 characters, a full body a push (1,500 bytes).

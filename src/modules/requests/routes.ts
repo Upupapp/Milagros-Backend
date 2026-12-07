@@ -1,11 +1,16 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { errorResponses } from '../../lib/errors.ts';
+import { exportFileName } from '../../lib/file-names.ts';
+import type { RequestRow } from '../../data/collections.ts';
 import { cancelMyRequest, getMyRequest, listMyRequests, myRequest, submitRequest } from './service.ts';
 import { assertOutput } from './output.ts';
 import { requireCitizen } from '../../plugins/auth.ts';
 import { definitionAt } from '../catalog/service.ts';
 import { ensureIndividual } from '../residents/profile.ts';
+
+/** The released document's file: "milagros-dok-2026-0014-2026-12-05.pdf", its reference and release day (standards batch 4). */
+const outputFileName = (r: RequestRow, now: Date) => exportFileName(r.reference_no, 'pdf', { date: r.release?.released_at ?? now });
 
 const bearer = [{ bearerAuth: [] }];
 
@@ -239,7 +244,7 @@ export const requestRoutes: FastifyPluginAsyncZod = async (app) => {
         .header('content-length', pdf.length)
         .header('cache-control', 'private, no-store')
         .header('x-content-type-options', 'nosniff')
-        .header('content-disposition', `inline; filename="${r.reference_no}.pdf"`)
+        .header('content-disposition', `inline; filename="${outputFileName(r, req.server.deps.clock.now())}"`)
         .send(pdf);
     },
   );

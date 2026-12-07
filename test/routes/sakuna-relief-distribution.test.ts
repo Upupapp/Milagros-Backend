@@ -7,6 +7,7 @@ import type { FastifyInstance } from 'fastify';
 import { C } from '../../src/data/collections.ts';
 import { bearer, buildDemoApp, signIn } from '../helpers.ts';
 import { caller, staff, type H } from '../request-helpers.ts';
+import { fileSlug } from '../../src/lib/file-names.ts';
 import { physicalFixture } from '../relief-physical-fixtures.ts';
 
 const PATH = '/staff/sakuna-analytics/relief-distribution';
@@ -186,7 +187,11 @@ describe('Relief distribution report (owner, 1 Dec 2026)', () => {
     const download = (path: string, h: H) => app.inject({ method: 'GET', url: `/api/v1${path}`, headers: h });
     const x = await download(`/staff/sakuna-exports/relief-distribution?format=xlsx&barangay_ids=${home.id}`, sa);
     assert.equal(x.statusCode, 200, x.body);
-    assert.match(String(x.headers['content-disposition']), /milagros-sakuna-relief-distribution-\d{4}-\d{2}-\d{2}\.xlsx/);
+    // Standards batch 4: one barangay chosen, so its name is in the file name.
+    assert.match(
+      String(x.headers['content-disposition']),
+      new RegExp(`filename="milagros-sakuna-relief-distribution-${fileSlug(home.name)}-\\d{4}-\\d{2}-\\d{2}\\.xlsx"`),
+    );
     // Totals, one barangay, its one item, one item row and three newest releases.
     assert.equal(x.headers['x-export-rows'], '7');
     const p = await download('/staff/sakuna-exports/relief-distribution?format=pdf', sa);

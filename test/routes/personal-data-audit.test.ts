@@ -85,7 +85,7 @@ describe('personal-data audit (item 16)', () => {
       const other = (await app.deps.store.repo(C.residentAccounts).findOne({ resident_no: 'MM-RES-2024-9001' }))!;
       const dup = await app.deps.store.run((tx) =>
         tx.repo(C.duplicateCandidates).insert({
-          ref: 'DUP-PD-1',
+          ref: 'DUP-2026-0901',
           a_account_id: other.id,
           b_account_id: ana.accountId,
           barangay: 'Matanglad',

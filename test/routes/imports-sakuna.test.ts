@@ -29,7 +29,7 @@ const DISASTERS = [
 const INCIDENTS = (disaster: string) =>
   [
     'Ref No,Date,Brgy,Type of Incident,Description,Sitio,Severity,Persons Affected,Action Taken,Status,Typhoon',
-    `SAMPLE-IR-0001,2024-10-21,Tawad,baha,Sample flooded road near the school,Sample sitio,medium,12,Moved to higher ground,Resolved,${disaster}`,
+    `IR-2024-0001,2024-10-21,Tawad,baha,Sample flooded road near the school,Sample sitio,medium,12,Moved to higher ground,Resolved,${disaster}`,
     ',2024-03-02,Tawad,sunog,Sample grass fire,,low,,Put out by volunteers,,',
     ',2026-12-01,Tawad,fire,Sample future report,,,,,,',
     ',2024-05-05,Tawad,flood,Sample still open,,,,,Ongoing,',
@@ -170,7 +170,7 @@ describe('Sakuna history imports: past disasters, incident reports and evacuee l
     }
     const e = await app.inject({ method: 'GET', url: '/api/v1/staff/imports/evacuees/template', headers: sa });
     assert.equal(e.statusCode, 200);
-    assert.match(String(e.headers['content-disposition']), /Pre-DisasterProfile-template\.xlsx/);
+    assert.match(String(e.headers['content-disposition']), /filename="milagros-pre-disaster-profile-template\.xlsx"/);
     assert.ok(e.rawPayload.equals(templateBytes()), 'the form itself, empty');
   });
 
@@ -237,7 +237,7 @@ describe('Sakuna history imports: past disasters, incident reports and evacuee l
 
     const reg = await call('GET', '/staff/incident-register?from=2024-10-01&to=2024-10-31', sa);
     assert.equal(reg.statusCode, 200, reg.body);
-    const item = reg.json().items.find((i: { ref: string }) => i.ref === 'SAMPLE-IR-0001');
+    const item = reg.json().items.find((i: { ref: string }) => i.ref === 'IR-2024-0001');
     assert.ok(item, 'listed on its own date');
     assert.equal(item.source.channel, 'imported');
     assert.equal(item.phase, 'legacy_closed');
@@ -247,7 +247,7 @@ describe('Sakuna history imports: past disasters, incident reports and evacuee l
     const imported = await call('GET', '/staff/incident-register?from=2024-01-01&to=2024-12-31&source=imported', sa);
     assert.equal(imported.json().items.length, 2);
     assert.ok(
-      !(await call('GET', '/staff/incident-register', sa)).json().items.some((i: { ref: string }) => i.ref === 'SAMPLE-IR-0001'),
+      !(await call('GET', '/staff/incident-register', sa)).json().items.some((i: { ref: string }) => i.ref === 'IR-2024-0001'),
       'not in the last 90 days',
     );
 
@@ -478,7 +478,7 @@ describe('Sakuna history imports: past disasters, incident reports and evacuee l
     const u = await call('POST', `/staff/imports/${imports['incidents']}/undo`, sa, { reason: 'Synthetic test undo' });
     assert.equal(u.statusCode, 200, u.body);
     assert.deepEqual(u.json().undo_kept, []);
-    assert.equal(await app.deps.store.repo(C.incidents).findOne({ ref: 'SAMPLE-IR-0001' }), null);
+    assert.equal(await app.deps.store.repo(C.incidents).findOne({ ref: 'IR-2024-0001' }), null);
     assert.equal((await call('GET', `/staff/disasters/${uno.id}`, sa)).json().figures.incidents.total, 0);
     const d = await call('POST', `/staff/imports/${imports['disasters']}/undo`, sa, { reason: 'Synthetic test undo' });
     assert.equal(d.statusCode, 200, d.body);

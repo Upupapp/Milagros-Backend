@@ -162,7 +162,7 @@ describe('master file and output documents (Sprint 16)', () => {
     const res = await call('GET', `/citizen/requests/${id}/output`, rita.h);
     assert.equal(res.statusCode, 200);
     assert.equal(res.headers['content-type'], 'application/pdf');
-    assert.match(String(res.headers['content-disposition']), /DOK-2026-\d{4}\.pdf/);
+    assert.match(String(res.headers['content-disposition']), /filename="milagros-dok-2026-\d{4}-2026-\d{2}-\d{2}\.pdf"/);
     const bytes = res.rawPayload;
     assert.equal(bytes.subarray(0, 5).toString(), '%PDF-');
     assert.ok(pageText(bytes).includes(SAMPLE_HEX), 'watermarked SAMPLE');

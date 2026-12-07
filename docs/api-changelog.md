@@ -2,6 +2,25 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: statuses, reference numbers and export file names (standards batch 4, owner, 6 Dec 2026)
+
+No breaking change (OpenAPI refrozen for one description; nothing removed, renamed or made required; no path,
+operationId, field, enum value, status value or error `code` changes). Clients read `error.code`, never the message.
+- **Reference numbers.** A duplicate pair flagged from now on is numbered `DUP-YYYY-####` (was `DUP-####`); pairs
+  flagged before keep their numbers, and `GET /staff/duplicates/{id}` still takes the id or either form of `ref`. Demo
+  data (demo builds only): the seeded requests are `DOK-2026-0014`–`0017` and `TUL-2026-0004`–`0006` (were `DOK-0014`…,
+  `TUL-0004`…), the paid one's receipt `PAY-2026-0014` (was `SAMPLE-PAY-0014`), the sample incident report `IR-2026-0001`
+  (was `SAMPLE-IR-0001`); a store seeded earlier is renumbered on its next demo boot. Import template sample rows:
+  `IR-2024-0001`/`0002`, `DV-2024-0001`, `CN-2024-0002`.
+- **Export file names** (`Content-Disposition`; clients that match a name should match the new one): every export,
+  report, PDF, template and data copy is `milagros-<what>[-<barangay>]-<YYYY-MM-DD>.<ext>` (Manila day; templates
+  `milagros-<what>-template.<ext>`). The old → new list is in CHANGELOG.md. `GET /files/{id}/raw` now names a staff export
+  or a data copy by the name it was made with (it was `<file id>.<ext>`); `GET /staff/evacuee-profiling/centres/{id}/export`'s
+  description says the partial file's name ends `-partial-<day>.xlsx` (was `-PARTIAL.xlsx`).
+- **Status words in text.** Status labels and stored values are unchanged. Texts that change: the overview and Sakuna
+  exports name the `legacy_closed` phase "Closed before this system"; refusal messages a resident reads (cancel, replace,
+  resubmit, the released document) say "Ready for pickup" where the status is Mark to Release.
+
 ## Unreleased: Dokyu Services catalogue and Requirements & forms are one sub function, services-catalogue (owner, 7 Dec 2026)
 
 No breaking change (OpenAPI refrozen for two descriptions; nothing removed, renamed or made required; no path,

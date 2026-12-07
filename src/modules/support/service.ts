@@ -30,6 +30,8 @@ import { fullName } from '../../lib/format-name.ts';
 import { FAQ_SEED } from './faq-seed.ts';
 import { deleteRequestChat } from '../request-chat/service.ts';
 import { formatDate, formatDateTime } from '../../lib/format-date.ts';
+import { PRIVACY_STATUS_RESIDENT } from '../../lib/status-labels.ts';
+import { exportFileName } from '../../lib/file-names.ts';
 
 const TAB = 'support';
 /** Days the LGU gives itself to answer a privacy request. A placeholder until a DPO is named (open decision). */
@@ -340,12 +342,8 @@ const PRIVACY_TYPE_LABEL: Record<PrivacyType, string> = {
   correct: 'Correct my data',
   delete: 'Delete my account and data',
 };
-const RESIDENT_PRIVACY_LABEL: Record<PrivacyStatus, string> = {
-  'Pending Review': 'Received',
-  'Under Verification': 'Checking your identity',
-  Released: 'Completed',
-  Rejected: 'Declined',
-};
+/** The resident's words for each status: the status module's (standards batch 4). */
+const RESIDENT_PRIVACY_LABEL: Record<PrivacyStatus, string> = PRIVACY_STATUS_RESIDENT;
 const privacyDto = (r: PrivacyRequestRow) => ({
   id: r.id,
   ref: r.ref,
@@ -633,7 +631,7 @@ export async function buildExport(deps: Deps, id: string) {
       sha256: createHash('sha256').update(bytes).digest('hex'),
       width: null,
       height: null,
-      original_name: `milagros-data-${r.ref}.zip`,
+      original_name: exportFileName('data-copy', 'zip', { date: now }),
       scan_status: 'skipped',
       attached_to: { entity: 'privacy_request', entity_id: r.id },
       retention_until: new Date(now.getTime() + PRIVACY_DUE_DAYS * DAY).toISOString(),

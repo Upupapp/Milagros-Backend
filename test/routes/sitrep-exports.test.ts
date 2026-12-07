@@ -204,7 +204,7 @@ describe('SitRep exports: CSV, Excel and PDF', () => {
     assert.equal(c.detail.evacuees_recorded.sectors.pwd, '<5', 'evacuee sector counts of 1 to 4 are hidden too');
     assert.deepEqual((await call('GET', `/staff/disaster-sitreps/${s.id}`, sa)).json().content.detail, c.detail, 'read back unchanged');
 
-    const file = `SitRep-${s.number}-sample-typhoon-uno-2026-11-20`;
+    const file = `milagros-sitrep-${s.number}-sample-typhoon-uno-2026-11-20`;
     // CSV (the default format keeps the old URL working).
     const csv = await get(`/staff/disaster-sitreps/${s.id}/export`);
     assert.equal(csv.statusCode, 200, csv.body);

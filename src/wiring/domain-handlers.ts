@@ -28,6 +28,7 @@ import { retentionSweep } from '../modules/retention/sweep.ts';
 import { sweepSessions } from '../modules/identity/sessions.ts';
 import { processDelivery, recoverSending } from '../modules/alerts/delivery.ts';
 import { RETIRE_NOTICES_JOB, retireNoticesPage, type RetirePage } from '../modules/alerts/push.ts';
+import { STATUS, residentStatusLabel } from '../lib/status-labels.ts';
 
 /**
  * Composition root for background work: domain event handlers and job registrations, wired to module services.
@@ -219,21 +220,21 @@ export function registerDomainHandlers(deps: Deps, config: Config): void {
         body: `${ref}: ${remarks.slice('Appeal denied: '.length)} This decision is final.`,
       };
     switch (p['status']) {
-      case 'Under Verification':
+      case STATUS.underVerification:
         return {
           kind: 'request.under_verification',
           level: 'info',
           title: 'Being verified',
           body: `${ref} is now being checked by the office.`,
         };
-      case 'Under Review':
+      case STATUS.underReview:
         return {
           kind: 'request.flagged',
           level: 'actionRequired',
           title: 'A requirement needs attention',
           body: `${ref}: ${sentence(String(p['flag'] ?? p['remarks'] ?? ''))} Replace it, then resubmit.`,
         };
-      case 'Approved':
+      case STATUS.approved:
         return {
           kind: 'request.approved',
           level: 'success',
@@ -241,16 +242,16 @@ export function registerDomainHandlers(deps: Deps, config: Config): void {
           body: `${ref} was approved.`,
         };
       // MO-15 (Kim, 3 Dec 2026): residents read "Ready for pickup"; "Mark to Release" stays the stored status and staff term.
-      case 'Mark to Release':
+      case STATUS.readyForRelease:
         return {
           kind: 'request.ready',
           level: 'success',
-          title: 'Ready for pickup',
+          title: residentStatusLabel(STATUS.readyForRelease),
           body: `${ref} is ready for pickup.${p['claim_code'] ? ` Show claim code ${String(p['claim_code'])} when you claim it.` : ''}`,
         };
-      case 'Released':
-        return { kind: 'request.released', level: 'success', title: 'Released', body: `${ref} was released.` };
-      case 'Rejected':
+      case STATUS.released:
+        return { kind: 'request.released', level: 'success', title: STATUS.released, body: `${ref} was released.` };
+      case STATUS.rejected:
         return {
           kind: 'request.rejected',
           level: 'warning',

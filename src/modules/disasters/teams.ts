@@ -19,6 +19,7 @@ import { AppError, errorResponses } from '../../lib/errors.ts';
 import { NextCursor, PageQuery } from '../../lib/http-schemas.ts';
 import { optionalPageAfterId } from '../../lib/pagination.ts';
 import { findWithin } from '../../lib/row-limits.ts';
+import { exportFileName, fileSlug } from '../../lib/file-names.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { canOpenSub } from '../access/engine.ts';
 import type { Person } from '../access/portal/types.ts';
@@ -302,12 +303,7 @@ export const teamRoutes: FastifyPluginAsyncZod = async (app) => {
         }
         return { disaster, rows };
       });
-      const file = `centre-teams-${
-        disaster.name
-          .replace(/[^A-Za-z0-9]+/g, '-')
-          .replace(/^-|-$/g, '')
-          .toLowerCase() || 'disaster'
-      }.csv`;
+      const file = exportFileName(`center-teams-${fileSlug(disaster.name) || 'disaster'}`, 'csv', { date: clock.now() });
       return reply
         .header('content-type', 'text/csv; charset=utf-8')
         .header('content-disposition', `attachment; filename="${file}"`)

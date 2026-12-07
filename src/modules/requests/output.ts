@@ -5,6 +5,7 @@ import type { ServiceDefinition } from '../catalog/portal/service-def.ts';
 import { formatLongDate } from '../../lib/format-date.ts';
 import { upperName } from '../../lib/format-name.ts';
 import { NOT_RECORDED } from '../../lib/display-words.ts';
+import { residentStatusLabel } from '../../lib/status-labels.ts';
 
 /**
  * Output document for a released Dokyu request (Sprint 16): a local PDF built with pdf-lib, watermarked SAMPLE until
@@ -144,7 +145,7 @@ export const pdfLibRenderer: OutputRenderer = {
 /** Why a request has no output yet ('' when it has one). */
 function outputBlock(r: RequestRow): string {
   if (r.kind !== 'dokyu') return 'A Tulong application has no output document.';
-  if (r.status !== 'Released') return `The document is available once it is released (now ${r.status}).`;
+  if (r.status !== 'Released') return `The document is available once it is released (now ${residentStatusLabel(r.status)}).`;
   return '';
 }
 

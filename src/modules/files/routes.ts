@@ -1,6 +1,6 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
-import { C, type FilePurpose } from '../../data/collections.ts';
+import { C, type FilePurpose, type FileRow } from '../../data/collections.ts';
 import { AppError, errorResponses } from '../../lib/errors.ts';
 import { requireUser } from '../../plugins/auth.ts';
 import { registerMultipartBody } from '../../plugins/openapi.ts';
@@ -13,6 +13,14 @@ import { canSubmit } from '../barangay-updates/access.ts';
 import { requireStaff } from '../access/service.ts';
 import { markPersonalRead } from '../audit/personal.ts';
 import { PERSONAL_FILE_PURPOSES } from '../audit/policy.ts';
+
+/**
+ * The name a file downloads under: a file the server made for people (a staff export, a resident's data copy) keeps the
+ * name it was made with, `milagros-<what>[-<barangay>]-<YYYY-MM-DD>.<ext>` (standards batch 4); an upload is its id.
+ */
+const MADE_HERE = new Set<FilePurpose>(['staff_export', 'privacy_export']);
+const downloadName = (file: FileRow) =>
+  MADE_HERE.has(file.purpose) && file.original_name ? file.original_name : `${file.id}.${file.key.split('.').pop()}`;
 
 const bearer = [{ bearerAuth: [] }];
 const tags = ['files'];
@@ -221,7 +229,7 @@ export const fileRoutes: FastifyPluginAsyncZod = async (app) => {
         .header('content-length', data.length)
         .header('cache-control', 'private, max-age=60')
         .header('x-content-type-options', 'nosniff')
-        .header('content-disposition', `inline; filename="${file.id}.${file.key.split('.').pop()}"`)
+        .header('content-disposition', `inline; filename="${downloadName(file)}"`)
         .send(data);
     },
   );

@@ -677,7 +677,7 @@ describe('request chat demo seed (BE-10)', () => {
     assert.equal(list.items.length, 7, 'every seeded request and the sample incident report are listed');
     assert.deepEqual(
       list.items.slice(0, 3).map((i: { reference: string }) => i.reference),
-      ['SAMPLE-IR-0001', 'DOK-0014', 'TUL-0004'],
+      ['IR-2026-0001', 'DOK-2026-0014', 'TUL-2026-0004'],
     );
     assert.deepEqual(
       list.items.slice(0, 3).map((i: { unread_count: number }) => i.unread_count),

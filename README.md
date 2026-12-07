@@ -36,7 +36,7 @@ migrations, a JSON-file import and a Postgres run of the whole suite ([docs/post
 that only read never queue behind writes on Postgres; any write inside it is refused. Lists and figures that must see
 every row either do (counted in the database where they can) or refuse with `409 TOO_MANY_RECORDS`
 (`src/lib/row-limits.ts`); none answers from the first 500 rows without saying so.
-Reference numbers (`DOK-/TUL-/IR-/PAY-/MM-RES-YYYY-####`) come from gapless per-year counters in Manila time.
+Reference numbers (`DOK-/TUL-/IR-/PAY-/PR-/DP-/IMP-/DUP-/MM-RES-YYYY-####`, `src/modules/reference/sequences.ts`) come from gapless per-year counters in Manila time; sample and demo numbers have the same shape (standards batch 4).
 
 ## Architecture and hot paths (v1 review sweep)
 

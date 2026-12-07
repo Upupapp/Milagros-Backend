@@ -10,6 +10,7 @@ import {
   ReferenceSequences,
   formatReference,
   referencePattern,
+  reserveReference,
   validateReferenceFormat,
 } from '../../src/modules/reference/sequences.ts';
 import { ConfigError, parseConfig } from '../../src/config/env.ts';
@@ -122,6 +123,27 @@ describe('reference sequences', () => {
     assert.throws(() => new ReferenceSequences(store, clock, { DR: 'DR-{####}' }));
     assert.equal(parseConfig({}).REF_FORMAT_PAY, 'PAY-{YYYY}-{####}');
     assert.throws(() => parseConfig({ REF_FORMAT_PAY: 'PAY-{####}' }), ConfigError);
+  });
+
+  it('standards batch 4: duplicate pairs get the year, and a fixed demo number moves its counter past it', async () => {
+    const clock = new ManualClock('2026-12-07T01:00:00Z');
+    const store = new MemoryEngine(clock, new SequentialIdGen());
+    const refs = new ReferenceSequences(store, clock);
+    assert.equal(await refs.next('DUP'), 'DUP-2026-0001');
+    assert.ok(referencePattern(DEFAULT_REFERENCE_FORMATS.DUP).test('DUP-2026-0019'));
+    for (const [prefix, format] of Object.entries(DEFAULT_REFERENCE_FORMATS))
+      assert.match(
+        formatReference(format, 2026, 14),
+        new RegExp(`^${prefix === 'DR' ? 'DOK' : prefix === 'AR' ? 'TUL' : prefix}-2026-0014$`),
+      );
+    await store.run((tx) => reserveReference(tx, 'DR', 'DOK-2026-0014'));
+    assert.equal(await refs.next('DR'), 'DOK-2026-0015');
+    await store.run((tx) => reserveReference(tx, 'DR', 'DOK-2026-0003'));
+    assert.equal(await refs.next('DR'), 'DOK-2026-0016', 'never moves a counter back');
+    await store.run((tx) => reserveReference(tx, 'IR', 'IR-2026-0001'));
+    assert.equal(await refs.next('IR'), 'IR-2026-0002', 'a year with no counter yet starts past it');
+    await store.run((tx) => reserveReference(tx, 'PAY', 'SAMPLE-PAY-0014'));
+    assert.equal(await refs.next('PAY'), 'PAY-2026-0001', 'a number in another format is not reserved');
   });
 
   it('rejects an unknown prefix', () => {

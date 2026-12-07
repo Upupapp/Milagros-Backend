@@ -5,6 +5,7 @@ import { roleByKey } from '../modules/access/portal/roles.ts';
 import { appendIncidentMessage } from '../modules/request-chat/incident.ts';
 import { appendMessage } from '../modules/request-chat/service.ts';
 import { displayName } from '../lib/format-name.ts';
+import { reserveReference } from '../modules/reference/sequences.ts';
 
 /**
  * BE-10 demo seed: a short sample conversation on two of the resident's seeded requests (seed/demo-requests.ts), so the
@@ -20,7 +21,7 @@ interface Line {
 }
 const DEMO_CHATS: Array<{ reference: string; staffRole: string; lines: Line[]; staffRead: boolean; residentRead: boolean }> = [
   {
-    reference: 'TUL-0004',
+    reference: 'TUL-2026-0004',
     staffRole: 'mswdo-staff',
     staffRead: true,
     residentRead: true,
@@ -40,7 +41,7 @@ const DEMO_CHATS: Array<{ reference: string; staffRole: string; lines: Line[]; s
   },
   {
     // BE-12 (owner, 17 Nov 2026): MSWDO staff process the live-birth copy; the chat stays the Civil Registrar's (office label).
-    reference: 'DOK-0014',
+    reference: 'DOK-2026-0014',
     staffRole: 'mswdo-staff',
     staffRead: true,
     residentRead: false,
@@ -97,10 +98,30 @@ export async function seedDemoChats(store: DataStore, clock: Clock): Promise<num
 /**
  * Owner, 23 Nov 2026 (incident report chat): one sample Sakuna incident report filed by the demo resident (Perlita, her
  * barangay, the MDRRMO office the app files under) with a short sample conversation, so the app's chat list and the
- * portal's Command & response have an incident chat to show. Synthetic wording, marked SAMPLE; the staff reply is under
+ * portal's Command & response have an incident chat to show. Synthetic wording, marked sample; the staff reply is under
  * the MDRRMO staff role title. Same gates as the request chats; skipped once the reference exists. No inbox notice.
  */
-export const DEMO_INCIDENT_REF = 'SAMPLE-IR-0001';
+export const DEMO_INCIDENT_REF = 'IR-2026-0001';
+/** Its number before standards batch 4 (owner, 6 Dec 2026): a store seeded earlier is renumbered on the next boot. */
+const LEGACY_INCIDENT_REF = 'SAMPLE-IR-0001';
+const DEMO_INCIDENT_UUID = 'demo-incident-chat-0001';
+
+/**
+ * Standards batch 4: the sample report seeded as SAMPLE-IR-0001 takes IR-2026-0001 (its incident row and its command
+ * case; the command history keeps the snapshot it recorded then). Skipped when the new number is already taken. Either
+ * way the IR counter of 2026 moves past the sample's number, so a report filed later never takes it.
+ */
+async function renumberDemoIncident(store: DataStore): Promise<void> {
+  await store.run(async (tx) => {
+    const old = await tx.repo(C.incidents).findOne({ ref: LEGACY_INCIDENT_REF });
+    if (old && old.client_uuid === DEMO_INCIDENT_UUID && !(await tx.repo(C.incidents).findOne({ ref: DEMO_INCIDENT_REF }))) {
+      await tx.repo(C.incidents).update(old.id, { ref: DEMO_INCIDENT_REF });
+      const c = await tx.repo(C.commandCases).findOne({ incident_id: old.id });
+      if (c?.ref === LEGACY_INCIDENT_REF) await tx.repo(C.commandCases).update(c.id, { ref: DEMO_INCIDENT_REF });
+    }
+    if (await tx.repo(C.incidents).findOne({ ref: DEMO_INCIDENT_REF })) await reserveReference(tx, 'IR', DEMO_INCIDENT_REF);
+  });
+}
 const DEMO_INCIDENT_OWNER = 'perlita.quiambao@example.com';
 const DEMO_INCIDENT_LINES: Line[] = [
   {
@@ -116,7 +137,9 @@ const DEMO_INCIDENT_LINES: Line[] = [
 ];
 
 export async function seedDemoIncidentChat(store: DataStore, clock: Clock): Promise<boolean> {
+  await renumberDemoIncident(store);
   if (await store.repo(C.incidents).findOne({ ref: DEMO_INCIDENT_REF })) return false;
+  if (await store.repo(C.incidents).findOne({ ref: LEGACY_INCIDENT_REF })) return false;
   const user = await store.repo(C.users).findOne({ email: DEMO_INCIDENT_OWNER });
   const account = user ? await store.repo(C.residentAccounts).findOne({ user_id: user.id }) : null;
   const office = await store.repo(C.offices).findOne({ key: 'mdrrmo' });
@@ -147,7 +170,7 @@ export async function seedDemoIncidentChat(store: DataStore, clock: Clock): Prom
   await store.run(async (tx) => {
     const incident = await tx.repo(C.incidents).insert({
       ref: DEMO_INCIDENT_REF,
-      client_uuid: 'demo-incident-chat-0001',
+      client_uuid: DEMO_INCIDENT_UUID,
       user_id: user.id,
       account_id: account.id,
       reporter_name: reporter,
@@ -227,6 +250,7 @@ export async function seedDemoIncidentChat(store: DataStore, clock: Clock): Prom
       );
     }
     // The office has read the resident's message (it replied); the resident has not read the reply yet.
+    await reserveReference(tx, 'IR', DEMO_INCIDENT_REF);
   });
   return true;
 }

@@ -378,7 +378,7 @@ async function pair({ app }: Ctx, settled: boolean): Promise<string> {
   const [x, y] = pairN++ % 2 === 0 ? [a!, b!] : [b!, a!];
   const row = await app.deps.store.run((tx) =>
     tx.repo(C.duplicateCandidates).insert({
-      ref: `DUP-AUDIT-${pairN}`,
+      ref: `DUP-2026-${String(9000 + pairN)}`,
       a_account_id: x.id,
       b_account_id: y.id,
       barangay: y.barangay,

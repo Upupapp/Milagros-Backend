@@ -179,7 +179,7 @@ describe('Balita BL-23, BL-25, BL-33, BL-34, BL-30', () => {
       clock.advance(1000);
       const r = await call('POST', '/staff/balita/export', editor, { format, period: 30, prepared_for: 'Synthetic SB committee' });
       assert.equal(r.statusCode, 200, r.body.slice(0, 200));
-      assert.match(String(r.headers['content-disposition']), /milagros-balita-summary-2026-1\d-\d\d-to-2026-11-\d\d\.(pdf|xlsx|docx)/);
+      assert.match(String(r.headers['content-disposition']), /filename="milagros-balita-summary-2026-11-11\.(pdf|xlsx|docx)"/);
     }
     clock.advance(1000);
     const x = await call('POST', '/staff/balita/export', editor, { format: 'xlsx', include: ['summary'] });

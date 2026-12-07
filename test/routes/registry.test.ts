@@ -107,7 +107,7 @@ describe('registry like Esperanza', () => {
       headers: sa,
     });
     assert.equal(csv.statusCode, 200, csv.body);
-    assert.match(String(csv.headers['content-disposition']), /resident-registry-tawad-2026-11-24\.csv/);
+    assert.match(String(csv.headers['content-disposition']), /filename="milagros-resident-registry-tawad-2026-11-24\.csv"/);
     const text = csv.body.replace(/^\uFEFF/, '');
     assert.match(text, /^Resident no\.,Name,Record,Status,Sex,Age/);
     assert.match(text, /Listahan, Mario/);

@@ -102,7 +102,7 @@ export const evacueeProfilingRoutes: FastifyPluginAsyncZod = async (app) => {
         operationId: 'exportFamilyProfiling',
         summary: 'The LGU Pre-DisasterProfile template filled with the people present in one center (Sakuna v2 §5; audited)',
         description:
-          'Actual actor; Evacuee monitoring View + View evacuee needs + Export reports (no role holds it by default, Q-17); office and barangay scope on every family; the center in scope. Families outside scope: 409 PROFILING_SCOPE_INCOMPLETE unless `accept_partial=true`, and then the filename ends -PARTIAL and the file properties say so (the sheet is never marked). More than 2,000 people: 409 PROFILING_TOO_LARGE; export one room at a time with `room_id`. Exports and refused attempts are audited (counts and codes, never personal values).',
+          'Actual actor; Evacuee monitoring View + View evacuee needs + Export reports (no role holds it by default, Q-17); office and barangay scope on every family; the center in scope. Families outside scope: 409 PROFILING_SCOPE_INCOMPLETE unless `accept_partial=true`, and then the file name says -partial (milagros-pre-disaster-profile-<center>-partial-<date>.xlsx) and the file properties say so (the sheet is never marked). More than 2,000 people: 409 PROFILING_TOO_LARGE; export one room at a time with `room_id`. Exports and refused attempts are audited (counts and codes, never personal values).',
         params: Params,
         querystring: z.object({
           accept_partial: z

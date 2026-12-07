@@ -205,10 +205,7 @@ describe('Dashboards: overview exports (Q-50, Q-56)', () => {
           sa,
         );
         assert.equal(r.statusCode, 200, r.body);
-        assert.equal(
-          r.headers['content-disposition'],
-          `attachment; filename="milagros-sakuna-overview-2026-10-01-to-2026-10-31.${format}"`,
-        );
+        assert.equal(r.headers['content-disposition'], `attachment; filename="milagros-sakuna-overview-2026-11-11.${format}"`);
         const bytes = r.rawPayload;
         if (format === 'pdf') assert.ok((await PDFDocument.load(bytes)).getPageCount() >= 1);
         if (format === 'xlsx') {

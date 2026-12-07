@@ -18,6 +18,7 @@ import { attachFile } from '../files/service.ts';
 import { accessLevelOf, hasCapability } from '../identity/access-level.ts';
 import { fullName } from '../../lib/format-name.ts';
 import { STATUS_LABELS } from '../reference/data.ts';
+import { residentStatusLabel } from '../../lib/status-labels.ts';
 import { ageOn, ensureIndividual } from '../residents/profile.ts';
 import { attachmentFrom, toMobileRequest } from './dto.ts';
 import type { ReferenceSequences } from '../reference/sequences.ts';
@@ -452,7 +453,9 @@ export async function cancelMyRequest(req: FastifyRequest, id: string, reason?: 
   return store.run(async (tx) => {
     const r = await myRequest(tx, user.id, id);
     if (!CANCELLABLE.has(r.status))
-      throw new AppError(409, 'CANNOT_CANCEL', `${aRecord(r.kind)} that is ${r.status} can no longer be cancelled`, { status: r.status });
+      throw new AppError(409, 'CANNOT_CANCEL', `${aRecord(r.kind)} that is ${residentStatusLabel(r.status)} can no longer be cancelled`, {
+        status: r.status,
+      });
     const at = clock.now().toISOString();
     // BE-11: a pending payment can no longer be paid; one already made is owed back (a refund-due note follows the step).
     const notes = await closeRequestPayments(tx, r, 'Cancelled', at, { actor: 'Citizen', user_id: user.id });
@@ -503,7 +506,7 @@ export async function replaceFlagged(req: FastifyRequest, id: string, flagId: st
     if (!flag) throw new AppError(404, 'NOT_FOUND', `No flagged requirement "${flagId}" on this ${recordNoun(r.kind)}`);
     if (flag.resolved_at) throw new AppError(409, 'ALREADY_RESOLVED', 'That requirement was already replaced');
     if (r.status !== 'Under Review')
-      throw new AppError(409, 'NOT_UNDER_REVIEW', `${aRecord(r.kind)} that is ${r.status} takes no replacements`);
+      throw new AppError(409, 'NOT_UNDER_REVIEW', `${aRecord(r.kind)} that is ${residentStatusLabel(r.status)} takes no replacements`);
     const at = clock.now().toISOString();
     const file = await attachFile(tx, fileId, { entity: 'request', entity_id: r.id }, { purposes: ['requirement'], ownerUserId: user.id });
     const i = r.attachments.findIndex((a) => a.requirement_label === flag.requirement_label);
@@ -528,7 +531,7 @@ export async function resubmitMine(req: FastifyRequest, id: string) {
   return store.run(async (tx) => {
     const r = await myRequest(tx, user.id, id);
     if (r.status !== 'Under Review')
-      throw new AppError(409, 'NOT_UNDER_REVIEW', `${aRecord(r.kind)} that is ${r.status} cannot be resubmitted`);
+      throw new AppError(409, 'NOT_UNDER_REVIEW', `${aRecord(r.kind)} that is ${residentStatusLabel(r.status)} cannot be resubmitted`);
     if (!r.flagged_requirements.length)
       throw new AppError(409, 'NOTHING_FLAGGED', `Nothing was flagged; the office is still checking this ${recordNoun(r.kind)}`);
     if (r.flagged_requirements.some((f) => !f.resolved_at))

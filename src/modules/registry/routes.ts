@@ -37,6 +37,7 @@ import { cellDate, formatDate, formatDateTime, formatLongDateTime } from '../../
 import { formatCount } from '../../lib/format-money.ts';
 import { sortedName } from '../../lib/format-name.ts';
 import { optionLabel } from '../../lib/display-words.ts';
+import { exportFileName } from '../../lib/file-names.ts';
 
 const base = { tags: ['registry'], security: [{ bearerAuth: [] }] };
 const Filters = z.object({
@@ -158,11 +159,8 @@ const TYPES = {
   pdf: 'application/pdf',
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
 } as const;
-const slug = (s: string) =>
-  s
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '');
+/** The one barangay a file covers: the barangay chosen, or the only one the viewer covers; null for several. */
+const oneBarangay = (s: { brgy: string | null; barangays: string[] }) => s.brgy ?? (s.barangays.length === 1 ? s.barangays[0]! : null);
 
 export const registryRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get(
@@ -321,7 +319,9 @@ export const registryRoutes: FastifyPluginAsyncZod = async (app) => {
       }
       if (rows.length > 20_000)
         throw new AppError(409, 'EXPORT_TOO_LARGE', 'More than 20,000 rows: choose a barangay or more filters, and export again.');
-      const base_ = `${dataset === 'people' ? 'resident-registry' : 'households'}-${s.brgy ? slug(s.brgy) : 'all-barangays'}-${s.day}`;
+      // Standards batch 4: milagros-<what>[-<barangay>]-<Manila day>.
+      const name = (ext: string) =>
+        exportFileName(dataset === 'people' ? 'resident-registry' : 'households', ext, { barangay: oneBarangay(s), date: s.day });
       await req.server.deps.store.run((tx) =>
         appendAudit(tx, req, {
           action: 'registry.export',
@@ -330,7 +330,7 @@ export const registryRoutes: FastifyPluginAsyncZod = async (app) => {
           after: { dataset, format: q.format, filters: words, rows: rows.length },
         }),
       );
-      if (q.format === 'csv') return send(reply, csvText(header, rows), TYPES.csv, `${base_}.csv`, rows.length);
+      if (q.format === 'csv') return send(reply, csvText(header, rows), TYPES.csv, name('csv'), rows.length);
       const bytes = await listPdf(
         {
           title,
@@ -342,7 +342,7 @@ export const registryRoutes: FastifyPluginAsyncZod = async (app) => {
         },
         s.now,
       );
-      return send(reply, bytes, TYPES.pdf, `${base_}.pdf`, rows.length);
+      return send(reply, bytes, TYPES.pdf, name('pdf'), rows.length);
     },
   );
 
@@ -399,13 +399,13 @@ export const registryRoutes: FastifyPluginAsyncZod = async (app) => {
             after: { report: key, format: q.format, barangay: s.brgy ?? 'all', rows },
           }),
         );
-      const file = `${key}_${s.brgy ? slug(s.brgy) : 'all-barangays'}_${s.day}`;
+      const file = (ext: string) => exportFileName(key, ext, { barangay: oneBarangay(s), date: s.day });
       if (key === 'population-summary') {
         const r = populationSummary(s.reg, o);
         if (q.format === 'json') return r;
         await audit(r.sections.reduce((a, x) => a + x.rows.length, 0));
-        if (q.format === 'pdf') return send(reply, await reportPdf(r, s.now), TYPES.pdf, `${file}.pdf`, 0);
-        return send(reply, reportXlsx(r, s.now), TYPES.xlsx, `${file}.xlsx`, 0);
+        if (q.format === 'pdf') return send(reply, await reportPdf(r, s.now), TYPES.pdf, file('pdf'), 0);
+        return send(reply, reportXlsx(r, s.now), TYPES.xlsx, file('xlsx'), 0);
       }
       const c = profilingCoverage(s.reg, o);
       const header = ['Barangay', 'Residents', 'Profiled', '% Profiled', 'Households', 'Households profiled', '% Households', 'Status'];
@@ -443,7 +443,7 @@ export const registryRoutes: FastifyPluginAsyncZod = async (app) => {
             ['Total: households profiled', String(c.total.households_profiled)],
           ]),
           TYPES.csv,
-          `${file}.csv`,
+          file('csv'),
           rows.length,
         );
       const bytes = await listPdf(
@@ -459,7 +459,7 @@ export const registryRoutes: FastifyPluginAsyncZod = async (app) => {
         },
         s.now,
       );
-      return send(reply, bytes, TYPES.pdf, `${file}.pdf`, rows.length);
+      return send(reply, bytes, TYPES.pdf, file('pdf'), rows.length);
     },
   );
 

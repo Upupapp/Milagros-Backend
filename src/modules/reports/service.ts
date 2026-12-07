@@ -35,6 +35,8 @@ import { dashboardExtras } from '../overview/dashboard.ts';
 import { testData } from '../overview/envelope.ts';
 import { cellDateTime } from '../../lib/format-date.ts';
 import { formatCount, pesoCell } from '../../lib/format-money.ts';
+import { READY_FOR_PICKUP } from '../../lib/status-labels.ts';
+import { exportFileName } from '../../lib/file-names.ts';
 
 const TAB = 'dashboard';
 const PENDING_VERIFICATION: VerificationStatus[] = ['Pending Review', 'Resubmitted'];
@@ -138,7 +140,7 @@ export async function dashboard(req: FastifyRequest) {
       card(
         kind,
         'mark_to_release',
-        kind === 'dokyu' ? 'Ready for pickup' : 'Waiting for payout',
+        kind === 'dokyu' ? READY_FOR_PICKUP : 'Waiting for payout',
         marked,
         extra.requests[kind]?.oldest_mark_to_release?.days_waiting ?? null,
       );
@@ -703,7 +705,7 @@ export async function runExport(deps: Deps, id: string) {
         sha256: createHash('sha256').update(bytes).digest('hex'),
         width: null,
         height: null,
-        original_name: `milagros-${e.dataset}-${manilaDate(now)}.csv`,
+        original_name: exportFileName(e.dataset, 'csv', { barangay: e.filters.barangay, date: now }),
         scan_status: 'skipped',
         attached_to: { entity: 'staff_export', entity_id: e.id },
         retention_until: new Date(now.getTime() + 7 * DAY_MS).toISOString(),

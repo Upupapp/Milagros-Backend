@@ -6,6 +6,7 @@
  * - Capability requirements: MILAGROS_MASBATE_MOBILE_WEB_ALIGNMENT.md §4a.
  */
 import { OFFICES } from '../access/portal/roles.ts';
+import { STATUS, STATUS_DEFS } from '../../lib/status-labels.ts';
 
 interface BarangaySeed {
   code: string;
@@ -69,36 +70,19 @@ interface StatusSeed {
   allows_citizen_cancel: boolean;
 }
 
-/** `isDone` and `allowsCitizenCancel` mirror AppStatusX in app_status.dart. Verified/Unverified are account statuses. */
-const STATUS_ROWS: [key: string, label: string, done: boolean, cancel: boolean][] = [
-  ['draft', 'Draft', false, true],
-  ['submitted', 'Submitted', false, true],
-  ['pendingReview', 'Pending Review', false, true],
-  ['underVerification', 'Under Verification', false, true],
-  ['assigned', 'Assigned', false, true],
-  ['processing', 'Processing', false, true],
-  ['approved', 'Approved', false, false],
-  ['rejected', 'Rejected', true, false],
-  ['readyForRelease', 'Mark to Release', false, false],
-  ['released', 'Released', true, false],
-  ['completed', 'Completed', true, false],
-  ['cancelled', 'Cancelled', true, false],
-  ['archived', 'Archived', true, false],
-  ['underReview', 'Under Review', false, true],
-  ['resubmitted', 'Resubmitted', false, true],
-  ['verified', 'Verified', false, false],
-  ['unverified', 'Unverified', false, false],
-];
-
-export const STATUS_LABELS: StatusSeed[] = STATUS_ROWS.map(([key, label, is_done, allows_citizen_cancel]) => ({
-  key,
-  label,
-  kind: key === 'verified' || key === 'unverified' ? 'account' : 'request',
-  is_done,
-  allows_citizen_cancel,
+/**
+ * The canonical labels with `isDone` and `allowsCitizenCancel` as in AppStatusX (app_status.dart), from the one status
+ * module (`lib/status-labels.ts`, standards batch 4). Verified/Unverified are account statuses.
+ */
+export const STATUS_LABELS: StatusSeed[] = STATUS_DEFS.map((s) => ({
+  key: s.key,
+  label: s.label,
+  kind: s.key === 'verified' || s.key === 'unverified' ? 'account' : 'request',
+  is_done: s.done,
+  allows_citizen_cancel: s.cancel,
 }));
 
-export const STATUS = Object.fromEntries(STATUS_LABELS.map((s) => [s.key, s.label])) as Record<(typeof STATUS_ROWS)[number][0], string>;
+export { STATUS };
 
 interface OfficeSeed {
   key: string;

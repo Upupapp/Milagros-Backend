@@ -24,6 +24,7 @@ import { appendAudit } from '../audit/audit.ts';
 import { toCsv } from '../reports/service.ts';
 import { asDisaster } from './routes.ts';
 import { fullName } from '../../lib/format-name.ts';
+import { exportFileName, fileSlug } from '../../lib/file-names.ts';
 
 export const SECTORS = ['seniors', 'pwd', 'solo_parents', 'four_ps', 'farmers', 'fisherfolk'] as const;
 type Sector = (typeof SECTORS)[number];
@@ -247,11 +248,8 @@ export const affectedRoutes: FastifyPluginAsyncZod = async (app) => {
         const d = asDisaster(await tx.repo(C.damageEvents).require(req.params.id));
         const out = await affected(ctx.person, tx, req.params.id);
         if (!out) throw new AppError(403, 'NO_ACCESS', 'Affected people need access to Damage & needs');
-        const slug =
-          d.name
-            .replace(/[^A-Za-z0-9]+/g, '-')
-            .replace(/^-|-$/g, '')
-            .toLowerCase() || 'disaster';
+        const slug = fileSlug(d.name) || 'disaster';
+        const today = req.server.deps.clock.now();
         let csv: string, file: string;
         if (req.query.part === 'farmers') {
           if (!out.farmers_fisherfolk)
@@ -271,7 +269,7 @@ export const affectedRoutes: FastifyPluginAsyncZod = async (app) => {
               p.fishr_no ?? '',
             ]),
           );
-          file = `farmers-fisherfolk-${slug}.csv`;
+          file = exportFileName(`farmers-fisherfolk-${slug}`, 'csv', { date: today });
           await appendAudit(tx, req, {
             action: 'disaster.affected_export',
             entity: 'damage_event',
@@ -284,7 +282,7 @@ export const affectedRoutes: FastifyPluginAsyncZod = async (app) => {
             ...out.by_barangay.map((r) => [r.barangay, r.families, r.people, ...SECTORS.map((s) => r[s])]),
             ['All barangays', out.totals.families, out.totals.people, ...SECTORS.map((s) => out.totals[s])],
           ]);
-          file = `affected-by-sector-${slug}.csv`;
+          file = exportFileName(`affected-by-sector-${slug}`, 'csv', { date: today });
         }
         return { csv, file };
       });

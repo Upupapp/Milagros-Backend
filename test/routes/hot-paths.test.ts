@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import type { FastifyInstance } from 'fastify';
 import { C, type ResidentAccountRow } from '../../src/data/collections.ts';
-import { ManualClock } from '../../src/ports/clock.ts';
+import { ManualClock, manilaYear } from '../../src/ports/clock.ts';
 import { FANOUT_CHUNK, sendBroadcast, sendBroadcastChunk } from '../../src/modules/notifications/service.ts';
 import { matchOf, orderPair, scanAll } from '../../src/modules/duplicates/matcher.ts';
 import { bearer, buildDemoApp, signIn } from '../helpers.ts';
@@ -200,8 +200,8 @@ describe('hot paths (v1 review sweep)', () => {
       assert.deepEqual(units, { read: 1, run: Math.ceil(expected.size / 7) });
       assert.deepEqual(
         rows.map((d) => d.ref).sort(),
-        Array.from({ length: expected.size }, (_, i) => `DUP-${String(i + 1).padStart(4, '0')}`),
-        'gapless references',
+        Array.from({ length: expected.size }, (_, i) => `DUP-${manilaYear(app2.deps.clock.now())}-${String(i + 1).padStart(4, '0')}`),
+        'gapless references of the year (standards batch 4)',
       );
       assert.equal(await scanAll(store, app2.deps.clock), 0, 'a second scan flags nothing new');
     } finally {

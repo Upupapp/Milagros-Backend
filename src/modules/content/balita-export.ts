@@ -5,6 +5,7 @@ import { docx } from '../../lib/docx.ts';
 import { pdfTable } from '../../lib/pdf-table.ts';
 import { DAY_MS, manilaDate } from '../../lib/time.ts';
 import { xlsxBook, type Cell } from '../../lib/xlsx.ts';
+import { exportFileName } from '../../lib/file-names.ts';
 import { can, canOpenSub } from '../access/engine.ts';
 import { subSlug } from '../access/portal/nav.ts';
 import { requireStaff } from '../access/service.ts';
@@ -240,7 +241,7 @@ export async function balitaExport(
       after: { ...base, from, to, rows: rowCount, parts: sections.map((s) => s.name) },
     }),
   );
-  return { bytes, rows: rowCount, filename: `milagros-balita-summary-${from}-to-${to}.${body.format}` };
+  return { bytes, rows: rowCount, filename: exportFileName('balita-summary', body.format, { date: now }) };
 }
 
 /** "Recent reports": the person's own last three Balita exports, from the export audit (no re-download). */

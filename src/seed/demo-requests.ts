@@ -7,6 +7,7 @@ import { fullName } from '../lib/format-name.ts';
 import { statusPayload } from '../modules/requests/staff.ts';
 import { parseFee } from '../modules/catalog/seed.ts';
 import { insertPayment } from '../modules/payments/rows.ts';
+import { reserveReference } from '../modules/reference/sequences.ts';
 
 /**
  * The mobile app's six demo requests for Perlita (requests_service.dart `_seedDemoStatusSimulationsIfNeeded`, decision 8):
@@ -14,9 +15,12 @@ import { insertPayment } from '../modules/payments/rows.ts';
  * the app's ids (as client_uuid), actors and remarks. Filed 5 days before boot, last moved 1 day
  * before. Synthetic only; idempotent (skipped when the reference exists).
  *
- * Owner decision (24 Nov 2026): Dokyu and Tulong references read DOK and TUL only, so the demo requests are DOK-00xx and
- * TUL-000x (SAMPLE-DOK-00xx and SAMPLE-TUL-000x before). The ids (`client_uuid`) are unchanged, and a request seeded
- * under its old number is renumbered on the next boot (`renumberSeeded`), not filed again.
+ * Owner decision (24 Nov 2026): Dokyu and Tulong references read DOK and TUL only (SAMPLE-DOK-00xx and SAMPLE-TUL-000x
+ * before, then DOK-00xx and TUL-000x). Standards batch 4 (owner, 6 Dec 2026): every number of ours reads PREFIX-YYYY-####,
+ * so the demo requests are DOK-2026-00xx and TUL-2026-000x and the paid one's receipt PAY-2026-0014 (was SAMPLE-PAY-0014).
+ * The ids (`client_uuid`) are unchanged, and a request seeded under an older number is renumbered on the next boot
+ * (`renumberSeeded`), not filed again. The counters of 2026 move past the demo numbers (`reserveReference`), so a request
+ * filed later never takes one of them.
  *
  * BE-09: each seeded request also emits the domain events a real one does (`request.submitted` as the resident files it,
  * `request.status_changed` for the status it is in), so the resident's inbox gets the same notices through the same
@@ -54,18 +58,18 @@ const EDU_REASON =
 export const DEMO_REQUESTS: DemoRequest[] = [
   {
     id: 'demo-dokyu-live-birth',
-    reference: 'DOK-0014',
+    reference: 'DOK-2026-0014',
     service: 'dokyu_mcro_live_birth',
     purpose: 'For submission as a scholarship and school enrollment requirement.',
     status: 'Approved',
     actor: MSWDO_STAFF,
     remarks: 'Your Certificate of Live Birth (Certified Copy) request has been approved.',
     method: 'GCash',
-    receipt: 'SAMPLE-PAY-0014',
+    receipt: 'PAY-2026-0014',
   },
   {
     id: 'demo-dokyu-death-certificate',
-    reference: 'DOK-0015',
+    reference: 'DOK-2026-0015',
     service: 'dokyu_mcro_death_certificate',
     purpose: 'Insurance claim requirement',
     status: 'Under Verification',
@@ -75,7 +79,7 @@ export const DEMO_REQUESTS: DemoRequest[] = [
   },
   {
     id: 'demo-dokyu-live-birth-rejected',
-    reference: 'DOK-0016',
+    reference: 'DOK-2026-0016',
     service: 'dokyu_mcro_live_birth',
     purpose: 'Passport application',
     status: 'Rejected',
@@ -87,7 +91,7 @@ export const DEMO_REQUESTS: DemoRequest[] = [
   // Perlita's (Matanglad), so the sample MSWDO staff member, scoped to Tawad and Bacolod, had nothing to process or approve.
   {
     id: 'demo-dokyu-live-birth-tawad',
-    reference: 'DOK-0017',
+    reference: 'DOK-2026-0017',
     service: 'dokyu_mcro_live_birth',
     purpose: 'School enrollment requirement for a child (sample).',
     status: 'Under Verification',
@@ -97,7 +101,7 @@ export const DEMO_REQUESTS: DemoRequest[] = [
   },
   {
     id: 'demo-tulong-medical',
-    reference: 'TUL-0004',
+    reference: 'TUL-2026-0004',
     service: 'tulong_medical',
     purpose: 'Hospital bill assistance',
     status: 'Under Verification',
@@ -106,7 +110,7 @@ export const DEMO_REQUESTS: DemoRequest[] = [
   },
   {
     id: 'demo-tulong-financial',
-    reference: 'TUL-0005',
+    reference: 'TUL-2026-0005',
     service: 'tulong_financial',
     purpose: 'Social case study assistance',
     status: 'Approved',
@@ -115,7 +119,7 @@ export const DEMO_REQUESTS: DemoRequest[] = [
   },
   {
     id: 'demo-tulong-educational',
-    reference: 'TUL-0006',
+    reference: 'TUL-2026-0006',
     service: 'tulong_educational',
     purpose: 'Tuition and allowance support',
     status: 'Rejected',
@@ -162,32 +166,66 @@ async function needsNotices(tx: RepositoryFactory, row: RequestRow, d: DemoReque
   return !pending.some((e) => e.entity === 'request' && e.entity_id === row.id);
 }
 
-/** The number a demo request had before the owner's decision of 24 Nov 2026 (DOK-0014 was SAMPLE-DOK-0014). */
-const legacyReference = (reference: string) => `SAMPLE-${reference}`;
+/** The numbers a demo request had before: DOK-2026-0014 was DOK-0014 (batch 4) and SAMPLE-DOK-0014 (before 24 Nov 2026). */
+const legacyReferences = (reference: string) => {
+  const yearless = reference.replace(/-\d{4}-/, '-');
+  return [yearless, `SAMPLE-${yearless}`];
+};
+/** The paid demo request's receipt before batch 4. */
+const LEGACY_RECEIPTS: Record<string, string> = { 'PAY-2026-0014': 'SAMPLE-PAY-0014' };
 
 /**
- * A store seeded before 24 Nov 2026 holds this demo request (same owner, same `client_uuid`) under its old SAMPLE- number.
- * Filing it again would break the (applicant, client_uuid) key and stop the boot, so the seeded row takes the new number,
- * with the copies of it the seed wrote: the receipt, its payment's `request_ref` and the words of the resident's notices
- * about it. Only that exact old number is renumbered; a row moved since keeps its history, just the number changes.
+ * A store seeded earlier holds this demo request (same owner, same `client_uuid`) under an older number. Filing it again
+ * would break the (applicant, client_uuid) key and stop the boot, so the seeded row takes the new number, with the copies
+ * of it the seed wrote: the receipt, its payment's `request_ref` and the words of the resident's notices about it. The
+ * seeded receipt number (SAMPLE-PAY-0014) is renumbered the same way, on the request and its payment row. Only those exact
+ * old numbers are renumbered; a row moved since keeps its history, just the number changes. When the new number is
+ * already someone else's (a store that filed real requests under it), the row keeps its old number.
  */
-async function renumberSeeded(store: DataStore, id: string, from: string, to: string): Promise<RequestRow | null> {
+async function renumberSeeded(store: DataStore, id: string, from: string[], to: string, receipt?: string): Promise<RequestRow | null> {
   return store.run(async (tx) => {
     const row = await tx.repo(C.requests).get(id);
-    if (!row || row.reference_no !== from) return row;
-    const swap = (s: string) => s.split(from).join(to);
+    if (!row || !from.includes(row.reference_no)) return row;
+    if (await tx.repo(C.requests).findOne({ reference_no: to })) return row;
+    const old = row.reference_no;
+    const oldReceipt = receipt ? LEGACY_RECEIPTS[receipt] : undefined;
+    const receiptMoves =
+      !!receipt && !!oldReceipt && row.receipt?.reference_number === oldReceipt && !(await tx.repo(C.payments).findOne({ ref: receipt }));
+    const swap = (s: string) => {
+      const t = s.split(old).join(to);
+      return receiptMoves ? t.split(oldReceipt!).join(receipt!) : t;
+    };
     for (const p of await tx.repo(C.payments).all({ request_id: row.id }))
-      if (p.request_ref === from) await tx.repo(C.payments).update(p.id, { request_ref: to });
+      if (p.request_ref === old || (receiptMoves && p.ref === oldReceipt))
+        await tx.repo(C.payments).update(p.id, {
+          request_ref: p.request_ref === old ? to : p.request_ref,
+          ...(receiptMoves && p.ref === oldReceipt ? { ref: receipt! } : {}),
+        });
     if (row.applicant_user_id)
       for (const n of await tx.repo(C.notifications).all({ user_id: row.applicant_user_id })) {
         if (n.data['request_id'] !== row.id) continue;
         const data = Object.fromEntries(Object.entries(n.data).map(([k, v]) => [k, swap(v)]));
         await tx.repo(C.notifications).update(n.id, { title: swap(n.title), body: swap(n.body), data });
       }
+    const r = row.receipt;
     return tx.repo(C.requests).update(row.id, {
       reference_no: to,
-      receipt: row.receipt?.request_reference_number === from ? { ...row.receipt, request_reference_number: to } : row.receipt,
+      receipt: r
+        ? {
+            ...r,
+            request_reference_number: r.request_reference_number === old ? to : r.request_reference_number,
+            reference_number: receiptMoves ? receipt! : r.reference_number,
+          }
+        : r,
     });
+  });
+}
+
+/** Moves this year's counters past the demo numbers (request and receipt), so a later request never collides with one. */
+async function reserveDemoNumbers(store: DataStore, d: DemoRequest, kind: 'dokyu' | 'tulong') {
+  await store.run(async (tx) => {
+    await reserveReference(tx, kind === 'tulong' ? 'AR' : 'DR', d.reference);
+    if (d.receipt) await reserveReference(tx, 'PAY', d.receipt);
   });
 }
 
@@ -229,11 +267,13 @@ export async function seedDemoRequests(store: DataStore, clock: Clock, events?: 
     const { user, account } = owner;
     let existing = await store.repo(C.requests).findOne({ reference_no: d.reference });
     if (!existing) {
-      // Seeded before 24 Nov 2026 under SAMPLE-DOK-/SAMPLE-TUL-: renumber it rather than file it twice.
+      // Seeded earlier under SAMPLE-DOK-00xx or DOK-00xx (and its SAMPLE-PAY- receipt): renumber it rather than file it twice.
       const seeded = await store.repo(C.requests).findOne({ applicant_user_id: user.id, client_uuid: d.id });
-      if (seeded) existing = await renumberSeeded(store, seeded.id, legacyReference(d.reference), d.reference);
+      if (seeded) existing = await renumberSeeded(store, seeded.id, legacyReferences(d.reference), d.reference, d.receipt);
     }
     if (existing) {
+      if (existing.applicant_user_id === user.id && existing.reference_no === d.reference)
+        await reserveDemoNumbers(store, d, existing.kind);
       if (existing.applicant_user_id === user.id) {
         await store.run(async (tx) => {
           const row = await tx.repo(C.requests).get(existing.id);
@@ -311,6 +351,7 @@ export async function seedDemoRequests(store: DataStore, clock: Clock, events?: 
       await ensureDemoPayment(tx, saved);
       if (events) await emitAsFiled(tx, events, saved, d.remarks);
     });
+    await reserveDemoNumbers(store, d, def.kind);
     n++;
   }
   return n;

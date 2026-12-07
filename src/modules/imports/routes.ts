@@ -32,6 +32,7 @@ import {
 import { AppError, errorResponses } from '../../lib/errors.ts';
 import { pageAfterId } from '../../lib/pagination.ts';
 import { manilaDate } from '../../lib/time.ts';
+import { exportFileName, templateFileName } from '../../lib/file-names.ts';
 import { MAX_IMPORT_BYTES, MAX_IMPORT_ROWS, SheetError, readTable } from '../../lib/xlsx-read.ts';
 import { xlsxBook } from '../../lib/xlsx.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
@@ -392,7 +393,7 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
       const bytes = own ? own.bytes : await template(h, store, clock.now());
       return reply
         .header('content-type', XLSX)
-        .header('content-disposition', `attachment; filename="${own?.filename ?? `milagros-${h.kind.replace(/_/g, '-')}-template.xlsx`}"`)
+        .header('content-disposition', `attachment; filename="${own?.filename ?? templateFileName(h.kind, 'xlsx')}"`)
         .header('cache-control', 'private, no-store')
         .header('x-content-type-options', 'nosniff')
         .send(bytes);
@@ -898,7 +899,10 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
       );
       return reply
         .header('content-type', 'text/csv; charset=utf-8')
-        .header('content-disposition', `attachment; filename="${imp.ref}-${req.query.outcome}.csv"`)
+        .header(
+          'content-disposition',
+          `attachment; filename="${exportFileName(`import-${imp.ref}-${req.query.outcome}`, 'csv', { date: clock.now() })}"`,
+        )
         .header('cache-control', 'private, no-store')
         .send(csv);
     },

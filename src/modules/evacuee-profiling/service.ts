@@ -3,6 +3,7 @@ import type { FastifyRequest } from 'fastify';
 import { C, type FamilyMemberRow, type IndividualRow } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
 import { manilaDate } from '../../lib/time.ts';
+import { exportFileName, fileSlug } from '../../lib/file-names.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { can, inScope } from '../access/engine.ts';
 import { appendAudit } from '../audit/audit.ts';
@@ -374,18 +375,13 @@ export async function profilingExport(req: FastifyRequest, centreId: string, q: 
           template_sha256: TEMPLATE_SHA256,
         },
       });
-      const slug =
-        name
-          .toLowerCase()
-          .replace(/[^a-z0-9]+/g, '-')
-          .replace(/^-|-$/g, '')
-          .slice(0, 60) || 'centre';
+      const slug = fileSlug(name).slice(0, 60).replace(/-+$/, '') || 'center';
       return {
         bytes,
         families,
         people: r.people.length,
         partial: !!partial,
-        filename: `Pre-DisasterProfile-${slug}-${r.today}${partial ? '-PARTIAL' : ''}.xlsx`,
+        filename: exportFileName(`pre-disaster-profile-${slug}${partial ? '-partial' : ''}`, 'xlsx', { date: r.today }),
       };
     });
   } catch (e) {

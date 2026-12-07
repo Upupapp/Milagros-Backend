@@ -20,6 +20,7 @@ import { assertAudienceInScope, assertCan, assertSub, requireStaff, scopeIn, typ
 import { appendAudit } from '../audit/audit.ts';
 import { saveChange } from '../audit/no-change.ts';
 import { manilaDate } from '../../lib/time.ts';
+import { STATUS } from '../../lib/status-labels.ts';
 import { resolveBarangayRef } from '../reference/barangay-ref.ts';
 import { notifyStaff } from '../staff-notices/service.ts';
 import { DEFAULT_CHANNELS, DEFAULT_QUIET, type NewNotification } from './notifier.ts';
@@ -602,12 +603,12 @@ const TEMPLATE_SEED: NewRow<NotificationTemplateRow>[] = [
   tpl('verification.rejected', 'Verification rejected', 'A verification is rejected'),
   tpl('verification.info_requested', 'More information needed', 'Staff ask a resident for more information (v1.1.1)'),
   tpl('request.submitted', 'Request received', 'A request is submitted'),
-  tpl('request.flagged', 'Requirements needed', 'Status is Under Review'),
-  tpl('request.ready', 'Mark to Release', 'Status is Mark to Release'),
+  tpl('request.flagged', 'Requirements needed', `Status is ${STATUS.underReview}`),
+  tpl('request.ready', STATUS.readyForRelease, `Status is ${STATUS.readyForRelease}`),
   tpl('event.reminder', 'Event reminder', 'An Interested event is near'),
-  tpl('request.approved', 'Request approved', 'Status is Approved'),
-  tpl('request.rejected', 'Request not approved', 'Status is Rejected'),
-  tpl('request.released', 'Released', 'Status is Released'),
+  tpl('request.approved', 'Request approved', `Status is ${STATUS.approved}`),
+  tpl('request.rejected', 'Request not approved', `Status is ${STATUS.rejected}`),
+  tpl('request.released', STATUS.released, `Status is ${STATUS.released}`),
   tpl('payment.paid', 'Payment received', 'A payment is confirmed'),
   tpl('request.appeal_granted', 'Appeal granted', 'An appeal is granted'),
   tpl('advisory.published', 'Advisory', 'An advisory is published (emergency ones cannot be paused)'),

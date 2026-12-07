@@ -2,6 +2,7 @@ import { C, type DuplicateCandidateRow, type DuplicateRule, type ResidentAccount
 import type { Clock } from '../../ports/clock.ts';
 import type { RepositoryFactory, UnitOfWork } from '../../ports/repository.ts';
 import { accessLevelOf } from '../identity/access-level.ts';
+import { nextReference } from '../reference/sequences.ts';
 
 /**
  * Duplicate-account matcher (Sprint 11, plan §3): same name + birthdate + barangay (strong), same name + birthdate in
@@ -49,11 +50,6 @@ export function orderPair(x: ResidentAccountRow, y: ResidentAccountRow): [Reside
   if (xv !== yv) return xv ? [x, y] : [y, x];
   if (!!x.user_id !== !!y.user_id) return x.user_id ? [x, y] : [y, x];
   return x.created_at < y.created_at || (x.created_at === y.created_at && x.resident_no < y.resident_no) ? [x, y] : [y, x];
-}
-
-async function nextRef(tx: RepositoryFactory): Promise<string> {
-  const n = (await tx.repo(C.duplicateCandidates).count()) + 1;
-  return `DUP-${String(n).padStart(4, '0')}`;
 }
 
 /**
@@ -127,7 +123,8 @@ async function flagPair(
     return null;
   const at = clock.now().toISOString();
   return repo.insert({
-    ref: await nextRef(tx),
+    // Standards batch 4: DUP-YYYY-#### from the per-year counter (DUP-0019 before; flagged pairs keep theirs).
+    ref: await nextReference(tx, clock, 'DUP'),
     a_account_id: a.id,
     b_account_id: b.id,
     barangay: b.barangay,
