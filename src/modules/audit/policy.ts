@@ -32,6 +32,7 @@ export const AUDITED_READS: Record<string, ReadRule> = {
   'GET /staff/residents/:id': read('resident'),
   'GET /staff/households': list('household'),
   'GET /staff/households/:id': read('household'),
+  'GET /staff/households/:id/applications': read('household', 'applications_read'),
   'GET /staff/search': list('resident', 'search'),
   'GET /staff/barangay-updates': list('barangay_update'),
   'GET /staff/barangay-updates/people': list('barangay_update', 'people_list'),
