@@ -16,6 +16,7 @@ import type { RegisterFilters } from '../sakuna-insights/register.ts';
 import { paymentAnalytics } from './payment-analytics.ts';
 import { OVERVIEW_HEADS, activeDokyuItems, canExportSakuna, exportAllowed, type OverviewPage } from './policy.ts';
 import { residentAnalytics } from './resident-analytics.ts';
+import { SECTOR_LABELS, type Sector } from '../registry/people.ts';
 import { serviceAnalytics } from './service-analytics.ts';
 import type { SuppressedTable } from './suppress.ts';
 import { advisorySummary, centreSummary, incidentSummary, type Filters } from './summary.ts';
@@ -52,6 +53,7 @@ interface ExportQuery {
   office_id?: string | undefined;
   level?: 'info' | 'warning' | 'danger' | undefined;
   method?: 'GCash' | 'Maya' | 'Onsite' | undefined;
+  sector?: Sector | undefined;
 }
 
 const TAB: Record<OverviewPage, string> = {
@@ -518,7 +520,8 @@ export async function exportParts(req: FastifyRequest, page: OverviewPage, q: Ex
       break;
     }
     case 'residents': {
-      const body = await tryRead('Residents', async () => (await residentAnalytics(req, base)) as unknown as Body);
+      Object.assign(filters, { sector: q.sector ?? null });
+      const body = await tryRead('Residents', async () => (await residentAnalytics(req, { ...base, sector: q.sector })) as unknown as Body);
       if (body) {
         const demo = body['demographics'] as { status: string; data: ({ age_by_sex: SuppressedTable } & Record<string, unknown>) | null };
         const flat = demo.data
@@ -628,7 +631,9 @@ export async function overviewExport(req: FastifyRequest, page: OverviewPage, fo
       : page === 'payments'
         ? (q.method ?? 'All methods')
         : page === 'residents'
-          ? null
+          ? q.sector
+            ? SECTOR_LABELS[q.sector]
+            : null
           : q.service_key
             ? ((await store.repo(C.services).findOne({ key: q.service_key }))?.item ?? q.service_key)
             : page === 'dokyu'

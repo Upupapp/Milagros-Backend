@@ -3,6 +3,30 @@
 API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); app-facing gaps in
 [`docs/mobile-contract-gaps.md`](docs/mobile-contract-gaps.md). This file records repository-level changes.
 
+## Unreleased: sectors filter on the Residents overview (owner, 7 Dec 2026)
+
+- **`GET /staff/resident-analytics?sector=`** takes one of the registry's sector keys (`senior`, `pwd`, `solo_parent`,
+  `voter`, `four_ps`, `farmer`, `fisherfolk`; `registry/people.ts` `SECTORS`). Every figure then counts only residents in
+  that sector: registered residents and their weekly series, verification and its card series, the funnel, Digital IDs,
+  how people were registered (accounts and staff-entered members), age × sex, and households, which become the
+  households with at least one member (the head included) in the sector. Who is in a sector is the registry's own rule
+  (`sectorsOf`, now exported: the record's flags, and senior also by age 60+ today), for living people who have not
+  moved out, as the registry lists them. The sector's records are read once, inside the block gates, and pushed into
+  every query as an IN filter beside the barangays; past `ANALYTICS_LIMIT` a block reads `ANALYTICS_LOCAL_LIMIT`, never
+  a partial count. Scope and the barangay filter are unchanged. The reply echoes `sector` (and `filters.sector`), and
+  the summary names the people ("2 persons with disability are registered in Barangay Tawad.").
+- **The Residents export** (`GET /staff/overview-exports/residents`) takes the same `sector` (QA2-02: the page's
+  filters) and names it in the title.
+- **Verification queue:** each `VerificationQueueRow` (`GET /staff/verification-queue` items, `submission` of
+  `GET /staff/verification/{id}` and of the decision reply) has `sectors`, the resident's sector keys by the same rule,
+  so staff can check them against the ID and papers.
+- **Where the overview links:** `GET /staff/verification-queue?sector=` lists only residents in the sector, and
+  `GET /staff/households?sector=` only households with at least one member in it, so a filtered overview never opens an
+  unfiltered list. The rule lives once in `registry/people.ts` (`isInSector`, `sectorMembers`), used by all three.
+- **Tests:** `test/routes/resident-analytics-sector.test.ts` (every figure narrowed, households with a member in the
+  sector, senior by age, deceased people left out, the scope and barangay filter kept, 400 for an unknown key, the
+  export, `sectors` on the queue item and the review, the queue and households lists matching the overview).
+
 ## Unreleased: people's names, barangays and offices in text people read (standards batch 2, owner, 6 Dec 2026)
 
 - **One name module.** `src/lib/format-name.ts`: `displayName` "Juan P. Dela Cruz Jr." (middle initial), `fullName`

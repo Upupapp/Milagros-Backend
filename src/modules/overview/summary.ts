@@ -10,6 +10,7 @@
  * The export prints the same sentences, rebuilt from the blocks it writes.
  */
 import { formatCount, formatPeso } from '../../lib/format-money.ts';
+import type { Sector } from '../registry/people.ts';
 type Block = { status: string; data: unknown } | undefined;
 const ok = (...bs: Block[]) =>
   bs.every(
@@ -40,6 +41,8 @@ export interface Filters {
   level?: string | null | undefined;
   method?: string | null | undefined;
   service?: string | null | undefined;
+  /** The Residents overview's sector: the sentences name the people ("12 solo parents are registered"). */
+  sector?: Sector | null | undefined;
   other?: boolean;
 }
 const inB = (q: Filters) => (q.barangay ? ` in Barangay ${q.barangay}` : '');
@@ -166,24 +169,38 @@ export function dokyuSummary(b: { queue?: Block; pickup?: Block }, q: Filters = 
   return out.slice(0, 3);
 }
 
+/** The people of a sector as the sentences name them, one and many (registry/people.ts SECTORS). */
+const SECTOR_NOUN: Record<Sector, [string, string]> = {
+  senior: ['senior citizen', 'senior citizens'],
+  pwd: ['person with disability', 'persons with disability'],
+  solo_parent: ['solo parent', 'solo parents'],
+  voter: ['registered voter', 'registered voters'],
+  four_ps: ['4Ps beneficiary', '4Ps beneficiaries'],
+  farmer: ['farmer', 'farmers'],
+  fisherfolk: ['fisherfolk', 'fisherfolk'],
+};
+
 export function residentSummary(b: { registrations?: Block; verification?: Block }, q: Filters = {}): Out {
   if (q.other) return [];
+  const [one, more] = q.sector ? SECTOR_NOUN[q.sector] : ['resident', 'residents'];
   const out: Out = [];
   if (ok(b.registrations)) {
     const v = d<{ registered: number }>(b.registrations).registered;
-    out.push(v === 0 ? `No residents are registered${inB(q)}.` : `${count(v, 'resident', 'residents')} ${be(v)} registered${inB(q)}.`);
+    // "Registered voters are registered" would read twice: with that sector the sentence says "on record".
+    const registered = q.sector === 'voter' ? 'on record' : 'registered';
+    out.push(v === 0 ? `No ${more} are ${registered}${inB(q)}.` : `${count(v, one, more)} ${be(v)} ${registered}${inB(q)}.`);
   }
   if (ok(b.verification)) {
     const v = d<{ waiting: number; oldest_waiting_days: number | null; verified_in_range: number }>(b.verification);
     out.push(
       v.waiting === 0
-        ? `No residents${inB(q)} are waiting for verification now.`
-        : `${count(v.waiting, 'resident', 'residents')}${inB(q)} ${be(v.waiting)} waiting for verification now; ${v.waiting === 1 ? 'it has' : 'the oldest has'} waited ${waited(v.oldest_waiting_days ?? 0)}.`,
+        ? `No ${more}${inB(q)} are waiting for verification now.`
+        : `${count(v.waiting, one, more)}${inB(q)} ${be(v.waiting)} waiting for verification now; ${v.waiting === 1 ? 'it has' : 'the oldest has'} waited ${waited(v.oldest_waiting_days ?? 0)}.`,
     );
     out.push(
       v.verified_in_range === 0
-        ? `No residents${inB(q)} were verified in this range.`
-        : `${count(v.verified_in_range, 'resident', 'residents')}${inB(q)} ${was(v.verified_in_range)} verified in this range.`,
+        ? `No ${more}${inB(q)} were verified in this range.`
+        : `${count(v.verified_in_range, one, more)}${inB(q)} ${was(v.verified_in_range)} verified in this range.`,
     );
   }
   return out;

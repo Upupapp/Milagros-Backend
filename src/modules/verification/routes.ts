@@ -5,6 +5,7 @@ import { errorResponses } from '../../lib/errors.ts';
 import { staffGuard } from '../access/service.ts';
 import { barangayFilter } from '../reference/barangay-ref.ts';
 import { InfoRequest, ResidentRecord } from '../residents/schemas.ts';
+import { SECTORS } from '../registry/people.ts';
 import {
   ID_TYPES,
   citizenVerification,
@@ -72,6 +73,12 @@ const CitizenVerification = z
   })
   .meta({ id: 'CitizenVerification' });
 
+/** Owner, 7 Dec 2026: the registry's sector keys (GET /staff/registry/people `sector`). */
+const SectorQuery = z.enum(SECTORS).optional().meta({
+  description:
+    "Sectors filter (owner, 7 Dec 2026): only residents in this sector, by the registry's rule (the record's flags; senior also by age 60+; living people who have not moved out), as GET /staff/resident-analytics `sector`. Any other value is 400 VALIDATION_FAILED",
+});
+
 const QueueRow = Submission.extend({
   resident_id: z.string(),
   resident_no: z.string(),
@@ -82,6 +89,10 @@ const QueueRow = Submission.extend({
   blocked: z.boolean(),
   waiting_days: z.number().int().nullable(),
   can_review: z.boolean(),
+  sectors: z.array(z.enum(SECTORS)).meta({
+    description:
+      "Owner, 7 Dec 2026: the resident's sectors (registry keys, in that order) by the registry's rule: the record's flags, and senior also by age 60+ today. Empty when none is recorded",
+  }),
 }).meta({ id: 'VerificationQueueRow' });
 
 const DecisionResult = z.object({ submission: QueueRow, resident: ResidentRecord });
@@ -197,6 +208,7 @@ export const verificationRoutes: FastifyPluginAsyncZod = async (app) => {
           barangay: z.string().optional(),
           barangay_id: z.uuid().optional(),
           q: z.string().trim().max(100).optional(),
+          sector: SectorQuery,
           cursor: z.string().optional(),
           limit: z.coerce.number().int().min(1).max(200).default(50),
         }),
@@ -214,6 +226,7 @@ export const verificationRoutes: FastifyPluginAsyncZod = async (app) => {
         {
           ...(q.status ? { status: q.status } : {}),
           ...(q.q ? { q: q.q } : {}),
+          ...(q.sector ? { sector: q.sector } : {}),
           ...(q.cursor ? { cursor: q.cursor } : {}),
           limit: q.limit,
         },

@@ -28,6 +28,7 @@ import { residentSummary } from './summary.ts';
 import { canExportOverview } from './policy.ts';
 import { SERIES_MIN_N, dayOf, endOfDay, medianPerDay, perDay, shiftDay, type Spark } from './series.ts';
 import { tooManyRecords } from '../../lib/row-limits.ts';
+import { SECTOR_FIELDS, sectorMembers, type Sector } from '../registry/people.ts';
 
 /**
  * DB-30 (API-DASHBOARDS §3): registered residents, verification, the sign-up funnel, Digital IDs (issued and claimed),
@@ -71,6 +72,10 @@ interface Scope {
   person: Person;
   barangay: string | undefined;
   names: string[];
+  /** The sector filter (owner, 7 Dec 2026); null for every resident. */
+  sector: Sector | null;
+  /** Who is in the sector within `names`, read once on first use (inside a block's gate, so a bound is that block's). */
+  inSector: () => Promise<SectorSet>;
 }
 async function scopeOf(tx: RepositoryFactory, p: Person, tab: string, barangay: string | undefined) {
   const all = (await tx.repo(C.barangays).find({})).map((b) => b.name).sort();
@@ -78,13 +83,62 @@ async function scopeOf(tx: RepositoryFactory, p: Person, tab: string, barangay: 
 }
 const within = (s: Scope) => ({ barangay: s.names });
 
+/**
+ * Sectors filter (owner, 7 Dec 2026): the resident accounts, household members and households in the sector, within the
+ * barangays in scope, by the registry's rule (registry/people.ts `sectorMembers`: the record's flags, and senior also by
+ * age 60+ today, for living people who have not moved out; a household is in the sector when its head or any member is).
+ */
+interface SectorSet {
+  accounts: string[];
+  members: string[];
+  households: string[];
+}
+async function sectorSet(tx: RepositoryFactory, names: string[], sector: Sector, today: string): Promise<SectorSet> {
+  const accounts = names.length
+    ? await tx.repo(C.residentAccounts).project({ in: { barangay: names } as never, limit: ANALYTICS_LIMIT + 1 }, ['id', 'birthdate'])
+    : [];
+  if (accounts.length > ANALYTICS_LIMIT) throw tooMany('residents');
+  const records = accounts.length
+    ? await tx
+        .repo(C.individuals)
+        .project({ in: { account_id: accounts.map((a) => a.id) }, limit: ANALYTICS_LIMIT + 1 }, ['account_id', ...SECTOR_FIELDS])
+    : [];
+  const homes = names.length
+    ? await tx.repo(C.households).project({ in: { barangay: names } as never, limit: ANALYTICS_LIMIT + 1 }, ['id', 'owner_account_id'])
+    : [];
+  if (homes.length > ANALYTICS_LIMIT) throw tooMany('households');
+  const members = homes.length
+    ? await tx
+        .repo(C.familyMembers)
+        .project({ in: { household_id: homes.map((h) => h.id) }, limit: ANALYTICS_LIMIT + 1 }, [
+          'id',
+          'household_id',
+          'linked_account_id',
+          ...SECTOR_FIELDS,
+        ])
+    : [];
+  if (members.length > ANALYTICS_LIMIT) throw tooMany('household members');
+  const x = sectorMembers(sector, today, accounts, records, homes, members);
+  return { accounts: [...x.accounts], members: x.members, households: [...x.households] };
+}
+/** The sector as IN filters for each kind of row (none without a sector), pushed into the query like the barangays. */
+async function sectorIn(s: Scope) {
+  if (!s.sector) return { id: {}, account_id: {}, household: {}, member: {} };
+  const x = await s.inSector();
+  return { id: { id: x.accounts }, account_id: { account_id: x.accounts }, household: { id: x.households }, member: { id: x.members } };
+}
+
 async function registrations(tx: RepositoryFactory, s: Scope, range: Range) {
-  const counts = await tx.repo(C.residentAccounts).countBy('barangay', { in: within(s) as never });
-  const created = await tx
-    .repo(C.residentAccounts)
-    .project({ in: within(s) as never, range: { field: 'created_at', ...manilaDays(range.from, range.to) }, limit: ANALYTICS_LIMIT + 1 }, [
-      'created_at',
-    ]);
+  const k = await sectorIn(s);
+  const counts = await tx.repo(C.residentAccounts).countBy('barangay', { in: { ...within(s), ...k.id } as never });
+  const created = await tx.repo(C.residentAccounts).project(
+    {
+      in: { ...within(s), ...k.id } as never,
+      range: { field: 'created_at', ...manilaDays(range.from, range.to) },
+      limit: ANALYTICS_LIMIT + 1,
+    },
+    ['created_at'],
+  );
   if (created.length > ANALYTICS_LIMIT) throw tooMany('new resident accounts');
   const ids = new Map((await tx.repo(C.barangays).find({})).map((b) => [b.name, b.id]));
   return {
@@ -102,17 +156,18 @@ async function registrations(tx: RepositoryFactory, s: Scope, range: Range) {
 
 /** Staff-entered people are members of households in scope; read in the query, never filtered afterwards. */
 async function householdIds(tx: RepositoryFactory, s: Scope) {
-  const rows = await tx.repo(C.households).project({ in: within(s) as never, limit: ANALYTICS_LIMIT + 1 }, ['id']);
+  const k = await sectorIn(s);
+  const rows = await tx.repo(C.households).project({ in: { ...within(s), ...k.household } as never, limit: ANALYTICS_LIMIT + 1 }, ['id']);
   if (rows.length > ANALYTICS_LIMIT) throw tooMany('households');
   return rows.map((h) => h.id);
 }
 
 /** How people came to be on record: resident accounts are self-registered in the app; staff enter household members (Q-53, Q-60). */
 async function channels(tx: RepositoryFactory, s: Scope, range: Range) {
-  const accountTotal = Object.values(await tx.repo(C.residentAccounts).countBy('barangay', { in: within(s) as never })).reduce(
-    (a, b) => a + b,
-    0,
-  );
+  const k = await sectorIn(s);
+  const accountTotal = Object.values(
+    await tx.repo(C.residentAccounts).countBy('barangay', { in: { ...within(s), ...k.id } as never }),
+  ).reduce((a, b) => a + b, 0);
   const since = (await recordingSince(tx)).registration_channel;
   // QA3-B08: past the bound only the staff-entered split is unknown (null, with its reason); the account count stays.
   let split: { walk_in: number | null; outreach: number | null; not_recorded: number | null } = {
@@ -129,12 +184,14 @@ async function channels(tx: RepositoryFactory, s: Scope, range: Range) {
   try {
     const ids = await householdIds(tx, s);
     const members = ids.length
-      ? await tx
-          .repo(C.familyMembers)
-          .project({ where: { source: 'Admin Portal', linked_account_id: null }, in: { household_id: ids }, limit: ANALYTICS_LIMIT + 1 }, [
-            'registration_channel',
-            'created_at',
-          ])
+      ? await tx.repo(C.familyMembers).project(
+          {
+            where: { source: 'Admin Portal', linked_account_id: null },
+            in: { household_id: ids, ...k.member },
+            limit: ANALYTICS_LIMIT + 1,
+          },
+          ['registration_channel', 'created_at'],
+        )
       : [];
     if (members.length > ANALYTICS_LIMIT) throw tooMany('household members');
     split = {
@@ -152,12 +209,10 @@ async function channels(tx: RepositoryFactory, s: Scope, range: Range) {
     if (!(e instanceof AppError && e.code === 'ANALYTICS_LOCAL_LIMIT')) throw e;
     reason = 'ANALYTICS_LOCAL_LIMIT';
   }
-  const createdInRange = (await tx
-    .repo(C.residentAccounts)
-    .countBy('barangay', { in: within(s) as never, range: { field: 'created_at', ...manilaDays(range.from, range.to) } })) as Record<
-    string,
-    number
-  >;
+  const createdInRange = (await tx.repo(C.residentAccounts).countBy('barangay', {
+    in: { ...within(s), ...k.id } as never,
+    range: { field: 'created_at', ...manilaDays(range.from, range.to) },
+  })) as Record<string, number>;
   return {
     resident_accounts: { app: accountTotal, basis: 'every_account_is_self_registered_in_the_app' as const },
     staff_entered_people: { ...split, basis: 'household_members_added_by_staff_without_an_account' as const, reason },
@@ -198,7 +253,12 @@ async function channels(tx: RepositoryFactory, s: Scope, range: Range) {
 }
 
 async function households(tx: RepositoryFactory, s: Scope) {
-  const total = Object.values(await tx.repo(C.households).countBy('barangay', { in: within(s) as never })).reduce((a, b) => a + b, 0);
+  // Under a sector: the households with at least one member (the head included) in it.
+  const k = await sectorIn(s);
+  const total = Object.values(await tx.repo(C.households).countBy('barangay', { in: { ...within(s), ...k.household } as never })).reduce(
+    (a, b) => a + b,
+    0,
+  );
   let withMember: number | null = null,
     reason: string | null = null;
   try {
@@ -223,12 +283,17 @@ async function households(tx: RepositoryFactory, s: Scope) {
 }
 
 async function verification(req: FastifyRequest, tx: RepositoryFactory, s: Scope, range: Range) {
+  const k = await sectorIn(s);
   const open = await tx
     .repo(C.verificationSubmissions)
-    .project({ in: { status: [...PENDING], ...within(s) } as never, limit: ANALYTICS_LIMIT + 1 }, ['id', 'status', 'submitted_at']);
+    .project({ in: { status: [...PENDING], ...within(s), ...k.account_id } as never, limit: ANALYTICS_LIMIT + 1 }, [
+      'id',
+      'status',
+      'submitted_at',
+    ]);
   const decided = await tx.repo(C.verificationSubmissions).project(
     {
-      in: { status: ['Approved', 'Rejected', 'Revoked'], ...within(s) } as never,
+      in: { status: ['Approved', 'Rejected', 'Revoked'], ...within(s), ...k.account_id } as never,
       range: { field: 'updated_at', ...manilaDays(range.from, null) },
       limit: ANALYTICS_LIMIT + 1,
     },
@@ -284,13 +349,15 @@ function idScopeOf(s: Scope): IdScope {
 
 /** The sign-up cohort of the range: account → submitted → verified → ID issued (→ claimed, recorded from its start date). */
 async function funnel(tx: RepositoryFactory, s: Scope, range: Range, ids: boolean) {
-  const cohort = await tx
-    .repo(C.residentAccounts)
-    .project({ in: within(s) as never, range: { field: 'created_at', ...manilaDays(range.from, range.to) }, limit: ANALYTICS_LIMIT + 1 }, [
-      'id',
-      'status',
-      'barangay',
-    ]);
+  const k = await sectorIn(s);
+  const cohort = await tx.repo(C.residentAccounts).project(
+    {
+      in: { ...within(s), ...k.id } as never,
+      range: { field: 'created_at', ...manilaDays(range.from, range.to) },
+      limit: ANALYTICS_LIMIT + 1,
+    },
+    ['id', 'status', 'barangay'],
+  );
   if (cohort.length > ANALYTICS_LIMIT) throw tooMany('new resident accounts');
   const keys = cohort.map((a) => a.id);
   const subs = keys.length
@@ -325,10 +392,11 @@ async function funnel(tx: RepositoryFactory, s: Scope, range: Range, ids: boolea
 /** Digital IDs in the person's Digital ID scope: issued by status, claimed since recording began, verified with no ID. */
 async function digitalIds(req: FastifyRequest, tx: RepositoryFactory, s: Scope) {
   const scope = idScopeOf(s);
+  const k = await sectorIn(s);
   const rows = scope.names.length
     ? await tx
         .repo(C.residentIds)
-        .project({ in: { barangay: scope.names } as never, limit: ANALYTICS_LIMIT + 1 }, [
+        .project({ in: { barangay: scope.names, ...k.account_id } as never, limit: ANALYTICS_LIMIT + 1 }, [
           'account_id',
           'status',
           'valid_until',
@@ -350,7 +418,7 @@ async function digitalIds(req: FastifyRequest, tx: RepositoryFactory, s: Scope) 
   const verified = scope.names.length
     ? await tx
         .repo(C.residentAccounts)
-        .project({ where: { status: 'Approved' }, in: { barangay: scope.names } as never, limit: ANALYTICS_LIMIT + 1 }, ['id'])
+        .project({ where: { status: 'Approved' }, in: { barangay: scope.names, ...k.id } as never, limit: ANALYTICS_LIMIT + 1 }, ['id'])
     : [];
   const withId = new Set(rows.map((r) => r.account_id));
   const over = verified.length > ANALYTICS_LIMIT;
@@ -403,8 +471,11 @@ async function demographics(req: FastifyRequest, tx: RepositoryFactory, s: Scope
   const today = manilaDate(req.server.deps.clock.now());
   const parts: SuppressedTable[] = [];
   const unavailable: string[] = [];
+  const k = await sectorIn(s);
   for (const name of s.names) {
-    const rows = await tx.repo(C.residentAccounts).project({ where: { barangay: name }, limit: ANALYTICS_LIMIT + 1 }, ['birthdate', 'sex']);
+    const rows = await tx
+      .repo(C.residentAccounts)
+      .project({ where: { barangay: name }, in: k.id, limit: ANALYTICS_LIMIT + 1 }, ['birthdate', 'sex']);
     if (rows.length > ANALYTICS_LIMIT) {
       unavailable.push(name);
       continue;
@@ -446,9 +517,10 @@ async function residentSeries(
   if (verificationBlock.data === null)
     for (const k of ['waiting', 'verified', 'median_to_verify', 'resubmitted']) cards[k] = off(verificationBlock);
   else {
+    const k = await sectorIn(s);
     const open = await tx
       .repo(C.verificationSubmissions)
-      .project({ in: { status: [...PENDING], ...within(s) } as never, limit: ANALYTICS_LIMIT + 1 }, [
+      .project({ in: { status: [...PENDING], ...within(s), ...k.account_id } as never, limit: ANALYTICS_LIMIT + 1 }, [
         'id',
         'attempt',
         'submitted_at',
@@ -457,7 +529,7 @@ async function residentSeries(
       ]);
     const closed = await tx.repo(C.verificationSubmissions).project(
       {
-        in: { status: ['Approved', 'Rejected', 'Revoked'], ...within(s) } as never,
+        in: { status: ['Approved', 'Rejected', 'Revoked'], ...within(s), ...k.account_id } as never,
         range: { field: 'updated_at', ...manilaDays(earliest, null) },
         limit: ANALYTICS_LIMIT + 1,
       },
@@ -524,8 +596,11 @@ async function residentSeries(
   else if (!since) cards['claimed'] = { status: 'unavailable', reasons: ['NOT_RECORDED'], data: null };
   else {
     const scope = idScopeOf(s);
+    const k = await sectorIn(s);
     const claims = scope.names.length
-      ? await tx.repo(C.residentIdClaims).project({ in: { barangay: scope.names } as never, limit: ANALYTICS_LIMIT + 1 }, ['claimed_at'])
+      ? await tx
+          .repo(C.residentIdClaims)
+          .project({ in: { barangay: scope.names, ...k.account_id } as never, limit: ANALYTICS_LIMIT + 1 }, ['claimed_at'])
       : [];
     if (claims.length > ANALYTICS_LIMIT) cards['claimed'] = { status: 'unavailable', reasons: ['ANALYTICS_LOCAL_LIMIT'], data: null };
     else {
@@ -549,7 +624,13 @@ async function residentSeries(
 
 export async function residentAnalytics(
   req: FastifyRequest,
-  q: { from?: string | undefined; to?: string | undefined; barangay_id?: string | undefined; compare?: 'previous' | undefined },
+  q: {
+    from?: string | undefined;
+    to?: string | undefined;
+    barangay_id?: string | undefined;
+    compare?: 'previous' | undefined;
+    sector?: Sector | undefined;
+  },
 ) {
   const { person } = await requireStaff(req);
   if (!canOpenTab(person, 'residents')) throw new AppError(403, 'NO_ACCESS', 'No access to Residents');
@@ -557,7 +638,16 @@ export async function residentAnalytics(
   const { store, clock } = req.server.deps;
   const at = clock.now().toISOString();
   const barangay = await resolveBarangay(store, person, 'residents', q.barangay_id);
-  const s: Scope = { person, barangay, names: await scopeOf(store, person, 'residents', barangay) };
+  const names = await scopeOf(store, person, 'residents', barangay);
+  const sector = q.sector ?? null;
+  let sectorRead: Promise<SectorSet> | undefined;
+  const s: Scope = {
+    person,
+    barangay,
+    names,
+    sector,
+    inSector: () => (sectorRead ??= sectorSet(store, names, sector!, manilaDate(clock.now()))),
+  };
   const sub = (tab: string, label: string) => canOpenTab(person, tab) && canOpenSub(person, tab, subSlug(label));
   const registry = sub('residents', 'Resident registry'),
     queue = sub('residents', 'Verification queue'),
@@ -607,7 +697,9 @@ export async function residentAnalytics(
     generated_at: at,
     timezone: 'Asia/Manila' as const,
     range,
-    filters: { barangay_id: q.barangay_id ?? null },
+    filters: { barangay_id: q.barangay_id ?? null, sector },
+    // Sectors filter (owner, 7 Dec 2026): every figure counts only residents in this sector; null for every resident.
+    sector,
     can_export: await canExportOverview(store, person, 'residents'),
     ...testData(req),
     compare,
@@ -629,5 +721,5 @@ export async function residentAnalytics(
       },
     ],
   };
-  return { ...body, summary: residentSummary(body, { barangay }) };
+  return { ...body, summary: residentSummary(body, { barangay, sector }) };
 }

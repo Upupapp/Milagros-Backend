@@ -12461,6 +12461,22 @@
           },
           "can_review": {
             "type": "boolean"
+          },
+          "sectors": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "senior",
+                "pwd",
+                "solo_parent",
+                "voter",
+                "four_ps",
+                "farmer",
+                "fisherfolk"
+              ]
+            },
+            "description": "Owner, 7 Dec 2026: the resident's sectors (registry keys, in that order) by the registry's rule: the record's flags, and senior also by age 60+ today. Empty when none is recorded"
           }
         },
         "required": [
@@ -12486,7 +12502,8 @@
           "account_status",
           "blocked",
           "waiting_days",
-          "can_review"
+          "can_review",
+          "sectors"
         ],
         "additionalProperties": false
       },
@@ -20524,7 +20541,7 @@
         "tags": [
           "residents"
         ],
-        "description": "Sorted by family name. v1.1.1: `cursor` paging (pass the reply's `next_cursor` back; the first page is unchanged).",
+        "description": "Sorted by family name. v1.1.1: `cursor` paging (pass the reply's `next_cursor` back; the first page is unchanged). Optional `sector` (owner, 7 Dec 2026): only households with at least one member (the head included) in that sector, as GET /staff/resident-analytics counts them.",
         "parameters": [
           {
             "schema": {
@@ -20542,6 +20559,24 @@
             "in": "query",
             "name": "q",
             "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "senior",
+                "pwd",
+                "solo_parent",
+                "voter",
+                "four_ps",
+                "farmer",
+                "fisherfolk"
+              ]
+            },
+            "in": "query",
+            "name": "sector",
+            "required": false,
+            "description": "Sectors filter (owner, 7 Dec 2026): only households with at least one member (the head included) in this sector, by the registry's rule (the record's flags; senior also by age 60+; living people who have not moved out). Any other value is 400 VALIDATION_FAILED"
           },
           {
             "schema": {
@@ -306470,6 +306505,24 @@
           },
           {
             "schema": {
+              "type": "string",
+              "enum": [
+                "senior",
+                "pwd",
+                "solo_parent",
+                "voter",
+                "four_ps",
+                "farmer",
+                "fisherfolk"
+              ]
+            },
+            "in": "query",
+            "name": "sector",
+            "required": false,
+            "description": "Sectors filter (owner, 7 Dec 2026): only residents in this sector, by the registry's rule (the record's flags; senior also by age 60+; living people who have not moved out), as GET /staff/resident-analytics `sector`. Any other value is 400 VALIDATION_FAILED"
+          },
+          {
+            "schema": {
               "type": "string"
             },
             "in": "query",
@@ -341029,7 +341082,7 @@
         "tags": [
           "overview"
         ],
-        "description": "Counts only: no census or population figure (Q-52). Blocks: `registrations`, `funnel`, `channels`, `demographics` (Resident registry), `verification` (Verification queue), `households` (Households), `digital_id` (Digital ID → Resident IDs). Age × sex is suppressed on the server (Q-17). Digital ID claimed and the staff registration channel are recorded from `recorded_since`; older records are \"not recorded\" (Q-53, Q-60). Default range 30 days. API-DASHBOARDS.md §3.",
+        "description": "Counts only: no census or population figure (Q-52). Blocks: `registrations`, `funnel`, `channels`, `demographics` (Resident registry), `verification` (Verification queue), `households` (Households), `digital_id` (Digital ID → Resident IDs). Age × sex is suppressed on the server (Q-17). Digital ID claimed and the staff registration channel are recorded from `recorded_since`; older records are \"not recorded\" (Q-53, Q-60). Default range 30 days. API-DASHBOARDS.md §3. Optional `sector` (owner, 7 Dec 2026) narrows every figure to the residents in that sector; it is echoed as `sector` and `filters.sector`.",
         "parameters": [
           {
             "schema": {
@@ -341070,6 +341123,24 @@
             "name": "compare",
             "required": false,
             "description": "previous: also return the previous period of equal length (API-DASHBOARDS §0.3)"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "senior",
+                "pwd",
+                "solo_parent",
+                "voter",
+                "four_ps",
+                "farmer",
+                "fisherfolk"
+              ]
+            },
+            "in": "query",
+            "name": "sector",
+            "required": false,
+            "description": "Sectors filter: every figure counts only residents in this sector, by the registry's rule (the record's flags; senior also by age 60+; living people who have not moved out). `households` counts the households with at least one member in it. Scope is unchanged. Any other value is 400 VALIDATION_FAILED"
           }
         ],
         "security": [
@@ -341272,6 +341343,26 @@
                         "type": "string"
                       },
                       "description": "Q-51: up to three fixed-template sentences built only from available blocks (OVERVIEW-SPEC §7); the export prints the same"
+                    },
+                    "sector": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "senior",
+                            "pwd",
+                            "solo_parent",
+                            "voter",
+                            "four_ps",
+                            "farmer",
+                            "fisherfolk"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "The sector every figure is counted for (the `sector` asked); null for every resident"
                     },
                     "registrations": {
                       "type": "object",
@@ -342809,6 +342900,7 @@
                     "compare",
                     "not_available",
                     "summary",
+                    "sector",
                     "registrations",
                     "verification",
                     "funnel",
@@ -344301,6 +344393,24 @@
             "in": "query",
             "name": "method",
             "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "senior",
+                "pwd",
+                "solo_parent",
+                "voter",
+                "four_ps",
+                "farmer",
+                "fisherfolk"
+              ]
+            },
+            "in": "query",
+            "name": "sector",
+            "required": false,
+            "description": "Sectors filter: every figure counts only residents in this sector, by the registry's rule (the record's flags; senior also by age 60+; living people who have not moved out). `households` counts the households with at least one member in it. Scope is unchanged. Any other value is 400 VALIDATION_FAILED"
           },
           {
             "schema": {

@@ -134,7 +134,11 @@ const lifeOf = (r: { deceased_on?: string | null; moved_out_on?: string | null }
   r.deceased_on ? 'deceased' : r.moved_out_on ? 'moved_out' : 'living';
 export const sectorText = (s: readonly Sector[]) => s.map((k) => SECTOR_SHORT[k]).join(', ');
 
-function sectorsOf(r: Partial<IndividualRow & FamilyMemberRow>, age: number | null): Sector[] {
+/**
+ * The registry's sector rule: the record's flags, and senior also by age (60 or older on the day). The Residents
+ * overview's sector filter and the verification queue's `sectors` use the same rule (owner, 7 Dec 2026).
+ */
+export function sectorsOf(r: Partial<IndividualRow & FamilyMemberRow>, age: number | null): Sector[] {
   const on: Record<Sector, boolean> = {
     senior: !!r.is_senior_citizen || (age !== null && age >= 60),
     pwd: !!r.is_pwd,
@@ -145,6 +149,65 @@ function sectorsOf(r: Partial<IndividualRow & FamilyMemberRow>, age: number | nu
     fisherfolk: !!r.is_fisherfolk,
   };
   return SECTORS.filter((k) => on[k]);
+}
+
+/**
+ * Sectors filter (owner, 7 Dec 2026): whether a record is in a sector on a Manila day, as the registry lists people: by
+ * `sectorsOf`, for living people who have not moved out. Used by the Residents overview, the verification queue and the
+ * households list, so all three count the same people.
+ */
+export function isInSector(
+  r: Partial<IndividualRow & FamilyMemberRow>,
+  birthdate: string | null | undefined,
+  sector: Sector,
+  day: string,
+): boolean {
+  return lifeOf(r) === 'living' && sectorsOf(r, ageOn(birthdate, day)).includes(sector);
+}
+/** The record fields `isInSector` reads (for a projected read). */
+export const SECTOR_FIELDS = [
+  'is_senior_citizen',
+  'is_pwd',
+  'is_solo_parent',
+  'is_voter',
+  'is_four_ps_beneficiary',
+  'is_farmer',
+  'is_fisherfolk',
+  'birthdate',
+  'deceased_on',
+  'moved_out_on',
+] as const;
+type SectorRecord = Partial<Pick<IndividualRow & FamilyMemberRow, (typeof SECTOR_FIELDS)[number]>>;
+
+/**
+ * Who is in a sector among some resident accounts (with their records), households and those households' members. A
+ * member linked to one of `accounts` is that resident (the account's record decides); another member is judged on its
+ * own record. A household is in the sector when its head (owner account) or any member is.
+ */
+export function sectorMembers(
+  sector: Sector,
+  day: string,
+  accounts: ReadonlyArray<{ id: string; birthdate: string | null }>,
+  records: ReadonlyArray<SectorRecord & { account_id: string }>,
+  homes: ReadonlyArray<{ id: string; owner_account_id: string }>,
+  members: ReadonlyArray<SectorRecord & { id: string; household_id: string; linked_account_id: string | null }>,
+) {
+  const recordOf = new Map(records.map((r) => [r.account_id, r]));
+  const inAccounts = new Set(
+    accounts
+      .filter((a) => isInSector(recordOf.get(a.id) ?? {}, recordOf.get(a.id)?.birthdate ?? a.birthdate, sector, day))
+      .map((a) => a.id),
+  );
+  const known = new Set(accounts.map((a) => a.id));
+  const inMembers = members.filter((m) =>
+    m.linked_account_id && known.has(m.linked_account_id) ? inAccounts.has(m.linked_account_id) : isInSector(m, m.birthdate, sector, day),
+  );
+  const withMember = new Set(inMembers.map((m) => m.household_id));
+  return {
+    accounts: inAccounts,
+    members: inMembers.map((m) => m.id),
+    households: new Set(homes.filter((h) => inAccounts.has(h.owner_account_id) || withMember.has(h.id)).map((h) => h.id)),
+  };
 }
 
 export interface Registry {

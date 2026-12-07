@@ -11,6 +11,8 @@ import { assertCan, assertInScope, requireStaff, scopeList, staffGuard } from '.
 import { appendAudit } from '../audit/audit.ts';
 import { markNoChange } from '../audit/no-change.ts';
 import { fullName } from '../../lib/format-name.ts';
+import { manilaDate } from '../../lib/time.ts';
+import { SECTORS, sectorMembers } from '../registry/people.ts';
 import {
   assertMemberRoom,
   assertNotDuplicate,
@@ -632,10 +634,15 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
         operationId: 'listHouseholds',
         summary: 'Households (limited to your barangays)',
         security: bearer,
-        description: "Sorted by family name. v1.1.1: `cursor` paging (pass the reply's `next_cursor` back; the first page is unchanged).",
+        description:
+          "Sorted by family name. v1.1.1: `cursor` paging (pass the reply's `next_cursor` back; the first page is unchanged). Optional `sector` (owner, 7 Dec 2026): only households with at least one member (the head included) in that sector, as GET /staff/resident-analytics counts them.",
         querystring: z.object({
           barangay: z.string().optional(),
           q: z.string().trim().max(100).optional(),
+          sector: z.enum(SECTORS).optional().meta({
+            description:
+              "Sectors filter (owner, 7 Dec 2026): only households with at least one member (the head included) in this sector, by the registry's rule (the record's flags; senior also by age 60+; living people who have not moved out). Any other value is 400 VALIDATION_FAILED",
+          }),
           cursor: z.string().optional(),
           limit: z.coerce.number().int().min(1).max(200).default(50),
         }),
@@ -663,6 +670,20 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
       const ctx = await requireStaff(req);
       let rows = await store.repo(C.households).all(req.query.barangay ? { barangay: req.query.barangay } : {});
       rows = scopeList(ctx.person, 'residents', rows, (h) => h.barangay);
+      if (req.query.sector && rows.length) {
+        // Sectors filter: the heads, the residents linked as members (within the person's barangays) and the members.
+        const members = await store.repo(C.familyMembers).find({ in: { household_id: rows.map((h) => h.id) } });
+        const ids = [...new Set([...rows.map((h) => h.owner_account_id), ...members.flatMap((m) => m.linked_account_id ?? [])])];
+        const accounts = scopeList(
+          ctx.person,
+          'residents',
+          await store.repo(C.residentAccounts).find({ in: { id: ids } }),
+          (a) => a.barangay,
+        );
+        const records = accounts.length ? await store.repo(C.individuals).find({ in: { account_id: accounts.map((a) => a.id) } }) : [];
+        const inSector = sectorMembers(req.query.sector, manilaDate(clock.now()), accounts, records, rows, members).households;
+        rows = rows.filter((h) => inSector.has(h.id));
+      }
       const items = [];
       for (const h of rows) {
         const f = await store.repo(C.families).findOne({ household_id: h.id });

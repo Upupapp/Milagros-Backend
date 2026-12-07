@@ -2,6 +2,31 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: sectors filter on the Residents overview (owner, 7 Dec 2026)
+
+Additive (OpenAPI refrozen: four new optional query parameters and two new response fields; nothing removed, renamed or
+made required on input).
+- **`sector` on `GET /staff/resident-analytics`** (`getResidentAnalytics`): optional, one of `senior`, `pwd`,
+  `solo_parent`, `voter`, `four_ps`, `farmer`, `fisherfolk` (the registry's keys, as `GET /staff/registry/people`
+  `sector`); any other value is `400 VALIDATION_FAILED`. With it every block counts only residents in that sector, by
+  the registry's rule (the record's flags; senior also by age 60+ today; living people who have not moved out):
+  `registrations`, `verification`, `funnel`, `digital_id`, `channels` (accounts and staff-entered members),
+  `demographics`, `series` and `compare`; `households.households` is the households with at least one member (the head
+  included) in the sector. Scope (LGU or barangay) and `barangay_id` work as before. New response field `sector`
+  (the key, or `null` without the filter), also echoed as `filters.sector`; the `summary` sentences name the sector's
+  people ("2 persons with disability are registered.", "No senior citizens are waiting for verification now.").
+- **`sector` on `GET /staff/overview-exports/{page}`** (`exportOverview`): the same values, applied to the residents
+  page (the file equals the page, QA2-02) and named in the file's title; ignored by the other pages.
+- **`sectors` on `VerificationQueueRow`** (`listVerificationQueue` items, `getVerification` `submission`, and the
+  `decideVerification` reply's `submission`): the resident's sector keys in that order, by the same rule; `[]` when none
+  is recorded.
+- **`sector` on `GET /staff/verification-queue`** (`listVerificationQueue`): optional, the same keys (anything else
+  `400 VALIDATION_FAILED`); only residents in the sector (living, not moved out), with `total` counted after it. With
+  the default `status=open` its `total` equals the overview's `verification.waiting` for the same sector and scope.
+- **`sector` on `GET /staff/households`** (`listHouseholds`): optional, the same keys; only households with at least one
+  member (the head included) in the sector, as the overview's `households.households` counts them. Neither list has a
+  filter object, so the sector is not echoed there.
+
 ## Unreleased: people's names, barangays and offices in text people read (standards batch 2, owner, 6 Dec 2026)
 
 Additive (OpenAPI refrozen: one new optional request field; field descriptions updated; nothing removed or renamed;

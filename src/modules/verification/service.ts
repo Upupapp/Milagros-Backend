@@ -21,6 +21,8 @@ import { assertCanRead, attachFile, signedFileUrl } from '../files/service.ts';
 import { STATUS } from '../reference/data.ts';
 import { ensureIndividual } from '../residents/profile.ts';
 import { findResident, residentRecord } from '../residents/service.ts';
+import { ageOn, isInSector, sectorsOf, type Sector } from '../registry/people.ts';
+import { manilaDate } from '../../lib/time.ts';
 
 /** The ID types the mobile register screen offers (register_screen.dart `_idTypes`). */
 export const ID_TYPES = ['PhilSys', "Driver's license", 'UMID'] as const;
@@ -276,6 +278,8 @@ export async function citizenVerificationFiles(req: FastifyRequest) {
 
 async function queueRow(tx: RepositoryFactory, s: VerificationSubmissionRow, now: Date) {
   const a = await tx.repo(C.residentAccounts).require(s.account_id);
+  // Sectors filter (owner, 7 Dec 2026): the resident's sectors by the registry's rule, for staff to check against the papers.
+  const ind = await tx.repo(C.individuals).findOne({ account_id: a.id });
   return {
     ...submissionDto(s),
     resident_id: a.id,
@@ -287,12 +291,13 @@ async function queueRow(tx: RepositoryFactory, s: VerificationSubmissionRow, now
     blocked: a.blocked,
     waiting_days: isOpen(s) ? Math.max(0, Math.floor((now.getTime() - Date.parse(s.submitted_at)) / 86_400_000)) : null,
     can_review: isOpen(s) && !a.blocked,
+    sectors: sectorsOf(ind ?? {}, ageOn(ind?.birthdate ?? a.birthdate, manilaDate(now))),
   };
 }
 
 export async function verificationQueue(
   req: FastifyRequest,
-  q: { status?: string; barangay?: string; q?: string; cursor?: string; limit: number },
+  q: { status?: string; barangay?: string; q?: string; cursor?: string; limit: number; sector?: Sector },
   brgy: string | undefined,
 ) {
   const ctx = await requireStaff(req);
@@ -304,6 +309,19 @@ export async function verificationQueue(
   const status = q.status ?? 'open';
   if (status === 'open') rows = rows.filter(isOpen);
   else if (status !== 'all') rows = rows.filter((r) => r.status === status);
+  // Sectors filter (owner, 7 Dec 2026): only residents in the sector, by the registry's rule (as the Residents overview).
+  if (q.sector && rows.length) {
+    const ids = [...new Set(rows.map((r) => r.account_id))];
+    const records = new Map((await store.repo(C.individuals).find({ in: { account_id: ids } })).map((r) => [r.account_id, r]));
+    const today = manilaDate(clock.now());
+    const sector = q.sector;
+    const keep = new Set(
+      (await store.repo(C.residentAccounts).find({ in: { id: ids } }))
+        .filter((a) => isInSector(records.get(a.id) ?? {}, records.get(a.id)?.birthdate ?? a.birthdate, sector, today))
+        .map((a) => a.id),
+    );
+    rows = rows.filter((r) => keep.has(r.account_id));
+  }
   const items = [];
   for (const r of rows) items.push(await queueRow(store, r, clock.now()));
   let list = items;

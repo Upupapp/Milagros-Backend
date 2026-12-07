@@ -10,6 +10,7 @@ import { overviewExport, type Format } from './exports.ts';
 import { OVERVIEW_PAGES } from './policy.ts';
 import { SOURCES } from '../sakuna-insights/register.ts';
 import { Cards, SeriesHead, gated } from './series-schema.ts';
+import { SECTORS } from '../registry/people.ts';
 
 /** A real calendar date (YYYY-MM-DD); 2026-02-31 is refused. */
 const Day = z
@@ -608,6 +609,12 @@ const NetByMethodByDay = z
   .meta({ description: 'GF-26: net centavos per method per day; the days add up to collections.by_method' });
 const RangeQuery = { from: Day.optional(), to: Day.optional(), barangay_id: z.string().min(1).max(64).optional(), compare: CompareQuery };
 const Method = z.enum(['GCash', 'Maya', 'Onsite']);
+/** The Residents overview's sector filter (owner, 7 Dec 2026): the registry's sector keys (GET /staff/registry/people `sector`). */
+const Sector = z.enum(SECTORS);
+const SectorQuery = Sector.optional().meta({
+  description:
+    "Sectors filter: every figure counts only residents in this sector, by the registry's rule (the record's flags; senior also by age 60+; living people who have not moved out). `households` counts the households with at least one member in it. Scope is unchanged. Any other value is 400 VALIDATION_FAILED",
+});
 
 const sectionRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get(
@@ -618,12 +625,15 @@ const sectionRoutes: FastifyPluginAsyncZod = async (app) => {
         operationId: 'getResidentAnalytics',
         summary: 'Residents overview figures: registered, verification, funnel, Digital IDs, channels, age × sex (DB-30)',
         description:
-          'Counts only: no census or population figure (Q-52). Blocks: `registrations`, `funnel`, `channels`, `demographics` (Resident registry), `verification` (Verification queue), `households` (Households), `digital_id` (Digital ID → Resident IDs). Age × sex is suppressed on the server (Q-17). Digital ID claimed and the staff registration channel are recorded from `recorded_since`; older records are "not recorded" (Q-53, Q-60). Default range 30 days. API-DASHBOARDS.md §3.',
-        querystring: z.object(RangeQuery),
+          'Counts only: no census or population figure (Q-52). Blocks: `registrations`, `funnel`, `channels`, `demographics` (Resident registry), `verification` (Verification queue), `households` (Households), `digital_id` (Digital ID → Resident IDs). Age × sex is suppressed on the server (Q-17). Digital ID claimed and the staff registration channel are recorded from `recorded_since`; older records are "not recorded" (Q-53, Q-60). Default range 30 days. API-DASHBOARDS.md §3. Optional `sector` (owner, 7 Dec 2026) narrows every figure to the residents in that sector; it is echoed as `sector` and `filters.sector`.',
+        querystring: z.object({ ...RangeQuery, sector: SectorQuery }),
         response: {
           200: z.object({
             contract: z.literal('resident-analytics-v1'),
             ...Head,
+            sector: Sector.nullable().meta({
+              description: 'The sector every figure is counted for (the `sector` asked); null for every resident',
+            }),
             registrations: block(Registrations),
             verification: block(Verification),
             funnel: block(Funnel),
@@ -726,6 +736,7 @@ const overviewExportRoutes: FastifyPluginAsyncZod = async (app) => {
           office_id: z.uuid().optional(),
           level: z.enum(['info', 'warning', 'danger']).optional(),
           method: Method.optional(),
+          sector: SectorQuery,
         }),
         response: { 200: z.any().meta({ description: 'The file bytes' }), ...errorResponses(400, 401, 403, 409) },
       },
