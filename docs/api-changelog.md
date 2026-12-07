@@ -2,6 +2,24 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: a household's applications for the household page (owner, 7 Dec 2026)
+
+Additive (OpenAPI refrozen: one new operation; nothing removed, renamed or made required).
+- **`GET /staff/households/{id}/applications`** (`getHouseholdApplications`): the Dokyu requests and Tulong
+  applications of a household's people with an account, for the household page's charts. Guard, `id` forms (household
+  id, or the head's account id / resident number) and barangay scope as `GET /staff/households/{id}` (`403 OUT_OF_SCOPE`
+  outside your barangays, `404 NOT_FOUND`). People read: the head and each member linked to a resident account whose
+  barangay is in your scope. Their requests are the ones `GET /staff/residents/{id}/requests` lists in `items` for each
+  of them (`possible` matches are not included). Query `months` (1 to 36, default 12; anything else
+  `400 VALIDATION_FAILED`): only requests submitted from the 1st of the month `months - 1` months ago (Manila time).
+  Reply: `household_id`, `months`, `from` (YYYY-MM-DD), `as_of` (ISO timestamp), `accounts` (people read), `items`
+  newest first (`id`, `reference_no`, `kind` `dokyu`|`tulong`, `service`, `status` as stored, `submitted_at`,
+  `closed_at`, `source`, `amount_centavos` from the payout or the imported release, else null, and `member`:
+  `member_id` (null for the head), `account_id`, `name`, `relationship` ("Head" or the member's relationship)),
+  `counts.dokyu` / `counts.tulong` (status → count, null for a withheld kind), `released_centavos` (cash released on
+  the Tulong items counted, status Released or Completed; null when Tulong is withheld) and `withheld`, exactly as on
+  the resident: Dokyu needs the Dokyu tab and Tulong the Tulong tab.
+
 ## Unreleased: sectors filter on the Residents overview (owner, 7 Dec 2026)
 
 Additive (OpenAPI refrozen: four new optional query parameters and two new response fields; nothing removed, renamed or

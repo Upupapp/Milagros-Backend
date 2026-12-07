@@ -8,10 +8,11 @@ import { AppError, errorResponses } from '../../lib/errors.ts';
 import { requireCitizen } from '../../plugins/auth.ts';
 import { normalizeAnswerKeys } from '../../lib/casing.ts';
 import { assertCan, assertInScope, requireStaff, scopeList, staffGuard } from '../access/service.ts';
+import { canOpenTab } from '../access/engine.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { markNoChange } from '../audit/no-change.ts';
 import { fullName } from '../../lib/format-name.ts';
-import { manilaDate } from '../../lib/time.ts';
+import { manilaDate, manilaDays } from '../../lib/time.ts';
 import { SECTORS, sectorMembers } from '../registry/people.ts';
 import {
   assertMemberRoom,
@@ -23,6 +24,7 @@ import {
   nextPosition,
   toMobileMember,
 } from './households.ts';
+import { STATUS } from '../reference/data.ts';
 import { OPTIONS } from './options.ts';
 import { ageOn, ensureIndividual } from './profile.ts';
 import { applyIndividualPatch, findResident } from './service.ts';
@@ -743,6 +745,146 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
       if (!h) throw new AppError(404, 'NOT_FOUND', `No household "${req.params.id}"`);
       assertInScope(ctx.person, 'residents', h.barangay);
       return staffView(h);
+    },
+  );
+
+  // Household page charts (owner, 7 Dec 2026): the Dokyu requests and Tulong applications of the household's people who
+  // have an account (the head, and members linked to a resident account), as GET /staff/residents/{id}/requests
+  // attributes them to each person, over the last `months` calendar months.
+  app.get(
+    '/staff/households/:id/applications',
+    {
+      preHandler: staffGuard({ tab: 'residents', sub: 'Households' }),
+      schema: {
+        tags: ['residents'],
+        operationId: 'getHouseholdApplications',
+        summary: "The Dokyu requests and Tulong applications of a household's members (household page charts)",
+        description:
+          "Scoped by the household's barangay, as GET /staff/households/{id}. `id` is the household id, or the head's account id / " +
+          'resident number. The people read are the head and each member linked to a resident account whose barangay is in your ' +
+          'scope; their requests are the ones GET /staff/residents/{id}/requests lists for each of them (filed by them, and past ' +
+          'imported records linked to them; unlinked possible matches are not included). Only requests submitted in the last ' +
+          '`months` calendar months (Manila time, the current month included; default 12) are counted, newest first. As on the ' +
+          'resident: Dokyu needs the Dokyu tab and Tulong the Tulong tab; a kind you cannot open is left out of `items`, its ' +
+          '`counts` entry is null and it is named in `withheld`. `released_centavos`: the cash released (payouts and imported ' +
+          'releases) on the Tulong items counted; null when Tulong is withheld. Statuses are the stored request statuses.',
+        security: bearer,
+        params: z.object({ id: z.string().min(1) }),
+        querystring: z.object({ months: z.coerce.number().int().min(1).max(36).default(12) }),
+        response: {
+          200: z.object({
+            household_id: z.string(),
+            months: z.number().int(),
+            from: z.string().meta({ description: 'First Manila date counted (YYYY-MM-DD): the 1st of the month `months - 1` months ago' }),
+            as_of: z.string().meta({ description: 'When the reply was made (ISO timestamp)' }),
+            accounts: z.number().int().meta({ description: 'How many of the household’s people with an account were read' }),
+            items: z.array(
+              z.object({
+                id: z.string(),
+                reference_no: z.string(),
+                kind: z.enum(['dokyu', 'tulong']),
+                service: z.string(),
+                status: z.string(),
+                submitted_at: z.string(),
+                closed_at: z.string().nullable(),
+                source: z.string(),
+                amount_centavos: z.number().int().nullable(),
+                member: z.object({
+                  member_id: z.string().nullable().meta({ description: 'The family member id; null for the head of household' }),
+                  account_id: z.string(),
+                  name: z.string(),
+                  relationship: z.string().meta({ description: '"Head", or the member’s relationship to the head' }),
+                }),
+              }),
+            ),
+            counts: z.object({
+              dokyu: z.record(z.string(), z.number().int()).nullable(),
+              tulong: z.record(z.string(), z.number().int()).nullable(),
+            }),
+            released_centavos: z.number().int().nullable(),
+            withheld: z.array(z.enum(['dokyu', 'tulong'])),
+          }),
+          ...errorResponses(400, 401, 403, 404),
+        },
+      },
+    },
+    async (req) => {
+      const ctx = await requireStaff(req);
+      let h = await store.repo(C.households).get(req.params.id);
+      if (!h) {
+        const account = await findResident(store, req.params.id).catch((err: unknown) => {
+          if (err instanceof AppError && err.statusCode === 404) return null;
+          throw err;
+        });
+        if (account) h = await store.repo(C.households).findOne({ owner_account_id: account.id });
+      }
+      if (!h) throw new AppError(404, 'NOT_FOUND', `No household "${req.params.id}"`);
+      assertInScope(ctx.person, 'residents', h.barangay);
+      const now = clock.now();
+      const kinds = (['dokyu', 'tulong'] as const).filter((k) => canOpenTab(ctx.person, k));
+      const withheld = (['dokyu', 'tulong'] as const).filter((k) => !kinds.includes(k));
+      const months = req.query.months;
+      const [y, m] = manilaDate(now).split('-').map(Number) as [number, number];
+      const start = new Date(Date.UTC(y, m - 1 - (months - 1), 1)).toISOString().slice(0, 10);
+      const since = manilaDays(start).gte!;
+
+      // Who: the head, then the members linked to an account (within the person's barangays).
+      const members = await store.repo(C.familyMembers).all({ household_id: h.id });
+      const who = new Map<string, { member_id: string | null; name: string; relationship: string }>();
+      const accounts = scopeList(
+        ctx.person,
+        'residents',
+        await store.repo(C.residentAccounts).find({
+          in: { id: [h.owner_account_id, ...members.flatMap((x) => x.linked_account_id ?? [])] },
+        }),
+        (a) => a.barangay,
+      );
+      for (const a of accounts)
+        if (a.id === h.owner_account_id) who.set(a.id, { member_id: null, name: fullName(a), relationship: 'Head' });
+      for (const x of members)
+        if (x.linked_account_id && accounts.some((a) => a.id === x.linked_account_id) && !who.has(x.linked_account_id))
+          who.set(x.linked_account_id, { member_id: x.id, name: x.full_name, relationship: x.relationship_to_head });
+
+      const rows =
+        who.size && kinds.length
+          ? (await store.repo(C.requests).find({ in: { applicant_account_id: [...who.keys()] } }))
+              .filter((r) => (kinds as readonly string[]).includes(r.kind) && r.submitted_at >= since)
+              .sort((a, b) => b.submitted_at.localeCompare(a.submitted_at) || a.id.localeCompare(b.id))
+          : [];
+      const payouts = rows.length
+        ? new Map((await store.repo(C.tulongPayouts).find({ in: { request_id: rows.map((r) => r.id) } })).map((p) => [p.request_id, p]))
+        : new Map<string, { amount_centavos: number | null }>();
+      const items = rows.map((r) => ({
+        id: r.id,
+        reference_no: r.reference_no,
+        kind: r.kind,
+        service: r.type_name,
+        status: r.status,
+        submitted_at: r.submitted_at,
+        closed_at: r.closed_at,
+        source: r.source,
+        amount_centavos: payouts.get(r.id)?.amount_centavos ?? r.imported?.amount_centavos ?? null,
+        member: { account_id: r.applicant_account_id!, ...who.get(r.applicant_account_id!)! },
+      }));
+      const countOf = (k: 'dokyu' | 'tulong') =>
+        kinds.includes(k)
+          ? items.filter((i) => i.kind === k).reduce<Record<string, number>>((o, i) => ({ ...o, [i.status]: (o[i.status] ?? 0) + 1 }), {})
+          : null;
+      return {
+        household_id: h.id,
+        months,
+        from: start,
+        as_of: now.toISOString(),
+        accounts: who.size,
+        items,
+        counts: { dokyu: countOf('dokyu'), tulong: countOf('tulong') },
+        released_centavos: kinds.includes('tulong')
+          ? items
+              .filter((i) => i.kind === 'tulong' && ([STATUS.released, STATUS.completed] as string[]).includes(i.status))
+              .reduce((sum, i) => sum + (i.amount_centavos ?? 0), 0)
+          : null,
+        withheld,
+      };
     },
   );
 

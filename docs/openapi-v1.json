@@ -21307,6 +21307,292 @@
         }
       }
     },
+    "/api/v1/staff/households/{id}/applications": {
+      "get": {
+        "operationId": "getHouseholdApplications",
+        "summary": "The Dokyu requests and Tulong applications of a household's members (household page charts)",
+        "tags": [
+          "residents"
+        ],
+        "description": "Scoped by the household's barangay, as GET /staff/households/{id}. `id` is the household id, or the head's account id / resident number. The people read are the head and each member linked to a resident account whose barangay is in your scope; their requests are the ones GET /staff/residents/{id}/requests lists for each of them (filed by them, and past imported records linked to them; unlinked possible matches are not included). Only requests submitted in the last `months` calendar months (Manila time, the current month included; default 12) are counted, newest first. As on the resident: Dokyu needs the Dokyu tab and Tulong the Tulong tab; a kind you cannot open is left out of `items`, its `counts` entry is null and it is named in `withheld`. `released_centavos`: the cash released (payouts and imported releases) on the Tulong items counted; null when Tulong is withheld. Statuses are the stored request statuses.",
+        "parameters": [
+          {
+            "schema": {
+              "default": 12,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 36
+            },
+            "in": "query",
+            "name": "months",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "household_id": {
+                      "type": "string"
+                    },
+                    "months": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "from": {
+                      "type": "string",
+                      "description": "First Manila date counted (YYYY-MM-DD): the 1st of the month `months - 1` months ago"
+                    },
+                    "as_of": {
+                      "type": "string",
+                      "description": "When the reply was made (ISO timestamp)"
+                    },
+                    "accounts": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "How many of the household’s people with an account were read"
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "reference_no": {
+                            "type": "string"
+                          },
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "dokyu",
+                              "tulong"
+                            ]
+                          },
+                          "service": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string"
+                          },
+                          "submitted_at": {
+                            "type": "string"
+                          },
+                          "closed_at": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "source": {
+                            "type": "string"
+                          },
+                          "amount_centavos": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "member": {
+                            "type": "object",
+                            "properties": {
+                              "member_id": {
+                                "description": "The family member id; null for the head of household",
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "account_id": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "relationship": {
+                                "type": "string",
+                                "description": "\"Head\", or the member’s relationship to the head"
+                              }
+                            },
+                            "required": [
+                              "member_id",
+                              "account_id",
+                              "name",
+                              "relationship"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "reference_no",
+                          "kind",
+                          "service",
+                          "status",
+                          "submitted_at",
+                          "closed_at",
+                          "source",
+                          "amount_centavos",
+                          "member"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "counts": {
+                      "type": "object",
+                      "properties": {
+                        "dokyu": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "tulong": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "dokyu",
+                        "tulong"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "released_centavos": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "withheld": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "dokyu",
+                          "tulong"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "household_id",
+                    "months",
+                    "from",
+                    "as_of",
+                    "accounts",
+                    "items",
+                    "counts",
+                    "released_centavos",
+                    "withheld"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/staff/households/{id}/members": {
       "post": {
         "operationId": "addHouseholdMember",

@@ -3,6 +3,24 @@
 API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); app-facing gaps in
 [`docs/mobile-contract-gaps.md`](docs/mobile-contract-gaps.md). This file records repository-level changes.
 
+## Unreleased: a household's applications for the household page (owner, 7 Dec 2026)
+
+- **`GET /staff/households/{id}/applications`** (`getHouseholdApplications`, `residents/household-routes.ts`) feeds the
+  redesigned household page's Applications donut and 12-month timeline: the Dokyu requests and Tulong applications of
+  the household's people with an account (the head, and members linked to a resident account in the viewer's
+  barangays), as `GET /staff/residents/{id}/requests` attributes them to each person (filed by them, or a past imported
+  record linked to them; unlinked possible matches are not counted). It sits beside `GET /staff/households/{id}` and
+  takes the same guard (Households sub function), the same `id` forms and the same barangay scope; each kind follows the
+  per-resident rule (Dokyu needs the Dokyu tab, Tulong the Tulong tab; a kind the viewer cannot open is left out, its
+  count is null and it is named in `withheld`). The window is the last `months` calendar months in Manila time
+  (default 12, 1 to 36). The reply has the items (with the member each belongs to), counts by stored status per kind,
+  `released_centavos` for the Tulong items counted (null when Tulong is withheld), `accounts`, `from` and `as_of`. It
+  reads by indexed IN queries (family members by household, accounts by id, requests by applicant account, payouts by
+  request) and is audited as a staff read (`household.applications_read`).
+- **Tests:** `test/routes/household-applications.test.ts` (the window, order, counts and amount; an imported record
+  linked to a member; an unlinked one left out; a kind withheld; a member outside the viewer's barangays left out; no
+  kinds at all; 403 out of scope and without Households, 404, 401, 400 and the audit row).
+
 ## Unreleased: sectors filter on the Residents overview (owner, 7 Dec 2026)
 
 - **`GET /staff/resident-analytics?sector=`** takes one of the registry's sector keys (`senior`, `pwd`, `solo_parent`,
