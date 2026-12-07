@@ -4,6 +4,7 @@
  */
 import type { ImportMapping } from '../../data/collections.ts';
 import { serialToDate } from '../../lib/xlsx-read.ts';
+import { fullName } from '../../lib/format-name.ts';
 
 export type FieldKind = 'text' | 'date' | 'number' | 'enum';
 export interface FieldDef {
@@ -335,5 +336,6 @@ export function splitFullName(full: string): { first: string; middle: string | n
   const last = tokens.slice(start).join(' ');
   return { ...restOf(tokens.slice(0, start)), last, suffix };
 }
-export const displayName = (p: { first: string; middle: string | null; last: string; suffix: string | null }) =>
-  [p.first, p.middle, p.last, p.suffix].filter(Boolean).join(' ');
+/** Name parts from a file as their stored full name, "First Middle Last Suffix" (src/lib/format-name.ts). */
+export const partsFullName = (p: { first: string; middle: string | null; last: string; suffix: string | null }) =>
+  fullName({ first_name: p.first, middle_name: p.middle, last_name: p.last, suffix: p.suffix });

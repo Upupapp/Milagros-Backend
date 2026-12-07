@@ -58,6 +58,7 @@ import {
   Supersede,
 } from './schemas.ts';
 import { assertWithin } from '../../lib/row-limits.ts';
+import { displayName } from '../../lib/format-name.ts';
 const base = { tags: ['sakuna'], security: [{ bearerAuth: [] }] };
 const errors = errorResponses(400, 401, 403, 404, 409, 503);
 const params = z.object({ id: z.uuid() });
@@ -157,7 +158,7 @@ export const alertRoutes: FastifyPluginAsyncZod = async (app) => {
       return {
         user_id: user.id,
         account_id: a.id,
-        display_name: [a.first_name, a.last_name].join(' '),
+        display_name: displayName(a),
         barangay_id: a.barangay_id,
         registered: true as const,
       };

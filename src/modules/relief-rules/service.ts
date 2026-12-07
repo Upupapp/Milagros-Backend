@@ -17,6 +17,7 @@ import { provenance } from '../relief/service.ts';
 import { preview } from './preview.ts';
 import * as S from './schemas.ts';
 import { assertWithin } from '../../lib/row-limits.ts';
+import { displayName } from '../../lib/format-name.ts';
 const now = (r: FastifyRequest) => r.server.deps.clock.now().toISOString();
 const bound = (n: number) => {
   assertWithin(n, 500, 'rule references', { message: 'Complete scoped references unavailable; narrow scope' });
@@ -365,7 +366,7 @@ export async function operational(req: FastifyRequest, tx: RepositoryFactory, id
             label_source: def ? 'current_lookup' : 'recorded_snapshot',
           }
         : null,
-      family: { family_name: `${head.first_name} ${head.last_name} family` },
+      family: { family_name: `${displayName(head)} family` },
       applicable_assignment: p.assignment,
     };
   }

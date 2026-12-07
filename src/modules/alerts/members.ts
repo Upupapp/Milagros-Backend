@@ -11,10 +11,9 @@ import type { RepositoryFactory } from '../../ports/repository.ts';
 import { communityScope, communityVisible } from './access.ts';
 import { currentMembership } from './audience.ts';
 import { assertWithin } from '../../lib/row-limits.ts';
+import { displayName, fullName } from '../../lib/format-name.ts';
 
 const MANAGE = 'Manage advisory targeting';
-const displayName = (a: { first_name: string; last_name: string; suffix?: string | null }) =>
-  [a.first_name, a.last_name, a.suffix].filter(Boolean).join(' ');
 
 /** Active memberships per community: the member count the audience list shows. */
 export async function memberCounts(tx: RepositoryFactory, items: AlertCommunityRow[]) {
@@ -74,9 +73,7 @@ export async function searchCandidates(req: FastifyRequest, tx: RepositoryFactor
       (a) =>
         a.barangay_id === community.barangay_id &&
         !a.blocked &&
-        [displayName(a), [a.first_name, a.middle_name, a.last_name].filter(Boolean).join(' '), a.resident_no].some((t) =>
-          t.toLowerCase().includes(needle),
-        ),
+        [displayName(a), fullName(a), a.resident_no].some((t) => t.toLowerCase().includes(needle)),
     )
     .sort(
       (a, b) =>

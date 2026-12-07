@@ -27,8 +27,8 @@ import { can, canAny, canOpenSub, inScope } from '../access/engine.ts';
 import { subSlug } from '../access/portal/nav.ts';
 import type { ServiceDefinition } from '../catalog/portal/service-def.ts';
 import { definitionAt } from '../catalog/service.ts';
-import { fullName } from '../identity/service.ts';
-import { displayName, splitFullName, type FieldDef, type Normalized } from './fields.ts';
+import { fullName } from '../../lib/format-name.ts';
+import { partsFullName, splitFullName, type FieldDef, type Normalized } from './fields.ts';
 import {
   RowProblem,
   type Candidate,
@@ -128,6 +128,17 @@ async function fields(tx: RepositoryFactory): Promise<FieldDef[]> {
       max: 80,
       headers: ['middlename', 'middle initial', 'mi'],
       hint: 'Optional.',
+    },
+    {
+      // Standards batch 2: a suffix wherever a resident's name is entered, as the citizen registry import has.
+      key: 'suffix',
+      label: 'Suffix',
+      required: false,
+      kind: 'text',
+      max: 10,
+      headers: ['name extension', 'extension'],
+      exactHeaders: ['ext', 'jr sr'],
+      hint: 'Jr., Sr., III … Optional, with the name columns.',
     },
     {
       key: 'birthdate',
@@ -300,7 +311,7 @@ function evaluate(c: ImportContext, r: PreparedRow, list: readonly Programme[], 
   const full = str(v, 'name');
   const parts =
     str(v, 'last_name') && str(v, 'first_name')
-      ? { first: str(v, 'first_name')!, middle: str(v, 'middle_name'), last: str(v, 'last_name')!, suffix: null }
+      ? { first: str(v, 'first_name')!, middle: str(v, 'middle_name'), last: str(v, 'last_name')!, suffix: str(v, 'suffix') }
       : full
         ? splitFullName(full)
         : null;
@@ -309,7 +320,7 @@ function evaluate(c: ImportContext, r: PreparedRow, list: readonly Programme[], 
   const programme = list.find((p) => p.svc.item === v['service']) ?? null;
   if (programme && !can(c.staff.person, TAB, programme.svc.item, ACTION)) problems.push(`You cannot import ${programme.svc.item} records.`);
   const barangay = brgys.find((b) => b.name === v['barangay']) ?? null;
-  if (barangay && !inScope(c.staff.person, TAB, barangay.name)) problems.push(`${barangay.name} is outside your barangays.`);
+  if (barangay && !inScope(c.staff.person, TAB, barangay.name)) problems.push(`Barangay ${barangay.name} is outside your barangays.`);
   const status = (str(v, 'status') ?? 'Released') as Evaluated['status'];
   const date = str(v, 'date') ?? '';
   const applied = str(v, 'date_applied') ?? date;
@@ -328,7 +339,7 @@ function evaluate(c: ImportContext, r: PreparedRow, list: readonly Programme[], 
     problems,
     programme,
     barangay,
-    name: parts ? displayName(parts) : (full ?? ''),
+    name: parts ? partsFullName(parts) : (full ?? ''),
     key: parts ? matchKey(parts.first, parts.last) : '',
     parts: parts ? { first: parts.first, middle: parts.middle, last: parts.last } : null,
     birthdate: str(v, 'birthdate'),

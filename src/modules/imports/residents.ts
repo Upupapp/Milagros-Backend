@@ -24,12 +24,12 @@ import { normalizeMobile } from '../../ports/auth.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { can, canOpenSub, inScope } from '../access/engine.ts';
 import { subSlug } from '../access/portal/nav.ts';
-import { fullName } from '../identity/service.ts';
+import { fullName } from '../../lib/format-name.ts';
 import { STATUS } from '../reference/data.ts';
 import { assertMemberRoom, ensureHousehold, membersOf, nextPosition } from '../residents/households.ts';
 import { OPTIONS } from '../residents/options.ts';
 import { completeness, individualFromAccount } from '../residents/profile.ts';
-import { YES, YES_NO_ALIASES, displayName, type FieldDef, type Normalized } from './fields.ts';
+import { YES, YES_NO_ALIASES, partsFullName, type FieldDef, type Normalized } from './fields.ts';
 import { RowProblem, type CheckResult, type ImportContext, type ImportHandler, type PreparedRow, type WriteResult } from './kinds.ts';
 import { accountNameKey, linkImportedRequests } from './link.ts';
 
@@ -335,7 +335,7 @@ async function fields(tx: RepositoryFactory): Promise<FieldDef[]> {
 const str = (v: Normalized, k: string) => (typeof v[k] === 'string' ? (v[k] as string) : null);
 const flag = (v: Normalized, k: string) => v[k] === YES;
 const personName = (v: Normalized) =>
-  displayName({
+  partsFullName({
     first: str(v, 'first_name') ?? '',
     middle: str(v, 'middle_name'),
     last: str(v, 'last_name') ?? '',
@@ -365,7 +365,7 @@ function rowProblems(c: ImportContext, r: PreparedRow, role: 'holder' | 'member'
     else v['mobile'] = m;
   }
   const brgy = str(v, 'barangay');
-  if (brgy && !inScope(c.staff.person, TAB, brgy)) out.push(`${brgy} is outside your barangays.`);
+  if (brgy && !inScope(c.staff.person, TAB, brgy)) out.push(`Barangay ${brgy} is outside your barangays.`);
   return out;
 }
 

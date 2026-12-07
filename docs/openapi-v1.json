@@ -13442,7 +13442,7 @@
             "description": "v1.1.5: still to pay, in centavos: null while the fee is not set, 0 when free or already receipted. BE-11: also 0 once the request is closed unpaid (Cancelled, Rejected…): nothing is to be paid on it"
           },
           "amount_due": {
-            "description": "v1.1.5: `amount_due_centavos` formatted (e.g. \"₱250\", \"₱0\"); null while the fee is not set",
+            "description": "v1.1.5: `amount_due_centavos` formatted, always with two decimals (e.g. \"₱1,250.00\", \"₱0.00\"); null while the fee is not set",
             "type": [
               "string",
               "null"
@@ -19319,6 +19319,18 @@
                       {
                         "type": "string",
                         "maxLength": 40
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "suffix": {
+                    "description": "Standards batch 2 (optional): the suffix (Jr., Sr., III …), part of the locked name. The stored value (or empty for none) is accepted and changes nothing; any other value is 409 NAME_LOCKED.",
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 10
                       },
                       {
                         "type": "null"
@@ -26916,7 +26928,7 @@
         "tags": [
           "residents"
         ],
-        "description": "Births and deaths need Approve births and deaths (the Municipal Civil Registrar’s office); moves need Approve moves (the MPDC head). 403 SELF_REVIEW for an update you sent; 409 when it is no longer Pending Review or the person is already recorded as deceased or moved out. Rejecting needs a `reason` (400 REASON_REQUIRED) and changes nothing. Approving: died → the person’s `deceased_on`; moved_out → `moved_out_on` and `moved_to`; born → a new household member (born on `event_on`); moved_in → recorded only. Audited (barangay_update.decide, with the registry change).",
+        "description": "Births and deaths need Approve births and deaths (the Municipal Civil Registrar’s Office); moves need Approve moves (the MPDC head). 403 SELF_REVIEW for an update you sent; 409 when it is no longer Pending Review or the person is already recorded as deceased or moved out. Rejecting needs a `reason` (400 REASON_REQUIRED) and changes nothing. Approving: died → the person’s `deceased_on`; moved_out → `moved_out_on` and `moved_to`; born → a new household member (born on `event_on`); moved_in → recorded only. Audited (barangay_update.decide, with the registry change).",
         "requestBody": {
           "required": true,
           "content": {
@@ -308901,7 +308913,7 @@
                       "description": "v1.1.5: still to pay, in centavos: null while the fee is not set, 0 when free or already receipted. BE-11: also 0 once the request is closed unpaid (Cancelled, Rejected…): nothing is to be paid on it"
                     },
                     "amount_due": {
-                      "description": "v1.1.5: `amount_due_centavos` formatted (e.g. \"₱250\", \"₱0\"); null while the fee is not set",
+                      "description": "v1.1.5: `amount_due_centavos` formatted, always with two decimals (e.g. \"₱1,250.00\", \"₱0.00\"); null while the fee is not set",
                       "type": [
                         "string",
                         "null"

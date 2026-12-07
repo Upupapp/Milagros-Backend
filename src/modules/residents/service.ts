@@ -11,7 +11,7 @@ import { assertCan, assertInScope, requireStaff } from '../access/service.ts';
 import { visibleBarangays, tabByKey } from '../access/engine.ts';
 import { attachFile } from '../files/service.ts';
 import { accessLevelOf } from '../identity/access-level.ts';
-import { fullName } from '../identity/service.ts';
+import { fullName } from '../../lib/format-name.ts';
 import { resolveBarangayRef } from '../reference/barangay-ref.ts';
 import { CLASSES, type ClassLabel } from './options.ts';
 import { syncHousehold } from './households.ts';
@@ -392,6 +392,8 @@ interface StaffResidentPatch {
   classes?: ClassLabel[];
   expected_version?: number;
   name?: unknown;
+  /** Standards batch 2: the portal's edit form sends the suffix too. It is part of the locked name: the same value is a no-op. */
+  suffix?: string | null;
 }
 
 export async function staffPatchResident(req: FastifyRequest, id: string, body: StaffResidentPatch) {
@@ -402,6 +404,10 @@ export async function staffPatchResident(req: FastifyRequest, id: string, body: 
     assertInScope(ctx.person, 'residents', account.barangay);
     // Editing a row needs an action on that row's sub function (ACCESS_MODEL.md sweep rules).
     assertCan(ctx.person, 'residents', 'Resident registry', 'Edit');
+    if (body.suffix !== undefined && (body.suffix || null) !== (account.suffix || null))
+      throw new AppError(409, 'NAME_LOCKED', 'The name is locked. A change of name needs the resident to register again with their ID.', {
+        field: 'suffix',
+      });
     const ind = await ensureIndividual(tx, account);
     const patch: IndividualPatch = {};
     if (body.birthdate !== undefined) patch.birthdate = body.birthdate;

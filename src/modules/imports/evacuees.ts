@@ -19,7 +19,7 @@ import { AppError } from '../../lib/errors.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { personNameKey } from '../duplicates/matcher.ts';
 import { templateBytes } from '../evacuee-profiling/service.ts';
-import { YES, YES_NO_ALIASES, displayName, splitFullName, squash, type FieldDef, type Normalized } from './fields.ts';
+import { YES, YES_NO_ALIASES, partsFullName, splitFullName, squash, type FieldDef, type Normalized } from './fields.ts';
 import {
   RowProblem,
   type Candidate,
@@ -32,6 +32,7 @@ import {
 import { accountMatchKey, accountParts, matchKey, namesAgree } from './link.ts';
 import { IMPORT_RECORDS, SAKUNA_SUB, SAKUNA_TAB, canImportSakuna, municipal } from './sakuna-access.ts';
 import { formatDate } from '../../lib/format-date.ts';
+import { displayName } from '../../lib/format-name.ts';
 
 const yesNo = (key: string, label: string, headers: string[], hint = 'Yes or No (a tick or TRUE is Yes; blank is No).'): FieldDef => ({
   key,
@@ -156,7 +157,7 @@ const HEADS = new Set(['head', 'familyhead', 'householdhead', 'hhhead', 'puno', 
 const str = (v: Normalized, k: string) => (typeof v[k] === 'string' ? (v[k] as string) : null);
 const isHead = (v: Normalized) => HEADS.has(squash(str(v, 'relationship') ?? ''));
 const nameOf = (v: Normalized) =>
-  displayName({
+  partsFullName({
     first: str(v, 'first_name') ?? '',
     middle: str(v, 'middle_name'),
     last: str(v, 'last_name') ?? '',
@@ -223,7 +224,7 @@ async function registryMatches(
       out.push({
         kind: 'individual',
         id: ind.id,
-        name: `${a.first_name} ${a.last_name}`,
+        name: displayName(a),
         detail: [a.resident_no, a.barangay].filter(Boolean).join(' · '),
       });
   }

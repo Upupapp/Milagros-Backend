@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { C, type ResidentAccountRow, type Sex } from '../data/collections.ts';
 import { DEMO_PASSWORD } from '../ports/auth.ts';
+import { displayName } from '../lib/format-name.ts';
 import { DEMO_STAFF } from './demo-staff.ts';
 import { assignRoleRulingOffices } from '../modules/access/role-rulings.ts';
 import { resolveBarangayRef } from '../modules/reference/barangay-ref.ts';
@@ -243,14 +244,14 @@ export async function seedDemoUsers(store: DataStore, auth: AuthProvider) {
   for (const c of DEMO_CITIZENS) {
     if (await auth.findIdentity(c.email)) continue;
     await store.run(async (tx) => {
-      const displayName = `${c.first_name} ${c.last_name}`;
-      const identity = await auth.createIdentity({ email: c.email, phone: c.mobile, password: DEMO_PASSWORD, displayName });
+      const shownName = displayName(c);
+      const identity = await auth.createIdentity({ email: c.email, phone: c.mobile, password: DEMO_PASSWORD, displayName: shownName });
       const user = await tx.repo(C.users).insert({
         auth_uid: identity.uid,
         kind: 'citizen',
         email: c.email,
         mobile: c.mobile,
-        display_name: displayName,
+        display_name: shownName,
         person_id: null,
         disabled_at: null,
         token_version: 0,

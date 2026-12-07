@@ -2,6 +2,34 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: people's names, barangays and offices in text people read (standards batch 2, owner, 6 Dec 2026)
+
+Additive (OpenAPI refrozen: one new optional request field; field descriptions updated; nothing removed or renamed;
+the refreeze also picks up batch 1's `amount_due` description). Names come from `src/lib/format-name.ts`.
+- **`suffix` on `PATCH /staff/residents/{id}`** (`updateResident`): optional, trimmed, at most 10 characters, nullable.
+  It is part of the locked name: the stored suffix (or empty/null when there is none) is accepted and changes nothing;
+  any other value is `409 NAME_LOCKED` with `details.field: 'suffix'`. Endpoints that already took `suffix`, unchanged:
+  `POST /citizen/register` (`registerCitizen`), `PATCH /citizen/profile` (`updateCitizenProfile`, `personal.suffix`,
+  locked after verification like the rest of the name), `POST /staff/residents` (`addResident`), and the citizen
+  registry and evacuee imports (a Suffix column). The Tulong past-records import (`tulong_history`) now has an optional
+  Suffix column too (template column 5, after Middle name).
+- **Text fields whose wording changes** (clients read `error.code`, never the message):
+  - Names: advisory community members' `display_name` ("Juan Dela Cruz" → "Juan P. Dela Cruz Jr." when the resident has
+    a middle name or suffix); a new incident report's stored `reporter`; relief `family_label` / `family.label` /
+    `family.family_name` ("Juan P. Dela Cruz family") and the head's `name` in the relief intake family; the Affected
+    people `farmers_fisherfolk[].name` of a family head (now the full name, like the members); the evacuee import's
+    candidate `name`. The `POST /staff/exports` residents CSV `name` column and the registry households export's Head
+    column read "Dela Cruz, Juan Pedro Jr.".
+  - Barangays: registry report `summary` ("As of …, Barangay Tawad has …", "Barangay Tawad is the most complete …"),
+    overview `summary` sentences ("… in Barangay Tawad …"), the `resident.transferred` notice body ("… from Barangay
+    Tawad to Barangay Bacolod."), the Barangay updates `404 NOT_FOUND` messages, import row messages ("Barangay Tawad is
+    outside your barangays."). Newly seeded barangay halls are named "Barangay Tawad Hall"; the certificate of a
+    barangay-handled document reads "Issued on … at Barangay Tawad Hall."
+  - Offices: `403 CASHIER_ROLE_REQUIRED` / `403 WRONG_LEVEL` messages ("Municipal Treasurer's Office"), the Barangay
+    updates `403 MISSING_ACTION` message, the older-app incident acknowledgement body ("The Municipal Disaster Risk
+    Reduction Management Office has seen IR-… and is responding."), and a newly seeded office directory (full office
+    names, roles.ts head titles).
+
 ## Unreleased: dates, times and money in text people read (standards batch 1, owner, 6 Dec 2026)
 
 Text only (OpenAPI unchanged apart from one field description; no field, path, enum value or shape changes; JSON

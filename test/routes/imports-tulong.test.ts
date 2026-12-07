@@ -84,7 +84,13 @@ describe('historical imports: Tulong past records', () => {
     assert.equal((await call('GET', '/staff/imports/tulong_history/template', staffer)).json().error.code, 'MISSING_ACTION');
     const t = await app.inject({ method: 'GET', url: '/api/v1/staff/imports/tulong_history/template', headers: sa });
     assert.equal(t.statusCode, 200, t.body);
-    assert.deepEqual(readTable(t.rawPayload)[0]!.slice(5, 8), ['Barangay', 'Assistance type', 'Date released or decided']);
+    assert.deepEqual(readTable(t.rawPayload)[0]!.slice(4, 9), [
+      'Suffix',
+      'Birthdate',
+      'Barangay',
+      'Assistance type',
+      'Date released or decided',
+    ]);
     // Historical imports ruling (20 Nov 2026): the MSWDO head holds it by default.
     assert.equal((await call('GET', '/staff/imports/tulong_history/template', head)).statusCode, 200);
   });

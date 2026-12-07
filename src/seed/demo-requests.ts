@@ -3,7 +3,7 @@ import type { Clock } from '../ports/clock.ts';
 import type { DataStore, RepositoryFactory } from '../ports/repository.ts';
 import { definitionAt } from '../modules/catalog/service.ts';
 import type { EventBus } from '../modules/events/bus.ts';
-import { fullName } from '../modules/identity/service.ts';
+import { fullName } from '../lib/format-name.ts';
 import { statusPayload } from '../modules/requests/staff.ts';
 import { parseFee } from '../modules/catalog/seed.ts';
 import { insertPayment } from '../modules/payments/rows.ts';
@@ -119,7 +119,7 @@ export const DEMO_REQUESTS: DemoRequest[] = [
     service: 'tulong_educational',
     purpose: 'Tuition and allowance support',
     status: 'Rejected',
-    actor: 'Office of the Municipal Mayor Staff',
+    actor: 'Office of the Mayor Staff',
     remarks: EDU_REASON,
     adminRemarks: EDU_REASON,
     guidance: 'Upload an updated school document and submit a new Educational Assistance application.',

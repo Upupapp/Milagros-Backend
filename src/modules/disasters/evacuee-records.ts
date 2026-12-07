@@ -16,6 +16,7 @@ import { can, canOpenSub } from '../access/engine.ts';
 import { subSlug } from '../access/portal/nav.ts';
 import type { Person } from '../access/portal/types.ts';
 import { requireStaff, staffGuard } from '../access/service.ts';
+import { fullName } from '../../lib/format-name.ts';
 
 const SUBS = ['Evacuee monitoring', 'Damage & needs', 'Reports & executive'];
 export const canReadEvacueeRecords = (p: Person) =>
@@ -115,7 +116,7 @@ export function evacueeTotals(all: TotalsRow[], startedOn: string): z.infer<type
     },
   };
 }
-const nameOf = (r: EvacueeRecordRow) => [r.first_name, r.middle_name, r.last_name, r.suffix].filter(Boolean).join(' ');
+const nameOf = (r: EvacueeRecordRow) => fullName(r);
 
 export const evacueeRecordRoutes: FastifyPluginAsyncZod = async (app) => {
   const { store } = app.deps;

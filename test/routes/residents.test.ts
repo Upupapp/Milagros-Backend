@@ -329,6 +329,16 @@ describe('staff resident registry (Sprint 8)', () => {
     assert.equal(ok.json().occupation, 'Farmer');
     assert.deepEqual(ok.json().classes, ['Solo Parent', 'Registered Voter']);
     assert.equal((await call('PATCH', '/staff/residents/MM-RES-2024-9001', sa, { firstName: 'Nic' })).json().error.code, 'NAME_LOCKED');
+    // Standards batch 2: the edit form sends the suffix; the stored one (none here) changes nothing, another is locked.
+    for (const suffix of [null, '', '  ']) {
+      const same = await call('PATCH', '/staff/residents/MM-RES-2024-9001', sa, { suffix, occupation: 'Farmer' });
+      assert.equal(same.statusCode, 200, same.body);
+    }
+    const sfx = await call('PATCH', '/staff/residents/MM-RES-2024-9001', sa, { suffix: 'Jr.' });
+    assert.equal(sfx.statusCode, 409);
+    assert.equal(sfx.json().error.code, 'NAME_LOCKED');
+    assert.equal(sfx.json().error.details.field, 'suffix');
+    assert.equal((await call('PATCH', '/staff/residents/MM-RES-2024-9001', sa, { suffix: 'x'.repeat(11) })).statusCode, 400);
     assert.equal((await call('PATCH', '/staff/residents/MM-RES-2024-9001', sa, { barangay: 'Bara' })).json().error.code, 'USE_TRANSFER');
     const hist = (await call('GET', '/staff/residents/MM-RES-2024-9001', sa)).json().history;
     assert.equal(hist[0].by, 'Super Admin');

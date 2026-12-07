@@ -510,8 +510,9 @@ const office = (
   sort,
   ...o,
 });
+/** Office names as the LGU spells them (portal roles.ts; standards batch 2): the full name here, the acronym in the subtitle. */
 const OFFICE_DIRECTORY_SEED: NewRow<DirectoryOfficeRow>[] = [
-  office('mayors-office', "Mayor's Office", 'Hon. Natividad Isabel R. Magbalon · Municipal Mayor', 0, {
+  office('mayors-office', 'Office of the Mayor', 'Hon. Natividad Isabel R. Magbalon · Municipal Mayor', 0, {
     head_name: 'Hon. Natividad Isabel R. Magbalon',
     head_title: 'Municipal Mayor',
   }),
@@ -520,18 +521,18 @@ const OFFICE_DIRECTORY_SEED: NewRow<DirectoryOfficeRow>[] = [
     head_title: 'Municipal Vice Mayor · Presiding Officer',
     handles_heading: 'SANGGUNIANG BAYAN MEMBERS',
   }),
-  office('civil-registrar', 'Municipal Civil Registrar', 'Birth, marriage and death records', 2, {
+  office('civil-registrar', "Municipal Civil Registrar's Office", 'Birth, marriage and death records', 2, {
     handles: ['Birth records', 'Marriage records', 'Death records', 'Delayed registration', 'Certified copies'],
   }),
-  office('mswdo', 'MSWDO', 'Social welfare · Tulong assistance programs', 3, {
+  office('mswdo', 'Municipal Social Welfare and Development Office', 'MSWDO · Social welfare · Tulong assistance programs', 3, {
     head_name: 'Ruth R. Sia',
-    head_title: 'Head, MSWDO',
+    head_title: 'Municipal Social Welfare and Development Officer',
     five_days: true,
     handles: ['AICS assistance', 'Social Pension', 'Solo Parent ID', 'PWD ID', 'Case assessment'],
   }),
-  office('mdrrmo', 'MDRRMO', 'Disaster risk reduction and preparedness', 4, {
+  office('mdrrmo', 'Municipal Disaster Risk Reduction Management Office', 'MDRRMO · Disaster risk reduction and preparedness', 4, {
     head_name: 'Engr. Rommel R. Magbalon',
-    head_title: 'Head, MDRRMO',
+    head_title: 'Local Disaster Risk Reduction and Management Officer',
     five_days: true,
   }),
   office('mho', 'Municipal Health Office', 'Rural health services and the RHU', 5, {
@@ -540,7 +541,7 @@ const OFFICE_DIRECTORY_SEED: NewRow<DirectoryOfficeRow>[] = [
     five_days: true,
     handles: ['Consultations', 'Immunization', 'Health certificates'],
   }),
-  office('treasurer', "Treasurer's Office", 'Payments, cedula and tax clearances', 6),
+  office('treasurer', "Municipal Treasurer's Office", 'Payments, cedula and tax clearances', 6),
 ];
 /** BE-13 (QA-03 L5): the LGU page the names come from (portal Elected officials note; mobile README sources table). */
 const SOURCE = 'LGU website (milagrosmasbate.gov.ph/elected-officials)';
@@ -605,7 +606,7 @@ export async function seedDirectory(store: DataStore) {
       if (halls.has(name)) continue;
       await tx.repo(C.barangayHalls).insert({
         barangay: name,
-        hall_name: `Barangay ${name} hall`,
+        hall_name: `Barangay ${name} Hall`,
         address: null,
         captain: null,
         contact: null,

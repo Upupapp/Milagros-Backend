@@ -16,7 +16,7 @@ import { appendAudit } from '../audit/audit.ts';
 import { inScope, type Person } from '../access/engine.ts';
 import { assertCan, assertInScope, assertSub, requireStaff } from '../access/service.ts';
 import { accessLevelOf, capabilitiesFor } from '../identity/access-level.ts';
-import { fullName } from '../identity/service.ts';
+import { fullName } from '../../lib/format-name.ts';
 import { assertCanRead, attachFile, signedFileUrl } from '../files/service.ts';
 import { STATUS } from '../reference/data.ts';
 import { ensureIndividual } from '../residents/profile.ts';

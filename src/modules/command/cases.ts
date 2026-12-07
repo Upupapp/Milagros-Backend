@@ -25,6 +25,7 @@ import type {
   Review,
   LinkDisaster,
 } from './schemas.ts';
+import { displayName } from '../../lib/format-name.ts';
 
 const normalizeReport = (data: ReportFieldsType): ReportFieldsType => ({
   ...data,
@@ -146,7 +147,7 @@ export async function createCase(
     );
   const ref = await req.server.deps.refs.next('IR');
   const now = req.server.deps.clock.now().toISOString();
-  const reporter = staff ? input.reporter : [account!.first_name, account!.last_name].join(' ');
+  const reporter = staff ? input.reporter : displayName(account!);
   const incident = await tx.repo(C.incidents).insert({
     ref,
     client_uuid: body.client_uuid,

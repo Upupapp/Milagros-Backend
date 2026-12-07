@@ -11,6 +11,7 @@ import { appendAudit } from '../audit/audit.ts';
 import { hash } from '../damage/service.ts';
 import { Review, type ReviewBodyType } from './review-schemas.ts';
 import { assertWithin } from '../../lib/row-limits.ts';
+import { displayName } from '../../lib/format-name.ts';
 
 function bound(n: number) {
   assertWithin(n, 500, 'relief records', {
@@ -52,7 +53,7 @@ async function detail(req: FastifyRequest, tx: RepositoryFactory, id: string, ac
     value: {
       contract: 'S07-REVIEW-1' as const,
       request: projectStaff(ctx, row),
-      family_label: `${head.first_name} ${head.last_name} family`,
+      family_label: `${displayName(head)} family`,
       item_label: i.name,
       cycle_label: c.name,
       warehouse_label: w.name,

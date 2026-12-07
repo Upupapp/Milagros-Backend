@@ -25,7 +25,7 @@ import { storeThenRecord } from '../files/service.ts';
 import { notifyStaff } from '../staff-notices/service.ts';
 import { commandCounts, commandWorkItems } from '../command/work.ts';
 import { DAY_MS, manilaDate, manilaDays, manilaMonth } from '../../lib/time.ts';
-import { fullName } from '../identity/service.ts';
+import { fullName, sortedName } from '../../lib/format-name.ts';
 import { OPEN_REQUEST_STATUSES } from '../requests/dto.ts';
 import { nextSteps } from '../requests/portal/workflow.ts';
 import { wrongLevel } from '../requests/staff.ts';
@@ -612,7 +612,7 @@ async function datasetRows(deps: Deps, e: StaffExportRow): Promise<{ head: strin
       const rows = (await store.repo(C.residentAccounts).find(scoped<ResidentAccountRow>())).filter((a) => inDates(a.created_at));
       return {
         head: ['resident_no', 'name', 'barangay', 'status', 'sex', 'registered_at'],
-        rows: rows.map((a) => [a.resident_no, fullName(a), a.barangay, a.status, a.sex, at(a.created_at)]),
+        rows: rows.map((a) => [a.resident_no, sortedName(a), a.barangay, a.status, a.sex, at(a.created_at)]),
       };
     }
     case 'requests': {

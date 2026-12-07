@@ -33,12 +33,12 @@ export function assertCashierFor(p: Person, r: Pick<RequestRow, 'handled_by' | '
     throw new AppError(
       403,
       'CASHIER_ROLE_REQUIRED',
-      "Only the Treasurer's Office (or a Barangay Treasurer for barangay fees) records payments and refunds",
+      "Only the Municipal Treasurer's Office (or a Barangay Treasurer for barangay fees) records payments and refunds",
       { required_roles: [...CASHIER_ROLE_KEYS], role: p.roleKey ?? null },
     );
   }
   if (r.handled_by === 'lgu' && roleByKey(p.roleKey ?? '')?.group === 'Barangay') {
-    throw new AppError(403, 'WRONG_LEVEL', "This fee is paid at the municipal Treasurer's Office", { handled_by: r.handled_by });
+    throw new AppError(403, 'WRONG_LEVEL', "This fee is paid at the Municipal Treasurer's Office", { handled_by: r.handled_by });
   }
   assertInScope(p, 'payments', r.barangay);
 }

@@ -12,7 +12,7 @@ import { optionalPageAfterId } from '../../lib/pagination.ts';
 import { assertVersion, markNoChange } from '../audit/no-change.ts';
 import { manilaDate } from '../../lib/time.ts';
 import { accessLevelOf } from '../identity/access-level.ts';
-import { fullName } from '../identity/service.ts';
+import { fullName } from '../../lib/format-name.ts';
 import { recordIdClaim } from '../overview/resident-analytics.ts';
 import { formatDate } from '../../lib/format-date.ts';
 

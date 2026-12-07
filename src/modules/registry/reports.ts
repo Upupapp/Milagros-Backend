@@ -69,7 +69,7 @@ const office = (o: ReportOptions) =>
 
 export function populationSummary(reg: Registry, o: ReportOptions): PrintableReport {
   const people = reg.people.filter((p) => p.life === 'living');
-  const where = o.barangay ? `Brgy. ${o.barangay}` : 'the Municipality of Milagros';
+  const where = o.barangay ? `Barangay ${o.barangay}` : 'the Municipality of Milagros';
   const male = people.filter((p) => p.sex === 'Male').length;
   const female = people.filter((p) => p.sex === 'Female').length;
   const noSex = people.length - male - female;
@@ -192,12 +192,12 @@ export function profilingCoverage(reg: Registry, o: ReportOptions) {
     households_profiled: rows.reduce((s, r) => s + r.households_profiled, 0),
   };
   const summary: string[] = [
-    `As of ${longDate(o.day)}, ${o.barangay ? `Brgy. ${o.barangay}` : 'Milagros'} has ${plural(total.residents, 'resident', 'residents')} in the registry, ${n(total.profiled)} of them profiled (${pct(total.profiled, total.residents)}%), and ${plural(total.households, 'household', 'households')}, ${n(total.households_profiled)} of them profiled (${pct(total.households_profiled, total.households)}%).`,
+    `As of ${longDate(o.day)}, ${o.barangay ? `Barangay ${o.barangay}` : 'Milagros'} has ${plural(total.residents, 'resident', 'residents')} in the registry, ${n(total.profiled)} of them profiled (${pct(total.profiled, total.residents)}%), and ${plural(total.households, 'household', 'households')}, ${n(total.households_profiled)} of them profiled (${pct(total.households_profiled, total.households)}%).`,
   ];
   const withPeople = rows.filter((r) => r.residents > 0);
   if (rows.length > 1 && withPeople.length) {
     const best = [...withPeople].sort((a, b) => b.pct - a.pct || b.residents - a.residents)[0]!;
-    summary.push(`Brgy. ${best.barangay} is the most complete (${best.pct}%).`);
+    summary.push(`Barangay ${best.barangay} is the most complete (${best.pct}%).`);
     const low = withPeople.filter((r) => r.pct < 50).length,
       none = rows.length - withPeople.length;
     summary.push(

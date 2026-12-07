@@ -35,6 +35,7 @@ import { populationSummary, profilingCoverage, type ReportOptions } from './repo
 import { csvText, listPdf } from './table-pdf.ts';
 import { cellDate, formatDate, formatDateTime, formatLongDateTime } from '../../lib/format-date.ts';
 import { formatCount } from '../../lib/format-money.ts';
+import { sortedName } from '../../lib/format-name.ts';
 
 const base = { tags: ['registry'], security: [{ bearerAuth: [] }] };
 const Filters = z.object({
@@ -258,7 +259,7 @@ export const registryRoutes: FastifyPluginAsyncZod = async (app) => {
         numeric = [5];
         rows = list.map((p) => [
           p.resident_no ?? '',
-          `${p.last_name}, ${[p.first_name, p.middle_name, p.suffix].filter(Boolean).join(' ')}`,
+          sortedName(p),
           p.kind === 'resident' ? 'Resident' : 'Household member',
           p.kind === 'resident' ? p.status : '',
           p.sex ?? '',
@@ -293,9 +294,11 @@ export const registryRoutes: FastifyPluginAsyncZod = async (app) => {
           'Monthly income',
         ];
         numeric = [5, 6];
+        // One Name column reads "Last, First Middle Suffix" (standards batch 2), from the head's own record.
+        const heads = new Map(s.reg.people.filter((p) => p.kind === 'resident' && p.resident_no).map((p) => [p.resident_no!, p]));
         rows = list.map((h) => [
           h.label,
-          h.head_name,
+          heads.has(h.head_resident_no) ? sortedName(heads.get(h.head_resident_no)) : h.head_name,
           h.head_resident_no,
           h.barangay,
           h.purok ?? '',

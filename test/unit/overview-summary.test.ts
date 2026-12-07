@@ -57,11 +57,11 @@ describe('overview summary sentences (Q-51)', () => {
     ]);
     assert.deepEqual(v(0, 0, 0), ['No residents are waiting for verification now.', 'No residents were verified in this range.']);
     assert.deepEqual(v(2, 0, 0, { barangay: 'Tawad' }), [
-      '2 residents in Tawad are waiting for verification now; the oldest has waited under 1 hour.',
-      'No residents in Tawad were verified in this range.',
+      '2 residents in Barangay Tawad are waiting for verification now; the oldest has waited under 1 hour.',
+      'No residents in Barangay Tawad were verified in this range.',
     ]);
     assert.deepEqual(residentSummary({ registrations: ok({ registered: 1 }) }, { barangay: 'Tawad' }), [
-      '1 resident is registered in Tawad.',
+      '1 resident is registered in Barangay Tawad.',
     ]);
   });
 
@@ -81,7 +81,7 @@ describe('overview summary sentences (Q-51)', () => {
       'QA3-B04: never "₱0"',
     );
     assert.equal(c(12_345, 1), '₱123.45 was collected from 1 test payment in this range, net of refunds.');
-    assert.equal(paymentSummary({ pending: ok({ pending: 1 }) }, { barangay: 'Tawad' })[0], '1 checkout in Tawad is pending now.');
+    assert.equal(paymentSummary({ pending: ok({ pending: 1 }) }, { barangay: 'Tawad' })[0], '1 checkout in Barangay Tawad is pending now.');
     for (const s of [c(0, 1), c(0, 0), p(0, 0, 0)].map(String)) assert.ok(!s.includes('₱0') && !/\b0 /.test(s), s);
   });
 
@@ -117,7 +117,7 @@ describe('overview summary sentences (Q-51)', () => {
     );
     assert.equal(
       dokyuSummary({ queue: queue({ open: 2, stages: [stage('Submitted', 2)] }) }, { service: 'Barangay Clearance', barangay: 'Tawad' })[0],
-      '2 requests for Barangay Clearance in Tawad are open now; all of them are at Submitted.',
+      '2 requests for Barangay Clearance in Barangay Tawad are open now; all of them are at Submitted.',
     );
     assert.deepEqual(
       tulongSummary({
@@ -152,7 +152,7 @@ describe('overview summary sentences (Q-51)', () => {
     assert.equal(inc(0, 0), 'No incidents are active now.');
     assert.equal(inc(2, 0), '2 incidents are active now, all in command.');
     assert.equal(inc(0, 1), '1 incident is active now, from the older app.');
-    assert.equal(inc(2, 2, { barangay: 'Tawad' }), '4 incidents are active now in Tawad: 2 in command and 2 from the older app.');
+    assert.equal(inc(2, 2, { barangay: 'Tawad' }), '4 incidents are active now in Barangay Tawad: 2 in command and 2 from the older app.');
     assert.equal(inc(null, 2), undefined, 'past the bound: no sentence');
     assert.equal(inc(2, 2, { other: true }), undefined, 'an incident type, source or event filter: no sentence');
     assert.equal(

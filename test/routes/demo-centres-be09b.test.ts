@@ -9,7 +9,7 @@ import { bearer, buildDemoApp, buildTestApp, signIn } from '../helpers.ts';
 import { caller, staff } from '../request-helpers.ts';
 
 const SAMPLES = ['Sample Centre: Bacolod', 'Sample Centre: Jamorawon', 'Sample Centre: Matanglad', 'Sample Centre: Tawad'];
-const STAFF_SAMPLES = ['Poblacion East Covered Court', 'San Antonio Barangay Hall', 'Tawad Elementary School'];
+const STAFF_SAMPLES = ['Barangay San Antonio Hall', 'Poblacion East Covered Court', 'Tawad Elementary School'];
 const DAY = 86_400_000;
 interface PublicCentre {
   id: string;

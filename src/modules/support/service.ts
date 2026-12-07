@@ -26,7 +26,7 @@ import { safeEvacuationExport } from '../evacuees/service.ts';
 import { safeReliefExport } from '../relief/service.ts';
 import { assertVersion, saveChange } from '../audit/no-change.ts';
 import { retentionRules, RETENTION_RECORDS, type RetentionRule } from '../directory/service.ts';
-import { fullName } from '../identity/service.ts';
+import { fullName } from '../../lib/format-name.ts';
 import { FAQ_SEED } from './faq-seed.ts';
 import { deleteRequestChat } from '../request-chat/service.ts';
 import { formatDate, formatDateTime } from '../../lib/format-date.ts';

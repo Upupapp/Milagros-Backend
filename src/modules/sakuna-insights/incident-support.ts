@@ -5,6 +5,7 @@ import { assertInScope, assertSub, requireStaff } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { scoped } from '../command/access.ts';
 import { bytes } from '../command/media.ts';
+import { fullName } from '../../lib/format-name.ts';
 
 /**
  * The legacy report's photo, under the record's own gate (Incident reports + barangay scope), as authenticated bytes.
@@ -42,7 +43,7 @@ export async function commandReporter(req: FastifyRequest, id: string) {
     const account = await tx.repo(C.residentAccounts).findOne({ user_id: incident.owner_user_id });
     if (!account) throw new AppError(404, 'NO_RESIDENT_REPORTER', 'The reporting account is no longer available');
     const out = {
-      name: [account.first_name, account.middle_name, account.last_name, account.suffix].filter(Boolean).join(' '),
+      name: fullName(account),
       mobile: account.mobile,
     };
     await appendAudit(tx, req, {

@@ -263,7 +263,8 @@ function evaluate(c: ImportContext, r: PreparedRow, brgys: readonly BarangayRow[
   const v = r.values;
   const problems = [...r.errors];
   const barangay = brgys.find((b) => b.name === v['barangay']) ?? null;
-  if (barangay && !inScope(c.staff.person, SAKUNA_TAB, barangay.name)) problems.push(`${barangay.name} is outside your barangays.`);
+  if (barangay && !inScope(c.staff.person, SAKUNA_TAB, barangay.name))
+    problems.push(`Barangay ${barangay.name} is outside your barangays.`);
   const people = typeof v['people'] === 'number' ? v['people'] : null;
   if (people !== null && !Number.isInteger(people)) problems.push(`People affected “${people}” is not a whole number.`);
   const event = events.find((e) => disasterLabel(e) === v['disaster']) ?? null;

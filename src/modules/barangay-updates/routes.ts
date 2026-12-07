@@ -32,7 +32,7 @@ import { assertInScope, requireStaff, scopeIn, staffGuard } from '../access/serv
 import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, markNoChange } from '../audit/no-change.ts';
 import { attachFile } from '../files/service.ts';
-import { fullName } from '../identity/service.ts';
+import { fullName } from '../../lib/format-name.ts';
 import { resolveBarangayRef } from '../reference/barangay-ref.ts';
 import { assertMemberRoom, assertNotDuplicate, membersOf, nextPosition } from '../residents/households.ts';
 import { ensureIndividual } from '../residents/profile.ts';
@@ -592,7 +592,7 @@ export const barangayUpdateRoutes: FastifyPluginAsyncZod = async (app) => {
         if (b.person) {
           const p = await personRecord(tx, b.person);
           if (!p || p.barangay_id !== barangay.id)
-            throw new AppError(404, 'NOT_FOUND', `This person is not on ${barangay.name}’s list of residents`);
+            throw new AppError(404, 'NOT_FOUND', `This person is not on Barangay ${barangay.name}’s list of residents`);
           const already = gone(p);
           if (already) throw new AppError(409, 'ALREADY_RECORDED', `${p.name} ${already}.`);
           if (p.birthdate && b.event_on < p.birthdate) throw invalid('/event_on', `The date is before ${p.name}’s birthdate.`);
@@ -603,7 +603,7 @@ export const barangayUpdateRoutes: FastifyPluginAsyncZod = async (app) => {
         if (b.family_id) {
           const f = await familyRecord(tx, b.family_id);
           if (!f || f.barangay_id !== barangay.id)
-            throw new AppError(404, 'NOT_FOUND', `This family is not on ${barangay.name}’s list of families`);
+            throw new AppError(404, 'NOT_FOUND', `This family is not on Barangay ${barangay.name}’s list of families`);
           const name = b.child!.full_name.toLowerCase();
           if (pending.some((u) => u.family_id === f.id && u.child?.full_name.toLowerCase() === name))
             throw new AppError(409, 'DUPLICATE_PENDING', `The birth of ${b.child!.full_name} is already waiting for review.`);
@@ -669,7 +669,7 @@ export const barangayUpdateRoutes: FastifyPluginAsyncZod = async (app) => {
         operationId: 'decideBarangayUpdate',
         summary: 'Approve or reject a barangay update; approving changes the registry in the same step',
         description:
-          'Births and deaths need Approve births and deaths (the Municipal Civil Registrar’s office); moves need Approve moves (the MPDC head). 403 SELF_REVIEW for an update you sent; ' +
+          'Births and deaths need Approve births and deaths (the Municipal Civil Registrar’s Office); moves need Approve moves (the MPDC head). 403 SELF_REVIEW for an update you sent; ' +
           '409 when it is no longer Pending Review or the person is already recorded as deceased or moved out. Rejecting needs a `reason` (400 REASON_REQUIRED) and changes nothing. ' +
           'Approving: died → the person’s `deceased_on`; moved_out → `moved_out_on` and `moved_to`; born → a new household member (born on `event_on`); moved_in → recorded only. Audited (barangay_update.decide, with the registry change).',
         params: z.object({ id: z.uuid() }),
@@ -684,7 +684,10 @@ export const barangayUpdateRoutes: FastifyPluginAsyncZod = async (app) => {
         const { row } = await readable(req, tx, req.params.id);
         const action = decidingAction(row.kind);
         if (!canDecideKind(ctx.person, row.kind)) {
-          const who = action === APPROVE_VITAL ? 'the Municipal Civil Registrar’s office' : 'the MPDC';
+          const who =
+            action === APPROVE_VITAL
+              ? "the Municipal Civil Registrar's Office"
+              : "the Municipal Planning & Development Coordinator's Office";
           throw new AppError(403, 'MISSING_ACTION', `Deciding a ${KIND_LABEL[row.kind]} needs the ${action} action (${who}).`, {
             tab: TAB,
             item: SUB,

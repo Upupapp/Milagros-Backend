@@ -42,7 +42,7 @@ export interface Filters {
   service?: string | null | undefined;
   other?: boolean;
 }
-const inB = (q: Filters) => (q.barangay ? ` in ${q.barangay}` : '');
+const inB = (q: Filters) => (q.barangay ? ` in Barangay ${q.barangay}` : '');
 
 export function incidentSummary(b: { command?: Block; legacy?: Block }, q: Filters = {}): Out {
   if (q.other || !ok(b.command, b.legacy)) return [];

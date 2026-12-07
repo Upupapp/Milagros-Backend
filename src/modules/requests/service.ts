@@ -16,7 +16,7 @@ import { definitionAt, liveDefinition, optionalAt, setHasRequests } from '../cat
 import { manilaDate } from '../../lib/time.ts';
 import { attachFile } from '../files/service.ts';
 import { accessLevelOf, hasCapability } from '../identity/access-level.ts';
-import { fullName } from '../identity/service.ts';
+import { fullName } from '../../lib/format-name.ts';
 import { STATUS_LABELS } from '../reference/data.ts';
 import { ageOn, ensureIndividual } from '../residents/profile.ts';
 import { attachmentFrom, toMobileRequest } from './dto.ts';

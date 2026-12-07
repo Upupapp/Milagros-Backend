@@ -4,6 +4,7 @@ import type { DataStore } from '../ports/repository.ts';
 import { roleByKey } from '../modules/access/portal/roles.ts';
 import { appendIncidentMessage } from '../modules/request-chat/incident.ts';
 import { appendMessage } from '../modules/request-chat/service.ts';
+import { displayName } from '../lib/format-name.ts';
 
 /**
  * BE-10 demo seed: a short sample conversation on two of the resident's seeded requests (seed/demo-requests.ts), so the
@@ -123,7 +124,7 @@ export async function seedDemoIncidentChat(store: DataStore, clock: Clock): Prom
   if (!user || !account || !office || !barangay) return false;
   const now = clock.now().getTime();
   const filed = new Date(now - 7 * 3600_000).toISOString();
-  const reporter = [account.first_name, account.last_name].join(' ');
+  const reporter = displayName(account);
   const data = {
     type: 'flood' as const,
     title: 'Flooded road (sample report)',

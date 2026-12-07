@@ -7,7 +7,7 @@ import { requireCitizen } from '../../plugins/auth.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { assertCan, assertInScope, requireStaff, scopeList } from '../access/service.ts';
 import { accessLevelOf } from '../identity/access-level.ts';
-import { fullName } from '../identity/service.ts';
+import { fullName } from '../../lib/format-name.ts';
 import { STATUS } from '../reference/data.ts';
 import { ensureIndividual } from '../residents/profile.ts';
 import { ensureHousehold } from '../residents/households.ts';

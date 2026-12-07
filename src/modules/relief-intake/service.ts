@@ -19,6 +19,7 @@ import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, markNoChange } from '../audit/no-change.ts';
 import * as S from './schemas.ts';
 import { assertWithin } from '../../lib/row-limits.ts';
+import { displayName } from '../../lib/format-name.ts';
 
 type Intake = S.IntakeData & Row;
 type Binding = S.AssignmentData & Row;
@@ -197,7 +198,7 @@ export async function ownContext(req: FastifyRequest, tx: RepositoryFactory): Pr
       contract: S.INTAKE,
       actor: { user_id: who.user.id },
       availability: 'available',
-      family: { id: f.id, label: `${head.first_name} ${head.last_name} family` },
+      family: { id: f.id, label: `${displayName(head)} family` },
       can_create: true,
       reasons: [],
       server_time: now(req),
@@ -425,9 +426,9 @@ async function scoped(req: FastifyRequest, tx: RepositoryFactory, id: string, ap
   limit(members.length);
   const family = {
     family_id: f.id,
-    family_name: `${head.first_name} ${head.last_name} family`,
+    family_name: `${displayName(head)} family`,
     members: [
-      { member_id: head.id, name: `${head.first_name} ${head.last_name}`, is_head: true },
+      { member_id: head.id, name: displayName(head), is_head: true },
       ...members.map((m) => ({ member_id: m.id, name: m.full_name, is_head: false })),
     ],
   };

@@ -7,6 +7,7 @@ import { QrInvalidError, type IdSigner } from '../../ports/id-signer.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { accessLevelOf } from '../identity/access-level.ts';
 import { cardStatus } from '../residentid/service.ts';
+import { fullName } from '../../lib/format-name.ts';
 
 /** Internal resolver. Caller must establish current staff scope or exact citizen ownership BEFORE returning data.
  * It performs no writes/household creation, issues no arrival pass, and never confers admission authority.
@@ -69,7 +70,7 @@ export async function canonicalFamily(tx: RepositoryFactory, familyId: string) {
       members: [
         {
           member_id: head.id,
-          name: [head.first_name, head.middle_name, head.last_name, head.suffix].filter(Boolean).join(' '),
+          name: fullName(head),
           is_head: true,
         },
         ...members.map((m) => ({ member_id: m.id, name: m.full_name, is_head: false })),

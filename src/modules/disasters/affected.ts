@@ -23,6 +23,7 @@ import { requireStaff, scopeList, staffGuard } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { toCsv } from '../reports/service.ts';
 import { asDisaster } from './routes.ts';
+import { fullName } from '../../lib/format-name.ts';
 
 export const SECTORS = ['seniors', 'pwd', 'solo_parents', 'four_ps', 'farmers', 'fisherfolk'] as const;
 type Sector = (typeof SECTORS)[number];
@@ -150,7 +151,8 @@ export async function affected(person: Person, tx: RepositoryFactory, eventId: s
       if (head)
         people.push({
           key: 'account:' + head.account_id,
-          name: [head.first_name, head.last_name].filter(Boolean).join(' '),
+          // The full name, as the members' names in this list are (standards batch 2).
+          name: fullName(head),
           row: head as unknown as Record<string, unknown>,
         });
       for (const m of members)

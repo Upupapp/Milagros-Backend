@@ -17,6 +17,7 @@ import type { Person } from '../access/portal/types.ts';
 import { scopeList } from '../access/service.ts';
 import { splitFullName } from '../imports/fields.ts';
 import { portalStatus } from '../residents/service.ts';
+import { fullName } from '../../lib/format-name.ts';
 
 export const SECTORS = ['senior', 'pwd', 'solo_parent', 'voter', 'four_ps', 'farmer', 'fisherfolk'] as const;
 export type Sector = (typeof SECTORS)[number];
@@ -131,8 +132,6 @@ const sexOf = (s: string | null | undefined): 'Male' | 'Female' | null => {
 };
 const lifeOf = (r: { deceased_on?: string | null; moved_out_on?: string | null }): Life =>
   r.deceased_on ? 'deceased' : r.moved_out_on ? 'moved_out' : 'living';
-export const nameOf = (p: { first_name: string; middle_name: string | null; last_name: string; suffix: string | null }) =>
-  [p.first_name, p.middle_name, p.last_name, p.suffix].filter((x) => x && x.trim()).join(' ');
 export const sectorText = (s: readonly Sector[]) => s.map((k) => SECTOR_SHORT[k]).join(', ');
 
 function sectorsOf(r: Partial<IndividualRow & FamilyMemberRow>, age: number | null): Sector[] {
@@ -187,7 +186,7 @@ export async function loadRegistry(tx: RepositoryFactory, person: Person, day: s
   };
   const headName = (h: HouseholdRow) => {
     const a = byAccount.get(h.owner_account_id);
-    return a ? nameOf({ first_name: a.first_name, middle_name: a.middle_name, last_name: a.last_name, suffix: a.suffix }) : '';
+    return a ? fullName(a) : '';
   };
 
   const people: RegistryPerson[] = [];
@@ -207,7 +206,7 @@ export async function loadRegistry(tx: RepositoryFactory, person: Person, day: s
       middle_name: a.middle_name ?? null,
       last_name: a.last_name,
       suffix: a.suffix ?? null,
-      name: nameOf({ first_name: a.first_name, middle_name: a.middle_name ?? null, last_name: a.last_name, suffix: a.suffix ?? null }),
+      name: fullName(a),
       sex: sexOf(ind?.sex ?? a.sex),
       birthdate: ind?.birthdate ?? a.birthdate ?? null,
       age,

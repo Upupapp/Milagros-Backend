@@ -10,7 +10,7 @@ import { normalizeAnswerKeys } from '../../lib/casing.ts';
 import { assertCan, assertInScope, requireStaff, scopeList, staffGuard } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { markNoChange } from '../audit/no-change.ts';
-import { fullName } from '../identity/service.ts';
+import { fullName } from '../../lib/format-name.ts';
 import {
   assertMemberRoom,
   assertNotDuplicate,

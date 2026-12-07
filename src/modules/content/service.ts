@@ -16,7 +16,7 @@ import { optionalPageAfterId } from '../../lib/pagination.ts';
 import { manilaDate } from '../../lib/time.ts';
 import { attachFile } from '../files/service.ts';
 import { publicFilePath } from '../appcontent/service.ts';
-import { fullName } from '../identity/service.ts';
+import { fullName } from '../../lib/format-name.ts';
 import { resolveBarangayRef } from '../reference/barangay-ref.ts';
 import { matches, postCounts, resolveFilters, type PostFilters } from './balita-overview.ts';
 import { formatDate, formatDateRange } from '../../lib/format-date.ts';

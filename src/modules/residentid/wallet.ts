@@ -7,7 +7,7 @@ import { can } from '../access/engine.ts';
 import { assertSub, requireStaff, scopeList } from '../access/service.ts';
 import { manilaDate } from '../../lib/time.ts';
 import { attachFile, removeStoredObjects } from '../files/service.ts';
-import { fullName } from '../identity/service.ts';
+import { fullName } from '../../lib/format-name.ts';
 
 /** The app's 14 wallet types (models/government_id_type.dart) and the portal item each is granted on. */
 const WALLET_TYPES: Record<string, { label: string; item: string }> = {

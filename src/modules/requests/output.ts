@@ -3,6 +3,7 @@ import type { RequestRow } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
 import type { ServiceDefinition } from '../catalog/portal/service-def.ts';
 import { formatLongDate } from '../../lib/format-date.ts';
+import { upperName } from '../../lib/format-name.ts';
 
 /**
  * Output document for a released Dokyu request (Sprint 16): a local PDF built with pdf-lib, watermarked SAMPLE until
@@ -103,10 +104,12 @@ export const pdfLibRenderer: OutputRenderer = {
     para('TO WHOM IT MAY CONCERN:', 11, bold);
     const where = [resident.purok, `Barangay ${resident.barangay}`].filter(Boolean).join(', ');
     para(
-      `This is to certify that ${resident.name.toUpperCase()}, a resident of ${where}, Milagros, Masbate, applied for this ${r.type_name} through the Milagros Masbate app (reference ${r.reference_no}).`,
+      `This is to certify that ${upperName(resident.name)}, a resident of ${where}, Milagros, Masbate, applied for this ${r.type_name} through the Milagros Masbate app (reference ${r.reference_no}).`,
     );
     if (r.purpose) para(`This document is issued upon the request of the above-named person for the purpose of: ${r.purpose}.`);
-    para(`Issued on ${manilaLongDate(released)} at ${r.release?.pickup ?? def.output?.pickup ?? r.office}.`);
+    // A barangay-handled document is issued at that barangay's hall, named in full (standards batch 2).
+    const issuedAt = r.release?.pickup ?? (r.handled_by === 'barangay' ? `Barangay ${r.barangay} Hall` : (def.output?.pickup ?? r.office));
+    para(`Issued on ${manilaLongDate(released)} at ${issuedAt}.`);
     y -= 10;
     const rows: [string, string][] = [
       ['Reference number', r.reference_no],

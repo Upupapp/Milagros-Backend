@@ -26,6 +26,7 @@ import { Assessment, Bundle, Category, Command, Create, Event, History, Save } f
 import { bundle, fileBytes, hash, history, identity, validateContent } from './service.ts';
 import { evidenceBundle } from './service.ts';
 import type { ContentType } from './schemas.ts';
+import { fullName } from '../../lib/format-name.ts';
 
 const params = z.object({ id: z.uuid() });
 const paging = { limit: z.coerce.number().int().min(1).max(100).default(50), cursor: z.string().optional() };
@@ -245,7 +246,7 @@ export const damageRoutes: FastifyPluginAsyncZod = async (app) => {
         if (head)
           people.unshift({
             id: head.id,
-            name: [head.first_name, head.middle_name, head.last_name, head.suffix].filter(Boolean).join(' '),
+            name: fullName(head),
             canonical_key: `account:${head.account_id}`,
           });
         items.push({ id: family.id, name: family.family_name, version: family.version, people });

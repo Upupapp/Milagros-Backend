@@ -3,6 +3,43 @@
 API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); app-facing gaps in
 [`docs/mobile-contract-gaps.md`](docs/mobile-contract-gaps.md). This file records repository-level changes.
 
+## Unreleased: people's names, barangays and offices in text people read (standards batch 2, owner, 6 Dec 2026)
+
+- **One name module.** `src/lib/format-name.ts`: `displayName` "Juan P. Dela Cruz Jr." (middle initial), `fullName`
+  "Juan Pedro Dela Cruz Jr." (a person's own record, a detail view's Name, printed documents), `sortedName` "Dela Cruz,
+  Juan Pedro Jr." (sorted lists, an export with one Name column) and `upperName` (certificates). Missing parts are
+  skipped, the stored case is kept, and a name that is one string ("Sample Resident 04", staff role names) is shown as
+  it is. It replaces `fullName` in `identity/service.ts`, the import `displayName` (now `partsFullName`, the stored full
+  name of a row) and the hand-joined names in alerts, relief, command, damage, evacuees, disasters, registry, the Sakuna
+  incident support list, the register endpoint's auth display name and the demo seed.
+- **Names that change:** the advisory community member `display_name` and the reporter stored on a new incident report
+  were "First Last" and are now "First M. Last Suffix"; relief family labels ("… family") likewise; the Affected people
+  list names a family head in full, like its members. The `POST /staff/exports` residents CSV `name` and the registry
+  households export's Head column read "Last, First Middle Suffix" (the people export already did). JSON fields that
+  already carried a full name (`full_name`, `applicant_name`, `holder_name`, …) are unchanged.
+- **Barangays:** "Barangay Tawad" in sentences: the registry report summaries (were "Brgy. Tawad"), the overview
+  summaries (" in Tawad" → " in Barangay Tawad"), the transfer notice, the Barangay updates 404s and the import row
+  messages ("Barangay Tawad is outside your barangays."). Halls: the hall directory seed names "Barangay Tawad Hall" (was
+  "… hall"), the sample centre "Barangay San Antonio Hall" (was "San Antonio Barangay Hall"), and the certificate of a
+  barangay-handled document says it was issued at "Barangay Tawad Hall". "Brgy. X" stays in the list PDFs' one-line
+  filter subtitle; staff role names ("Brgy. Tawad Staff 1") and the input parsers are unchanged.
+- **Offices** (the portal's `roles.ts` spellings): the directory seed names offices in full ("Office of the Mayor",
+  "Municipal Civil Registrar's Office", "Municipal Social Welfare and Development Office", "Municipal Disaster Risk
+  Reduction Management Office", "Municipal Treasurer's Office"; the acronym moves to the subtitle) with the roles.ts head
+  titles; the cashier 403 messages say "Municipal Treasurer's Office"; the Barangay updates 403 names "the Municipal Civil
+  Registrar's Office" and "the Municipal Planning & Development Coordinator's Office"; the older-app incident
+  acknowledgement body names the MDRRMO in full; the MDRRMO hotline's organisation and a demo request's actor ("Office of
+  the Mayor Staff") follow roles.ts.
+- **Suffix:** `PATCH /staff/residents/{id}` accepts an optional `suffix` (part of the locked name: the stored value is a
+  no-op, another is 409 `NAME_LOCKED`), and the Tulong past-records import has an optional Suffix column. Register,
+  `PATCH /citizen/profile`, `POST /staff/residents` and the citizen registry and evacuee imports already took it.
+- **Kept as is, on purpose:** the incident report phase lines (a copy of the app's `commandPhaseStep`, owner wording, so
+  "The MDRRMO has checked your report…" stays until the app changes it); the import templates' column order (Last,
+  First, Middle, Suffix, as the paper forms they come from); the evacuee profiling workbook (the DSWD form's own cells);
+  staff error messages that name the MDRRMO office by its acronym; vendored client files.
+- **Tests:** `test/unit/format-name.test.ts`; `test/routes/residents.test.ts` (staff `suffix`); the tests that pinned the
+  old texts (overview summaries, the sample centre names, the Tulong template columns) assert the new ones.
+
 ## Unreleased: dates, times and money in text people read (standards batch 1, owner, 6 Dec 2026)
 
 - **One date module and one money module.** `src/lib/format-date.ts` (`formatDate` "24 Nov 2026", `formatDateTime`

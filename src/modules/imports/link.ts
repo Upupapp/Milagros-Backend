@@ -15,7 +15,7 @@ import { denyMissingAction, requireStaff } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, markNoChange } from '../audit/no-change.ts';
 import { personNameKey } from '../duplicates/matcher.ts';
-import { fullName } from '../identity/service.ts';
+import { fullName } from '../../lib/format-name.ts';
 import { requestForStaff, staffDetailDto } from '../requests/staff.ts';
 import { splitFullName } from './fields.ts';
 

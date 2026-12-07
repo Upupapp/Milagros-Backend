@@ -5,6 +5,7 @@ import { UniqueViolationError } from '../../ports/repository.ts';
 import type { Deps } from '../../container.ts';
 import type { AuthContext } from '../../plugins/auth.ts';
 import { STATUS } from '../reference/data.ts';
+import { displayName, fullName } from '../../lib/format-name.ts';
 import { completeness, individualFromAccount } from '../residents/profile.ts';
 import { resolveBarangayRef } from '../reference/barangay-ref.ts';
 import { accessLevelOf, capabilitiesFor, type Capabilities } from './access-level.ts';
@@ -19,10 +20,6 @@ const NO_CAPABILITIES: Capabilities = {
   satisfaction_survey: false,
   community_post: false,
 };
-
-export function fullName(a: Pick<ResidentAccountRow, 'first_name' | 'middle_name' | 'last_name' | 'suffix'>): string {
-  return [a.first_name, a.middle_name, a.last_name, a.suffix].filter(Boolean).join(' ');
-}
 
 function toAccountDto(a: ResidentAccountRow): z.output<typeof ResidentAccount> {
   return {
@@ -132,7 +129,7 @@ export class IdentityService {
     if (!auth && !body.password)
       throw new AppError(400, 'VALIDATION_FAILED', 'password is required when registering without a token', { field: 'password' });
 
-    const displayName = `${body.first_name} ${body.last_name}`;
+    const shownName = displayName(body);
     try {
       const result = await store.run(async (tx) => {
         const users = tx.repo(C.users);
@@ -143,7 +140,7 @@ export class IdentityService {
 
         const identity: Identity = auth
           ? auth.identity
-          : await provider.createIdentity({ email, phone: mobile, password: body.password!, displayName });
+          : await provider.createIdentity({ email, phone: mobile, password: body.password!, displayName: shownName });
 
         const user = await users.insert({
           ...(reserved ? { id: reserved.userId } : {}),
@@ -151,7 +148,7 @@ export class IdentityService {
           kind: 'citizen',
           email,
           mobile,
-          display_name: displayName,
+          display_name: shownName,
           person_id: null,
           disabled_at: null,
           token_version: 0,

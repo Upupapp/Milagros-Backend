@@ -26,7 +26,7 @@ const EXPIRES = '2027-10-02T00:00:00+08:00';
 export const LGU_HOTLINES: { name: string; organization: string; group: ContactDataType['group']; office: string; phone: string }[] = [
   {
     name: 'MDRRMO Milagros, Masbate',
-    organization: 'Municipal Disaster Risk Reduction and Management Office',
+    organization: 'Municipal Disaster Risk Reduction Management Office',
     group: 'MDRRMO',
     office: 'mdrrmo',
     phone: '+639632260916',

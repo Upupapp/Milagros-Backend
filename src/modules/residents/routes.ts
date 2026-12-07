@@ -6,7 +6,7 @@ import { residentFlags } from './flags.ts';
 import { AppError, errorResponses } from '../../lib/errors.ts';
 import { normalizeMobile } from '../../ports/auth.ts';
 import { assertInScope, requireStaff, scopeList, staffGuard } from '../access/service.ts';
-import { fullName } from '../identity/service.ts';
+import { fullName } from '../../lib/format-name.ts';
 import { visibleBarangays, tabByKey } from '../access/engine.ts';
 import { barangayFilter } from '../reference/barangay-ref.ts';
 import { CLASS_LABELS, OPTIONS } from './options.ts';
@@ -603,6 +603,10 @@ export const residentRoutes: FastifyPluginAsyncZod = async (app) => {
           // Sakuna step 5 (Kim, 19 Nov 2026): the RSBSA (DA) and FishR (BFAR) numbers of a farmer or fisherfolk.
           rsbsa_no: text(40),
           fishr_no: text(40),
+          suffix: z.string().trim().max(10).nullable().optional().meta({
+            description:
+              'Standards batch 2 (optional): the suffix (Jr., Sr., III …), part of the locked name. The stored value (or empty for none) is accepted and changes nothing; any other value is 409 NAME_LOCKED.',
+          }),
           name: z.unknown().optional(),
           firstName: z.unknown().optional(),
           lastName: z.unknown().optional(),

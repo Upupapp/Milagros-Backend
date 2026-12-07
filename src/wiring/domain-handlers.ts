@@ -68,7 +68,7 @@ export function registerDomainHandlers(deps: Deps, config: Config): void {
         level: 'info',
         event_id: e.id,
         title: 'Your barangay was updated',
-        body: `The LGU moved your record from ${String(e.payload['from'])} to ${String(e.payload['to'])}.`,
+        body: `The LGU moved your record from Barangay ${String(e.payload['from'])} to Barangay ${String(e.payload['to'])}.`,
         deep_link: 'milagros://profile',
       }),
     );
@@ -448,7 +448,9 @@ export function registerDomainHandlers(deps: Deps, config: Config): void {
         level: closed ? 'success' : 'info',
         event_id: e.id,
         title: closed ? 'Incident report closed' : 'MDRRMO acknowledged your report',
-        body: closed ? `${ref} was closed: ${String(e.payload['remarks'] ?? '')}`.trim() : `MDRRMO has seen ${ref} and is responding.`,
+        body: closed
+          ? `${ref} was closed: ${String(e.payload['remarks'] ?? '')}`.trim()
+          : `The Municipal Disaster Risk Reduction Management Office has seen ${ref} and is responding.`,
         deep_link: `milagros://incidents/${ref}`,
         data: { ref, status: String(e.payload['status_label']) },
       }),

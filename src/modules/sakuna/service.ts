@@ -26,7 +26,7 @@ import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, saveChange } from '../audit/no-change.ts';
 import { optionalPageAfterId } from '../../lib/pagination.ts';
 import { attachFile } from '../files/service.ts';
-import { fullName } from '../identity/service.ts';
+import { fullName } from '../../lib/format-name.ts';
 import { phoneDevices } from '../identity/devices.ts';
 import { resolveBarangayRef } from '../reference/barangay-ref.ts';
 import { assertLegacyChannel, assertLegacyRow, legacyPublicRows } from '../coordination/service.ts';
@@ -873,7 +873,7 @@ const CENTRE_SEED: NewRow<EvacuationCentreRow>[] = [
     is_sample: true,
   },
   {
-    name: 'San Antonio Barangay Hall',
+    name: 'Barangay San Antonio Hall',
     barangay: 'San Antonio',
     total_capacity: 120,
     current_occupancy: 0,
