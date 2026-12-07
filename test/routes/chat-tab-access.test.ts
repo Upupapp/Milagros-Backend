@@ -14,7 +14,7 @@ import { commandData } from '../command-fixtures.ts';
 type Kind = 'dokyu' | 'tulong' | 'incident';
 type Item = { request_id: string; kind: string; unread_count: number };
 const MSWDO = 'Municipal Social Welfare and Development Office';
-const MCR = 'Office of the Municipal Civil Registrar';
+const MCR = "Municipal Civil Registrar's Office";
 
 describe('chat access follows the tab (owner, 23 Nov 2026)', () => {
   const clock = new ManualClock('2026-11-10T01:00:00.000Z'); // Tuesday 9:00 in Manila

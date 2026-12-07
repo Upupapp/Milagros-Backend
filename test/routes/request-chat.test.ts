@@ -386,8 +386,8 @@ describe('request chat (BE-10)', () => {
     // BE-12 (owner, 17 Nov 2026): MSWDO staff also work the Civil Registrar's two documents; they use that office's quick
     // replies, its own staff keep its tools.
     assert.deepEqual((await call('GET', '/staff/chat-quick-replies', mswdo2)).json().offices, [
+      { office: "Municipal Civil Registrar's Office", can_edit: false },
       { office: MSWDO, can_edit: true },
-      { office: 'Office of the Municipal Civil Registrar', can_edit: false },
     ]);
     // Certificate of Indigency is an MSWDO document worked at the barangay: the Tawad secretary uses the office's quick
     // replies but does not edit them (the office's own LGU-handled services decide who edits).

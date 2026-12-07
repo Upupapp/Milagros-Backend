@@ -1,5 +1,5 @@
 // BE-12 (owner, 17 Nov 2026): "Dokyu should only be for birth and death cert" and "it is also part of MSWDO". MSWDO
-// staff process the two Civil Registrar documents; the issuing office stays the Office of the Municipal Civil Registrar.
+// staff process the two Civil Registrar documents; the issuing office stays the Municipal Civil Registrar's Office.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { after, before, describe, it } from 'node:test';
@@ -17,7 +17,7 @@ import { caller, staff, withRequiredFiles, type H } from '../request-helpers.ts'
 
 const LIVE_BIRTH = 'dokyu_mcro_live_birth';
 const DEATH = 'dokyu_mcro_death_certificate';
-const CIVIL_OFFICE = 'Office of the Municipal Civil Registrar';
+const CIVIL_OFFICE = "Municipal Civil Registrar's Office";
 const RULING = ROLE_RULINGS.find((r) => r.id === 'mswdo_dokyu_civil_docs')!;
 const MSWDO_SUBS = ['request-queue', 'release-and-pickup'];
 

@@ -4,7 +4,7 @@
     {
       "key": "dokyu_cedula",
       "name": "Cedula (Community Tax Certificate)",
-      "office": "Treasurer's Office",
+      "office": "Municipal Treasurer's Office",
       "fee": "₱5.00 base + ₱1.00 per ₱1,000.00 income",
       "days": "Same day",
       "requirements": [
@@ -86,7 +86,7 @@
     {
       "key": "dokyu_residency",
       "name": "Certificate of Residency",
-      "office": "Civil Registrar",
+      "office": "Municipal Civil Registrar's Office",
       "fee": "₱50.00",
       "days": "1-2 working days",
       "requirements": [
@@ -230,7 +230,7 @@
     {
       "key": "dokyu_rpt",
       "name": "Real Property Tax Clearance",
-      "office": "Treasurer's Office",
+      "office": "Municipal Treasurer's Office",
       "fee": "₱100.00",
       "days": "Same day",
       "requirements": [
@@ -246,12 +246,12 @@
       ],
       "icon": "landmark",
       "demoPurpose": "Real property tax clearance for a property transaction.",
-      "demoRejectionReason": "Our records show an outstanding Real Property Tax balance for this property. Please settle the balance at the Treasurer's Office before a clearance can be issued."
+      "demoRejectionReason": "Our records show an outstanding Real Property Tax balance for this property. Please settle the balance at the Municipal Treasurer's Office before a clearance can be issued."
     },
     {
       "key": "mcro_live_birth",
       "name": "Certificate of Live Birth (Certified Copy)",
-      "office": "Office of the Municipal Civil Registrar",
+      "office": "Municipal Civil Registrar's Office",
       "fee": "₱155.00",
       "days": "3-5 working days",
       "requirements": [
@@ -271,7 +271,7 @@
     {
       "key": "mcro_death_certificate",
       "name": "Death Certificate (Certified Copy)",
-      "office": "Office of the Municipal Civil Registrar",
+      "office": "Municipal Civil Registrar's Office",
       "fee": "Sample: confirm with the office (fee assessed by the office)",
       "days": "Sample: confirm with the office",
       "requirements": [
@@ -577,7 +577,7 @@
     {
       "key": "dokyu_marriage_license",
       "name": "Application for Marriage License",
-      "office": "Office of the Municipal Civil Registrar",
+      "office": "Municipal Civil Registrar's Office",
       "fee": "₱300.00",
       "days": "10 working days (includes 10-day posting period)",
       "requirements": [
@@ -758,7 +758,7 @@
     {
       "key": "dokyu_marriage_certificate_copy",
       "name": "Certified Copy of Marriage Certificate",
-      "office": "Office of the Municipal Civil Registrar",
+      "office": "Municipal Civil Registrar's Office",
       "fee": "₱155.00",
       "days": "3-5 working days",
       "requirements": [
@@ -831,7 +831,7 @@
     {
       "key": "dokyu_delayed_birth_registration",
       "name": "Delayed Registration of Birth",
-      "office": "Office of the Municipal Civil Registrar",
+      "office": "Municipal Civil Registrar's Office",
       "fee": "₱200.00",
       "days": "5-7 working days",
       "requirements": [
@@ -842,7 +842,7 @@
       ],
       "process": [
         "Submit Application",
-        "Office of the Municipal Civil Registrar Evaluation",
+        "Municipal Civil Registrar's Office Evaluation",
         "Posting (if required)",
         "Registration & Release"
       ],
@@ -907,7 +907,7 @@
     {
       "key": "dokyu_delayed_death_registration",
       "name": "Delayed Registration of Death",
-      "office": "Office of the Municipal Civil Registrar",
+      "office": "Municipal Civil Registrar's Office",
       "fee": "₱200.00",
       "days": "5-7 working days",
       "requirements": [
@@ -918,7 +918,7 @@
       ],
       "process": [
         "Submit Application",
-        "Office of the Municipal Civil Registrar Evaluation",
+        "Municipal Civil Registrar's Office Evaluation",
         "Posting (if required)",
         "Registration & Release"
       ],
@@ -1007,7 +1007,7 @@
     {
       "key": "dokyu_fetal_death",
       "name": "Certificate of Fetal Death",
-      "office": "Office of the Municipal Civil Registrar",
+      "office": "Municipal Civil Registrar's Office",
       "fee": "₱200.00",
       "days": "5-7 working days",
       "requirements": [
@@ -1018,7 +1018,7 @@
       ],
       "process": [
         "Submit Application",
-        "Office of the Municipal Civil Registrar Evaluation",
+        "Municipal Civil Registrar's Office Evaluation",
         "Posting (if required)",
         "Registration & Release"
       ],
@@ -1499,7 +1499,7 @@
     {
       "key": "dokyu_pet_registration",
       "name": "Pet Registration",
-      "office": "Municipal Agriculture Office",
+      "office": "Municipal Agriculture's Office",
       "fee": "₱50.00",
       "days": "Same day",
       "requirements": [
@@ -1645,7 +1645,7 @@
     {
       "key": "dokyu_locational_clearance",
       "name": "Locational Clearance",
-      "office": "Municipal Planning & Development Office (MPDO)",
+      "office": "Municipal Planning & Development Coordinator's Office",
       "fee": "₱500.00 and up (based on project)",
       "days": "5-7 working days",
       "requirements": [
@@ -1856,7 +1856,7 @@
     {
       "key": "tulong_educational",
       "name": "Educational Assistance",
-      "office": "Office of the Municipal Mayor",
+      "office": "Office of the Mayor",
       "fee": "Free",
       "days": "10-15 working days",
       "amount": "Tuition + allowance per semester",
@@ -2014,7 +2014,7 @@
     {
       "key": "tulong_food",
       "name": "Food / Relief Assistance",
-      "office": "Municipal Disaster Risk Reduction and Management Office",
+      "office": "Municipal Disaster Risk Reduction Management Office",
       "fee": "Free",
       "days": "1-2 working days",
       "amount": "Relief goods package",
@@ -2416,7 +2416,7 @@
     {
       "key": "tulong_tupad",
       "name": "TUPAD Emergency Employment",
-      "office": "Municipal Public Employment Service Office",
+      "office": "Public Employment Service Office",
       "fee": "Free",
       "days": "5-10 working days",
       "amount": "Minimum wage x days engaged",
@@ -2427,7 +2427,7 @@
       ],
       "process": [
         "Submit Profile",
-        "Municipal Public Employment Service Office Screening",
+        "Public Employment Service Office Screening",
         "Approval",
         "Deployment & Payout"
       ],
@@ -2556,7 +2556,7 @@
     {
       "key": "tulong_tesda_registration",
       "name": "TESDA Skills Training Registration",
-      "office": "Municipal Public Employment Service Office",
+      "office": "Public Employment Service Office",
       "fee": "Free",
       "days": "3-5 working days",
       "requirements": [
@@ -2565,7 +2565,7 @@
       ],
       "process": [
         "Submit Profile",
-        "Municipal Public Employment Service Office / TESDA Screening",
+        "Public Employment Service Office / TESDA Screening",
         "Enrollment",
         "Training Start"
       ],

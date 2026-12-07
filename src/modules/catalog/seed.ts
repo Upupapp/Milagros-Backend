@@ -137,7 +137,7 @@ const BACKEND_DOCUMENTS: MobileCatalogItem[] = [
   {
     key: 'mcro_death_certificate',
     name: 'Death Certificate (Certified Copy)',
-    office: 'Office of the Municipal Civil Registrar',
+    office: "Municipal Civil Registrar's Office",
     fee: `${SAMPLE_NOTE} (fee assessed by the office)`,
     days: SAMPLE_NOTE,
     requirements: [
@@ -150,7 +150,7 @@ const BACKEND_DOCUMENTS: MobileCatalogItem[] = [
 ];
 const BACKEND_DESCRIPTION: Record<string, string> = {
   mcro_death_certificate:
-    'Sample service: the fee, processing time and requirements are samples until the Office of the Municipal Civil Registrar confirms them.',
+    "Sample service: the fee, processing time and requirements are samples until the Municipal Civil Registrar's Office confirms them.",
 };
 
 /**

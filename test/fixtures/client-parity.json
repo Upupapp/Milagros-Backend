@@ -3,13 +3,13 @@
   "clients": {
     "admin": {
       "repo": "Upupapp/Milagros-Admin-Portal",
-      "commit": "617ccdea595abca7565316761a7968c83c186104",
-      "branch": "std-b1"
+      "commit": "6b86226a1bb3f45b60020844f84ca9f535d797ef",
+      "branch": "std-b2"
     },
     "mobile": {
       "repo": "Upupapp/Milagros-Mobile",
-      "commit": "7fc8e30f4c13e514716ab512ea8fe80acfac6c4d",
-      "branch": "std-b1"
+      "commit": "a0de0cab17e4c0dc1ec56c8f5b0476115846cf8f",
+      "branch": "std-b2"
     }
   },
   "checks": {
@@ -36,7 +36,7 @@
     "mobile catalogue (mock_catalog.dart)": {
       "client": "mobile",
       "source": "Milagros-Mobile-App/lib/services/mock_catalog.dart",
-      "sha256": "c9220ebb8433c67993961a68a7116853dbb5f501ea81818827d3e0848fb6eb91"
+      "sha256": "517bdc2bd18206bef47f39607791947172f97bd820259c1f18f4f05a81c4fd02"
     }
   }
 }

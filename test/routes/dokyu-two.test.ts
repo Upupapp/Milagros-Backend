@@ -97,7 +97,7 @@ describe('Dokyu limited to two documents (DOKYU-TWO-SERVICES.md)', () => {
   it('the death certificate reads as a sample: no invented fee, time or requirements', async () => {
     const item = (await call('GET', `/catalog/${DEATH}`)).json();
     assert.equal(item.name, 'Death Certificate (Certified Copy)');
-    assert.equal(item.office, 'Office of the Municipal Civil Registrar');
+    assert.equal(item.office, "Municipal Civil Registrar's Office");
     assert.equal(item.mobile_key, 'mcro_death_certificate');
     assert.equal((await call('GET', '/catalog/mcro_death_certificate')).statusCode, 200, 'the app-style key is accepted');
     assert.match(item.fee, /^Sample: confirm with the office/);
