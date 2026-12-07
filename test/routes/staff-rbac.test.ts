@@ -4,6 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { C } from '../../src/data/collections.ts';
 import { PEOPLE } from '../../src/modules/access/portal/people.ts';
+import { withCurrentSubs } from '../../src/modules/access/retired-subs.ts';
 import { assertCan, assertInScope, loadPerson, requireStaff, scopeList, staffGuard } from '../../src/modules/access/service.ts';
 import { NICANOR, PERLITA, bearer, buildDemoApp, signIn } from '../helpers.ts';
 
@@ -52,7 +53,8 @@ describe('staff RBAC (Sprint 4)', () => {
   it('seeded staff load back exactly as the portal PEOPLE', async () => {
     for (const p of PEOPLE) {
       const profile = (await app.deps.store.repo(C.staffProfiles).findOne({ person_id: p.id }))!;
-      assert.deepEqual(await loadPerson(app.deps.store, profile), p, p.id);
+      // Owner, 7 Dec 2026: a retired sub function (Requirements & forms) reads as the page it merged into (retired-subs.ts).
+      assert.deepEqual(await loadPerson(app.deps.store, profile), { ...p, tabs: withCurrentSubs(p.tabs) }, p.id);
     }
   });
 

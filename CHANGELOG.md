@@ -3,6 +3,27 @@
 API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); app-facing gaps in
 [`docs/mobile-contract-gaps.md`](docs/mobile-contract-gaps.md). This file records repository-level changes.
 
+## Unreleased: Dokyu Services catalogue and Requirements & forms are one sub function, services-catalogue (owner, 7 Dec 2026)
+
+- **One page, "Services".** The Admin Portal merges Dokyu's "Services catalogue" and "Requirements & forms" into one
+  page shown as "Services" (its nav.ts drops "Requirements & forms"; its roles.ts moves the Civil Registrar's grant to
+  "Services catalogue"). `SUB_DISPLAY['services-catalogue']` is "Services" (was "Services catalog"), so refusals ("No
+  access to Services"), the portal search and the access catalog's `display_label` say so. The slug and the label
+  "Services catalogue" stay the key in grants.
+- **The retired sub function maps; it is never refused or written.** `src/modules/access/retired-subs.ts` (backend-only)
+  lists it: `requirements-and-forms` (or its label "Requirements & forms") reads as `services-catalogue`, merged without
+  duplicates, so whoever had either keeps the Services page. Reads: `loadPerson` (GET /staff/me, every access check),
+  the role list and role detail, `canOpenSub` and `assertSub`. Writes: `normaliseGrantTree` accepts it (an older portal
+  tab may still send it) and stores `services-catalogue` (PUT /staff/users/{id}/grants, role create and edit,
+  apply-role); the service builder's staff step, the role rulings' merge, the reference seed's roles and the demo
+  staff (seed, sample sync, sample reset) map it too. `registerSectionPermissions` drops it from the live tab list, so
+  the sidebar, the access catalog and search never list it, whether or not the vendored nav.ts still does.
+- **Stored data.** At boot, after the reference seed, `normaliseRetiredSubs` rewrites stored staff grants and roles that
+  still name it (idempotent; one `access.retired_subs.normalise` system audit row when it changes anything; a staff grant
+  row is written fresh, as the sample sync does, so an untouched sample stays untouched). `npm run seed` runs it too.
+- Tests: `test/routes/retired-subs.test.ts` (read mapping, write mapping, de-duplication, /staff/me and the access
+  catalog, role read and edit, the boot rewrite); `test/unit/display-words.test.ts` pins "Services".
+
 ## Unreleased: wording and spelling in text people read (standards batch 3, owner, 6 Dec 2026)
 
 - **One display-words module.** `src/lib/display-words.ts`: `NOT_RECORDED` ("Not recorded", the one word for a missing

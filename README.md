@@ -213,3 +213,7 @@ the MDRRMO roles' incident response and advisories, with the MDRRMO office for a
 Command & response; BE-18, 18 Nov 2026: Close on problem reports for the MIO and Approve for MSWDO staff, added only to
 the items a holder already works; owner, 21 Nov 2026: Damage & needs for the MDRRMO head, with every office for damage
 assessments, and a whole-LGU Coordination directory scope for every MDRRMO role holder who has none).
+A page the portal retires by merging it into another is listed in `src/modules/access/retired-subs.ts` (backend-only;
+owner, 7 Dec 2026: Dokyu's `requirements-and-forms` is `services-catalogue`): grants that name it are accepted on
+writes and read as the page it merged into, it is never listed, and stored grants are rewritten at boot. It works the
+same before and after the vendored nav.ts drops the page.

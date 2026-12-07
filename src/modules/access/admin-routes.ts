@@ -20,6 +20,7 @@ import {
 import { PersonSchema, ScopeSchema, StaffMe, TabGrantSchema, staffMeDto } from './routes.ts';
 import { loadPeople, requireStaff, staffGuard } from './service.ts';
 import { ACTION_LABELS, SUB_DISPLAY, itemLabel, tabLabel } from './section-permissions.ts';
+import { withCurrentSubs } from './retired-subs.ts';
 
 const bearer = [{ bearerAuth: [] }];
 const tags = ['access'];
@@ -120,7 +121,7 @@ function roleDto(r: RoleRow, holders: string[]) {
     listed: r.listed,
     scope: r.scope,
     note: r.note,
-    grant: r.grant,
+    grant: withCurrentSubs(r.grant),
     holders,
     version: r.version,
     built_in: r.built_in !== false,

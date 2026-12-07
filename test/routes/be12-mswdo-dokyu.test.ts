@@ -12,6 +12,7 @@ import { CIVIL_DOCS_FOR_MSWDO, ROLE_RULINGS, applyRoleRulings, rulingSetting } f
 import { DOKYU_INITIAL_OFFER } from '../../src/modules/catalog/seed.ts';
 import { DEMO_REQUESTS } from '../../src/seed/demo-requests.ts';
 import { DEMO_STAFF } from '../../src/seed/demo-staff.ts';
+import { withCurrentSubs } from '../../src/modules/access/retired-subs.ts';
 import { PERLITA, bearer, buildDemoApp, signIn } from '../helpers.ts';
 import { caller, staff, withRequiredFiles, type H } from '../request-helpers.ts';
 
@@ -106,8 +107,9 @@ describe('BE-12: MSWDO works the two Civil Registrar documents', () => {
         assert.deepEqual(stored.grant[tab], vendored[tab], `${key} ${tab}`);
       assert.deepEqual(stored.grant['dokyu']!.items['Senior Citizen ID'], vendored['dokyu']!.items['Senior Citizen ID']);
     }
+    // Owner, 7 Dec 2026: Requirements & forms reads as Services catalogue (retired-subs.ts; a no-op once nav.ts drops it).
     for (const key of ['civil-registrar', 'civil-registrar-staff'])
-      assert.deepEqual((await role(key)).grant, roleByKey(key)!.grant, `${key} unchanged`);
+      assert.deepEqual((await role(key)).grant, withCurrentSubs(roleByKey(key)!.grant), `${key} unchanged`);
     assert.equal(RULING.decided, '2026-11-17');
     // The ruling the existing holders get is read from the vendored list: exactly the two items, at each level.
     assert.deepEqual(RULING.adds, {
@@ -360,7 +362,7 @@ describe('BE-12: MSWDO works the two Civil Registrar documents', () => {
     for (const item of CIVIL_DOCS_FOR_MSWDO) assert.deepEqual(m2.tabs['dokyu']!.items[item], ['View', 'Process', 'Approve', 'Release']);
     for (const id of ['mswdo2', 'mswdo-head'])
       assert.deepEqual((await person(id)).tabs, PEOPLE.find((p) => p.id === id)!.tabs, `${id} as the portal's sample`);
-    assert.deepEqual(DEMO_STAFF.find((p) => p.id === 'mcr1')!.tabs, roleByKey('civil-registrar-staff')!.grant);
+    assert.deepEqual(DEMO_STAFF.find((p) => p.id === 'mcr1')!.tabs, withCurrentSubs(roleByKey('civil-registrar-staff')!.grant));
   });
 
   it('existing holders: once per environment, people holding an MSWDO role and edited roles get the ruling added (additive, audited)', async () => {

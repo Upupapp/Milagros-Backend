@@ -307523,7 +307523,7 @@
     "/api/v1/staff/services": {
       "get": {
         "operationId": "listStaffServices",
-        "summary": "Services catalog / Programs (staff)",
+        "summary": "Services / Programs (staff)",
         "tags": [
           "catalog"
         ],
@@ -307825,7 +307825,7 @@
         "tags": [
           "catalog"
         ],
-        "description": "Needs the catalog page (Services catalog / Programs) and View on the item. v1.1.2: staff without the catalog page who can file walk-ins for the service (queue page + Process on the item, at their level) get its live form with `access: \"walk_in\"` (no draft, `can_manage` false).",
+        "description": "Needs the catalog page (Dokyu Services, which Requirements & forms merged into, or Tulong Programs) and View on the item. v1.1.2: staff without the catalog page who can file walk-ins for the service (queue page + Process on the item, at their level) get its live form with `access: \"walk_in\"` (no draft, `can_manage` false).",
         "parameters": [
           {
             "schema": {

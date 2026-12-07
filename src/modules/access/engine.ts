@@ -5,6 +5,7 @@
 import { TAB_ITEMS, TABS, tabByKey, type Tab } from './portal/nav.ts';
 import { itemsOf } from './portal/people.ts';
 import type { Person, TabGrant } from './portal/types.ts';
+import { currentSubSlug } from './retired-subs.ts';
 
 export { itemsOf, tabByKey, TABS, TAB_ITEMS };
 export type { Person, TabGrant };
@@ -29,7 +30,8 @@ export function canOpenTab(p: Person, tabKey: string): boolean {
 
 export function canOpenSub(p: Person, tabKey: string, slug: string): boolean {
   if (p.superAdmin) return true;
-  return p.tabs[tabKey]?.subs.includes(slug) ?? false;
+  // A retired sub function (retired-subs.ts) asks for the page it merged into.
+  return p.tabs[tabKey]?.subs.includes(currentSubSlug(tabKey, slug)) ?? false;
 }
 
 export function can(p: Person, tabKey: string, item: string, action: string): boolean {

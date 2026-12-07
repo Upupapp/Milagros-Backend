@@ -14,6 +14,7 @@ import { noticeAccessChanged, type NoticeActor } from '../staff-notices/service.
 import { can, type Person, type TabGrant } from './engine.ts';
 import { accessDiff, applyRoleTo, normaliseGrantTree } from './grants.ts';
 import { assignRoleRulingOffices } from './role-rulings.ts';
+import { withCurrentSubs } from './retired-subs.ts';
 import { denyMissingAction, loadPerson, requireStaff, type StaffContext } from './service.ts';
 import type { Scope } from './portal/types.ts';
 
@@ -415,8 +416,10 @@ export async function updateRole(req: FastifyRequest, key: string, body: RoleInp
   const ctx = await requireStaff(req);
   return req.server.deps.store.run(async (tx) => {
     const role = await roleByKey(tx, key);
-    const grant = body.grant ? normaliseGrantTree(body.grant) : role.grant;
-    if (body.grant) assertMayChange(ctx, { scope: 'lgu', tabs: role.grant }, { scope: 'lgu', tabs: grant });
+    // A retired sub function still stored on the role reads as the page it merged into (retired-subs.ts), here too.
+    const current = withCurrentSubs(role.grant);
+    const grant = body.grant ? normaliseGrantTree(body.grant) : current;
+    if (body.grant) assertMayChange(ctx, { scope: 'lgu', tabs: current }, { scope: 'lgu', tabs: grant });
     const metaChanged = (['title', 'office', 'group', 'level', 'basis', 'listed', 'scope', 'note'] as const).some(
       (k) => body[k] !== undefined && body[k] !== role[k],
     );

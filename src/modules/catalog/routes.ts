@@ -196,7 +196,7 @@ export const catalogRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         tags: ['catalog'],
         operationId: 'listStaffServices',
-        summary: 'Services catalog / Programs (staff)',
+        summary: 'Services / Programs (staff)',
         security: bearer,
         description: 'Drafts are listed for their author and the Super Admin; other services for whoever can View the item.',
         querystring: z.object({ kind: KIND, status: STATUS.optional() }),
@@ -238,7 +238,7 @@ export const catalogRoutes: FastifyPluginAsyncZod = async (app) => {
         summary: 'One service: live definition, pending draft, versions',
         security: bearer,
         description:
-          'Needs the catalog page (Services catalog / Programs) and View on the item. v1.1.2: staff without the catalog page who can file walk-ins for the service (queue page + Process on the item, at their level) get its live form with `access: "walk_in"` (no draft, `can_manage` false).',
+          'Needs the catalog page (Dokyu Services, which Requirements & forms merged into, or Tulong Programs) and View on the item. v1.1.2: staff without the catalog page who can file walk-ins for the service (queue page + Process on the item, at their level) get its live form with `access: "walk_in"` (no draft, `can_manage` false).',
         params: KeyParams,
         response: { 200: StaffService, ...errorResponses(401, 403, 404) },
       },

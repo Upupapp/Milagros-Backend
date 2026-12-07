@@ -16,6 +16,7 @@ import { seedFaq } from '../modules/support/service.ts';
 import { systemClock } from '../ports/clock.ts';
 import { seedReference } from './reference.ts';
 import { applyRoleRulings } from '../modules/access/role-rulings.ts';
+import { normaliseRetiredSubs } from '../modules/access/retired-subs.ts';
 import { applyCaseNoticeRulings } from '../modules/notifications/case-notice-rulings.ts';
 import { seedCatalog } from '../modules/catalog/service.ts';
 import { applyDokyuTwoServices, markTemplateSamples } from '../modules/catalog/dokyu-offer.ts';
@@ -24,6 +25,7 @@ import { applyDokyuTwoServices, markTemplateSamples } from '../modules/catalog/d
 export async function seedAll(store: DataStore, auth: AuthProvider) {
   return {
     reference: await seedReference(store),
+    retired_subs: await normaliseRetiredSubs(store),
     role_rulings: (await applyRoleRulings(store, systemClock)).filter((r) => r !== null).length,
     case_notice_rulings: (await applyCaseNoticeRulings(store, systemClock)).filter((r) => r !== null).length,
     catalog: await seedCatalog(store),

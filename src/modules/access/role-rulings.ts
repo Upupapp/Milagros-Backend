@@ -16,6 +16,7 @@ import { SERVER_ADVISORY_ACTIONS, SERVER_SAKUNA_SUBS, roleByKey } from './portal
 import { TABS, subSlug, tabByKey } from './portal/nav.ts';
 import type { StaffProfileRow } from '../../data/collections.ts';
 import { registerSectionPermissions } from './section-permissions.ts';
+import { withCurrentSubs } from './retired-subs.ts';
 import type { Person, TabGrant } from './portal/types.ts';
 
 type Grant = Record<string, TabGrant>;
@@ -272,7 +273,8 @@ export const ROLE_RULINGS: readonly RoleRuling[] = [
  * and actions are kept (BE-14: order-preserving; the portal orders the backend-registered Sakuna sub functions its own way).
  */
 function mergeGrant(base: Grant, add: Grant, heldItemsOnly = false): Grant {
-  const out: Grant = structuredClone(base);
+  // A retired sub function reads as the page it merged into (retired-subs.ts), so the tab's filter below keeps it.
+  const out: Grant = structuredClone(withCurrentSubs(base));
   for (const [key, g] of Object.entries(add)) {
     const tab = tabByKey(key)!;
     if (heldItemsOnly && !out[key]) continue;

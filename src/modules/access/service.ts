@@ -5,6 +5,7 @@ import type { FindQuery, RepositoryFactory, Row } from '../../ports/repository.t
 import { requireUser } from '../../plugins/auth.ts';
 import { can, canOpenSub, canOpenTab, inScope, tabByKey, visibleBarangays, visibleItems, type Person } from './engine.ts';
 import { subSlug } from './portal/nav.ts';
+import { currentSubSlug, withCurrentSubs } from './retired-subs.ts';
 import { SUB_DISPLAY, actionLabel, itemLabel, tabLabel } from './section-permissions.ts';
 
 export interface StaffContext {
@@ -45,7 +46,8 @@ function personFrom(profile: StaffProfileRow, grants: readonly StaffGrantRow[]):
     ...(profile.role_key ? { roleKey: profile.role_key } : {}),
     superAdmin: profile.super_admin,
     scope: profile.scope,
-    tabs: profile.super_admin ? {} : Object.fromEntries(grants.map((g) => [g.tab, { subs: g.subs, items: g.items }])),
+    // A retired sub function still stored reads as the page it merged into (retired-subs.ts).
+    tabs: profile.super_admin ? {} : withCurrentSubs(Object.fromEntries(grants.map((g) => [g.tab, { subs: g.subs, items: g.items }]))),
   };
 }
 
@@ -82,7 +84,7 @@ function assertTab(p: Person, tab: string): void {
 
 export function assertSub(p: Person, tab: string, subLabel: string): void {
   assertTab(p, tab);
-  const slug = subSlug(subLabel);
+  const slug = currentSubSlug(tab, subSlug(subLabel));
   // The page's display name (e.g. "Sample arrival"), which can differ from the name its key was made from.
   const shown = SUB_DISPLAY[slug] ?? tabByKey(tab)?.subs.find((s) => s.slug === slug)?.label ?? subLabel;
   if (!canOpenSub(p, tab, slug)) throw new AppError(403, 'NO_ACCESS', `No access to ${shown}`, { tab, sub: subLabel });

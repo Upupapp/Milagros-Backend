@@ -2,6 +2,7 @@ import { C } from '../data/collections.ts';
 import { BARANGAYS, OFFICE_SEEDS, STATUS_LABELS, SYSTEM_SETTINGS } from '../modules/reference/data.ts';
 import { barangayId } from '../modules/reference/barangay-ref.ts';
 import { ROLES } from '../modules/access/portal/roles.ts';
+import { withCurrentSubs } from '../modules/access/retired-subs.ts';
 import type { DataStore, Row, CollectionSpec, NewRow, RepositoryFactory } from '../ports/repository.ts';
 
 /** Upsert by natural key: inserts what is missing, updates what drifted, never duplicates. Idempotent. */
@@ -65,7 +66,8 @@ export async function seedReference(store: DataStore) {
         listed: r.listed,
         scope: r.scope,
         note: r.note ?? null,
-        grant: structuredClone(r.grant),
+        // A retired sub function the vendored list may still name is stored as the page it merged into (retired-subs.ts).
+        grant: withCurrentSubs(structuredClone(r.grant)),
       })),
       // Roles edited in the portal (v1.1) keep their edits across restarts (BE-12: applyRoleRulings adds an owner ruling to
       // an edited role and to the people who hold the role, once).

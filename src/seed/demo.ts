@@ -4,6 +4,7 @@ import { DEMO_PASSWORD } from '../ports/auth.ts';
 import { displayName } from '../lib/format-name.ts';
 import { DEMO_STAFF } from './demo-staff.ts';
 import { assignRoleRulingOffices } from '../modules/access/role-rulings.ts';
+import { currentSubs } from '../modules/access/retired-subs.ts';
 import { resolveBarangayRef } from '../modules/reference/barangay-ref.ts';
 import type { AuthProvider } from '../ports/auth.ts';
 import { completeness, individualFromAccount } from '../modules/residents/profile.ts';
@@ -378,7 +379,7 @@ async function syncUntouchedSampleGrants(store: DataStore, p: Person): Promise<b
       const want = p.tabs[r.tab];
       return (
         !!want &&
-        r.subs.every((s) => want.subs.includes(s)) &&
+        currentSubs(r.tab, r.subs).every((s) => want.subs.includes(s)) &&
         Object.entries(r.items).every(([item, actions]) => isDeepStrictEqual(want.items[item], actions))
       );
     });

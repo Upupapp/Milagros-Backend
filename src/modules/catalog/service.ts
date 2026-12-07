@@ -9,6 +9,7 @@ import { assertVersion, markNoChange } from '../audit/no-change.ts';
 import { roleByKey } from '../access/portal/roles.ts';
 import { can, canOpenSub, tabByKey, visibleBarangays, type Person } from '../access/engine.ts';
 import { subSlug } from '../access/portal/nav.ts';
+import { currentSubs } from '../access/retired-subs.ts';
 import { assertSub, requireStaff, type StaffContext } from '../access/service.ts';
 import { blankService, publishIssues, toKey, type ServiceDefinition } from './portal/service-def.ts';
 import { schemaIssues } from './schema.ts';
@@ -543,7 +544,9 @@ async function syncGrants(tx: RepositoryFactory, svc: ServiceRow, staff: Service
     const items = { ...(row?.items ?? {}) };
     delete items[svc.item];
     if (grant) items[svc.item] = Array.from(new Set(['View', ...grant.actions]));
-    const nextSubs = grant ? Array.from(new Set([...(row?.subs ?? []), ...subs])) : (row?.subs ?? []);
+    // A retired sub function still stored reads as the page it merged into (access/retired-subs.ts).
+    const held = currentSubs(svc.kind, row?.subs ?? []);
+    const nextSubs = grant ? Array.from(new Set([...held, ...subs])) : held;
     if (row) await tx.repo(C.staffGrants).update(row.id, { items, subs: nextSubs });
     else if (grant) await tx.repo(C.staffGrants).insert({ staff_id: profile.id, tab: svc.kind, subs: nextSubs, items });
   }

@@ -80,7 +80,7 @@ describe('wording (standards batch 3)', () => {
     assert.equal(itemLabel('Milagros Resident ID'), 'Resident ID');
     assert.equal(itemLabel('Evacuation centres'), 'Evacuation centers');
     assert.equal(itemLabel('Centre configuration'), 'Center configuration');
-    assert.equal(SUB_DISPLAY['services-catalogue'], 'Services catalog');
+    assert.equal(SUB_DISPLAY['services-catalogue'], 'Services');
     assert.equal(ACTION_LABELS['Manage relief catalogue'], 'Manage relief catalog');
     for (const label of [...Object.values(SUB_DISPLAY), ...Object.values(ACTION_LABELS)])
       assert.doesNotMatch(label, /centre|catalogue|programme/i);

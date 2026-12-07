@@ -5,6 +5,7 @@
 import './portal/people.ts';
 import './portal/roles.ts';
 import { subSlug, tabByKey } from './portal/nav.ts';
+import { RETIRED_SUBS } from './retired-subs.ts';
 
 /** Add accepted section capabilities without rewriting the historical model or granting them to anyone. */
 /**
@@ -32,8 +33,9 @@ export const actionLabel = (action: string) => ACTION_LABELS[action] ?? action;
 export const SUB_DISPLAY: Readonly<Record<string, string>> = {
   'synthetic-checkout': 'Sample checkout',
   'synthetic-arrival': 'Sample arrival',
-  // Standards batch 3: American spelling; the label (and the slug made from it) stays the key in grants.
-  'services-catalogue': 'Services catalog',
+  // Owner, 7 Dec 2026: Dokyu's Services catalogue and Requirements & forms are one page, shown as "Services" (the label,
+  // and the slug made from it, stays the key in grants; the retired page reads as this one, retired-subs.ts).
+  'services-catalogue': 'Services',
   'evacuation-centres': 'Evacuation centers',
   'centre-readiness': 'Center readiness',
   'centre-administrative-review': 'Center administrative review',
@@ -50,6 +52,13 @@ export const tabLabel = (key: string) => TAB_DISPLAY[key] ?? tabByKey(key)?.labe
 export const itemLabel = (item: string) => ITEM_DISPLAY[item] ?? SUB_DISPLAY[subSlug(item)] ?? item;
 
 export function registerSectionPermissions(): void {
+  // Retired pages (retired-subs.ts) leave the live tab list, so the sidebar, the access catalogue and search never list
+  // them, whether or not the vendored nav.ts still does. Their grants read as the page they merged into.
+  for (const r of RETIRED_SUBS) {
+    const subs = tabByKey(r.tab)?.subs;
+    const at = subs?.findIndex((s) => s.slug === r.slug) ?? -1;
+    if (subs && at >= 0) subs.splice(at, 1);
+  }
   const readinessTab = tabByKey('sakuna')!;
   if (!readinessTab.subs.some((s) => s.slug === 'centre-readiness'))
     readinessTab.subs.push({ label: 'Centre readiness', slug: 'centre-readiness' });

@@ -2,6 +2,23 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: Dokyu Services catalogue and Requirements & forms are one sub function, services-catalogue (owner, 7 Dec 2026)
+
+No breaking change (OpenAPI refrozen for two descriptions; nothing removed, renamed or made required; no path,
+operationId, field, enum value or error `code` changes). Clients read `error.code`, never the message.
+- **The old slug is still accepted on writes and mapped on reads.** `PUT /staff/users/{id}/grants` (`setStaffGrants`),
+  `POST /staff/roles` and `PATCH /staff/roles/{key}` take `requirements-and-forms` (or "Requirements & forms") in a
+  Dokyu grant's `subs` and store `services-catalogue` (no 400 `INVALID_GRANT`); sending both stores one. A stored grant
+  or role that still names it reads as `services-catalogue` in `GET /staff/me` (`person.tabs`, `sidebar`),
+  `GET /staff/users/{id}`, `GET /staff/users?include=access`, `GET /staff/roles` and `GET /staff/roles/{key}`. Whoever
+  had either keeps the Services page.
+- **Never listed.** `GET /staff/me` (`sidebar`) and `GET /staff/access/catalog` (`tabs[].subs`) no longer list
+  `requirements-and-forms`; Dokyu's sub functions are Request queue, Services catalogue, Fees, Release & pickup.
+- **Display name.** `GET /staff/access/catalog`: `services-catalogue` has `display_label` "Services" (was "Services
+  catalog"); refusals read "No access to Services"; the portal search shows the page and its services under "Services".
+- **OpenAPI text.** `listStaffServices` summary "Services / Programs (staff)"; `getStaffService` description names the
+  catalog page as Dokyu Services (which Requirements & forms merged into) or Tulong Programs.
+
 ## Unreleased: wording and spelling in text people read (standards batch 3, owner, 6 Dec 2026)
 
 Additive (OpenAPI refrozen: two new response fields and description/summary wording; nothing removed, renamed or made
