@@ -1,4 +1,4 @@
-// VENDORED from Upupapp/Milagros-Admin-Portal src/app/core/nav.ts @ 7799c6d (read-only copy; keep in sync, see test/unit/portal-parity.test.ts and npm run parity:refresh).
+// VENDORED from Upupapp/Milagros-Admin-Portal src/app/core/nav.ts @ 6463001 (read-only copy; keep in sync, see test/unit/portal-parity.test.ts and npm run parity:refresh).
 /** The portal's structure: 5 clusters, 14 tabs, and each tab's sub functions. */
 export interface SubFunction {
   label: string;
@@ -54,7 +54,7 @@ export const TABS: Tab[] = [
   ),
   tab(
     'digital-id',
-    'Digital ID',
+    'Resident ID',
     'id',
     'People',
     ['View', 'Issue', 'Suspend'],

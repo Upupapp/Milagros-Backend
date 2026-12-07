@@ -3,20 +3,20 @@
   "clients": {
     "admin": {
       "repo": "Upupapp/Milagros-Admin-Portal",
-      "commit": "6b86226a1bb3f45b60020844f84ca9f535d797ef",
-      "branch": "std-b2"
+      "commit": "646300108d5861a884dc02755c0dc0f2eabb14e8",
+      "branch": "std-b3"
     },
     "mobile": {
       "repo": "Upupapp/Milagros-Mobile",
-      "commit": "a0de0cab17e4c0dc1ec56c8f5b0476115846cf8f",
-      "branch": "std-b2"
+      "commit": "de30bc772e15ecb5dad720216c9dfc6f8e8d532c",
+      "branch": "std-b3"
     }
   },
   "checks": {
     "portal nav.ts": {
       "client": "admin",
       "source": "src/app/core/nav.ts",
-      "sha256": "0f0a447680759ec2285a9fa7de4fa4b7aed623dada98630dd7468fe8f11b9995"
+      "sha256": "69b5862db7d09835184231b0419d6555e5d2fe7785d6cbe3147f8f5225a76b39"
     },
     "portal roles.ts": {
       "client": "admin",
@@ -36,7 +36,7 @@
     "mobile catalogue (mock_catalog.dart)": {
       "client": "mobile",
       "source": "Milagros-Mobile-App/lib/services/mock_catalog.dart",
-      "sha256": "517bdc2bd18206bef47f39607791947172f97bd820259c1f18f4f05a81c4fd02"
+      "sha256": "cda2e5d19ab1d61c9fb01d61924510b73455a3ad02adbbdb05f6d33d6138304b"
     }
   }
 }

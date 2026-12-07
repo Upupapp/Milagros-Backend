@@ -63,7 +63,7 @@ it('normal catalogue preserves full registered grants, current authority and dis
     );
     // Standards batch 3: the Digital ID tab and the Milagros Resident ID item read "Resident ID"; the keys stay.
     const digital = catalog.tabs.find((t: { key: string }) => t.key === 'digital-id');
-    assert.equal(digital.label, 'Digital ID');
+    assert.equal(digital.label, 'Resident ID');
     assert.equal(digital.display_label, 'Resident ID');
     assert.deepEqual(
       catalog.tabs.find((t: { key: string }) => t.key === 'sakuna').subs.find((x: { slug: string }) => x.slug === 'evacuation-centres'),

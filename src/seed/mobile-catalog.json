@@ -1734,7 +1734,7 @@
               {
                 "required": false,
                 "key": "numberOfStoreys",
-                "label": "Number of Storeys",
+                "label": "Number of Stories",
                 "type": "number"
               }
             ]
