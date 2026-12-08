@@ -135044,7 +135044,7 @@
     "/api/v1/staff/coordination-contacts/{id}/audit": {
       "get": {
         "operationId": "getCoordinationProtectedAudit",
-        "summary": "Reuses canonical audit; scoped append-only actor/revision metadata only, never raw channel or notes",
+        "summary": "Reuses canonical audit; scoped append-only actor (name, role then)/revision metadata only, never raw channel or notes",
         "tags": [
           "directory"
         ],
@@ -135117,6 +135117,20 @@
                               "null"
                             ]
                           },
+                          "actor_name": {
+                            "description": "Display name of the signed-in staff person who acted, as GET /staff/audit-log gives it (role-named sample staff); null when the row has none",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "actor_role": {
+                            "description": "Role title that person held at the time of the action; null on rows recorded before 8 Dec 2026 (never guessed)",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
                           "action": {
                             "type": "string"
                           },
@@ -135127,6 +135141,8 @@
                           "at",
                           "actor_user_id",
                           "acting_person_id",
+                          "actor_name",
+                          "actor_role",
                           "action",
                           "revision"
                         ],

@@ -54,6 +54,8 @@ export async function appendAudit(tx: RepositoryFactory, req: FastifyRequest, en
     actor_user_id: resident ? resident.user_id : (user?.id ?? null),
     actor_person_id: resident ? null : (ctx?.actor.id ?? user?.person_id ?? null),
     actor_name: resident ? RESIDENT_ACTOR : (ctx?.actor.name ?? user?.display_name ?? 'system'),
+    // The role the signed-in staff person holds now, i.e. at the time of this action (null outside a staff context).
+    actor_role: resident ? null : (ctx?.actor.role ?? null),
     viewing_as_person_id: viewing?.person_id ?? null,
     viewing_as_name: viewing?.name ?? null,
     action: entry.action,

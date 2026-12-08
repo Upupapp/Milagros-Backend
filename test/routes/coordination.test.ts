@@ -235,6 +235,67 @@ describe('BE-S10 managed canonical contact lifecycle, privacy and explicit scope
     await f.assign({ lgu: true, office_ids: [f.office.id], barangay_ids: [], event_ids: [], centre_ids: [] });
     assert.equal((await f.call('GET', f.path, f.viewer)).statusCode, 403, 'explicit nonempty office restriction still holds for LGU base');
   });
+  it('the contact audit names who acted and the role they held then, only to callers who may read that audit', async () => {
+    // The Auditor (viewer) edits once, then gets another role title; the edit keeps the title held at the time.
+    await f.grant(['View', 'Edit coordination contacts', 'View coordination private', 'View coordination audit']);
+    await f.assign({ lgu: true, office_ids: [], barangay_ids: [], event_ids: [], centre_ids: [] });
+    const edit = await f.call('PATCH', f.path, f.viewer, {
+      client_uuid: randomUUID(),
+      expected_version: 1,
+      data: { ...f.data, website: 'https://agency.example.invalid/edited' },
+    });
+    assert.equal(edit.statusCode, 200, edit.body);
+    const profiles = app.deps.store.repo(C.staffProfiles);
+    const profile = (await profiles.findOne({ person_id: 'viewer' }))!;
+    await profiles.update(profile.id, { role_title: 'Synthetic later role' });
+    await f.grant(['View', 'View coordination audit']);
+    // A row written before actor_role existed reads null for the role (never guessed from today's role).
+    const old = await app.deps.store.repo(C.auditLog).insert({
+      actor_user_id: null,
+      actor_person_id: 'sa',
+      actor_name: 'Super Admin',
+      viewing_as_person_id: null,
+      viewing_as_name: null,
+      action: 'coordination.read',
+      entity: 'coordination_contact',
+      entity_id: f.id,
+      before: null,
+      after: null,
+      request_id: null,
+      ip: null,
+    });
+    const r = await f.call('GET', f.path + '/audit?limit=50', f.viewer);
+    assert.equal(r.statusCode, 200, r.body);
+    const items = r.json().items as {
+      id: string;
+      action: string;
+      actor_name: string | null;
+      actor_role: string | null;
+      actor_user_id: string | null;
+    }[];
+    const created = items.find((a) => a.action === 'coordination.create')!;
+    assert.equal(created.actor_name, 'Super Admin');
+    assert.equal(created.actor_role, 'Super Admin');
+    const edited = items.find((a) => a.action === 'coordination.edit')!;
+    assert.equal(edited.actor_name, 'Auditor');
+    assert.equal(edited.actor_role, 'View-only auditor', 'the role held when the edit was made, not the later one');
+    assert.equal(edited.actor_user_id, null, 'ids stay behind View coordination private');
+    const legacy = items.find((a) => a.id === old.id)!;
+    assert.equal(legacy.actor_name, 'Super Admin');
+    assert.equal(legacy.actor_role, null);
+    // The reply carries staff names and roles only: no resident data and no raw channel.
+    for (const value of [f.data.phone, f.data.source_evidence, f.data.private_note, PERLITA]) assert.equal(r.body.includes(value!), false);
+    // Without View coordination audit (or outside the contact's scope) nothing is returned, names included.
+    await f.grant(['View', 'Edit coordination contacts']);
+    const denied = await f.call('GET', f.path + '/audit', f.viewer);
+    assert.equal(denied.statusCode, 403);
+    assert.equal(denied.body.includes('Super Admin'), false);
+    await f.grant();
+    await f.assign({ lgu: false, office_ids: [], barangay_ids: [f.bars[1]!.id], event_ids: [], centre_ids: [] });
+    const outside = await f.call('GET', f.path + '/audit', f.viewer);
+    assert.equal(outside.statusCode, 403, outside.body);
+    assert.equal(outside.body.includes('Auditor'), false);
+  });
   it('UUID/version recovery and no-op edits preserve authority; concurrent identical commands commit once', async () => {
     const count = await app.deps.store.repo(C.directoryCommands).count();
     const before = await f.raw();

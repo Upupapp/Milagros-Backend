@@ -2,6 +2,16 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: contact audit names who acted (owner, 8 Dec 2026)
+
+Additive (OpenAPI refrozen: two new response fields; nothing removed, renamed or made required; no path, operationId,
+enum value or error `code` changes).
+- **`GET /staff/coordination-contacts/{id}/audit`** (`getCoordinationProtectedAudit`): each item has `actor_name`, the
+  signed-in staff person's display name as `GET /staff/audit-log` gives it, and `actor_role`, the role title that person
+  held when they acted. Both are nullable: `actor_role` is null on rows recorded before this change (it is stored from
+  now on, never guessed from today's role). They go to whoever may read that contact's audit (View coordination audit,
+  in scope), as before; `actor_user_id` and `acting_person_id` still need View coordination private. No resident data.
+
 ## Unreleased: batch 4 decisions (owner, 8 Dec 2026)
 
 No breaking change (no path, operationId, field, enum value, stored status or error `code` changes; OpenAPI unchanged).

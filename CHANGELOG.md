@@ -3,6 +3,14 @@
 API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); app-facing gaps in
 [`docs/mobile-contract-gaps.md`](docs/mobile-contract-gaps.md). This file records repository-level changes.
 
+## Unreleased: contact audit names who acted (owner, 8 Dec 2026)
+
+- **Audit rows keep the actor's role.** `appendAudit` stores `actor_role` (the signed-in staff person's `role_title` at
+  that moment) on every new row; residents' and system rows have none. Rows written before have no role and read null.
+- **The coordination contact audit** (`GET /staff/coordination-contacts/{id}/audit`) returns `actor_name` and
+  `actor_role`, so the portal's contact history reads "by MDRRMO Staff 1 · MDRRMO staff". Same access as the audit itself
+  (View coordination audit, the contact in scope); the ids stay behind View coordination private.
+
 ## Unreleased: batch 4 decisions (owner, 8 Dec 2026)
 
 - **Status tones follow the app** (`src/lib/status-labels.ts`): Submitted sky (was blue), Processing blue (was the

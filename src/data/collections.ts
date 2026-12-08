@@ -1025,6 +1025,12 @@ export interface AuditLogRow extends Row {
   actor_user_id: string | null;
   actor_person_id: string | null;
   actor_name: string;
+  /**
+   * The signed-in staff person's role title when the row was written (`staff_profiles.role_title`), so a history can say
+   * which role acted even after the person's role changes. Rows written before 8 Dec 2026, system rows and residents'
+   * rows have none (absent or null); nothing guesses it from today's role.
+   */
+  actor_role?: string | null;
   /** Person the Super Admin was viewing the portal as, or null. */
   viewing_as_person_id: string | null;
   viewing_as_name: string | null;

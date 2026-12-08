@@ -325,7 +325,7 @@ export const coordinationRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         ...base,
         operationId: 'getCoordinationProtectedAudit',
-        summary: 'Reuses canonical audit; scoped append-only actor/revision metadata only, never raw channel or notes',
+        summary: 'Reuses canonical audit; scoped append-only actor (name, role then)/revision metadata only, never raw channel or notes',
         params,
         querystring: page,
         response: {
@@ -336,6 +336,14 @@ export const coordinationRoutes: FastifyPluginAsyncZod = async (app) => {
                 at: z.string(),
                 actor_user_id: z.string().nullable(),
                 acting_person_id: z.string().nullable(),
+                actor_name: z.string().nullable().meta({
+                  description:
+                    'Display name of the signed-in staff person who acted, as GET /staff/audit-log gives it (role-named sample staff); null when the row has none',
+                }),
+                actor_role: z.string().nullable().meta({
+                  description:
+                    'Role title that person held at the time of the action; null on rows recorded before 8 Dec 2026 (never guessed)',
+                }),
                 action: z.string(),
                 revision: z.unknown(),
               }),
@@ -359,6 +367,10 @@ export const coordinationRoutes: FastifyPluginAsyncZod = async (app) => {
             at: a.created_at,
             actor_user_id: privateAllowed ? a.actor_user_id : null,
             acting_person_id: privateAllowed ? (a.viewing_as_person_id ?? a.actor_person_id) : null,
+            // Owner, 8 Dec 2026: the contact history names who acted and their role then, for anyone who may read this
+            // audit (staff names only; a resident is never an actor here).
+            actor_name: a.actor_name?.trim() ? a.actor_name : null,
+            actor_role: a.actor_role?.trim() ? a.actor_role : null,
             action: a.action,
             revision: a.after,
           })),
