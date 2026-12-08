@@ -32,20 +32,24 @@ interface StatusDef {
 
 const tone = (family: StatusTone['family'], app: string): StatusTone => ({ family, app });
 
-/** The canonical labels, in the app's order, with the app's flags and colours. */
+/**
+ * The canonical labels, in the app's order, with the app's flags and colours. Batch 4 decisions (owner, 8 Dec 2026): the
+ * app made Submitted sky and Processing blue (beside Under Verification's indigo, the three had read as one blue),
+ * Completed its seal's deeper brand green (beside Approved's emerald) and Cancelled slate (a green-tinted wash before).
+ */
 export const STATUS_DEFS: readonly StatusDef[] = [
   { key: 'draft', label: 'Draft', done: false, cancel: true, tone: tone('neutral', 'slate') },
-  { key: 'submitted', label: 'Submitted', done: false, cancel: true, tone: tone('info', 'blue') },
+  { key: 'submitted', label: 'Submitted', done: false, cancel: true, tone: tone('info', 'sky') },
   { key: 'pendingReview', label: 'Pending Review', done: false, cancel: true, tone: tone('warning', 'amber') },
   { key: 'underVerification', label: 'Under Verification', done: false, cancel: true, tone: tone('info', 'indigo') },
   { key: 'assigned', label: 'Assigned', done: false, cancel: true, tone: tone('progress', 'purple') },
-  { key: 'processing', label: 'Processing', done: false, cancel: true, tone: tone('progress', 'processing') },
+  { key: 'processing', label: 'Processing', done: false, cancel: true, tone: tone('progress', 'blue') },
   { key: 'approved', label: 'Approved', done: false, cancel: false, tone: tone('success', 'emerald') },
   { key: 'rejected', label: 'Rejected', done: true, cancel: false, tone: tone('danger', 'rose') },
   { key: 'readyForRelease', label: 'Mark to Release', done: false, cancel: false, tone: tone('release', 'teal') },
   { key: 'released', label: 'Released', done: true, cancel: false, tone: tone('release', 'cyan') },
-  { key: 'completed', label: 'Completed', done: true, cancel: false, tone: tone('success', 'green') },
-  { key: 'cancelled', label: 'Cancelled', done: true, cancel: false, tone: tone('neutral', 'muted') },
+  { key: 'completed', label: 'Completed', done: true, cancel: false, tone: tone('success', 'brand') },
+  { key: 'cancelled', label: 'Cancelled', done: true, cancel: false, tone: tone('neutral', 'slate') },
   { key: 'archived', label: 'Archived', done: true, cancel: false, tone: tone('neutral', 'slate') },
   { key: 'underReview', label: 'Under Review', done: false, cancel: true, tone: tone('attention', 'orange') },
   { key: 'resubmitted', label: 'Resubmitted', done: false, cancel: true, tone: tone('info', 'sky') },
@@ -135,12 +139,16 @@ export const PAYMENT_STATUS_WORD: Record<'pending' | 'paid' | 'failed' | 'expire
 };
 
 /**
- * A privacy request's stored status as the resident reads it (`status_label` on the resident's privacy requests).
- * "Received", "Checking your identity" and "Declined" are not app status labels: the owner's call (batch 4 report).
+ * A privacy request's stored status as the resident reads it (`status_label` on the resident's privacy requests): a
+ * canonical label, never a word of its own (batch 4 decisions, owner, 8 Dec 2026; it read "Received", "Checking your
+ * identity" and "Declined" before). A new request reads Submitted and a finished one Completed. A declined one reads
+ * Cancelled, not Rejected: a rejection can be appealed once within 30 days (owner ruling, the app's "Appeal this
+ * decision" and the FAQ), but a privacy request has no appeal, so Rejected would promise one. The reason staff gave is
+ * shown with it, and the resident may ask again.
  */
 export const PRIVACY_STATUS_RESIDENT: Record<'Pending Review' | 'Under Verification' | 'Released' | 'Rejected', string> = {
-  'Pending Review': 'Received',
-  'Under Verification': 'Checking your identity',
+  'Pending Review': STATUS.submitted,
+  'Under Verification': STATUS.underVerification,
   Released: STATUS.completed,
-  Rejected: 'Declined',
+  Rejected: STATUS.cancelled,
 };

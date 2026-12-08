@@ -2,6 +2,16 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: batch 4 decisions (owner, 8 Dec 2026)
+
+No breaking change (no path, operationId, field, enum value, stored status or error `code` changes; OpenAPI unchanged).
+- **Privacy requests.** `status_label` on `GET /citizen/privacy-requests` is now a canonical status label: `Submitted`
+  (was "Received"), `Under Verification` (was "Checking your identity"), `Completed` (unchanged) and `Cancelled` (was
+  "Declined"). A declined request does not read Rejected, which would promise the request appeal; privacy requests have
+  none. The stored `status` values are unchanged (`Pending Review`, `Under Verification`, `Released`, `Rejected`).
+- **Catalogue form steps** read in sentence case ("Personal information", was "Personal Information"), copied from the
+  app's mock_catalog.dart; a request's stored answers keep the step words they were filed with.
+
 ## Unreleased: statuses, reference numbers and export file names (standards batch 4, owner, 6 Dec 2026)
 
 No breaking change (OpenAPI refrozen for one description; nothing removed, renamed or made required; no path,

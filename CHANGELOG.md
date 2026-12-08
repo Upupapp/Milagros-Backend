@@ -3,6 +3,15 @@
 API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); app-facing gaps in
 [`docs/mobile-contract-gaps.md`](docs/mobile-contract-gaps.md). This file records repository-level changes.
 
+## Unreleased: batch 4 decisions (owner, 8 Dec 2026)
+
+- **Status tones follow the app** (`src/lib/status-labels.ts`): Submitted sky (was blue), Processing blue (was the
+  processing blue), Completed brand green (was green), Cancelled slate (was the muted wash). Families are unchanged;
+  `status-labels.test.ts` pins the new colours and, with the clone, reads them from `app_status.dart`.
+- **Privacy requests read canonical labels** (`PRIVACY_STATUS_RESIDENT`): Submitted, Under Verification, Completed, and
+  Cancelled for a declined one (not Rejected, which would imply the request appeal; privacy requests have none).
+- **Mobile catalogue re-vendored** (`src/seed/mobile-catalog.json`): the form steps are in sentence case, as in the app.
+
 ## Unreleased: statuses, reference numbers and export file names (standards batch 4, owner, 6 Dec 2026)
 
 - **One status module.** `src/lib/status-labels.ts` holds every status word the backend writes into notices, messages,

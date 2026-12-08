@@ -41,7 +41,7 @@
       "formSpec": {
         "steps": [
           {
-            "label": "Clearance Details",
+            "label": "Clearance details",
             "fields": [
               {
                 "required": true,
@@ -104,7 +104,7 @@
       "formSpec": {
         "steps": [
           {
-            "label": "Residency Details",
+            "label": "Residency details",
             "fields": [
               {
                 "required": true,
@@ -179,7 +179,7 @@
       "formSpec": {
         "steps": [
           {
-            "label": "Indigency Details",
+            "label": "Indigency details",
             "fields": [
               {
                 "required": true,
@@ -306,7 +306,7 @@
       "formSpec": {
         "steps": [
           {
-            "label": "Business Details",
+            "label": "Business details",
             "fields": [
               {
                 "required": true,
@@ -377,7 +377,7 @@
       "formSpec": {
         "steps": [
           {
-            "label": "Certification Details",
+            "label": "Certification details",
             "fields": [
               {
                 "required": true,
@@ -415,7 +415,7 @@
       "formSpec": {
         "steps": [
           {
-            "label": "Applicant Details",
+            "label": "Applicant details",
             "fields": [
               {
                 "required": true,
@@ -466,7 +466,7 @@
       "formSpec": {
         "steps": [
           {
-            "label": "Personal Information",
+            "label": "Personal information",
             "fields": [
               {
                 "required": true,
@@ -543,7 +543,7 @@
             ]
           },
           {
-            "label": "Government Service Record",
+            "label": "Government service record",
             "description": "Fill in if you previously worked in government.",
             "fields": [
               {
@@ -597,7 +597,7 @@
       "formSpec": {
         "steps": [
           {
-            "label": "First Party's Information",
+            "label": "First party's information",
             "fields": [
               {
                 "required": true,
@@ -661,7 +661,7 @@
             ]
           },
           {
-            "label": "Second Party's Information",
+            "label": "Second party's information",
             "fields": [
               {
                 "required": true,
@@ -725,7 +725,7 @@
             ]
           },
           {
-            "label": "Consent / Advice",
+            "label": "Consent / advice",
             "description": "Required only if either party is 18–25 years old.",
             "fields": [
               {
@@ -775,7 +775,7 @@
       "formSpec": {
         "steps": [
           {
-            "label": "Marriage Record Information",
+            "label": "Marriage record information",
             "fields": [
               {
                 "required": true,
@@ -850,7 +850,7 @@
       "formSpec": {
         "steps": [
           {
-            "label": "Birth Details",
+            "label": "Birth details",
             "fields": [
               {
                 "required": true,
@@ -926,7 +926,7 @@
       "formSpec": {
         "steps": [
           {
-            "label": "Death Details",
+            "label": "Death details",
             "fields": [
               {
                 "required": true,
@@ -1026,7 +1026,7 @@
       "formSpec": {
         "steps": [
           {
-            "label": "Fetal Information",
+            "label": "Fetal information",
             "fields": [
               {
                 "required": false,
@@ -1115,7 +1115,7 @@
             ]
           },
           {
-            "label": "Mother's Information",
+            "label": "Mother's information",
             "fields": [
               {
                 "required": true,
@@ -1175,7 +1175,7 @@
             ]
           },
           {
-            "label": "Father's Information",
+            "label": "Father's information",
             "description": "Leave blank if not applicable.",
             "fields": [
               {
@@ -1224,7 +1224,7 @@
             ]
           },
           {
-            "label": "Supporting Information",
+            "label": "Supporting information",
             "fields": [
               {
                 "required": true,
@@ -1326,7 +1326,7 @@
       "formSpec": {
         "steps": [
           {
-            "label": "Person's Details",
+            "label": "Person's details",
             "fields": [
               {
                 "required": true,
@@ -1424,7 +1424,7 @@
       "formSpec": {
         "steps": [
           {
-            "label": "Deceased's Details",
+            "label": "Deceased's details",
             "fields": [
               {
                 "required": true,
@@ -1516,7 +1516,7 @@
       "formSpec": {
         "steps": [
           {
-            "label": "Pet Information",
+            "label": "Pet information",
             "fields": [
               {
                 "required": true,
@@ -1572,7 +1572,7 @@
             ]
           },
           {
-            "label": "Health Information",
+            "label": "Health information",
             "fields": [
               {
                 "required": false,
@@ -1600,7 +1600,7 @@
             ]
           },
           {
-            "label": "Owner & Emergency Contact",
+            "label": "Owner & emergency contact",
             "fields": [
               {
                 "required": true,
@@ -1664,7 +1664,7 @@
       "formSpec": {
         "steps": [
           {
-            "label": "Applicant & Representative",
+            "label": "Applicant & representative",
             "fields": [
               {
                 "required": true,
@@ -1693,7 +1693,7 @@
             ]
           },
           {
-            "label": "Project Details",
+            "label": "Project details",
             "fields": [
               {
                 "required": true,
@@ -1740,7 +1740,7 @@
             ]
           },
           {
-            "label": "Lot Information",
+            "label": "Lot information",
             "fields": [
               {
                 "required": true,
@@ -1875,7 +1875,7 @@
       "formSpec": {
         "steps": [
           {
-            "label": "Student Information",
+            "label": "Student information",
             "fields": [
               {
                 "required": true,
@@ -1933,7 +1933,7 @@
             ]
           },
           {
-            "label": "Family Background",
+            "label": "Family background",
             "fields": [
               {
                 "required": false,
@@ -1968,7 +1968,7 @@
             ]
           },
           {
-            "label": "Additional Information",
+            "label": "Additional information",
             "fields": [
               {
                 "required": false,
@@ -2075,7 +2075,7 @@
       "formSpec": {
         "steps": [
           {
-            "label": "Identifying Information",
+            "label": "Identifying information",
             "fields": [
               {
                 "required": true,
@@ -2171,7 +2171,7 @@
             ]
           },
           {
-            "label": "Family Composition",
+            "label": "Family composition",
             "description": "List your children / dependents.",
             "fields": [
               {
@@ -2209,7 +2209,7 @@
             ]
           },
           {
-            "label": "Needs & Emergency Contact",
+            "label": "Needs & emergency contact",
             "fields": [
               {
                 "required": false,
@@ -2262,7 +2262,7 @@
       "formSpec": {
         "steps": [
           {
-            "label": "Personal Information",
+            "label": "Personal information",
             "fields": [
               {
                 "required": true,
@@ -2307,7 +2307,7 @@
             ]
           },
           {
-            "label": "Disability Information",
+            "label": "Disability information",
             "fields": [
               {
                 "required": true,
@@ -2344,7 +2344,7 @@
             ]
           },
           {
-            "label": "Education & Employment",
+            "label": "Education & employment",
             "fields": [
               {
                 "required": true,
@@ -2382,7 +2382,7 @@
             ]
           },
           {
-            "label": "Family Background",
+            "label": "Family background",
             "description": "Fill in whichever is applicable.",
             "fields": [
               {
@@ -2435,7 +2435,7 @@
       "formSpec": {
         "steps": [
           {
-            "label": "Worker Classification",
+            "label": "Worker classification",
             "fields": [
               {
                 "required": true,
@@ -2470,7 +2470,7 @@
             ]
           },
           {
-            "label": "Personal & Household Information",
+            "label": "Personal & household information",
             "fields": [
               {
                 "required": true,
@@ -2531,7 +2531,7 @@
             ]
           },
           {
-            "label": "Skills Training",
+            "label": "Skills training",
             "fields": [
               {
                 "required": false,
@@ -2573,7 +2573,7 @@
       "formSpec": {
         "steps": [
           {
-            "label": "Personal Information",
+            "label": "Personal information",
             "fields": [
               {
                 "required": false,
@@ -2654,7 +2654,7 @@
             ]
           },
           {
-            "label": "Learner Classification",
+            "label": "Learner classification",
             "fields": [
               {
                 "required": true,
@@ -2683,7 +2683,7 @@
             ]
           },
           {
-            "label": "Training Preference",
+            "label": "Training preference",
             "fields": [
               {
                 "required": true,
@@ -2740,7 +2740,7 @@
       "formSpec": {
         "steps": [
           {
-            "label": "Personal Information",
+            "label": "Personal information",
             "fields": [
               {
                 "required": true,
@@ -2792,7 +2792,7 @@
             ]
           },
           {
-            "label": "Family & Background",
+            "label": "Family & background",
             "fields": [
               {
                 "required": true,

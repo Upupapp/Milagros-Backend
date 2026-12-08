@@ -8,6 +8,7 @@ import {
   COMMAND_PHASE_STATUS,
   COMMAND_PHASE_TONE,
   COMMAND_PHASE_WORD,
+  PRIVACY_STATUS_RESIDENT,
   READY_FOR_PICKUP,
   STATUS,
   STATUS_DEFS,
@@ -20,17 +21,17 @@ import { MOBILE_REPO as MOBILE } from '../clients.ts';
 /** The app's StatusStyle colour for each label (app_status.dart, standards batch 4): what the backend's tones must say. */
 const APP_TONE: Record<string, string> = {
   Draft: 'slate',
-  Submitted: 'blue',
+  Submitted: 'sky',
   'Pending Review': 'amber',
   'Under Verification': 'indigo',
   Assigned: 'purple',
-  Processing: 'processing',
+  Processing: 'blue',
   Approved: 'emerald',
   Rejected: 'rose',
   'Mark to Release': 'teal',
   Released: 'cyan',
-  Completed: 'green',
-  Cancelled: 'muted',
+  Completed: 'brand',
+  Cancelled: 'slate',
   Archived: 'slate',
   'Under Review': 'orange',
   Resubmitted: 'sky',
@@ -71,11 +72,22 @@ describe('status labels (standards batch 4)', () => {
       const app = Object.fromEntries(
         [...styles.matchAll(/AppStatus\.(\w+) => const StatusStyle\(\s*\w+\.(\w+?)(?:50|100|Wash),/g)]
           .filter((m) => label[m[1]!])
-          .map((m) => [label[m[1]!]!, m[2] === 'blue' && m[0].includes('SoftColors') ? 'muted' : m[2]!]),
+          .map((m) => [label[m[1]!]!, m[2]!]),
       );
       assert.deepEqual(app, APP_TONE);
     },
   );
+
+  it('a privacy request reads a canonical label, and a declined one never reads Rejected (no appeal)', () => {
+    const labels = STATUS_DEFS.map((s) => s.label);
+    for (const word of Object.values(PRIVACY_STATUS_RESIDENT)) assert.ok(labels.includes(word), word);
+    assert.deepEqual(PRIVACY_STATUS_RESIDENT, {
+      'Pending Review': 'Submitted',
+      'Under Verification': 'Under Verification',
+      Released: 'Completed',
+      Rejected: 'Cancelled',
+    });
+  });
 
   it('residents read "Ready for pickup" for Mark to Release; every other label as it is', () => {
     assert.equal(residentStatusLabel('Mark to Release'), READY_FOR_PICKUP);

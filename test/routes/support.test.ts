@@ -228,7 +228,7 @@ describe('support and privacy (Sprint 26)', () => {
     assert.equal(d.json().status, 'Rejected');
     assert.equal(
       (await call('GET', '/citizen/privacy-requests', perlita)).json().items.find((x: { id: string }) => x.id === p.json().id).status_label,
-      'Declined',
+      'Cancelled',
     );
     const list = (await call('GET', '/staff/privacy-requests', viewer)).json();
     assert.match(list.note, /RA 10173/);
