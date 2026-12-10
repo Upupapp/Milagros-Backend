@@ -115,20 +115,6 @@ describe('S06-I independent display and reload reconciliation with unavailable a
     assert.equal(refused.statusCode, 403);
     assert.equal(refused.json().error.code, 'EVAC_ACCOUNT_BLOCKED');
   });
-  it('a registered family whose account has no app sign-in can still arrive at a centre and check out', async () => {
-    const account = await app.deps.store.repo(C.residentAccounts).require(f.identity.owner_account_id);
-    await app.deps.store.repo(C.residentAccounts).update(account.id, { user_id: null });
-    await f.arriveAll();
-    const leave = await f.draft('departure', f.identity.member_ids, null);
-    const row = await f.current();
-    const out = await f.call('POST', f.path + '/checkout', f.sa, {
-      client_uuid: randomUUID(),
-      expected_version: row.version,
-      draft_id: leave.id,
-      centre_versions: await f.versions(),
-    });
-    assert.equal(out.statusCode, 200, out.body);
-  });
   it('recovers staff receipt without retaining private payload and returns immutable version beside current follow-up', async () => {
     const uuid = randomUUID();
     const response = await f.call('POST', f.path + '/assistance', f.sa, {

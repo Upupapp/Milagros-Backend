@@ -22,6 +22,20 @@ describe('BE-S06 HTTP, atomic commands and own-family projection', () => {
     f = await evacuationFixture(app);
   });
   afterEach(() => app.close());
+  it('a registered family whose account has no app sign-in can still arrive at a centre and check out', async () => {
+    const account = await app.deps.store.repo(C.residentAccounts).require(f.identity.owner_account_id);
+    await app.deps.store.repo(C.residentAccounts).update(account.id, { user_id: null });
+    await f.arriveAll();
+    const leave = await f.draft('departure', f.identity.member_ids, null);
+    const row = await f.current();
+    const out = await f.call('POST', f.path + '/checkout', f.sa, {
+      client_uuid: randomUUID(),
+      expected_version: row.version,
+      draft_id: leave.id,
+      centre_versions: await f.versions(),
+    });
+    assert.equal(out.statusCode, 200, out.body);
+  });
   it('registry and identity lookup are not arrival; default authority is unavailable without side effects', async () => {
     assert.equal(f.registered.snapshot.state.stays.length, 0);
     const lookup = await f.call('GET', `/staff/evacuation-family-identities/${f.identity.family_id}?office_id=${f.office.id}`, f.sa);

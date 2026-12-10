@@ -48,11 +48,10 @@ function namesField(message: string, path: string): boolean {
     .pop();
   if (!last) return true;
   const text = message.toLowerCase();
-  return last
-    .toLowerCase()
-    .split('_')
-    .some((w) => w.length >= 4 && text.includes(w));
+  return [...last.toLowerCase().split('_'), ...(LABEL_WORDS[last] ?? [])].some((w) => w.length >= 4 && text.includes(w));
 }
+/** Fields whose form label shares no word with their key (E2E 10 Dec 2026: an advisory's `body` reads "Message text"). */
+const LABEL_WORDS: Record<string, string[]> = { body: ['message'] };
 
 /** True when zod wrote the message itself, i.e. the schema did not give a custom, human one. */
 function isZodDefault(v: Issue): boolean {
