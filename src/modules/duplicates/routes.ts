@@ -8,6 +8,11 @@ import { myDuplicates, reopenDuplicate, respondToDuplicate, settleDuplicate, sta
 const bearer = [{ bearerAuth: [] }];
 const SUB = { tab: 'residents', sub: 'Duplicate accounts' };
 
+const Match = z.object({ rule: z.string(), fields: z.array(z.string()), score: z.number().int() });
+const DETAILS_CHANGED =
+  'True when the accounts as they are now no longer match as they did when the pair was flagged: no rule matches any more, ' +
+  'or another rule, other fields or another score. The pair itself is not re-scored or settled by this.';
+
 const CitizenDuplicate = z
   .object({
     id: z.string(),
@@ -23,7 +28,12 @@ const CitizenDuplicate = z
       mobile: z.string().meta({ description: 'Masked: 09XX XXX 1234' }),
       verified: z.boolean(),
     }),
-    matched: z.array(z.string()),
+    matched: z.array(z.string()).meta({ description: 'The details that matched when the pair was flagged (kept as flagged).' }),
+    matched_now: z
+      .array(z.string())
+      .nullable()
+      .meta({ description: 'The details that match now, from the two accounts as they are; null when they no longer match by any rule.' }),
+    details_changed: z.boolean().meta({ description: DETAILS_CHANGED }),
   })
   .meta({
     id: 'CitizenDuplicate',
@@ -49,7 +59,11 @@ const StaffDuplicate = z
     status: z.enum(['open', 'settled']),
     resolution: z.enum(['same', 'different']).nullable(),
     outcome: z.string(),
-    match: z.object({ rule: z.string(), fields: z.array(z.string()), score: z.number().int() }),
+    match: Match.meta({ description: 'What the matcher found when it flagged the pair. Never re-scored, so renaming cannot dodge it.' }),
+    match_now: Match.nullable().meta({
+      description: 'The same comparison on the two accounts as they are now; null when they no longer match by any rule.',
+    }),
+    details_changed: z.boolean().meta({ description: DETAILS_CHANGED }),
     detected_by: z.enum(['register', 'scan']),
     detected_at: z.string(),
     citizen_response: z.enum(['confirmed', 'reported']).nullable(),

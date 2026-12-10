@@ -183,6 +183,48 @@ describe('duplicate accounts (Sprint 11)', () => {
     assert.deepEqual([answer.actor_user_id, answer.actor_name], [lina.userId, 'Resident']);
   });
 
+  it('a renamed account: the stored match stays as flagged, match_now and details_changed say it no longer matches', async () => {
+    const nora = await verifiedCitizen(app, { first: 'Nora', last: 'Villa', mobile: '09171234001', barangay: 'Tawad' });
+    const second = await secondSignUp('Nora', 'Villa', '09171234002', 'Tawad');
+    const d = await pairOf(second.account.id);
+    const flagged = { rule: 'name_birthdate_barangay', fields: ['name', 'birthdate', 'barangay'], score: 100 };
+
+    // Unchanged pair: the current comparison is the stored one.
+    const before = (await call('GET', `/staff/duplicates/${d.id}`, sa)).json();
+    assert.deepEqual(before.match, flagged);
+    assert.deepEqual(before.match_now, flagged);
+    assert.equal(before.details_changed, false);
+    const mineBefore = (await call('GET', '/citizen/duplicates', nora.h)).json().items.find((x: { id: string }) => x.id === d.id);
+    assert.deepEqual(mineBefore.matched_now, mineBefore.matched);
+    assert.equal(mineBefore.details_changed, false);
+
+    // The second sign-up changes its first name: no rule matches any more.
+    await app.deps.store.run((tx) => tx.repo(C.residentAccounts).update(second.account.id, { first_name: 'Norma' }));
+    const after = (await call('GET', `/staff/duplicates/${d.id}`, sa)).json();
+    assert.deepEqual(after.match, flagged, 'the stored match is not re-scored');
+    assert.equal(after.status, 'open', 'nor is the pair settled');
+    assert.equal(after.match_now, null);
+    assert.equal(after.details_changed, true);
+    assert.deepEqual(
+      after.sides.map((s: { name: string }) => s.name.split(' ')[0]),
+      ['Nora', 'Norma'],
+    );
+    const listed = (await call('GET', '/staff/duplicates?status=open', sa)).json().items.find((x: { id: string }) => x.id === d.id);
+    assert.equal(listed.details_changed, true);
+    const mineAfter = (await call('GET', '/citizen/duplicates', nora.h)).json().items.find((x: { id: string }) => x.id === d.id);
+    assert.deepEqual(mineAfter.matched, flagged.fields);
+    assert.equal(mineAfter.matched_now, null);
+    assert.equal(mineAfter.details_changed, true);
+
+    // A weaker rule still matching (the renamed account now shares the owner's mobile) is a change too.
+    await app.deps.store.run((tx) => tx.repo(C.residentAccounts).update(second.account.id, { mobile: '09171234001' }));
+    const weaker = (await call('GET', `/staff/duplicates/${d.id}`, sa)).json();
+    assert.equal(weaker.match_now.rule, 'mobile');
+    assert.equal(weaker.match_now.score, 90);
+    assert.equal(weaker.details_changed, true);
+    assert.deepEqual(weaker.match, flagged);
+  });
+
   it('same person with merge: the requests move to the kept account in one unit of work; reopen lifts the block', async () => {
     const rosa = await verifiedCitizen(app, { first: 'Rosa', last: 'Lim', mobile: '09171233001', barangay: 'Tawad' });
     const second = await secondSignUp('Rosa', 'Lim', '09171233002', 'Tawad');

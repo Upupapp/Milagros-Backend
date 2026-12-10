@@ -2,6 +2,21 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: after the end-to-end test (11 Dec 2026)
+
+OpenAPI to refreeze. New response fields on the duplicate pairs; nothing removed or renamed, no request, path,
+operationId or enum changes.
+- **Staff duplicate pairs** (`GET /staff/duplicates`, `GET /staff/duplicates/{id}`, and the pair returned by
+  `POST /staff/duplicates/{id}/resolve` and `/reopen`): `match` stays what the matcher found when it flagged the pair (it
+  is never re-scored, and a pair is not settled because an account changed). New `match_now` (`{ rule, fields, score }`,
+  the same comparison on the two accounts as they are now, or null when they no longer match by any rule) and
+  `details_changed` (true when `match_now` is null or has another rule, other fields or another score). A page can then
+  say the details changed since the pair was flagged instead of showing "Same name" beside two different names.
+- **Resident duplicate alerts** (`GET /citizen/duplicates`, `POST /citizen/duplicates/{id}/resolve`): `matched` stays as
+  flagged; new `matched_now` (the details that match now, or null) and `details_changed`, with the same meaning.
+- **`GET /staff/command-people/{personId}`**: unchanged contract. Its two reads by person are now indexed on Postgres
+  too (migration 0017).
+
 ## Unreleased: families without the app can be registered as evacuees (owner decision, 10 Dec 2026)
 
 OpenAPI refrozen. One new response field, and one response field that can now be null; no request, path, operationId or

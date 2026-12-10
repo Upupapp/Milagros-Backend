@@ -3,6 +3,22 @@
 API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); app-facing gaps in
 [`docs/mobile-contract-gaps.md`](docs/mobile-contract-gaps.md). This file records repository-level changes.
 
+## Unreleased: after the end-to-end test (11 Dec 2026)
+
+- **Duplicate pairs say when the accounts no longer match as flagged.** A pair's `match` is saved once by `flagPair()`
+  and the page shows it next to the accounts' current names, so a pair flagged before a resident renamed read "Match 100 ·
+  Same name, date of birth and barangay" beside two different names. The stored match is still never re-scored and the
+  pair is not settled (renaming must not dodge the duplicate check). `staffDto()` adds `match_now` (`matchOf()` on the
+  accounts as they are now, null when no rule matches) and `details_changed` (it is not the stored match: null, or another
+  rule, other fields or another score); `citizenDto()` adds `matched_now` (the fields only, like `matched`) and
+  `details_changed`. `src/modules/duplicates/service.ts`; tested in `test/routes/duplicates.test.ts`.
+- **Command responder lookup by plain index.** `GET /staff/command-people/{personId}` ("Find lead" / "Find team member")
+  reads the person by `staff_profiles.person_id` and their office assignment by `command_office_access.person_id`. Both
+  are unique keys, but on Postgres a unique key's index is on `NULLIF(data->'field', 'null')`, which the store's
+  equality read (`data->'field' = …`) cannot use, so both reads were sequential scans. Both fields are now also plain
+  indexes (`src/data/collections.ts`, Postgres migration 0017). The file and memory stores already looked them up by hash
+  index. A test pins that the lookup reads only by id or declared key, and makes the same reads with 40 more staff.
+
 ## Unreleased: families without the app can be registered as evacuees (owner decision, 10 Dec 2026)
 
 - **Walk-in and imported families.** On staging, 21 of the first 25 families could not be checked in because their

@@ -6618,7 +6618,26 @@
             "type": "array",
             "items": {
               "type": "string"
-            }
+            },
+            "description": "The details that matched when the pair was flagged (kept as flagged)."
+          },
+          "matched_now": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The details that match now, from the two accounts as they are; null when they no longer match by any rule."
+          },
+          "details_changed": {
+            "type": "boolean",
+            "description": "True when the accounts as they are now no longer match as they did when the pair was flagged: no rule matches any more, or another rule, other fields or another score. The pair itself is not re-scored or settled by this."
           }
         },
         "required": [
@@ -6630,7 +6649,9 @@
           "citizen_response",
           "can_respond",
           "other",
-          "matched"
+          "matched",
+          "matched_now",
+          "details_changed"
         ],
         "additionalProperties": false,
         "description": "A duplicate alert for the verified owner (mobile duplicate_account_details_screen). Nothing private from the other account is shown."
@@ -6694,7 +6715,45 @@
               "fields",
               "score"
             ],
-            "additionalProperties": false
+            "additionalProperties": false,
+            "description": "What the matcher found when it flagged the pair. Never re-scored, so renaming cannot dodge it."
+          },
+          "match_now": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "rule": {
+                    "type": "string"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "score": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "rule",
+                  "fields",
+                  "score"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The same comparison on the two accounts as they are now; null when they no longer match by any rule."
+          },
+          "details_changed": {
+            "type": "boolean",
+            "description": "True when the accounts as they are now no longer match as they did when the pair was flagged: no rule matches any more, or another rule, other fields or another score. The pair itself is not re-scored or settled by this."
           },
           "detected_by": {
             "type": "string",
@@ -6829,6 +6888,8 @@
           "resolution",
           "outcome",
           "match",
+          "match_now",
+          "details_changed",
           "detected_by",
           "detected_at",
           "citizen_response",

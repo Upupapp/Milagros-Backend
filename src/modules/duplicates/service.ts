@@ -14,6 +14,7 @@ import { ensureHousehold } from '../residents/households.ts';
 import { isOpen, VERIFY_REJECTIONS } from '../verification/service.ts';
 import { formatDate } from '../../lib/format-date.ts';
 import { NOT_RECORDED } from '../../lib/display-words.ts';
+import { matchOf } from './matcher.ts';
 
 const SUB = 'Duplicate accounts';
 const DUPLICATE_REASON = VERIFY_REJECTIONS.find((r) => r.reason.startsWith('Duplicate'))!;
@@ -146,9 +147,24 @@ async function mergeRequests(tx: RepositoryFactory, a: ResidentAccountRow, b: Re
   return moved;
 }
 
+/**
+ * E2E 11 Dec 2026: the pair's `match` is what the matcher found when it flagged the pair and is never re-scored (a
+ * resident must not dodge the duplicate check by renaming). Next to it, the accounts as they are now: `match_now` is
+ * matchOf() on the current accounts (null when no rule matches any more) and `details_changed` says it is not the
+ * stored match (another rule, other fields or another score), so a page never shows "Same name" beside two names.
+ */
+function currentMatch(d: DuplicateCandidateRow, a: ResidentAccountRow, b: ResidentAccountRow) {
+  const now = matchOf(a, b);
+  const sameFields = (x: string[], y: string[]) => x.length === y.length && [...x].sort().join('|') === [...y].sort().join('|');
+  const details_changed = !now || now.rule !== d.match.rule || now.score !== d.match.score || !sameFields(now.fields, d.match.fields);
+  return { match_now: now, details_changed };
+}
+
 // ---------------------------------------------------------------- citizen (the verified owner answers)
 
-function citizenDto(d: DuplicateCandidateRow, other: ResidentAccountRow) {
+/** `self` is the owner's account (side a), `other` the second sign-up (side b). */
+function citizenDto(d: DuplicateCandidateRow, self: ResidentAccountRow, other: ResidentAccountRow) {
+  const { match_now, details_changed } = currentMatch(d, self, other);
   return {
     id: d.id,
     ref: d.ref,
@@ -164,6 +180,8 @@ function citizenDto(d: DuplicateCandidateRow, other: ResidentAccountRow) {
       verified: accessLevelOf(other.status) === 'Verified',
     },
     matched: d.match.fields,
+    matched_now: match_now?.fields ?? null,
+    details_changed,
   };
 }
 
@@ -176,7 +194,7 @@ export async function myDuplicates(req: FastifyRequest) {
   const items = [];
   for (const d of rows) {
     const other = await store.repo(C.residentAccounts).get(d.b_account_id);
-    if (other) items.push(citizenDto(d, other));
+    if (other) items.push(citizenDto(d, account, other));
   }
   return { items };
 }
@@ -234,7 +252,7 @@ export async function respondToDuplicate(req: FastifyRequest, id: string, respon
       },
       { actor_user_id: user.id, request_id: req.id },
     );
-    return citizenDto(updated, b);
+    return citizenDto(updated, account, b);
   });
 }
 
@@ -285,6 +303,7 @@ async function staffDto(tx: RepositoryFactory, d: DuplicateCandidateRow) {
     resolution: d.resolution,
     outcome,
     match: d.match,
+    ...currentMatch(d, a, b),
     detected_by: d.detected_by,
     detected_at: d.created_at,
     citizen_response: d.citizen_response,

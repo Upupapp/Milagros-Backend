@@ -1007,4 +1007,92 @@ describe('BE-S03 command and citizen lifecycle', () => {
     assert.ok(!data.includes('Other owner private synthetic'));
     assert.ok(!data.includes('active_assignment_id'));
   });
+
+  it('resolves a responder for one office by keyed reads only: the same reads however many staff there are', async () => {
+    const store = app.deps.store;
+    const office = (await store.repo(C.offices).findOne({ key: 'mdrrmo' }))!;
+    const otherOffice = (await store.repo(C.offices).all()).find((o) => o.id !== office.id)!;
+    await grant(['View']);
+    await assign('viewer', [office.id]);
+    const name = (await store.repo(C.staffProfiles).findOne({ person_id: 'viewer' }))!.display_name;
+    const lookup = (person: string, officeId: string, h = viewer) =>
+      call('GET', `/staff/command-people/${encodeURIComponent(person)}?office_id=${officeId}`, h);
+    const warm = await lookup('viewer', office.id);
+    assert.equal(warm.statusCode, 200, warm.body);
+    assert.deepEqual(warm.json(), { person_id: 'viewer', name });
+
+    // Every read of the people and office collections on this request, with its argument.
+    const watched = new Set([C.users.name, C.staffProfiles.name, C.staffGrants.name, C.commandAccess.name, C.offices.name]);
+    const reads: string[] = [];
+    const orig = store.repo.bind(store);
+    (store as { repo: typeof store.repo }).repo = ((spec: Parameters<typeof store.repo>[0]) => {
+      const r = orig(spec);
+      if (!watched.has(spec.name)) return r;
+      return new Proxy(r, {
+        get: (t, k) => {
+          const v = (t as never)[k];
+          if (typeof v !== 'function') return v;
+          return (...args: unknown[]) => {
+            reads.push(`${spec.name}.${String(k)}(${JSON.stringify(args[0] ?? null)})`);
+            return (v as (...a: unknown[]) => unknown).apply(t, args);
+          };
+        },
+      });
+    }) as typeof store.repo;
+    try {
+      assert.equal((await lookup('viewer', office.id)).statusCode, 200);
+      const first = [...reads];
+      // By id or by a declared key, never a whole collection.
+      const unkeyed = first.filter((r) => /\.(all|find|findOne|project|count|countBy|list)\((null|\{\})\)$/.test(r));
+      assert.deepEqual(unkeyed, [], first.join('\n'));
+      assert.ok(
+        first.some((r) => r === `${C.staffProfiles.name}.findOne({"person_id":"viewer"})`),
+        first.join('\n'),
+      );
+
+      // Forty more staff with command access: the same lookup makes exactly the same reads.
+      await store.run(async (tx) => {
+        for (let i = 0; i < 40; i++) {
+          const person_id = `synthetic-staff-${i}`;
+          const user = await tx.repo(C.users).insert({
+            auth_uid: person_id,
+            kind: 'staff',
+            email: null,
+            mobile: null,
+            display_name: `Synthetic staff ${i}`,
+            person_id,
+            disabled_at: null,
+            token_version: 0,
+            demo: true,
+          });
+          await tx.repo(C.staffProfiles).insert({
+            user_id: user.id,
+            person_id,
+            display_name: `Synthetic staff ${i}`,
+            role_title: 'Synthetic response crew',
+            role_key: null,
+            super_admin: false,
+            scope: 'lgu',
+          });
+          await tx.repo(C.commandAccess).insert({ person_id, office_ids: [office.id] });
+        }
+      });
+      reads.length = 0;
+      assert.equal((await lookup('viewer', office.id)).statusCode, 200);
+      assert.deepEqual(reads, first);
+    } finally {
+      (store as { repo: typeof store.repo }).repo = orig;
+    }
+
+    // A synthetic responder of the office resolves; one not assigned to the office is 404; an unknown person is 400.
+    const crew = await lookup('synthetic-staff-7', office.id);
+    assert.deepEqual(crew.json(), { person_id: 'synthetic-staff-7', name: 'Synthetic staff 7' });
+    assert.equal((await lookup('viewer', otherOffice.id, sa)).json().error.code, 'NOT_FOUND');
+    assert.equal((await lookup('sa', otherOffice.id, sa)).statusCode, 200, 'the Super Admin needs no office assignment');
+    assert.equal((await lookup('nobody-here', office.id)).json().error.code, 'INVALID_RESPONDER');
+    // Guards: an office outside my assignment, a malformed office id, no token.
+    assert.equal((await lookup('viewer', otherOffice.id)).json().error.code, 'COMMAND_OFFICE_OUT_OF_SCOPE');
+    assert.equal((await lookup('viewer', 'mdrrmo')).json().error.code, 'VALIDATION_FAILED');
+    assert.equal((await call('GET', `/staff/command-people/viewer?office_id=${office.id}`)).statusCode, 401);
+  });
 });

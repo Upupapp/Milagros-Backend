@@ -1020,7 +1020,11 @@ export interface RoleRow extends Row {
 
 const AccessCollections = {
   // E2E 10 Dec 2026: super_admin for the Super Admins in GET /staff/alert-followup-owners (Postgres: migration 0016).
-  staffProfiles: defineCollection<StaffProfileRow>('staff_profiles', [['user_id'], ['person_id']], { indexes: [['super_admin']] }),
+  // E2E 11 Dec 2026: person_id again as a plain index for GET /staff/command-people/{id} (migration 0017). On Postgres the
+  // unique key's index is on NULLIF(data->'person_id', 'null'), which an equality read (data->'person_id' = …) cannot use.
+  staffProfiles: defineCollection<StaffProfileRow>('staff_profiles', [['user_id'], ['person_id']], {
+    indexes: [['super_admin'], ['person_id']],
+  }),
   staffGrants: defineCollection<StaffGrantRow>('staff_grants', [['staff_id', 'tab']], { indexes: [['staff_id']] }),
   roles: defineCollection<RoleRow>('roles', [['key']], { indexes: [['office']] }),
 } as const;
@@ -2646,7 +2650,8 @@ export const C = {
   commandHandoffs: defineCollection<CommandHandoffRow>('command_handoffs', [], {
     indexes: [['incident_id'], ['receiver_user_id'], ['destination_office_id'], ['barangay_id'], ['event_id']],
   }),
-  commandAccess: defineCollection<CommandAccessRow>('command_office_access', [['person_id']]),
+  // E2E 11 Dec 2026: person_id as a plain index too (migration 0017), for the same reason as staff_profiles.person_id.
+  commandAccess: defineCollection<CommandAccessRow>('command_office_access', [['person_id']], { indexes: [['person_id']] }),
   commandCommands: defineCollection<CommandCommandRow>('command_commands', [['actor_user_id', 'client_uuid']]),
   commandHistory: defineCollection<CommandHistoryRow>('command_history', [], { indexes: [['incident_id']] }),
   commandResourceHistory: defineCollection<CommandResourceHistoryRow>('command_resource_history', [], { indexes: [['resource_id']] }),
