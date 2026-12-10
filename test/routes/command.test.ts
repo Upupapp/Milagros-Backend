@@ -130,6 +130,20 @@ describe('BE-S03 command and citizen lifecycle', () => {
     assert.equal(resource.reserved_quantity, 0);
     assert.equal(resource.readiness, null);
     assert.equal((await app.deps.store.repo(C.commandPersonReservations).find({ where: { incident_id: f.own.id } })).length, 0);
+    // E2E 10 Dec 2026: the resource history names the incident it was sent to and released from, by id and IR- reference.
+    const history = await call('GET', `/staff/command-resources/${f.resource.id}/history?limit=50`, sa);
+    assert.equal(history.statusCode, 200, history.body);
+    const rows = history.json().items as Array<{ action: string; incident_id?: string | null; incident_ref?: string | null }>;
+    const moves = rows.filter((h) => /^(allocated|released):/.test(h.action));
+    assert.deepEqual(moves.map((h) => [h.action.split(':')[0], h.incident_id, h.incident_ref]).sort(), [
+      ['allocated', f.own.id, f.own.ref],
+      ['released', f.own.id, f.own.ref],
+    ]);
+    assert.match(f.own.ref, /^IR-\d{4}-\d{4,}$/);
+    assert.ok(
+      rows.filter((h) => !moves.includes(h)).every((h) => !('incident_id' in h) && !('incident_ref' in h)),
+      'other rows are unchanged',
+    );
     const own = await call('GET', `/citizen/command-reports/${f.own.id}`, f.citizen);
     assert.equal(own.json().phase, 'closed');
     assert.equal(own.json().staff_validation, 'closed_reviewed');
@@ -396,6 +410,64 @@ describe('BE-S03 command and citizen lifecycle', () => {
     assert.equal(r.statusCode, 409, r.body);
     assert.equal(r.json().error.code, 'CENTRE_ADMISSION_DEPENDENCY_UNAVAILABLE');
   });
+  it('E2E 10 Dec 2026: the resident sees what a review found, and which kind of responder update each one was', async () => {
+    type Tracking = { phase: string; message: string; kind?: string };
+    const own = async (id: string, h: Record<string, string>) => {
+      const r = await call('GET', `/citizen/command-reports/${id}`, h);
+      assert.equal(r.statusCode, 200, r.body);
+      return r.json() as { phase: string; review_outcome: string | null; staff_validation: string; tracking: Tracking[] };
+    };
+    const verify = async (path: string, version: number, triage: object) => {
+      const r = await call('POST', `${path}/verify`, sa, { client_uuid: randomUUID(), expected_version: version, triage });
+      assert.equal(r.statusCode, 200, r.body);
+      return r.json();
+    };
+    // Not actionable: it stays Submitted, says what the review found, and the tracking line says so too.
+    const f = await commandFixture(app, sa);
+    const b = await verify(f.path, f.bundle.incident.version, { ...f.triage, decision: 'not_actionable' });
+    let mine = await own(f.own.id, f.citizen);
+    assert.equal(mine.phase, 'received');
+    assert.equal(mine.review_outcome, 'not_actionable');
+    assert.equal(mine.tracking.at(-1)!.message, 'Staff reviewed the report: not actionable');
+    assert.ok(!mine.tracking.some((t) => t.message === 'Staff review pending'));
+    // Validated afterwards: that finding no longer stands.
+    await verify(f.path, b.incident.version, f.triage);
+    mine = await own(f.own.id, f.citizen);
+    assert.deepEqual([mine.phase, mine.review_outcome, mine.staff_validation], ['validated', null, 'reviewed']);
+    // A duplicate of another report.
+    const g = await commandFixture(app, sa);
+    await verify(g.path, g.bundle.incident.version, { ...g.triage, decision: 'duplicate', duplicate_of: f.own.id });
+    mine = await own(g.own.id, g.citizen);
+    assert.equal(mine.review_outcome, 'duplicate');
+    assert.equal(mine.tracking.at(-1)!.message, 'Staff reviewed the report: a duplicate of another report');
+    // Responder updates carry their kind; the resident's other updates do not.
+    const h = await commandFixture(app, sa, 'responding');
+    const r = await call('POST', `${h.path}/response`, sa, {
+      client_uuid: randomUUID(),
+      expected_version: h.bundle.incident.version,
+      action: 'arrived',
+      occurred_at: clock.now().toISOString(),
+      notes: 'Private synthetic arrival note',
+      people: 0,
+      evidence_ids: [],
+    });
+    assert.equal(r.statusCode, 200, r.body);
+    assert.equal(r.json().incident.public_updates.at(-1).kind, 'arrived', 'the staff record keeps it too');
+    mine = await own(h.own.id, h.citizen);
+    assert.equal(mine.review_outcome, null);
+    assert.deepEqual(
+      mine.tracking.filter((t) => t.phase === 'responding').map((t) => [t.kind, t.message]),
+      [
+        ['assistance_started', 'Synthetic response update recorded'],
+        ['arrived', 'Response update recorded'],
+      ],
+    );
+    assert.ok(mine.tracking.filter((t) => t.phase !== 'responding').every((t) => !('kind' in t)));
+    // The response schema documents both (OpenAPI).
+    const doc = (await app.inject({ method: 'GET', url: '/openapi.json' })).json();
+    assert.ok(JSON.stringify(doc).includes('review_outcome'));
+  });
+
   it('separates actions and denies office/barangay/history/overview leakage with current grants', async () => {
     const f = await commandFixture(app, sa);
     await grant(['View']);

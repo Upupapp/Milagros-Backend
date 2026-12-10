@@ -1,12 +1,13 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { FastifyRequest } from 'fastify';
 import type { z } from 'zod';
-import { C, type AlertRow, type AlertFollowupRow } from '../../data/collections.ts';
+import { C, type AlertRow, type AlertFollowupRow, type StaffProfileRow, type UserRow } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
 import { manilaDate } from '../../lib/time.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { requireCitizen } from '../../plugins/auth.ts';
-import { assertCan, assertInScope, assertSub, loadPerson } from '../access/service.ts';
+import type { Person } from '../access/portal/types.ts';
+import { assertCan, assertInScope, assertSub, loadPeople, loadPerson } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, markNoChange } from '../audit/no-change.ts';
 import { hash } from '../damage/service.ts';
@@ -14,17 +15,25 @@ import { access, actor, communityScope, officeAllowed, scoped, snapshotScope } f
 import { applicable, audience, currentMembership, normalizedContent, recordPublication, validateProvenance } from './audience.ts';
 import { noticePublished, queueRetireNotices } from './push.ts';
 import type { ContentType, Create, Edit, Review, Decision, Supersede, OutreachInput, FollowupInput } from './schemas.ts';
-import { assertWithin } from '../../lib/row-limits.ts';
+import { assertWithin, findWithin } from '../../lib/row-limits.ts';
 
 const now = (req: FastifyRequest) => req.server.deps.clock.now().toISOString();
-async function followupOwner(tx: RepositoryFactory, personId: string, officeId: string, barangayName: string) {
-  const profile = await tx.repo(C.staffProfiles).findOne({ person_id: personId });
-  const user = profile ? await tx.repo(C.users).get(profile.user_id) : null;
-  if (!profile || !user || user.disabled_at) return false;
-  const acl = await tx.repo(C.alertAccess).findOne({ person_id: personId });
-  if ((!profile.super_admin && !acl?.office_ids.includes(officeId)) || (profile.scope !== 'lgu' && !profile.scope.includes(barangayName)))
-    return false;
-  const person = await loadPerson(tx, profile);
+/**
+ * Who may own a follow-up, on rows already read: an enabled staff account, the advisory office assigned (a Super Admin
+ * needs none), the community's barangay in scope. `viewsAdvisories` is the rest of the rule.
+ */
+const ownerRow = (
+  profile: StaffProfileRow,
+  user: UserRow | null | undefined,
+  officeIds: readonly string[] | undefined,
+  officeId: string,
+  barangayName: string,
+) =>
+  !!user &&
+  !user.disabled_at &&
+  (profile.super_admin || !!officeIds?.includes(officeId)) &&
+  (profile.scope === 'lgu' || profile.scope.includes(barangayName));
+function viewsAdvisories(person: Person) {
   try {
     assertSub(person, 'sakuna', 'Advisories & alerts');
     assertCan(person, 'sakuna', 'Advisories & alerts', 'View');
@@ -33,6 +42,44 @@ async function followupOwner(tx: RepositoryFactory, personId: string, officeId: 
     if (error instanceof AppError && error.statusCode === 403) return false;
     throw error;
   }
+}
+async function followupOwner(tx: RepositoryFactory, personId: string, officeId: string, barangayName: string) {
+  const profile = await tx.repo(C.staffProfiles).findOne({ person_id: personId });
+  if (!profile) return false;
+  const user = await tx.repo(C.users).get(profile.user_id);
+  const acl = await tx.repo(C.alertAccess).findOne({ person_id: personId });
+  return ownerRow(profile, user, acl?.office_ids, officeId, barangayName) && viewsAdvisories(await loadPerson(tx, profile));
+}
+/** The most advisory office assignments, or Super Admins, the owner list reads; past it, 409 TOO_MANY_RECORDS. */
+const OWNERS_MAX = 2000;
+/**
+ * E2E 10 Dec 2026: every staff person `followupOwner` accepts for this community, for the follow-up form to offer, sorted
+ * by name. The candidates are the people assigned the community's advisory office and every Super Admin; each is then
+ * held to the same rule. Office assignments are one small row per assigned person and keep their offices as a list, which
+ * no index reaches, so they are read within OWNERS_MAX; Super Admins, profiles, accounts and grants come by index.
+ */
+export async function ownerChoices(req: FastifyRequest, tx: RepositoryFactory, communityId: string) {
+  const { community, barangay } = await communityScope(req, tx, communityId, 'Manage advisory followup');
+  const offices = new Map(
+    (await findWithin(tx.repo(C.alertAccess), {}, OWNERS_MAX, 'advisory office assignments')).map((r) => [r.person_id, r.office_ids]),
+  );
+  const assigned = [...offices].filter(([, ids]) => ids.includes(community.office_id)).map(([personId]) => personId);
+  const profiles = new Map<string, StaffProfileRow>();
+  for (const p of [
+    ...(assigned.length ? await tx.repo(C.staffProfiles).find({ in: { person_id: assigned } }) : []),
+    ...(await findWithin(tx.repo(C.staffProfiles), { where: { super_admin: true } }, OWNERS_MAX, 'Super Admins')),
+  ])
+    profiles.set(p.id, p);
+  const rows = [...profiles.values()];
+  const users = new Map((rows.length ? await tx.repo(C.users).find({ in: { id: rows.map((p) => p.user_id) } }) : []).map((u) => [u.id, u]));
+  const open = rows.filter((p) => ownerRow(p, users.get(p.user_id), offices.get(p.person_id), community.office_id, barangay.name));
+  const people = await loadPeople(tx, open);
+  return {
+    items: open
+      .filter((p) => viewsAdvisories(people.get(p.id)!))
+      .map((p) => ({ person_id: p.person_id, display_name: p.display_name }))
+      .sort((a, b) => a.display_name.localeCompare(b.display_name) || a.person_id.localeCompare(b.person_id)),
+  };
 }
 export async function ownerReference(req: FastifyRequest, tx: RepositoryFactory, personId: string, communityId: string) {
   const { community, barangay } = await communityScope(req, tx, communityId, 'Manage advisory followup');
@@ -381,7 +428,9 @@ export async function mutate(
       throw new AppError(409, 'ADVISORY_APPROVAL_STALE', 'Review current content/audience/validity before publication');
     const followups = await tx.repo(C.alertFollowups).find({ where: { advisory_id: id } });
     for (const c of scope.dto.communities) {
-      if (scope.dto.unresolved_registered > 0 || c.missing_phone > 0 || c.missing_device > 0) {
+      // E2E 10 Dec 2026: each community by its own unresolved residents. The advisory's total used to stand for every
+      // community, so one community with residents not reached asked for a follow-up in all of them.
+      if (c.unresolved_registered > 0 || c.missing_phone > 0 || c.missing_device > 0) {
         const community = await tx.repo(C.alertCommunities).require(c.community_id);
         const barangay = await tx.repo(C.barangays).require(community.barangay_id);
         let valid = false;

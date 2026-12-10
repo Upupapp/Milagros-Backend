@@ -84,7 +84,7 @@ export const Content = z
     community_ids: z
       .array(z.uuid({ error: 'Each target community must be a community ID' }), { error: 'List the target community IDs' })
       .max(27, { error: 'List at most 27 community IDs' }),
-    body: told('Authoritative body', 4000),
+    body: told('Message text', 4000),
     protective_action: told('Protective action', 2000),
     assistance: told('Assistance path', 1000),
     assistance_source: told('Assistance verification source', 1000),
@@ -233,7 +233,10 @@ const Coverage = z.object({
   current: z.boolean(),
   reason: z.string().nullable(),
   known_registered_eligible: z.number().int(),
-  unresolved_registered: z.number().int().nullable(),
+  unresolved_registered: z.number().int().nullable().meta({
+    description:
+      "E2E 10 Dec 2026: the residents with the app in this community's barangay whom none of the advisory's communities reaches (no current membership of any of them); communities in one barangay share it. Publishing needs a current follow-up for each community where this, missing_phone or missing_device is above 0. Always a number now (it was null, and the advisory's total stood for every community).",
+  }),
   missing_phone: z.number().int(),
   missing_device: z.number().int(),
   muted_push: z.number().int(),

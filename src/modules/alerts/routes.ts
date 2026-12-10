@@ -29,7 +29,18 @@ import {
   visibleIds,
   withheldReason,
 } from './access.ts';
-import { adopt, bundle, completeFollowup, create, mutate, notificationRead, ownerReference, publicDto, publicRead } from './service.ts';
+import {
+  adopt,
+  bundle,
+  completeFollowup,
+  create,
+  mutate,
+  notificationRead,
+  ownerChoices,
+  ownerReference,
+  publicDto,
+  publicRead,
+} from './service.ts';
 import { receipt, send } from './delivery.ts';
 import { writeCommunity, writeMembership } from './targeting.ts';
 import { listMembers, memberCounts, searchCandidates } from './members.ts';
@@ -108,6 +119,25 @@ export const alertRoutes: FastifyPluginAsyncZod = async (app) => {
           'Communities and memberships from the registry are separate from free-text purok. No complete population or delivery is assumed.',
       };
     },
+  );
+  app.get(
+    '/staff/alert-followup-owners',
+    {
+      preHandler: staffGuard(guard),
+      schema: {
+        ...base,
+        operationId: 'listAlertFollowupOwners',
+        summary: 'Staff who may own a follow-up for this community, by name; no contacts/directory',
+        description:
+          'E2E 10 Dec 2026: for the follow-up form, so the owner is chosen rather than typed. Exactly the people POST /staff/alert-advisories/{id}/followup accepts as owner_person_id for this community (and GET /staff/alert-followup-owners/{personId} resolves): an enabled staff account with the community’s advisory office (a Super Admin needs none), its barangay in scope, and Advisories & alerts with View. Sorted by display_name. Needs Manage advisory followup for the community, as the lookup does.',
+        querystring: z.object({ community_id: z.uuid() }),
+        response: {
+          200: z.object({ items: z.array(z.object({ person_id: z.string(), display_name: z.string() })) }),
+          ...errors,
+        },
+      },
+    },
+    (req) => store.read((tx) => ownerChoices(req, tx, req.query.community_id)),
   );
   app.get(
     '/staff/alert-followup-owners/:personId',

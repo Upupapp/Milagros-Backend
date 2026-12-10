@@ -17,7 +17,7 @@ import { createCase, mutate } from './cases.ts';
 import { acknowledgeHandoff, requestHandoff } from './handoffs.ts';
 import { adopt } from './legacy.ts';
 import { bytes, evidence, staffBundle } from './media.ts';
-import { allocatedElsewhere, canonicalPerson, effectiveReady, resourceScoped, writeResource } from './resources.ts';
+import { allocatedElsewhere, canonicalPerson, effectiveReady, resourceScoped, withIncidents, writeResource } from './resources.ts';
 import {
   OfficeAccessItem,
   OfficeAccessPaging,
@@ -912,6 +912,14 @@ export const commandRoutes: FastifyPluginAsyncZod = async (app) => {
                 recorded_at: z.string(),
                 action: z.string(),
                 snapshot: Resource,
+                incident_id: z.uuid().nullable().optional().meta({
+                  description:
+                    'E2E 10 Dec 2026: on `allocated:<assignment id>` and `released:<assignment id>` rows, the incident the resource was sent to (GET /staff/command-incidents/{id}); null when that assignment can no longer be read. Absent on other rows.',
+                }),
+                incident_ref: z.string().nullable().optional().meta({
+                  description:
+                    'E2E 10 Dec 2026: that incident\'s reference (IR-YYYY-####), so the history can say "Sent to IR-2026-0018"; null when it can no longer be read. Absent on other rows.',
+                }),
               }),
             ),
             next_cursor: z.string().nullable(),
@@ -922,7 +930,8 @@ export const commandRoutes: FastifyPluginAsyncZod = async (app) => {
     },
     async (req) => {
       await resourceScoped(req, store, req.params.id);
-      return store.repo(C.commandResourceHistory).list({ ...req.query, where: { resource_id: req.params.id } });
+      const page = await store.repo(C.commandResourceHistory).list({ ...req.query, where: { resource_id: req.params.id } });
+      return { ...page, items: await withIncidents(store, page.items) };
     },
   );
   app.post(

@@ -16,7 +16,7 @@ import {
   officeAccessList,
 } from '../access/office-access.ts';
 import { assertVersion } from '../audit/no-change.ts';
-import { canonicalFamily, qrFamily } from './identity.ts';
+import { evacuationFamily, qrFamily } from './identity.ts';
 import {
   access,
   ownAssistance,
@@ -74,10 +74,15 @@ const Identity = z.object({
   member_ids: z.array(z.uuid()),
   fingerprint: z.string(),
   identity: z.enum(['verified_account', 'manual_confirmation_required', 'verified_resident_qr']),
+  app_sign_in: z.boolean().meta({
+    description:
+      'False for a family in the household records with no resident app sign-in (added by staff or imported). It can be ' +
+      'registered (owner decision, 10 Dec 2026); staff confirm who they are in person, and no app notice reaches them.',
+  }),
   arrival_confirmed: z.literal(false),
   admission_authorized: z.literal(false),
 });
-/** canonicalFamily's codes for a family that cannot be registered as it stands (identity.ts). */
+/** evacuationFamily's codes for a family that cannot be registered as it stands (identity.ts). */
 const UNAVAILABLE_IDENTITY = new Set(['EVAC_ACCOUNT_BLOCKED', 'EVAC_IDENTITY_INCONSISTENT']);
 export const evacuationRoutes: FastifyPluginAsyncZod = async (app) => {
   const { store } = app.deps;
@@ -124,9 +129,9 @@ export const evacuationRoutes: FastifyPluginAsyncZod = async (app) => {
               .nonnegative()
               .meta({
                 description:
-                  'Families on this page left out because they cannot be registered as they stand: no resident sign-in (an ' +
-                  'imported registry record), a blocked or turned-off account, or a household record that needs correcting. ' +
-                  'GET /staff/evacuation-family-identities/{id} gives the reason for one family.',
+                  'Families on this page left out because they cannot be registered as they stand: a blocked or turned-off ' +
+                  'account, or a household record that needs correcting. A family with no resident app sign-in is listed, ' +
+                  'with app_sign_in false. GET /staff/evacuation-family-identities/{id} gives the reason for one family.',
               }),
           }),
           ...errors,
@@ -147,7 +152,7 @@ export const evacuationRoutes: FastifyPluginAsyncZod = async (app) => {
         let unavailable = 0;
         for (const family of page.items) {
           try {
-            items.push({ ...(await canonicalFamily(tx, family.id)), arrival_confirmed: false, admission_authorized: false });
+            items.push({ ...(await evacuationFamily(tx, family.id)), arrival_confirmed: false, admission_authorized: false });
           } catch (e) {
             if (!(e instanceof AppError) || !UNAVAILABLE_IDENTITY.has(e.code)) throw e;
             unavailable++;
@@ -333,7 +338,7 @@ export const evacuationRoutes: FastifyPluginAsyncZod = async (app) => {
         const family = await tx.repo(C.families).require(req.params.id);
         const b = await tx.repo(C.barangays).require(family.barangay_id);
         assertInScope(ctx.person, 'sakuna', b.name);
-        return { ...(await canonicalFamily(tx, family.id)), arrival_confirmed: false as const, admission_authorized: false as const };
+        return { ...(await evacuationFamily(tx, family.id)), arrival_confirmed: false as const, admission_authorized: false as const };
       }),
   );
   app.post(

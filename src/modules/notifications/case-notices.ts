@@ -1,7 +1,7 @@
 import { C, type OutboxEventRow } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
-import type { Phase } from '../command/schemas.ts';
+import type { Phase, ReviewOutcome } from '../command/schemas.ts';
 import type { DecisionOriginal } from '../relief-coverage/schemas.ts';
 import type { Kind as PhysicalKind } from '../relief-physical/schemas.ts';
 import type { Original as ArrivalOriginal } from '../normal-arrival/schemas.ts';
@@ -10,7 +10,7 @@ import type { Original as CheckoutOriginal } from '../normal-checkout/schemas.ts
 import type { z } from 'zod';
 import type { NewNotification } from './notifier.ts';
 import { recordNoun } from '../../lib/display-words.ts';
-import { COMMAND_PHASE_STATUS } from '../../lib/status-labels.ts';
+import { COMMAND_PHASE_STATUS, STATUS } from '../../lib/status-labels.ts';
 
 /**
  * Resident "case update" notices (P1-PRE-04, IG-39): command incident stages, relief stages, family evacuation
@@ -43,6 +43,12 @@ export const CASE_NOTICE_SETTING = 'resident_case_notices';
 export const CASE_EVENTS = {
   /** command/cases.ts `mutate`, when the phase changes. Payload: user_id, ref, phase, previous_phase, action. */
   command: 'command.phase_changed',
+  /**
+   * command/cases.ts `mutate` (E2E 10 Dec 2026), when a review newly finds the report not actionable or a duplicate, in
+   * place of a phase notice (the report stays at, or goes back to, Submitted). Payload: user_id, ref, phase,
+   * previous_phase, outcome.
+   */
+  commandReview: 'command.review_recorded',
   /** relief-coverage decision and relief-physical writes. Payload: user_id, intake_id, change (the decision or physical kind). */
   relief: 'relief.tracking_changed',
   /**
@@ -82,11 +88,30 @@ export const COMMAND_NOTICE_BODY: Record<keyof typeof COMMAND_PHASE_LABEL, strin
   ...COMMAND_PHASE_STEP,
   received: 'Your report is back in the MDRRMO queue for another look.',
 };
+/**
+ * E2E 10 Dec 2026: the Under Verification body when closure was proposed straight from Submitted, which the server allows
+ * only for a report staff reviewed as not actionable or a duplicate: no response happened, so "The response is finished"
+ * would be wrong. The same words as the app's line for it (mobile `commandNoResponseStep`).
+ */
+const COMMAND_CLOSING_WITHOUT_RESPONSE = 'Staff reviewed your report and are closing it without sending a response team.';
+/**
+ * E2E 10 Dec 2026: the notice for a review that found the report not actionable or a duplicate. The title carries Under
+ * Review (an app_status.dart label); the body says what staff found and what happens next, in plain words.
+ */
+const COMMAND_REVIEW_OUTCOME_BODY: Record<z.infer<typeof ReviewOutcome>, string> = {
+  not_actionable: 'Staff reviewed your report and found nothing a response team can act on, so no team will be sent.',
+  duplicate: 'Staff reviewed your report and found it is about an incident already reported. It is followed up with that report.',
+};
 /** The staff's own message to the resident, added on its own line to a Processing notice, at most this long (as stored). */
 const COMMAND_NOTICE_MESSAGE_MAX = 500;
 
 type Payload = Record<string, unknown>;
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
+/** The review outcome an event names, or null for anything else. */
+const reviewOutcomeOf = (p: Payload) => {
+  const outcome = str(p['outcome']);
+  return Object.hasOwn(COMMAND_REVIEW_OUTCOME_BODY, outcome) ? (outcome as z.infer<typeof ReviewOutcome>) : null;
+};
 
 interface CaseNoticeDef {
   /** When it would fire, in words, for the owner's Q-06 answer. */
@@ -105,6 +130,7 @@ const commandNotice = (phase: keyof typeof COMMAND_PHASE_LABEL, when: string): C
   when,
   title: (p) => `Incident report ${str(p['ref'])} · ${COMMAND_PHASE_LABEL[phase]}`,
   body: (p) => {
+    if (phase === 'closure_review' && str(p['previous_phase']) === 'received') return COMMAND_CLOSING_WITHOUT_RESPONSE;
     const message = phase === 'responding' ? str(p['message']).trim().slice(0, COMMAND_NOTICE_MESSAGE_MAX) : '';
     return message ? `${COMMAND_NOTICE_BODY[phase]}\n${message}` : COMMAND_NOTICE_BODY[phase];
   },
@@ -200,6 +226,19 @@ export const CASE_NOTICES: Record<string, CaseNoticeDef> = {
       commandNotice(phase as keyof typeof COMMAND_PHASE_LABEL, when),
     ]),
   ),
+  'command.review_outcome': {
+    when: 'Staff review a command report and find it not actionable or a duplicate (it stays Submitted; no team is sent)',
+    title: (p) => `Incident report ${str(p['ref'])} · ${STATUS.underReview}`,
+    body: (p) => COMMAND_REVIEW_OUTCOME_BODY[reviewOutcomeOf(p) ?? 'not_actionable'],
+    deepLink: (_p, id) => `milagros://command-reports/${id}`,
+    data: (p, id) => ({
+      case_id: id,
+      ref: str(p['ref']),
+      phase: str(p['phase']) || 'received',
+      status: STATUS.underReview,
+      outcome: reviewOutcomeOf(p) ?? '',
+    }),
+  },
   ...Object.fromEntries(
     Object.entries(RELIEF_WHEN).map(([change, when]) => [`relief.${change}`, reliefNotice(change as ReliefChange, when)]),
   ),
@@ -230,13 +269,17 @@ export function caseNoticeKey(type: string, payload: Payload): string | null {
   const key =
     type === CASE_EVENTS.command
       ? `command.${str(payload['phase'])}`
-      : type === CASE_EVENTS.relief
-        ? `relief.${str(payload['change'])}`
-        : type === CASE_EVENTS.evacuation
-          ? `evacuation.${str(payload['change'])}`
-          : type === CASE_EVENTS.fee
-            ? 'request.fee_assessed'
-            : null;
+      : type === CASE_EVENTS.commandReview
+        ? reviewOutcomeOf(payload)
+          ? 'command.review_outcome'
+          : null
+        : type === CASE_EVENTS.relief
+          ? `relief.${str(payload['change'])}`
+          : type === CASE_EVENTS.evacuation
+            ? `evacuation.${str(payload['change'])}`
+            : type === CASE_EVENTS.fee
+              ? 'request.fee_assessed'
+              : null;
   return key && Object.hasOwn(CASE_NOTICES, key) ? key : null;
 }
 

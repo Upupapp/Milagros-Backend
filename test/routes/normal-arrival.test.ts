@@ -100,7 +100,7 @@ describe('S06 versioned normal arrival-only commands and own-family compatibilit
       for (let i = 0; i < 501; i++)
         await tx.repo(C.evacuationAssistance).insert({
           aggregate_id: row.id,
-          actor_user_id: row.owner_user_id,
+          actor_user_id: row.owner_user_id!,
           kind: 'SYNTHETIC aid',
           provider: 'PRIVATE',
           occurred_at: '2026-10-17T00:00:00Z',
@@ -122,7 +122,7 @@ describe('S06 versioned normal arrival-only commands and own-family compatibilit
     assert.equal((await f.call('GET', endpoint, f.citizen)).statusCode, 403);
     await accounts.update(account.id, { blocked: false }, account.version);
     const users = app.deps.store.repo(C.users),
-      user = await users.require(row.owner_user_id);
+      user = await users.require(row.owner_user_id!);
     await users.update(user.id, { token_version: user.token_version + 1 }, user.version);
     assert.equal((await f.call('GET', endpoint, f.citizen)).statusCode, 401);
   });

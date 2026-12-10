@@ -251,6 +251,21 @@ describe('registration verification (Sprint 9)', () => {
     assert.equal(twice.statusCode, 200, twice.body);
     assert.equal(twice.json().resident.status, 'Verified');
     assert.equal(twice.json().submission.decided_at, ok.json().submission.decided_at);
+    // E2E 10 Dec 2026: the rejected first attempt is history once a later one exists; each row says which is current.
+    const rows = (await call('GET', '/staff/verification-queue?status=all', tawad1))
+      .json()
+      .items.filter((r: { name: string }) => r.name === 'Ana Prueba');
+    const byAttempt = new Map(rows.map((r: { attempt: number }) => [r.attempt, r]));
+    assert.deepEqual(
+      [1, 2].map((n) => {
+        const r = byAttempt.get(n) as { latest_attempt: boolean; latest_verification_status: string };
+        return [r.latest_attempt, r.latest_verification_status];
+      }),
+      [
+        [false, 'Approved'],
+        [true, 'Approved'],
+      ],
+    );
     const me = (await call('GET', '/auth/me', ana)).json();
     assert.equal(me.status, 'Approved');
     assert.equal(me.access_level, 'Verified');

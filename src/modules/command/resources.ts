@@ -88,6 +88,29 @@ async function resourceHistory(req: FastifyRequest, tx: RepositoryFactory, row: 
     snapshot: row,
   });
 }
+/**
+ * E2E 10 Dec 2026: allocation history rows (`allocated:<assignment id>`, `released:<assignment id>`) name the incident the
+ * resource was sent to, by id and IR- reference, so the portal can say "Sent to IR-2026-0018" rather than a UUID. Two reads
+ * by id for the whole page (its assignments, then their incidents); a row whose assignment or incident is gone reads null.
+ * Other rows are returned as they are.
+ */
+export async function withIncidents<T extends { action: string }>(tx: RepositoryFactory, rows: readonly T[]) {
+  const assignmentOf = (r: T) => /^(?:allocated|released):(.+)$/.exec(r.action)?.[1] ?? null;
+  const ids = [...new Set(rows.map(assignmentOf).filter((x): x is string => !!x))];
+  const assignments = new Map(
+    (ids.length ? await tx.repo(C.commandAssignments).find({ in: { id: ids } }) : []).map((a) => [a.id, a.incident_id]),
+  );
+  const incidentIds = [...new Set(assignments.values())];
+  const refs = new Map(
+    (incidentIds.length ? await tx.repo(C.commandCases).find({ in: { id: incidentIds } }) : []).map((c) => [c.id, c.ref]),
+  );
+  return rows.map((r) => {
+    const id = assignmentOf(r);
+    if (!id) return r;
+    const incidentId = assignments.get(id) ?? null;
+    return { ...r, incident_id: incidentId, incident_ref: (incidentId && refs.get(incidentId)) || null };
+  });
+}
 export async function effectiveReady(tx: RepositoryFactory, r: CommandResourceRow, now: string) {
   if (!r.readiness || r.readiness.checked_at > now || r.readiness.expires_at <= now)
     return { current: false, available: false, reason: 'readiness_missing_or_expired' };

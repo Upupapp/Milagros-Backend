@@ -3112,6 +3112,7 @@ const READ_NOT_AUDITED: Record<string, string> = {
   'GET /staff/users/:id': 'Staff accounts (role-named), not residents; Access admin',
   'GET /staff/disasters/:id/teams': 'Staff team rosters of a centre',
   'GET /staff/alert-followup-owners/:personId': 'A staff person who owns a follow-up',
+  'GET /staff/alert-followup-owners': 'Staff who may own a follow-up (role-named staff, names only)',
   'GET /staff/centre-profiles': "An evacuation centre's address (LGU facility)",
   'GET /staff/centre-profiles/:id': "An evacuation centre's address (LGU facility)",
   'GET /staff/centre-profiles/:id/history': "An evacuation centre's address (LGU facility)",

@@ -62,9 +62,9 @@ describe('S06-I independent display and reload reconciliation with unavailable a
     assert.ok(fresh.json().display.members[0].name.startsWith(changed.first_name));
     assert.equal(fresh.json().private_needs, null);
   });
-  it('E2E 10 Dec 2026: a family that cannot be registered is left out of the picker and counted, not a 403 for the whole list', async () => {
+  it('owner decision 10 Dec 2026: a family with no resident app sign-in is listed and can be registered; a blocked one is left out', async () => {
     const picker = async () => {
-      const ids: string[] = [];
+      const items: Array<{ family_id: string; app_sign_in: boolean; identity: string }> = [];
       let unavailable = 0;
       let cursor: string | null = null;
       do {
@@ -74,12 +74,12 @@ describe('S06-I independent display and reload reconciliation with unavailable a
           f.sa,
         );
         assert.equal(r.statusCode, 200, r.body);
-        ids.push(...r.json().items.map((i: { family_id: string }) => i.family_id));
+        items.push(...r.json().items);
         unavailable += r.json().unavailable;
         assert.equal(r.body.includes('owner_user_id'), false);
         cursor = r.json().next_cursor;
       } while (cursor);
-      return { ids, unavailable };
+      return { items, ids: items.map((i) => i.family_id), unavailable };
     };
     const other = bearer(await signIn(app, NICANOR));
     assert.equal((await f.call('GET', '/citizen/household', other)).statusCode, 200);
@@ -87,15 +87,47 @@ describe('S06-I independent display and reload reconciliation with unavailable a
     const family = (await app.deps.store.repo(C.families).findOne({ owner_account_id: account.id }))!;
     const before = await picker();
     assert.ok(before.ids.includes(family.id) && before.ids.includes(f.identity.family_id));
-    // As an imported registry record: a resident account with no sign-in.
+    assert.equal(before.items.find((i) => i.family_id === family.id)!.app_sign_in, true);
+    // Added by staff at a desk, or imported: a resident account with no sign-in. Still in the household records.
     await app.deps.store.repo(C.residentAccounts).update(account.id, { user_id: null });
-    const after = await picker();
-    assert.equal(after.ids.includes(family.id), false);
-    assert.ok(after.ids.includes(f.identity.family_id));
-    assert.equal(after.unavailable, before.unavailable + 1);
+    const walkIn = await picker();
+    const listed = walkIn.items.find((i) => i.family_id === family.id);
+    assert.ok(listed, 'a family with no app sign-in stays in the picker');
+    assert.equal(listed.app_sign_in, false);
+    assert.equal(listed.identity, 'manual_confirmation_required');
+    assert.equal(walkIn.unavailable, before.unavailable);
     const one = await f.call('GET', `/staff/evacuation-family-identities/${family.id}?office_id=${f.office.id}`, f.sa);
-    assert.equal(one.statusCode, 403);
-    assert.equal(one.json().error.code, 'EVAC_ACCOUNT_BLOCKED');
+    assert.equal(one.statusCode, 200, one.body);
+    assert.equal(one.json().app_sign_in, false);
+    const registered = await f.call('POST', '/staff/evacuation-families', f.sa, {
+      client_uuid: randomUUID(),
+      family_id: family.id,
+      office_id: f.office.id,
+    });
+    assert.equal(registered.statusCode, 200, registered.body);
+    assert.equal(registered.json().snapshot.owner_user_id, null);
+    // A blocked account is still refused: left out of the picker and counted.
+    await app.deps.store.repo(C.residentAccounts).update(account.id, { blocked: true });
+    const blocked = await picker();
+    assert.equal(blocked.ids.includes(family.id), false);
+    assert.equal(blocked.unavailable, before.unavailable + 1);
+    const refused = await f.call('GET', `/staff/evacuation-family-identities/${family.id}?office_id=${f.office.id}`, f.sa);
+    assert.equal(refused.statusCode, 403);
+    assert.equal(refused.json().error.code, 'EVAC_ACCOUNT_BLOCKED');
+  });
+  it('a registered family whose account has no app sign-in can still arrive at a centre and check out', async () => {
+    const account = await app.deps.store.repo(C.residentAccounts).require(f.identity.owner_account_id);
+    await app.deps.store.repo(C.residentAccounts).update(account.id, { user_id: null });
+    await f.arriveAll();
+    const leave = await f.draft('departure', f.identity.member_ids, null);
+    const row = await f.current();
+    const out = await f.call('POST', f.path + '/checkout', f.sa, {
+      client_uuid: randomUUID(),
+      expected_version: row.version,
+      draft_id: leave.id,
+      centre_versions: await f.versions(),
+    });
+    assert.equal(out.statusCode, 200, out.body);
   });
   it('recovers staff receipt without retaining private payload and returns immutable version beside current follow-up', async () => {
     const uuid = randomUUID();

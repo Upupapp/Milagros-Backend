@@ -781,6 +781,12 @@ interface PreparednessHistoryRow extends Row {
   entity: 'assessment' | 'checklist';
   entity_id: string;
   actor_user_id: string | null;
+  /**
+   * E2E 10 Dec 2026: the signed-in staff person's display name and role title when the row was written (as audit rows
+   * keep them). Rows written before, and a resident's own checklist rows, have none (absent or null); never guessed.
+   */
+  actor_name?: string | null;
+  actor_role?: string | null;
   request_id: string | null;
   reason: string;
   before: unknown;
@@ -1013,7 +1019,8 @@ export interface RoleRow extends Row {
 }
 
 const AccessCollections = {
-  staffProfiles: defineCollection<StaffProfileRow>('staff_profiles', [['user_id'], ['person_id']]),
+  // E2E 10 Dec 2026: super_admin for the Super Admins in GET /staff/alert-followup-owners (Postgres: migration 0016).
+  staffProfiles: defineCollection<StaffProfileRow>('staff_profiles', [['user_id'], ['person_id']], { indexes: [['super_admin']] }),
   staffGrants: defineCollection<StaffGrantRow>('staff_grants', [['staff_id', 'tab']], { indexes: [['staff_id']] }),
   roles: defineCollection<RoleRow>('roles', [['key']], { indexes: [['office']] }),
 } as const;

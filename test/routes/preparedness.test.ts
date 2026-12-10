@@ -225,6 +225,99 @@ describe('BE-S02 preparedness contracts', () => {
     assert.equal((await call('PATCH', path(), reviewer, body(fresh.assessment.version))).statusCode, 200);
   });
 
+  it('E2E 10 Dec 2026: the history is newest first, names who acted with their role then, and says validate:<state>', async () => {
+    type Row = { id: string; reason: string; actor_name: string | null; actor_role: string | null };
+    const history = async (h: H, query = '') => {
+      const r = await call('GET', `${path()}/history${query}`, h);
+      assert.equal(r.statusCode, 200, r.body);
+      return r.json() as { items: Row[]; next_cursor: string | null };
+    };
+    const who = async (personId: string) => {
+      const p = (await app.deps.store.repo(C.staffProfiles).findOne({ person_id: personId }))!;
+      return [p.display_name, p.role_title];
+    };
+    let s = await assessed(barangay, 'high', false);
+    clock.advance(60_000);
+    s = await edit(s, { actions: [{ id: s.assessment.actions[0]!.id, owner: 'Synthetic owner', evidence: 'Synthetic', status: 'open' }] });
+    clock.advance(60_000);
+    s = await edit(s, { validation: { state: 'validated', source: 'Synthetic authorized review' } }, reviewer);
+    clock.advance(60_000);
+    await publish(s);
+    const all = (await history(sa)).items;
+    assert.deepEqual(
+      all.map((h) => h.reason),
+      [
+        'publish',
+        'validate:validated',
+        'edit::reopened:',
+        'edit:hazard,risk,source,assessed_on,method,expires_on:reopened:assistance,response,centres,relief,communication',
+      ],
+      'newest first; a validation is validate:<state>, not edit::reopened:',
+    );
+    const admin = await who('sa');
+    const editor = await who('editor1');
+    assert.deepEqual(
+      all.map((h) => [h.actor_name, h.actor_role]),
+      [admin, editor, admin, admin],
+    );
+    // The role at the time: a later change to the reviewer's role leaves the row as it was.
+    const profile = (await app.deps.store.repo(C.staffProfiles).findOne({ person_id: 'editor1' }))!;
+    await app.deps.store.repo(C.staffProfiles).update(profile.id, { role_title: 'Synthetic later role' });
+    assert.deepEqual((await history(sa)).items[1]!.actor_role, editor[1]);
+    // Keyset pages walk the same order without repeats.
+    const seen: string[] = [];
+    let page = await history(sa, '?limit=1');
+    for (;;) {
+      seen.push(...page.items.map((h) => h.id));
+      if (!page.next_cursor) break;
+      page = await history(sa, `?limit=1&cursor=${encodeURIComponent(page.next_cursor)}`);
+    }
+    assert.deepEqual(
+      seen,
+      all.map((h) => h.id),
+    );
+    // A pending or draft validation with no evidence edit says its own state.
+    clock.advance(60_000);
+    await grant(['View', 'Edit', 'Publish']);
+    const current = await get();
+    const r = await call('PATCH', path(), viewer, {
+      expected_version: current.assessment.version,
+      validation: { state: 'pending', source: 'Synthetic second look' },
+    });
+    assert.equal(r.statusCode, 200, r.body);
+    const latest = (await history(sa)).items[0]!;
+    assert.equal(latest.reason, 'validate:pending');
+    assert.deepEqual([latest.actor_name, latest.actor_role], await who('viewer'));
+    // A row written before the names were kept reads null, never a guess.
+    clock.advance(60_000);
+    await app.deps.store.repo(C.preparednessHistory).insert({
+      entity: 'assessment',
+      entity_id: current.assessment.id,
+      actor_user_id: null,
+      request_id: null,
+      reason: 'edit::reopened:',
+      before: {},
+      after: {},
+    });
+    const older = (await history(sa)).items[0]!;
+    assert.deepEqual([older.actor_name, older.actor_role], [null, null]);
+  });
+
+  it('E2E 10 Dec 2026: the history refuses a bad cursor, a person without the page, a barangay out of scope and no sign-in', async () => {
+    await get();
+    let r = await call('GET', `${path()}/history?cursor=${Buffer.from('no separator').toString('base64url')}`, sa);
+    assert.equal(r.statusCode, 400, r.body);
+    assert.equal(r.json().error.code, 'INVALID_CURSOR');
+    r = await call('GET', `${path()}/history?limit=0`, sa);
+    assert.equal(r.statusCode, 400, r.body);
+    assert.equal((await call('GET', `${path()}/history`, viewer)).statusCode, 403);
+    assert.equal((await call('GET', `${path()}/history`)).statusCode, 401);
+    await grant(['View'], ['Tawad']);
+    r = await call('GET', `${path()}/history`, viewer);
+    assert.equal(r.statusCode, 403, r.body);
+    assert.equal(r.json().error.code, 'OUT_OF_SCOPE');
+  });
+
   it('projects only explicitly published current risk for the registered barangay, without private fields', async () => {
     let s = await assessed();
     assert.equal((await own()).public_risk.state, 'unavailable');

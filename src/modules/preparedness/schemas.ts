@@ -121,8 +121,19 @@ export const History = z.object({
   entity: z.enum(['assessment', 'checklist']),
   entity_id: z.string(),
   actor_user_id: z.string().nullable(),
+  actor_name: z.string().nullable().meta({
+    description:
+      'E2E 10 Dec 2026: display name of the signed-in staff person who acted (role-named sample staff), as GET /staff/audit-log gives it; null on rows recorded before and on system rows (never guessed)',
+  }),
+  actor_role: z.string().nullable().meta({
+    description:
+      'E2E 10 Dec 2026: role title that person held at the time; null on rows recorded before and on system rows (never guessed)',
+  }),
   request_id: z.string().nullable(),
-  reason: z.string(),
+  reason: z.string().meta({
+    description:
+      'What the change was: `edit:<changed fields>:reopened:<checks reopened>` for an evidence or planning-check save, `validate:<state>` for a validation change with no evidence edit (E2E 10 Dec 2026; it was `edit::reopened:`), `publish` or `withdraw`.',
+  }),
   before: z.unknown(),
   after: z.unknown(),
 });

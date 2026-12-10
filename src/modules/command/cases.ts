@@ -11,7 +11,7 @@ import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, markNoChange } from '../audit/no-change.ts';
 import { hash } from '../damage/service.ts';
 import { access, officeAllowed, eventAllowed, scoped } from './access.ts';
-import { attachStage, evidence, staffBundle, citizenDto } from './media.ts';
+import { attachStage, evidence, staffBundle, citizenDto, reviewOutcome } from './media.ts';
 import { allocate, canonicalPerson, release } from './resources.ts';
 import type {
   Create,
@@ -229,6 +229,14 @@ export async function createCase(
     );
   return staff ? staffBundle(req, tx, saved) : citizenDto(saved);
 }
+/**
+ * E2E 10 Dec 2026: the tracking line for a review that found the report not actionable or a duplicate, when staff wrote
+ * none (the triage has no message for the resident). It replaces the stock "Staff review pending".
+ */
+const REVIEW_OUTCOME_LINE: Record<NonNullable<ReturnType<typeof reviewOutcome>>, string> = {
+  not_actionable: 'Staff reviewed the report: not actionable',
+  duplicate: 'Staff reviewed the report: a duplicate of another report',
+};
 type Mutation =
   | z.infer<typeof Edit>
   | z.infer<typeof LinkDisaster>
@@ -497,7 +505,11 @@ export async function mutate(
       .insert({ actor_user_id: ctx.user.id, client_uuid: body.client_uuid, request_hash: digest, result_kind: 'case', result: row });
     return staffBundle(req, tx, row);
   }
+  // E2E 10 Dec 2026: a review that found the report not actionable or a duplicate (it stays Submitted).
+  const outcome = action === 'verify' ? reviewOutcome(next) : null;
   if (action !== 'link') {
+    // What the review found, not the stock "Staff review pending", which read as if nobody had looked at it.
+    if (!publicMessage && outcome) publicMessage = REVIEW_OUTCOME_LINE[outcome];
     if (!publicMessage)
       publicMessage = {
         received: 'Staff review pending',
@@ -511,7 +523,14 @@ export async function mutate(
     if (action === 'cancel') publicMessage = 'Dispatch cancelled; response assignment pending';
     if (next.phase === 'closed' && next.closure?.outcome === 'unable_to_complete' && !('public_message' in body && body.public_message))
       publicMessage = 'Closure reviewed; unresolved need and accountable follow-up recorded';
-    next.public_updates.push({ phase: next.phase, message: publicMessage, occurred_at: occurred, recorded_at: now });
+    next.public_updates.push({
+      phase: next.phase,
+      message: publicMessage,
+      occurred_at: occurred,
+      recorded_at: now,
+      // E2E 10 Dec 2026: a responder update says which kind it was, so the app can say "Responders arrived".
+      ...(action === 'response' ? { kind: (body as z.infer<typeof Response>).action } : {}),
+    });
   }
   const { id: _id, version: _v, created_at: _c, updated_at: _u, ...patch } = next;
   const saved = await tx.repo(C.commandCases).update(id, patch, row.version);
@@ -526,8 +545,22 @@ export async function mutate(
     occurred,
   );
   await appendAudit(tx, req, { action: `command.${action}`, entity: 'command_incident', entity_id: id, before: row, after: saved });
+  // E2E 10 Dec 2026: a review that newly finds a resident's report not actionable or a duplicate tells them so (Under
+  // Review, with what staff found), in place of a phase notice: the report stays Submitted, or goes back to it.
+  // Recording the same finding again tells them nothing new, so it sends nothing.
+  if (saved.owner_user_id && outcome && outcome !== reviewOutcome(row))
+    await req.server.deps.events.emit(
+      tx,
+      {
+        type: 'command.review_recorded',
+        entity: 'incident',
+        entity_id: saved.id,
+        payload: { user_id: saved.owner_user_id, ref: saved.ref, phase: saved.phase, previous_phase: row.phase, outcome },
+      },
+      { actor_user_id: ctx.user.id, request_id: req.id },
+    );
   // Resident case update (P1-MDR-01): only a real phase change on a resident-owned report; the command notices are on by owner ruling of 18 Nov 2026 (case-notice-rulings.ts).
-  if (saved.owner_user_id && saved.phase !== row.phase)
+  else if (saved.owner_user_id && !outcome && saved.phase !== row.phase)
     await req.server.deps.events.emit(
       tx,
       {

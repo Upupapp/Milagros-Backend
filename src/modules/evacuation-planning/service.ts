@@ -9,7 +9,7 @@ import { assertCan, assertSub, assertInScope, requireStaff, loadPerson } from '.
 import { can, inScope } from '../access/engine.ts';
 import { isSessionRevoked } from '../identity/sessions.ts';
 import { scoped as configurationScope } from '../centre-config/service.ts';
-import { canonicalFamily } from '../evacuees/identity.ts';
+import { evacuationFamily } from '../evacuees/identity.ts';
 import { access as evacuationAccess, office } from '../evacuees/service.ts';
 import {
   boundary,
@@ -100,7 +100,7 @@ async function resolve(req: FastifyRequest, tx: RepositoryFactory, id: string, f
     originalBar = await tx.repo(C.barangays).require(source.family_barangay_id);
   assertInScope(ctx.person, 'sakuna', currentBar.name);
   assertInScope(ctx.person, 'sakuna', originalBar.name);
-  const identity = await canonicalFamily(tx, family.id),
+  const identity = await evacuationFamily(tx, family.id),
     needs = await tx.repo(C.vulnerability).findOne({ family_id: family.id });
   if (needs && (needs.owner_account_id !== identity.owner_account_id || needs.household_id !== identity.household_id))
     throw new AppError(409, 'PLANNING_NEEDS_CHANGED', "The family's needs changed. Reload the family and check them again.");

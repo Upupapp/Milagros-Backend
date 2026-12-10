@@ -2,6 +2,71 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: families without the app can be registered as evacuees (owner decision, 10 Dec 2026)
+
+OpenAPI refrozen. One new response field, and one response field that can now be null; no request, path, operationId or
+enum changes.
+- **Owner decision.** A family that is in the household records but whose resident account has no app sign-in (added by
+  staff at a desk, or imported) can be registered as evacuees and served through arrival, departure, transfer and
+  checkout. Staff confirm who they are in person; no app notice goes to them. A blocked account, a turned-off sign-in
+  and a household record needing correction are still refused (`EVAC_ACCOUNT_BLOCKED`, `EVAC_IDENTITY_INCONSISTENT`).
+  Relief, Resident ID QR and the resident's own screens still need an app sign-in.
+- **`GET /staff/evacuation-family-identities`** and **`GET /staff/evacuation-family-identities/{id}`**: such a family is
+  listed (it is no longer counted in `unavailable`), with the new `app_sign_in: false` and `identity:
+  "manual_confirmation_required"`. `app_sign_in` is true for every other family.
+- **Evacuation family records** (`POST /staff/evacuation-families` and every response carrying the registry aggregate):
+  `owner_user_id` is null for such a family. Clients that treated it as always set must allow null.
+
+## Unreleased: more fixes from the end-to-end test (10 Dec 2026, evening)
+
+OpenAPI to refreeze. One new operation and new response fields (two on preparedness history, one on citizen command
+reports, one optional on tracking updates, two optional on command resource history); a field that was always null now
+carries a number; the preparedness history's order and cursor change; one new resident notice. Nothing removed or
+renamed, no request field made required.
+- **`GET /staff/alert-followup-owners`** (`listAlertFollowupOwners`, new): `?community_id=<uuid>` (required, else 400
+  `VALIDATION_FAILED`) answers `{ items: [{ person_id, display_name }] }`, sorted by `display_name`: exactly the people
+  `POST /staff/alert-advisories/{id}/followup` accepts as `owner_person_id` for that community (an enabled staff account
+  with the community's advisory office, a Super Admin needing none, its barangay in scope, and Advisories & alerts View).
+  Same guard as `GET /staff/alert-followup-owners/{personId}`: Manage advisory followup, else 403; 403
+  `ALERT_OFFICE_UNASSIGNED` / `ALERT_OFFICE_OUT_OF_SCOPE` / `OUT_OF_SCOPE` for the community's office or barangay; 404 for
+  an unknown community.
+- **Advisory audience** (`audience.communities[]` in every advisory bundle and `GET /staff/alert-advisories/{id}/audience`):
+  `unresolved_registered` is the community's own figure, the residents with the app in its barangay whom none of the
+  advisory's communities reaches (communities in one barangay share it). It was always null. The advisory's
+  `unresolved_registered` total is unchanged. **`POST /staff/alert-advisories/{id}/publish`**: 409
+  `COVERAGE_FOLLOWUP_REQUIRED` now names only the communities where this figure, `missing_phone` or `missing_device` is
+  above 0; before, the total made every community need a follow-up.
+- **Advisory content** (`POST /staff/alert-advisories`, `PATCH /staff/alert-advisories/{id}`): an empty `body` is
+  400 `VALIDATION_FAILED` with "Message text is required" (it said "Authoritative body"), the portal's label for it.
+- **`GET /staff/barangays/{id}/preparedness/history`** (`getBarangayPreparednessHistory`): newest first by
+  (`created_at`, `id`), with a keyset cursor; a cursor from before reads as 400 `INVALID_CURSOR` (reload the history). Each
+  row has `actor_name` and `actor_role`, the staff person who acted and their role title at the time (null on rows recorded
+  before and on system rows, never guessed). A validation change with no evidence edit is `reason: "validate:<state>"`
+  (`validate:validated`, `validate:pending`, `validate:draft`); it was `edit::reopened:`. Evidence and planning-check
+  saves keep `edit:<changed fields>:reopened:<checks reopened>`.
+- **`GET /staff/verification-queue`** (and the `submission` in decision results): each row has `latest_attempt` (true on
+  the resident's latest attempt) and `latest_verification_status` (as on resident rows). A Rejected attempt with a later
+  one is history; the portal no longer lists it as waiting for the resident.
+- **`POST /staff/command-incidents/{id}/verify`** (`decision: not_actionable` or `duplicate`): the resident who filed
+  the report gets the new notice `command.review_outcome` (`Incident report <ref> · Under Review`; body: "Staff reviewed
+  your report and found nothing a response team can act on, so no team will be sent." or "… found it is about an
+  incident already reported. It is followed up with that report."; `data.outcome`), from the new event
+  `command.review_recorded`, in place of a phase notice and only when the finding is new. It is on by the ruling
+  `command_review_outcome_notice` (setting `resident_case_notices`). The tracking line is "Staff reviewed the report: not
+  actionable" or "Staff reviewed the report: a duplicate of another report" instead of "Staff review pending".
+- **`GET /citizen/command-reports`, `GET /citizen/command-reports/{id}`, `POST /citizen/command-reports`**: new
+  `review_outcome` (`not_actionable` | `duplicate` | null) while that review stands (also through closure review and
+  closure); null after an edit, a reopening or a validation.
+- **`case.command.closure_review` notice**: when closure was proposed straight from Submitted (the not-actionable or
+  duplicate path) the body is "Staff reviewed your report and are closing it without sending a response team." instead of
+  "The response is finished and is being verified before your report is closed."
+- **Tracking updates** (`tracking[]` on citizen command reports, `public_updates[]` on staff incidents): optional `kind`
+  on a responder update (`en_route`, `arrived`, `assistance_started`, `evacuees_transported`, `escalation`, `update`, the
+  `action` of `POST /staff/command-incidents/{id}/response`). Absent on other updates and on updates recorded before.
+- **`GET /staff/command-resources/{id}/history`** (`listCommandResourceHistory`): `allocated:<assignment id>` and
+  `released:<assignment id>` rows carry `incident_id` and `incident_ref` (the incident's IR-YYYY-#### reference), null
+  when the assignment can no longer be read; absent on other rows.
+
 ## Unreleased: fixes from the end-to-end test (10 Dec 2026)
 
 Additive (OpenAPI refrozen: five new response fields and one new error code on an existing 403; nothing removed,

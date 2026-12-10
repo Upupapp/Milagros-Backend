@@ -6,7 +6,7 @@ import type { RepositoryFactory } from '../../ports/repository.ts';
 import { AppError } from '../../lib/errors.ts';
 import { assertCan, assertInScope, requireStaff } from '../access/service.ts';
 import { access, scoped, register, createDraft, editDraft, confirmDraft, commitVerifiedArrival } from '../evacuees/service.ts';
-import { canonicalFamily } from '../evacuees/identity.ts';
+import { evacuationFamily } from '../evacuees/identity.ts';
 import { assertPhysicalConfirmation } from '../evacuees/transitions.ts';
 import { centreScope, bounded } from '../centre-readiness/basis.ts';
 import { assertVersion, markNoChange } from '../audit/no-change.ts';
@@ -93,7 +93,7 @@ export async function firstAttempt(req: FastifyRequest, tx: RepositoryFactory, k
   return parsed.success ? parsed.data : undefined;
 }
 async function originalScope(tx: RepositoryFactory, ctx: Context, s: SelectionType) {
-  const identity = await canonicalFamily(tx, s.family_id);
+  const identity = await evacuationFamily(tx, s.family_id);
   if (s.member_ids.some((id) => !identity.member_ids.includes(id)))
     throw new AppError(403, 'ARRIVAL_SELECTION_SCOPE', 'Original selected membership no longer currently authorized');
   assertInScope(ctx.person, 'sakuna', (await tx.repo(C.barangays).require(s.family_barangay_id)).name);
@@ -121,7 +121,7 @@ function draftView(d: Awaited<ReturnType<typeof createDraft>>, meta: { selection
 export async function current(req: FastifyRequest, tx: RepositoryFactory, id: string) {
   const ctx = await actual(req, tx),
     { row } = await scoped(req, tx, id),
-    identity = await canonicalFamily(tx, row.family_id),
+    identity = await evacuationFamily(tx, row.family_id),
     metas = await tx.repo(C.normalArrivalDrafts).find({ where: { aggregate_id: id, actor_user_id: ctx.user.id }, limit: 501 });
   bounded(metas.length);
   const drafts = [],
@@ -184,7 +184,7 @@ export async function options(
 ) {
   const ctx = await actual(req, tx, 'Manage evacuation'),
     { row } = await scoped(req, tx, id, 'Manage evacuation'),
-    identity = await canonicalFamily(tx, row.family_id),
+    identity = await evacuationFamily(tx, row.family_id),
     bars = await tx.repo(C.barangays).find({}),
     allowed = bars
       .filter((b) => ctx.person.superAdmin || ctx.person.scope === 'lgu' || ctx.person.scope.includes(b.name))

@@ -11,8 +11,22 @@ import { fullName } from '../../lib/format-name.ts';
 
 /** Internal resolver. Caller must establish current staff scope or exact citizen ownership BEFORE returning data.
  * It performs no writes/household creation, issues no arrival pass, and never confers admission authority.
+ * Needs a resident app sign-in: relief, QR and resident-facing paths use this one.
  */
 export async function canonicalFamily(tx: RepositoryFactory, familyId: string) {
+  const family = await evacuationFamily(tx, familyId);
+  const owner = family.owner_user_id;
+  if (owner === null) throw new AppError(403, 'EVAC_ACCOUNT_BLOCKED', 'Current resident identity is unavailable');
+  return { ...family, owner_user_id: owner };
+}
+
+/** As canonicalFamily, for the staff evacuation paths (registry, arrival, departure, transfer, coverage, planning).
+ * Owner decision (10 Dec 2026): a family that is in the household records but whose account has no resident app
+ * sign-in (added by staff at a desk, or imported) can still be registered and served as evacuees. Such a family
+ * has owner_user_id null and app_sign_in false; staff confirm who they are in person, and no app notice goes out.
+ * A blocked account, a turned-off sign-in and an inconsistent household are still refused.
+ */
+export async function evacuationFamily(tx: RepositoryFactory, familyId: string) {
   z.uuid().parse(familyId);
   const family = await tx.repo(C.families).require(familyId);
   const [household, head, account, members] = await Promise.all([
@@ -37,7 +51,7 @@ export async function canonicalFamily(tx: RepositoryFactory, familyId: string) {
   }
   if (account.blocked) throw new AppError(403, 'EVAC_ACCOUNT_BLOCKED', 'Current account is blocked');
   const user = account.user_id ? await tx.repo(C.users).require(account.user_id) : null;
-  if (!user || user.kind !== 'citizen' || user.disabled_at)
+  if (user && (user.kind !== 'citizen' || user.disabled_at))
     throw new AppError(403, 'EVAC_ACCOUNT_BLOCKED', 'Current resident identity is unavailable');
   const ids = [head.id, ...members.sort((a, b) => a.id.localeCompare(b.id)).map((m) => m.id)];
   if (new Set(ids).size !== ids.length)
@@ -60,7 +74,9 @@ export async function canonicalFamily(tx: RepositoryFactory, familyId: string) {
     family_id: family.id,
     household_id: household.id,
     owner_account_id: account.id,
-    owner_user_id: user.id,
+    owner_user_id: user?.id ?? null,
+    /** False for a family in the household records with no resident app sign-in (see evacuationFamily). */
+    app_sign_in: user !== null,
     barangay_id: account.barangay_id,
     member_ids: ids,
     member_keys: memberKeys,

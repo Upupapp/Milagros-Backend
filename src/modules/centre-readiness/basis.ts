@@ -5,7 +5,7 @@ import { AppError } from '../../lib/errors.ts';
 import { assertInScope, requireStaff, assertCan, assertSub } from '../access/service.ts';
 import { inScope } from '../access/engine.ts';
 import { isSessionRevoked } from '../identity/sessions.ts';
-import { canonicalFamily } from '../evacuees/identity.ts';
+import { evacuationFamily } from '../evacuees/identity.ts';
 import { validateState } from '../evacuees/transitions.ts';
 import { hash } from '../damage/service.ts';
 import type { BasisType, MaterialType } from './schemas.ts';
@@ -220,7 +220,7 @@ async function build(
       if (!ctx.person.superAdmin && !acl?.office_ids.includes(agg.office_id))
         throw new AppError(403, 'READINESS_MEMBER_SCOPE', 'Current family office scope required');
     }
-    const identity = await canonicalFamily(tx, agg.family_id);
+    const identity = await evacuationFamily(tx, agg.family_id);
     if (
       identity.owner_user_id !== agg.owner_user_id ||
       identity.owner_account_id !== agg.owner_account_id ||

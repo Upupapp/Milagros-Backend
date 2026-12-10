@@ -98,6 +98,21 @@ const Closure = z.object({
   proposed_by_user_id: z.string(),
   proposed_at: z.string(),
 });
+/** The kinds of responder update staff record (`POST …/response` `action`). */
+const ResponseAction = z.enum(['en_route', 'arrived', 'assistance_started', 'evacuees_transported', 'escalation', 'update']);
+/** One line of the resident's tracking (the case's `public_updates`). */
+const TrackingUpdate = z.object({
+  phase: Phase,
+  message: z.string(),
+  occurred_at: z.string(),
+  recorded_at: z.string(),
+  kind: ResponseAction.optional().meta({
+    description:
+      'E2E 10 Dec 2026: on a responder update, the kind of update staff recorded (`en_route`, `arrived`, `assistance_started`, `evacuees_transported`, `escalation`, `update`), so the app can say "Responders arrived" rather than the stock "Response update recorded". Absent on other updates and on updates recorded before.',
+  }),
+});
+/** E2E 10 Dec 2026: what a review found when it did not validate the report: not actionable, or a duplicate of another. */
+export const ReviewOutcome = z.enum(['not_actionable', 'duplicate']);
 export const CaseData = z.object({
   incident_id: z.uuid(),
   ref: z.string(),
@@ -124,7 +139,7 @@ export const CaseData = z.object({
   receiving_status: z.enum(['not_requested', 'pending', 'acknowledged', 'review_needed']),
   closure: Closure.nullable(),
   retained_evidence_ids: z.array(z.uuid()).max(100),
-  public_updates: z.array(z.object({ phase: Phase, message: z.string(), occurred_at: z.string(), recorded_at: z.string() })).max(1000),
+  public_updates: z.array(TrackingUpdate).max(1000),
 });
 export type CaseDataType = z.infer<typeof CaseData>;
 const row = { id: z.uuid(), version: z.number().int(), created_at: z.string(), updated_at: z.string() };
@@ -155,11 +170,15 @@ export const Citizen = z.object({
   phase: Phase,
   reported: ReportFields,
   barangay_id: z.uuid(),
-  tracking: z.array(z.object({ phase: Phase, message: z.string(), occurred_at: z.string(), recorded_at: z.string() })),
+  tracking: z.array(TrackingUpdate),
   receiving_status: z.enum(['not_requested', 'pending', 'acknowledged', 'review_needed', 'admission_unavailable']),
   resolution: z.enum(['resolved', 'referred', 'unable_to_complete']).nullable(),
   delivery: z.literal('server_received'),
   staff_validation: z.enum(['pending', 'reviewed', 'closed_reviewed', 'legacy_unreviewed']),
+  review_outcome: ReviewOutcome.nullable().meta({
+    description:
+      'E2E 10 Dec 2026: `not_actionable` or `duplicate` while the review that found it stands (staff then close the report without sending a team: closure review, then closed); null otherwise, including after the report is edited or reopened, or when staff validated it.',
+  }),
 });
 export const Key = z.object({ client_uuid: z.uuid(), expected_version: z.number().int().min(1) }).strict();
 export const Edit = Key.extend({ data: ReportFields, reason: required(1000), event_id: z.uuid().nullable().optional() }).strict();
@@ -167,7 +186,7 @@ export const Edit = Key.extend({ data: ReportFields, reason: required(1000), eve
 export const LinkDisaster = Key.extend({ event_id: z.uuid().nullable(), reason: text(1000).default('') }).strict();
 export const Verify = Key.extend({ triage: Triage }).strict();
 export const Response = Key.extend({
-  action: z.enum(['en_route', 'arrived', 'assistance_started', 'evacuees_transported', 'escalation', 'update']),
+  action: ResponseAction,
   occurred_at: z.iso.datetime({ offset: true }),
   notes: required(),
   people: count,

@@ -6,7 +6,7 @@ import type { EvacuationAuthority } from '../../ports/evacuation-authority.ts';
 import { AppError } from '../../lib/errors.ts';
 import { assertInScope, loadPerson } from '../access/service.ts';
 import { openingCounts, blockers, centreScope, savedScope, bounded } from '../centre-readiness/basis.ts';
-import { canonicalFamily } from '../evacuees/identity.ts';
+import { evacuationFamily } from '../evacuees/identity.ts';
 import { arrive, type Placement } from '../evacuees/transitions.ts';
 import { hash } from '../damage/service.ts';
 import { SourceBinding, Selection, type SelectionType } from './schemas.ts';
@@ -95,7 +95,7 @@ export async function selection(
   memberIds: string[],
   placement: Placement,
 ): Promise<SelectionType> {
-  const identity = await canonicalFamily(tx, row.family_id);
+  const identity = await evacuationFamily(tx, row.family_id);
   if (
     identity.owner_user_id !== row.owner_user_id ||
     identity.owner_account_id !== row.owner_account_id ||

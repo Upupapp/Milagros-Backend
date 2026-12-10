@@ -4,7 +4,7 @@ import { C, type EvacuationRow } from '../../data/collections.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { AppError } from '../../lib/errors.ts';
 import { openingCounts, centreScope, bounded } from '../centre-readiness/basis.ts';
-import { canonicalFamily } from '../evacuees/identity.ts';
+import { evacuationFamily } from '../evacuees/identity.ts';
 import { checkout, validateState } from '../evacuees/transitions.ts';
 import { hash } from '../damage/service.ts';
 import type { access } from '../evacuees/service.ts';
@@ -32,7 +32,7 @@ export function affected(row: EvacuationRow) {
   return ids;
 }
 export async function identity(tx: RepositoryFactory, row: EvacuationRow) {
-  const i = await canonicalFamily(tx, row.family_id);
+  const i = await evacuationFamily(tx, row.family_id);
   if (
     i.owner_user_id !== row.owner_user_id ||
     i.owner_account_id !== row.owner_account_id ||

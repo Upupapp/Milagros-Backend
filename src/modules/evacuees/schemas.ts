@@ -33,7 +33,9 @@ export const AggregateData = z.object({
   family_id: z.uuid(),
   household_id: z.uuid(),
   owner_account_id: z.uuid(),
-  owner_user_id: z.uuid(),
+  owner_user_id: z.uuid().nullable().meta({
+    description: 'The resident app user who owns the family; null when the family has no app sign-in (added by staff or imported).',
+  }),
   barangay_id: z.uuid(),
   office_id: z.uuid(),
   state: StateSchema,

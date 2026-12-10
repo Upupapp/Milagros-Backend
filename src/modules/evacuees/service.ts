@@ -9,7 +9,7 @@ import { assertCan, assertInScope, assertSub, requireStaff } from '../access/ser
 import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, markNoChange } from '../audit/no-change.ts';
 import { hash } from '../damage/service.ts';
-import { canonicalFamily, qrFamily } from './identity.ts';
+import { canonicalFamily, evacuationFamily, qrFamily } from './identity.ts';
 import {
   arrive,
   assertPhysicalConfirmation,
@@ -103,7 +103,7 @@ export async function scoped(req: FastifyRequest, tx: RepositoryFactory, id: str
 }
 export async function bundle(req: FastifyRequest, tx: RepositoryFactory, row: EvacuationRow) {
   const { ctx } = await scoped(req, tx, row.id);
-  const current = await canonicalFamily(tx, row.family_id);
+  const current = await evacuationFamily(tx, row.family_id);
   const needs = can(ctx.person, 'sakuna', item, 'View evacuee needs')
     ? await tx.repo(C.vulnerability).findOne({ family_id: row.family_id })
     : null;
@@ -166,7 +166,7 @@ export async function register(req: FastifyRequest, tx: RepositoryFactory, body:
   office(ctx, body.office_id);
   await tx.repo(C.offices).require(body.office_id);
   await sourceScope(tx, ctx, body.family_id);
-  const identity = await canonicalFamily(tx, body.family_id);
+  const identity = await evacuationFamily(tx, body.family_id);
   const cmd = await replay(req, tx, ctx.user.id, body.client_uuid, body);
   if (cmd.prior) {
     await scoped(req, tx, cmd.prior.aggregate_id, 'Register evacuees');
@@ -205,7 +205,7 @@ export async function register(req: FastifyRequest, tx: RepositoryFactory, body:
   return { snapshot: row, current: await bundle(req, tx, row) };
 }
 async function fingerprint(tx: RepositoryFactory, row: EvacuationRow, ids: string[]) {
-  const identity = await canonicalFamily(tx, row.family_id);
+  const identity = await evacuationFamily(tx, row.family_id);
   if (
     identity.owner_account_id !== row.owner_account_id ||
     identity.household_id !== row.household_id ||
@@ -362,7 +362,7 @@ async function applyTransition(
   normalFinalize?: () => Promise<void>,
 ) {
   validateState(transition.state);
-  const identity = await canonicalFamily(tx, row.family_id);
+  const identity = await evacuationFamily(tx, row.family_id);
   for (const s of transition.state.stays) {
     const old = await tx.repo(C.evacuationMembers).findOne({ member_id: s.member_id });
     if (s.state === 'departed' && old?.state === 'departed') continue;

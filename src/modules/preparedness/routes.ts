@@ -81,6 +81,33 @@ async function assertIndependentValidator(tx: RepositoryFactory, row: Assessment
 /** How far back an older assessment's history is read for its recorder; the latest evidence edit is a few rows back. */
 const HISTORY_LOOKBACK = 200;
 
+/** History cursor: `<created_at>|<id>` of the last row sent. */
+const historyCursor = (h: { created_at: string; id: string }) => Buffer.from(`${h.created_at}|${h.id}`, 'utf8').toString('base64url');
+function afterCursor(cursor: string): { at: string; id: string } {
+  const raw = Buffer.from(cursor, 'base64url').toString('utf8');
+  const i = raw.lastIndexOf('|');
+  if (i < 1 || i === raw.length - 1)
+    throw new AppError(400, 'INVALID_CURSOR', 'The list changed since it was loaded. Reload it and try again.', { field: 'cursor' });
+  return { at: raw.slice(0, i), id: raw.slice(i + 1) };
+}
+/**
+ * E2E 10 Dec 2026: an assessment's history newest first by (created_at, id), `limit` rows after `cursor` (keyset, so rows
+ * added meanwhile never shift a page). Reads limit + 21 rows at a time, more only when many rows share the cursor's time.
+ */
+async function historyPage(tx: RepositoryFactory, assessmentId: string, limit: number, cursor: string | undefined) {
+  const after = cursor ? afterCursor(cursor) : null;
+  // created_at <= after.at (ISO timestamps are fixed width, so "< at + \u0000" is "<= at"); the ties already sent are dropped.
+  const range = after ? { range: { field: 'created_at' as const, lt: `${after.at}\u0000` } } : {};
+  for (let fetch = limit + 1 + 20; ; fetch *= 2) {
+    const raw = await tx
+      .repo(C.preparednessHistory)
+      .find({ where: { entity: 'assessment', entity_id: assessmentId }, ...range, order: 'desc', limit: fetch });
+    const rows = after ? raw.filter((h) => h.created_at < after.at || (h.created_at === after.at && h.id < after.id)) : raw;
+    if (rows.length > limit || raw.length < fetch)
+      return { items: rows.slice(0, limit), next_cursor: rows.length > limit ? historyCursor(rows[limit - 1]!) : null };
+  }
+}
+
 async function editAssessment(req: FastifyRequest, tx: RepositoryFactory, barangay: BarangayRow, b: z.infer<typeof AssessmentWrite>) {
   const ctx = await requireStaff(req);
   if (b.validation) assertCan(ctx.person, 'sakuna', item, 'Publish');
@@ -150,7 +177,11 @@ async function editAssessment(req: FastifyRequest, tx: RepositoryFactory, barang
   }
   const { id: _id, version: _version, created_at: _created, updated_at: _updated, ...patch } = next;
   const saved = await tx.repo(C.preparednessAssessments).update(row.id, patch, row.version);
-  await recordHistory(tx, 'assessment', row, saved, `edit:${changed.join(',')}:reopened:${[...affected].join(',')}`, req);
+  // E2E 10 Dec 2026: a validation change with no evidence edit says so (`validate:<state>`); it read `edit::reopened:`
+  // like a planning-check save. An evidence edit stays `edit:<fields>:…`, which is how an older assessment's recorder is found.
+  const validated = !changed.length && !!b.validation && !isDeepStrictEqual(next.validation, row.validation);
+  const reason = validated ? `validate:${next.validation.state}` : `edit:${changed.join(',')}:reopened:${[...affected].join(',')}`;
+  await recordHistory(tx, 'assessment', row, saved, reason, req);
   await appendAudit(tx, req, {
     action: 'preparedness.update',
     entity: 'preparedness_assessment',
@@ -255,8 +286,8 @@ export const preparednessRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         tags: ['sakuna'],
         operationId: 'getBarangayPreparednessHistory',
-        summary: 'Scoped assessment evidence and invalidation history',
-        description,
+        summary: 'Scoped assessment evidence and invalidation history, newest first',
+        description: `${description} E2E 10 Dec 2026: newest first by (created_at, id), with a keyset cursor (a cursor from before reads as 400 INVALID_CURSOR: reload the history); each row names the staff person who acted and their role then (actor_name, actor_role).`,
         security: bearer,
         params,
         querystring: z.object(paging),
@@ -267,9 +298,15 @@ export const preparednessRoutes: FastifyPluginAsyncZod = async (app) => {
       store.run(async (tx) => {
         const a = await ensureAssessment(tx, await scoped(req, tx, req.params.id));
         await appendAudit(tx, req, { action: 'preparedness.history_read', entity: 'preparedness_assessment', entity_id: a.id });
-        return tx
-          .repo(C.preparednessHistory)
-          .list({ where: { entity: 'assessment', entity_id: a.id }, limit: req.query.limit, cursor: req.query.cursor });
+        const page = await historyPage(tx, a.id, req.query.limit, req.query.cursor);
+        return {
+          ...page,
+          items: page.items.map((h) => ({
+            ...h,
+            actor_name: h.actor_name?.trim() ? h.actor_name : null,
+            actor_role: h.actor_role?.trim() ? h.actor_role : null,
+          })),
+        };
       }),
   );
   app.get(

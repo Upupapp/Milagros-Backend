@@ -73,6 +73,10 @@ export async function recordHistory(
     after,
     reason,
     actor_user_id: req?.auth?.user?.id ?? null,
+    // E2E 10 Dec 2026: who acted and their role then, as audit rows keep them (the signed-in staff person, also while
+    // viewing as someone); none for a resident's own save or the system.
+    actor_name: req?.staffCtx?.actor.name ?? null,
+    actor_role: req?.staffCtx?.actor.role ?? null,
     request_id: req?.id ?? null,
   });
 }

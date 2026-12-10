@@ -83,6 +83,8 @@ export async function audience(tx: RepositoryFactory, c: ContentType, now: strin
   const currentMemberships = new Set<string>();
   const heldBy = new Map<string, string[]>();
   let unresolved = 0;
+  /** E2E 10 Dec 2026: the residents none of the targeted communities reaches, per barangay, for each community's figure. */
+  const unresolvedIn = new Map<string, number>();
   for (const a of accounts) {
     const u = userMap.get(a.user_id);
     if (!u || u.kind !== 'citizen' || u.disabled_at || a.blocked) continue;
@@ -115,7 +117,10 @@ export async function audience(tx: RepositoryFactory, c: ContentType, now: strin
       ...held.slice(1).map((x, i) => [x.id, x.version, x.community_id, states[i + 1]]),
     ]);
     if (current) eligible.push(a);
-    else unresolved++;
+    else {
+      unresolved++;
+      unresolvedIn.set(a.barangay_id, (unresolvedIn.get(a.barangay_id) ?? 0) + 1);
+    }
   }
   const { muted, deviceUsers } = await channels(tx, eligible);
   const template = await tx.repo(C.notificationTemplates).findOne({ key: 'advisory.published' });
@@ -129,7 +134,9 @@ export async function audience(tx: RepositoryFactory, c: ContentType, now: strin
       current: ready,
       reason: ready ? null : 'community_source_unavailable_or_expired',
       known_registered_eligible: members.length,
-      unresolved_registered: null,
+      // The residents with the app in this community's barangay whom no targeted community reaches (no current
+      // membership of any of them). Two communities in one barangay share the figure; the total counts each resident once.
+      unresolved_registered: unresolvedIn.get(community.barangay_id) ?? 0,
       missing_phone: eligible.filter((a) => ids.has(a.user_id) && !a.mobile).length,
       missing_device: members.filter((m) => !deviceUsers.has(m.user_id)).length,
       muted_push: c.level === 'danger' ? 0 : members.filter((m) => muted.has(m.user_id)).length,

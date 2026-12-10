@@ -133,6 +133,89 @@ describe('resident case-update notices: command reports', () => {
     );
   });
 
+  it('E2E 10 Dec 2026: a not-actionable review tells the resident (Under Review), once; closing it says no team was sent', async () => {
+    const perlita = await userIdOf(app, PERLITA);
+    const f = await commandFixture(app, sa);
+    const verify = async (version: number, notes = f.triage.notes) => {
+      const r = await app.inject({
+        method: 'POST',
+        url: `/api/v1${f.path}/verify`,
+        headers: sa,
+        payload: { client_uuid: randomUUID(), expected_version: version, triage: { ...f.triage, decision: 'not_actionable', notes } },
+      });
+      assert.equal(r.statusCode, 200, r.body);
+      return r.json();
+    };
+    let b = await verify(f.bundle.incident.version);
+    assert.equal(b.incident.phase, 'received');
+    let notes = await caseNotes(app, perlita);
+    assert.deepEqual(
+      notes.map((n) => [n.kind, n.data['status'], n.data['outcome']]),
+      [['case.command.review_outcome', 'Under Review', 'not_actionable']],
+    );
+    assert.equal(notes[0]!.title, `Incident report ${f.own.ref} · Under Review`);
+    assert.equal(notes[0]!.body, 'Staff reviewed your report and found nothing a response team can act on, so no team will be sent.');
+    assert.equal(notes[0]!.deep_link, `milagros://command-reports/${f.own.id}`);
+    assert.equal((await events(app, 'command.review_recorded')).filter((e) => e.entity_id === f.own.id).length, 1);
+    assert.equal((await events(app, 'command.phase_changed')).filter((e) => e.entity_id === f.own.id).length, 0);
+    // Recording the same finding again (a corrected note) tells the resident nothing new.
+    b = await verify(b.incident.version, 'Corrected private synthetic note');
+    assert.equal(b.incident.triage.notes, 'Corrected private synthetic note');
+    assert.equal((await caseNotes(app, perlita)).length, 1);
+    // Closure straight from Submitted (the exception path): Under Verification, without "the response is finished".
+    const r = await app.inject({
+      method: 'POST',
+      url: `/api/v1${f.path}/closure`,
+      headers: sa,
+      payload: {
+        client_uuid: randomUUID(),
+        expected_version: b.incident.version,
+        closure: {
+          outcome: 'resolved',
+          summary: 'Private synthetic review: nothing to respond to',
+          people: 0,
+          evidence_ids: [],
+          exception: 'Synthetic exception: reviewed as not actionable',
+          handoff_required: false,
+          no_handoff_reason: 'No response, so no receiving handoff',
+          followup_owner_person_id: null,
+          followup: '',
+        },
+      },
+    });
+    assert.equal(r.statusCode, 200, r.body);
+    notes = await caseNotes(app, perlita);
+    const closing = notes.find((n) => n.kind === 'case.command.closure_review')!;
+    assert.equal(closing.data['status'], 'Under Verification');
+    assert.equal(closing.body, 'Staff reviewed your report and are closing it without sending a response team.');
+  });
+
+  it('E2E 10 Dec 2026: a duplicate review tells the resident it is followed up with the other report', async () => {
+    const perlita = await userIdOf(app, PERLITA);
+    const first = await commandFixture(app, sa);
+    const f = await commandFixture(app, sa);
+    const r = await app.inject({
+      method: 'POST',
+      url: `/api/v1${f.path}/verify`,
+      headers: sa,
+      payload: {
+        client_uuid: randomUUID(),
+        expected_version: f.bundle.incident.version,
+        triage: { ...f.triage, decision: 'duplicate', duplicate_of: first.own.id },
+      },
+    });
+    assert.equal(r.statusCode, 200, r.body);
+    const notes = (await caseNotes(app, perlita)).filter((n) => n.data['case_id'] === f.own.id);
+    assert.deepEqual(
+      notes.map((n) => [n.kind, n.data['status'], n.data['outcome']]),
+      [['case.command.review_outcome', 'Under Review', 'duplicate']],
+    );
+    assert.equal(
+      notes[0]!.body,
+      'Staff reviewed your report and found it is about an incident already reported. It is followed up with that report.',
+    );
+  });
+
   it('respects preferences: with Requests off the inbox row stays and the push is muted', async () => {
     await enable(app, ['command.validated']);
     const citizen = bearer(await signIn(app, PERLITA));
@@ -590,8 +673,8 @@ describe('resident case-update notices: QA follow-up paths', () => {
     await app.deps.store.run((tx) => setEnabledCaseNotices(tx, ['command.closed', 'command.validated'], 'system (test)'));
     await app.deps.store.run((tx) => setEnabledCaseNotices(tx, ['command.validated', 'command.closed'], 'system (test)'));
     await app.deps.store.run((tx) => setEnabledCaseNotices(tx, [], 'system (test)'));
-    // Four rows: the two boot rulings' (from nothing to the command keys, then those plus the fee and relief keys), then
-    // the two real changes.
+    // Four rows: the two boot rulings' (from nothing to the command keys, then those plus the fee and relief keys; the
+    // review outcome ruling of E2E 10 Dec 2026 finds its key already on and changes nothing), then the two real changes.
     const audit = await rows();
     assert.equal(audit.length, 4);
     const ruling = audit.find((r) => r.before === null)!;
@@ -632,7 +715,9 @@ describe('resident case notices: owner rulings of 18 Nov 2026 (command, fee and 
       ...Object.keys(CASE_NOTICES).filter((k) => k.startsWith('relief.')),
       'request.fee_assessed',
     ]);
-    assert.ok(COMMAND_KEYS.length === 6 && COMMAND_KEYS.includes('command.closure_review'));
+    assert.ok(
+      COMMAND_KEYS.length === 7 && COMMAND_KEYS.includes('command.closure_review') && COMMAND_KEYS.includes('command.review_outcome'),
+    );
     const setting = caseNoticeRulingSetting(CASE_NOTICE_RULINGS[0]!);
     const row = (await app.deps.store.repo(C.systemSettings).findOne({ key: setting }))!;
     assert.equal((row.value as { decided: string }).decided, '2026-11-18');
@@ -643,8 +728,11 @@ describe('resident case notices: owner rulings of 18 Nov 2026 (command, fee and 
     );
     const second = (await app.deps.store.repo(C.systemSettings).findOne({ key: caseNoticeRulingSetting(CASE_NOTICE_RULINGS[1]!) }))!;
     assert.deepEqual((second.value as { added: string[] }).added, FEE_AND_RELIEF_NOTICE_KEYS);
+    // E2E 10 Dec 2026: the review outcome ruling finds its notice already on (the command ruling turns on every command key).
+    const third = (await app.deps.store.repo(C.systemSettings).findOne({ key: caseNoticeRulingSetting(CASE_NOTICE_RULINGS[2]!) }))!;
+    assert.deepEqual((third.value as { added: string[] }).added, []);
     // A second boot changes nothing.
-    assert.deepEqual(await applyCaseNoticeRulings(app.deps.store, app.deps.clock), [null, null]);
+    assert.deepEqual(await applyCaseNoticeRulings(app.deps.store, app.deps.clock), [null, null, null]);
   });
 
   it("is additive and runs once: an administrator's keys stay, and a notice turned off afterwards stays off", async () => {
@@ -658,10 +746,11 @@ describe('resident case notices: owner rulings of 18 Nov 2026 (command, fee and 
     assert.deepEqual(await applyCaseNoticeRulings(app.deps.store, app.deps.clock), [
       COMMAND_KEYS.filter((k) => k !== 'command.closed'),
       null,
+      null,
     ]);
     assert.deepEqual(await enabledNow(), [...COMMAND_KEYS, 'relief.approve'].sort());
     await enable(app, []);
-    assert.deepEqual(await applyCaseNoticeRulings(app.deps.store, app.deps.clock), [null, null]);
+    assert.deepEqual(await applyCaseNoticeRulings(app.deps.store, app.deps.clock), [null, null, null]);
     assert.deepEqual(await enabledNow(), []);
   });
 
@@ -674,14 +763,37 @@ describe('resident case notices: owner rulings of 18 Nov 2026 (command, fee and 
       await tx.repo(C.systemSettings).delete(r.id);
     });
     await enable(app, COMMAND_KEYS);
-    assert.deepEqual(await applyCaseNoticeRulings(app.deps.store, app.deps.clock), [null, FEE_AND_RELIEF_NOTICE_KEYS]);
+    assert.deepEqual(await applyCaseNoticeRulings(app.deps.store, app.deps.clock), [null, FEE_AND_RELIEF_NOTICE_KEYS, null]);
     assert.deepEqual(await enabledNow(), BOOT_KEYS);
     await enable(
       app,
       BOOT_KEYS.filter((k) => k !== 'relief.approve'),
     );
-    assert.deepEqual(await applyCaseNoticeRulings(app.deps.store, app.deps.clock), [null, null]);
+    assert.deepEqual(await applyCaseNoticeRulings(app.deps.store, app.deps.clock), [null, null, null]);
     assert.ok(!(await enabledNow()).includes('relief.approve'), 'turned off afterwards stays off');
+  });
+
+  it('command_review_outcome_notice (E2E 10 Dec 2026): an environment where the earlier rulings ran gets it once; turned off stays off', async () => {
+    const setting = caseNoticeRulingSetting(CASE_NOTICE_RULINGS[2]!);
+    assert.equal(CASE_NOTICE_RULINGS[2]!.id, 'command_review_outcome_notice');
+    assert.deepEqual(CASE_NOTICE_RULINGS[2]!.enables, ['command.review_outcome']);
+    // As before this ruling: the two rulings of 18 Nov 2026 ran when the review outcome notice did not exist yet.
+    await app.deps.store.run(async (tx) => {
+      const r = (await tx.repo(C.systemSettings).findOne({ key: setting }))!;
+      await tx.repo(C.systemSettings).delete(r.id);
+    });
+    await enable(
+      app,
+      BOOT_KEYS.filter((k) => k !== 'command.review_outcome'),
+    );
+    assert.deepEqual(await applyCaseNoticeRulings(app.deps.store, app.deps.clock), [null, null, ['command.review_outcome']]);
+    assert.deepEqual(await enabledNow(), BOOT_KEYS);
+    await enable(
+      app,
+      BOOT_KEYS.filter((k) => k !== 'command.review_outcome'),
+    );
+    assert.deepEqual(await applyCaseNoticeRulings(app.deps.store, app.deps.clock), [null, null, null]);
+    assert.ok(!(await enabledNow()).includes('command.review_outcome'), 'turned off afterwards stays off');
   });
 
   it('family evacuation notices stay off', async () => {

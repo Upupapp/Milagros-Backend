@@ -9,7 +9,7 @@ import { requireCapability } from '../../plugins/auth.ts';
 import { loadPerson, requireStaff } from '../access/service.ts';
 import { can, canOpenSub, inScope } from '../access/engine.ts';
 import { hash } from '../damage/service.ts';
-import { canonicalFamily } from '../evacuees/identity.ts';
+import { canonicalFamily, evacuationFamily } from '../evacuees/identity.ts';
 import { validateState } from '../evacuees/transitions.ts';
 import { isSessionRevoked } from '../identity/sessions.ts';
 import { centreScope, bounded } from '../centre-readiness/basis.ts';
@@ -142,7 +142,7 @@ async function recorderAuthority(req: FastifyRequest, tx: RepositoryFactory, row
   if (s.original.namespace === 'S06-TRANSFER-1' && !acl?.receiving_centre_ids.includes(s.destination.centre_id))
     throw fail('Original recorder receiving-center assignment changed');
   const aggregate = await tx.repo(C.evacuationFamilies).require(s.original.aggregate_id),
-    family = await canonicalFamily(tx, s.original.family_id);
+    family = await evacuationFamily(tx, s.original.family_id);
   if (
     aggregate.family_id !== family.family_id ||
     aggregate.owner_user_id !== family.owner_user_id ||

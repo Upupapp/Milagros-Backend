@@ -281,8 +281,15 @@ async function queueRow(tx: RepositoryFactory, s: VerificationSubmissionRow, now
   const a = await tx.repo(C.residentAccounts).require(s.account_id);
   // Sectors filter (owner, 7 Dec 2026): the resident's sectors by the registry's rule, for staff to check against the papers.
   const ind = await tx.repo(C.individuals).findOne({ account_id: a.id });
+  // E2E 10 Dec 2026: the portal listed an old Rejected attempt as "waiting for the resident" after a later attempt was
+  // approved. The resident's latest attempt, by the same rule as residentFlags, lets a row say whether it is current.
+  let latest: VerificationSubmissionRow | undefined;
+  for (const x of await tx.repo(C.verificationSubmissions).find({ where: { account_id: a.id } }))
+    if (!latest || x.attempt > latest.attempt || (x.attempt === latest.attempt && x.created_at > latest.created_at)) latest = x;
   return {
     ...submissionDto(s),
+    latest_attempt: latest?.id === s.id,
+    latest_verification_status: latest?.status ?? null,
     resident_id: a.id,
     resident_no: a.resident_no,
     name: fullName(a),

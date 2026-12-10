@@ -45,6 +45,61 @@ describe('resident case notices registry', () => {
     assert.equal(caseNoticeKey(CASE_EVENTS.relief, { change: 'toString' }), null, 'no prototype keys');
     assert.equal(caseNoticeKey('incident.status_changed', { phase: 'validated' }), null);
     for (const phase of Object.keys(COMMAND_PHASE_LABEL)) assert.ok(CASE_NOTICES[`command.${phase}`], phase);
+    // E2E 10 Dec 2026: a review that finds a report not actionable or a duplicate has its own event and key.
+    assert.equal(CASE_EVENTS.commandReview, 'command.review_recorded');
+    for (const outcome of ['not_actionable', 'duplicate'])
+      assert.equal(caseNoticeKey(CASE_EVENTS.commandReview, { outcome }), 'command.review_outcome', outcome);
+    assert.equal(caseNoticeKey(CASE_EVENTS.commandReview, { outcome: 'validate' }), null);
+    assert.equal(caseNoticeKey(CASE_EVENTS.commandReview, {}), null);
+  });
+
+  it('E2E 10 Dec 2026: a not-actionable or duplicate review reads Under Review and says what staff found', () => {
+    const notice = (outcome: string) =>
+      caseNotice(
+        event(CASE_EVENTS.commandReview, { user_id: 'u-1', ref: 'IR-2026-0001', phase: 'received', previous_phase: 'received', outcome }),
+      )!;
+    const na = notice('not_actionable');
+    assert.deepEqual(na, {
+      key: 'command.review_outcome',
+      notice: {
+        user_id: 'u-1',
+        category: 'requests',
+        kind: 'case.command.review_outcome',
+        level: 'info',
+        event_id: 'ev-1',
+        title: 'Incident report IR-2026-0001 · Under Review',
+        body: 'Staff reviewed your report and found nothing a response team can act on, so no team will be sent.',
+        deep_link: 'milagros://command-reports/case-1',
+        data: {
+          notice: 'command.review_outcome',
+          case_id: 'case-1',
+          ref: 'IR-2026-0001',
+          phase: 'received',
+          status: 'Under Review',
+          outcome: 'not_actionable',
+        },
+      },
+    });
+    assert.equal(
+      notice('duplicate').notice.body,
+      'Staff reviewed your report and found it is about an incident already reported. It is followed up with that report.',
+    );
+    assert.equal(notice('duplicate').notice.data?.['outcome'], 'duplicate');
+    assert.ok(LABELS.includes(na.notice.data['status']!), 'a canonical app_status.dart label');
+    for (const n of [na, notice('duplicate')]) {
+      assert.ok(!LABELS.includes(n.notice.body), 'the body is never a status label');
+      assert.ok(n.notice.title.length <= 120);
+    }
+  });
+
+  it('E2E 10 Dec 2026: Under Verification straight from Submitted does not say a response finished', () => {
+    const body = (previous_phase: string) => CASE_NOTICES['command.closure_review']!.body({ ref: 'IR-2026-0001', previous_phase });
+    assert.equal(body('received'), 'Staff reviewed your report and are closing it without sending a response team.');
+    assert.equal(body('responding'), 'The response is finished and is being verified before your report is closed.');
+    assert.equal(
+      CASE_NOTICES['command.closure_review']!.title({ ref: 'IR-2026-0001' }),
+      'Incident report IR-2026-0001 · Under Verification',
+    );
   });
 
   it('builds a requests-channel notice with a deep link, and none without a resident or a record', () => {
@@ -196,6 +251,7 @@ describe('resident case notices cannot drift from what the services emit', () =>
   it('every registered key is something a service emits (no dead keys)', () => {
     const live = new Set([
       ...emitted.command.map((p) => `command.${p}`),
+      'command.review_outcome', // emitted by command/cases.ts mutate (verify: not actionable or duplicate), E2E 10 Dec 2026
       ...emitted.relief.map((c) => `relief.${c}`),
       ...emitted.evacuation.map((c) => `evacuation.${c}`),
       'request.fee_assessed', // emitted by requests/staff.ts assessFee (E2E2-07)

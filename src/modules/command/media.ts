@@ -95,6 +95,14 @@ export async function staffBundle(req: FastifyRequest, tx: RepositoryFactory, ro
     dependencies: { centre_admission: 'unavailable' as const, relief: 'unavailable' as const, alerts: 'unavailable' as const },
   };
 }
+/**
+ * E2E 10 Dec 2026: what the review found when it did not validate the report (not actionable, or a duplicate), while that
+ * review stands; null otherwise. An edit or a reopening clears the triage, and with it this.
+ */
+export const reviewOutcome = (row: Pick<CommandCaseRow, 'triage'>) => {
+  const decision = row.triage?.decision;
+  return decision === 'not_actionable' || decision === 'duplicate' ? decision : null;
+};
 export const citizenDto = (row: CommandCaseRow) => ({
   id: row.id,
   version: row.version,
@@ -116,4 +124,5 @@ export const citizenDto = (row: CommandCaseRow) => ({
         : row.verified_revision === row.content_revision
           ? ('reviewed' as const)
           : ('pending' as const),
+  review_outcome: reviewOutcome(row),
 });

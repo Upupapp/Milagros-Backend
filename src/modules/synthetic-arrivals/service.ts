@@ -8,7 +8,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { assertCan, assertInScope, assertSub, requireStaff } from '../access/service.ts';
 import { isSessionRevoked } from '../identity/sessions.ts';
 import { can } from '../access/engine.ts';
-import { canonicalFamily } from '../evacuees/identity.ts';
+import { evacuationFamily } from '../evacuees/identity.ts';
 import { arrive, validateState } from '../evacuees/transitions.ts';
 import { scoped as configScope } from '../centre-config/service.ts';
 import { appendAudit } from '../audit/audit.ts';
@@ -77,7 +77,7 @@ async function family(req: FastifyRequest, tx: RepositoryFactory, id: string, ac
     row = await tx.repo(C.evacuationFamilies).require(id),
     acl = await tx.repo(C.evacuationAccess).findOne({ person_id: ctx.person.id });
   if (!acl?.office_ids.includes(row.office_id)) throw new AppError(403, 'ARRIVAL_OFFICE_SCOPE', 'Assigned evacuation office required');
-  const identity = await canonicalFamily(tx, row.family_id);
+  const identity = await evacuationFamily(tx, row.family_id);
   if (identity.owner_account_id !== row.owner_account_id || identity.household_id !== row.household_id)
     fail('ARRIVAL_IDENTITY_CHANGED', 'Registered canonical ownership changed');
   for (const id of new Set([row.barangay_id, identity.barangay_id]))

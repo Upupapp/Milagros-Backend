@@ -4,6 +4,7 @@ import { VERIFY_CHECK_KEYS } from '../../data/collections.ts';
 import { errorResponses } from '../../lib/errors.ts';
 import { staffGuard } from '../access/service.ts';
 import { barangayFilter } from '../reference/barangay-ref.ts';
+import { LatestVerificationStatus } from '../residents/flags.ts';
 import { InfoRequest, ResidentRecord } from '../residents/schemas.ts';
 import { SECTORS } from '../registry/people.ts';
 import {
@@ -80,6 +81,12 @@ const SectorQuery = z.enum(SECTORS).optional().meta({
 });
 
 const QueueRow = Submission.extend({
+  latest_attempt: z.boolean().meta({
+    description:
+      "True when this is the resident's latest verification attempt (highest attempt number). A Rejected attempt with a " +
+      'later one is history: it no longer waits for the resident, whatever happened to the later attempt.',
+  }),
+  latest_verification_status: LatestVerificationStatus,
   resident_id: z.string(),
   resident_no: z.string(),
   name: z.string(),

@@ -16,7 +16,7 @@ const LABELS: Record<string, string> = {
   title: 'Title',
   authority: 'Authority',
   authority_source: 'Authority verification source',
-  body: 'Authoritative body',
+  body: 'Message text',
   protective_action: 'Protective action',
   assistance: 'Assistance path',
   assistance_source: 'Assistance verification source',

@@ -23,7 +23,7 @@ interface CaseNoticeRuling {
   enables: readonly string[];
 }
 
-/** Every command (incident report) phase notice: one per status change the resident can see. */
+/** Every command (incident report) notice: one per status change the resident can see, and the review outcome (E2E 10 Dec 2026). */
 const COMMAND_NOTICE_KEYS = Object.keys(CASE_NOTICES).filter((k) => k.startsWith('command.'));
 /** Every relief request notice (the manual decision and each physical step), and the Tulong/Dokyu fee notice. */
 export const FEE_AND_RELIEF_NOTICE_KEYS = Object.keys(CASE_NOTICES).filter((k) => k.startsWith('relief.') || k === 'request.fee_assessed');
@@ -47,6 +47,17 @@ export const CASE_NOTICE_RULINGS: readonly CaseNoticeRuling[] = [
       'request notice (relief.*) are on for residents. A separate ruling, so an environment where command_phase_notices ' +
       'already ran gets these once too.',
     enables: FEE_AND_RELIEF_NOTICE_KEYS,
+  },
+  {
+    id: 'command_review_outcome_notice',
+    decided: '2026-11-18',
+    decision:
+      'Owner, 18 Nov 2026: "Yes, residents should get a notification when their incident report changes status." ' +
+      'Applied (E2E 10 Dec 2026) to a review that finds the report not actionable or a duplicate: the resident is told ' +
+      '(command.review_outcome, Under Review, with what staff found). Before, the report stayed Submitted with no notice. ' +
+      'A separate ruling, so an environment where command_phase_notices already ran gets it once; a fresh one already has ' +
+      'it from that ruling, which turns on every command notice.',
+    enables: ['command.review_outcome'],
   },
 ];
 

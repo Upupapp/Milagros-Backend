@@ -12464,6 +12464,28 @@
             ],
             "description": "v1.1.1: the resident's answer to an info request (on the Resubmitted attempt it opened)"
           },
+          "latest_attempt": {
+            "type": "boolean",
+            "description": "True when this is the resident's latest verification attempt (highest attempt number). A Rejected attempt with a later one is history: it no longer waits for the resident, whatever happened to the later attempt."
+          },
+          "latest_verification_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "Pending Review",
+                  "Resubmitted",
+                  "Approved",
+                  "Rejected",
+                  "Revoked"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "E2E 10 Dec 2026: the status of the resident's latest verification submission (null if none). `Revoked` tells a revoked verification from a rejected one: the account `status` reads Rejected for both, the canonical label the app reads. A `Rejected` one with `info_requested` (or `info_request` on the detail) is a request for more information."
+          },
           "resident_id": {
             "type": "string"
           },
@@ -12532,6 +12554,8 @@
           "source",
           "info_request",
           "response",
+          "latest_attempt",
+          "latest_verification_status",
           "resident_id",
           "resident_no",
           "name",
@@ -30277,11 +30301,11 @@
     "/api/v1/staff/barangays/{id}/preparedness/history": {
       "get": {
         "operationId": "getBarangayPreparednessHistory",
-        "summary": "Scoped assessment evidence and invalidation history",
+        "summary": "Scoped assessment evidence and invalidation history, newest first",
         "tags": [
           "sakuna"
         ],
-        "description": "Dedicated Sakuna / Barangay preparedness sub-function + View. PATCH requires Edit; validation/publication additionally requires Publish. Planning checks never assert operational resource availability.",
+        "description": "Dedicated Sakuna / Barangay preparedness sub-function + View. PATCH requires Edit; validation/publication additionally requires Publish. Planning checks never assert operational resource availability. E2E 10 Dec 2026: newest first by (created_at, id), with a keyset cursor (a cursor from before reads as 400 INVALID_CURSOR: reload the history); each row names the staff person who acted and their role then (actor_name, actor_role).",
         "parameters": [
           {
             "schema": {
@@ -30360,6 +30384,20 @@
                               "null"
                             ]
                           },
+                          "actor_name": {
+                            "description": "E2E 10 Dec 2026: display name of the signed-in staff person who acted (role-named sample staff), as GET /staff/audit-log gives it; null on rows recorded before and on system rows (never guessed)",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "actor_role": {
+                            "description": "E2E 10 Dec 2026: role title that person held at the time; null on rows recorded before and on system rows (never guessed)",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
                           "request_id": {
                             "type": [
                               "string",
@@ -30367,7 +30405,8 @@
                             ]
                           },
                           "reason": {
-                            "type": "string"
+                            "type": "string",
+                            "description": "What the change was: `edit:<changed fields>:reopened:<checks reopened>` for an evidence or planning-check save, `validate:<state>` for a validation change with no evidence edit (E2E 10 Dec 2026; it was `edit::reopened:`), `publish` or `withdraw`."
                           },
                           "before": {},
                           "after": {}
@@ -30380,6 +30419,8 @@
                           "entity",
                           "entity_id",
                           "actor_user_id",
+                          "actor_name",
+                          "actor_role",
                           "request_id",
                           "reason",
                           "before",
@@ -50348,6 +50389,18 @@
                           },
                           "recorded_at": {
                             "type": "string"
+                          },
+                          "kind": {
+                            "description": "E2E 10 Dec 2026: on a responder update, the kind of update staff recorded (`en_route`, `arrived`, `assistance_started`, `evacuees_transported`, `escalation`, `update`), so the app can say \"Responders arrived\" rather than the stock \"Response update recorded\". Absent on other updates and on updates recorded before.",
+                            "type": "string",
+                            "enum": [
+                              "en_route",
+                              "arrived",
+                              "assistance_started",
+                              "evacuees_transported",
+                              "escalation",
+                              "update"
+                            ]
                           }
                         },
                         "required": [
@@ -50398,6 +50451,21 @@
                         "closed_reviewed",
                         "legacy_unreviewed"
                       ]
+                    },
+                    "review_outcome": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "not_actionable",
+                            "duplicate"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "E2E 10 Dec 2026: `not_actionable` or `duplicate` while the review that found it stands (staff then close the report without sending a team: closure review, then closed); null otherwise, including after the report is edited or reopened, or when staff validated it."
                     }
                   },
                   "required": [
@@ -50413,7 +50481,8 @@
                     "receiving_status",
                     "resolution",
                     "delivery",
-                    "staff_validation"
+                    "staff_validation",
+                    "review_outcome"
                   ],
                   "additionalProperties": false
                 }
@@ -50922,6 +50991,18 @@
                                 },
                                 "recorded_at": {
                                   "type": "string"
+                                },
+                                "kind": {
+                                  "description": "E2E 10 Dec 2026: on a responder update, the kind of update staff recorded (`en_route`, `arrived`, `assistance_started`, `evacuees_transported`, `escalation`, `update`), so the app can say \"Responders arrived\" rather than the stock \"Response update recorded\". Absent on other updates and on updates recorded before.",
+                                  "type": "string",
+                                  "enum": [
+                                    "en_route",
+                                    "arrived",
+                                    "assistance_started",
+                                    "evacuees_transported",
+                                    "escalation",
+                                    "update"
+                                  ]
                                 }
                               },
                               "required": [
@@ -50972,6 +51053,21 @@
                               "closed_reviewed",
                               "legacy_unreviewed"
                             ]
+                          },
+                          "review_outcome": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "not_actionable",
+                                  "duplicate"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "E2E 10 Dec 2026: `not_actionable` or `duplicate` while the review that found it stands (staff then close the report without sending a team: closure review, then closed); null otherwise, including after the report is edited or reopened, or when staff validated it."
                           }
                         },
                         "required": [
@@ -50987,7 +51083,8 @@
                           "receiving_status",
                           "resolution",
                           "delivery",
-                          "staff_validation"
+                          "staff_validation",
+                          "review_outcome"
                         ],
                         "additionalProperties": false
                       }
@@ -51498,6 +51595,18 @@
                           },
                           "recorded_at": {
                             "type": "string"
+                          },
+                          "kind": {
+                            "description": "E2E 10 Dec 2026: on a responder update, the kind of update staff recorded (`en_route`, `arrived`, `assistance_started`, `evacuees_transported`, `escalation`, `update`), so the app can say \"Responders arrived\" rather than the stock \"Response update recorded\". Absent on other updates and on updates recorded before.",
+                            "type": "string",
+                            "enum": [
+                              "en_route",
+                              "arrived",
+                              "assistance_started",
+                              "evacuees_transported",
+                              "escalation",
+                              "update"
+                            ]
                           }
                         },
                         "required": [
@@ -51548,6 +51657,21 @@
                         "closed_reviewed",
                         "legacy_unreviewed"
                       ]
+                    },
+                    "review_outcome": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "not_actionable",
+                            "duplicate"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "E2E 10 Dec 2026: `not_actionable` or `duplicate` while the review that found it stands (staff then close the report without sending a team: closure review, then closed); null otherwise, including after the report is edited or reopened, or when staff validated it."
                     }
                   },
                   "required": [
@@ -51563,7 +51687,8 @@
                     "receiving_status",
                     "resolution",
                     "delivery",
-                    "staff_validation"
+                    "staff_validation",
+                    "review_outcome"
                   ],
                   "additionalProperties": false
                 }
@@ -53679,6 +53804,18 @@
                                 },
                                 "recorded_at": {
                                   "type": "string"
+                                },
+                                "kind": {
+                                  "description": "E2E 10 Dec 2026: on a responder update, the kind of update staff recorded (`en_route`, `arrived`, `assistance_started`, `evacuees_transported`, `escalation`, `update`), so the app can say \"Responders arrived\" rather than the stock \"Response update recorded\". Absent on other updates and on updates recorded before.",
+                                  "type": "string",
+                                  "enum": [
+                                    "en_route",
+                                    "arrived",
+                                    "assistance_started",
+                                    "evacuees_transported",
+                                    "escalation",
+                                    "update"
+                                  ]
                                 }
                               },
                               "required": [
@@ -54903,6 +55040,18 @@
                               },
                               "recorded_at": {
                                 "type": "string"
+                              },
+                              "kind": {
+                                "description": "E2E 10 Dec 2026: on a responder update, the kind of update staff recorded (`en_route`, `arrived`, `assistance_started`, `evacuees_transported`, `escalation`, `update`), so the app can say \"Responders arrived\" rather than the stock \"Response update recorded\". Absent on other updates and on updates recorded before.",
+                                "type": "string",
+                                "enum": [
+                                  "en_route",
+                                  "arrived",
+                                  "assistance_started",
+                                  "evacuees_transported",
+                                  "escalation",
+                                  "update"
+                                ]
                               }
                             },
                             "required": [
@@ -55966,6 +56115,18 @@
                               },
                               "recorded_at": {
                                 "type": "string"
+                              },
+                              "kind": {
+                                "description": "E2E 10 Dec 2026: on a responder update, the kind of update staff recorded (`en_route`, `arrived`, `assistance_started`, `evacuees_transported`, `escalation`, `update`), so the app can say \"Responders arrived\" rather than the stock \"Response update recorded\". Absent on other updates and on updates recorded before.",
+                                "type": "string",
+                                "enum": [
+                                  "en_route",
+                                  "arrived",
+                                  "assistance_started",
+                                  "evacuees_transported",
+                                  "escalation",
+                                  "update"
+                                ]
                               }
                             },
                             "required": [
@@ -57259,6 +57420,18 @@
                               },
                               "recorded_at": {
                                 "type": "string"
+                              },
+                              "kind": {
+                                "description": "E2E 10 Dec 2026: on a responder update, the kind of update staff recorded (`en_route`, `arrived`, `assistance_started`, `evacuees_transported`, `escalation`, `update`), so the app can say \"Responders arrived\" rather than the stock \"Response update recorded\". Absent on other updates and on updates recorded before.",
+                                "type": "string",
+                                "enum": [
+                                  "en_route",
+                                  "arrived",
+                                  "assistance_started",
+                                  "evacuees_transported",
+                                  "escalation",
+                                  "update"
+                                ]
                               }
                             },
                             "required": [
@@ -59218,6 +59391,18 @@
                               },
                               "recorded_at": {
                                 "type": "string"
+                              },
+                              "kind": {
+                                "description": "E2E 10 Dec 2026: on a responder update, the kind of update staff recorded (`en_route`, `arrived`, `assistance_started`, `evacuees_transported`, `escalation`, `update`), so the app can say \"Responders arrived\" rather than the stock \"Response update recorded\". Absent on other updates and on updates recorded before.",
+                                "type": "string",
+                                "enum": [
+                                  "en_route",
+                                  "arrived",
+                                  "assistance_started",
+                                  "evacuees_transported",
+                                  "escalation",
+                                  "update"
+                                ]
                               }
                             },
                             "required": [
@@ -60336,6 +60521,18 @@
                               },
                               "recorded_at": {
                                 "type": "string"
+                              },
+                              "kind": {
+                                "description": "E2E 10 Dec 2026: on a responder update, the kind of update staff recorded (`en_route`, `arrived`, `assistance_started`, `evacuees_transported`, `escalation`, `update`), so the app can say \"Responders arrived\" rather than the stock \"Response update recorded\". Absent on other updates and on updates recorded before.",
+                                "type": "string",
+                                "enum": [
+                                  "en_route",
+                                  "arrived",
+                                  "assistance_started",
+                                  "evacuees_transported",
+                                  "escalation",
+                                  "update"
+                                ]
                               }
                             },
                             "required": [
@@ -61537,6 +61734,18 @@
                               },
                               "recorded_at": {
                                 "type": "string"
+                              },
+                              "kind": {
+                                "description": "E2E 10 Dec 2026: on a responder update, the kind of update staff recorded (`en_route`, `arrived`, `assistance_started`, `evacuees_transported`, `escalation`, `update`), so the app can say \"Responders arrived\" rather than the stock \"Response update recorded\". Absent on other updates and on updates recorded before.",
+                                "type": "string",
+                                "enum": [
+                                  "en_route",
+                                  "arrived",
+                                  "assistance_started",
+                                  "evacuees_transported",
+                                  "escalation",
+                                  "update"
+                                ]
                               }
                             },
                             "required": [
@@ -62682,6 +62891,18 @@
                               },
                               "recorded_at": {
                                 "type": "string"
+                              },
+                              "kind": {
+                                "description": "E2E 10 Dec 2026: on a responder update, the kind of update staff recorded (`en_route`, `arrived`, `assistance_started`, `evacuees_transported`, `escalation`, `update`), so the app can say \"Responders arrived\" rather than the stock \"Response update recorded\". Absent on other updates and on updates recorded before.",
+                                "type": "string",
+                                "enum": [
+                                  "en_route",
+                                  "arrived",
+                                  "assistance_started",
+                                  "evacuees_transported",
+                                  "escalation",
+                                  "update"
+                                ]
                               }
                             },
                             "required": [
@@ -63790,6 +64011,18 @@
                               },
                               "recorded_at": {
                                 "type": "string"
+                              },
+                              "kind": {
+                                "description": "E2E 10 Dec 2026: on a responder update, the kind of update staff recorded (`en_route`, `arrived`, `assistance_started`, `evacuees_transported`, `escalation`, `update`), so the app can say \"Responders arrived\" rather than the stock \"Response update recorded\". Absent on other updates and on updates recorded before.",
+                                "type": "string",
+                                "enum": [
+                                  "en_route",
+                                  "arrived",
+                                  "assistance_started",
+                                  "evacuees_transported",
+                                  "escalation",
+                                  "update"
+                                ]
                               }
                             },
                             "required": [
@@ -64932,6 +65165,18 @@
                               },
                               "recorded_at": {
                                 "type": "string"
+                              },
+                              "kind": {
+                                "description": "E2E 10 Dec 2026: on a responder update, the kind of update staff recorded (`en_route`, `arrived`, `assistance_started`, `evacuees_transported`, `escalation`, `update`), so the app can say \"Responders arrived\" rather than the stock \"Response update recorded\". Absent on other updates and on updates recorded before.",
+                                "type": "string",
+                                "enum": [
+                                  "en_route",
+                                  "arrived",
+                                  "assistance_started",
+                                  "evacuees_transported",
+                                  "escalation",
+                                  "update"
+                                ]
                               }
                             },
                             "required": [
@@ -66104,6 +66349,18 @@
                               },
                               "recorded_at": {
                                 "type": "string"
+                              },
+                              "kind": {
+                                "description": "E2E 10 Dec 2026: on a responder update, the kind of update staff recorded (`en_route`, `arrived`, `assistance_started`, `evacuees_transported`, `escalation`, `update`), so the app can say \"Responders arrived\" rather than the stock \"Response update recorded\". Absent on other updates and on updates recorded before.",
+                                "type": "string",
+                                "enum": [
+                                  "en_route",
+                                  "arrived",
+                                  "assistance_started",
+                                  "evacuees_transported",
+                                  "escalation",
+                                  "update"
+                                ]
                               }
                             },
                             "required": [
@@ -67229,6 +67486,18 @@
                               },
                               "recorded_at": {
                                 "type": "string"
+                              },
+                              "kind": {
+                                "description": "E2E 10 Dec 2026: on a responder update, the kind of update staff recorded (`en_route`, `arrived`, `assistance_started`, `evacuees_transported`, `escalation`, `update`), so the app can say \"Responders arrived\" rather than the stock \"Response update recorded\". Absent on other updates and on updates recorded before.",
+                                "type": "string",
+                                "enum": [
+                                  "en_route",
+                                  "arrived",
+                                  "assistance_started",
+                                  "evacuees_transported",
+                                  "escalation",
+                                  "update"
+                                ]
                               }
                             },
                             "required": [
@@ -68355,6 +68624,18 @@
                                     },
                                     "recorded_at": {
                                       "type": "string"
+                                    },
+                                    "kind": {
+                                      "description": "E2E 10 Dec 2026: on a responder update, the kind of update staff recorded (`en_route`, `arrived`, `assistance_started`, `evacuees_transported`, `escalation`, `update`), so the app can say \"Responders arrived\" rather than the stock \"Response update recorded\". Absent on other updates and on updates recorded before.",
+                                      "type": "string",
+                                      "enum": [
+                                        "en_route",
+                                        "arrived",
+                                        "assistance_started",
+                                        "evacuees_transported",
+                                        "escalation",
+                                        "update"
+                                      ]
                                     }
                                   },
                                   "required": [
@@ -71499,6 +71780,26 @@
                               "updated_at"
                             ],
                             "additionalProperties": false
+                          },
+                          "incident_id": {
+                            "description": "E2E 10 Dec 2026: on `allocated:<assignment id>` and `released:<assignment id>` rows, the incident the resource was sent to (GET /staff/command-incidents/{id}); null when that assignment can no longer be read. Absent on other rows.",
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "incident_ref": {
+                            "description": "E2E 10 Dec 2026: that incident's reference (IR-YYYY-####), so the history can say \"Sent to IR-2026-0018\"; null when it can no longer be read. Absent on other rows.",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
                           }
                         },
                         "required": [
@@ -72491,6 +72792,18 @@
                               },
                               "recorded_at": {
                                 "type": "string"
+                              },
+                              "kind": {
+                                "description": "E2E 10 Dec 2026: on a responder update, the kind of update staff recorded (`en_route`, `arrived`, `assistance_started`, `evacuees_transported`, `escalation`, `update`), so the app can say \"Responders arrived\" rather than the stock \"Response update recorded\". Absent on other updates and on updates recorded before.",
+                                "type": "string",
+                                "enum": [
+                                  "en_route",
+                                  "arrived",
+                                  "assistance_started",
+                                  "evacuees_transported",
+                                  "escalation",
+                                  "update"
+                                ]
                               }
                             },
                             "required": [
@@ -74434,6 +74747,18 @@
                               },
                               "recorded_at": {
                                 "type": "string"
+                              },
+                              "kind": {
+                                "description": "E2E 10 Dec 2026: on a responder update, the kind of update staff recorded (`en_route`, `arrived`, `assistance_started`, `evacuees_transported`, `escalation`, `update`), so the app can say \"Responders arrived\" rather than the stock \"Response update recorded\". Absent on other updates and on updates recorded before.",
+                                "type": "string",
+                                "enum": [
+                                  "en_route",
+                                  "arrived",
+                                  "assistance_started",
+                                  "evacuees_transported",
+                                  "escalation",
+                                  "update"
+                                ]
                               }
                             },
                             "required": [
@@ -75729,6 +76054,130 @@
                     "server_time",
                     "notice",
                     "withheld_reason"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff/alert-followup-owners": {
+      "get": {
+        "operationId": "listAlertFollowupOwners",
+        "summary": "Staff who may own a follow-up for this community, by name; no contacts/directory",
+        "tags": [
+          "sakuna"
+        ],
+        "description": "E2E 10 Dec 2026: for the follow-up form, so the owner is chosen rather than typed. Exactly the people POST /staff/alert-advisories/{id}/followup accepts as owner_person_id for this community (and GET /staff/alert-followup-owners/{personId} resolves): an enabled staff account with the community’s advisory office (a Super Admin needs none), its barangay in scope, and Advisories & alerts with View. Sorted by display_name. Needs Manage advisory followup for the community, as the lookup does.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "query",
+            "name": "community_id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "person_id": {
+                            "type": "string"
+                          },
+                          "display_name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "person_id",
+                          "display_name"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "items"
                   ],
                   "additionalProperties": false
                 }
@@ -79490,7 +79939,8 @@
                                   {
                                     "type": "null"
                                   }
-                                ]
+                                ],
+                                "description": "E2E 10 Dec 2026: the residents with the app in this community's barangay whom none of the advisory's communities reaches (no current membership of any of them); communities in one barangay share it. Publishing needs a current follow-up for each community where this, missing_phone or missing_device is above 0. Always a number now (it was null, and the advisory's total stood for every community)."
                               },
                               "missing_phone": {
                                 "type": "integer",
@@ -80821,7 +81271,8 @@
                                   {
                                     "type": "null"
                                   }
-                                ]
+                                ],
+                                "description": "E2E 10 Dec 2026: the residents with the app in this community's barangay whom none of the advisory's communities reaches (no current membership of any of them); communities in one barangay share it. Publishing needs a current follow-up for each community where this, missing_phone or missing_device is above 0. Always a number now (it was null, and the advisory's total stood for every community)."
                               },
                               "missing_phone": {
                                 "type": "integer",
@@ -81741,7 +82192,8 @@
                                   {
                                     "type": "null"
                                   }
-                                ]
+                                ],
+                                "description": "E2E 10 Dec 2026: the residents with the app in this community's barangay whom none of the advisory's communities reaches (no current membership of any of them); communities in one barangay share it. Publishing needs a current follow-up for each community where this, missing_phone or missing_device is above 0. Always a number now (it was null, and the advisory's total stood for every community)."
                               },
                               "missing_phone": {
                                 "type": "integer",
@@ -82120,7 +82572,8 @@
                               {
                                 "type": "null"
                               }
-                            ]
+                            ],
+                            "description": "E2E 10 Dec 2026: the residents with the app in this community's barangay whom none of the advisory's communities reaches (no current membership of any of them); communities in one barangay share it. Publishing needs a current follow-up for each community where this, missing_phone or missing_device is above 0. Always a number now (it was null, and the advisory's total stood for every community)."
                           },
                           "missing_phone": {
                             "type": "integer",
@@ -82811,7 +83264,8 @@
                                   {
                                     "type": "null"
                                   }
-                                ]
+                                ],
+                                "description": "E2E 10 Dec 2026: the residents with the app in this community's barangay whom none of the advisory's communities reaches (no current membership of any of them); communities in one barangay share it. Publishing needs a current follow-up for each community where this, missing_phone or missing_device is above 0. Always a number now (it was null, and the advisory's total stood for every community)."
                               },
                               "missing_phone": {
                                 "type": "integer",
@@ -83643,7 +84097,8 @@
                                   {
                                     "type": "null"
                                   }
-                                ]
+                                ],
+                                "description": "E2E 10 Dec 2026: the residents with the app in this community's barangay whom none of the advisory's communities reaches (no current membership of any of them); communities in one barangay share it. Publishing needs a current follow-up for each community where this, missing_phone or missing_device is above 0. Always a number now (it was null, and the advisory's total stood for every community)."
                               },
                               "missing_phone": {
                                 "type": "integer",
@@ -84445,7 +84900,8 @@
                                   {
                                     "type": "null"
                                   }
-                                ]
+                                ],
+                                "description": "E2E 10 Dec 2026: the residents with the app in this community's barangay whom none of the advisory's communities reaches (no current membership of any of them); communities in one barangay share it. Publishing needs a current follow-up for each community where this, missing_phone or missing_device is above 0. Always a number now (it was null, and the advisory's total stood for every community)."
                               },
                               "missing_phone": {
                                 "type": "integer",
@@ -85247,7 +85703,8 @@
                                   {
                                     "type": "null"
                                   }
-                                ]
+                                ],
+                                "description": "E2E 10 Dec 2026: the residents with the app in this community's barangay whom none of the advisory's communities reaches (no current membership of any of them); communities in one barangay share it. Publishing needs a current follow-up for each community where this, missing_phone or missing_device is above 0. Always a number now (it was null, and the advisory's total stood for every community)."
                               },
                               "missing_phone": {
                                 "type": "integer",
@@ -86055,7 +86512,8 @@
                                   {
                                     "type": "null"
                                   }
-                                ]
+                                ],
+                                "description": "E2E 10 Dec 2026: the residents with the app in this community's barangay whom none of the advisory's communities reaches (no current membership of any of them); communities in one barangay share it. Publishing needs a current follow-up for each community where this, missing_phone or missing_device is above 0. Always a number now (it was null, and the advisory's total stood for every community)."
                               },
                               "missing_phone": {
                                 "type": "integer",
@@ -86869,7 +87327,8 @@
                                   {
                                     "type": "null"
                                   }
-                                ]
+                                ],
+                                "description": "E2E 10 Dec 2026: the residents with the app in this community's barangay whom none of the advisory's communities reaches (no current membership of any of them); communities in one barangay share it. Publishing needs a current follow-up for each community where this, missing_phone or missing_device is above 0. Always a number now (it was null, and the advisory's total stood for every community)."
                               },
                               "missing_phone": {
                                 "type": "integer",
@@ -87695,7 +88154,8 @@
                                   {
                                     "type": "null"
                                   }
-                                ]
+                                ],
+                                "description": "E2E 10 Dec 2026: the residents with the app in this community's barangay whom none of the advisory's communities reaches (no current membership of any of them); communities in one barangay share it. Publishing needs a current follow-up for each community where this, missing_phone or missing_device is above 0. Always a number now (it was null, and the advisory's total stood for every community)."
                               },
                               "missing_phone": {
                                 "type": "integer",
@@ -91450,7 +91910,8 @@
                                   {
                                     "type": "null"
                                   }
-                                ]
+                                ],
+                                "description": "E2E 10 Dec 2026: the residents with the app in this community's barangay whom none of the advisory's communities reaches (no current membership of any of them); communities in one barangay share it. Publishing needs a current follow-up for each community where this, missing_phone or missing_device is above 0. Always a number now (it was null, and the advisory's total stood for every community)."
                               },
                               "missing_phone": {
                                 "type": "integer",
@@ -93777,6 +94238,10 @@
                               "verified_resident_qr"
                             ]
                           },
+                          "app_sign_in": {
+                            "type": "boolean",
+                            "description": "False for a family in the household records with no resident app sign-in (added by staff or imported). It can be registered (owner decision, 10 Dec 2026); staff confirm who they are in person, and no app notice reaches them."
+                          },
                           "arrival_confirmed": {
                             "type": "boolean",
                             "enum": [
@@ -93797,6 +94262,7 @@
                           "member_ids",
                           "fingerprint",
                           "identity",
+                          "app_sign_in",
                           "arrival_confirmed",
                           "admission_authorized"
                         ],
@@ -93813,7 +94279,7 @@
                       "type": "integer",
                       "minimum": 0,
                       "maximum": 9007199254740991,
-                      "description": "Families on this page left out because they cannot be registered as they stand: no resident sign-in (an imported registry record), a blocked or turned-off account, or a household record that needs correcting. GET /staff/evacuation-family-identities/{id} gives the reason for one family."
+                      "description": "Families on this page left out because they cannot be registered as they stand: a blocked or turned-off account, or a household record that needs correcting. A family with no resident app sign-in is listed, with app_sign_in false. GET /staff/evacuation-family-identities/{id} gives the reason for one family."
                     }
                   },
                   "required": [
@@ -95318,6 +95784,10 @@
                         "verified_resident_qr"
                       ]
                     },
+                    "app_sign_in": {
+                      "type": "boolean",
+                      "description": "False for a family in the household records with no resident app sign-in (added by staff or imported). It can be registered (owner decision, 10 Dec 2026); staff confirm who they are in person, and no app notice reaches them."
+                    },
                     "arrival_confirmed": {
                       "type": "boolean",
                       "enum": [
@@ -95338,6 +95808,7 @@
                     "member_ids",
                     "fingerprint",
                     "identity",
+                    "app_sign_in",
                     "arrival_confirmed",
                     "admission_authorized"
                   ],
@@ -95553,6 +96024,10 @@
                         "verified_resident_qr"
                       ]
                     },
+                    "app_sign_in": {
+                      "type": "boolean",
+                      "description": "False for a family in the household records with no resident app sign-in (added by staff or imported). It can be registered (owner decision, 10 Dec 2026); staff confirm who they are in person, and no app notice reaches them."
+                    },
                     "arrival_confirmed": {
                       "type": "boolean",
                       "enum": [
@@ -95573,6 +96048,7 @@
                     "member_ids",
                     "fingerprint",
                     "identity",
+                    "app_sign_in",
                     "arrival_confirmed",
                     "admission_authorized"
                   ],
@@ -95746,9 +96222,17 @@
                           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                         },
                         "owner_user_id": {
-                          "type": "string",
-                          "format": "uuid",
-                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The resident app user who owns the family; null when the family has no app sign-in (added by staff or imported)."
                         },
                         "barangay_id": {
                           "type": "string",
@@ -95983,9 +96467,17 @@
                               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                             },
                             "owner_user_id": {
-                              "type": "string",
-                              "format": "uuid",
-                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "The resident app user who owns the family; null when the family has no app sign-in (added by staff or imported)."
                             },
                             "barangay_id": {
                               "type": "string",
@@ -96921,9 +97413,17 @@
                                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                               },
                               "owner_user_id": {
-                                "type": "string",
-                                "format": "uuid",
-                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "format": "uuid",
+                                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "description": "The resident app user who owns the family; null when the family has no app sign-in (added by staff or imported)."
                               },
                               "barangay_id": {
                                 "type": "string",
@@ -97854,9 +98354,17 @@
                           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                         },
                         "owner_user_id": {
-                          "type": "string",
-                          "format": "uuid",
-                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The resident app user who owns the family; null when the family has no app sign-in (added by staff or imported)."
                         },
                         "barangay_id": {
                           "type": "string",
@@ -98829,9 +99337,17 @@
                                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                               },
                               "owner_user_id": {
-                                "type": "string",
-                                "format": "uuid",
-                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "format": "uuid",
+                                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "description": "The resident app user who owns the family; null when the family has no app sign-in (added by staff or imported)."
                               },
                               "barangay_id": {
                                 "type": "string",
@@ -101075,9 +101591,17 @@
                           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                         },
                         "owner_user_id": {
-                          "type": "string",
-                          "format": "uuid",
-                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The resident app user who owns the family; null when the family has no app sign-in (added by staff or imported)."
                         },
                         "barangay_id": {
                           "type": "string",
@@ -101312,9 +101836,17 @@
                               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                             },
                             "owner_user_id": {
-                              "type": "string",
-                              "format": "uuid",
-                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "The resident app user who owns the family; null when the family has no app sign-in (added by staff or imported)."
                             },
                             "barangay_id": {
                               "type": "string",
@@ -102285,9 +102817,17 @@
                           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                         },
                         "owner_user_id": {
-                          "type": "string",
-                          "format": "uuid",
-                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The resident app user who owns the family; null when the family has no app sign-in (added by staff or imported)."
                         },
                         "barangay_id": {
                           "type": "string",
@@ -102522,9 +103062,17 @@
                               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                             },
                             "owner_user_id": {
-                              "type": "string",
-                              "format": "uuid",
-                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "The resident app user who owns the family; null when the family has no app sign-in (added by staff or imported)."
                             },
                             "barangay_id": {
                               "type": "string",
@@ -103495,9 +104043,17 @@
                           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                         },
                         "owner_user_id": {
-                          "type": "string",
-                          "format": "uuid",
-                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The resident app user who owns the family; null when the family has no app sign-in (added by staff or imported)."
                         },
                         "barangay_id": {
                           "type": "string",
@@ -103732,9 +104288,17 @@
                               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                             },
                             "owner_user_id": {
-                              "type": "string",
-                              "format": "uuid",
-                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "The resident app user who owns the family; null when the family has no app sign-in (added by staff or imported)."
                             },
                             "barangay_id": {
                               "type": "string",
@@ -104705,9 +105269,17 @@
                           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                         },
                         "owner_user_id": {
-                          "type": "string",
-                          "format": "uuid",
-                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The resident app user who owns the family; null when the family has no app sign-in (added by staff or imported)."
                         },
                         "barangay_id": {
                           "type": "string",
@@ -104942,9 +105514,17 @@
                               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                             },
                             "owner_user_id": {
-                              "type": "string",
-                              "format": "uuid",
-                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "The resident app user who owns the family; null when the family has no app sign-in (added by staff or imported)."
                             },
                             "barangay_id": {
                               "type": "string",
@@ -105947,9 +106527,17 @@
                           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                         },
                         "owner_user_id": {
-                          "type": "string",
-                          "format": "uuid",
-                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The resident app user who owns the family; null when the family has no app sign-in (added by staff or imported)."
                         },
                         "barangay_id": {
                           "type": "string",
@@ -106184,9 +106772,17 @@
                               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                             },
                             "owner_user_id": {
-                              "type": "string",
-                              "format": "uuid",
-                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "The resident app user who owns the family; null when the family has no app sign-in (added by staff or imported)."
                             },
                             "barangay_id": {
                               "type": "string",
@@ -107157,9 +107753,17 @@
                           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                         },
                         "owner_user_id": {
-                          "type": "string",
-                          "format": "uuid",
-                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The resident app user who owns the family; null when the family has no app sign-in (added by staff or imported)."
                         },
                         "barangay_id": {
                           "type": "string",
@@ -107394,9 +107998,17 @@
                               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                             },
                             "owner_user_id": {
-                              "type": "string",
-                              "format": "uuid",
-                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "The resident app user who owns the family; null when the family has no app sign-in (added by staff or imported)."
                             },
                             "barangay_id": {
                               "type": "string",
@@ -113432,9 +114044,17 @@
                           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                         },
                         "owner_user_id": {
-                          "type": "string",
-                          "format": "uuid",
-                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The resident app user who owns the family; null when the family has no app sign-in (added by staff or imported)."
                         },
                         "barangay_id": {
                           "type": "string",
@@ -117648,9 +118268,17 @@
                           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                         },
                         "owner_user_id": {
-                          "type": "string",
-                          "format": "uuid",
-                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The resident app user who owns the family; null when the family has no app sign-in (added by staff or imported)."
                         },
                         "barangay_id": {
                           "type": "string",
@@ -162326,9 +162954,17 @@
                           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                         },
                         "owner_user_id": {
-                          "type": "string",
-                          "format": "uuid",
-                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The resident app user who owns the family; null when the family has no app sign-in (added by staff or imported)."
                         },
                         "barangay_id": {
                           "type": "string",
@@ -164552,9 +165188,17 @@
                               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                             },
                             "owner_user_id": {
-                              "type": "string",
-                              "format": "uuid",
-                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "The resident app user who owns the family; null when the family has no app sign-in (added by staff or imported)."
                             },
                             "barangay_id": {
                               "type": "string",
@@ -166012,9 +166656,17 @@
                               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                             },
                             "owner_user_id": {
-                              "type": "string",
-                              "format": "uuid",
-                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "The resident app user who owns the family; null when the family has no app sign-in (added by staff or imported)."
                             },
                             "barangay_id": {
                               "type": "string",
@@ -167707,9 +168359,17 @@
                               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                             },
                             "owner_user_id": {
-                              "type": "string",
-                              "format": "uuid",
-                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "The resident app user who owns the family; null when the family has no app sign-in (added by staff or imported)."
                             },
                             "barangay_id": {
                               "type": "string",
@@ -169191,9 +169851,17 @@
                               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                             },
                             "owner_user_id": {
-                              "type": "string",
-                              "format": "uuid",
-                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "The resident app user who owns the family; null when the family has no app sign-in (added by staff or imported)."
                             },
                             "barangay_id": {
                               "type": "string",
@@ -170674,9 +171342,17 @@
                               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                             },
                             "owner_user_id": {
-                              "type": "string",
-                              "format": "uuid",
-                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "The resident app user who owns the family; null when the family has no app sign-in (added by staff or imported)."
                             },
                             "barangay_id": {
                               "type": "string",
@@ -172198,9 +172874,17 @@
                           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                         },
                         "owner_user_id": {
-                          "type": "string",
-                          "format": "uuid",
-                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The resident app user who owns the family; null when the family has no app sign-in (added by staff or imported)."
                         },
                         "barangay_id": {
                           "type": "string",
@@ -175061,9 +175745,17 @@
                               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                             },
                             "owner_user_id": {
-                              "type": "string",
-                              "format": "uuid",
-                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "The resident app user who owns the family; null when the family has no app sign-in (added by staff or imported)."
                             },
                             "barangay_id": {
                               "type": "string",
@@ -176843,9 +177535,17 @@
                               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                             },
                             "owner_user_id": {
-                              "type": "string",
-                              "format": "uuid",
-                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "The resident app user who owns the family; null when the family has no app sign-in (added by staff or imported)."
                             },
                             "barangay_id": {
                               "type": "string",
@@ -178625,9 +179325,17 @@
                               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                             },
                             "owner_user_id": {
-                              "type": "string",
-                              "format": "uuid",
-                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "The resident app user who owns the family; null when the family has no app sign-in (added by staff or imported)."
                             },
                             "barangay_id": {
                               "type": "string",
@@ -180361,9 +181069,17 @@
                               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                             },
                             "owner_user_id": {
-                              "type": "string",
-                              "format": "uuid",
-                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "The resident app user who owns the family; null when the family has no app sign-in (added by staff or imported)."
                             },
                             "barangay_id": {
                               "type": "string",
@@ -182958,9 +183674,17 @@
                           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                         },
                         "owner_user_id": {
-                          "type": "string",
-                          "format": "uuid",
-                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The resident app user who owns the family; null when the family has no app sign-in (added by staff or imported)."
                         },
                         "barangay_id": {
                           "type": "string",
@@ -191121,9 +191845,17 @@
                               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                             },
                             "owner_user_id": {
-                              "type": "string",
-                              "format": "uuid",
-                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "The resident app user who owns the family; null when the family has no app sign-in (added by staff or imported)."
                             },
                             "barangay_id": {
                               "type": "string",
@@ -195550,9 +196282,17 @@
                               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                             },
                             "owner_user_id": {
-                              "type": "string",
-                              "format": "uuid",
-                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "The resident app user who owns the family; null when the family has no app sign-in (added by staff or imported)."
                             },
                             "barangay_id": {
                               "type": "string",
@@ -199437,9 +200177,17 @@
                               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                             },
                             "owner_user_id": {
-                              "type": "string",
-                              "format": "uuid",
-                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "The resident app user who owns the family; null when the family has no app sign-in (added by staff or imported)."
                             },
                             "barangay_id": {
                               "type": "string",
@@ -203329,9 +204077,17 @@
                               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                             },
                             "owner_user_id": {
-                              "type": "string",
-                              "format": "uuid",
-                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "The resident app user who owns the family; null when the family has no app sign-in (added by staff or imported)."
                             },
                             "barangay_id": {
                               "type": "string",
@@ -207221,9 +207977,17 @@
                               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                             },
                             "owner_user_id": {
-                              "type": "string",
-                              "format": "uuid",
-                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "The resident app user who owns the family; null when the family has no app sign-in (added by staff or imported)."
                             },
                             "barangay_id": {
                               "type": "string",
@@ -211315,9 +212079,17 @@
                               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                             },
                             "owner_user_id": {
-                              "type": "string",
-                              "format": "uuid",
-                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "The resident app user who owns the family; null when the family has no app sign-in (added by staff or imported)."
                             },
                             "barangay_id": {
                               "type": "string",
@@ -215155,9 +215927,17 @@
                               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                             },
                             "owner_user_id": {
-                              "type": "string",
-                              "format": "uuid",
-                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "The resident app user who owns the family; null when the family has no app sign-in (added by staff or imported)."
                             },
                             "barangay_id": {
                               "type": "string",

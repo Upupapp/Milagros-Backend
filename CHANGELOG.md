@@ -3,6 +3,42 @@
 API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); app-facing gaps in
 [`docs/mobile-contract-gaps.md`](docs/mobile-contract-gaps.md). This file records repository-level changes.
 
+## Unreleased: families without the app can be registered as evacuees (owner decision, 10 Dec 2026)
+
+- **Walk-in and imported families.** On staging, 21 of the first 25 families could not be checked in because their
+  accounts have no app sign-in. The owner decided they can be, as long as they are in the household records.
+  `evacuationFamily()` (`src/modules/evacuees/identity.ts`) accepts them for the staff evacuation paths (registry,
+  arrival, departure, transfer, checkout, coverage, readiness basis, admission recorder, planning) with
+  `owner_user_id` null and `app_sign_in` false; `canonicalFamily()` still requires a sign-in, so relief, Resident ID QR
+  and the resident's own reads are unchanged. Blocked accounts, turned-off sign-ins and inconsistent households are
+  still refused.
+
+## Unreleased: more fixes from the end-to-end test (10 Dec 2026, evening)
+
+- **Follow-up owner list.** `GET /staff/alert-followup-owners?community_id=` lists, by name, everyone a follow-up accepts
+  as owner for that community (the same rule as `followupOwner()`, now shared with the per-person lookup), so the portal's
+  follow-up form chooses the owner instead of asking for a person ID. Guarded like the lookup (Manage advisory followup,
+  the community's office and barangay). Super Admins are found by a new index on `staff_profiles.super_admin`
+  (Postgres migration 0016); the advisory office assignments are read within 2,000 rows (their offices are a list).
+- **Follow-ups only where needed.** Each audience community's `unresolved_registered` is now its own figure (the residents
+  with the app in its barangay whom no targeted community reaches; it was null), and publishing asks for a follow-up only
+  in the communities where it, `missing_phone` or `missing_device` is above 0. Before, the advisory's total stood for every
+  community, so one community with residents not reached needed a follow-up in all of them.
+- **"Message text".** An advisory's empty `body` is now refused as "Message text is required", the portal's label.
+- **Preparedness history.** Each row keeps the staff person's name and role at the time (`actor_name`, `actor_role`), a
+  validation change reads `validate:<state>` instead of `edit::reopened:`, and the history lists newest first (keyset
+  cursor).
+- **Not-actionable and duplicate reports (flow 05).** A review that finds a resident's report not actionable or a
+  duplicate now tells them: event `command.review_recorded`, notice `command.review_outcome` (Under Review, with what
+  staff found; once per finding), turned on by a third case-notice ruling (`command_review_outcome_notice`, under the
+  owner's ruling of 18 Nov 2026) for environments where the command ruling already ran. The tracking line says what the
+  review found instead of "Staff review pending", the citizen report has `review_outcome`, and the Under Verification
+  notice for a report closed straight from Submitted no longer says "The response is finished".
+- **Responder updates say which kind** (`kind` on each tracking update: en route, arrived, helping, …), so the resident
+  no longer reads a bare "Response update recorded".
+- **Resource history names the incident.** `allocated:` and `released:` rows of a command resource's history carry
+  `incident_id` and `incident_ref` (IR-YYYY-####), read by id for the page.
+
 ## Unreleased: fixes from the end-to-end test (10 Dec 2026)
 
 - **Evacuee family picker.** `GET /staff/evacuation-family-identities` answered 403 ("Current resident identity is
