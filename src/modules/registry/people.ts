@@ -224,22 +224,22 @@ export async function loadRegistry(tx: RepositoryFactory, person: Person, day: s
   accounts = scopeList(person, 'residents', accounts, (a) => a.barangay);
   // A record settled as the same person as another (Duplicate accounts) is that person: listed and counted once, as the
   // kept account (its household moved there when it had no sign-in).
+  // E2E 10 Dec 2026: each table is read for the accounts in view only (IN on the owner), not whole; same rows, same order.
   const merged = new Set(
-    (await tx.repo(C.duplicateCandidates).all())
-      .filter((d) => d.status === 'settled' && d.resolution === 'same')
-      .map((d) => d.b_account_id),
+    (await tx.repo(C.duplicateCandidates).find({ where: { status: 'settled', resolution: 'same' } })).map((d) => d.b_account_id),
   );
   accounts = accounts.filter((x) => !merged.has(x.id));
   const ids = new Set(accounts.map((a) => a.id));
+  const idList = [...ids];
   const individuals = new Map<string, IndividualRow>();
-  for (const i of await tx.repo(C.individuals).all()) if (ids.has(i.account_id)) individuals.set(i.account_id, i);
-  const households = (await tx.repo(C.households).all()).filter((h: HouseholdRow) => ids.has(h.owner_account_id));
+  for (const i of await tx.repo(C.individuals).find({ in: { account_id: idList } })) individuals.set(i.account_id, i);
+  const households: HouseholdRow[] = await tx.repo(C.households).find({ in: { owner_account_id: idList } });
   const families = new Map<string, FamilyRow>();
-  for (const f of await tx.repo(C.families).all()) if (ids.has(f.owner_account_id)) families.set(f.household_id, f);
-  const hhIds = new Set(households.map((h) => h.id));
-  const members = (await tx.repo(C.familyMembers).all()).filter((m: FamilyMemberRow) => hhIds.has(m.household_id));
+  for (const f of await tx.repo(C.families).find({ in: { owner_account_id: idList } })) families.set(f.household_id, f);
+  const members: FamilyMemberRow[] = await tx.repo(C.familyMembers).find({ in: { household_id: households.map((h) => h.id) } });
   const byAccount = new Map(accounts.map((a) => [a.id, a]));
   const hhByOwner = new Map(households.map((h) => [h.owner_account_id, h]));
+  const hhById = new Map(households.map((h) => [h.id, h]));
   const memberOfLinked = new Map<string, FamilyMemberRow>();
   for (const m of members) if (m.linked_account_id) memberOfLinked.set(m.linked_account_id, m);
 
@@ -258,7 +258,7 @@ export async function loadRegistry(tx: RepositoryFactory, person: Person, day: s
     const age = ageOn(ind?.birthdate ?? a.birthdate, day);
     const own = hhByOwner.get(a.id);
     const linked = memberOfLinked.get(a.id);
-    const hh = own ?? (linked ? households.find((h) => h.id === linked.household_id) : undefined);
+    const hh = own ?? (linked ? hhById.get(linked.household_id) : undefined);
     people.push({
       key: `r:${a.id}`,
       kind: 'resident',
@@ -297,7 +297,6 @@ export async function loadRegistry(tx: RepositoryFactory, person: Person, day: s
       created_at: a.created_at,
     });
   }
-  const hhById = new Map(households.map((h) => [h.id, h]));
   for (const m of members) {
     if (m.linked_account_id && ids.has(m.linked_account_id)) continue; // listed as the resident
     const h = hhById.get(m.household_id)!;
@@ -343,7 +342,9 @@ export async function loadRegistry(tx: RepositoryFactory, person: Person, day: s
       created_at: m.created_at,
     });
   }
-  const living = (hid: string) => people.filter((p) => p.household_id === hid && p.life === 'living').length;
+  const livingBy = new Map<string, number>();
+  for (const p of people) if (p.household_id && p.life === 'living') livingBy.set(p.household_id, (livingBy.get(p.household_id) ?? 0) + 1);
+  const living = (hid: string) => livingBy.get(hid) ?? 0;
   const hhRows: RegistryHousehold[] = households.map((h) => {
     const a = byAccount.get(h.owner_account_id)!;
     const others = h.other_families ?? [];

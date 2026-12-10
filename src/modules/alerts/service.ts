@@ -591,7 +591,9 @@ export async function publicDto(req: FastifyRequest, tx: RepositoryFactory, a: A
     version: a.version,
     content_revision: a.content_revision,
     state,
-    title: hidden ? null : c.title,
+    // E2E 10 Dec 2026: a withdrawn card keeps its title ("Withdrawn · <title>", as the inbox's "Withdrawn: <title>", BE-05)
+    // so the resident can tell which one it was; its body, source and actions stay suppressed. Superseded stays blank.
+    title: state === 'superseded' ? null : c.title,
     authority: hidden ? null : c.authority,
     authority_source: hidden ? null : c.authority_source,
     body: hidden ? null : c.body,

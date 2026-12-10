@@ -379,7 +379,8 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
         operationId: 'updateCitizenHousehold',
         summary: 'Update my household facts, family name and the other families sharing it',
         description:
-          'Partial: omitted parts are unchanged. `other_families` replaces the list (name-only acknowledgments, as in the app). Every change is kept in the profile history.',
+          'Partial: omitted parts are unchanged. `other_families` replaces the list (name-only acknowledgments, as in the app). Every change is kept in the profile history. ' +
+          'A stale `expected_version` is 409 VERSION_CONFLICT only when the save would change something: the same save sent again after a lost reply answers 200 with the saved household.',
         security: bearer,
         body: HouseholdPut,
         response: { 200: HouseholdBundle, ...errorResponses(400, 401, 403, 409) },
@@ -390,12 +391,15 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
       const b = req.body;
       await store.run(async (tx) => {
         const { household, ind } = await ensureHousehold(tx, account);
-        if (b.expected_version !== undefined && b.expected_version !== household.version) {
-          throw new AppError(409, 'VERSION_CONFLICT', 'Your household changed since you opened it. Reload and try again.', {
+        // E2E 10 Dec 2026: a save whose reply was lost, sent again with the version read before it, used to be refused
+        // although it had gone through. A stale version is now refused only when the save would change something; a save
+        // that matches what is stored answers as saved. Throwing below undoes this unit of work's writes.
+        const stale = b.expected_version !== undefined && b.expected_version !== household.version;
+        const conflict = () =>
+          new AppError(409, 'VERSION_CONFLICT', 'Your household changed since you opened it. Reload and try again.', {
             expected: b.expected_version,
             actual: household.version,
           });
-        }
         const by = { source: 'citizen' as const, user_id: user.id, label: fullName(account) };
         const patch: Parameters<typeof applyIndividualPatch>[3] = {};
         if (b.family_name !== undefined) patch.family_name = b.family_name;
@@ -405,9 +409,23 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
               .filter(([, v]) => v !== undefined)
               .map(([k, v]) => [k, v === '' ? null : v]),
           );
-        await applyIndividualPatch(tx, account, ind, patch, by);
+        const { changed } = await applyIndividualPatch(tx, account, ind, patch, by);
+        if (stale && changed.length) throw conflict();
         if (b.other_families !== undefined) {
           const fresh = await tx.repo(C.households).require(household.id);
+          const unchanged =
+            b.other_families.length === fresh.other_families.length &&
+            b.other_families.every((o, i) => {
+              const f = fresh.other_families[i]!;
+              return (
+                (!o.family_id || o.family_id === f.family_id) &&
+                o.family_name === f.family_name &&
+                o.head_name === f.head_name &&
+                isDeepStrictEqual(o.members, f.members)
+              );
+            });
+          if (stale && !unchanged) throw conflict();
+          if (stale) return;
           const known = new Set(fresh.other_families.map((o) => o.family_id));
           const next: OtherFamilyRef[] = b.other_families.map((o) => ({
             family_id: o.family_id && known.has(o.family_id) ? o.family_id : ids.uuid(),

@@ -2293,10 +2293,24 @@ const CASES: Record<string, Case> = {
         },
       })
     ).json();
+    // E2E 10 Dec 2026: someone other than the recorder (the Super Admin) validates.
+    const granted = await app.inject({
+      method: 'PUT',
+      url: '/api/v1/staff/users/editor1/grants',
+      headers: sa,
+      payload: {
+        scope: 'lgu',
+        tabs: { sakuna: { subs: ['barangay-preparedness'], items: { 'Barangay preparedness': ['View', 'Edit', 'Publish'] } } },
+      },
+    });
+    if (granted.statusCode !== 200) throw new Error(granted.body);
+    const reviewer = bearer(await signIn(app, 'editor1@milagros-admin.test'));
     current = (
-      await call('PATCH', {
-        expected_version: current.assessment.version,
-        validation: { state: 'validated', source: 'Synthetic reviewer' },
+      await app.inject({
+        method: 'PATCH',
+        url: `/api/v1${url}`,
+        headers: reviewer,
+        payload: { expected_version: current.assessment.version, validation: { state: 'validated', source: 'Synthetic reviewer' } },
       })
     ).json();
     return { method: 'PATCH', url: `${url}/publication`, payload: { expected_version: current.assessment.version, published: true } };

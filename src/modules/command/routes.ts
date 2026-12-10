@@ -17,7 +17,7 @@ import { createCase, mutate } from './cases.ts';
 import { acknowledgeHandoff, requestHandoff } from './handoffs.ts';
 import { adopt } from './legacy.ts';
 import { bytes, evidence, staffBundle } from './media.ts';
-import { canonicalPerson, effectiveReady, resourceScoped, writeResource } from './resources.ts';
+import { allocatedElsewhere, canonicalPerson, effectiveReady, resourceScoped, writeResource } from './resources.ts';
 import {
   OfficeAccessItem,
   OfficeAccessPaging,
@@ -63,8 +63,33 @@ const errors = errorResponses(400, 401, 403, 404, 409);
 const ResourceBundle = z.object({
   resource: Resource,
   readiness_current: z.boolean(),
-  reason: z.string().nullable(),
-  available_quantity: z.number().int(),
+  reason: z
+    .string()
+    .nullable()
+    .meta({
+      description:
+        'Why the resource cannot be sent now. `allocated_to_incident` when it, or one of its responders, is ' +
+        'deployed on an incident listed in `allocated_to` (readiness cannot be checked again until it is released). ' +
+        'Otherwise a readiness reason such as `readiness_missing_or_expired`, or null.',
+    }),
+  available_quantity: z
+    .number()
+    .int()
+    .meta({ description: 'Units that can be sent now; 0 while a responder this unit needs is deployed elsewhere.' }),
+  allocated_to: z
+    .array(
+      z.object({
+        incident_id: z.uuid(),
+        reference: z.string().nullable(),
+        unit_reserved: z.boolean(),
+        responder_person_ids: z.array(z.string()),
+      }),
+    )
+    .meta({
+      description:
+        'Incidents this resource is deployed on now (`unit_reserved`), or that hold one of its responders ' +
+        '(`responder_person_ids`). Empty when it is free.',
+    }),
 });
 const policy = {
   citizen: {
@@ -92,11 +117,17 @@ const Policy = z.object({
 });
 const resourceDto = async (req: Parameters<typeof access>[0], r: CommandResourceRow) => {
   const current = await effectiveReady(req.server.deps.store, r, req.server.deps.clock.now().toISOString());
+  const allocated_to = await allocatedElsewhere(req.server.deps.store, r);
+  // A team whose responder (or a vehicle whose driver) is out on an incident cannot be sent: dispatch
+  // would refuse it with RESPONDER_ALREADY_ALLOCATED, so none of it is free.
+  const crewOut = allocated_to.some((a) => a.responder_person_ids.length > 0);
+  const available_quantity = current.available && !crewOut ? r.quantity - r.reserved_quantity : 0;
   return {
     resource: r,
     readiness_current: current.current,
-    reason: current.reason,
-    available_quantity: current.available ? r.quantity - r.reserved_quantity : 0,
+    reason: allocated_to.length && available_quantity < 1 ? 'allocated_to_incident' : current.reason,
+    available_quantity,
+    allocated_to,
   };
 };
 

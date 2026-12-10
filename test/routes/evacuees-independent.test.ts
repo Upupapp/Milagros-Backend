@@ -62,6 +62,41 @@ describe('S06-I independent display and reload reconciliation with unavailable a
     assert.ok(fresh.json().display.members[0].name.startsWith(changed.first_name));
     assert.equal(fresh.json().private_needs, null);
   });
+  it('E2E 10 Dec 2026: a family that cannot be registered is left out of the picker and counted, not a 403 for the whole list', async () => {
+    const picker = async () => {
+      const ids: string[] = [];
+      let unavailable = 0;
+      let cursor: string | null = null;
+      do {
+        const r = await f.call(
+          'GET',
+          `/staff/evacuation-family-identities?office_id=${f.office.id}&limit=50${cursor ? '&cursor=' + encodeURIComponent(cursor) : ''}`,
+          f.sa,
+        );
+        assert.equal(r.statusCode, 200, r.body);
+        ids.push(...r.json().items.map((i: { family_id: string }) => i.family_id));
+        unavailable += r.json().unavailable;
+        assert.equal(r.body.includes('owner_user_id'), false);
+        cursor = r.json().next_cursor;
+      } while (cursor);
+      return { ids, unavailable };
+    };
+    const other = bearer(await signIn(app, NICANOR));
+    assert.equal((await f.call('GET', '/citizen/household', other)).statusCode, 200);
+    const account = (await app.deps.store.repo(C.residentAccounts).findOne({ email: NICANOR }))!;
+    const family = (await app.deps.store.repo(C.families).findOne({ owner_account_id: account.id }))!;
+    const before = await picker();
+    assert.ok(before.ids.includes(family.id) && before.ids.includes(f.identity.family_id));
+    // As an imported registry record: a resident account with no sign-in.
+    await app.deps.store.repo(C.residentAccounts).update(account.id, { user_id: null });
+    const after = await picker();
+    assert.equal(after.ids.includes(family.id), false);
+    assert.ok(after.ids.includes(f.identity.family_id));
+    assert.equal(after.unavailable, before.unavailable + 1);
+    const one = await f.call('GET', `/staff/evacuation-family-identities/${family.id}?office_id=${f.office.id}`, f.sa);
+    assert.equal(one.statusCode, 403);
+    assert.equal(one.json().error.code, 'EVAC_ACCOUNT_BLOCKED');
+  });
   it('recovers staff receipt without retaining private payload and returns immutable version beside current follow-up', async () => {
     const uuid = randomUUID();
     const response = await f.call('POST', f.path + '/assistance', f.sa, {

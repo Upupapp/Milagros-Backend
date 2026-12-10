@@ -1,9 +1,30 @@
-import { C, type ResidentAccountRow, type VerificationSubmissionRow } from '../../data/collections.ts';
+import { z } from 'zod';
+import { C, type ResidentAccountRow, type VerificationStatus, type VerificationSubmissionRow } from '../../data/collections.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
+
+const VERIFICATION_STATUSES = [
+  'Pending Review',
+  'Resubmitted',
+  'Approved',
+  'Rejected',
+  'Revoked',
+] as const satisfies readonly VerificationStatus[];
+
+/** E2E 10 Dec 2026: the status of a resident's latest verification submission, on staff resident rows. */
+export const LatestVerificationStatus = z
+  .enum(VERIFICATION_STATUSES)
+  .nullable()
+  .meta({
+    description:
+      "E2E 10 Dec 2026: the status of the resident's latest verification submission (null if none). `Revoked` tells a " +
+      'revoked verification from a rejected one: the account `status` reads Rejected for both, the canonical label the app ' +
+      'reads. A `Rejected` one with `info_requested` (or `info_request` on the detail) is a request for more information.',
+  });
 
 /**
  * v1.1.2 flags for staff views: the open info request (the latest submission is a Rejected one with `info_request`
- * and the account is not blocked, as on the citizen side) and the duplicate-pair state of each account.
+ * and the account is not blocked, as on the citizen side) and the duplicate-pair state of each account; and the latest
+ * verification submission's status.
  */
 export async function residentFlags(tx: RepositoryFactory, accounts: ResidentAccountRow[]) {
   const ids = accounts.map((a) => a.id);
@@ -25,6 +46,7 @@ export async function residentFlags(tx: RepositoryFactory, accounts: ResidentAcc
       info_request: NonNullable<VerificationSubmissionRow['info_request']> | null;
       duplicate_status: 'open' | 'settled' | null;
       duplicate_id: string | null;
+      latest_verification_status: VerificationStatus | null;
     }
   >();
   for (const a of accounts) {
@@ -38,6 +60,9 @@ export async function residentFlags(tx: RepositoryFactory, accounts: ResidentAcc
       info_request: info,
       duplicate_status: open ? 'open' : mine.length ? 'settled' : null,
       duplicate_id: (open ?? mine[0])?.id ?? null,
+      // E2E 10 Dec 2026: a revoked verification leaves the account Rejected (the canonical label; "Revoked" is not one),
+      // while its submission reads Revoked. The latest submission's status lets a resident row say so without a second read.
+      latest_verification_status: l?.status ?? null,
     });
   }
   return out;

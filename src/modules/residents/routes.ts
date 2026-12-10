@@ -2,7 +2,7 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import type { FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { C, type ResidentAccountRow } from '../../data/collections.ts';
-import { residentFlags } from './flags.ts';
+import { LatestVerificationStatus, residentFlags } from './flags.ts';
 import { AppError, errorResponses } from '../../lib/errors.ts';
 import { normalizeMobile } from '../../ports/auth.ts';
 import { assertInScope, requireStaff, scopeList, staffGuard } from '../access/service.ts';
@@ -238,6 +238,7 @@ const RowFlags = {
   has_open_duplicate: z
     .boolean()
     .meta({ description: 'v1.1.2: the account is in an open duplicate-accounts pair (GET /staff/duplicates)' }),
+  latest_verification_status: LatestVerificationStatus,
 };
 const ResidentListItem = ResidentRecord.extend(RowFlags).meta({
   id: 'ResidentListItem',
@@ -512,12 +513,21 @@ export const residentRoutes: FastifyPluginAsyncZod = async (app) => {
       const page = accounts.slice(start, start + q.limit);
       const items = [];
       const flags = await residentFlags(store, page);
+      // E2E 10 Dec 2026 (a ~17 s first load on staging): the page's individuals in one read, not one write unit per row;
+      // only an account without one yet (rare) still goes through ensureIndividual.
+      const inds = new Map(
+        (page.length ? await store.repo(C.individuals).find({ in: { account_id: page.map((a) => a.id) } }) : []).map((i) => [
+          i.account_id,
+          i,
+        ]),
+      );
       for (const a of page) {
         const f = flags.get(a.id)!;
         items.push({
-          ...residentRecord(a, await store.run((tx) => ensureIndividual(tx, a)), clock.now()),
+          ...residentRecord(a, inds.get(a.id) ?? (await store.run((tx) => ensureIndividual(tx, a))), clock.now()),
           info_requested: f.info_request !== null,
           has_open_duplicate: f.duplicate_status === 'open',
+          latest_verification_status: f.latest_verification_status,
         });
       }
       const more = start + q.limit < accounts.length;
@@ -567,6 +577,7 @@ export const residentRoutes: FastifyPluginAsyncZod = async (app) => {
         latest_verification_id: latest?.id ?? null,
         info_requested: f.info_request !== null,
         has_open_duplicate: f.duplicate_status === 'open',
+        latest_verification_status: f.latest_verification_status,
         info_request: f.info_request,
         duplicate_status: f.duplicate_status,
         duplicate_id: f.duplicate_id,

@@ -415,6 +415,9 @@ describe('v1.1.1 (M2 mobile + A2 portal)', () => {
     assert.equal(asked.json().submission.status, 'Rejected');
     assert.equal(asked.json().submission.info_request.message, 'Please add your Sitio / Purok and a landmark.');
     assert.equal(asked.json().resident.queue, 'Rejected');
+    const askedRow = (await call('GET', `/staff/residents/${asked.json().resident.id}`, sa)).json();
+    assert.equal(askedRow.latest_verification_status, 'Rejected');
+    assert.equal(askedRow.info_requested, true);
     await app.deps.background.drain();
     const notes = await app.deps.store.repo(C.notifications).all({ user_id: benId });
     assert.ok(notes.some((n) => n.kind === 'verification.info_requested'));
@@ -430,6 +433,13 @@ describe('v1.1.1 (M2 mobile + A2 portal)', () => {
     assert.equal(answered.json().current.id_scan_file_id, id_scan_file_id, 'photos carried over');
     const queue = (await call('GET', '/staff/verification-queue', tawad1)).json();
     assert.ok(queue.items.some((r: { id: string; status: string }) => r.id === answered.json().current.id && r.status === 'Resubmitted'));
+    // E2E 10 Dec 2026 (the review page read "Attempt 1 · Rejected"): the history keeps the info request as status Rejected
+    // (no new status label) with `info_request` set, which is what tells it apart from a rejection.
+    const review = (await call('GET', `/staff/verification/${answered.json().current.id}`, tawad1)).json();
+    const first = review.history.find((h: { attempt: number }) => h.attempt === 1);
+    assert.equal(first.status, 'Rejected');
+    assert.equal(first.info_request.reason, 'The address could not be confirmed.');
+    assert.equal(review.history.find((h: { attempt: number }) => h.attempt === 2).response.message, 'Purok 4, near the chapel.');
     assert.equal((await call('POST', '/citizen/verification/respond', ben, { message: 'again' })).json().error.code, 'NO_INFO_REQUEST');
     assert.equal((await call('POST', '/citizen/verification/respond', perlita, { message: 'x' })).statusCode, 409);
     const audit = await app.deps.store.repo(C.auditLog).all({ entity: 'verification_submission', entity_id: submission });

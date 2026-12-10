@@ -77,6 +77,8 @@ const Identity = z.object({
   arrival_confirmed: z.literal(false),
   admission_authorized: z.literal(false),
 });
+/** canonicalFamily's codes for a family that cannot be registered as it stands (identity.ts). */
+const UNAVAILABLE_IDENTITY = new Set(['EVAC_ACCOUNT_BLOCKED', 'EVAC_IDENTITY_INCONSISTENT']);
 export const evacuationRoutes: FastifyPluginAsyncZod = async (app) => {
   const { store } = app.deps;
   app.addHook('onSend', async (_req, reply, payload) => {
@@ -112,7 +114,23 @@ export const evacuationRoutes: FastifyPluginAsyncZod = async (app) => {
         operationId: 'listScopedEvacuationFamilyIdentities',
         summary: 'Current canonical family picker under registration and office scope; no resident-directory grant',
         querystring: paging.extend({ office_id: z.uuid() }),
-        response: { 200: z.object({ items: z.array(Identity), next_cursor: z.string().nullable() }), ...errors },
+        response: {
+          200: z.object({
+            items: z.array(Identity),
+            next_cursor: z.string().nullable(),
+            unavailable: z
+              .number()
+              .int()
+              .nonnegative()
+              .meta({
+                description:
+                  'Families on this page left out because they cannot be registered as they stand: no resident sign-in (an ' +
+                  'imported registry record), a blocked or turned-off account, or a household record that needs correcting. ' +
+                  'GET /staff/evacuation-family-identities/{id} gives the reason for one family.',
+              }),
+          }),
+          ...errors,
+        },
       },
     },
     (req) =>
@@ -122,16 +140,20 @@ export const evacuationRoutes: FastifyPluginAsyncZod = async (app) => {
         await tx.repo(C.offices).require(req.query.office_id);
         const bars = (await tx.repo(C.barangays).find({})).filter((b) => ctx.person.scope === 'lgu' || ctx.person.scope.includes(b.name));
         const page = await tx.repo(C.families).list({ ...req.query, in: { barangay_id: bars.map((b) => b.id) } });
-        return {
-          ...page,
-          items: await Promise.all(
-            page.items.map(async (family) => ({
-              ...(await canonicalFamily(tx, family.id)),
-              arrival_confirmed: false as const,
-              admission_authorized: false as const,
-            })),
-          ),
-        };
+        // E2E 10 Dec 2026: one family whose identity is unavailable made the whole picker answer 403 ("Current resident
+        // identity is unavailable"), for every staff member and the Super Admin. Such a family is left out of the page and
+        // counted instead; the single-family lookup still gives the reason.
+        const items: Array<z.infer<typeof Identity>> = [];
+        let unavailable = 0;
+        for (const family of page.items) {
+          try {
+            items.push({ ...(await canonicalFamily(tx, family.id)), arrival_confirmed: false, admission_authorized: false });
+          } catch (e) {
+            if (!(e instanceof AppError) || !UNAVAILABLE_IDENTITY.has(e.code)) throw e;
+            unavailable++;
+          }
+        }
+        return { items, next_cursor: page.next_cursor, unavailable };
       }),
   );
   app.get(

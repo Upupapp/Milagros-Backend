@@ -104,6 +104,34 @@ export async function effectiveReady(tx: RepositoryFactory, r: CommandResourceRo
     throw error;
   }
 }
+/**
+ * E2E 10 Dec 2026 (flow 05): where a resource, or one of its responders, is deployed right now. A team
+ * whose lead was out on another incident was shown only as "readiness missing or expired", because
+ * readiness cannot be checked again while a unit or its people are allocated. Each entry names the
+ * incident by its reference.
+ */
+export async function allocatedElsewhere(tx: RepositoryFactory, r: CommandResourceRow) {
+  const byIncident = new Map<string, { unit_reserved: boolean; responder_person_ids: string[] }>();
+  const entry = (id: string) => {
+    let e = byIncident.get(id);
+    if (!e) byIncident.set(id, (e = { unit_reserved: false, responder_person_ids: [] }));
+    return e;
+  };
+  if (r.reserved_quantity > 0)
+    for (const a of await tx.repo(C.commandAssignments).find({ where: { state: 'active' } }))
+      if (a.resources.some((s) => s.resource_id === r.id)) entry(a.incident_id).unit_reserved = true;
+  // The people a dispatch of this unit would reserve (see allocate): a team's roster, a vehicle's driver.
+  const people = r.kind === 'team' ? r.member_person_ids : r.kind === 'vehicle' ? [r.lead_person_id] : [];
+  if (people.length)
+    for (const p of await tx.repo(C.commandPersonReservations).find({ in: { person_id: people } }))
+      entry(p.incident_id).responder_person_ids.push(p.person_id);
+  const out = [];
+  for (const [incident_id, e] of byIncident) {
+    const c = await tx.repo(C.commandCases).get(incident_id);
+    out.push({ incident_id, reference: c?.ref ?? null, ...e });
+  }
+  return out;
+}
 export async function resourceScoped(req: FastifyRequest, tx: RepositoryFactory, id: string, action = 'View') {
   const ctx = await access(req, tx, action);
   const resource = await tx.repo(C.commandResources).require(id);
@@ -230,6 +258,23 @@ export async function allocate(req: FastifyRequest, tx: RepositoryFactory, incid
   for (const selection of body.resources) {
     const { resource: r } = await resourceScoped(req, tx, selection.resource_id, 'Dispatch');
     assertVersion('command_resources', r, selection.expected_version);
+    // E2E 10 Dec 2026 (flow 05): a unit, or its crew, deployed elsewhere is reported as that, before readiness.
+    const busy = r.barangay_ids.includes(incident.barangay_id) ? await allocatedElsewhere(tx, r) : [];
+    const crew = busy.find((b) => b.responder_person_ids.length);
+    if (crew)
+      throw new AppError(
+        409,
+        'RESPONDER_ALREADY_ALLOCATED',
+        `A selected responder is already deployed on ${crew.reference ?? 'another incident'}. Release them there first, or choose another team.`,
+        { person_id: crew.responder_person_ids[0]!, incident_id: crew.incident_id, reference: crew.reference, allocated_to: busy },
+      );
+    if (busy.length && r.quantity - r.reserved_quantity < selection.quantity)
+      throw new AppError(
+        409,
+        'RESOURCE_NOT_AVAILABLE',
+        `${r.name} is deployed on ${[...new Set(busy.map((b) => b.reference ?? 'another incident'))].join(', ')}. Release it there first, or choose another unit.`,
+        { resource_id: r.id, reason: 'allocated_to_incident', allocated_to: busy },
+      );
     if (
       !r.barangay_ids.includes(incident.barangay_id) ||
       !(await effectiveReady(tx, r, now)).available ||
@@ -258,19 +303,41 @@ export async function allocate(req: FastifyRequest, tx: RepositoryFactory, incid
     resources.push({ resource_id: r.id, quantity: selection.quantity, snapshot: r });
   }
   if (!leadFound) throw new AppError(400, 'DISPATCH_TEAM_LEAD_REQUIRED', 'Lead must be the registered lead of a selected ready team');
-  for (const need of incident.triage.requirements)
-    if ((capacities.get(`${need.capability}:${need.unit}`) ?? 0) < need.quantity)
-      throw new AppError(409, 'CAPABILITY_SHORTFALL', 'Selected units do not meet the reviewed capability quantity/unit', {
-        capability: need.capability,
-        unit: need.unit,
-      });
+  // E2E 10 Dec 2026 (flow 05): the refusal names every capability that is short, with the quantity
+  // needed, the quantity selected and the unit. `capability` and `unit` stay for the first shortfall.
+  const shortfalls = incident.triage.requirements
+    .map((need) => ({
+      capability: need.capability,
+      unit: need.unit,
+      needed: need.quantity,
+      selected: capacities.get(`${need.capability}:${need.unit}`) ?? 0,
+    }))
+    .filter((s) => s.selected < s.needed)
+    .map((s) => ({ ...s, missing: s.needed - s.selected }));
+  if (shortfalls.length)
+    throw new AppError(
+      409,
+      'CAPABILITY_SHORTFALL',
+      `The units you chose do not cover what this incident needs. Still missing: ${shortfalls
+        .map((s) => `${s.capability}, ${s.missing} ${s.unit} (needs ${s.needed}, selected ${s.selected})`)
+        .join('; ')}.`,
+      { capability: shortfalls[0]!.capability, unit: shortfalls[0]!.unit, shortfalls },
+    );
   for (const person_id of people) {
     const p = await canonicalPerson(tx, person_id);
     const acl = await tx.repo(C.commandAccess).findOne({ person_id });
     if (!p.super_admin && acl?.event_ids && incident.event_id && !acl.event_ids.includes(incident.event_id))
       throw new AppError(409, 'RESPONDER_EVENT_SCOPE', 'A selected responder is not assigned to this event');
-    if (await tx.repo(C.commandPersonReservations).findOne({ person_id }))
-      throw new AppError(409, 'RESPONDER_ALREADY_ALLOCATED', 'A deployed responder/driver is already allocated');
+    const held = await tx.repo(C.commandPersonReservations).findOne({ person_id });
+    if (held) {
+      const elsewhere = await tx.repo(C.commandCases).get(held.incident_id);
+      throw new AppError(
+        409,
+        'RESPONDER_ALREADY_ALLOCATED',
+        `A selected responder is already deployed on ${elsewhere?.ref ?? 'another incident'}. Release them there first, or choose another team.`,
+        { person_id, incident_id: held.incident_id, reference: elsewhere?.ref ?? null },
+      );
+    }
   }
   const assignment = await tx.repo(C.commandAssignments).insert({
     incident_id: incident.id,

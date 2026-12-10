@@ -2,6 +2,59 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: fixes from the end-to-end test (10 Dec 2026)
+
+Additive (OpenAPI refrozen: five new response fields and one new error code on an existing 403; nothing removed,
+renamed or made required in a request; no path, operationId or enum value changes). One behaviour change on an existing
+nullable field: a withdrawn advisory's `title` is no longer null for residents.
+- **`GET /staff/evacuation-family-identities`** (`listScopedEvacuationFamilyIdentities`): a family that cannot be
+  registered as it stands (`EVAC_ACCOUNT_BLOCKED` or `EVAC_IDENTITY_INCONSISTENT` on the single lookup) no longer turns the
+  whole page into that error; it is left out, and the new `unavailable` counts how many on this page were. A page can hold
+  fewer than `limit` items while `next_cursor` is set.
+- **`PATCH /staff/barangays/{id}/preparedness`** (`patchBarangayPreparedness`): `validation.state: "validated"` by the
+  user who recorded the current evidence, or while viewing as someone, is 403 `INDEPENDENT_VALIDATION_REQUIRED` with a
+  message the portal can show ("You recorded this assessment, so someone else must validate it…"). The assessment has
+  `recorded_by_user_id` (who last changed a field; absent on assessments last changed before this release). Returning
+  to pending or draft, planning checks and publication are unchanged.
+- **`GET /staff/residents`, `GET /staff/residents/{id}`, `GET /staff/registry/people`**: `latest_verification_status`
+  (`Pending Review` | `Resubmitted` | `Approved` | `Rejected` | `Revoked` | null), the latest verification submission's
+  status, as `GET /staff/verification-queue` names them. `Revoked` tells a revoked resident from a rejected one; the account
+  `status` stays `Rejected` for both (the canonical label). `Rejected` with `info_requested: true` is an open info request.
+- **`GET /citizen/alert-advisories/{id}`, `GET /citizen/alert-feed`, `GET /citizen/alert-notifications/{id}`**: a
+  `withdrawn` advisory now returns its `title` (it was null), so the app can show "Withdrawn · <title>", as the inbox row
+  already reads "Withdrawn: <title>" (BE-05). Body, authority, source, level, dates, audience label and actions stay null.
+  A `superseded` advisory is unchanged (`title` null; `replacement_id` when a current replacement is public).
+- **`PUT /citizen/household`** (`updateCitizenHousehold`): a stale `expected_version` is 409 `VERSION_CONFLICT` only
+  when the save would change something. The same save sent again (the app retrying after a lost reply, with the version
+  it read before) answers 200 with the saved household and writes nothing. There is no idempotency key on this route; the
+  app needs no change.
+- **`POST /staff/verification/{id}/decision`** (`decideVerification`): the same decision again by the same staff member
+  (approve on an Approved submission; reject with the same reason and fixes; request_info with the same reason and
+  message) answers 200 with the decision already recorded, and records nothing more. A different decision, or the same
+  one by someone else, is still 409 `NOT_OPEN`.
+- **`GET /staff/command-resources`, `GET /staff/command-resources/{id}`** (`listCommandResources`, `getCommandResource`):
+  new `allocated_to` (always present, empty when free): `[{ incident_id, reference, unit_reserved, responder_person_ids }]`,
+  each incident the unit is deployed on, or that holds a responder a dispatch of this unit would reserve (a team's roster,
+  a vehicle's driver). `reference` is the incident's IR number (null if the incident cannot be read). Such a unit has
+  `reason: "allocated_to_incident"` (new value of this free-text field) and `available_quantity: 0`. Other reasons are
+  unchanged.
+- **`POST /staff/command-incidents/{id}/dispatch`**: `CAPABILITY_SHORTFALL` (409) now says what is missing ("Still
+  missing: medical, 1 persons (needs 5, selected 4)") and adds `details.shortfalls` (`capability`, `unit`, `needed`,
+  `selected`, `missing`, one per short requirement); `details.capability` and `details.unit` are kept (the first one).
+  `RESPONDER_ALREADY_ALLOCATED` (409) names the incident ("…already deployed on IR-2026-0010…") and has `details`
+  `{ person_id, incident_id, reference, allocated_to }`. It is checked before readiness, so a team whose crew is out is
+  refused as allocated even when its readiness has also expired. A unit itself deployed elsewhere is
+  `RESOURCE_NOT_AVAILABLE` naming the incident, with `details.reason: "allocated_to_incident"` and `allocated_to`.
+- **`GET /staff/normal-checkout/families/{id}`** and **`…/source-options`**: a counter read that cannot be used says why
+  in `reasons[].detail` (code still `POPULATION_RECONCILIATION_REQUIRED`): "This center has no opening count yet…", "The
+  center's saved count no longer matches its recorded stays…", or the refusal's own message followed by "Contact the
+  coordinator…". It was the same "Contact the coordinator…" line in every case.
+  Each `counter_reads[]` entry has a new optional `centre_label` (the center's current name, null if unreadable).
+- **`GET /staff/registry/people`** and the registry exports/reports: same answer, read for the accounts in view only.
+- Unchanged, for the record: revoking stores and returns the submission as `Revoked`; a "request more info" closes its
+  submission as `Rejected` with `info_request` set (v1.1.1), so a history entry with `info_request` is an info request,
+  not a rejection.
+
 ## Unreleased: contact audit names who acted (owner, 8 Dec 2026)
 
 Additive (OpenAPI refrozen: two new response fields; nothing removed, renamed or made required; no path, operationId,

@@ -4027,6 +4027,24 @@
           "has_open_duplicate": {
             "type": "boolean",
             "description": "v1.1.2: the account is in an open duplicate-accounts pair (GET /staff/duplicates)"
+          },
+          "latest_verification_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "Pending Review",
+                  "Resubmitted",
+                  "Approved",
+                  "Rejected",
+                  "Revoked"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "E2E 10 Dec 2026: the status of the resident's latest verification submission (null if none). `Revoked` tells a revoked verification from a rejected one: the account `status` reads Rejected for both, the canonical label the app reads. A `Rejected` one with `info_requested` (or `info_request` on the detail) is a request for more information."
           }
         },
         "required": [
@@ -4060,7 +4078,8 @@
           "source",
           "version",
           "info_requested",
-          "has_open_duplicate"
+          "has_open_duplicate",
+          "latest_verification_status"
         ],
         "additionalProperties": false,
         "description": "A registry row: ResidentRecord plus the v1.1.2 flags"
@@ -4210,6 +4229,24 @@
           "has_open_duplicate": {
             "type": "boolean",
             "description": "v1.1.2: the account is in an open duplicate-accounts pair (GET /staff/duplicates)"
+          },
+          "latest_verification_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "Pending Review",
+                  "Resubmitted",
+                  "Approved",
+                  "Rejected",
+                  "Revoked"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "E2E 10 Dec 2026: the status of the resident's latest verification submission (null if none). `Revoked` tells a revoked verification from a rejected one: the account `status` reads Rejected for both, the canonical label the app reads. A `Rejected` one with `info_requested` (or `info_request` on the detail) is a request for more information."
           },
           "info_request": {
             "anyOf": [
@@ -4404,6 +4441,7 @@
           "version",
           "info_requested",
           "has_open_duplicate",
+          "latest_verification_status",
           "info_request",
           "duplicate_status",
           "duplicate_id",
@@ -19729,7 +19767,7 @@
         "tags": [
           "residents"
         ],
-        "description": "Partial: omitted parts are unchanged. `other_families` replaces the list (name-only acknowledgments, as in the app). Every change is kept in the profile history.",
+        "description": "Partial: omitted parts are unchanged. `other_families` replaces the list (name-only acknowledgments, as in the app). Every change is kept in the profile history. A stale `expected_version` is 409 VERSION_CONFLICT only when the save would change something: the same save sent again after a lost reply answers 200 with the saved household.",
         "requestBody": {
           "required": true,
           "content": {
@@ -29097,6 +29135,13 @@
                             "additionalProperties": false
                           }
                         },
+                        "recorded_by_user_id": {
+                          "description": "E2E 10 Dec 2026: who last changed the assessment evidence (any field). Validation needs a different user: 403 INDEPENDENT_VALIDATION_REQUIRED. Absent on assessments last changed before this field existed (the history says who).",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
                         "id": {
                           "type": "string"
                         },
@@ -29657,6 +29702,13 @@
                             "additionalProperties": false
                           }
                         },
+                        "recorded_by_user_id": {
+                          "description": "E2E 10 Dec 2026: who last changed the assessment evidence (any field). Validation needs a different user: 403 INDEPENDENT_VALIDATION_REQUIRED. Absent on assessments last changed before this field existed (the history says who).",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
                         "id": {
                           "type": "string"
                         },
@@ -30084,6 +30136,13 @@
                             ],
                             "additionalProperties": false
                           }
+                        },
+                        "recorded_by_user_id": {
+                          "description": "E2E 10 Dec 2026: who last changed the assessment evidence (any field). Validation needs a different user: 403 INDEPENDENT_VALIDATION_REQUIRED. Absent on assessments last changed before this field existed (the history says who).",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         },
                         "id": {
                           "type": "string"
@@ -30725,6 +30784,13 @@
                                   ],
                                   "additionalProperties": false
                                 }
+                              },
+                              "recorded_by_user_id": {
+                                "description": "E2E 10 Dec 2026: who last changed the assessment evidence (any field). Validation needs a different user: 403 INDEPENDENT_VALIDATION_REQUIRED. Absent on assessments last changed before this field existed (the history says who).",
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
                               },
                               "id": {
                                 "type": "string"
@@ -69465,6 +69531,7 @@
                             "type": "boolean"
                           },
                           "reason": {
+                            "description": "Why the resource cannot be sent now. `allocated_to_incident` when it, or one of its responders, is deployed on an incident listed in `allocated_to` (readiness cannot be checked again until it is released). Otherwise a readiness reason such as `readiness_missing_or_expired`, or null.",
                             "type": [
                               "string",
                               "null"
@@ -69473,14 +69540,52 @@
                           "available_quantity": {
                             "type": "integer",
                             "minimum": -9007199254740991,
-                            "maximum": 9007199254740991
+                            "maximum": 9007199254740991,
+                            "description": "Units that can be sent now; 0 while a responder this unit needs is deployed elsewhere."
+                          },
+                          "allocated_to": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "incident_id": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                "reference": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "unit_reserved": {
+                                  "type": "boolean"
+                                },
+                                "responder_person_ids": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                }
+                              },
+                              "required": [
+                                "incident_id",
+                                "reference",
+                                "unit_reserved",
+                                "responder_person_ids"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "description": "Incidents this resource is deployed on now (`unit_reserved`), or that hold one of its responders (`responder_person_ids`). Empty when it is free."
                           }
                         },
                         "required": [
                           "resource",
                           "readiness_current",
                           "reason",
-                          "available_quantity"
+                          "available_quantity",
+                          "allocated_to"
                         ],
                         "additionalProperties": false
                       }
@@ -70195,6 +70300,7 @@
                       "type": "boolean"
                     },
                     "reason": {
+                      "description": "Why the resource cannot be sent now. `allocated_to_incident` when it, or one of its responders, is deployed on an incident listed in `allocated_to` (readiness cannot be checked again until it is released). Otherwise a readiness reason such as `readiness_missing_or_expired`, or null.",
                       "type": [
                         "string",
                         "null"
@@ -70203,14 +70309,52 @@
                     "available_quantity": {
                       "type": "integer",
                       "minimum": -9007199254740991,
-                      "maximum": 9007199254740991
+                      "maximum": 9007199254740991,
+                      "description": "Units that can be sent now; 0 while a responder this unit needs is deployed elsewhere."
+                    },
+                    "allocated_to": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "incident_id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "reference": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "unit_reserved": {
+                            "type": "boolean"
+                          },
+                          "responder_person_ids": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        },
+                        "required": [
+                          "incident_id",
+                          "reference",
+                          "unit_reserved",
+                          "responder_person_ids"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "description": "Incidents this resource is deployed on now (`unit_reserved`), or that hold one of its responders (`responder_person_ids`). Empty when it is free."
                     }
                   },
                   "required": [
                     "resource",
                     "readiness_current",
                     "reason",
-                    "available_quantity"
+                    "available_quantity",
+                    "allocated_to"
                   ],
                   "additionalProperties": false
                 }
@@ -93664,11 +93808,18 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "unavailable": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "description": "Families on this page left out because they cannot be registered as they stand: no resident sign-in (an imported registry record), a blocked or turned-off account, or a household record that needs correcting. GET /staff/evacuation-family-identities/{id} gives the reason for one family."
                     }
                   },
                   "required": [
                     "items",
-                    "next_cursor"
+                    "next_cursor",
+                    "unavailable"
                   ],
                   "additionalProperties": false
                 }
@@ -172870,6 +173021,13 @@
                                 "format": "uuid",
                                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                               },
+                              "centre_label": {
+                                "description": "The center's current name (E2E 10 Dec 2026, flow 06), so the departure page can name it; null if it cannot be read.",
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
                               "status": {
                                 "type": "string",
                                 "enum": [
@@ -173040,6 +173198,13 @@
                                 "type": "string",
                                 "format": "uuid",
                                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              },
+                              "centre_label": {
+                                "description": "The center's current name (E2E 10 Dec 2026, flow 06), so the departure page can name it; null if it cannot be read.",
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
                               },
                               "status": {
                                 "type": "string",
@@ -173705,6 +173870,13 @@
                                 "format": "uuid",
                                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                               },
+                              "centre_label": {
+                                "description": "The center's current name (E2E 10 Dec 2026, flow 06), so the departure page can name it; null if it cannot be read.",
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
                               "status": {
                                 "type": "string",
                                 "enum": [
@@ -173875,6 +174047,13 @@
                                 "type": "string",
                                 "format": "uuid",
                                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              },
+                              "centre_label": {
+                                "description": "The center's current name (E2E 10 Dec 2026, flow 06), so the departure page can name it; null if it cannot be read.",
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
                               },
                               "status": {
                                 "type": "string",
@@ -175705,6 +175884,13 @@
                                     "format": "uuid",
                                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                                   },
+                                  "centre_label": {
+                                    "description": "The center's current name (E2E 10 Dec 2026, flow 06), so the departure page can name it; null if it cannot be read.",
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
                                   "status": {
                                     "type": "string",
                                     "enum": [
@@ -175875,6 +176061,13 @@
                                     "type": "string",
                                     "format": "uuid",
                                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                  },
+                                  "centre_label": {
+                                    "description": "The center's current name (E2E 10 Dec 2026, flow 06), so the departure page can name it; null if it cannot be read.",
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
                                   },
                                   "status": {
                                     "type": "string",
@@ -177473,6 +177666,13 @@
                                     "format": "uuid",
                                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                                   },
+                                  "centre_label": {
+                                    "description": "The center's current name (E2E 10 Dec 2026, flow 06), so the departure page can name it; null if it cannot be read.",
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
                                   "status": {
                                     "type": "string",
                                     "enum": [
@@ -177643,6 +177843,13 @@
                                     "type": "string",
                                     "format": "uuid",
                                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                  },
+                                  "centre_label": {
+                                    "description": "The center's current name (E2E 10 Dec 2026, flow 06), so the departure page can name it; null if it cannot be read.",
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
                                   },
                                   "status": {
                                     "type": "string",
@@ -179241,6 +179448,13 @@
                                     "format": "uuid",
                                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                                   },
+                                  "centre_label": {
+                                    "description": "The center's current name (E2E 10 Dec 2026, flow 06), so the departure page can name it; null if it cannot be read.",
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
                                   "status": {
                                     "type": "string",
                                     "enum": [
@@ -179411,6 +179625,13 @@
                                     "type": "string",
                                     "format": "uuid",
                                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                  },
+                                  "centre_label": {
+                                    "description": "The center's current name (E2E 10 Dec 2026, flow 06), so the departure page can name it; null if it cannot be read.",
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
                                   },
                                   "status": {
                                     "type": "string",
@@ -180963,6 +181184,13 @@
                                     "format": "uuid",
                                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                                   },
+                                  "centre_label": {
+                                    "description": "The center's current name (E2E 10 Dec 2026, flow 06), so the departure page can name it; null if it cannot be read.",
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
                                   "status": {
                                     "type": "string",
                                     "enum": [
@@ -181133,6 +181361,13 @@
                                     "type": "string",
                                     "format": "uuid",
                                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                  },
+                                  "centre_label": {
+                                    "description": "The center's current name (E2E 10 Dec 2026, flow 06), so the departure page can name it; null if it cannot be read.",
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
                                   },
                                   "status": {
                                     "type": "string",
@@ -348273,6 +348508,24 @@
                             "type": "boolean",
                             "description": "Resident records in an open pair in Duplicate accounts"
                           },
+                          "latest_verification_status": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "Pending Review",
+                                  "Resubmitted",
+                                  "Approved",
+                                  "Rejected",
+                                  "Revoked"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "E2E 10 Dec 2026: the status of the resident's latest verification submission (null if none). `Revoked` tells a revoked verification from a rejected one: the account `status` reads Rejected for both, the canonical label the app reads. A `Rejected` one with `info_requested` (or `info_request` on the detail) is a request for more information."
+                          },
                           "life": {
                             "type": "string",
                             "enum": [
@@ -348306,6 +348559,7 @@
                           "stored_status",
                           "info_requested",
                           "has_open_duplicate",
+                          "latest_verification_status",
                           "life",
                           "imported"
                         ],

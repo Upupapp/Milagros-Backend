@@ -79,6 +79,42 @@ describe('households and families (Sprint 10)', () => {
     const stale = await call('PUT', '/citizen/household', ana.h, { family_name: 'Nope', expected_version: first.version });
     assert.equal(stale.statusCode, 409);
     assert.equal(stale.json().error.code, 'VERSION_CONFLICT');
+    // E2E 10 Dec 2026: the same save sent again after a lost reply (the version read before it) answers as saved, with
+    // nothing written twice; a stale save that changes anything is still refused, and nothing of it is kept.
+    const before = (await app.deps.store.repo(C.profileChanges).all({ account_id: ana.accountId })).length;
+    const retry = await call('PUT', '/citizen/household', ana.h, {
+      familyName: 'Bautista-Reyes',
+      household: {
+        housingOwnership: 'Owned',
+        housing_type: 'Concrete',
+        numberOfRooms: 3,
+        water_source: 'Deep Well',
+        toilet_facility: 'Water-Sealed (Own Use)',
+        electricity_source: 'Solar',
+        has_internet_access: true,
+        monthly_income: '₱12,000',
+        complete_address: 'Purok 2, Tawad',
+        sitio_purok: 'Purok 2',
+      },
+      other_families: [{ familyName: 'Reyes', headName: 'Jun Reyes', members: [{ name: 'Mila Reyes', relationship: 'Spouse' }] }],
+      expected_version: first.version,
+    });
+    assert.equal(retry.statusCode, 200, retry.body);
+    assert.equal(retry.json().version, b.version);
+    assert.equal((await app.deps.store.repo(C.profileChanges).all({ account_id: ana.accountId })).length, before);
+    const half = await call('PUT', '/citizen/household', ana.h, {
+      household: { water_source: 'Deep Well', toilet_facility: 'None' },
+      expected_version: first.version,
+    });
+    assert.equal(half.json().error.code, 'VERSION_CONFLICT');
+    const families = await call('PUT', '/citizen/household', ana.h, {
+      other_families: [{ familyName: 'Reyes', headName: 'Jun Reyes Sr.', members: [] }],
+      expected_version: first.version,
+    });
+    assert.equal(families.json().error.code, 'VERSION_CONFLICT');
+    const kept = (await call('GET', '/citizen/household', ana.h)).json();
+    assert.equal(kept.household.toiletFacility, 'Water-Sealed (Own Use)');
+    assert.equal(kept.household.otherFamilies[0].headName, 'Jun Reyes');
     const bad = await call('PUT', '/citizen/household', ana.h, { household: { housing_type: 'Castle' } });
     assert.equal(bad.statusCode, 400);
     // The profile mirror (completeness) follows.

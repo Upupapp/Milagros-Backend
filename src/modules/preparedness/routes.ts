@@ -8,7 +8,7 @@ import { manilaDate } from '../../lib/time.ts';
 import { pageAfterId } from '../../lib/pagination.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { requireCitizen } from '../../plugins/auth.ts';
-import { assertCan, assertInScope, requireStaff, scopeIn, staffGuard } from '../access/service.ts';
+import { assertCan, assertInScope, requireStaff, scopeIn, staffGuard, type StaffContext } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, markNoChange } from '../audit/no-change.ts';
 import {
@@ -51,6 +51,36 @@ function assertEvidence(a: AssessmentRow, today: string) {
     );
 }
 
+/**
+ * E2E 10 Dec 2026: validation is an independent review, as the incident closure review is (command/cases.ts): someone other
+ * than the person who recorded the current evidence validates it, and viewing as someone else does not count. The recorder
+ * is `recorded_by_user_id`; an assessment last changed before that field existed is read from its history (the latest edit
+ * that changed a field). An assessment nobody recorded leaves nobody to exclude.
+ */
+async function assertIndependentValidator(tx: RepositoryFactory, row: AssessmentRow, ctx: StaffContext) {
+  if (ctx.viewingAs)
+    throw new AppError(
+      403,
+      'INDEPENDENT_VALIDATION_REQUIRED',
+      'Validating needs your own account. Return to your own account, then validate the assessment.',
+    );
+  let recorder = row.recorded_by_user_id;
+  if (recorder === undefined) {
+    const history = await tx
+      .repo(C.preparednessHistory)
+      .find({ where: { entity: 'assessment', entity_id: row.id }, order: 'desc', limit: HISTORY_LOOKBACK });
+    recorder = history.find((h) => /^edit:[^:]/.test(h.reason))?.actor_user_id ?? null;
+  }
+  if (recorder === ctx.user.id)
+    throw new AppError(
+      403,
+      'INDEPENDENT_VALIDATION_REQUIRED',
+      'You recorded this assessment, so someone else must validate it. Ask another staff member who can validate barangay preparedness.',
+    );
+}
+/** How far back an older assessment's history is read for its recorder; the latest evidence edit is a few rows back. */
+const HISTORY_LOOKBACK = 200;
+
 async function editAssessment(req: FastifyRequest, tx: RepositoryFactory, barangay: BarangayRow, b: z.infer<typeof AssessmentWrite>) {
   const ctx = await requireStaff(req);
   if (b.validation) assertCan(ctx.person, 'sakuna', item, 'Publish');
@@ -78,6 +108,7 @@ async function editAssessment(req: FastifyRequest, tx: RepositoryFactory, barang
   if (changed.length) {
     next.validation = { state: 'pending', source: '', actor_user_id: null, at: null };
     next.publication = null;
+    next.recorded_by_user_id = ctx.user.id;
     const common = changed.some((k) => ['hazard', 'risk', 'source', 'assessed_on', 'method', 'expires_on', 'gaps'].includes(k));
     if (common) for (const domain of Domain.options) affected.add(domain);
     if (changed.some((k) => ['exposed_households', 'vulnerable_groups', 'household_refs'].includes(k))) affected.add('assistance');
@@ -108,6 +139,7 @@ async function editAssessment(req: FastifyRequest, tx: RepositoryFactory, barang
     if (b.validation.state === 'validated') {
       if (changed.length) throw new AppError(409, 'REVALIDATION_REQUIRED', 'Save changed evidence and reload before explicit validation');
       assertEvidence(next, today);
+      await assertIndependentValidator(tx, row, ctx);
     }
     next.validation = { ...b.validation, actor_user_id: ctx.user.id, at: now };
     if (b.validation.state !== 'validated') next.publication = null;

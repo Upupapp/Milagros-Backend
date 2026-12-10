@@ -206,6 +206,23 @@ describe('registration verification (Sprint 9)', () => {
       (await call('POST', `/staff/verification/${firstId}/decision`, tawad1, { decision: 'approve', checks: ALL })).json().error.code,
       'NOT_OPEN',
     );
+    // E2E 10 Dec 2026: the same rejection sent again by the same person answers with the recorded one and adds nothing;
+    // a different reason, or someone else, still gets NOT_OPEN.
+    const audits = async () => (await app.deps.store.repo(C.auditLog).all({ entity_id: firstId })).length;
+    const auditsBefore = await audits();
+    const again = await call('POST', `/staff/verification/${firstId}/decision`, tawad1, {
+      decision: 'reject',
+      reason: 'Valid ID photo is unclear or cropped.',
+      fixes: 'Retake a sharp front photo.',
+      checks: { details: true },
+    });
+    assert.equal(again.statusCode, 200, again.body);
+    assert.equal(again.json().submission.decided_at, rej.json().submission.decided_at);
+    assert.equal(await audits(), auditsBefore);
+    const other = { decision: 'reject', reason: 'Selfie does not match the ID.', fixes: 'Retake the selfie.' };
+    assert.equal((await call('POST', `/staff/verification/${firstId}/decision`, tawad1, other)).json().error.code, 'NOT_OPEN');
+    const sameBySa = { decision: 'reject', reason: 'Valid ID photo is unclear or cropped.', fixes: 'Retake a sharp front photo.' };
+    assert.equal((await call('POST', `/staff/verification/${firstId}/decision`, sa, sameBySa)).json().error.code, 'NOT_OPEN');
     const v = (await call('GET', '/citizen/verification', ana)).json();
     assert.equal(v.status, 'Rejected');
     assert.equal(v.rejection.reason, 'Valid ID photo is unclear or cropped.');
@@ -229,6 +246,11 @@ describe('registration verification (Sprint 9)', () => {
     assert.equal(ok.statusCode, 200, ok.body);
     assert.equal(ok.json().resident.status, 'Verified');
     assert.equal(ok.json().submission.decided_by, 'Brgy. Tawad Staff 1');
+    // E2E 10 Dec 2026: a second identical Approve (double click, lost reply) is the recorded approval, not 409.
+    const twice = await call('POST', `/staff/verification/${queued[0].id}/decision`, tawad1, { decision: 'approve', checks: ALL });
+    assert.equal(twice.statusCode, 200, twice.body);
+    assert.equal(twice.json().resident.status, 'Verified');
+    assert.equal(twice.json().submission.decided_at, ok.json().submission.decided_at);
     const me = (await call('GET', '/auth/me', ana)).json();
     assert.equal(me.status, 'Approved');
     assert.equal(me.access_level, 'Verified');
@@ -251,6 +273,25 @@ describe('registration verification (Sprint 9)', () => {
     });
     assert.equal(res.statusCode, 200, res.body);
     assert.equal(res.json().submission.status, 'Revoked');
+    // E2E 10 Dec 2026: the account keeps the canonical Rejected (the app's label; "Revoked" is not one), and the staff
+    // resident views say the verification was revoked, as the queue's Revoked filter does.
+    assert.equal(res.json().resident.status, 'Rejected');
+    const detail = (await call('GET', `/staff/residents/${acct!.id}`, sa)).json();
+    assert.equal(detail.status, 'Rejected');
+    assert.equal(detail.latest_verification_status, 'Revoked');
+    assert.equal(detail.info_requested, false);
+    const latest = (await call('GET', `/staff/verification/${detail.latest_verification_id}`, sa)).json();
+    assert.equal(latest.submission.status, 'Revoked');
+    const rows = (await call('GET', `/staff/residents?q=${encodeURIComponent(acct!.resident_no)}`, sa)).json().items;
+    assert.equal(rows.find((r: { id: string }) => r.id === acct!.id)?.latest_verification_status, 'Revoked');
+    const people = await call('GET', `/staff/registry/people?q=${encodeURIComponent(acct!.last_name)}`, sa);
+    assert.equal(people.statusCode, 200, people.body);
+    assert.equal(
+      people.json().items.find((r: { account_id: string | null }) => r.account_id === acct!.id)?.latest_verification_status,
+      'Revoked',
+    );
+    const revoked = (await call('GET', '/staff/verification-queue?status=Revoked', sa)).json().items;
+    assert.ok(revoked.some((r: { resident_id: string }) => r.resident_id === acct!.id));
     const v = (await call('GET', '/citizen/verification', ana)).json();
     assert.equal(v.access_level, 'Unverified');
     assert.equal(v.rejection.reason, 'Verification revoked: Verified by mistake: wrong barangay.');

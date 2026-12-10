@@ -229,6 +229,50 @@ describe('registry like Esperanza', () => {
     const skip = await importFile(again);
     assert.match(skip.items[0]!.message, /nothing was changed/, 'skip is the default');
   });
+  // Last in this describe: it adds records in another barangay.
+  it('E2E 10 Dec 2026: reads only the records in view (no whole-table reads) and answers exactly as before', async () => {
+    const read = async () => {
+      const people = await call('GET', '/staff/registry/people?barangay=Tawad&limit=100', sa);
+      assert.equal(people.statusCode, 200, people.body);
+      const hh = await app.inject({
+        method: 'GET',
+        url: '/api/v1/staff/registry/exports/households?format=csv&barangay=Tawad',
+        headers: sa,
+      });
+      assert.equal(hh.statusCode, 200, hh.body);
+      return { people: people.json(), households: hh.body };
+    };
+    // Spy on whole-table reads of the collections the registry joins.
+    const watched = new Set([C.individuals, C.households, C.families, C.familyMembers, C.duplicateCandidates].map((c) => c.name));
+    const whole: string[] = [];
+    const store = app.deps.store;
+    const repo = store.repo.bind(store);
+    store.repo = ((spec: { name: string }) => {
+      const r = repo(spec as never) as unknown as Record<string, unknown>;
+      if (!watched.has(spec.name)) return r;
+      return new Proxy(r, {
+        get(t, k) {
+          const v = Reflect.get(t, k);
+          if (k === 'all') whole.push(spec.name);
+          return typeof v === 'function' ? v.bind(t) : v;
+        },
+      });
+    }) as unknown as typeof store.repo;
+    let before;
+    try {
+      before = await read();
+    } finally {
+      store.repo = repo as typeof store.repo;
+    }
+    assert.deepEqual(whole, [], 'the registry reads the accounts in view only');
+    assert.ok(before.people.items.length >= 3);
+    assert.ok(before.people.items.some((p: { kind: string; household: string | null }) => p.kind === 'member' && p.household));
+    // Records in another barangay change nothing in Tawad's answer.
+    await importFile([
+      ['REG-9', 'Ibangbarangay', 'Rosa', '', 'Head', 'Female', { date: '1990-01-01' }, 'Single', 'Bangad', 'Purok 1', '', 'No', 'No'],
+    ]);
+    assert.deepEqual(await read(), before);
+  });
 });
 
 // Kim, 24 Nov 2026: "does that work flawlessly with other features connected to it?" and, on the admin side, a

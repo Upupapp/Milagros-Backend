@@ -13,6 +13,7 @@ import { AppError } from '../../lib/errors.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { requireCitizen } from '../../plugins/auth.ts';
 import { appendAudit } from '../audit/audit.ts';
+import { markNoChange } from '../audit/no-change.ts';
 import { inScope, type Person } from '../access/engine.ts';
 import { assertCan, assertInScope, assertSub, requireStaff } from '../access/service.ts';
 import { accessLevelOf, capabilitiesFor } from '../identity/access-level.ts';
@@ -372,6 +373,16 @@ const DECISION_EVENT = {
   request_info: 'verification.info_requested',
 } as const;
 
+/** Whether a closed submission already holds exactly this decision, made by this user (see decideVerification). */
+function sameDecision(s: VerificationSubmissionRow, body: Decision, userId: string): boolean {
+  if (s.decided_by_user_id !== userId) return false;
+  if (body.decision === 'approve') return s.status === 'Approved';
+  if (s.status !== 'Rejected') return false;
+  if (body.decision === 'reject')
+    return !s.info_request && s.rejection?.reason === body.reason.trim() && s.rejection.fixes === body.fixes.trim();
+  return s.info_request?.reason === body.reason.trim() && s.info_request.message === body.message.trim();
+}
+
 export async function decideVerification(req: FastifyRequest, id: string, body: Decision) {
   const ctx = await requireStaff(req);
   const { store, clock, events } = req.server.deps;
@@ -385,7 +396,16 @@ export async function decideVerification(req: FastifyRequest, id: string, body: 
         'VERIFICATION_BLOCKED',
         'This account was confirmed as a second account of a verified resident and cannot be verified',
       );
-    if (!isOpen(s)) throw new AppError(409, 'NOT_OPEN', `This verification is already ${s.status}`, { status: s.status });
+    if (!isOpen(s)) {
+      // E2E 10 Dec 2026: the same decision sent again by the same person (a double click, a retry after a lost reply)
+      // answers with the decision already recorded, and records nothing more. Anything else stays 409 NOT_OPEN.
+      if (sameDecision(s, body, ctx.user.id)) {
+        markNoChange(req);
+        const ind = await ensureIndividual(tx, account);
+        return { submission: await queueRow(tx, s, clock.now()), resident: residentRecord(account, ind, clock.now()) };
+      }
+      throw new AppError(409, 'NOT_OPEN', `This verification is already ${s.status}`, { status: s.status });
+    }
     const now = clock.now().toISOString();
     const by = { decided_at: now, decided_by_user_id: ctx.user.id, decided_by_name: ctx.actor.name };
     const before = { submission: submissionDto(s), account_status: account.status };

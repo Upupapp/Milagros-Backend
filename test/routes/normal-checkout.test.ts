@@ -395,3 +395,37 @@ describe('normal checkout exact scoped exit', () => {
     assert(!r.body.includes('PRIVATE'));
   });
 });
+describe('normal checkout: why a center count cannot be read (E2E 10 Dec 2026, flow 06)', () => {
+  let app: FastifyInstance, f: Awaited<ReturnType<typeof normalArrivalFixture>>;
+  beforeEach(async () => {
+    app = await buildDemoApp({}, { clock: new ManualClock('2026-10-18T00:00:00Z') });
+    f = await normalArrivalFixture(app, true);
+    await f.arrive(f.memberIds.slice(0, 2));
+  });
+  afterEach(() => app.close());
+  const read = async () => {
+    const r = await f.call('GET', '/staff/normal-checkout/families/' + f.aggregateId + '?contract=S06-CHECKOUT-1', f.operator);
+    assert.equal(r.statusCode, 200, r.body);
+    const c = r.json();
+    assert.equal(c.counter_reads[0].status, 'unavailable');
+    assert.equal(c.authority.status, 'needs_reconciliation');
+    // The center is named in the read itself (the source options need Manage evacuation).
+    const centre = await app.deps.store.repo(C.evacuationCentres).require(f.id);
+    assert.equal(c.counter_reads[0].centre_label, centre.profile_state?.profile.name ?? centre.name);
+    assert.ok(c.counter_reads[0].centre_label);
+    return c.counter_reads[0].reasons.map((x: { code: string; detail: string }) => `${x.code}: ${x.detail}`);
+  };
+  it('says the placement index is incomplete instead of only "contact the coordinator"', async () => {
+    await app.deps.store.run((tx) => tx.repo(C.evacuationStateIndex).insert({ aggregate_id: randomUUID(), state_hash: 'orphan' }));
+    const [reason] = await read();
+    assert.match(reason, /^POPULATION_RECONCILIATION_REQUIRED: The center's counts need to be checked and matched/);
+    assert.match(reason, /Contact the coordinator/);
+  });
+  it('says the center has no opening count yet', async () => {
+    const counter = (await app.deps.store.repo(C.readinessCounters).findOne({ centre_id: f.id }))!;
+    await app.deps.store.run((tx) => tx.repo(C.readinessCounters).delete(counter.id));
+    assert.deepEqual(await read(), [
+      'POPULATION_RECONCILIATION_REQUIRED: This center has no opening count yet: no readiness with an opening count has been approved for it. Contact the coordinator.',
+    ]);
+  });
+});

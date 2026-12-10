@@ -68,6 +68,9 @@ export const Selection = z
 const CounterRead = z.discriminatedUnion('status', [
   z.object({
     centre_id: id,
+    centre_label: z.string().nullable().optional().meta({
+      description: "The center's current name (E2E 10 Dec 2026, flow 06), so the departure page can name it; null if it cannot be read.",
+    }),
     status: z.literal('current'),
     binding: Binding,
     result: CounterResult,
@@ -76,6 +79,9 @@ const CounterRead = z.discriminatedUnion('status', [
   }),
   z.object({
     centre_id: id,
+    centre_label: z.string().nullable().optional().meta({
+      description: "The center's current name (E2E 10 Dec 2026, flow 06), so the departure page can name it; null if it cannot be read.",
+    }),
     status: z.literal('unavailable'),
     binding: z.null(),
     result: z.null(),

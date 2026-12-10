@@ -83,8 +83,12 @@ export async function recordedSource(tx: RepositoryFactory, ctx: Context, row: E
 export async function exitCounter(req: FastifyRequest, tx: RepositoryFactory, ctx: Context, id: string, match = true) {
   const b = await openingCounts(req, tx, ctx, id, true),
     c = await tx.repo(C.readinessCounters).findOne({ centre_id: id });
-  if (!c || c.generation < 1 || (match && (c.population_hash !== b.population_hash || !isDeepStrictEqual(c.counts, b.counts))))
-    throw reconciliation();
+  if (!c || c.generation < 1)
+    throw reconciliation(
+      'This center has no opening count yet: no readiness with an opening count has been approved for it. Contact the coordinator.',
+    );
+  if (match && (c.population_hash !== b.population_hash || !isDeepStrictEqual(c.counts, b.counts)))
+    throw reconciliation("The center's saved count no longer matches its recorded stays. Contact the coordinator to reconcile them.");
   return {
     basis: b,
     counter: c,
@@ -101,7 +105,13 @@ export async function exitCounter(req: FastifyRequest, tx: RepositoryFactory, ct
 export function asReasons(e: AppError): ReasonType[] {
   if (e.statusCode === 403) return [reason('EXIT_SCOPE_REQUIRED', 'scope', 'Current source and population scope required.')];
   if (e.statusCode === 503) return [reason('DEPENDENCY_UNAVAILABLE', 'dependency', 'Complete source verification is unavailable.')];
-  return [reason('POPULATION_RECONCILIATION_REQUIRED', 'population', 'Contact the coordinator to reconcile the recorded stay and counts.')];
+  // E2E 10 Dec 2026 (flow 06): a center's counts can be unreadable for several reasons (no opening count yet, a sample
+  // source, an incomplete placement index), but the departure page only ever said "Contact the coordinator", so nobody
+  // could tell which. A reconciliation refusal keeps its own reasons; any other refusal is passed on in its own words.
+  const own = (e.details as { reasons?: ReasonType[] } | undefined)?.reasons;
+  if (own?.length) return own;
+  const generic = 'Contact the coordinator to reconcile the recorded stay and counts.';
+  return [reason('POPULATION_RECONCILIATION_REQUIRED', 'population', e.message ? `${e.message} ${generic}` : generic)];
 }
 export async function reads(req: FastifyRequest, tx: RepositoryFactory, ctx: Context, row: EvacuationRow) {
   const ids = affected(row),
@@ -112,10 +122,14 @@ export async function reads(req: FastifyRequest, tx: RepositoryFactory, ctx: Con
     throw reconciliation('Canonical placement index needs reconciliation.');
   const counter_reads = [];
   for (const centre_id of ids) {
+    // E2E 10 Dec 2026 (flow 06): the center's name, so the departure page need not ask the Manage-only source options.
+    const centre = await tx.repo(C.evacuationCentres).get(centre_id),
+      centre_label = centre ? (centre.profile_state?.profile.name ?? centre.name) : null;
     try {
       const a = await exitCounter(req, tx, ctx, centre_id);
       counter_reads.push({
         centre_id,
+        centre_label,
         status: 'current' as const,
         binding: a.binding,
         result: a.result,
@@ -126,6 +140,7 @@ export async function reads(req: FastifyRequest, tx: RepositoryFactory, ctx: Con
       if (!(e instanceof AppError) || ![403, 409, 503].includes(e.statusCode)) throw e;
       counter_reads.push({
         centre_id,
+        centre_label,
         status: 'unavailable' as const,
         binding: null,
         result: null,

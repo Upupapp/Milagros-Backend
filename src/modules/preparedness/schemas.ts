@@ -41,6 +41,15 @@ export const AssessmentData = AssessmentFields.extend({
   }),
   publication: z.object({ ...stamp, revision: z.number().int() }).nullable(),
   actions: z.array(Action).length(5),
+  recorded_by_user_id: z
+    .string()
+    .nullable()
+    .optional()
+    .meta({
+      description:
+        'E2E 10 Dec 2026: who last changed the assessment evidence (any field). Validation needs a different user: 403 ' +
+        'INDEPENDENT_VALIDATION_REQUIRED. Absent on assessments last changed before this field existed (the history says who).',
+    }),
 });
 export type AssessmentDataType = z.infer<typeof AssessmentData>;
 const row = { id: z.string(), version: z.number().int(), created_at: z.string(), updated_at: z.string() };

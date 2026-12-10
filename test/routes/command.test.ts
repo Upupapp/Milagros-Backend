@@ -16,6 +16,7 @@ import { commandData, commandFixture, commandReviewer, resourceData } from '../c
 import { retentionSweep } from '../../src/modules/retention/sweep.ts';
 import { unzip } from '../../src/lib/zip.ts';
 import { CHILD_TIMEOUT_MS } from '../timeouts.ts';
+import { addSampleResponder, SAMPLE_RESPONDER } from '../../scripts/add-sample-responder.ts';
 
 describe('BE-S03 command and citizen lifecycle', () => {
   let app: FastifyInstance;
@@ -228,6 +229,142 @@ describe('BE-S03 command and citizen lifecycle', () => {
     assert.equal(r.statusCode, 409, r.body);
     assert.equal((await app.deps.store.repo(C.commandCases).require(b.own.id)).phase, 'validated');
     assert.equal((await app.deps.store.repo(C.commandResources).require(selected.id)).reserved_quantity, 1);
+  });
+  it('E2E 10 Dec 2026 (flow 05): says which incident holds a busy unit or responder, instead of "readiness missing or expired"', async () => {
+    const a = await commandFixture(app, sa, 'dispatched');
+    const b = await commandFixture(app, sa, 'validated');
+    const ref = (await app.deps.store.repo(C.commandCases).require(a.own.id)).ref;
+    const lead = a.resource.lead_person_id;
+    // The deployed unit itself.
+    let r = await call('GET', `/staff/command-resources/${a.resource.id}`, sa);
+    assert.equal(r.statusCode, 200, r.body);
+    assert.equal(r.json().reason, 'allocated_to_incident');
+    assert.equal(r.json().available_quantity, 0);
+    assert.deepEqual(r.json().allocated_to, [{ incident_id: a.own.id, reference: ref, unit_reserved: true, responder_person_ids: [lead] }]);
+    // Another team, freshly inspected, whose lead is the responder deployed on the first incident.
+    const team = await b.request('POST', '/staff/command-resources', {
+      client_uuid: randomUUID(),
+      ...resourceData(b.office.id, b.bundle.incident.barangay_id, lead),
+    });
+    const ready = await b.request('POST', `/staff/command-resources/${team.id}/readiness`, {
+      client_uuid: randomUUID(),
+      expected_version: team.version,
+      readiness: {
+        state: 'available',
+        source: 'Synthetic inspection',
+        checked_at: clock.now().toISOString(),
+        expires_at: new Date(clock.now().getTime() + 3600000).toISOString(),
+        roster_checked: true,
+        equipment_checked: true,
+        comms_checked: true,
+      },
+    });
+    r = await call('GET', `/staff/command-resources/${team.id}`, sa);
+    assert.equal(r.json().readiness_current, true);
+    assert.equal(r.json().reason, 'allocated_to_incident');
+    assert.equal(r.json().available_quantity, 0);
+    assert.deepEqual(r.json().allocated_to, [
+      { incident_id: a.own.id, reference: ref, unit_reserved: false, responder_person_ids: [lead] },
+    ]);
+    const listed = (await call('GET', `/staff/command-resources?barangay_id=${b.bundle.incident.barangay_id}`, sa))
+      .json()
+      .items.find((i: { resource: { id: string } }) => i.resource.id === team.id);
+    assert.equal(listed.reason, 'allocated_to_incident');
+    // Dispatching it anyway names the incident that holds the responder.
+    r = await call('POST', `${b.path}/dispatch`, sa, {
+      client_uuid: randomUUID(),
+      expected_version: b.bundle.incident.version,
+      resources: [{ resource_id: team.id, expected_version: ready.version, quantity: 1 }],
+      lead_person_id: lead,
+      instructions: 'Conflict attempt',
+      suitability_attested: true,
+      proposed_destination: '',
+    });
+    assert.equal(r.statusCode, 409, r.body);
+    assert.equal(r.json().error.code, 'RESPONDER_ALREADY_ALLOCATED');
+    assert.ok(r.json().error.message.includes(ref), r.json().error.message);
+    const held = [{ incident_id: a.own.id, reference: ref, unit_reserved: false, responder_person_ids: [lead] }];
+    assert.deepEqual(r.json().error.details, { person_id: lead, incident_id: a.own.id, reference: ref, allocated_to: held });
+    // Once its readiness has expired too, the allocation is still what both the options and the refusal report first.
+    clock.advance(2 * 3600000);
+    r = await call('GET', `/staff/command-resources/${team.id}`, sa);
+    assert.equal(r.json().readiness_current, false);
+    assert.equal(r.json().reason, 'allocated_to_incident');
+    assert.deepEqual(r.json().allocated_to, held);
+    r = await call('POST', `${b.path}/dispatch`, sa, {
+      client_uuid: randomUUID(),
+      expected_version: b.bundle.incident.version,
+      resources: [{ resource_id: team.id, expected_version: ready.version, quantity: 1 }],
+      lead_person_id: lead,
+      instructions: 'Conflict attempt after expiry',
+      suitability_attested: true,
+      proposed_destination: '',
+    });
+    assert.equal(r.json().error.code, 'RESPONDER_ALREADY_ALLOCATED', r.body);
+    assert.ok(r.json().error.message.includes(ref), r.json().error.message);
+    // A free unit lists nothing and keeps its readiness reason.
+    const idle = await b.request('POST', '/staff/command-resources', {
+      client_uuid: randomUUID(),
+      ...resourceData(b.office.id, b.bundle.incident.barangay_id),
+    });
+    r = await call('GET', `/staff/command-resources/${idle.id}`, sa);
+    assert.deepEqual(r.json().allocated_to, []);
+    assert.equal(r.json().reason, 'readiness_missing_or_expired');
+  });
+  it('E2E 10 Dec 2026 (flow 05): the sample responder script adds a second responder, so a team can be sent while the first is out', async () => {
+    const a = await commandFixture(app, sa, 'dispatched');
+    const b = await commandFixture(app, sa, 'validated');
+    const store = app.deps.store;
+    const audits = async () => (await store.repo(C.auditLog).find({})).length;
+    const before = await audits();
+    // A dry run says what it would write and writes nothing.
+    const dry = await store.read((tx) => addSampleResponder(tx, true));
+    assert.equal(dry.written.length, 2);
+    assert.equal(await store.repo(C.staffProfiles).findOne({ person_id: SAMPLE_RESPONDER.person_id }), null);
+    // The real run writes the person and the MDRRMO office access, with one system audit row each; a second run is a no-op.
+    const wrote = await store.run((tx) => addSampleResponder(tx, false));
+    assert.equal(wrote.written.length, 2);
+    assert.equal(wrote.office_id, b.office.id);
+    assert.equal(await audits(), before + 2);
+    assert.deepEqual((await store.run((tx) => addSampleResponder(tx, false))).written, []);
+    assert.equal(await audits(), before + 2);
+    const profile = (await store.repo(C.staffProfiles).findOne({ person_id: SAMPLE_RESPONDER.person_id }))!;
+    assert.equal(profile.display_name, 'Sample Responder Two (test)');
+    assert.equal(profile.super_admin, false);
+    assert.equal((await store.repo(C.staffGrants).find({ where: { staff_id: profile.id } })).length, 0);
+    // The team created for them through the API can be sent while the first responder is still deployed elsewhere.
+    const team = await b.request('POST', '/staff/command-resources', {
+      client_uuid: randomUUID(),
+      ...resourceData(b.office.id, b.bundle.incident.barangay_id, SAMPLE_RESPONDER.person_id),
+      name: 'Sample Rescue Team Two (test)',
+    });
+    const ready = await b.request('POST', `/staff/command-resources/${team.id}/readiness`, {
+      client_uuid: randomUUID(),
+      expected_version: team.version,
+      readiness: {
+        state: 'available',
+        source: 'Synthetic inspection',
+        checked_at: clock.now().toISOString(),
+        expires_at: new Date(clock.now().getTime() + 3600000).toISOString(),
+        roster_checked: true,
+        equipment_checked: true,
+        comms_checked: true,
+      },
+    });
+    const listed = await call('GET', `/staff/command-resources/${team.id}`, sa);
+    assert.equal(listed.json().available_quantity, 1, listed.body);
+    assert.deepEqual(listed.json().allocated_to, []);
+    const sent = await call('POST', `${b.path}/dispatch`, sa, {
+      client_uuid: randomUUID(),
+      expected_version: b.bundle.incident.version,
+      resources: [{ resource_id: team.id, expected_version: ready.version, quantity: 1 }],
+      lead_person_id: SAMPLE_RESPONDER.person_id,
+      instructions: 'Second responder exercise',
+      suitability_attested: true,
+      proposed_destination: '',
+    });
+    assert.equal(sent.statusCode, 200, sent.body);
+    assert.equal((await store.repo(C.commandCases).require(a.own.id)).phase, 'dispatched');
   });
   it('does not claim centre admission or close transported evacuees through a no-handoff checkbox', async () => {
     const f = await commandFixture(app, sa, 'dispatched');
@@ -736,6 +873,17 @@ describe('BE-S03 command and citizen lifecycle', () => {
       });
     const short = await dispatch(2);
     assert.equal(short.statusCode, 409, short.body);
+    // E2E 10 Dec 2026 (flow 05): the refusal says what is missing, how much, and in which unit.
+    assert.equal(short.json().error.code, 'CAPABILITY_SHORTFALL');
+    assert.equal(
+      short.json().error.message,
+      'The units you chose do not cover what this incident needs. Still missing: medical, 1 persons (needs 5, selected 4).',
+    );
+    assert.deepEqual(short.json().error.details, {
+      capability: 'medical',
+      unit: 'persons',
+      shortfalls: [{ capability: 'medical', unit: 'persons', needed: 5, selected: 4, missing: 1 }],
+    });
     assert.equal((await app.deps.store.repo(C.commandResources).require(t.id)).reserved_quantity, 0);
     const success = await dispatch(3);
     assert.equal(success.statusCode, 200, success.body);

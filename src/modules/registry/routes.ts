@@ -27,7 +27,7 @@ import { barangayFilter } from '../reference/barangay-ref.ts';
 import { ensureHousehold } from '../residents/households.ts';
 import { CLASS_LABELS, OPTIONS } from '../residents/options.ts';
 import { completeness, individualFromAccount } from '../residents/profile.ts';
-import { residentFlags } from '../residents/flags.ts';
+import { LatestVerificationStatus, residentFlags } from '../residents/flags.ts';
 import { AGE_GROUPS, SECTORS, byName, filterPeople, loadRegistry, sectorText, type PeopleFilter, type RegistryPerson } from './people.ts';
 import { reportPdf } from './report-pdf.ts';
 import { reportXlsx } from './report-xlsx.ts';
@@ -74,6 +74,7 @@ const Person = z.object({
   stored_status: z.string().nullable().meta({ description: 'Resident records: the stored label (Pending Review, Resubmitted …)' }),
   info_requested: z.boolean(),
   has_open_duplicate: z.boolean().meta({ description: 'Resident records in an open pair in Duplicate accounts' }),
+  latest_verification_status: LatestVerificationStatus,
   life: z.enum(['living', 'deceased', 'moved_out']),
   imported: z.boolean(),
 });
@@ -201,7 +202,12 @@ export const registryRoutes: FastifyPluginAsyncZod = async (app) => {
       return {
         items: page.map((p) => {
           const f = p.account_id ? flags.get(p.account_id) : undefined;
-          return { ...dto(p), info_requested: !!f?.info_request, has_open_duplicate: f?.duplicate_status === 'open' };
+          return {
+            ...dto(p),
+            info_requested: !!f?.info_request,
+            has_open_duplicate: f?.duplicate_status === 'open',
+            latest_verification_status: f?.latest_verification_status ?? null,
+          };
         }),
         total: list.length,
         counts: { residents: list.filter((p) => p.kind === 'resident').length, members: list.filter((p) => p.kind === 'member').length },

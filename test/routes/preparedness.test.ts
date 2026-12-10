@@ -23,6 +23,8 @@ describe('BE-S02 preparedness contracts', () => {
   let citizen: H;
   let sa: H;
   let viewer: H;
+  /** E2E 10 Dec 2026: validation needs someone other than the recorder (the Super Admin here), so a second staff member validates. */
+  let reviewer: H;
   let clock: ManualClock;
   let barangay: string;
   beforeEach(async () => {
@@ -33,7 +35,16 @@ describe('BE-S02 preparedness contracts', () => {
     sa = bearer(await signIn(app, staff('sa')));
     viewer = bearer(await signIn(app, staff('viewer')));
     barangay = (await app.deps.store.repo(C.barangays).findOne({ name: 'Matanglad' }))!.id;
+    reviewer = await preparednessReviewer();
   });
+  async function preparednessReviewer(): Promise<H> {
+    const g = await call('PUT', '/staff/users/editor1/grants', sa, {
+      scope: 'lgu',
+      tabs: { sakuna: { subs: ['barangay-preparedness'], items: { 'Barangay preparedness': ['View', 'Edit', 'Publish'] } } },
+    });
+    assert.equal(g.statusCode, 200, g.body);
+    return bearer(await signIn(app, staff('editor1')));
+  }
   afterEach(() => app.close());
   const path = (id = barangay) => `/staff/barangays/${id}/preparedness`;
   async function own(): Promise<B> {
@@ -63,7 +74,7 @@ describe('BE-S02 preparedness contracts', () => {
         expires_on: '2026-10-31',
       },
     });
-    if (validate) s = await edit(s, { validation: { state: 'validated', source: 'Synthetic authorized review' } });
+    if (validate) s = await edit(s, { validation: { state: 'validated', source: 'Synthetic authorized review' } }, reviewer);
     return s;
   }
   async function publish(s: S) {
@@ -168,6 +179,52 @@ describe('BE-S02 preparedness contracts', () => {
     assert.equal(r.statusCode, 409);
   });
 
+  it('E2E 10 Dec 2026: the person who recorded the evidence cannot validate it; someone else (not viewing as) can', async () => {
+    const validate = (s: S, h: H, extra: Record<string, string> = {}) =>
+      call(
+        'PATCH',
+        path(),
+        { ...h, ...extra },
+        { expected_version: s.assessment.version, validation: { state: 'validated', source: 'Synthetic review' } },
+      );
+    let s = await assessed(barangay, 'high', false);
+    assert.equal(s.assessment.recorded_by_user_id, (await app.deps.store.repo(C.users).findOne({ email: staff('sa') }))!.id);
+    let r = await validate(s, sa);
+    assert.equal(r.statusCode, 403, r.body);
+    assert.equal(r.json().error.code, 'INDEPENDENT_VALIDATION_REQUIRED');
+    assert.match(r.json().error.message, /You recorded this assessment, so someone else must validate it/);
+    // The Super Admin viewing as the reviewer is still the Super Admin.
+    r = await validate(s, sa, { 'x-view-as': 'editor1' });
+    assert.equal(r.statusCode, 403, r.body);
+    assert.equal(r.json().error.code, 'INDEPENDENT_VALIDATION_REQUIRED');
+    assert.equal((await get()).assessment.validation.state, 'pending');
+    // Planning checks are not evidence: completing them does not make the reviewer the recorder.
+    s = await edit(
+      s,
+      { actions: [{ id: s.assessment.actions[0]!.id, owner: 'Synthetic owner', evidence: 'Synthetic', status: 'complete' }] },
+      reviewer,
+    );
+    r = await validate(s, reviewer);
+    assert.equal(r.statusCode, 200, r.body);
+    assert.equal(r.json().assessment.validation.state, 'validated');
+    // Now the reviewer records new evidence: the Super Admin may validate it, the reviewer may not.
+    s = await edit(r.json(), { fields: { gaps: 'Synthetic gap' } }, reviewer);
+    assert.equal((await validate(s, reviewer)).statusCode, 403);
+    assert.equal((await validate(s, sa)).statusCode, 200);
+  });
+
+  it('E2E 10 Dec 2026: an assessment recorded before recorded_by_user_id existed reads its recorder from the history', async () => {
+    const s = await assessed(barangay, 'high', false);
+    await app.deps.store.repo(C.preparednessAssessments).update(s.assessment.id, { recorded_by_user_id: undefined });
+    const fresh = await get();
+    assert.equal(fresh.assessment.recorded_by_user_id, undefined);
+    const body = (v: number) => ({ expected_version: v, validation: { state: 'validated', source: 'Synthetic review' } });
+    const mine = await call('PATCH', path(), sa, body(fresh.assessment.version));
+    assert.equal(mine.statusCode, 403, mine.body);
+    assert.equal(mine.json().error.code, 'INDEPENDENT_VALIDATION_REQUIRED');
+    assert.equal((await call('PATCH', path(), reviewer, body(fresh.assessment.version))).statusCode, 200);
+  });
+
   it('projects only explicitly published current risk for the registered barangay, without private fields', async () => {
     let s = await assessed();
     assert.equal((await own()).public_risk.state, 'unavailable');
@@ -180,7 +237,7 @@ describe('BE-S02 preparedness contracts', () => {
         capacity_source: 'Synthetic capacity estimate',
       },
     });
-    s = await edit(s, { validation: { state: 'validated', source: 'Synthetic final source review' } });
+    s = await edit(s, { validation: { state: 'validated', source: 'Synthetic final source review' } }, reviewer);
     s = await publish(s);
     const b = await own();
     assert.equal(b.public_risk.risk, 'high');
@@ -390,6 +447,7 @@ describe('BE-S02 preparedness contracts', () => {
       call = caller(app);
       citizen = bearer(await signIn(app, PERLITA));
       sa = bearer(await signIn(app, staff('sa')));
+      reviewer = await preparednessReviewer();
       await publish(await assessed());
       const b = await saveTasks(await own(), TASKS);
       await app.close();

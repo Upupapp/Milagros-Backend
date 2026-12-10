@@ -121,6 +121,10 @@ describe('BE-S04 canonical advisories and targeting', () => {
     assert.equal(r.statusCode, 200, r.body);
     assert.equal(r.json().state, 'withdrawn');
     assert.equal(r.json().body, null);
+    // E2E 10 Dec 2026: the withdrawn card keeps its title; the rest stays suppressed.
+    assert.equal(r.json().title, f.bundle.advisory.content.title);
+    for (const k of ['authority', 'authority_source', 'source_url', 'protective_action', 'assistance', 'assistance_source', 'level'])
+      assert.equal(r.json()[k], null, k);
     assert.equal(b.advisory.state, 'Withdrawn');
     assert.equal(b.approval_current, false);
     assert.equal((await app.deps.store.repo(C.advisories).require(id)).published_by, originalPublisher);

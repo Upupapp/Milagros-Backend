@@ -3,6 +3,51 @@
 API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); app-facing gaps in
 [`docs/mobile-contract-gaps.md`](docs/mobile-contract-gaps.md). This file records repository-level changes.
 
+## Unreleased: fixes from the end-to-end test (10 Dec 2026)
+
+- **Evacuee family picker.** `GET /staff/evacuation-family-identities` answered 403 ("Current resident identity is
+  unavailable") for everyone, the Super Admin included, as soon as one family in scope could not be registered: an
+  imported registry record with no sign-in, a blocked or turned-off account, or a household record needing correction.
+  Such a family is now left out of the page and counted in `unavailable`; the single-family lookup still gives the reason.
+- **Barangay preparedness validation is an independent review.** The person who recorded the assessment's current
+  evidence (any field change, now stored as `recorded_by_user_id`; for older assessments read from the history) cannot
+  validate it, and validating while viewing as someone else is refused: 403 `INDEPENDENT_VALIDATION_REQUIRED`, as the
+  incident closure review does. Planning checks are not evidence. Publishing still needs a validated assessment.
+- **Revoked verifications on resident rows.** `latest_verification_status` on the resident list, the resident detail and
+  the registry rows: the status of the latest verification submission, so `Revoked` tells a revoked resident from a
+  rejected one. The account status stays the canonical Rejected (the app's label), the submission reads Revoked, as before.
+- **A withdrawn advisory keeps its title for residents** (`GET /citizen/alert-advisories/{id}`, the feed and the
+  notification read), so the app can show "Withdrawn · <title>"; its body, source, authority and actions stay suppressed.
+  Superseded advisories are unchanged (no title).
+- **A repeated save or decision is not a conflict.** `PUT /citizen/household` with a stale `expected_version` is refused
+  only when it would change something: the same save sent again after a lost reply answers 200 with the saved household
+  (and writes nothing). `POST /staff/verification/{id}/decision` sent again with the same decision by the same person
+  answers with the recorded decision (no new audit row, notice or status change); anything else is still 409 NOT_OPEN.
+- **Resident list.** `GET /staff/residents` reads the page's individuals in one query instead of one write unit per row.
+- **Registry list.** `GET /staff/registry/people` (and the registry exports and reports, `loadRegistry`) reads individuals,
+  households, families, family members and settled duplicate pairs for the accounts in view only, instead of whole
+  tables, and looks households and living-member counts up by id (no search inside the per-person loop). Same answer.
+- **Dispatch options say where a busy team is** (`GET /staff/command-resources`, `GET /staff/command-resources/{id}`).
+  New `allocated_to`: each incident the unit is deployed on (`unit_reserved`) or that holds one of the responders a
+  dispatch would reserve (`responder_person_ids`: a team's roster, a vehicle's driver), with its `reference`
+  (IR-YYYY-####). Such a unit reads `reason: allocated_to_incident` and `available_quantity: 0`, instead of "readiness
+  missing or expired" (readiness cannot be checked again while it is allocated) or a free unit that dispatch then refuses.
+- **Dispatch refusals name what is missing.** `CAPABILITY_SHORTFALL` lists every short capability in the message and in
+  `details.shortfalls` (`capability`, `unit`, `needed`, `selected`, `missing`); `details.capability`/`unit` stay for the
+  first. `RESPONDER_ALREADY_ALLOCATED` names the incident holding the responder, in the message and in `details`
+  (`person_id`, `incident_id`, `reference`, `allocated_to`). Allocation is checked before readiness, so a unit whose crew
+  is out reads as allocated even after its readiness has expired; a unit itself deployed is `RESOURCE_NOT_AVAILABLE`
+  naming the incident (`details.reason: allocated_to_incident`, `allocated_to`).
+- **Departure counts say why they are unknown.** When a center's count cannot be read for a checkout
+  (`GET /staff/normal-checkout/families/{id}` and its source options), the reason now says why: no opening count has
+  been approved for the center, its saved count no longer matches the recorded stays, or the refusal's own words (an
+  incomplete placement index, a sample source). It used to be "Contact the coordinator…" in every case. Each count
+  read also carries `centre_label`, the center's name, so the page can name the center without the source options
+  (which need Manage evacuation).
+- **`scripts/add-sample-responder.ts`** (staging data, run by hand with the server stopped): adds the synthetic staff
+  member "Sample Responder Two (test)" (`sample-responder-2`, no permissions, cannot sign in) with MDRRMO command office
+  access, so a second team can be created for them through the API. `--dry-run` writes nothing; a second run is a no-op.
+
 ## Unreleased: contact audit names who acted (owner, 8 Dec 2026)
 
 - **Audit rows keep the actor's role.** `appendAudit` stores `actor_role` (the signed-in staff person's `role_title` at
