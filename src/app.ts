@@ -31,6 +31,7 @@ import { vulnerabilityRoutes } from './modules/residents/vulnerability-routes.ts
 import { vulnerabilityRequest } from './wiring/vulnerability-store.ts';
 import { registerSectionPermissions } from './modules/access/section-permissions.ts';
 import { preparednessRoutes } from './modules/preparedness/routes.ts';
+import { riskProfileRoutes } from './modules/preparedness/risk-profiles.ts';
 import { damageRoutes } from './modules/damage/routes.ts';
 import { disasterRoutes } from './modules/disasters/routes.ts';
 import { evacueeRecordRoutes } from './modules/disasters/evacuee-records.ts';
@@ -256,6 +257,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
       await api.register(barangayUpdateRoutes);
       await api.register(importRoutes);
       await api.register(preparednessRoutes);
+      await api.register(riskProfileRoutes);
       await api.register(damageRoutes);
       await api.register(disasterRoutes);
       await api.register(sitrepRoutes);

@@ -31938,6 +31938,464 @@
         }
       }
     },
+    "/api/v1/staff/barangay-risk-profiles": {
+      "get": {
+        "operationId": "listBarangayRiskProfiles",
+        "summary": "Risk profile per barangay you cover: recorded category, readiness checks, registry counts and recent incidents",
+        "tags": [
+          "sakuna"
+        ],
+        "description": "Read-only, under Sakuna › Barangay preparedness View. Readiness counts Complete planning checks of five for a validated, current assessment only; no calculated hazard score. `people` needs Residents › Resident registry and `incidents_12mo` Incident reports or Command & response: without them they are null. With `barangay_id`, one barangay and `trend` (incidents by calendar month).",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "query",
+            "name": "barangay_id",
+            "required": false
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "as_of": {
+                      "type": "string"
+                    },
+                    "access": {
+                      "type": "object",
+                      "properties": {
+                        "people": {
+                          "type": "boolean"
+                        },
+                        "incidents": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "people",
+                        "incidents"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "barangay_id": {
+                            "type": "string"
+                          },
+                          "barangay": {
+                            "type": "string"
+                          },
+                          "group": {
+                            "type": "string",
+                            "enum": [
+                              "validated",
+                              "pending",
+                              "stale",
+                              "unassessed"
+                            ]
+                          },
+                          "risk": {
+                            "type": "string",
+                            "enum": [
+                              "high",
+                              "moderate",
+                              "low",
+                              "unassessed"
+                            ]
+                          },
+                          "freshness": {
+                            "type": "string",
+                            "enum": [
+                              "current",
+                              "stale",
+                              "unknown"
+                            ]
+                          },
+                          "validation": {
+                            "type": "string",
+                            "enum": [
+                              "draft",
+                              "pending",
+                              "validated"
+                            ]
+                          },
+                          "hazard": {
+                            "type": "string"
+                          },
+                          "assessed_on": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "expires_on": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "exposed_households": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "capacity": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "capacity_source": {
+                            "type": "string"
+                          },
+                          "assets": {
+                            "type": "string"
+                          },
+                          "gaps": {
+                            "type": "string"
+                          },
+                          "checks": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "domain": {
+                                  "type": "string",
+                                  "enum": [
+                                    "assistance",
+                                    "response",
+                                    "centres",
+                                    "relief",
+                                    "communication"
+                                  ]
+                                },
+                                "owner": {
+                                  "type": "string"
+                                },
+                                "status": {
+                                  "type": "string",
+                                  "enum": [
+                                    "unknown",
+                                    "open",
+                                    "complete"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "domain",
+                                "owner",
+                                "status"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "readiness": {
+                            "type": "object",
+                            "properties": {
+                              "counted": {
+                                "type": "boolean",
+                                "description": "True only for a validated assessment within its review date"
+                              },
+                              "complete": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "open": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "unknown": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": [
+                              "counted",
+                              "complete",
+                              "open",
+                              "unknown"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "people": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "people": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "households": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "families": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "children": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991,
+                                    "description": "Aged 0 to 17"
+                                  },
+                                  "seniors": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991,
+                                    "description": "Sector mark or aged 60 and over, as the Population Summary counts them"
+                                  },
+                                  "pwd": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "solo_parent": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "four_ps": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "farmer": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "fisherfolk": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "households_with": {
+                                    "type": "object",
+                                    "properties": {
+                                      "senior": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "pwd": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "four_ps": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "solo_parent": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      }
+                                    },
+                                    "required": [
+                                      "senior",
+                                      "pwd",
+                                      "four_ps",
+                                      "solo_parent"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
+                                "required": [
+                                  "people",
+                                  "households",
+                                  "families",
+                                  "children",
+                                  "seniors",
+                                  "pwd",
+                                  "solo_parent",
+                                  "four_ps",
+                                  "farmer",
+                                  "fisherfolk",
+                                  "households_with"
+                                ],
+                                "additionalProperties": false,
+                                "description": "Living people in the registry; null without Residents › Resident registry, or outside your Residents barangays"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "incidents_12mo": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "Incidents received in the last 365 days; null without incident access"
+                          }
+                        },
+                        "required": [
+                          "barangay_id",
+                          "barangay",
+                          "group",
+                          "risk",
+                          "freshness",
+                          "validation",
+                          "hazard",
+                          "assessed_on",
+                          "expires_on",
+                          "exposed_households",
+                          "capacity",
+                          "capacity_source",
+                          "assets",
+                          "gaps",
+                          "checks",
+                          "readiness",
+                          "people",
+                          "incidents_12mo"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "trend": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "bucket": {
+                              "type": "string",
+                              "enum": [
+                                "month"
+                              ]
+                            },
+                            "points": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "start": {
+                                    "type": "string"
+                                  },
+                                  "count": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  }
+                                },
+                                "required": [
+                                  "start",
+                                  "count"
+                                ],
+                                "additionalProperties": false
+                              }
+                            }
+                          },
+                          "required": [
+                            "bucket",
+                            "points"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "as_of",
+                    "access",
+                    "items",
+                    "trend"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/staff/damage-context": {
       "get": {
         "operationId": "getDamageContext",

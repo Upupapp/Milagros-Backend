@@ -403,6 +403,64 @@ describe('BE-S02 preparedness contracts', () => {
     assert.equal(s.assessment.actions.find((a) => a.domain === 'response')!.status, 'complete');
   });
 
+  it('lists risk profiles: readiness counts Complete checks of a validated current review only; parts without access are null', async () => {
+    type P = {
+      barangay: string;
+      group: string;
+      readiness: { counted: boolean; complete: number; open: number; unknown: number };
+      people: unknown;
+      incidents_12mo: number | null;
+    };
+    const s = await assessed();
+    await edit(s, {
+      actions: s.assessment.actions
+        .slice(0, 3)
+        .map((a) => ({ id: a.id, owner: 'Synthetic owner', evidence: 'Review only', status: 'complete' })),
+    });
+    const tawad = (await app.deps.store.repo(C.barangays).findOne({ name: 'Tawad' }))!.id;
+    await assessed(tawad, 'high', false);
+    const list = await call('GET', '/staff/barangay-risk-profiles', sa);
+    assert.equal(list.statusCode, 200, list.body);
+    const body = list.json();
+    assert.equal(body.items.length, 27);
+    assert.deepEqual(body.access, { people: true, incidents: true });
+    assert.equal(body.trend, null);
+    const row = (name: string) => body.items.find((r: P) => r.barangay === name) as P;
+    const m = row('Matanglad');
+    assert.equal(m.readiness.complete, 3);
+    assert.equal(m.readiness.counted, m.group === 'validated');
+    assert.equal(m.readiness.complete + m.readiness.open + m.readiness.unknown, 5);
+    assert.equal(row('Tawad').group, 'pending');
+    assert.equal(row('Tawad').readiness.counted, false);
+    assert.ok(body.items.every((r: P) => r.people !== null && typeof r.incidents_12mo === 'number'));
+    clock.set('2026-11-05T00:00:00.000Z');
+    sa = bearer(await signIn(app, staff('sa')));
+    viewer = bearer(await signIn(app, staff('viewer')));
+    const one = await call('GET', `/staff/barangay-risk-profiles?barangay_id=${barangay}`, sa);
+    assert.equal(one.statusCode, 200, one.body);
+    const later = one.json();
+    assert.equal(later.items.length, 1);
+    assert.equal(later.items[0].readiness.counted, false, 'a review past its date is not counted');
+    assert.equal(later.trend.bucket, 'month');
+    assert.ok(later.trend.points.length <= 12);
+    await grant(['View'], ['Tawad']);
+    const scoped = await call('GET', '/staff/barangay-risk-profiles', viewer);
+    assert.equal(scoped.statusCode, 200, scoped.body);
+    assert.deepEqual(scoped.json().access, { people: false, incidents: false });
+    assert.deepEqual(
+      scoped.json().items.map((r: P) => [r.barangay, r.people, r.incidents_12mo]),
+      [['Tawad', null, null]],
+    );
+    assert.equal((await call('GET', `/staff/barangay-risk-profiles?barangay_id=${barangay}`, viewer)).statusCode, 403);
+    assert.equal((await call('GET', '/staff/barangay-risk-profiles?barangay_id=00000000-0000-4000-8000-000000000000', sa)).statusCode, 404);
+    const other = await call('PUT', '/staff/users/viewer/grants', sa, {
+      scope: 'lgu',
+      tabs: { sakuna: { subs: ['incident-reports'], items: {} } },
+    });
+    assert.equal(other.statusCode, 200, other.body);
+    assert.equal((await call('GET', '/staff/barangay-risk-profiles', viewer)).statusCode, 403);
+  });
+
   it('ranks validated recorded categories ahead of pending, preserves deterministic ties and filters before paging', async () => {
     const ids = [];
     for (const name of ['Bacolod', 'Matanglad', 'Tawad', 'Jamorawon'])
