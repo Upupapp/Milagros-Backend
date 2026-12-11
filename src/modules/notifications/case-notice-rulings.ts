@@ -23,7 +23,10 @@ interface CaseNoticeRuling {
   enables: readonly string[];
 }
 
-/** Every command (incident report) notice: one per status change the resident can see, and the review outcome (E2E 10 Dec 2026). */
+/**
+ * Every command (incident report) notice: one per status change the resident can see, the review outcome (E2E 10 Dec 2026)
+ * and the responders' arrival (11 Dec 2026).
+ */
 const COMMAND_NOTICE_KEYS = Object.keys(CASE_NOTICES).filter((k) => k.startsWith('command.'));
 /** Every relief request notice (the manual decision and each physical step), and the Tulong/Dokyu fee notice. */
 export const FEE_AND_RELIEF_NOTICE_KEYS = Object.keys(CASE_NOTICES).filter((k) => k.startsWith('relief.') || k === 'request.fee_assessed');
@@ -58,6 +61,18 @@ export const CASE_NOTICE_RULINGS: readonly CaseNoticeRuling[] = [
       'A separate ruling, so an environment where command_phase_notices already ran gets it once; a fresh one already has ' +
       'it from that ruling, which turns on every command notice.',
     enables: ['command.review_outcome'],
+  },
+  {
+    id: 'command_arrival_notice',
+    decided: '2026-12-11',
+    decision:
+      "Decided 11 Dec 2026 by the team on the owner's behalf (the owner delegated the E2E follow-ups): a resident who sent " +
+      'an SOS or incident report gets a notification when responders arrive (command.responders_arrived, "Responders have ' +
+      'arrived at the reported location.", Processing; once per dispatch, in place of the Processing notice when the arrival ' +
+      'is also the first response). No new notification for the other response updates (en route, helping, ...), to avoid ' +
+      'noise. A separate ruling, so an environment where command_phase_notices already ran gets it once; a fresh one ' +
+      'already has it from that ruling, which turns on every command notice.',
+    enables: ['command.responders_arrived'],
   },
 ];
 

@@ -10,6 +10,11 @@ channel, wording), Q-05 (status labels).
 1. A service emits a domain event in the same unit of work as the change. The event carries the resident's `user_id`:
    - `command.phase_changed`: `command/cases.ts` `mutate` and `command/admission.ts` admission confirm, which moves
      closure_review back to responding. Both emit only when the phase really changes on a resident-owned report.
+     From `mutate` the payload also carries `outcome` while a not-actionable or duplicate review stands (11 Dec 2026).
+   - `command.review_recorded`: `command/cases.ts` `mutate`, when a review newly finds the report not actionable or a
+     duplicate (E2E 10 Dec 2026), in place of a phase notice.
+   - `command.responders_arrived`: `command/cases.ts` `mutate`, when staff record the response action `arrived` for the
+     first time since the current dispatch (11 Dec 2026), in place of a phase notice when it is also the first response.
    - `relief.tracking_changed`: the relief decision (`relief-coverage/decision.ts`) and every physical write
      (`relief-physical/service.ts`).
    - `evacuation.family_changed`: the family registry, from evacuees `register`. That function serves both the
@@ -33,6 +38,9 @@ channel, wording), Q-05 (status labels).
    - Ruling `fee_and_relief_notices` (owner, 18 Nov 2026: turn on the Tulong fee notice and the relief notices too,
      keep family evacuation off) adds every `relief.*` key and `request.fee_assessed`. It is a ruling of its own, so an
      environment where `command_phase_notices` already ran still gets these once, and one turned off afterwards stays off.
+   - Ruling `command_review_outcome_notice` (E2E 10 Dec 2026, under the owner's ruling of 18 Nov 2026) adds
+     `command.review_outcome`; ruling `command_arrival_notice` (decided 11 Dec 2026 by the team on the owner's behalf)
+     adds `command.responders_arrived`. Each is its own ruling for the same reason.
    - Every real change leaves one audit row, `settings.resident_case_notices.update`, with the system as actor and
      the before and after lists. The script has no HTTP request, so the row is written directly rather than through
      `appendAudit`, which needs a request.
@@ -101,6 +109,21 @@ Also decided that day: closure review shows **Under Verification**, not Under Re
 Under Review twice (after validation and during the head's closure review). The app, this mirror and the notice use the
 same label.
 
+## Incident report notices: decisions of 11 Dec 2026 (the team, on the owner's behalf)
+
+The owner delegated the follow-ups of the end-to-end test of 10-11 Dec 2026. Decided 11 Dec 2026 by the team on the
+owner's behalf:
+- **Under Verification carries the staff's message.** The "Update the resident sees" text staff type when they propose
+  closure is added on its own line, as on a Processing notice. It was left out.
+- **A report closed after a not-actionable or duplicate review says so.** The Completed notice reads `Your report is
+  closed. Staff found nothing a response team could act on, so no team was sent. Thank you for reporting.` or `Your
+  report is closed. Staff found it is about an incident already reported, and it is followed up with that report. Thank
+  you for reporting.` instead of the stock line.
+- **Responders arriving is a notice** (ruling `command_arrival_notice`): `Responders have arrived at the reported
+  location.` with the Processing label, once per dispatch, for the resident who sent the SOS or report. When the arrival
+  is also the first response it replaces the Processing notice (its title already says Processing), so the resident gets
+  one notice, not two. No notice for the other response updates (en route, helping, an update, …), to avoid noise.
+
 ## Q-06 ruling for fee and relief notices (owner, 18 Nov 2026)
 
 "Turn on the Tulong fee notice and the relief notices too (keep family evacuation notices off)." Every `relief.*`
@@ -119,9 +142,10 @@ On: every `command.*`, `relief.*` key and `request.fee_assessed` (owner, 18 Nov 
 | `command.validated` (on) | Staff validate (or cancel a dispatch) | `… · Under Review` / `The MDRRMO has checked your report and is reviewing it.` | same |
 | `command.dispatched` (on) | Staff dispatch resources | `… · Assigned` / `A response team has been assigned to your report.` | same |
 | `command.responding` (on) | First response update (or a closure proposal returned, or an admission confirmed during closure review) | `… · Processing` / `Responders are working on your report.` and, on a new line, the staff's message to the resident if the update has one | same |
-| `command.closure_review` (on) | Closure proposed for independent review | `… · Under Verification` / `The response is finished and is being verified before your report is closed.` (proposed straight from Submitted, for a report reviewed as not actionable or a duplicate: `Staff reviewed your report and are closing it without sending a response team.`, E2E 10 Dec 2026) | same |
-| `command.closed` (on) | Independent reviewer approves closure | `… · Completed` / `Your report is closed. Thank you for reporting.` | same |
+| `command.closure_review` (on) | Closure proposed for independent review | `… · Under Verification` / `The response is finished and is being verified before your report is closed.` (proposed straight from Submitted, for a report reviewed as not actionable or a duplicate: `Staff reviewed your report and are closing it without sending a response team.`, E2E 10 Dec 2026) and, on a new line, the staff's message to the resident if the proposal has one (11 Dec 2026) | same |
+| `command.closed` (on) | Independent reviewer approves closure | `… · Completed` / `Your report is closed. Thank you for reporting.` (after a not-actionable or duplicate review, the wording above, 11 Dec 2026) | same |
 | `command.review_outcome` (on) | A review finds the report not actionable or a duplicate (it stays Submitted; event `command.review_recorded`, sent instead of a phase notice and only when the finding is new; E2E 10 Dec 2026, under the owner ruling of 18 Nov 2026, ruling `command_review_outcome_notice`) | `… · Under Review` / `Staff reviewed your report and found nothing a response team can act on, so no team will be sent.` or `Staff reviewed your report and found it is about an incident already reported. It is followed up with that report.` | same |
+| `command.responders_arrived` (on) | Staff record that responders arrived, once per dispatch (event `command.responders_arrived`, in place of the Processing notice when it is the first response; 11 Dec 2026, ruling `command_arrival_notice`) | `… · Processing` / `Responders have arrived at the reported location.` and, on a new line, the staff's message to the resident if the update has one | same |
 | `relief.approve` (on) | Manual relief decision: approve | `Relief request, <program>: accepted` / `Staff accepted your relief request. Open it to see the item and quantity.` | `milagros://relief/<intake id>` → relief tracking (ConnectedReliefTrackingScreen) |
 | `relief.decline` (on) | Manual relief decision: decline | `…: not accepted` / `Your relief request was not accepted. Open it to see why, if staff gave a reason.` | same |
 | `relief.reserve` (on) | Stock held for the request | `…: supplies held for you` / `Supplies are being held for your request. Open it to follow it; this is not yet the handover.` | same |

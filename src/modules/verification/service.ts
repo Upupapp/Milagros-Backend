@@ -69,6 +69,26 @@ async function submissionsOf(tx: RepositoryFactory, accountId: string) {
   return rows.sort((a, b) => a.attempt - b.attempt);
 }
 
+/**
+ * E2E 11 Dec 2026: revoking no longer writes over the approval, so a resident's history keeps "approved" beside
+ * "revoked". decided_* stay the review decision on the submission (for a Revoked one, its approval) and revoked_* are
+ * the revocation. A submission revoked before then kept only the revocation, in decided_*: it reads as revoked then,
+ * with no approval on record.
+ */
+function decisionOf(s: VerificationSubmissionRow) {
+  if (s.status === 'Revoked' && !s.revoked_at)
+    return { decided_at: null, decided_by: null, revoked_at: s.decided_at, revoked_by: s.decided_by_name };
+  return {
+    decided_at: s.decided_at,
+    decided_by: s.decided_by_name,
+    revoked_at: s.revoked_at ?? null,
+    revoked_by: s.revoked_by_name ?? null,
+  };
+}
+
+/** When the submission's rejection was recorded: the revocation for a Revoked one, else the decision. */
+const rejectedAt = (s: VerificationSubmissionRow) => decisionOf(s).revoked_at ?? s.decided_at ?? s.updated_at;
+
 function submissionDto(s: VerificationSubmissionRow) {
   return {
     id: s.id,
@@ -78,10 +98,9 @@ function submissionDto(s: VerificationSubmissionRow) {
     id_scan_file_id: s.id_scan_file_id,
     selfie_file_id: s.selfie_file_id,
     submitted_at: s.submitted_at,
-    decided_at: s.decided_at,
-    decided_by: s.decided_by_name,
+    ...decisionOf(s),
     checks: s.checks,
-    rejection: s.rejection ? { ...s.rejection, when: s.decided_at ?? s.updated_at } : null,
+    rejection: s.rejection ? { ...s.rejection, when: rejectedAt(s) } : null,
     source: s.source,
     info_request: s.info_request ?? null,
     response: s.response ?? null,
@@ -106,9 +125,7 @@ function citizenView(account: ResidentAccountRow, subs: VerificationSubmissionRo
     /** What a submission now becomes: the first one is Pending Review, any later one Resubmitted. */
     next_status: (subs.length === 0 ? 'Pending Review' : 'Resubmitted') as VerificationStatus & ('Pending Review' | 'Resubmitted'),
     waiting_days: open ? Math.max(0, Math.floor((now.getTime() - Date.parse(latest.submitted_at)) / 86_400_000)) : null,
-    rejection: closedRejection?.rejection
-      ? { ...closedRejection.rejection, when: closedRejection.decided_at ?? closedRejection.updated_at }
-      : null,
+    rejection: closedRejection?.rejection ? { ...closedRejection.rejection, when: rejectedAt(closedRejection) } : null,
     current: latest ? submissionDto(latest) : null,
     info_request: openInfoRequest(latest, account)?.info_request ?? null,
     can_respond: openInfoRequest(latest, account) !== null && level !== 'Verified',
@@ -492,7 +509,8 @@ export async function revokeVerification(req: FastifyRequest, residentId: string
     const rejection = { reason: `Verification revoked: ${reason.trim()}`, fixes: REVOKE_FIXES };
     const subs = await submissionsOf(tx, account.id);
     const approved = [...subs].reverse().find((s) => s.status === 'Approved');
-    const by = { decided_at: now, decided_by_user_id: ctx.user.id, decided_by_name: ctx.actor.name };
+    // E2E 11 Dec 2026: recorded beside the approval (decided_*), never over it.
+    const by = { revoked_at: now, revoked_by_user_id: ctx.user.id, revoked_by_name: ctx.actor.name };
     const row = approved
       ? await tx.repo(C.verificationSubmissions).update(approved.id, { status: 'Revoked', rejection, ...by })
       : await tx.repo(C.verificationSubmissions).insert({
@@ -510,6 +528,10 @@ export async function revokeVerification(req: FastifyRequest, residentId: string
           checks: null,
           rejection,
           source: 'seed',
+          // No approval was recorded for this resident (verified by a seed or import).
+          decided_at: null,
+          decided_by_user_id: null,
+          decided_by_name: null,
           ...by,
         });
     const fresh = await tx.repo(C.residentAccounts).update(account.id, { status: STATUS.rejected! });

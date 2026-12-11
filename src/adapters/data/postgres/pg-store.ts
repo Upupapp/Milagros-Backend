@@ -23,6 +23,7 @@ import {
 } from '../../../ports/repository.ts';
 import { checkout } from './checkout.ts';
 import { collectionDdl, IDENT, lit, MIGRATIONS_TABLE, schemaLockKey, SYSTEM, WRITE_LOCK } from './ddl.ts';
+import { buildWhere, keyLookupFields } from './where.ts';
 import { migrate, migrationStatus, MigrationError } from './migrations.ts';
 
 /**
@@ -348,10 +349,14 @@ export class PgStore implements DataStore {
 }
 
 class PgRepository<T extends Row> implements Repository<T> {
+  /** Fields whose equality is written over their unique key's index expression (where.ts). */
+  private readonly keyed: ReadonlySet<string>;
   constructor(
     private readonly store: PgStore,
     private readonly spec: CollectionSpec<T>,
-  ) {}
+  ) {
+    this.keyed = keyLookupFields(spec);
+  }
 
   private get t(): string {
     return this.store.table(this.spec.name);
@@ -397,7 +402,7 @@ class PgRepository<T extends Row> implements Repository<T> {
 
   async count(where: Partial<T> = {}): Promise<number> {
     return this.read(0, async (db) => {
-      const q = buildWhere({ where });
+      const q = buildWhere({ where }, this.keyed);
       const r = await db.query<{ n: string }>(`SELECT count(*) AS n FROM ${this.t}${q.sql}`, q.params);
       return Number(r.rows[0]!.n);
     });
@@ -405,7 +410,7 @@ class PgRepository<T extends Row> implements Repository<T> {
 
   async find(query: FindQuery<T>): Promise<T[]> {
     return this.read([], async (db) => {
-      const q = buildWhere(query);
+      const q = buildWhere(query, this.keyed);
       const dir = query.order === 'desc' ? 'DESC' : 'ASC';
       const limit = query.limit === undefined ? '' : ` LIMIT ${Math.max(0, Math.trunc(query.limit))}`;
       const r = await db.query(
@@ -423,7 +428,7 @@ class PgRepository<T extends Row> implements Repository<T> {
    */
   async project<K extends keyof T & string>(query: FindQuery<T>, fields: readonly K[]): Promise<Array<Pick<T, K>>> {
     return this.read([], async (db) => {
-      const q = buildWhere(query);
+      const q = buildWhere(query, this.keyed);
       const dir = query.order === 'desc' ? 'DESC' : 'ASC';
       const limit = query.limit === undefined ? '' : ` LIMIT ${Math.max(0, Math.trunc(query.limit))}`;
       const keys = fields.filter((f) => !SYSTEM.has(f));
@@ -450,7 +455,7 @@ class PgRepository<T extends Row> implements Repository<T> {
 
   async countBy(field: keyof T & string, query: FindQuery<T> = {}): Promise<Record<string, number>> {
     return this.read({}, async (db) => {
-      const q = buildWhere(query);
+      const q = buildWhere(query, this.keyed);
       const expr = SYSTEM.has(field) ? `to_jsonb(${field})` : `data->${lit(field)}`;
       const r = await db.query<{ v: unknown; n: string }>(`SELECT ${expr} AS v, count(*) AS n FROM ${this.t}${q.sql} GROUP BY 1`, q.params);
       const out: Record<string, number> = {};
@@ -466,7 +471,7 @@ class PgRepository<T extends Row> implements Repository<T> {
     const limit = Math.min(Math.max(Math.trunc(query.limit ?? 50), 1), MAX_LIMIT);
     const after = query.cursor ? decodeCursor(query.cursor) : null;
     return this.read({ items: [], next_cursor: null }, async (db) => {
-      const q = buildWhere({ where: query.where, in: query.in });
+      const q = buildWhere({ where: query.where, in: query.in }, this.keyed);
       const params = [...q.params];
       let sql = q.sql;
       if (after) {
@@ -592,72 +597,6 @@ function toRow<T extends Row>(r: {
   data: Record<string, unknown>;
 }): T {
   return { ...r.data, id: r.id, version: r.version, created_at: r.created_at, updated_at: r.updated_at } as unknown as T;
-}
-
-/**
- * WHERE for the portable query shape. Equality compares jsonb (strings, numbers, booleans, arrays and objects; a
- * missing field never equals null, as in the other adapters). IN with an empty list matches nothing. Range is a
- * half-open byte-order comparison on a string field.
- *
- * Postgres text and jsonb cannot hold U+0000, so no stored value contains it: an equality or IN value containing it
- * matches nothing (rather than failing), and a range bound is cut at its first U+0000, which is exact for the
- * strings that can be stored (an `lt` of `at` plus U+0000 means "<= at"; a `gte` of `at` plus U+0000 means "> at").
- */
-function buildWhere<T extends Row>(q: Pick<FindQuery<T>, 'where' | 'in' | 'range'>): { sql: string; params: unknown[] } {
-  const parts: string[] = [];
-  const params: unknown[] = [];
-  const p = (v: unknown) => {
-    params.push(v);
-    return `$${params.length}`;
-  };
-  for (const [k, v] of Object.entries(q.where ?? {})) {
-    if (v === undefined) continue;
-    if (hasNul(v)) parts.push('FALSE');
-    else if (SYSTEM.has(k)) parts.push(v === null ? 'FALSE' : `${k} = ${p(v)}`);
-    else parts.push(`data->${lit(k)} = ${p(JSON.stringify(v))}::jsonb`);
-  }
-  for (const [k, vs] of Object.entries((q.in ?? {}) as Record<string, ReadonlyArray<unknown> | undefined>)) {
-    if (!vs) continue;
-    if (vs.length === 0) {
-      parts.push('FALSE');
-      continue;
-    }
-    if (SYSTEM.has(k)) {
-      parts.push(`${k} = ANY(${p(vs.filter((v) => v !== undefined && !hasNul(v)))})`);
-      continue;
-    }
-    // As in the other adapters, `undefined` in the list matches a row without the field (not an explicit null),
-    // e.g. `{command_managed: [false, undefined]}` for rows written before the field existed.
-    const values = vs.filter((v) => v !== undefined && !hasNul(v));
-    const terms = values.length ? [`data->${lit(k)} = ANY(${p(values.map((v) => JSON.stringify(v)))}::jsonb[])`] : [];
-    if (vs.includes(undefined)) terms.push(`NOT (data ? ${lit(k)})`);
-    parts.push(terms.length === 0 ? 'FALSE' : terms.length === 1 ? terms[0]! : `(${terms.join(' OR ')})`);
-  }
-  if (q.range) {
-    const f = q.range.field;
-    const col = SYSTEM.has(f) ? f : `(data->>${lit(f)}) COLLATE "C"`;
-    if (!SYSTEM.has(f)) parts.push(`jsonb_typeof(data->${lit(f)}) = 'string'`);
-    const bound = (v: string, open: string, closed: string) => {
-      const cut = v.indexOf(NUL);
-      parts.push(cut < 0 ? `${col} ${open} ${p(v)}` : `${col} ${closed} ${p(v.slice(0, cut))}`);
-    };
-    if (q.range.gte !== undefined) bound(q.range.gte, '>=', '>');
-    if (q.range.lt !== undefined) bound(q.range.lt, '<', '<=');
-  }
-  return { sql: parts.length ? ` WHERE ${parts.join(' AND ')}` : '', params };
-}
-
-const NUL = String.fromCharCode(0);
-/**
- * Whether a filter value holds U+0000 anywhere (in a string, or in a key or string inside an array or object). Such a
- * value can never equal a stored one, so it matches nothing, as on the other adapters. (JSON.stringify escapes U+0000 as
- * `\u0000`, so the serialised text cannot be searched for the character itself.)
- */
-function hasNul(v: unknown): boolean {
-  if (typeof v === 'string') return v.includes(NUL);
-  if (Array.isArray(v)) return v.some(hasNul);
-  if (v !== null && typeof v === 'object') return Object.entries(v).some(([k, x]) => k.includes(NUL) || hasNul(x));
-  return false;
 }
 
 function encodeCursor(r: Row): string {

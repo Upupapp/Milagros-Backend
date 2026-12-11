@@ -18,6 +18,53 @@ API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); 
   equality read (`data->'field' = …`) cannot use, so both reads were sequential scans. Both fields are now also plain
   indexes (`src/data/collections.ts`, Postgres migration 0017). The file and memory stores already looked them up by hash
   index. A test pins that the lookup reads only by id or declared key, and makes the same reads with 40 more staff.
+- **Decided 11 Dec 2026 by the team on the owner's behalf** (the owner delegated the follow-ups of the end-to-end test of
+  10-11 Dec 2026). The five entries below.
+- **Evacuee check-in picker: name search.** The portal paged through up to 2,000 families to find one name.
+  `GET /staff/evacuation-family-identities` takes `q` (2 to 100 characters; case and accents ignored), matched against
+  the family name, the head's name (also as "Last, First") and every member's name. `searchFamilies()`
+  (`src/modules/evacuees/identity.ts`) walks the same office-scoped pages the plain picker reads (families by the indexed
+  `barangay_id`, in created order, 50 at a time), names each page with two batched indexed reads (heads by id, members
+  by `family_id`), and stops at `limit` matches or after 200 families read (`NAME_SEARCH_BUDGET`). `next_cursor` resumes
+  right after the last family read; a page with more matches than room is read again up to the last match returned, so
+  nothing is skipped. No whole-collection scan and no new index. Only the matches are resolved as identities. Tested in
+  `test/routes/evacuees-independent.test.ts`.
+- **A revoked verification keeps its approval.** Revoking wrote over the approved submission's `decided_at` /
+  `decided_by_*`, so the approval's date and approver were lost and the resident's history lost "approved".
+  `revokeVerification()` (`src/modules/verification/service.ts`) now records `revoked_at`, `revoked_by_user_id` and
+  `revoked_by_name` beside them. `decided_*` always mean the review decision (for a Revoked submission, its approval);
+  `submissionDto()` reads a submission revoked before this change (no `revoked_at`) as revoked by its `decided_*`, with
+  no approval on record. A Revoked row inserted for a resident verified without a submission (seed or import) has no
+  `decided_*`. Side effect: the resident analytics' approval turnaround uses the approval time for submissions revoked
+  from now on (it used the revocation time). Tested in `test/routes/verification.test.ts`.
+- **Incident report notices** (`src/modules/notifications/case-notices.ts`, `src/modules/command/cases.ts`):
+  - Under Verification (closure proposed) adds, on its own line, the "Update the resident sees" text staff typed, as a
+    Processing notice already did. It was left out.
+  - A report closed after a not-actionable or duplicate review gets "Your report is closed. Staff found nothing a
+    response team could act on, so no team was sent. Thank you for reporting." or "Your report is closed. Staff found
+    it is about an incident already reported, and it is followed up with that report. Thank you for reporting." instead
+    of the stock line. The `command.phase_changed` payload carries `outcome` while such a review stands.
+  - New notice `command.responders_arrived` ("Responders have arrived at the reported location.", Processing, with the
+    staff's message if any) from the new event `command.responders_arrived`: when staff record the response action
+    `arrived`, once per dispatch, for the resident who sent the SOS or report. When the arrival is also the first
+    response it is sent in place of the Processing notice. No notice for the other response updates (en route, helping,
+    update, ...). Turned on by the fourth case-notice ruling, `command_arrival_notice` (`case-notice-rulings.ts`), for
+    environments where the command ruling already ran. Tested in `test/unit/case-notices.test.ts` and
+    `test/routes/case-notices.test.ts`; `docs/resident-case-notices.md` updated.
+- **Postgres: a lookup by a unique key can use its index.** A unique key's index is on `NULLIF(data->'f', 'null'::jsonb)`,
+  and `buildWhere` wrote equality as `data->'f' = $1`, which that index cannot serve, so every read by a unique key (a
+  resident account by sign-in, a family by owner, a session by token hash, ...) was a sequential scan. `buildWhere` moved
+  to `src/adapters/data/postgres/where.ts`; for a field of a unique key (`keyLookupFields`: unless a plain index already
+  leads with it) an equality or IN with non-null values is written over the index's own expression (`uniqueKeyExpr`,
+  `ddl.ts`, which the DDL now uses too; the index text is unchanged, so no migration). Same results: NULLIF only turns a
+  JSON null into SQL NULL, and a null value keeps the old form. The plain `person_id` indexes of migration 0017 stay.
+  Unit test of the generated SQL: `test/unit/pg-where.test.ts`. Staging runs the file store; this is for production.
+- **Auth: independent checks are read at once, never skipped or cached.** Staff saves on staging took 5-7 s. On every
+  request the Firebase path read the Firebase user and then the app's mapping (two round trips to Google, one after
+  the other), and the auth plugin read the session revocation and then the user. Each pair is now read at once and
+  checked in the same order with the same errors (`currentPrincipal()` in `src/adapters/auth/firebase/gateway.ts`,
+  `src/plugins/auth.ts`). Tested in `test/unit/firebase-auth.test.ts` (both reads in flight before either answers; the
+  order of the checks and errors kept).
 
 ## Unreleased: families without the app can be registered as evacuees (owner decision, 10 Dec 2026)
 

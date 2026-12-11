@@ -1,13 +1,13 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { C } from '../../data/collections.ts';
+import { C, type FamilyRow } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
 import { manilaDate } from '../../lib/time.ts';
 import { QrInvalidError, type IdSigner } from '../../ports/id-signer.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { accessLevelOf } from '../identity/access-level.ts';
 import { cardStatus } from '../residentid/service.ts';
-import { fullName } from '../../lib/format-name.ts';
+import { fullName, sortedName } from '../../lib/format-name.ts';
 
 /** Internal resolver. Caller must establish current staff scope or exact citizen ownership BEFORE returning data.
  * It performs no writes/household creation, issues no arrival pass, and never confers admission authority.
@@ -94,6 +94,76 @@ export async function evacuationFamily(tx: RepositoryFactory, familyId: string) 
     },
     identity: accessLevelOf(account.status) === 'Verified' ? ('verified_account' as const) : ('manual_confirmation_required' as const),
   };
+}
+
+/** Lower case, without accents or repeated spaces: the picker's name search ("PEÑA" finds "Pena"). */
+function foldName(s: string): string {
+  return s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * The families among `families` (in their order) whose family name, head (as "First Middle Last" or "Last, First") or
+ * any member's name contains `needle` (already folded). Two indexed reads for the whole batch: the heads by id and the
+ * members by family.
+ */
+async function familiesNamed(tx: RepositoryFactory, families: readonly FamilyRow[], needle: string): Promise<FamilyRow[]> {
+  if (families.length === 0) return [];
+  const [heads, members] = await Promise.all([
+    tx
+      .repo(C.individuals)
+      .project({ in: { id: families.map((f) => f.head_individual_id) } }, ['id', 'first_name', 'middle_name', 'last_name', 'suffix']),
+    tx.repo(C.familyMembers).project({ in: { family_id: families.map((f) => f.id) } }, ['family_id', 'full_name']),
+  ]);
+  const names = new Map<string, string[]>();
+  for (const h of heads) names.set(h.id, [fullName(h), sortedName(h)]);
+  const memberNames = new Map<string, string[]>();
+  for (const m of members) memberNames.set(m.family_id, [...(memberNames.get(m.family_id) ?? []), m.full_name]);
+  return families.filter((f) =>
+    [f.family_name, ...(names.get(f.head_individual_id) ?? []), ...(memberNames.get(f.id) ?? [])].some((n) =>
+      foldName(n ?? '').includes(needle),
+    ),
+  );
+}
+
+/** Families of the office a name search reads at most per request (E2E 11 Dec 2026), in pages of 50. */
+export const NAME_SEARCH_BUDGET = 200;
+const NAME_SEARCH_PAGE = 50;
+
+/**
+ * The picker's name search (E2E 11 Dec 2026). The portal paged through up to 2,000 families to find one name. This walks
+ * the same office-scoped, indexed pages the plain picker reads (families by barangay, in created order), filters them by
+ * name, and stops at `limit` matches or after NAME_SEARCH_BUDGET families: never the whole collection in one request.
+ * `next_cursor` resumes right after the last family read (or the last match returned), so the client keeps following it
+ * until it is null; a page can hold fewer than `limit` families, or none, before the end.
+ */
+export async function searchFamilies(
+  tx: RepositoryFactory,
+  barangayIds: string[],
+  q: string,
+  limit: number,
+  cursor: string | undefined,
+): Promise<{ families: FamilyRow[]; next_cursor: string | null }> {
+  const needle = foldName(q);
+  const repo = tx.repo(C.families);
+  const scope = { barangay_id: barangayIds };
+  const families: FamilyRow[] = [];
+  let at = cursor ?? null;
+  let read = 0;
+  for (;;) {
+    const page = await repo.list({ in: scope, limit: Math.min(NAME_SEARCH_PAGE, NAME_SEARCH_BUDGET - read), cursor: at });
+    read += page.items.length;
+    const hits = await familiesNamed(tx, page.items, needle);
+    const room = limit - families.length;
+    if (hits.length > room) {
+      // More matches than the answer has room for: read the page again up to the last match that fits, so next_cursor
+      // resumes right after it. A read unit keeps its snapshot, so these are the same rows.
+      const cut = await repo.list({ in: scope, limit: page.items.indexOf(hits[room - 1]!) + 1, cursor: at });
+      return { families: [...families, ...hits.slice(0, room)], next_cursor: cut.next_cursor };
+    }
+    families.push(...hits);
+    at = page.next_cursor;
+    if (!at || families.length === limit || read >= NAME_SEARCH_BUDGET) return { families, next_cursor: at };
+  }
 }
 
 /** Verified Resident ID lookup only. Explicit demo/unapproved QR remains unavailable for S06 identity claims. */

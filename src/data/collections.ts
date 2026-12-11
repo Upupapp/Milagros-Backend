@@ -1996,9 +1996,17 @@ export interface VerificationSubmissionRow extends Row {
   status: VerificationStatus;
   submitted_at: string;
   checks: VerifyChecks | null;
+  /** The review decision (approve, reject, request info). A revocation no longer writes over it (E2E 11 Dec 2026). */
   decided_at: string | null;
   decided_by_user_id: string | null;
   decided_by_name: string | null;
+  /**
+   * E2E 11 Dec 2026: a revoked approval (status Revoked). Absent on submissions revoked before, whose decided_* hold the
+   * revocation instead (submissionDto reads them as such).
+   */
+  revoked_at?: string | null;
+  revoked_by_user_id?: string | null;
+  revoked_by_name?: string | null;
   rejection: { reason: string; fixes: string } | null;
   /**
    * v1.1.1: staff asked for more information instead of a plain rejection. The submission is closed as `Rejected`

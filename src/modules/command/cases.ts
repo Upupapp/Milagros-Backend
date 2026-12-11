@@ -237,6 +237,11 @@ const REVIEW_OUTCOME_LINE: Record<NonNullable<ReturnType<typeof reviewOutcome>>,
   not_actionable: 'Staff reviewed the report: not actionable',
   duplicate: 'Staff reviewed the report: a duplicate of another report',
 };
+/** Whether responders were already recorded as arrived for the current dispatch (any update since the last one at Assigned). */
+function arrivedSinceDispatch(row: CommandCaseRow): boolean {
+  const updates = row.public_updates;
+  return updates.slice(updates.findLastIndex((u) => u.phase === 'dispatched') + 1).some((u) => u.kind === 'arrived');
+}
 type Mutation =
   | z.infer<typeof Edit>
   | z.infer<typeof LinkDisaster>
@@ -559,6 +564,31 @@ export async function mutate(
       },
       { actor_user_id: ctx.user.id, request_id: req.id },
     );
+  // Decided 11 Dec 2026 by the team on the owner's behalf: the resident who sent the SOS or report is told when
+  // responders arrive, once per dispatch, in place of the Processing notice when the arrival is also the first response
+  // (its title carries Processing). Other response updates (en route, helping, ...) send nothing new, to avoid noise.
+  else if (
+    saved.owner_user_id &&
+    action === 'response' &&
+    (body as z.infer<typeof Response>).action === 'arrived' &&
+    !arrivedSinceDispatch(row)
+  )
+    await req.server.deps.events.emit(
+      tx,
+      {
+        type: 'command.responders_arrived',
+        entity: 'incident',
+        entity_id: saved.id,
+        payload: {
+          user_id: saved.owner_user_id,
+          ref: saved.ref,
+          phase: saved.phase,
+          previous_phase: row.phase,
+          ...(typed ? { message: typed } : {}),
+        },
+      },
+      { actor_user_id: ctx.user.id, request_id: req.id },
+    );
   // Resident case update (P1-MDR-01): only a real phase change on a resident-owned report; the command notices are on by owner ruling of 18 Nov 2026 (case-notice-rulings.ts).
   else if (saved.owner_user_id && !outcome && saved.phase !== row.phase)
     await req.server.deps.events.emit(
@@ -574,6 +604,8 @@ export async function mutate(
           previous_phase: row.phase,
           action,
           ...(typed ? { message: typed } : {}),
+          // The standing not-actionable or duplicate finding, so the Completed notice says why no team came (11 Dec 2026).
+          ...(reviewOutcome(saved) ? { outcome: reviewOutcome(saved) } : {}),
         },
       },
       { actor_user_id: ctx.user.id, request_id: req.id },

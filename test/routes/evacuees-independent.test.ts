@@ -115,6 +115,88 @@ describe('S06-I independent display and reload reconciliation with unavailable a
     assert.equal(refused.statusCode, 403);
     assert.equal(refused.json().error.code, 'EVAC_ACCOUNT_BLOCKED');
   });
+  it('E2E 11 Dec 2026: q finds a family by family, head or member name, ignoring case and accents, within a read budget per request', async () => {
+    const search = (q: string, limit = 50, cursor?: string | null) =>
+      f.call(
+        'GET',
+        `/staff/evacuation-family-identities?office_id=${f.office.id}&limit=${limit}&q=${encodeURIComponent(q)}` +
+          (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''),
+        f.sa,
+      );
+    /** Every match, following next_cursor; the size of each page. */
+    const walk = async (q: string, limit = 50) => {
+      const ids: string[] = [];
+      const pages: number[] = [];
+      let cursor: string | null = null;
+      do {
+        const r = await search(q, limit, cursor);
+        assert.equal(r.statusCode, 200, r.body);
+        assert.ok(r.json().items.length <= limit);
+        pages.push(r.json().items.length);
+        ids.push(...r.json().items.map((i: { family_id: string }) => i.family_id));
+        cursor = r.json().next_cursor;
+      } while (cursor);
+      return { ids, pages };
+    };
+    const store = app.deps.store;
+    const own = await store.repo(C.families).require(f.identity.family_id);
+    const head = await store.repo(C.individuals).require(own.head_individual_id);
+    await store.repo(C.individuals).update(head.id, { first_name: 'Zoë' });
+    const member = (await store.repo(C.familyMembers).find({ where: { family_id: own.id } }))[0]!;
+    assert.ok(member, 'the demo family has a member');
+    await store.repo(C.familyMembers).update(member.id, { full_name: 'Synthetic Peñaranda' });
+    const other = bearer(await signIn(app, NICANOR));
+    assert.equal((await f.call('GET', '/citizen/household', other)).statusCode, 200);
+    const account = (await store.repo(C.residentAccounts).findOne({ email: NICANOR }))!;
+    const second = (await store.repo(C.families).findOne({ owner_account_id: account.id }))!;
+    await store.repo(C.families).update(second.id, { family_name: 'Synthetic Zamora' });
+
+    assert.deepEqual((await walk('ZOE')).ids, [own.id], "the head's name, without the accent and in capitals");
+    assert.deepEqual((await walk(`${head.last_name}, zoë`)).ids, [own.id], 'the head as "Last, First"');
+    assert.deepEqual((await walk('penaranda')).ids, [own.id], "a member's name");
+    assert.deepEqual((await walk('zamora')).ids, [second.id], 'the family name');
+    assert.deepEqual((await walk('no such synthetic name')).ids, []);
+    const short = await search('z');
+    assert.equal(short.statusCode, 400);
+    assert.equal(short.json().error.code, 'VALIDATION_FAILED');
+    const blank = await search('  ');
+    assert.equal(blank.statusCode, 200, 'an empty search is the plain picker');
+    assert.ok(blank.json().items.length >= 2);
+
+    // More matches than the page has room for: the next page starts right after the last one returned.
+    await store.repo(C.families).update(own.id, { family_name: 'Synthetic Zamora-Cruz' });
+    const both = [own.id, second.id].sort();
+    const one = await walk('ZAMORA', 1);
+    assert.deepEqual(one.ids.sort(), both);
+    assert.ok(one.pages.every((n) => n <= 1));
+
+    // The read budget: with 250 more families that do not match, one request reads at most 200 and says where to go on.
+    for (let i = 0; i < 250; i++)
+      await store.repo(C.families).insert({
+        owner_account_id: randomUUID(),
+        household_id: randomUUID(),
+        barangay: own.barangay,
+        barangay_id: own.barangay_id,
+        family_name: `Synthetic Filler ${i}`,
+        head_individual_id: randomUUID(),
+        source: 'test',
+      });
+    const first = await search('zamora');
+    assert.equal(first.statusCode, 200, first.body);
+    assert.deepEqual(
+      first
+        .json()
+        .items.map((i: { family_id: string }) => i.family_id)
+        .sort(),
+      both,
+    );
+    assert.ok(first.json().next_cursor, 'more families to read');
+    const all = await walk('zamora');
+    assert.deepEqual(all.ids.sort(), both);
+    assert.ok(all.pages.length >= 2 && all.pages.slice(1).every((n) => n === 0), 'later pages read the fillers and find none');
+    // Fillers are never resolved as identities: they are not counted as unavailable.
+    assert.equal(first.json().unavailable, 0);
+  });
   it('recovers staff receipt without retaining private payload and returns immutable version beside current follow-up', async () => {
     const uuid = randomUUID();
     const response = await f.call('POST', f.path + '/assistance', f.sa, {

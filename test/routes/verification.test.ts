@@ -283,11 +283,32 @@ describe('registration verification (Sprint 9)', () => {
   it('revoking a verification makes the resident unverified with the reason, and they may submit again', async () => {
     const acct = await app.deps.store.repo(C.residentAccounts).findOne({ user_id: anaUserId });
     assert.equal((await call('POST', `/staff/residents/${acct!.id}/verification/revoke`, tawad1, { reason: 'short' })).statusCode, 400);
-    const res = await call('POST', `/staff/residents/${acct!.resident_no}/verification/revoke`, tawad1, {
+    const approvedRow = (await app.deps.store.repo(C.verificationSubmissions).all({ account_id: acct!.id })).find(
+      (s) => s.status === 'Approved',
+    )!;
+    clock.advance(3_600_000);
+    const res = await call('POST', `/staff/residents/${acct!.resident_no}/verification/revoke`, sa, {
       reason: 'Verified by mistake: wrong barangay.',
     });
     assert.equal(res.statusCode, 200, res.body);
     assert.equal(res.json().submission.status, 'Revoked');
+    // E2E 11 Dec 2026: the revocation is recorded beside the approval, not over it.
+    const revokedAt = clock.now().toISOString();
+    const both = (s: Record<string, unknown>) => [
+      s.id,
+      s.decided_at,
+      s.decided_by,
+      s.revoked_at,
+      s.rejection && (s.rejection as { when: string }).when,
+    ];
+    const expected = [approvedRow.id, approvedRow.decided_at, approvedRow.decided_by_name, revokedAt, revokedAt];
+    assert.deepEqual(both(res.json().submission), expected);
+    assert.ok(approvedRow.decided_at! < revokedAt && approvedRow.decided_by_name);
+    const revoker = res.json().submission.revoked_by;
+    assert.ok(revoker && revoker !== approvedRow.decided_by_name, 'the revoker, not the approver');
+    const stored = await app.deps.store.repo(C.verificationSubmissions).require(approvedRow.id);
+    assert.equal(stored.decided_by_user_id, approvedRow.decided_by_user_id);
+    assert.ok(stored.revoked_by_user_id && stored.revoked_by_user_id !== stored.decided_by_user_id);
     // E2E 10 Dec 2026: the account keeps the canonical Rejected (the app's label; "Revoked" is not one), and the staff
     // resident views say the verification was revoked, as the queue's Revoked filter does.
     assert.equal(res.json().resident.status, 'Rejected');
@@ -297,6 +318,8 @@ describe('registration verification (Sprint 9)', () => {
     assert.equal(detail.info_requested, false);
     const latest = (await call('GET', `/staff/verification/${detail.latest_verification_id}`, sa)).json();
     assert.equal(latest.submission.status, 'Revoked');
+    assert.deepEqual(both(latest.submission), expected);
+    assert.deepEqual(both(latest.history.find((h: { id: string }) => h.id === approvedRow.id)), expected, 'the history keeps both');
     const rows = (await call('GET', `/staff/residents?q=${encodeURIComponent(acct!.resident_no)}`, sa)).json().items;
     assert.equal(rows.find((r: { id: string }) => r.id === acct!.id)?.latest_verification_status, 'Revoked');
     const people = await call('GET', `/staff/registry/people?q=${encodeURIComponent(acct!.last_name)}`, sa);
@@ -310,6 +333,9 @@ describe('registration verification (Sprint 9)', () => {
     const v = (await call('GET', '/citizen/verification', ana)).json();
     assert.equal(v.access_level, 'Unverified');
     assert.equal(v.rejection.reason, 'Verification revoked: Verified by mistake: wrong barangay.');
+    assert.equal(v.rejection.when, revokedAt);
+    assert.deepEqual(both(v.current), expected, "the resident's own view keeps the approval too");
+    assert.equal(v.current.revoked_by, revoker);
     assert.equal(v.can_submit, true);
     assert.equal(
       (await call('POST', `/staff/residents/${acct!.id}/verification/revoke`, tawad1, { reason: 'Verified by mistake again.' })).json()
@@ -317,6 +343,19 @@ describe('registration verification (Sprint 9)', () => {
       'NOT_VERIFIED',
     );
     assert.ok((await notes(anaUserId)).includes('verification.revoked'));
+    // Revoked before 11 Dec 2026: decided_* hold the revocation, so they read as revoked_*, with no approval on record.
+    await app.deps.store.repo(C.verificationSubmissions).update(approvedRow.id, {
+      decided_at: revokedAt,
+      decided_by_name: revoker,
+      revoked_at: null,
+      revoked_by_user_id: null,
+      revoked_by_name: null,
+    });
+    const older = (await call('GET', `/staff/verification/${approvedRow.id}`, sa)).json().submission;
+    assert.deepEqual(
+      [older.decided_at, older.decided_by, older.revoked_at, older.revoked_by, older.rejection.when],
+      [null, null, revokedAt, revoker, revokedAt],
+    );
   });
 
   it('a confirmed duplicate (blocked) cannot be verified or submit', async () => {

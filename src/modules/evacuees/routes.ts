@@ -16,7 +16,7 @@ import {
   officeAccessList,
 } from '../access/office-access.ts';
 import { assertVersion } from '../audit/no-change.ts';
-import { evacuationFamily, qrFamily } from './identity.ts';
+import { evacuationFamily, NAME_SEARCH_BUDGET, qrFamily, searchFamilies } from './identity.ts';
 import {
   access,
   ownAssistance,
@@ -118,7 +118,22 @@ export const evacuationRoutes: FastifyPluginAsyncZod = async (app) => {
         ...base,
         operationId: 'listScopedEvacuationFamilyIdentities',
         summary: 'Current canonical family picker under registration and office scope; no resident-directory grant',
-        querystring: paging.extend({ office_id: z.uuid() }),
+        querystring: paging.extend({
+          office_id: z.uuid(),
+          q: z
+            .string()
+            .trim()
+            .max(100)
+            .refine((s) => s.length !== 1, 'Type at least 2 letters of the name')
+            .optional()
+            .meta({
+              description:
+                'Name search (E2E 11 Dec 2026): at least 2 characters (empty means no search), ignoring case and accents. ' +
+                'Matches a family whose family name, head\'s name (also as "Last, First") or any member\'s name contains it. ' +
+                `Reads at most ${NAME_SEARCH_BUDGET} of the office's families per request, so a page can hold fewer than limit ` +
+                'families, or none, while next_cursor is set: follow next_cursor until it is null to search them all.',
+            }),
+        }),
         response: {
           200: z.object({
             items: z.array(Identity),
@@ -144,13 +159,20 @@ export const evacuationRoutes: FastifyPluginAsyncZod = async (app) => {
         office(ctx, req.query.office_id);
         await tx.repo(C.offices).require(req.query.office_id);
         const bars = (await tx.repo(C.barangays).find({})).filter((b) => ctx.person.scope === 'lgu' || ctx.person.scope.includes(b.name));
-        const page = await tx.repo(C.families).list({ ...req.query, in: { barangay_id: bars.map((b) => b.id) } });
+        const { limit, cursor, q } = req.query;
+        const barangayIds = bars.map((b) => b.id);
+        const page = q
+          ? await searchFamilies(tx, barangayIds, q, limit, cursor)
+          : await tx
+              .repo(C.families)
+              .list({ in: { barangay_id: barangayIds }, limit, cursor })
+              .then((p) => ({ families: p.items, next_cursor: p.next_cursor }));
         // E2E 10 Dec 2026: one family whose identity is unavailable made the whole picker answer 403 ("Current resident
         // identity is unavailable"), for every staff member and the Super Admin. Such a family is left out of the page and
         // counted instead; the single-family lookup still gives the reason.
         const items: Array<z.infer<typeof Identity>> = [];
         let unavailable = 0;
-        for (const family of page.items) {
+        for (const family of page.families) {
           try {
             items.push({ ...(await evacuationFamily(tx, family.id)), arrival_confirmed: false, admission_authorized: false });
           } catch (e) {

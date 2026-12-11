@@ -37,6 +37,15 @@ export function lit(s: string): string {
   return `'${s.replace(/'/g, "''")}'`;
 }
 
+/**
+ * The expression a unique key's index is built on, for one field: NULLIF turns a JSON null into SQL NULL, so a key with
+ * a null part never collides (SQL semantics, as in the other adapters). where.ts writes an equality on such a field over
+ * this same expression, so the planner can use the index; keep the two the same text.
+ */
+export function uniqueKeyExpr(field: string): string {
+  return `NULLIF(data->${lit(field)}, 'null'::jsonb)`;
+}
+
 /** Index names: `<table>__<suffix>`, kept under Postgres's 63-byte limit. */
 function idx(table: string, suffix: string): string {
   const name = `${table}__${suffix}`;
@@ -79,7 +88,7 @@ export function collectionDdl(spec: SpecShape, schema?: string): DdlStatement[] 
   // A unique key with a null part never collides (SQL semantics, as in the other adapters): NULLIF turns a JSON null
   // into SQL NULL, and jsonb keeps 1 and "1" distinct.
   for (const [i, fields] of (spec.unique ?? []).entries()) {
-    index(`u${i}`, true, fields.map((f) => `(NULLIF(data->${lit(f)}, 'null'::jsonb))`).join(', '));
+    index(`u${i}`, true, fields.map((f) => `(${uniqueKeyExpr(f)})`).join(', '));
   }
   for (const [i, fields] of (spec.indexes ?? []).entries()) {
     index(`i${i}`, false, fields.map((f) => (SYSTEM.has(f) ? f : `(data->${lit(f)})`)).join(', '));

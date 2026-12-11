@@ -4,8 +4,10 @@ The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod rout
 
 ## Unreleased: after the end-to-end test (11 Dec 2026)
 
-OpenAPI to refreeze. New response fields on the duplicate pairs; nothing removed or renamed, no request, path,
-operationId or enum changes.
+OpenAPI refrozen. New response fields on the duplicate pairs and on verification submissions, and one new optional
+query parameter; nothing removed or renamed, no request field made required, no path, operationId or enum changes. One
+meaning change on an existing field (`decided_at` / `decided_by` of a Revoked verification submission) and new resident
+notice wording, below. The items marked 11 Dec 2026 were decided by the team on the owner's behalf.
 - **Staff duplicate pairs** (`GET /staff/duplicates`, `GET /staff/duplicates/{id}`, and the pair returned by
   `POST /staff/duplicates/{id}/resolve` and `/reopen`): `match` stays what the matcher found when it flagged the pair (it
   is never re-scored, and a pair is not settled because an account changed). New `match_now` (`{ rule, fields, score }`,
@@ -16,6 +18,37 @@ operationId or enum changes.
   flagged; new `matched_now` (the details that match now, or null) and `details_changed`, with the same meaning.
 - **`GET /staff/command-people/{personId}`**: unchanged contract. Its two reads by person are now indexed on Postgres
   too (migration 0017).
+- **`GET /staff/evacuation-family-identities`** (`listScopedEvacuationFamilyIdentities`, 11 Dec 2026): new optional
+  `q`, a name search. 2 to 100 characters after trimming (1 character is 400 `VALIDATION_FAILED`; empty means no
+  search), ignoring case and accents; a family matches when its family name, its head's name (also as "Last, First") or
+  any member's name contains it. One request reads at most 200 of the office's families (in the order of the plain
+  picker), so a page can hold fewer than `limit` families, or none, while `next_cursor` is set: follow `next_cursor`
+  until it is null to search them all. `unavailable` counts the matching families left out. Cursors are the plain
+  picker's, so a client can switch between the two. Without `q`, unchanged.
+- **Verification submissions** (`VerificationSubmission`: `GET /citizen/verification` `current`, and the citizen
+  submit and respond replies; `GET /staff/verification-queue` rows; `GET /staff/verification/{id}` `submission` and
+  `history[]`; the `submission` of `POST /staff/verification/{id}/decision` and
+  `POST /staff/residents/{id}/verification/revoke`), 11 Dec 2026: new `revoked_at` and `revoked_by` (the staff name),
+  null unless the submission is Revoked. A revocation no longer writes over the approval: for a Revoked submission,
+  `decided_at` / `decided_by` are now when and by whom it was **approved** (they were the revocation). `rejection.when`
+  stays the revocation time. A submission revoked before 11 Dec 2026 lost its approval: it reads `decided_at` /
+  `decided_by` null, and `revoked_at` / `revoked_by` hold what `decided_*` held. Clients that showed `decided_by` as the
+  revoker of a Revoked attempt should show `revoked_by`, and can list the approval from `decided_*`.
+- **Resident notices for incident reports** (11 Dec 2026):
+  - `case.command.closure_review`: the body adds, on a new line, the `public_message` staff sent with
+    `POST /staff/command-incidents/{id}/closure` ("Update the resident sees"), as `case.command.responding` already did.
+  - `case.command.closed`: for a report closed after a review found it not actionable, "Your report is closed. Staff
+    found nothing a response team could act on, so no team was sent. Thank you for reporting."; a duplicate, "Your
+    report is closed. Staff found it is about an incident already reported, and it is followed up with that report.
+    Thank you for reporting.". Otherwise unchanged.
+  - New `case.command.responders_arrived` (`Incident report <ref> · Processing` / "Responders have arrived at the
+    reported location.", and the staff's `public_message` on a new line; `data.kind` `arrived`; deep link
+    `milagros://command-reports/<id>`), from the new event `command.responders_arrived`: the first
+    `POST /staff/command-incidents/{id}/response` with `action: arrived` since the current dispatch, on an SOS or report
+    a resident sent. When that is also the first response, it is sent instead of `case.command.responding`. No notice
+    for the other response actions. On by the ruling `command_arrival_notice` (setting `resident_case_notices`).
+- **Postgres store** and **auth**: no contract change. Reads by a unique key can use its index on Postgres; the
+  per-request auth checks read their two independent inputs at once (nothing cached or skipped).
 
 ## Unreleased: families without the app can be registered as evacuees (owner decision, 10 Dec 2026)
 

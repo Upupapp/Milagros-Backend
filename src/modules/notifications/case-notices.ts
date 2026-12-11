@@ -49,6 +49,12 @@ export const CASE_EVENTS = {
    * previous_phase, outcome.
    */
   commandReview: 'command.review_recorded',
+  /**
+   * command/cases.ts `mutate` (decided 11 Dec 2026 by the team on the owner's behalf): responders were recorded as arrived
+   * (response action `arrived`), the first time for the current dispatch, in place of a phase notice when the arrival is
+   * also the first response. Payload: user_id, ref, phase, previous_phase, message (when staff wrote one).
+   */
+  commandArrival: 'command.responders_arrived',
   /** relief-coverage decision and relief-physical writes. Payload: user_id, intake_id, change (the decision or physical kind). */
   relief: 'relief.tracking_changed',
   /**
@@ -102,8 +108,26 @@ const COMMAND_REVIEW_OUTCOME_BODY: Record<z.infer<typeof ReviewOutcome>, string>
   not_actionable: 'Staff reviewed your report and found nothing a response team can act on, so no team will be sent.',
   duplicate: 'Staff reviewed your report and found it is about an incident already reported. It is followed up with that report.',
 };
-/** The staff's own message to the resident, added on its own line to a Processing notice, at most this long (as stored). */
+/**
+ * Decided 11 Dec 2026 by the team on the owner's behalf (E2E): the Completed notice for a report closed after a review
+ * found it not actionable or a duplicate says why no team came, in the words of COMMAND_REVIEW_OUTCOME_BODY, instead of
+ * the stock "Your report is closed. Thank you for reporting.".
+ */
+const COMMAND_CLOSED_AFTER_REVIEW: Record<z.infer<typeof ReviewOutcome>, string> = {
+  not_actionable: 'Your report is closed. Staff found nothing a response team could act on, so no team was sent. Thank you for reporting.',
+  duplicate:
+    'Your report is closed. Staff found it is about an incident already reported, and it is followed up with that report. ' +
+    'Thank you for reporting.',
+};
+/** Decided 11 Dec 2026 by the team on the owner's behalf: the notice when responders arrive (response action `arrived`). */
+const COMMAND_ARRIVAL_BODY = 'Responders have arrived at the reported location.';
+/** The staff's own message to the resident, added on its own line to the notice, at most this long (as stored). */
 const COMMAND_NOTICE_MESSAGE_MAX = 500;
+/**
+ * The phases whose notice carries that message: Processing (BE-22) and, decided 11 Dec 2026 by the team on the owner's
+ * behalf (E2E: the "Update the resident sees" text was left out), Under Verification when staff propose closure.
+ */
+const COMMAND_MESSAGE_PHASES: ReadonlySet<string> = new Set(['responding', 'closure_review']);
 
 type Payload = Record<string, unknown>;
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
@@ -123,16 +147,27 @@ interface CaseNoticeDef {
   data: (p: Payload, entityId: string) => Record<string, string>;
 }
 
+/** The notice body with the message staff wrote for the resident (`message`, the citizen-facing public update) on a new line. */
+const withMessage = (body: string, p: Payload) => {
+  const message = str(p['message']).trim().slice(0, COMMAND_NOTICE_MESSAGE_MAX);
+  return message ? `${body}\n${message}` : body;
+};
+
 // ---- Keep status words to app_status.dart labels (Q-05). Command wording (owner, 18 Nov 2026; BE-22): the title names the
 // report and the app's chip label ("Incident report IR-… · Under Review"); the body is the app's stage line. A Processing
-// notice adds the message the staff wrote for the resident (`message`, the citizen-facing public update) on a new line.
+// or Under Verification notice adds the message the staff wrote for the resident on a new line.
 const commandNotice = (phase: keyof typeof COMMAND_PHASE_LABEL, when: string): CaseNoticeDef => ({
   when,
   title: (p) => `Incident report ${str(p['ref'])} · ${COMMAND_PHASE_LABEL[phase]}`,
   body: (p) => {
-    if (phase === 'closure_review' && str(p['previous_phase']) === 'received') return COMMAND_CLOSING_WITHOUT_RESPONSE;
-    const message = phase === 'responding' ? str(p['message']).trim().slice(0, COMMAND_NOTICE_MESSAGE_MAX) : '';
-    return message ? `${COMMAND_NOTICE_BODY[phase]}\n${message}` : COMMAND_NOTICE_BODY[phase];
+    const outcome = reviewOutcomeOf(p);
+    const body =
+      phase === 'closure_review' && str(p['previous_phase']) === 'received'
+        ? COMMAND_CLOSING_WITHOUT_RESPONSE
+        : phase === 'closed' && outcome
+          ? COMMAND_CLOSED_AFTER_REVIEW[outcome]
+          : COMMAND_NOTICE_BODY[phase];
+    return COMMAND_MESSAGE_PHASES.has(phase) ? withMessage(body, p) : body;
   },
   deepLink: (_p, id) => `milagros://command-reports/${id}`,
   data: (p, id) => ({ case_id: id, ref: str(p['ref']), phase, status: COMMAND_PHASE_LABEL[phase] }),
@@ -194,8 +229,8 @@ const COMMAND_WHEN: Record<keyof typeof COMMAND_PHASE_LABEL, string> = {
   validated: 'Staff validate a command report (or cancel its dispatch)',
   dispatched: 'Staff dispatch response resources',
   responding: 'Staff record the first response update (or a closure proposal is returned, or an admission confirmed)',
-  closure_review: 'Staff propose closure for independent review',
-  closed: 'An independent reviewer approves the closure',
+  closure_review: 'Staff propose closure for independent review (with the message staff wrote for the resident, if any)',
+  closed: 'An independent reviewer approves the closure (for a report reviewed as not actionable or a duplicate, it says so)',
 };
 const RELIEF_WHEN: Record<ReliefChange, string> = {
   approve: 'A relief request is approved',
@@ -239,6 +274,21 @@ export const CASE_NOTICES: Record<string, CaseNoticeDef> = {
       outcome: reviewOutcomeOf(p) ?? '',
     }),
   },
+  'command.responders_arrived': {
+    when:
+      'Staff record that responders arrived at an SOS or incident report (once per dispatch; in place of the Processing notice ' +
+      'when it is the first response). Other response updates send no notice',
+    title: (p) => `Incident report ${str(p['ref'])} · ${COMMAND_PHASE_LABEL.responding}`,
+    body: (p) => withMessage(COMMAND_ARRIVAL_BODY, p),
+    deepLink: (_p, id) => `milagros://command-reports/${id}`,
+    data: (p, id) => ({
+      case_id: id,
+      ref: str(p['ref']),
+      phase: str(p['phase']) || 'responding',
+      status: COMMAND_PHASE_LABEL.responding,
+      kind: 'arrived',
+    }),
+  },
   ...Object.fromEntries(
     Object.entries(RELIEF_WHEN).map(([change, when]) => [`relief.${change}`, reliefNotice(change as ReliefChange, when)]),
   ),
@@ -273,13 +323,15 @@ export function caseNoticeKey(type: string, payload: Payload): string | null {
         ? reviewOutcomeOf(payload)
           ? 'command.review_outcome'
           : null
-        : type === CASE_EVENTS.relief
-          ? `relief.${str(payload['change'])}`
-          : type === CASE_EVENTS.evacuation
-            ? `evacuation.${str(payload['change'])}`
-            : type === CASE_EVENTS.fee
-              ? 'request.fee_assessed'
-              : null;
+        : type === CASE_EVENTS.commandArrival
+          ? 'command.responders_arrived'
+          : type === CASE_EVENTS.relief
+            ? `relief.${str(payload['change'])}`
+            : type === CASE_EVENTS.evacuation
+              ? `evacuation.${str(payload['change'])}`
+              : type === CASE_EVENTS.fee
+                ? 'request.fee_assessed'
+                : null;
   return key && Object.hasOwn(CASE_NOTICES, key) ? key : null;
 }
 

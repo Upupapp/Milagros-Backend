@@ -102,6 +102,85 @@ describe('resident case notices registry', () => {
     );
   });
 
+  it("11 Dec 2026 (the team, on the owner's behalf): Under Verification carries the message staff wrote for the resident", () => {
+    const body = (p: Record<string, unknown>) => CASE_NOTICES['command.closure_review']!.body({ ref: 'IR-2026-0001', ...p });
+    assert.equal(
+      body({ previous_phase: 'responding', message: '  The road is clear again.  ' }),
+      'The response is finished and is being verified before your report is closed.\nThe road is clear again.',
+    );
+    assert.equal(
+      body({ previous_phase: 'received', message: 'Nothing to send a team for.' }),
+      'Staff reviewed your report and are closing it without sending a response team.\nNothing to send a team for.',
+    );
+    assert.equal(
+      body({ previous_phase: 'responding', message: '   ' }),
+      'The response is finished and is being verified before your report is closed.',
+    );
+    // Completed keeps the stock line; staff messages stay on Processing and Under Verification only.
+    assert.equal(CASE_NOTICES['command.closed']!.body({ message: 'x' }), 'Your report is closed. Thank you for reporting.');
+  });
+
+  it("11 Dec 2026 (the team, on the owner's behalf): a report closed after a not-actionable or duplicate review says so", () => {
+    const closed = (outcome?: string) =>
+      caseNotice(
+        event(CASE_EVENTS.command, {
+          user_id: 'u-1',
+          ref: 'IR-2026-0001',
+          phase: 'closed',
+          previous_phase: 'closure_review',
+          ...(outcome ? { outcome } : {}),
+        }),
+      )!.notice;
+    assert.equal(
+      closed('not_actionable').body,
+      'Your report is closed. Staff found nothing a response team could act on, so no team was sent. Thank you for reporting.',
+    );
+    assert.equal(
+      closed('duplicate').body,
+      'Your report is closed. Staff found it is about an incident already reported, and it is followed up with that report. ' +
+        'Thank you for reporting.',
+    );
+    assert.equal(closed().body, 'Your report is closed. Thank you for reporting.');
+    assert.equal(closed('validate').body, 'Your report is closed. Thank you for reporting.', 'only the two review findings');
+    for (const outcome of ['not_actionable', 'duplicate']) {
+      assert.equal(closed(outcome).title, 'Incident report IR-2026-0001 · Completed');
+      assert.equal(closed(outcome).kind, 'case.command.closed');
+      assert.ok(!LABELS.includes(closed(outcome).body));
+    }
+  });
+
+  it("11 Dec 2026 (the team, on the owner's behalf): responders arriving is its own notice, Processing, with the staff message", () => {
+    assert.equal(CASE_EVENTS.commandArrival, 'command.responders_arrived');
+    assert.equal(caseNoticeKey(CASE_EVENTS.commandArrival, {}), 'command.responders_arrived');
+    const payload = { user_id: 'u-1', ref: 'IR-2026-0001', phase: 'responding', previous_phase: 'dispatched' };
+    assert.deepEqual(caseNotice(event(CASE_EVENTS.commandArrival, payload)), {
+      key: 'command.responders_arrived',
+      notice: {
+        user_id: 'u-1',
+        category: 'requests',
+        kind: 'case.command.responders_arrived',
+        level: 'info',
+        event_id: 'ev-1',
+        title: 'Incident report IR-2026-0001 · Processing',
+        body: 'Responders have arrived at the reported location.',
+        deep_link: 'milagros://command-reports/case-1',
+        data: {
+          notice: 'command.responders_arrived',
+          case_id: 'case-1',
+          ref: 'IR-2026-0001',
+          phase: 'responding',
+          status: 'Processing',
+          kind: 'arrived',
+        },
+      },
+    });
+    assert.equal(
+      caseNotice(event(CASE_EVENTS.commandArrival, { ...payload, message: 'The team is at the bridge.' }))!.notice.body,
+      'Responders have arrived at the reported location.\nThe team is at the bridge.',
+    );
+    assert.ok(LABELS.includes('Processing'));
+  });
+
   it('builds a requests-channel notice with a deep link, and none without a resident or a record', () => {
     const n = caseNotice(event(CASE_EVENTS.command, { user_id: 'u-1', ref: 'IR-2026-0001', phase: 'dispatched' }));
     assert.deepEqual(n, {
@@ -252,6 +331,7 @@ describe('resident case notices cannot drift from what the services emit', () =>
     const live = new Set([
       ...emitted.command.map((p) => `command.${p}`),
       'command.review_outcome', // emitted by command/cases.ts mutate (verify: not actionable or duplicate), E2E 10 Dec 2026
+      'command.responders_arrived', // emitted by command/cases.ts mutate (response: arrived), 11 Dec 2026
       ...emitted.relief.map((c) => `relief.${c}`),
       ...emitted.evacuation.map((c) => `evacuation.${c}`),
       'request.fee_assessed', // emitted by requests/staff.ts assessFee (E2E2-07)

@@ -12148,12 +12148,28 @@
             "type": "string"
           },
           "decided_at": {
+            "description": "When staff decided the submission (approve, reject, request info). For a Revoked submission, when it was approved (E2E 11 Dec 2026: a revocation no longer writes over it); null for one revoked before 11 Dec 2026 or never approved here.",
             "type": [
               "string",
               "null"
             ]
           },
           "decided_by": {
+            "description": "Who decided it (for a Revoked submission, who approved it)",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "revoked_at": {
+            "description": "E2E 11 Dec 2026: when the approval was revoked (status Revoked; also `rejection.when`); null otherwise",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "revoked_by": {
+            "description": "E2E 11 Dec 2026: who revoked it; null otherwise",
             "type": [
               "string",
               "null"
@@ -12253,6 +12269,8 @@
           "submitted_at",
           "decided_at",
           "decided_by",
+          "revoked_at",
+          "revoked_by",
           "checks",
           "rejection",
           "source",
@@ -12431,12 +12449,28 @@
             "type": "string"
           },
           "decided_at": {
+            "description": "When staff decided the submission (approve, reject, request info). For a Revoked submission, when it was approved (E2E 11 Dec 2026: a revocation no longer writes over it); null for one revoked before 11 Dec 2026 or never approved here.",
             "type": [
               "string",
               "null"
             ]
           },
           "decided_by": {
+            "description": "Who decided it (for a Revoked submission, who approved it)",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "revoked_at": {
+            "description": "E2E 11 Dec 2026: when the approval was revoked (status Revoked; also `rejection.when`); null otherwise",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "revoked_by": {
+            "description": "E2E 11 Dec 2026: who revoked it; null otherwise",
             "type": [
               "string",
               "null"
@@ -12610,6 +12644,8 @@
           "submitted_at",
           "decided_at",
           "decided_by",
+          "revoked_at",
+          "revoked_by",
           "checks",
           "rejection",
           "source",
@@ -94212,6 +94248,16 @@
             "in": "query",
             "name": "office_id",
             "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "description": "Name search (E2E 11 Dec 2026): at least 2 characters (empty means no search), ignoring case and accents. Matches a family whose family name, head's name (also as \"Last, First\") or any member's name contains it. Reads at most 200 of the office's families per request, so a page can hold fewer than limit families, or none, while next_cursor is set: follow next_cursor until it is null to search them all."
           }
         ],
         "security": [

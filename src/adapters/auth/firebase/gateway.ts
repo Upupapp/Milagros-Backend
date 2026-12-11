@@ -31,6 +31,43 @@ async function identityCall<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
+/** What currentPrincipal reads of a Firebase user (firebase-admin `UserRecord`). */
+interface FirebaseUserRecord {
+  disabled: boolean;
+  tokensValidAfterTime?: string | undefined;
+  email?: string | undefined;
+  phoneNumber?: string | undefined;
+}
+
+/**
+ * The current principal for a uid, checked on every request (never cached): the Firebase user is not disabled and its
+ * tokens were not revoked after `authTime`, then the app's mapping is enabled for exactly this uid; then `hydrate`.
+ *
+ * The two reads are independent (both need only the uid), so they are made at once (E2E 11 Dec 2026: staff saves on
+ * staging took 5-7 s, and these were two sequential round trips to Google on every request). The checks and their
+ * errors stay in the same order: a failed or refused user read wins over anything the mapping read found.
+ */
+export async function currentPrincipal(
+  uid: string,
+  authTime: number,
+  read: { user: () => Promise<FirebaseUserRecord>; mapping: () => Promise<Record<string, unknown> | undefined> },
+  hydrate?: (uid: string) => Promise<void>,
+): Promise<FirebasePrincipal> {
+  const [userRead, mappingRead] = await Promise.allSettled([read.user(), read.mapping()]);
+  if (userRead.status === 'rejected') throw userRead.reason;
+  const user = userRead.value;
+  const validAfter = Date.parse(user.tokensValidAfterTime ?? '');
+  if (user.disabled || !Number.isFinite(validAfter) || !Number.isFinite(authTime) || authTime <= 0 || validAfter / 1000 > authTime)
+    throw new AuthError('INVALID_TOKEN', 'Firebase identity revoked');
+  if (mappingRead.status === 'rejected') throw mappingRead.reason;
+  const mapping = mappingRead.value;
+  if (!mapping || mapping['enabled'] !== true || mapping['firebase_uid'] !== uid || typeof mapping['canonical_user_id'] !== 'string') {
+    throw new AuthError('INVALID_CREDENTIALS', 'Identity is not provisioned for this application');
+  }
+  await hydrate?.(uid);
+  return { uid, email: user.email ?? null, phone: user.phoneNumber ?? null, authTime, canonicalUserId: mapping['canonical_user_id'] };
+}
+
 /** Existing Firebase project only. This gateway never creates identities, mappings or roles. */
 export function firebaseGateway(
   projectId: string,
@@ -52,18 +89,16 @@ export function firebaseGateway(
     initializeApp({ projectId, ...(authEmulator ? {} : { credential: applicationDefault() }) }, name);
   const auth = getAuth(app),
     db = getFirestore(app);
-  const current = async (uid: string, authTime: number): Promise<FirebasePrincipal> => {
-    const user = await identityCall(() => auth.getUser(uid));
-    const validAfter = Date.parse(user.tokensValidAfterTime ?? '');
-    if (user.disabled || !Number.isFinite(validAfter) || !Number.isFinite(authTime) || authTime <= 0 || validAfter / 1000 > authTime)
-      throw new AuthError('INVALID_TOKEN', 'Firebase identity revoked');
-    const mapping = (await db.collection(mappingCollection).doc(uid).get()).data();
-    if (!mapping || mapping['enabled'] !== true || mapping['firebase_uid'] !== uid || typeof mapping['canonical_user_id'] !== 'string') {
-      throw new AuthError('INVALID_CREDENTIALS', 'Identity is not provisioned for this application');
-    }
-    await hydrate?.(uid);
-    return { uid, email: user.email ?? null, phone: user.phoneNumber ?? null, authTime, canonicalUserId: mapping['canonical_user_id'] };
-  };
+  const current = (uid: string, authTime: number): Promise<FirebasePrincipal> =>
+    currentPrincipal(
+      uid,
+      authTime,
+      {
+        user: () => identityCall(() => auth.getUser(uid)),
+        mapping: async () => (await db.collection(mappingCollection).doc(uid).get()).data(),
+      },
+      hydrate,
+    );
   return {
     current,
     async enrollmentIdentity(email, password, create) {

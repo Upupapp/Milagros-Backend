@@ -11,7 +11,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FileStore } from '../../src/adapters/data/file/file-store.ts';
-import { rethrowFirebaseIdentityError } from '../../src/adapters/auth/firebase/gateway.ts';
+import { currentPrincipal, rethrowFirebaseIdentityError } from '../../src/adapters/auth/firebase/gateway.ts';
 
 async function fixture(directory?: string) {
   const clock = new ManualClock(),
@@ -206,6 +206,123 @@ describe('Firebase backend session boundary (injected gateway; no cloud)', () =>
       await reopened?.close();
       // This test created and owns the exact temporary directory; never a real/accepted cohort.
       await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('Firebase principal check on every request (E2E 11 Dec 2026: the two reads at once, the checks in order)', () => {
+  const AUTH_TIME = 1_765_000_000;
+  const okUser = { disabled: false, tokensValidAfterTime: new Date((AUTH_TIME - 60) * 1000).toUTCString(), email: 'staff@example.test' };
+  const okMapping = { enabled: true, firebase_uid: 'fb-1', canonical_user_id: 'user-1' };
+  /** A read that settles only when released, recording when it started. */
+  const deferred = <T>(log: string[], name: string, value: () => T) => {
+    let release!: () => void;
+    const settled = new Promise<void>((r) => (release = r));
+    return {
+      read: async () => {
+        log.push(`${name}:start`);
+        await settled;
+        log.push(`${name}:end`);
+        return value();
+      },
+      release: () => release(),
+    };
+  };
+  const code = async (p: Promise<unknown>) => {
+    try {
+      await p;
+      return 'ok';
+    } catch (e) {
+      return e instanceof AuthError ? e.code : (e as Error).message;
+    }
+  };
+
+  it('starts the mapping read without waiting for the user read, and still checks every time', async () => {
+    const log: string[] = [];
+    const user = deferred(log, 'user', () => okUser);
+    const mapping = deferred(log, 'mapping', () => okMapping);
+    const hydrated: string[] = [];
+    const principal = currentPrincipal('fb-1', AUTH_TIME, { user: user.read, mapping: mapping.read }, async (uid) => {
+      hydrated.push(uid);
+    });
+    await new Promise((r) => setImmediate(r));
+    assert.deepEqual(log, ['user:start', 'mapping:start'], 'both reads are in flight before either answers');
+    assert.deepEqual(hydrated, []);
+    mapping.release();
+    user.release();
+    assert.deepEqual(await principal, {
+      uid: 'fb-1',
+      email: 'staff@example.test',
+      phone: null,
+      authTime: AUTH_TIME,
+      canonicalUserId: 'user-1',
+    });
+    assert.deepEqual(hydrated, ['fb-1'], 'hydrated only after both checks passed');
+  });
+
+  it('keeps the order of the checks and their errors', async () => {
+    const run = (user: () => Promise<typeof okUser>, mapping: () => Promise<Record<string, unknown> | undefined>) => {
+      const hydrated: string[] = [];
+      return {
+        hydrated,
+        result: code(currentPrincipal('fb-1', AUTH_TIME, { user, mapping }, async (uid) => void hydrated.push(uid))),
+      };
+    };
+    const fail = (message: string) => () => Promise.reject(new Error(message));
+    const revokedNow = { ...okUser, tokensValidAfterTime: new Date((AUTH_TIME + 60) * 1000).toUTCString() };
+    const cases: Array<[string, ReturnType<typeof run>, string]> = [
+      [
+        'a refused user read wins over a failed mapping read',
+        run(() => Promise.reject(new AuthError('INVALID_TOKEN', 'x')), fail('firestore down')),
+        'INVALID_TOKEN',
+      ],
+      [
+        'a failed user read wins over a missing mapping',
+        run(fail('identity toolkit down'), async () => undefined),
+        'identity toolkit down',
+      ],
+      [
+        'a disabled user wins over a failed mapping read',
+        run(async () => ({ ...okUser, disabled: true }), fail('firestore down')),
+        'INVALID_TOKEN',
+      ],
+      [
+        'tokens revoked after sign-in',
+        run(
+          async () => revokedNow,
+          async () => okMapping,
+        ),
+        'INVALID_TOKEN',
+      ],
+      ['then a failed mapping read', run(async () => okUser, fail('firestore down')), 'firestore down'],
+      [
+        'then a missing mapping',
+        run(
+          async () => okUser,
+          async () => undefined,
+        ),
+        'INVALID_CREDENTIALS',
+      ],
+      [
+        'a mapping for another uid',
+        run(
+          async () => okUser,
+          async () => ({ ...okMapping, firebase_uid: 'fb-2' }),
+        ),
+        'INVALID_CREDENTIALS',
+      ],
+      [
+        'a turned-off mapping',
+        run(
+          async () => okUser,
+          async () => ({ ...okMapping, enabled: false }),
+        ),
+        'INVALID_CREDENTIALS',
+      ],
+    ];
+    for (const [what, c, expected] of cases) {
+      assert.equal(await c.result, expected, what);
+      assert.deepEqual(c.hydrated, [], `${what}: not hydrated`);
     }
   });
 });

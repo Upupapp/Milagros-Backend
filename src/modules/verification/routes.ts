@@ -39,8 +39,20 @@ const Submission = z
     id_scan_file_id: z.string().nullable(),
     selfie_file_id: z.string().nullable(),
     submitted_at: z.string(),
-    decided_at: z.string().nullable(),
-    decided_by: z.string().nullable(),
+    decided_at: z
+      .string()
+      .nullable()
+      .meta({
+        description:
+          'When staff decided the submission (approve, reject, request info). For a Revoked submission, when it was approved ' +
+          '(E2E 11 Dec 2026: a revocation no longer writes over it); null for one revoked before 11 Dec 2026 or never approved here.',
+      }),
+    decided_by: z.string().nullable().meta({ description: 'Who decided it (for a Revoked submission, who approved it)' }),
+    revoked_at: z
+      .string()
+      .nullable()
+      .meta({ description: 'E2E 11 Dec 2026: when the approval was revoked (status Revoked; also `rejection.when`); null otherwise' }),
+    revoked_by: z.string().nullable().meta({ description: 'E2E 11 Dec 2026: who revoked it; null otherwise' }),
     checks: Checks.nullable(),
     rejection: Rejection.nullable(),
     source: z.enum(['app', 'seed']),
