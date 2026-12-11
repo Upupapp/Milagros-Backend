@@ -425,6 +425,7 @@ describe('BE-S02 preparedness contracts', () => {
     assert.equal(body.items.length, 27);
     assert.deepEqual(body.access, { people: true, incidents: true });
     assert.equal(body.trend, null);
+    assert.equal(body.detail, null, 'the lower row is for one barangay only');
     const row = (name: string) => body.items.find((r: P) => r.barangay === name) as P;
     const m = row('Matanglad');
     assert.equal(m.readiness.complete, 3);
@@ -443,6 +444,14 @@ describe('BE-S02 preparedness contracts', () => {
     assert.equal(later.items[0].readiness.counted, false, 'a review past its date is not counted');
     assert.equal(later.trend.bucket, 'month');
     assert.ok(later.trend.points.length <= 12);
+    const d = later.detail;
+    assert.ok(Array.isArray(d.disasters) && Array.isArray(d.centres) && Array.isArray(d.teams), JSON.stringify(d));
+    assert.ok(d.incidents.located <= d.incidents.total && d.incidents.pins.length === d.incidents.located);
+    assert.equal(typeof d.contacts, 'number');
+    assert.ok(
+      d.disasters.every((x: { evacuated: unknown }) => x.evacuated === null),
+      'evacuations are not tied to a barangay yet',
+    );
     await grant(['View'], ['Tawad']);
     const scoped = await call('GET', '/staff/barangay-risk-profiles', viewer);
     assert.equal(scoped.statusCode, 200, scoped.body);
@@ -451,6 +460,9 @@ describe('BE-S02 preparedness contracts', () => {
       scoped.json().items.map((r: P) => [r.barangay, r.people, r.incidents_12mo]),
       [['Tawad', null, null]],
     );
+    const own = await call('GET', `/staff/barangay-risk-profiles?barangay_id=${tawad}`, viewer);
+    assert.equal(own.statusCode, 200, own.body);
+    assert.deepEqual(own.json().detail, { disasters: null, centres: null, teams: null, contacts: null, incidents: null });
     assert.equal((await call('GET', `/staff/barangay-risk-profiles?barangay_id=${barangay}`, viewer)).statusCode, 403);
     assert.equal((await call('GET', '/staff/barangay-risk-profiles?barangay_id=00000000-0000-4000-8000-000000000000', sa)).statusCode, 404);
     const other = await call('PUT', '/staff/users/viewer/grants', sa, {

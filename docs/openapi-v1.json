@@ -31945,7 +31945,7 @@
         "tags": [
           "sakuna"
         ],
-        "description": "Read-only, under Sakuna › Barangay preparedness View. Readiness counts Complete planning checks of five for a validated, current assessment only; no calculated hazard score. `people` needs Residents › Resident registry and `incidents_12mo` Incident reports or Command & response: without them they are null. With `barangay_id`, one barangay and `trend` (incidents by calendar month).",
+        "description": "Read-only, under Sakuna › Barangay preparedness View. Readiness counts Complete planning checks of five for a validated, current assessment only; no calculated hazard score. `people` needs Residents › Resident registry and `incidents_12mo` Incident reports or Command & response: without them they are null. With `barangay_id`, one barangay, `trend` (incidents by calendar month) and `detail` (past disasters, incident pins, centers, response teams and contacts, each null without its own access).",
         "parameters": [
           {
             "schema": {
@@ -32340,13 +32340,251 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "detail": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "disasters": {
+                              "anyOf": [
+                                {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "string"
+                                      },
+                                      "name": {
+                                        "type": "string"
+                                      },
+                                      "started_on": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      },
+                                      "families_affected": {
+                                        "anyOf": [
+                                          {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ],
+                                        "description": "Families in the validated damage assessment"
+                                      },
+                                      "evacuated": {
+                                        "anyOf": [
+                                          {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ],
+                                        "description": "Families evacuated from this barangay; null until check-ins are tied to a disaster"
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "name",
+                                      "started_on",
+                                      "families_affected",
+                                      "evacuated"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Needs Damage & needs; validated assessments in your offices only, newest first"
+                            },
+                            "incidents": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "total": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "located": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "pins": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "lat": {
+                                            "type": "number"
+                                          },
+                                          "lng": {
+                                            "type": "number"
+                                          },
+                                          "flood": {
+                                            "type": "boolean"
+                                          }
+                                        },
+                                        "required": [
+                                          "lat",
+                                          "lng",
+                                          "flood"
+                                        ],
+                                        "additionalProperties": false
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "total",
+                                    "located",
+                                    "pins"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Incidents received in the last 365 days; needs Incident reports or Command & response"
+                            },
+                            "centres": {
+                              "anyOf": [
+                                {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "string"
+                                      },
+                                      "name": {
+                                        "type": "string"
+                                      },
+                                      "capacity": {
+                                        "anyOf": [
+                                          {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "services": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "status": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "name",
+                                      "capacity",
+                                      "services",
+                                      "status"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Center profiles in this barangay, as reported; needs Centre profiles"
+                            },
+                            "teams": {
+                              "anyOf": [
+                                {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "name": {
+                                        "type": "string"
+                                      },
+                                      "office": {
+                                        "type": "string"
+                                      },
+                                      "coverage": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "status": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "name",
+                                      "office",
+                                      "coverage",
+                                      "status"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Command response teams covering this barangay in your offices; needs Command & response"
+                            },
+                            "contacts": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Coordination directory contacts for this barangay; needs Coordination directory"
+                            }
+                          },
+                          "required": [
+                            "disasters",
+                            "incidents",
+                            "centres",
+                            "teams",
+                            "contacts"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "With barangay_id only: the lower row of the barangay page"
                     }
                   },
                   "required": [
                     "as_of",
                     "access",
                     "items",
-                    "trend"
+                    "trend",
+                    "detail"
                   ],
                   "additionalProperties": false
                 }

@@ -11,6 +11,7 @@ import { loadRegistry, type Registry } from '../registry/people.ts';
 import { incidentAnalytics } from '../sakuna-insights/analytics.ts';
 import { Domain, Group, Risk } from './schemas.ts';
 import { assessmentGroup, ensureAssessment, freshness } from './service.ts';
+import { Detail, incidentPins, riskDetail } from './risk-detail.ts';
 
 /**
  * Barangay risk profiles (owner, 11 Dec 2026, Approach A): one row per barangay for the Risk profiles overview and the
@@ -150,7 +151,7 @@ export const riskProfileRoutes: FastifyPluginAsyncZod = async (app) => {
         operationId: 'listBarangayRiskProfiles',
         summary: 'Risk profile per barangay you cover: recorded category, readiness checks, registry counts and recent incidents',
         description:
-          'Read-only, under Sakuna › Barangay preparedness View. Readiness counts Complete planning checks of five for a validated, current assessment only; no calculated hazard score. `people` needs Residents › Resident registry and `incidents_12mo` Incident reports or Command & response: without them they are null. With `barangay_id`, one barangay and `trend` (incidents by calendar month).',
+          'Read-only, under Sakuna › Barangay preparedness View. Readiness counts Complete planning checks of five for a validated, current assessment only; no calculated hazard score. `people` needs Residents › Resident registry and `incidents_12mo` Incident reports or Command & response: without them they are null. With `barangay_id`, one barangay, `trend` (incidents by calendar month) and `detail` (past disasters, incident pins, centers, response teams and contacts, each null without its own access).',
         security: [{ bearerAuth: [] }],
         querystring: z.object({ barangay_id: z.uuid().optional() }),
         response: {
@@ -159,6 +160,7 @@ export const riskProfileRoutes: FastifyPluginAsyncZod = async (app) => {
             access: z.object({ people: z.boolean(), incidents: z.boolean() }),
             items: z.array(Row),
             trend: Trend.nullable(),
+            detail: Detail.nullable().meta({ description: 'With barangay_id only: the lower row of the barangay page' }),
           }),
           ...errorResponses(400, 401, 403, 404),
         },
@@ -168,7 +170,7 @@ export const riskProfileRoutes: FastifyPluginAsyncZod = async (app) => {
       const { person } = await requireStaff(req);
       const today = manilaDate(clock.now());
       const one = req.query.barangay_id;
-      const { assessments, reg } = await store.run(async (tx) => {
+      const { assessments, reg, more, place } = await store.run(async (tx) => {
         let barangays = await tx.repo(C.barangays).find({ in: scopeIn(person, 'sakuna', { barangay: 'name' }) });
         if (one) {
           const b = await tx.repo(C.barangays).get(one);
@@ -179,7 +181,8 @@ export const riskProfileRoutes: FastifyPluginAsyncZod = async (app) => {
         const assessments: AssessmentRow[] = [];
         for (const b of barangays) assessments.push(await ensureAssessment(tx, b));
         const reg = canPeople(person) ? await loadRegistry(tx, person, today, one ? barangays[0]!.name : undefined) : null;
-        return { assessments, reg };
+        const more = one ? await riskDetail(req, tx, barangays[0]!) : null;
+        return { assessments, reg, more, place: one ? barangays[0]! : null };
       });
       const visible = visibleBarangays(person, tabByKey('residents'));
       const year = await incidents(req, { from: minusDays(today, 364), to: today, ...(one ? { barangay_id: one } : {}) });
@@ -213,7 +216,9 @@ export const riskProfileRoutes: FastifyPluginAsyncZod = async (app) => {
           ),
         )
         .sort((a, b) => a.barangay.localeCompare(b.barangay));
-      return { as_of: today, access: { people: reg !== null, incidents: year !== null }, items, trend };
+      const detail =
+        more && place ? { ...more, incidents: await incidentPins(req, place, { from: minusDays(today, 364), to: today }) } : null;
+      return { as_of: today, access: { people: reg !== null, incidents: year !== null }, items, trend, detail };
     },
   );
 };
