@@ -174,9 +174,16 @@ describe('graceful shutdown (in process)', () => {
       order.push('store closed');
       await close();
     };
-    app.deps.background.start(10);
-    await running;
-    await app.close();
+    // The background loop's timer does not hold the event loop open (unref), so on a quiet process Node could end the
+    // test before the job starts ("Promise resolution is still pending"). This keeps it open until the job has run.
+    const hold = setInterval(() => {}, 1000);
+    try {
+      app.deps.background.start(10);
+      await running;
+      await app.close();
+    } finally {
+      clearInterval(hold);
+    }
     assert.deepEqual(order, ['job finished', 'background stopped', 'store closed']);
     assert.equal(statusAtClose, 'done', 'the outcome was written while the store was open');
   });
